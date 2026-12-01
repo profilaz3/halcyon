@@ -1,6 +1,20 @@
 use super::*;
 use cosmic::iced::{Event, Length, Rectangle, Size, mouse, window};
 #[test]
+fn glass_history_distinguishes_finishes_from_weather_effects() {
+    let original = Preferences::default();
+    let lens = Preferences {
+        enabled: true,
+        effect: Effect::Lens,
+        ..original.clone()
+    };
+    assert!(original.glass_edit_to(&lens));
+    assert!(lens.glass_edit_to(&Preferences { enabled: false, ..lens.clone() }));
+    assert!(!lens.glass_edit_to(&Preferences { effect: Effect::Rain, ..lens.clone() }));
+    assert!(!lens.glass_edit_to(&lens));
+}
+
+#[test]
 fn rain_gpu_modes_render_distinct_native_pixels() {
     if std::env::var_os("HALCYON_RAIN_GPU_TEST").is_none() {
         return;

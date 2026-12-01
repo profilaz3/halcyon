@@ -434,14 +434,20 @@ impl Settings {
             entry.cause.title(),
             entry.areas.join(", ")
         );
-        let mut actions = vec![
-            button::text(if open { "Hide details" } else { "Details" })
-                .id(cosmic::widget::Id::new(format!("change-details-{}", entry.id)))
-                .on_press(edit(Edit::Details(
-                    (!open).then(|| entry.id.clone()),
-                )))
-                .into(),
-        ];
+        let mut actions = Vec::new();
+        if (!entry.details.is_empty() && entry.value_line().is_none())
+            || (yours && !undo && !put_back)
+        {
+            actions.push(
+                button::text(if open { "Hide details" } else { "Details" })
+                    .id(cosmic::widget::Id::new(format!(
+                        "change-details-{}",
+                        entry.id
+                    )))
+                    .on_press(edit(Edit::Details((!open).then(|| entry.id.clone()))))
+                    .into(),
+            );
+        }
         if elsewhere {
             actions.push(
                 button::text("Open")
@@ -479,13 +485,6 @@ impl Settings {
             ));
         }
         if open {
-            if entry.details.is_empty() {
-                rows.push(label(
-                    "Individual values were not recorded for this change.",
-                    12.,
-                    MUTED,
-                ));
-            }
             for d in &entry.details {
                 rows.push(label(d.line(), 14., FG));
             }

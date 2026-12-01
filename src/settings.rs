@@ -2888,6 +2888,27 @@ impl Settings {
                 }
                 if hit.page == Page::WeatherEffects {
                     self.rain.glass_editor = hit.open == navigation::SearchOpen::WidgetGlass;
+                    if self.rain.glass_editor {
+                        self.rain.current_finish = None;
+                        self.rain.finish_widget = None;
+                        self.rain.library_open = false;
+                        self.rain.confirm_remove = false;
+                        self.rain.finish_name.clear();
+                    }
+                }
+                if matches!(
+                    hit.anchor(),
+                    "island-row-battery"
+                        | "island-row-bluetooth"
+                        | "island-row-camera"
+                        | "island-row-device_banners"
+                        | "island-row-low_battery"
+                        | "island-row-microphone"
+                        | "island-row-network"
+                        | "island-row-updates"
+                        | "island-row-sound"
+                ) {
+                    self.open_sections.insert("island-system-sources");
                 }
                 if hit.open == navigation::SearchOpen::City {
                     self.city_editing = true;
@@ -3945,7 +3966,6 @@ impl Settings {
                 return Task::batch(tasks);
             }
             Message::Page(page) => {
-                self.rain.glass_editor = false;
                 let reveal_widgets = page == Page::Widgets;
                 // The old Day and night style page opens Time of day ready
                 // for widget styles.
@@ -3978,6 +3998,7 @@ impl Settings {
                     // Home opens with nothing picked.
                     self.home_part = None;
                 }
+                self.rain.glass_editor = false;
                 if self.page != page && self.page.edits_wallpaper() {
                     // Keep values and transaction baselines; only stop rendering.
                     self.rain.preview = false;
@@ -4679,6 +4700,11 @@ impl Settings {
                 }
             }
             Message::Rain(edit) => match edit {
+                rain::Edit::OpenGlass => {
+                    let task = self.handle(Message::SearchResult(navigation::WIDGET_GLASS));
+                    self.search_selected = None;
+                    return task;
+                }
                 rain::Edit::Library => {
                     self.rain.library_open = !self.rain.library_open;
                     self.rain.confirm_remove = false;
@@ -11887,6 +11913,17 @@ mod tests {
         native_click(&mut app, &mut native, "widget-glass-frosted");
         drive_wallpaper(&mut app);
         let saved = Config::load().rain;
+        let recent = crate::desktop::DesktopStore::from_env()
+            .unwrap()
+            .recent_changes()
+            .unwrap();
+        let entry = recent
+            .entries
+            .iter()
+            .find(|entry| Some(&entry.id) == recent.undo_id.as_ref())
+            .unwrap();
+        assert!(entry.is_widget_glass(), "{entry:?}");
+        assert_eq!(support::change_page(entry), Page::WeatherEffects);
         let glass = saved.active_glass().expect("picked Frosted");
         assert_eq!(glass.mode, GlassMode::Frosted);
         assert!(glass.color.is_none() && glass.tint > 0);
@@ -11897,6 +11934,7 @@ mod tests {
             &controls_theme(&app.config),
             "widget-glass-editor",
         );
+        native_click(&mut app, &mut native, "customize-widget-glass");
         native_click(&mut app, &mut native, "widget-glass-tab-tint");
         native_click(&mut app, &mut native, "glass-tint-color");
         send_settings(

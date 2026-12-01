@@ -1645,7 +1645,15 @@ impl Settings {
             ));
         }
         let content = vec![
-            switch("24-hour time", "Show 14:00 instead of 2:00 PM", clock.format_24h, Message::ClockFormat),
+            self.search_target(
+                "clock-time-format",
+                switch(
+                    "24-hour time",
+                    "Show 14:00 instead of 2:00 PM",
+                    clock.format_24h,
+                    Message::ClockFormat,
+                ),
+            ),
             switch("Show the date", "", clock.show_date, Message::ClockDate),
         ];
         let scene_row = clock.depth || self.picture_wallpaper();

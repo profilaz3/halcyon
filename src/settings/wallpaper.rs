@@ -1386,8 +1386,14 @@ impl WallpaperEditor {
                 draft.guard(&mut patch);
                 let mut rest = draft.clone();
                 rest.discard();
+                let label =
+                    if !draft.dirty() && self.effect.as_ref().is_some_and(|d| d.is_glass_edit()) {
+                        "Widget glass"
+                    } else {
+                        "Wallpaper"
+                    };
                 self.core
-                    .apply_with_widgets(&patch, Some(&polarity), "Wallpaper", rest, true)
+                    .apply_with_widgets(&patch, Some(&polarity), label, rest, true)
             }
         };
         if applied {

@@ -407,7 +407,7 @@ impl Settings {
             .width(Length::Fill);
         let header = if self.widgets_stopped() {
             split(
-                heading("Home", "Your desktop widgets are stopped."),
+                heading("Home", "Preview of your desktop · Widgets are stopped."),
                 self.start_widgets_button(),
             )
         } else {
@@ -526,7 +526,11 @@ impl Settings {
                     .id(cosmic::widget::Id::new(id))
                     .name(name)
                     .selected(lit == Some(page))
-                    .on_press(Message::HomePart(page))
+                    .on_press(if crate::settings::navigation::widget_of(page).is_some() {
+                        Message::Page(page)
+                    } else {
+                        Message::HomePart(page)
+                    })
                     .into()
             };
             let mut layers: Vec<Element<'_, Message>> = vec![
@@ -583,9 +587,9 @@ impl Settings {
                 layers.push(
                     pin(hotspot(
                         draw_card(*widget, size),
-                        Page::Overview,
+                        crate::settings::navigation::widget_page(*widget),
                         format!("home-part-widget-{}", widget.key()),
-                        format!("Widgets: {}", widget.title()),
+                        format!("Edit {}", widget.title()),
                         6.,
                         size,
                     ))

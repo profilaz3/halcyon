@@ -27,7 +27,7 @@ impl Settings {
         lens.effect = Effect::Lens;
         let mut rows = vec![heading(
             "Widget glass",
-            "Choose how the wallpaper looks through your desktop widgets.",
+            "Choose a finish for your desktop widgets.",
         )];
         if let Some(error) = self.wallpaper.unavailable() {
             rows.push(desktop::banner(error.to_owned(), desktop::WARN, vec![]));
@@ -39,9 +39,9 @@ impl Settings {
         } else {
             (self.content_width() - 32.).clamp(180., 520.)
         };
-        let preview = self.glass_sample(&lens, width);
+        let preview = self.glass_sample(&p, width);
         let glass = lens.glass.unwrap_or_default();
-        let choices = std::iter::once(None)
+        let mut choices: Vec<_> = std::iter::once(None)
             .chain(GlassMode::ALL.map(Some))
             .map(|mode| {
                 let mut next = lens.clone();
@@ -59,6 +59,18 @@ impl Settings {
                 )
             })
             .collect();
+        if id.is_none() {
+            let mut off = base.clone();
+            off.enabled = false;
+            choices.insert(
+                0,
+                (
+                    "Off".into(),
+                    !enabled,
+                    enabled.then(|| Message::Rain(Edit::Set(off))),
+                ),
+            );
+        }
         if let Some(f) = id.and_then(|id| base.finishes.entries.get(&id)) {
             rows.push(label(
                 format!(
@@ -74,16 +86,21 @@ impl Settings {
                 MUTED,
             ));
         }
-        rows.push(segmented(choices, self.settings_accent()));
+        let mut editor = vec![segmented_group(
+            choices,
+            self.settings_accent(),
+            Some("widget-glass"),
+        )];
+        let customize = self.open_sections.contains("customize-widget-glass");
         if p.weather {
-            rows.push(label(
+            editor.push(label(
                 "Match the weather can replace this finish while a weather effect is playing.",
                 12.,
                 MUTED,
             ));
         }
         let mut controls = Vec::new();
-        if let Some(g) = p.active_glass() {
+        if let Some(g) = p.active_glass().filter(|_| customize) {
             let tabs = [
                 (GlassTab::Surface, "Surface"),
                 (GlassTab::Tint, "Tint"),
@@ -174,7 +191,8 @@ impl Settings {
                 }
             }
         }
-        if enabled
+        if customize
+            && enabled
             && (p.glass.is_none()
                 || (matches!(glass.mode, GlassMode::Polished | GlassMode::Crystal)
                     && self.rain.glass_tab == GlassTab::Surface))
@@ -188,21 +206,32 @@ impl Settings {
                 }),
             );
         }
-        if wide && !controls.is_empty() {
+        if enabled {
+            editor.push(
+                button::text(if customize {
+                    "Hide adjustments"
+                } else {
+                    "Customize finish…"
+                })
+                    .id("customize-widget-glass".into())
+                    .on_press(Message::ToggleSection("customize-widget-glass"))
+                    .into(),
+            );
+        }
+        editor.extend(controls);
+        let inspector = column::with_children(editor)
+            .spacing(10)
+            .width(Length::Fill);
+        if wide {
             rows.push(
-                row::with_children(vec![
-                    preview,
-                    column::with_children(controls)
-                        .spacing(10)
-                        .width(Length::Fill)
-                        .into(),
-                ])
-                .spacing(16)
-                .into(),
+                row::with_children(vec![preview, inspector.into()])
+                    .spacing(16)
+                    .align_y(Alignment::Start)
+                    .into(),
             );
         } else {
             rows.push(preview);
-            rows.extend(controls);
+            rows.push(inspector.into());
         }
         rows.push(
             button::text(if self.rain.library_open {
@@ -216,21 +245,20 @@ impl Settings {
         if self.rain.library_open {
             rows.push(self.finish_library(base, id));
         }
-        if enabled {
-            let mut off = base.clone();
-            off.enabled = false;
-            rows.push(
-                button::text("Turn off widget glass")
-                    .on_press(Message::Rain(Edit::Set(off)))
-                    .into(),
-            );
-        }
         rows.push(
-            button::text("Weather effects")
-                .on_press(Message::SearchResult(
-                    crate::settings::navigation::WEATHER_EFFECTS,
-                ))
-                .into(),
+            row::with_children(vec![
+                button::text("Base surfaces · widgets, dock and panel")
+                    .on_press(Message::Page(Page::Appearance))
+                    .into(),
+                button::text("Weather effects")
+                    .on_press(Message::SearchResult(
+                        crate::settings::navigation::WEATHER_EFFECTS,
+                    ))
+                    .into(),
+            ])
+            .spacing(8)
+            .wrap()
+            .into(),
         );
         column::with_children(rows).spacing(14).into()
     }
@@ -378,7 +406,10 @@ impl Settings {
                 .height(h)
                 .into(),
         ];
-        if let Some(scene) = self.rain.scene(handle) {
+        if prefs.enabled
+            && prefs.effect == Effect::Lens
+            && let Some(scene) = self.rain.scene(handle)
+        {
             scene.set_panes(crate::rain::gpu::Panes {
                 rects: vec![[(w - cw) / (2. * w), (h - ch) / (2. * h), cw / w, ch / h]],
                 radius: crate::widget_style::corner_radius(&cfg) / h,

@@ -321,7 +321,7 @@ impl Settings {
         let appearance = self.page == Page::AppearanceMenu;
         let pages: &[(Page, &str)] = if appearance {
             &[
-                (Page::Appearance, "Blur, tint and surface finishes"),
+                (Page::Appearance, "Finishes, blur, tint and shape"),
                 (Page::DesktopAppearance, "Typefaces and app icon themes"),
                 (Page::DesktopWallpaper, "Pictures, colors and slideshows"),
                 (Page::WeatherEffects, "Rain, snow, fog and cloud shadows"),
@@ -360,11 +360,16 @@ impl Settings {
                 );
             }
             let cards = pair.iter().map(|&(page, caption)| -> Element<'_, Message> {
+                let title = if page == Page::Appearance {
+                    "Widget glass"
+                } else {
+                    page.nav_title()
+                };
                 let body: Element<_> = if !appearance && wide {
                     column::with_children(vec![
                         specimen(page, Length::Fill, 82.),
                         row::with_children(vec![
-                            detail_state(page.nav_title(), caption),
+                            detail_state(title, caption),
                             icon::from_name("go-next-symbolic").size(14).icon().into(),
                         ])
                         .align_y(Alignment::Center)
@@ -379,7 +384,7 @@ impl Settings {
                             if self.rail() { 68. } else { 96. },
                             if self.rail() { 54. } else { 66. },
                         ),
-                        detail_state(page.nav_title(), caption),
+                        detail_state(title, caption),
                         icon::from_name("go-next-symbolic").size(14).icon().into(),
                     ])
                     .spacing(12)
@@ -390,9 +395,13 @@ impl Settings {
                     .padding(12)
                     .width(Length::Fill)
                     .id(cosmic::widget::Id::new(page.key()))
-                    .name(page.nav_title())
+                    .name(title)
                     .class(super::home_picture::surface(false, self.settings_accent()))
-                    .on_press(Message::Page(page))
+                    .on_press(if page == Page::Appearance {
+                        Message::Rain(crate::settings::rain::Edit::OpenGlass)
+                    } else {
+                        Message::Page(page)
+                    })
                     .into()
             });
             sections.push(

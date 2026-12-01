@@ -349,6 +349,14 @@ pub(super) fn segmented<'a>(
     options: Vec<(String, bool, Option<Message>)>,
     accent: Color,
 ) -> Element<'a, Message> {
+    segmented_group(options, accent, None)
+}
+
+fn segmented_group<'a>(
+    options: Vec<(String, bool, Option<Message>)>,
+    accent: Color,
+    group_id: Option<&str>,
+) -> Element<'a, Message> {
     let buttons: Vec<Element<'a, Message>> = options
         .into_iter()
         .map(|(title, selected, message)| {
@@ -378,14 +386,6 @@ pub(super) fn segmented<'a>(
                 Some(Message::Rain(crate::settings::rain::Edit::GlassTab(tab))) => {
                     cosmic::widget::Id::new(format!("widget-glass-tab-{tab:?}").to_lowercase())
                 }
-                Some(Message::Rain(crate::settings::rain::Edit::Set(p)))
-                    if p.effect == crate::rain::Effect::Lens =>
-                {
-                    cosmic::widget::Id::new(format!(
-                        "widget-glass-{}",
-                        p.glass.map_or("Classic", |g| g.mode.title()).to_lowercase()
-                    ))
-                }
                 Some(Message::Rain(crate::settings::rain::Edit::Adjust(effect))) => {
                     cosmic::widget::Id::new(format!("rain-adjusting-{effect:?}").to_lowercase())
                 }
@@ -395,7 +395,9 @@ pub(super) fn segmented<'a>(
                 Some(Message::DesktopEditor(crate::settings::desktop::Message::Background(
                     crate::desktop::panels::Background::ThemeDefault,
                 ))) => cosmic::widget::Id::new("native-background-match"),
-                _ => cosmic::widget::Id::unique(),
+                _ => group_id.map_or_else(cosmic::widget::Id::unique, |prefix| {
+                    cosmic::widget::Id::new(format!("{prefix}-{}", title.to_lowercase()))
+                }),
             };
             // An option that can't be picked right now is dimmed.
             let ink = if selected {

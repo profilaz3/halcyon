@@ -115,7 +115,7 @@ impl SearchHit {
     pub(super) fn crumb(self) -> String {
         let page = if self.page == Page::General {
             self.destination.tab_title()
-        } else if let Some(bar) = self.bar {
+        } else if let Some(bar) = self.bar.filter(|_| self.page.bar().is_some()) {
             bar.title()
         } else {
             self.page.nav_title()
@@ -147,6 +147,7 @@ pub fn reveal(target: &'static str) -> Task<Message> {
     use cosmic::iced::runtime::{Action, task};
     task::effect(Action::widget(Reveal {
         target: Some(cosmic::widget::Id::new(target)),
+        show_context: true,
         ..Default::default()
     }))
 }
@@ -173,6 +174,7 @@ pub(super) fn reveal_in_sidebar(page: Page) -> Task<Message> {
 /// The same operation handles keyboard focus; resizing does not reset offsets.
 #[derive(Default)]
 pub(super) struct Reveal {
+    show_context: bool,
     target: Option<cosmic::widget::Id>,
     offset: cosmic::iced::Vector,
     scopes: Vec<(cosmic::widget::Id, cosmic::iced::Rectangle, f32, f32)>,
@@ -196,10 +198,15 @@ impl Reveal {
         let mut top = bounds.y - self.offset.y;
         for (id, view, scroll, maximum) in self.scopes.iter().rev() {
             let height = bounds.height.min((view.height - 12.).max(1.));
-            let delta = if top < view.y + 6. {
-                top - view.y - 6.
-            } else if top + height > view.y + view.height - 6. {
-                top + height - view.y - view.height + 6.
+            let margin = if self.show_context {
+                ((view.height - height) * 0.25).clamp(6., 120.)
+            } else {
+                6.
+            };
+            let delta = if top < view.y + margin {
+                top - view.y - margin
+            } else if top + height > view.y + view.height - margin {
+                top + height - view.y - view.height + margin
             } else {
                 0.
             };
@@ -831,7 +838,6 @@ const SEARCH: &[SearchHit] = &[
     hit(Page::Tiles, "Unit", "data tile unit percent suffix", false).at("tiles-add"),
     hit(Page::Tiles, "Read every", "data tile refresh interval how often", false)
         .at("tiles-add"),
-    hit(Page::Appearance, "Widget glass", "crystal shared finish", false),
     hit(Page::WeatherEffects, "Rain on widget glass", "raindrops wallpaper widgets only", false),
     finish_hit(Page::Calendar),
     finish_hit(Page::Clock),
@@ -1104,40 +1110,52 @@ const SEARCH: &[SearchHit] = &[
 /// names. `search_finds_every_title_the_pages_draw` fails when a page draws
 /// a title that neither this table nor the results above hold.
 const ROWS: &[SearchHit] = &[
-    hit(Page::ActivityIsland, "Battery", "", false).bar(PanelKind::Panel),
-    hit(Page::ActivityIsland, "Bluetooth devices", "", false).bar(PanelKind::Panel),
-    hit(Page::ActivityIsland, "Brief automatic reveals", "", false).bar(PanelKind::Panel),
-    hit(Page::ActivityIsland, "Camera in use", "", false).bar(PanelKind::Panel),
-    hit(Page::ActivityIsland, "Device connected", "", false).bar(PanelKind::Panel),
-    hit(Page::ActivityIsland, "File shelf", "", false).bar(PanelKind::Panel),
-    hit(Page::ActivityIsland, "Island style", "", false).bar(PanelKind::Panel),
-    hit(Page::ActivityIsland, "Low battery", "", false).bar(PanelKind::Panel),
-    hit(Page::ActivityIsland, "Meeting reminder", "", false).bar(PanelKind::Panel),
-    hit(Page::ActivityIsland, "Microphone in use", "", false).bar(PanelKind::Panel),
-    hit(Page::ActivityIsland, "Network", "", false).bar(PanelKind::Panel),
-    hit(Page::ActivityIsland, "Notifications", "", false).bar(PanelKind::Panel),
-    hit(Page::ActivityIsland, "Open on hover", "island pointer pointing click", false).bar(PanelKind::Panel),
-    hit(Page::ActivityIsland, "Playing media", "", false).bar(PanelKind::Panel),
-    hit(Page::ActivityIsland, "Phone messages", "kde connect sms unread conversations", false).bar(PanelKind::Panel),
-    hit(Page::ActivityIsland, "Show message text", "", false).bar(PanelKind::Panel),
-    hit(Page::ActivityIsland, "Software updates", "", false).bar(PanelKind::Panel),
-    hit(Page::ActivityIsland, "Sound output", "", false).bar(PanelKind::Panel),
-    hit(Page::ActivityIsland, "System activities", "", false).bar(PanelKind::Panel),
-    hit(Page::ActivityIsland, "Upcoming meetings", "", false).bar(PanelKind::Panel),
+    hit(Page::ActivityIsland, "Battery", "", false).at("island-row-battery"),
+    hit(Page::ActivityIsland, "Bluetooth devices", "", false).at("island-row-bluetooth"),
+    hit(Page::ActivityIsland, "Brief automatic reveals", "", false).at("island-row-reveals"),
+    hit(Page::ActivityIsland, "Camera in use", "", false).at("island-row-camera"),
+    hit(Page::ActivityIsland, "Device connected", "", false).at("island-row-device_banners"),
+    hit(Page::ActivityIsland, "File shelf", "", false).at("island-row-shelf"),
+    hit(Page::ActivityIsland, "Island style", "", false).at("island-row-style"),
+    hit(Page::ActivityIsland, "Low battery", "", false).at("island-row-low_battery"),
+    hit(Page::ActivityIsland, "Meeting reminder", "", false).at("island-row-reminder"),
+    hit(Page::ActivityIsland, "Microphone in use", "", false).at("island-row-microphone"),
+    hit(Page::ActivityIsland, "Network", "", false).at("island-row-network"),
+    hit(Page::ActivityIsland, "Notifications", "", false).at("island-row-notifications"),
+    hit(
+        Page::ActivityIsland,
+        "Open on hover",
+        "island pointer pointing click",
+        false,
+    )
+    .at("island-row-open_on_hover"),
+    hit(Page::ActivityIsland, "Playing media", "", false).at("island-row-media"),
+    hit(
+        Page::ActivityIsland,
+        "Phone messages",
+        "kde connect sms unread conversations",
+        false,
+    )
+    .at("island-row-messages"),
+    hit(Page::ActivityIsland, "Show message text", "", false).at("island-row-notification_text"),
+    hit(Page::ActivityIsland, "Software updates", "", false).at("island-row-updates"),
+    hit(Page::ActivityIsland, "Sound output", "", false).at("island-row-sound"),
+    hit(Page::ActivityIsland, "System activities", "", false).at("island-row-system"),
+    hit(Page::ActivityIsland, "Upcoming meetings", "", false).at("island-row-calendar"),
     hit(
         Page::ActivityIsland,
         "Use the island instead of popups",
         "",
         false,
     )
-    .bar(PanelKind::Panel),
+    .at("island-row-replace_popups"),
     hit(
         Page::ActivityIsland,
         "Using the island",
         "gestures click right-click middle-click swipe touchpad esc play pause",
         false,
     )
-    .bar(PanelKind::Panel),
+    .at("activity-gestures"),
     hit(Page::Appearance, "Clear glass", "", false),
     hit(Page::Appearance, "Frosted", "", false),
     hit(Page::Appearance, "Liquid", "", false),
@@ -1166,7 +1184,7 @@ const ROWS: &[SearchHit] = &[
     hit(Page::Calendar, "Show event location", "place", false),
     hit(Page::Calendar, "Sync and sign-in setup", "", false),
     hit(Page::Calendar, "Tomorrow", "", false),
-    hit(Page::Clock, "24-hour time", "", false),
+    hit(Page::Clock, "24-hour time", "clock format 12-hour", false).at("clock-time-format"),
     hit(Page::Clock, "Alignment", "", false),
     hit(Page::Clock, "Font", "typeface clock font", false),
     SCENE_COVERS_CLOCK,
@@ -2635,6 +2653,7 @@ pub(super) struct Route {
     display: Option<String>,
     bar: crate::desktop::panels::PanelKind,
     arranging: bool,
+    glass_editor: bool,
     saved_collection: bool,
     setup_review: Option<super::profiles::Selection>,
     report: Option<String>,
@@ -2743,6 +2762,7 @@ impl Settings {
             display: self.placement.display.clone(),
             bar: self.desktop.selected,
             arranging: self.arranging,
+            glass_editor: self.rain.glass_editor,
             saved_collection: self.profiles.saved_collection,
             setup_review: (self.page == Page::DesktopProfiles && self.profiles.review_open())
                 .then(|| self.profiles.selection().clone()),
@@ -2836,6 +2856,7 @@ impl Settings {
     }
     fn route_title(&self, route: &Route) -> String {
         match route.page {
+            Page::WeatherEffects if route.glass_editor => "Widget glass".into(),
             Page::General if route.report.is_some() => "Support report".into(),
             Page::General => route.app.tab_title().into(),
             Page::DesktopDock => match route.bar {
@@ -2880,6 +2901,7 @@ impl Settings {
         self.quiet_navigation = true;
         let task = self.handle(Message::Page(route.page));
         self.quiet_navigation = false;
+        self.rain.glass_editor = route.glass_editor;
         self.app_settings_page = route.app;
         self.object_tab = route.tab;
         self.from_sidebar = route.from_sidebar;

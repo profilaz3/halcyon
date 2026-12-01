@@ -171,6 +171,16 @@ fn home_picture_picks_parts_and_opens_their_pages() {
     native_click(&mut app, &mut native, "home-tile-desktop-profiles");
     assert_eq!(app.page, Page::DesktopProfiles);
     send_settings(&mut app, Message::Page(Page::Home));
+    let clock = native.bounds(app.settings_view(), "home-part-widget-clock");
+    // The middle of this translucent card can be under the sample window.
+    home_click_at(
+        &mut app,
+        &mut native,
+        cosmic::iced::Point::new(clock.x + 7., clock.y + 7.),
+    );
+    assert_eq!(app.page, Page::Clock);
+    send_settings(&mut app, Message::Back);
+    assert_eq!(app.page, Page::Home);
     // Empty wallpaper picks Wallpaper.
     let picture = native.bounds(app.settings_view(), "home-part-desktop-wallpaper");
     home_click_at(

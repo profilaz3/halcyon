@@ -38,6 +38,18 @@ pub struct Detail {
 impl Detail {
     /// "Between items: 5 → 9 px", with the name the control shows.
     pub fn line(&self) -> String {
+        if self.setting == "Clock format" {
+            let display = |v: &str| match v {
+                "Off" => "12-hour",
+                "On" | "Default" => "24-hour",
+                _ => "Unknown",
+            };
+            return format!(
+                "Clock format: {} → {}",
+                display(&self.before),
+                display(&self.after)
+            );
+        }
         let unit = match self.setting.as_str() {
             "Bar spacing" | "Bar padding" | "Bar margin" | "Widget corners" => " px",
             "Clock scale" | "Widget opacity" => "%",
@@ -212,6 +224,7 @@ pub const WIDGET_GROUPS: &[&str] = &[
     "Activity",
     "Time of day",
     "Widget style",
+    "Widget glass",
     "Wallpaper effects",
     "Widget arrangement",
     "Dock and panel style",
@@ -289,6 +302,8 @@ const SETTINGS: &[&str] = &[
     "Widget opacity",
     "Widget corners",
     "Widget outline",
+    "Clock format",
+    "Phone messages",
     "Clock scale",
     "Clock date",
     "Clock seconds",
@@ -302,6 +317,9 @@ impl Summary {
                 (self.widgets.as_slice(), Owner::parse(&self.owner))
             {
                 return format!("Undid a change to {one}");
+            }
+            if self.is_widget_glass() {
+                return "Undid a change to Widget glass".into();
             }
             return "Undid a desktop change".into();
         }
@@ -385,8 +403,16 @@ impl Summary {
             .filter(|item| item.valid())
             .map(ItemChange::title)
     }
+    pub fn is_widget_glass(&self) -> bool {
+        Owner::parse(&self.owner) == Some(Owner::Wallpaper)
+            && self.widgets.len() == 1
+            && self.widgets[0] == "Widget glass"
+    }
     /// The one or two widget setting groups a widget change touched.
     pub fn widget_names(&self) -> Option<String> {
+        if self.is_widget_glass() && self.action == Action::Changed {
+            return Some("Widget glass".into());
+        }
         if self.action != Action::Changed
             || self.cause == Cause::WallpaperColors
             || Owner::parse(&self.owner) != Some(Owner::Preferences)
@@ -522,6 +548,8 @@ fn widget_setting(pointer: &str) -> Option<&'static str> {
         "/appearance/opacity" => "Widget opacity",
         "/appearance/corner_radius" => "Widget corners",
         "/appearance/border_opacity" => "Widget outline",
+        "/activity_island/messages" => "Phone messages",
+        "/clock/format_24h" => "Clock format",
         "/clock/scale" => "Clock scale",
         "/clock/show_date" => "Clock date",
         "/clock/show_seconds" => "Clock seconds",
@@ -649,9 +677,30 @@ pub(super) fn summarize(file: &UndoFile, display: bool) -> Summary {
         if !fields.is_empty() || file.entries.is_empty() {
             areas.push("Widgets".into());
         }
-        for group in WIDGET_GROUPS {
-            if fields.iter().any(|f| widget_group(&f.pointer) == Some(group)) {
-                widgets.push(group.to_string());
+        let glass_only = file.owner == Owner::Wallpaper.key()
+            && file.entries.is_empty()
+            && fields.len() == 1
+            && fields[0].pointer == "/rain"
+            && {
+                let field = fields[0];
+                let prefs = |value: Option<&serde_json::Value>| match value {
+                    None => Some(crate::rain::Preferences::default()),
+                    Some(v) => serde_json::from_value::<crate::rain::Preferences>(v.clone()).ok(),
+                };
+                prefs(field.before.as_ref())
+                    .zip(prefs(field.after.as_ref()))
+                    .is_some_and(|(before, after)| before.glass_edit_to(&after))
+            };
+        if glass_only {
+            widgets.push("Widget glass".into());
+        } else {
+            for group in WIDGET_GROUPS {
+                if fields
+                    .iter()
+                    .any(|f| widget_group(&f.pointer) == Some(group))
+                {
+                    widgets.push(group.to_string());
+                }
             }
         }
         for field in fields {

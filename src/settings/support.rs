@@ -190,6 +190,9 @@ pub struct Support {
 pub(in crate::settings) fn change_page(entry: &crate::desktop::store::activity::Summary) -> Page {
     use crate::desktop::Owner;
     use crate::desktop::store::activity::Cause;
+    if entry.is_widget_glass() && entry.cause == Cause::You {
+        return Page::WeatherEffects;
+    }
     match entry.cause {
         Cause::Schedule | Cause::DisplayRule => Page::DesktopAutomation,
         Cause::WallpaperColors => Page::Themes,
@@ -302,6 +305,9 @@ impl Settings {
         let Some(entry) = self.support.local.recent.entries.iter().find(|e| e.id == id) else {
             return Task::none();
         };
+        if entry.is_widget_glass() {
+            return self.handle(AppMessage::Rain(super::rain::Edit::OpenGlass));
+        }
         let page = change_page(entry);
         if page == Page::Changes {
             return Task::none();
@@ -314,6 +320,7 @@ impl Settings {
         // which bar.
         let query = |setting: &str| match setting.strip_prefix("Bar ") {
             Some(rest) if page.bar().is_some() => format!("{} {rest}", page.nav_title()),
+            None if setting == "Clock format" => "24-hour time".into(),
             _ => setting.to_string(),
         };
         let hit = entry

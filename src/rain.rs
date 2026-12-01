@@ -77,6 +77,23 @@ pub struct Preferences {
     pub quality: Quality,
     pub pause_on_battery: bool,
 }
+impl Preferences {
+    /// Whether this edit changes only the widget lens or its saved finishes.
+    pub(crate) fn glass_edit_to(&self, next: &Self) -> bool {
+        if self == next {
+            return false;
+        }
+        let mut allowed = self.clone();
+        allowed.finishes = next.finishes.clone();
+        allowed.glass = next.glass;
+        if next.effect == Effect::Lens {
+            allowed.enabled = next.enabled;
+            allowed.effect = next.effect;
+            allowed.refraction = next.refraction;
+        }
+        allowed == *next
+    }
+}
 impl Default for Preferences {
     fn default() -> Self {
         Self {

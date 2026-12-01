@@ -140,10 +140,8 @@ impl Settings {
                 vec![group_row_state(
                     "Widget glass",
                     "Glass finish, backdrop blur, tint and corners",
-                    button::text("Edit glass")
-                        .on_press(Message::SearchResult(
-                            crate::settings::navigation::WIDGET_GLASS,
-                        ))
+                    button::text("Widget glass finishes")
+                        .on_press(Message::Rain(crate::settings::rain::Edit::OpenGlass))
                         .into(),
                 )],
             ));

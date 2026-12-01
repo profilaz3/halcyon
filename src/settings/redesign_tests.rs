@@ -1192,6 +1192,20 @@ fn reactive_activity_preferences_are_reachable_saved_and_undoable() {
         );
         assert_eq!(Config::load().activity_island.lead_minutes, 15);
         send_settings(&mut app, Message::ActivityPreference("system", true));
+        if app.open_sections.contains("island-system-sources") {
+            native_reveal(&app, &mut native, "island-system-disclosure");
+            native_click(&mut app, &mut native, "island-system-disclosure");
+        }
+        assert!(
+            native
+                .try_bounds(app.settings_view(), "activity-preference-bluetooth")
+                .is_none()
+        );
+        let hit = navigation::search("Bluetooth devices")[0];
+        assert_eq!(hit.crumb(), "Desktop › Activity island");
+        send_settings(&mut app, Message::SearchResult(hit));
+        native_reveal(&app, &mut native, hit.anchor());
+        assert!(app.open_sections.contains("island-system-sources"));
         // Per-source and notification switches sit under their parent and
         // only while it is on.
         for key in [
