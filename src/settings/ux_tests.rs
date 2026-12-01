@@ -2200,8 +2200,6 @@ fn ux_native_tour() {
             let _ = app.update(Message::Resized(size));
             let task = app.update(Message::OpenWizard);
             settle_settings(&mut app, task);
-            let task = app.update(Message::LookImagesReady);
-            settle_settings(&mut app, task);
             let steps: Vec<(&str, Option<Step>)> = vec![
                 ("wizard-welcome", None),
                 ("wizard-start", Some(Step::Start)),
@@ -2256,8 +2254,6 @@ fn ux_native_tour() {
                 let task = app.update(Message::Canvas(canvas::Message::Start));
                 settle_settings(&mut app, task);
             }
-            let task = app.update(Message::LookImagesReady);
-            settle_settings(&mut app, task);
             native.scroll(app.settings_view(), "settings-content", 0.);
             assert_eq!(
                 native.duplicate_ids(app.settings_view()),

@@ -696,6 +696,7 @@ pub enum Message {
     /// Home: pick a part of the picture; a second pick opens its page.
     HomePart(Page),
     ContentScrolled(f32),
+    GalleryVisible(&'static str),
     Updates(updates::Message),
     Support(support::Message),
     KeyboardFocus(bool),
@@ -721,7 +722,6 @@ pub enum Message {
     FontSearch(String),
     FontPage(usize),
     FontCatalogReady(crate::desktop::appearance::catalog::FontCatalog),
-    LookImagesReady,
     /// A widget font family; `None` returns to the default.
     WidgetFont(FontTarget, Option<String>),
     /// At a glance uses the widget style's surface again.
@@ -1029,6 +1029,10 @@ pub enum Message {
 }
 
 pub struct Settings {
+    /// Built-in specimens that have approached the Appearance viewport.
+    gallery_visible: std::collections::BTreeSet<&'static str>,
+    /// A scroll moves the existing specimen trees without rebuilding them.
+    gallery_revision: u64,
     depth_preview: depth::Cache,
     clock_stage: clock_stage::Stage,
     scenes: depth::Scenes,
@@ -1478,6 +1482,8 @@ impl cosmic::Application for Settings {
             notes_seen: release_notes::seen(),
             notes_recorded: release_notes::seen(),
             collapsed_scenes: Vec::new(),
+            gallery_visible: Default::default(),
+            gallery_revision: 0,
             scene_objects_open: false,
             home_part: None,
             page_scroll: Default::default(),
@@ -1641,16 +1647,6 @@ impl cosmic::Application for Settings {
         } else {
             Task::none()
         };
-        #[cfg(test)]
-        view::profiles::prepare_look_images();
-        let gallery = if view::profiles::look_images_ready() {
-            Task::none()
-        } else {
-            cosmic::task::future(async {
-                view::profiles::load_look_images().await;
-                Message::LookImagesReady
-            })
-        };
         let tools = page
             .tool()
             .map(|tool| app.tools.open(tool, &app.config))
@@ -1673,7 +1669,6 @@ impl cosmic::Application for Settings {
                 page_editor,
                 media,
                 icons,
-                gallery,
                 tools,
                 calendar,
                 motion,
@@ -2196,6 +2191,13 @@ impl cosmic::Application for Settings {
         Some(Message::FlushEdits)
     }
     fn update(&mut self, message: Message) -> Task<Message> {
+        if let Message::GalleryVisible(id) = message {
+            self.gallery_visible.insert(id);
+            return Task::none();
+        }
+        if self.page == Page::Themes && !matches!(message, Message::ContentScrolled(_)) {
+            self.gallery_revision = self.gallery_revision.wrapping_add(1);
+        }
         if self
             .wizard
             .as_ref()
@@ -3326,7 +3328,6 @@ impl Settings {
                 self.font_catalog = Some(catalog);
                 self.font_page = 0;
             }
-            Message::LookImagesReady => {}
             Message::Window(control) => return native_jobs::window_action(control),
             Message::WidgetFont(target, family)
                 if self.canvas.is_some()
@@ -3451,6 +3452,7 @@ impl Settings {
                 }
                 self.home_part = Some(part);
             }
+            Message::GalleryVisible(_) => return Task::none(),
             Message::ContentScrolled(y) => {
                 if self.search_query.is_empty() {
                     self.page_scroll.insert(self.page.key().into(), y);
@@ -10059,6 +10061,28 @@ mod tests {
         settle_settings(&mut app, task);
         assert_eq!(notes::load().unwrap().text, "[x] task");
         assert!(!app.tools.saving() && !app.tools.close_after_save);
+    }
+
+    #[test]
+    fn clean_note_is_read_on_first_visit_and_restored_drafts_are_available_on_home() {
+        let name = "clean_note_is_read_on_first_visit_and_restored_drafts_are_available_on_home";
+        if devbox_test_child(name) {
+            return;
+        }
+        use crate::tools::notes;
+        notes::save("", "a saved note").unwrap();
+        let (mut app, _) = Settings::init(Core::default(), Page::Home);
+        assert_eq!(app.tools.content.text().trim_end(), "");
+        send_settings(&mut app, Message::Page(Page::Notes));
+        assert_eq!(app.tools.content.text().trim_end(), "a saved note");
+        notes::keep_draft(Some(&notes::Draft {
+            text: "unsaved text".into(),
+            base: "a saved note".into(),
+        }))
+        .unwrap();
+        let (app, _) = Settings::init(Core::default(), Page::Home);
+        assert!(app.tools.dirty());
+        assert_eq!(app.tools.content.text().trim_end(), "unsaved text");
     }
 
     #[test]

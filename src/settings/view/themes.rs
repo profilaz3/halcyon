@@ -27,6 +27,7 @@ fn choice_row(control: Element<'_, Message>) -> Element<'_, Message> {
 }
 
 /// What the page shows: the selected look, otherwise the applied one.
+#[derive(Clone, Copy)]
 struct Look {
     family: Option<Family>,
     /// Colors follow the wallpaper.
@@ -228,7 +229,11 @@ impl Settings {
     ) -> Element<'a, Message> {
         let height = ((width - 16.) * 9. / 16.).round();
         let mut parts = vec![
-            self.preset_thumbnail(preset, height),
+            cosmic::iced::widget::lazy(
+                (preset.id, width.to_bits(), self.gallery_revision),
+                move |_| self.preset_thumbnail(preset, height),
+            )
+            .into(),
             line(preset.profile.name.clone(), 14., FG),
         ];
         if self.profiles.picture_missing(preset.id) {
@@ -780,9 +785,11 @@ impl Settings {
     }
 
     /// A style as a small desktop, including the chosen accent on the bars.
-    fn style_specimen(&self, family: Family, look: &Look, width: f32) -> Element<'_, Message> {
+    fn style_specimen(&self, family: Family, look: &Look, width: f32) -> Element<'static, Message> {
         let spec = family.spec();
-        let seed = self.look_accent(look, family).unwrap_or_else(|| family.accent());
+        let seed = self
+            .look_accent(look, family)
+            .unwrap_or_else(|| family.accent());
         // The bars paint the window background, at the style's own tone.
         let tone = {
             let [r, g, b] =
@@ -843,7 +850,7 @@ impl Settings {
         &self,
         profile: &crate::desktop::profiles::Profile,
         width: f32,
-    ) -> Option<Element<'_, Message>> {
+    ) -> Option<Element<'static, Message>> {
         let config = self.named_config(profile)?;
         let family = config.appearance.family?;
         let bars = profile.panel.as_ref()?;
@@ -895,7 +902,7 @@ impl Settings {
         tone: Color,
         (top, bottom): ([u8; 3], [u8; 3]),
         width: f32,
-    ) -> Element<'_, Message> {
+    ) -> Element<'static, Message> {
         let roles = config.theme_roles().expect("a family is set");
         let card = roles.card;
         let (border_width, shadow) = {
@@ -1106,6 +1113,32 @@ impl Settings {
     }
 
     /// A ready-made theme to choose: its small desktop, name and description.
+    /// Reserve the final geometry immediately so scrolling and keyboard targets stay
+    /// stable. Warm images one short scroll ahead and reuse each tree on later frames.
+    fn gallery_specimen<'a>(
+        &'a self,
+        id: &'static str,
+        width: f32,
+        build: impl Fn() -> Element<'static, Message> + 'a,
+    ) -> Element<'a, Message> {
+        let content: Element<'a, Message> = if self.gallery_visible.contains(id) {
+            cosmic::iced::widget::lazy((id, width.to_bits(), self.gallery_revision), move |_| {
+                build()
+            })
+            .into()
+        } else {
+            cosmic::iced::widget::space()
+                .width(width)
+                .height((width * 0.62).round())
+                .into()
+        };
+        cosmic::iced::widget::sensor(content)
+            .key(id)
+            .anticipate(240.)
+            .on_show(move |_| Message::GalleryVisible(id))
+            .into()
+    }
+
     fn theme_tile(
         &self,
         preset: &'static crate::desktop::profiles::Preset,
@@ -1119,9 +1152,10 @@ impl Settings {
         } else {
             cosmic::iced::widget::space().into()
         };
-        let specimen = self
-            .theme_specimen(&preset.profile, width - 16.)
-            .unwrap_or_else(|| cosmic::iced::widget::space().into());
+        let specimen = self.gallery_specimen(preset.id, width - 16., move || {
+            self.theme_specimen(&preset.profile, width - 16.)
+                .unwrap_or_else(|| cosmic::iced::widget::space().into())
+        });
         container(
             button::custom(
                 column::with_children(vec![
@@ -1154,6 +1188,7 @@ impl Settings {
     /// ready-made theme is chosen or applied, that theme's tile is marked
     /// instead of its style's.
     fn style_tile(&self, family: Family, look: &Look, width: f32) -> Element<'_, Message> {
+        let look = *look;
         let editor = &self.profiles;
         let named = matches!(editor.selection(), Selection::Preset(id) if themes::is_named(id));
         let selected = *editor.selection() == Selection::Preset(family.preset())
@@ -1175,7 +1210,9 @@ impl Settings {
         container(
             button::custom(
                 column::with_children(vec![
-                    self.style_specimen(family, look, width - 16.),
+                    self.gallery_specimen(family.preset(), width - 16., move || {
+                        self.style_specimen(family, &look, width - 16.)
+                    }),
                     row::with_children(vec![
                         container(line(family.title(), 14., FG))
                             .width(Length::Fill)

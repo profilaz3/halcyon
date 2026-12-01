@@ -122,7 +122,7 @@ impl Settings {
             Pick::Wallpaper(name) => bundled_handle(name),
             Pick::Look(Selection::Preset(id)) => bundled_name(profile)
                 .and_then(bundled_handle)
-                .or_else(|| look_image(id, true)),
+                .or_else(|| look_image(id)),
             _ => bundled_name(profile).and_then(bundled_handle).or_else(|| {
                 editor
                     .studio

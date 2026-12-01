@@ -712,29 +712,36 @@ const CLEAN_RECORD: &str = r##"{
 /// The built-in presets in display order: the starter looks, then the
 /// quick switch. Pure data: no files are read.
 pub fn presets() -> Vec<Preset> {
-    LOOKS
-        .iter()
-        .map(|look| {
-            let mut profile =
-                import(record(look).to_string().as_bytes()).expect("built-in presets are valid");
-            if with_activity(look.id)
-                && let Some(panel) = profile.panel.as_mut()
-            {
-                panel.include_applets = vec![crate::activity_island::APPLET_ID];
-            }
-            finish_profile(look.id, &mut profile);
-            Preset {
-                id: look.id,
-                description: look.description,
-                profile,
-            }
-        })
-        .chain(std::iter::once(Preset {
-            id: CLEAN,
-            description: "Hide all widgets and let the dock hide. Handy for screen sharing.",
-            profile: import(CLEAN_RECORD.as_bytes()).expect("built-in presets are valid"),
-        }))
-        .collect()
+    starter_presets().to_vec()
+}
+
+fn starter_presets() -> &'static [Preset] {
+    static PRESETS: std::sync::OnceLock<Vec<Preset>> = std::sync::OnceLock::new();
+    PRESETS.get_or_init(|| {
+        LOOKS
+            .iter()
+            .map(|look| {
+                let mut profile = import(record(look).to_string().as_bytes())
+                    .expect("built-in presets are valid");
+                if with_activity(look.id)
+                    && let Some(panel) = profile.panel.as_mut()
+                {
+                    panel.include_applets = vec![crate::activity_island::APPLET_ID];
+                }
+                finish_profile(look.id, &mut profile);
+                Preset {
+                    id: look.id,
+                    description: look.description,
+                    profile,
+                }
+            })
+            .chain(std::iter::once(Preset {
+                id: CLEAN,
+                description: "Hide all widgets and let the dock hide. Handy for screen sharing.",
+                profile: import(CLEAN_RECORD.as_bytes()).expect("built-in presets are valid"),
+            }))
+            .collect()
+    })
 }
 
 /// Additional studio layouts do not change the first-run wizard's choices.
@@ -921,7 +928,10 @@ pub fn preset(id: &str) -> Option<Preset> {
         .iter()
         .find(|(old, _)| *old == id)
         .map_or(id, |(_, new)| new);
-    presets().into_iter().find(|preset| preset.id == id)
+    starter_presets()
+        .iter()
+        .find(|preset| preset.id == id)
+        .cloned()
 }
 
 /// The bundled wallpaper a look shows, by palette name.

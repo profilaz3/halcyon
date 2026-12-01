@@ -87,6 +87,7 @@ pub struct ToolsEditor {
     art_loading: bool,
     querying: bool,
     pub note: Result<notes::Note, String>,
+    note_loaded: bool,
     pub content: text_editor::Content,
     history: note_history::History,
     /// The saved text this editor started from.
@@ -109,12 +110,15 @@ pub struct ToolsEditor {
 
 impl Default for ToolsEditor {
     fn default() -> Self {
-        let note = notes::load();
-        let text = note
-            .as_ref()
-            .map(|note| note.text.clone())
-            .unwrap_or_default();
+        // A recovered draft participates in Save and Close on every page. A
+        // clean note only needs to be opened when someone visits Notes.
         let draft = notes::load_draft();
+        let note_loaded = draft.is_some();
+        let note = if note_loaded {
+            notes::load()
+        } else {
+            Ok(notes::Note::default())
+        };
         let mut editor = Self {
             market_symbols: String::new(),
             market_alert_drafts: Default::default(),
@@ -133,10 +137,11 @@ impl Default for ToolsEditor {
             art: None,
             art_loading: false,
             querying: false,
-            content: text_editor::Content::with_text(&text),
+            content: text_editor::Content::new(),
             history: note_history::History::default(),
-            base: text,
+            base: String::new(),
             note,
+            note_loaded,
             problem: None,
             conflict: None,
             restored: false,
@@ -244,9 +249,10 @@ impl ToolsEditor {
     /// session, and the note unless it has unsaved edits here.
     pub fn refresh(&mut self) {
         self.focus = focus::Session::load();
-        if self.saving() {
+        if self.saving() || (!self.note_loaded && self.tab != Widget::Notes) {
             return;
         }
+        self.note_loaded = true;
         let note = notes::load();
         if note == self.note {
             return;

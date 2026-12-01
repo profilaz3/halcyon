@@ -26,6 +26,7 @@ mod library;
 pub mod mix;
 pub mod packages;
 mod plan;
+pub(crate) use plan::active_constellation;
 mod presets;
 pub mod themes;
 

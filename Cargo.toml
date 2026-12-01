@@ -16,6 +16,9 @@ bundled-magnifying-dock = true
 name = "halcyon"
 path = "src/main.rs"
 
+[build-dependencies]
+image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg"] }
+
 [dependencies]
 dock-islands-core = { path = "companion/dock-islands-core" }
 # Reuse libcosmic's already locked icon resolver for selected-theme specimens.

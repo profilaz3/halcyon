@@ -72,13 +72,10 @@ fn bundled_name(profile: &crate::desktop::profiles::Profile) -> Option<&str> {
     }
 }
 mod images;
-#[cfg(test)]
-pub(in crate::settings) use images::prepare as prepare_look_images;
 /// A look's tile when Halcyon's pictures aren't installed.
 pub(in crate::settings) const PICTURE_MISSING: &str = "Picture not installed";
-pub(in crate::settings) use images::{load as load_look_images, ready as look_images_ready};
-pub(super) fn look_image(id: &str, wallpaper: bool) -> Option<cosmic::widget::image::Handle> {
-    images::look(id, wallpaper)
+pub(super) fn look_image(id: &str) -> Option<cosmic::widget::image::Handle> {
+    images::look(id)
 }
 fn bundled_handle(name: &str) -> Option<cosmic::widget::image::Handle> {
     images::bundled(name)
@@ -1076,11 +1073,11 @@ impl Settings {
 
     /// A miniature desktop: the look's wallpaper (or style colors) with its
     /// widget cards where the layout puts them.
-    pub(crate) fn preset_thumbnail<'a>(
-        &'a self,
-        preset: &'a Preset,
+    pub(crate) fn preset_thumbnail(
+        &self,
+        preset: &Preset,
         height: f32,
-    ) -> Element<'a, Message> {
+    ) -> Element<'static, Message> {
         // Render the actual recipe. The old baked desktop images all used
         // one composition, so they cannot represent purpose-led setups.
         let starter =
@@ -1113,7 +1110,7 @@ impl Settings {
         specimen.widget_displays.clear();
         let geometry = scene_geometry(specimen, &config);
         // A starter look shows its own wallpaper; a style shows its colors.
-        let wallpaper = look_image(preset.id, true)
+        let wallpaper = look_image(preset.id)
             .or_else(|| bundled_name(&preset.profile).and_then(bundled_handle))
             .or_else(|| {
                 family
@@ -1121,6 +1118,9 @@ impl Settings {
                     .then(|| self.profiles.home_image().cloned())
                     .flatten()
             });
+        let id = preset.id;
+        let dock_autohide = preset.profile.dock.as_ref().and_then(|dock| dock.autohide);
+        let applets = has_islands.then(|| self.profiles.installed.applets.clone());
         responsive(move |bounds| {
             let scale = (bounds.width / geometry.screen[0]).min(bounds.height / geometry.screen[1]);
             let screen = [geometry.screen[0] * scale, geometry.screen[1] * scale];
@@ -1183,7 +1183,7 @@ impl Settings {
                 } else {
                     Color::from_rgba(0.08, 0.09, 0.11, 0.92)
                 };
-                if has_islands && let Some(draft) = &panel {
+                if let (Some(applets), Some(draft)) = (&applets, &panel) {
                     let mut draft = draft.clone();
                     draft.set_background(crate::desktop::panels::Background::Color([
                         bar_fill.r, bar_fill.g, bar_fill.b,
@@ -1191,7 +1191,7 @@ impl Settings {
                     let rendered = super::desktop::preview::bars(
                         installed,
                         vec![&draft],
-                        &self.profiles.installed.applets,
+                        applets,
                         None,
                         screen,
                         scale,
@@ -1202,7 +1202,7 @@ impl Settings {
                         container(stack(rendered).width(screen[0]).height(screen[1]))
                             .id(cosmic::widget::Id::new(format!(
                                 "starter-islands-panel-{}",
-                                preset.id
+                                id
                             )))
                             .into(),
                     );
@@ -1221,14 +1221,14 @@ impl Settings {
                         )
                         .id(cosmic::widget::Id::new(format!(
                             "starter-standard-panel-{}",
-                            preset.id
+                            id
                         ))))
                         .position(Point::ORIGIN)
                         .into(),
                     );
                 }
                 if !matches!(
-                    preset.profile.dock.as_ref().and_then(|d| d.autohide),
+                    dock_autohide,
                     Some(crate::desktop::panels::AutoHide::Always)
                 ) {
                     layers.push(
@@ -2213,11 +2213,22 @@ impl Settings {
             .align_y(Alignment::Center)
             .into(),
         ];
-        let current = looks::matching_parts(profile, |domain| editor.included(domain));
+        use crate::settings::profiles::Parts;
+        let offers_constellation = editor.installed.constellations
+            && domains
+                .iter()
+                .any(|domain| !Parts::KeepConstellation.includes(*domain))
+            && domains
+                .iter()
+                .any(|domain| Parts::KeepConstellation.includes(*domain));
+        let choices = Parts::ALL
+            .into_iter()
+            .filter(|choice| *choice != Parts::KeepConstellation || offers_constellation);
+        let current =
+            looks::matching_parts(profile, choices.clone(), |domain| editor.included(domain));
         rows.push(
             row::with_children(
-                crate::settings::profiles::Parts::ALL
-                    .into_iter()
+                choices
                     .map(|choice| {
                         let selected = current == Some(choice);
                         button::custom(label(choice.title(), 12., FG))
@@ -2234,6 +2245,18 @@ impl Settings {
             .wrap()
             .into(),
         );
+        if current == Some(Parts::KeepConstellation) {
+            let name = editor
+                .constellation_name
+                .as_deref()
+                .unwrap_or("your current Constellation");
+            rows.push(label(format!("COSMIC keeps the colors and wallpaper from {name}. Halcyon applies the parts selected below."), 13., MUTED));
+            rows.push(
+                button::text("Choose a Constellation in COSMIC Settings")
+                    .on_press(Message::OpenDesktop("appearance"))
+                    .into(),
+            );
+        }
         // On a short window each chip is one line, so every part shows
         // without scrolling.
         let short = self.window.height > 0. && self.window.height < 760.;
@@ -3132,32 +3155,29 @@ mod image_tests {
     #[test]
     fn look_handles_reuse_the_same_decoded_pixels() {
         use cosmic::widget::image::Handle;
-        images::prepare();
         for id in ["halcyon", "calm", "evening", "focus", "paper", "rose"] {
-            for wallpaper in [false, true] {
-                let first = look_image(id, wallpaper).unwrap();
-                let second = look_image(id, wallpaper).unwrap();
-                assert_eq!(first.id(), second.id());
-                let (
-                    Handle::Rgba {
-                        pixels: a,
-                        width,
-                        height,
-                        ..
-                    },
-                    Handle::Rgba { pixels: b, .. },
-                ) = (&first, &second)
-                else {
-                    panic!("decoded pixels");
-                };
-                assert_eq!(
-                    a.as_ptr(),
-                    b.as_ptr(),
-                    "handles share the only cached pixel buffer"
-                );
-                assert_eq!(a.len(), *width as usize * *height as usize * 4);
-            }
+            let first = look_image(id).unwrap();
+            let second = look_image(id).unwrap();
+            assert_eq!(first.id(), second.id());
+            let (
+                Handle::Rgba {
+                    pixels: a,
+                    width,
+                    height,
+                    ..
+                },
+                Handle::Rgba { pixels: b, .. },
+            ) = (&first, &second)
+            else {
+                panic!("decoded pixels");
+            };
+            assert_eq!(
+                a.as_ptr(),
+                b.as_ptr(),
+                "handles share the only cached pixel buffer"
+            );
+            assert_eq!(a.len(), *width as usize * *height as usize * 4);
         }
-        assert!(look_image("unknown", true).is_none());
+        assert!(look_image("unknown").is_none());
     }
 }

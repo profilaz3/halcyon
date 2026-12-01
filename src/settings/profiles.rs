@@ -73,15 +73,23 @@ pub enum Parts {
     /// Everything except where things sit: the widget layout, the panel
     /// and the dock.
     KeepLayout,
+    /// Leave the active native theme and background in COSMIC’s hands.
+    KeepConstellation,
 }
 
 impl Parts {
-    pub const ALL: [Self; 3] = [Self::Everything, Self::OnlyColors, Self::KeepLayout];
+    pub const ALL: [Self; 4] = [
+        Self::Everything,
+        Self::OnlyColors,
+        Self::KeepLayout,
+        Self::KeepConstellation,
+    ];
     pub const fn title(self) -> &'static str {
         match self {
             Self::Everything => "Everything",
             Self::OnlyColors => "Only the colors",
             Self::KeepLayout => "Keep my layout",
+            Self::KeepConstellation => "Keep my Constellation",
         }
     }
     pub const fn id(self) -> &'static str {
@@ -89,6 +97,7 @@ impl Parts {
             Self::Everything => "looks-parts-everything",
             Self::OnlyColors => "looks-parts-colors",
             Self::KeepLayout => "looks-parts-layout",
+            Self::KeepConstellation => "looks-parts-constellation",
         }
     }
     /// Whether this choice includes `domain`.
@@ -96,6 +105,7 @@ impl Parts {
         match self {
             Self::Everything => true,
             Self::OnlyColors => matches!(domain, Domain::Appearance | Domain::WidgetStyle),
+            Self::KeepConstellation => !matches!(domain, Domain::Appearance | Domain::Wallpaper),
             Self::KeepLayout => {
                 !matches!(domain, Domain::WidgetLayout | Domain::Panel | Domain::Dock)
             }
@@ -601,6 +611,7 @@ pub struct ProfilesEditor {
     pub custom: Option<String>,
     pub custom_surfaces: BTreeSet<Domain>,
     pub installed: Installed,
+    pub constellation_name: Option<String>,
     presets: Vec<Preset>,
     /// `None` before the first read.
     library: Option<Result<Vec<ProfileEntry>, String>>,
@@ -723,18 +734,32 @@ impl ProfilesEditor {
         let bundled = self.store().map(wallpaper::bundled_dir).unwrap_or_default();
         self.islands = self.store().is_some_and(profiles::islands_available);
         let islands = self.islands;
-        let looks = profiles::studio_presets();
+        // Credits, fixed recipes and adaptive variants are immutable. Fit
+        // fresh copies to this desktop each time the catalogue opens.
+        static LOOKS: std::sync::OnceLock<Vec<Preset>> = std::sync::OnceLock::new();
+        static STYLES: std::sync::OnceLock<Vec<Preset>> = std::sync::OnceLock::new();
+        let looks = LOOKS.get_or_init(|| {
+            profiles::studio_presets()
+                .into_iter()
+                .map(profiles::discovery::credited)
+                .collect()
+        });
+        let styles = STYLES.get_or_init(|| {
+            profiles::themes::presets()
+                .into_iter()
+                .chain(profiles::adaptive::presets())
+                .collect()
+        });
         self.missing_pictures = looks
             .iter()
             .filter(|preset| profiles::missing(preset, &bundled, islands).is_some())
             .map(|preset| preset.id)
             .collect();
         self.presets = looks
-            .into_iter()
-            .map(profiles::discovery::credited)
+            .iter()
+            .cloned()
             .map(|preset| profiles::fitted(preset, config, &bundled, islands))
-            .chain(profiles::themes::presets())
-            .chain(profiles::adaptive::presets())
+            .chain(styles.iter().cloned())
             .collect();
     }
     /// Whether the built-in look `id` comes without its picture, because
@@ -1305,6 +1330,14 @@ impl ProfilesEditor {
         self.replan_with(true);
     }
     fn replan_with(&mut self, retained: bool) {
+        self.constellation_name = if self.installed.constellations
+            && self.excluded.contains(&Domain::Appearance)
+            && self.excluded.contains(&Domain::Wallpaper)
+        {
+            self.store().and_then(profiles::active_constellation)
+        } else {
+            None
+        };
         self.stale = self.session_review;
         if self.store().is_none() {
             self.plan = None;

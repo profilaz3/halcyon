@@ -181,10 +181,11 @@ pub(super) fn part_note(profile: &Profile, domain: Domain) -> String {
 /// The quick choice that matches the parts now included, if any.
 pub(super) fn matching_parts(
     profile: &Profile,
+    mut choices: impl Iterator<Item = Parts>,
     included: impl Fn(Domain) -> bool,
 ) -> Option<Parts> {
     let domains = profile.domains();
-    Parts::ALL.into_iter().find(|choice| {
+    choices.find(|choice| {
         domains
             .iter()
             .all(|domain| choice.includes(*domain) == included(*domain))
