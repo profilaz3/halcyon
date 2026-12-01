@@ -229,11 +229,9 @@ impl Settings {
     ) -> Element<'a, Message> {
         let height = ((width - 16.) * 9. / 16.).round();
         let mut parts = vec![
-            cosmic::iced::widget::lazy(
-                (preset.id, width.to_bits(), self.gallery_revision),
-                move |_| self.preset_thumbnail(preset, height),
-            )
-            .into(),
+            self.gallery_tile(preset.id, width - 16., height, move || {
+                self.preset_thumbnail(preset, height)
+            }),
             line(preset.profile.name.clone(), 14., FG),
         ];
         if self.profiles.picture_missing(preset.id) {
@@ -1113,26 +1111,38 @@ impl Settings {
     }
 
     /// A ready-made theme to choose: its small desktop, name and description.
-    /// Reserve the final geometry immediately so scrolling and keyboard targets stay
-    /// stable. Warm images one short scroll ahead and reuse each tree on later frames.
+    /// Reuse this illustration while a scroll only changes its position.
+    fn gallery_tile<'a>(
+        &'a self,
+        id: &'static str,
+        width: f32,
+        height: f32,
+        build: impl Fn() -> Element<'static, Message> + 'a,
+    ) -> Element<'a, Message> {
+        // Iced's lazy widget advertises Shrink until its tree exists. Reserve
+        // the image dimensions so short labels cannot shrink a whole scene.
+        container(cosmic::iced::widget::lazy(
+            (id, width.to_bits(), self.gallery_revision),
+            move |_| build(),
+        ))
+        .width(width)
+        .height(height)
+        .into()
+    }
+
+    /// Reserve the finished image dimensions. Warm an illustration a short
+    /// scroll ahead of the viewport. Once ready, it needs no further sensor.
     fn gallery_specimen<'a>(
         &'a self,
         id: &'static str,
         width: f32,
         build: impl Fn() -> Element<'static, Message> + 'a,
     ) -> Element<'a, Message> {
-        let content: Element<'a, Message> = if self.gallery_visible.contains(id) {
-            cosmic::iced::widget::lazy((id, width.to_bits(), self.gallery_revision), move |_| {
-                build()
-            })
-            .into()
-        } else {
-            cosmic::iced::widget::space()
-                .width(width)
-                .height((width * 0.62).round())
-                .into()
-        };
-        cosmic::iced::widget::sensor(content)
+        let height = (width * 0.62).round();
+        if self.gallery_visible.contains(id) {
+            return self.gallery_tile(id, width, height, build);
+        }
+        cosmic::iced::widget::sensor(cosmic::iced::widget::space().width(width).height(height))
             .key(id)
             .anticipate(240.)
             .on_show(move |_| Message::GalleryVisible(id))
@@ -1414,6 +1424,49 @@ mod tests {
     use super::*;
     use crate::native_test::Native;
     use cosmic::{Application, iced::Size};
+
+    #[test]
+    fn gallery_images_keep_their_size_and_build_once_after_entering_view() {
+        let name = "settings::view::themes::tests::gallery_images_keep_their_size_and_build_once_after_entering_view";
+        if crate::displays::test_support::isolated(name) {
+            return;
+        }
+        use std::cell::Cell;
+        fn tile<'a>(app: &'a Settings, builds: &'a Cell<u32>) -> Element<'a, Message> {
+            let image = app.gallery_specimen("sample", 220., move || {
+                builds.set(builds.get() + 1);
+                container(cosmic::iced::widget::space())
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .id("painted-image")
+                    .into()
+            });
+            column::with_children(vec![image, label("X", 14., FG)]).into()
+        }
+        let (mut app, _) = Settings::init(cosmic::app::Core::default(), Page::Themes);
+        let builds = Cell::new(0);
+        let mut native = Native::new(Size::new(400., 300.));
+        let (messages, _) = native.event(
+            tile(&app, &builds),
+            cosmic::iced::Event::Window(cosmic::iced::window::Event::RedrawRequested(
+                std::time::Instant::now(),
+            )),
+            cosmic::iced::Point::ORIGIN,
+        );
+        assert_eq!(builds.get(), 0);
+        assert!(
+            messages
+                .iter()
+                .any(|message| matches!(message, Message::GalleryVisible("sample")))
+        );
+        for message in messages {
+            let _ = app.update(message);
+        }
+        let bounds = native.bounds(tile(&app, &builds), "painted-image");
+        assert_eq!((bounds.width, bounds.height), (220., 136.));
+        native.render(tile(&app, &builds), &cosmic::Theme::dark());
+        assert_eq!(builds.get(), 1);
+    }
 
     #[test]
     fn surface_styles_open_from_search_and_preview_without_applying() {
