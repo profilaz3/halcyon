@@ -62,9 +62,13 @@ impl Settings {
             .into(),
         );
         // Your real wallpaper, bars and widgets; every object opens its editor.
-        let height = (self.content_width() * 0.4)
-            .clamp(200., 340.)
-            .min(self.preview_cap());
+        let height = if self.content_width() >= 820. {
+            (self.stage_width() * 0.625).clamp(220., self.window.height.max(520.) * 0.52)
+        } else {
+            (self.content_width() * 0.4)
+                .clamp(200., 340.)
+                .min(self.preview_cap() - 2. * super::gallery::PREVIEW_INSET)
+        };
         let scene = match self.profiles.preview() {
             Some(preview) => self.profile_scene(preview.clone(), height, true, true),
             None => self.placement_picture(height, false),
@@ -75,26 +79,35 @@ impl Settings {
             parts.push(self.setup_card());
         }
         parts.extend(self.updated_card());
-        parts.extend(self.widgets_stopped_banner(!setup));
+        if !setup {
+            parts.extend(self.widgets_stopped_banner(true));
+        }
         if self.displays.outputs().len() > 1 {
             parts.push(self.monitor_overview());
         }
-        parts.push(
-            column::with_children(vec![
-                container(scene)
-                    .id(cosmic::widget::Id::new("desktop-scene"))
-                    .width(Length::Fill)
-                    .into(),
-                // The places are yours; the words in the widgets are made up.
-                self.sample_note(
-                    "home-sample-note",
-                    Some("the widgets in this picture show example text."),
-                ),
-            ])
-            .spacing(6)
+        let preview = column::with_children(vec![
+            container(super::gallery::preview_mount(
+                scene,
+                self.settings_accent(),
+                self.placement.screen(),
+                height,
+            ))
+            .id(cosmic::widget::Id::new("desktop-scene"))
+            .width(Length::Fill)
             .into(),
-        );
-        parts.push(self.widgets_page());
+            self.sample_note(
+                "home-sample-note",
+                Some("the widgets in this picture show example text."),
+            ),
+        ])
+        .spacing(8)
+        .into();
+        parts.push(super::adaptive::page(
+            preview,
+            self.widgets_page(),
+            [416., 388.],
+            super::adaptive::Pattern::Scene,
+        ));
         column::with_children(parts).spacing(20).into()
     }
 

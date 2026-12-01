@@ -2762,8 +2762,7 @@ fn ux_three_screens_keep_primary_actions_reachable_and_state_local() {
         send_settings(&mut app, Message::Page(Page::Overview));
         let size = Size::new(window.width, window.height - 48.);
         let mut native = Native::new(size);
-        // The Widgets landing is the picture with the widget list under it;
-        // wallpaper, panel and dock are sidebar roots of their own.
+        // The preview and widget controls share a row when the window has room.
         for id in ["canvas-start", "desktop-scene"] {
             let b = native.bounds(app.settings_view(), id);
             assert!(
@@ -2775,16 +2774,15 @@ fn ux_three_screens_keep_primary_actions_reachable_and_state_local() {
             );
         }
         let scene = native.bounds(app.settings_view(), "desktop-scene");
-        assert!(
-            scene.width > (size.width - app.sidebar_width()) * 0.8,
-            "the desktop picture gets the space: {scene:?}"
-        );
-        assert!(
-            native
-                .try_bounds(app.settings_view(), "desktop-widgets")
-                .is_some(),
-            "the widget list is part of the landing"
-        );
+        let widgets = native.bounds(app.settings_view(), "desktop-widgets");
+        if app.rail() {
+            assert!(scene.width >= (size.width - app.sidebar_width()) * 0.8);
+            assert!(scene.y + scene.height <= widgets.y, "{scene:?} {widgets:?}");
+        } else {
+            assert!(scene.width >= (size.width - app.sidebar_width()) * 0.5);
+            assert!(scene.x + scene.width <= widgets.x, "{scene:?} {widgets:?}");
+            assert!((scene.y - widgets.y).abs() <= 1., "{scene:?} {widgets:?}");
+        }
         native_click(&mut app, &mut native, "widget-open-clock");
         assert_eq!(app.page, Page::Clock);
         native_click(&mut app, &mut native, "settings-back");

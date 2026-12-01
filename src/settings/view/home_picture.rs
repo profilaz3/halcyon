@@ -354,7 +354,7 @@ fn tag<'a>(
 }
 
 /// A card for one tile or the chosen part's row.
-fn surface<'a>(selected: bool, accent: Color) -> cosmic::theme::Button {
+pub(super) fn surface<'a>(selected: bool, accent: Color) -> cosmic::theme::Button {
     let style = move |theme: &cosmic::Theme, hovered: bool, focused: bool| {
         let container = theme.current_container();
         cosmic::widget::button::Style {
@@ -390,7 +390,19 @@ impl Settings {
         let height = (width * 9. / 16.)
             .min((self.window.height - 395.).max(165.))
             .max(160.);
-        let picture = container(self.home_scene(height, selected, Picks::Select))
+        let side = width >= 860.;
+        let height = if side {
+            height.min(width * 0.66 * 9. / 16.)
+        } else {
+            height
+        };
+        let picture = super::gallery::preview_mount(
+            self.home_scene(height, selected, Picks::Select),
+            self.settings_accent(),
+            self.placement.screen(),
+            height,
+        );
+        let picture = container(picture)
             .id(cosmic::widget::Id::new("home-picture"))
             .width(Length::Fill);
         let header = if self.widgets_stopped() {
@@ -402,20 +414,38 @@ impl Settings {
             heading("Home", "Pick a part of the desktop to change it.")
         };
         let mut parts = vec![header];
-        // Settings opens here, so first-run setup and what's new wait here.
+        if side {
+            parts.push(
+                row::with_children(vec![
+                    container(picture).width(Length::FillPortion(2)).into(),
+                    container(self.home_tiles(selected, true))
+                        .width(Length::FillPortion(1))
+                        .into(),
+                ])
+                .spacing(14)
+                .align_y(Alignment::Start)
+                .into(),
+            );
+        } else {
+            parts.push(picture.into());
+        }
+        if let Some(page) = selected {
+            parts.push(self.home_detail(page));
+        }
         if !self.config.islands_offer_dismissed || self.panel_host() != Host::Switch {
             parts.push(self.islands_activation_card());
+        }
+        if !side {
+            parts.push(self.home_tiles(selected, false));
+        }
+        if side && self.open_sections.contains("home-directory") {
+            parts.push(self.home_shortcuts(selected, &TILES[QUICK_COUNT..], 3));
         }
         if self.offers_setup() {
             parts.push(self.setup_card());
         }
         parts.extend(self.updated_card());
         parts.extend(self.ignored_settings_banner());
-        parts.push(picture.into());
-        if let Some(page) = selected {
-            parts.push(self.home_detail(page));
-        }
-        parts.push(self.home_tiles(selected));
         // Status cards and the selected part can appear above the shortcut grid.
         let body = column::with_children(parts.into_iter().map(slot)).spacing(12);
         container(activate(body.into()))
@@ -929,48 +959,15 @@ impl Settings {
 
     /// Each shortcut shows its current state. A tile opens its
     /// page on one press; the picture and its card may be out of view.
-    fn home_tiles(&self, selected: Option<Page>) -> Element<'_, Message> {
-        let accent = self.settings_accent();
-        let columns = ((self.content_width() + 8.) / 158.).floor().clamp(1., 3.) as usize;
+    fn home_tiles(&self, selected: Option<Page>, side: bool) -> Element<'_, Message> {
+        let columns = if side {
+            1
+        } else {
+            ((self.content_width() + 8.) / 158.).floor().clamp(1., 3.) as usize
+        };
         let expanded = self.open_sections.contains("home-directory");
-        let tile = |page: Page| -> Element<'_, Message> {
-            let chosen = selected == Some(page);
-            button::custom(
-                column::with_children(vec![
-                    label(page.nav_title(), 13., FG),
-                    cosmic::widget::text::caption(self.part_state(page))
-                        .class(text_style(MUTED))
-                        .wrapping(cosmic::iced::widget::text::Wrapping::None)
-                        .into(),
-                ])
-                .spacing(2),
-            )
-            .id(cosmic::widget::Id::new(tile_id(page)))
-            .name(page.nav_title())
-            .selected(chosen)
-            .class(surface(chosen, accent))
-            .padding([9, 12])
-            .width(Length::Fill)
-            .on_press(Message::Page(page))
-            .into()
-        };
-        let tile_rows = |pages: &[Page]| -> Vec<Element<'_, Message>> {
-            pages
-                .chunks(columns)
-                .map(|chunk| {
-                    let mut line: Vec<_> = chunk.iter().copied().map(&tile).collect();
-                    line.resize_with(columns, || {
-                        cosmic::widget::space().width(Length::Fill).into()
-                    });
-                    cosmic::widget::row::with_children(line)
-                        .spacing(8)
-                        .width(Length::Fill)
-                        .into()
-                })
-                .collect()
-        };
         let (quick, more) = TILES.split_at(QUICK_COUNT);
-        let mut rows = tile_rows(quick);
+        let mut rows = vec![self.home_shortcuts(selected, quick, columns)];
         rows.push(
             button::text(if expanded {
                 "Fewer shortcuts"
@@ -981,13 +978,79 @@ impl Settings {
             .on_press(Message::ToggleSection("home-directory"))
             .into(),
         );
-        if expanded {
-            rows.extend(tile_rows(more));
+        if expanded && !side {
+            rows.push(self.home_shortcuts(selected, more, columns));
         }
         container(column::with_children(rows).spacing(8))
             .id(cosmic::widget::Id::new("home-tiles"))
             .width(Length::Fill)
             .into()
+    }
+
+    fn home_shortcuts(
+        &self,
+        selected: Option<Page>,
+        pages: &[Page],
+        columns: usize,
+    ) -> Element<'_, Message> {
+        let accent = self.settings_accent();
+        let tile = |page: Page| -> Element<'_, Message> {
+            let chosen = selected == Some(page);
+            let lines = column::with_children(vec![
+                text::body(page.nav_title())
+                    .size(14)
+                    .font(cosmic::font::semibold())
+                    .into(),
+                cosmic::widget::text::caption(self.part_state(page))
+                    .class(text_style(MUTED))
+                    .wrapping(cosmic::iced::widget::text::Wrapping::None)
+                    .ellipsize(cosmic::iced::advanced::text::Ellipsize::End(
+                        cosmic::iced::advanced::text::EllipsizeHeightLimit::Lines(1),
+                    ))
+                    .width(Length::Fill)
+                    .into(),
+            ])
+            .spacing(3)
+            .width(Length::Fill);
+            let body: Element<_> = if TILES[..QUICK_COUNT].contains(&page) {
+                let width = if columns == 1 { 82. } else { 44. };
+                let height = if columns == 1 { 54. } else { 36. };
+                let illustration = if page == Page::DesktopWallpaper {
+                    column::with_children(self.home_backdrop([width, height])).into()
+                } else {
+                    super::gallery::specimen(page, width, height)
+                };
+                row::with_children(vec![illustration, lines.into()])
+                    .spacing(10)
+                    .align_y(Alignment::Center)
+                    .into()
+            } else {
+                lines.into()
+            };
+            button::custom(body)
+                .id(cosmic::widget::Id::new(tile_id(page)))
+                .name(page.nav_title())
+                .selected(chosen)
+                .class(surface(chosen, accent))
+                .padding([9, 12])
+                .width(Length::Fill)
+                .on_press(Message::Page(page))
+                .into()
+        };
+        let rows = pages
+            .chunks(columns)
+            .map(|chunk| {
+                let mut line: Vec<_> = chunk.iter().copied().map(&tile).collect();
+                line.resize_with(columns, || {
+                    cosmic::widget::space().width(Length::Fill).into()
+                });
+                cosmic::widget::row::with_children(line)
+                    .spacing(8)
+                    .width(Length::Fill)
+                    .into()
+            })
+            .collect::<Vec<_>>();
+        column::with_children(rows).spacing(8).into()
     }
 
     /// How a part is set now, in a few words.

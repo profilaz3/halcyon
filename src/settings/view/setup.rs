@@ -18,11 +18,16 @@ impl Settings {
     /// The one way into first-run setup from Home. Choices kept with Set up
     /// later come back here too, not only in Changes.
     pub(super) fn setup_card(&self) -> Element<'_, Message> {
-        let (text, actions) = if self.setup_kept {
+        let offer_start = self.page == Page::Overview && self.widgets_stopped();
+        let (text, mut actions) = if self.setup_kept {
             (
                 detail_state(
                     "Finish setting up your desktop",
-                    "Your setup choices are kept. Nothing changes until you apply.",
+                    if offer_start {
+                        "Widgets are stopped. Your setup choices are saved."
+                    } else {
+                        "Your setup choices are kept. Nothing changes until you apply."
+                    },
                 ),
                 vec![
                     button::suggested("Resume setup")
@@ -37,20 +42,31 @@ impl Settings {
             (
                 detail_state(
                     "Set up your desktop",
-                    "Pick a look, your dock and panel, and widgets in four short steps. Nothing changes until you apply.",
+                    if offer_start {
+                        "Widgets are stopped. Start them now or open setup to choose your desktop layout."
+                    } else {
+                        "Pick a look, your dock and panel, and widgets in four short steps. Nothing changes until you apply."
+                    },
                 ),
                 vec![
                     button::text("Set up later")
                         .id(cosmic::widget::Id::new("setup-dismiss"))
                         .on_press(Message::SetupDismissed(true))
                         .into(),
-                    button::suggested("Start")
-                        .id(cosmic::widget::Id::new("setup-open"))
-                        .on_press(Message::OpenWizard)
-                        .into(),
+                    (if offer_start {
+                        button::text("Open setup")
+                    } else {
+                        button::suggested("Open setup")
+                    })
+                    .id(cosmic::widget::Id::new("setup-open"))
+                    .on_press(Message::OpenWizard)
+                    .into(),
                 ],
             )
         };
+        if offer_start {
+            actions.push(self.start_widgets_button());
+        }
         frame(
             split(
                 text,
@@ -120,7 +136,7 @@ impl Settings {
     }
 
     pub(super) fn start_widgets_button(&self) -> Element<'static, Message> {
-        button::standard("Start widgets")
+        button::suggested("Start widgets")
             .id(cosmic::widget::Id::new("widgets-start"))
             .on_press_maybe((!self.busy).then_some(Message::Background(true)))
             .into()

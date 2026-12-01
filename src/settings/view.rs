@@ -18,6 +18,7 @@ mod desktop_icons;
 mod edge_menu;
 pub(super) mod explain;
 pub(super) mod focus;
+mod gallery;
 pub(super) mod home;
 pub(super) mod home_picture;
 mod icon_packs;

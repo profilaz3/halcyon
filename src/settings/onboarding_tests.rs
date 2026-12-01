@@ -144,7 +144,7 @@ fn fresh_user_home_offers_setup_once_and_says_when_widgets_are_stopped() {
         assert!(canvas.y >= 0. && canvas.y + canvas.height <= size.height);
         assert!(!app.placement_active());
 
-        // Stopped: Home says so. Set up… is the card right above it.
+        // The setup card offers both actions together when widgets are stopped.
         let _ = app.update(Message::Service(Ok(ServiceState {
             running: false,
             startup: false,
@@ -164,6 +164,11 @@ fn fresh_user_home_offers_setup_once_and_says_when_widgets_are_stopped() {
                 .try_bounds(app.settings_view(), "widgets-setup")
                 .is_none()
         );
+        assert_eq!(
+            native.text_all(app.settings_view(), "Start widgets").len(),
+            1
+        );
+        assert_eq!(native.text_all(app.settings_view(), "Open setup").len(), 1);
         let before = std::fs::read(Config::path().unwrap()).unwrap();
         // Tests never start the real service: the preview seam turns it away.
         click(&mut app, &mut native, "widgets-start");
