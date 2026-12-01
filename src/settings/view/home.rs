@@ -45,18 +45,13 @@ impl Settings {
         // Arranging happens on the desktop itself; the same editor in this
         // window stays one click away, and each button says where it opens.
         let header = split(
-            heading(
-                "Widgets",
-                "Click a widget in the picture to change it. \
-                 Arrange widgets adds, removes and moves them on your desktop; \
-                 Arrange in this window moves them here.",
-            ),
+            heading("Widgets", "Select a widget in the preview to edit it."),
             row::with_children(vec![
                 button::text("Arrange in this window")
                     .id(cosmic::widget::Id::new("canvas-start"))
                     .on_press(Message::Canvas(crate::settings::canvas::Message::Start))
                     .into(),
-                button::suggested("Arrange widgets")
+                button::suggested("Arrange on desktop")
                     .leading_icon(icon::from_name("view-grid-symbolic").size(16))
                     .id(cosmic::widget::Id::new("arrange-widgets"))
                     .on_press_maybe((!self.busy).then_some(Message::ArrangeWidgets))

@@ -733,8 +733,8 @@ fn comfort_navigation_and_scene_shortcuts_are_reachable_without_writes() {
         }
     }
     assert_eq!(app.page, Page::Themes);
-    // The sidebar is the way in.
-    let entry = native.bounds(app.settings_view(), "nav-desktop-appearance");
+    native_click(&mut app, &mut native, "nav-appearance-menu");
+    let entry = native.bounds(app.settings_view(), "desktop-appearance");
     {
         use cosmic::iced::{Event, mouse};
         let point = entry.center();

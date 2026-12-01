@@ -116,7 +116,7 @@ impl Settings {
         let editor = &self.profiles;
         let look = self.look();
         let mut rows = vec![heading(
-            "Appearance",
+            "Styles and Looks",
             "Colors and styles for your desktop and apps. For a whole new desktop, start from a look.",
         )];
         // Like Looks: say so plainly, keep the raw error under Details in

@@ -55,14 +55,14 @@ fn search_result_paths_never_repeat_a_step() {
             .unwrap_or_else(|| panic!("{query} finds no {label}"))
             .crumb()
     };
-    assert_eq!(crumb("dark", "Mode"), "Appearance");
+    assert_eq!(crumb("dark", "Mode"), "Appearance › Styles and Looks");
     assert_eq!(
         crumb("dock spacing", "Spacing"),
-        "Dock › Corners, spacing and timing"
+        "Desktop › Dock › Corners, spacing and timing"
     );
     assert_eq!(
         crumb("window corners", "Window corners"),
-        "Windows › Corners, outline color and shadows"
+        "Desktop › Windows › Corners, outline color and shadows"
     );
 }
 

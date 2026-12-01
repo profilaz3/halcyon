@@ -79,7 +79,9 @@ impl Settings {
     pub(super) fn design_safe(page: Page) -> bool {
         matches!(
             page,
-            Page::DesktopWindows
+            Page::AppearanceMenu
+                | Page::DesktopMenu
+                | Page::DesktopWindows
                 | Page::DesktopWorkspaces
                 | Page::DesktopWindowRules
                 | Page::DesktopShortcuts

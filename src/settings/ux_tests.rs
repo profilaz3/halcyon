@@ -561,12 +561,13 @@ fn native_task_navigation_and_widget_switches_keep_layout_drafts() {
         assert_eq!(app.page, Page::Weather);
         click(&mut app, &mut native, "settings-back");
         assert_eq!(app.page, Page::Overview);
-        // Windows, Dock and Looks are sidebar roots of their own now.
-        click(&mut app, &mut native, "nav-desktop-windows");
+        // Open a task group, then its editor.
+        click(&mut app, &mut native, "nav-desktop-controls");
+        click(&mut app, &mut native, "desktop-windows");
         assert_eq!(app.page, Page::DesktopWindows);
         assert_eq!(
             app.nav_model.active_data::<Page>(),
-            Some(&Page::DesktopWindows)
+            Some(&Page::DesktopMenu)
         );
         let _ = app.update(Message::Page(Page::DesktopWorkspaces));
         assert_eq!(
@@ -576,7 +577,7 @@ fn native_task_navigation_and_widget_switches_keep_layout_drafts() {
         );
         assert_eq!(
             app.nav_model.active_data::<Page>(),
-            Some(&Page::DesktopWindows)
+            Some(&Page::DesktopMenu)
         );
         click(&mut app, &mut native, "nav-overview");
         assert_eq!(
@@ -584,15 +585,20 @@ fn native_task_navigation_and_widget_switches_keep_layout_drafts() {
             Page::Overview,
             "the root returns to the stable Widgets landing"
         );
-        click(&mut app, &mut native, "nav-desktop-dock");
+        click(&mut app, &mut native, "nav-desktop-controls");
+        click(&mut app, &mut native, "desktop-dock");
         assert_eq!(app.page, Page::DesktopDock);
         // Looks opens from Appearance, which stays lit in the sidebar.
-        click(&mut app, &mut native, "nav-themes");
+        click(&mut app, &mut native, "nav-appearance-menu");
+        click(&mut app, &mut native, "themes");
         click(&mut app, &mut native, "appearance-looks");
         assert_eq!(app.page, Page::DesktopProfiles);
         click(&mut app, &mut native, "presets-schedules");
         assert_eq!(app.page, Page::DesktopAutomation);
-        assert_eq!(app.nav_model.active_data::<Page>(), Some(&Page::Themes));
+        assert_eq!(
+            app.nav_model.active_data::<Page>(),
+            Some(&Page::AppearanceMenu)
+        );
         assert_eq!(app.back_title().as_deref(), Some("Looks"));
         assert!(
             native
@@ -653,22 +659,16 @@ fn split_sidebar_keyboard_navigation_keeps_focus_and_drafts() {
     // Arrows walk the root destinations, then the pinned Changes, and
     // retain focus across changes.
     for (name, page) in [
-        (Named::ArrowDown, Page::DesktopPanel),
-        (Named::ArrowDown, Page::DesktopDock),
-        (Named::ArrowDown, Page::ActivityIsland),
-        (Named::ArrowDown, Page::Themes),
-        (Named::ArrowDown, Page::DesktopAppearance),
-        (Named::ArrowDown, Page::DesktopWindows),
-        (Named::ArrowDown, Page::DesktopMotion),
+        (Named::ArrowDown, Page::AppearanceMenu),
+        (Named::ArrowDown, Page::DesktopMenu),
         (Named::ArrowDown, Page::General),
         (Named::ArrowDown, Page::Changes),
         (Named::ArrowUp, Page::General),
-        (Named::ArrowUp, Page::DesktopMotion),
-        (Named::ArrowUp, Page::DesktopWindows),
-        (Named::ArrowUp, Page::DesktopAppearance),
+        (Named::ArrowUp, Page::DesktopMenu),
+        (Named::ArrowUp, Page::AppearanceMenu),
         (Named::Home, Page::Home),
         (Named::ArrowUp, Page::Home),
-        (Named::ArrowDown, Page::DesktopWallpaper),
+        (Named::ArrowDown, Page::Overview),
         (Named::End, Page::Changes),
         (Named::ArrowDown, Page::Changes),
     ] {
@@ -2382,26 +2382,21 @@ fn ux_native_every_route_and_tab_renders_without_repeated_names() {
 }
 
 #[test]
-fn ux_native_nine_roots_and_every_old_route_resolves() {
+fn ux_native_five_roots_and_every_old_route_resolves() {
     assert_eq!(Page::SIDEBAR[0].1, &[Page::Home]);
     assert_eq!(
         Page::SIDEBAR[1].1,
         &[
-            Page::DesktopWallpaper,
-            Page::WeatherEffects,
             Page::Overview,
-            Page::DesktopPanel,
-            Page::DesktopDock,
-            Page::ActivityIsland,
-            Page::Themes,
-            Page::DesktopAppearance,
-            Page::DesktopWindows,
-            Page::DesktopMotion,
+            Page::AppearanceMenu,
+            Page::DesktopMenu,
             Page::General
         ]
     );
     let routes = [
         (Page::Home, Page::Home),
+        (Page::AppearanceMenu, Page::AppearanceMenu),
+        (Page::DesktopMenu, Page::DesktopMenu),
         (Page::Overview, Page::Overview),
         (Page::WidgetLayout, Page::Overview),
         (Page::Desktop, Page::Overview),
@@ -2878,9 +2873,7 @@ fn ux_native_overview_leads_with_arrange_widgets() {
         // The page intro is always shown, and says where each editor opens.
         let hint = native.text_all(
             app.settings_view(),
-            "Click a widget in the picture to change it. \
-             Arrange widgets adds, removes and moves them on your desktop; \
-             Arrange in this window moves them here.",
+            "Select a widget in the preview to edit it.",
         );
         assert_eq!(hint.len(), 1, "{:?}", native.all_text(app.settings_view()));
         assert_eq!(native.overflowing_text(app.settings_view()), Vec::new());

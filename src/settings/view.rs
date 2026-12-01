@@ -467,10 +467,6 @@ pub(super) fn nav_style(selected: bool, _accent: Color) -> cosmic::theme::Button
     }
 }
 
-/// Search context uses the same system accent as the rest of settings.
-pub(super) fn area_tint(_area: super::navigation::Area, accent: Color) -> Color {
-    accent
-}
 /// A good status, drawn in the theme's success colour.
 pub(super) const HEALTHY: Color = Color::from_rgb(0.45, 0.80, 0.55);
 /// A dot's colour in `theme`: the named colours take the theme's own text
@@ -696,6 +692,7 @@ impl Settings {
             Page::Tiles => self.tiles_page(),
             Page::General => self.general_page(),
             Page::Home => self.home_page(),
+            Page::AppearanceMenu | Page::DesktopMenu => self.settings_directory(),
             Page::DesktopDock | Page::DesktopPanel => {
                 column::with_children(vec![self.desktop_dock_header(), self.dock_workspace()])
                     .spacing(20)
@@ -941,8 +938,7 @@ impl Settings {
     /// Entries come from the shared nav model so selection, search and Back
     /// keep one source of truth.
     fn sidebar(&self, _accent: Color) -> Element<'_, Message> {
-        // Twelve roots, Search and Changes share a 600 px tall window, so
-        // the rail's labels sit on tight lines and its entries touch.
+        // Keep the icon and label together in the compact navigation.
         const RAIL_LINE: f32 = 14.;
         let rail = self.rail();
         let kept = self.kept_previews();
@@ -950,7 +946,7 @@ impl Settings {
             // The Changes entry has no place in the model.
             let active = self.nav_model.is_active(id) && self.page.sidebar() != Page::PINNED;
             let page = self.nav_model.data::<Page>(id).copied();
-            let waiting = page.is_some_and(|page| kept.iter().any(|item| item.root == page));
+            let waiting = page.is_some_and(|page| kept.iter().any(|item| item.root.menu() == page));
             let name = match page {
                 Some(page) if rail => page.rail_title(),
                 _ => self.nav_model.text(id).unwrap_or_default(),

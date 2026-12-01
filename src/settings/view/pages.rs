@@ -27,7 +27,7 @@ impl AppSettingsPage {
 
     pub fn title(self) -> &'static str {
         match self {
-            Self::Home => "Halcyon",
+            Self::Home => "App settings",
             Self::Operation => "Running and startup",
             Self::Interface => "Interface",
             Self::Privacy => "Privacy",
@@ -1860,7 +1860,10 @@ impl Settings {
                 false,
             ));
         column::with_children(vec![
-            heading("Halcyon", "How Halcyon starts, updates and behaves."),
+            heading(
+                Page::General.nav_title(),
+                "How Halcyon starts, updates and behaves.",
+            ),
             halcyon.into(),
         ])
         .spacing(16)

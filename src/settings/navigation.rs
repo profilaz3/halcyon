@@ -9,42 +9,6 @@ use cosmic::app::Task;
 #[path = "navigation_ux_tests.rs"]
 mod ux_regressions;
 
-/// What a page changes, used by navigation and search-result context.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Area {
-    Home,
-    Appearance,
-    Fonts,
-    Wallpaper,
-    Effects,
-    Widgets,
-    Panel,
-    Dock,
-    Island,
-    Windows,
-    Accessibility,
-    App,
-}
-
-impl Area {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Home => "Home",
-            Self::Appearance => "Appearance",
-            Self::Fonts => "Fonts and icons",
-            Self::Wallpaper => "Wallpaper",
-            Self::Effects => "Weather effects",
-            Self::Widgets => "Widgets",
-            Self::Panel => "Panel",
-            Self::Dock => "Dock",
-            Self::Island => "Activity island",
-            Self::Windows => "Windows",
-            Self::Accessibility => "Accessibility",
-            Self::App => "Halcyon",
-        }
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(super) enum SearchOpen {
     WidgetGlass,
@@ -158,7 +122,7 @@ impl SearchHit {
         };
         let section = self.section.filter(|_| self.advanced);
         let mut steps: Vec<&str> = Vec::new();
-        for step in [Some(self.page.area().label()), Some(page), section]
+        for step in [Some(self.page.menu().nav_title()), Some(page), section]
             .into_iter()
             .flatten()
         {
@@ -193,7 +157,7 @@ pub(super) const SIDEBAR: &str = "settings-sidebar";
 /// Scrolls the sidebar until the entry for `page` is in view.
 pub(super) fn reveal_in_sidebar(page: Page) -> Task<Message> {
     use cosmic::iced::runtime::{Action, task};
-    let root = page.sidebar();
+    let root = page.menu();
     let id = if root == Page::PINNED {
         "nav-changes".to_owned()
     } else {
@@ -736,8 +700,8 @@ const SEARCH: &[SearchHit] = &[
     .at("widget-corners"),
     hit(
         Page::Overview,
-        "Arrange widgets",
-        "layout drag drop move resize size width height placement position grid snap guides arrange",
+        "Arrange on desktop",
+        "arrange widgets layout drag drop move resize size width height placement position grid snap guides arrange",
         false,
     )
     .at("arrange-widgets")
@@ -1020,8 +984,8 @@ const SEARCH: &[SearchHit] = &[
     .names_page(),
     hit(
         Page::DesktopIcons,
-        "Icons on the desktop",
-        "desktop files icons trash home mounted drives size spacing",
+        "Desktop icons",
+        "icons on the desktop files folders trash home mounted drives size spacing",
         false,
     )
     .names_page(),
@@ -1499,6 +1463,11 @@ pub(super) fn probe(
 /// Row titles that are not settings, and why search leaves them out.
 #[cfg(test)]
 pub(super) const NOT_INDEXED: &[(&str, &str)] = &[
+    ("Panel and dock", "directory heading for Panel, Dock and Activity island"),
+    ("Halcyon", "service name shown while Running and startup checks its state"),
+    ("Workspace", "directory heading for windows, desktop icons and accessibility"),
+    ("Style", "directory heading for styles, glass, fonts and icons"),
+    ("Background", "directory heading for Wallpaper and Weather effects"),
     ("Desktop", "a heading on Wallpaper over Icons on the desktop, which has its own result"),
     ("Clock type", "a part of the day’s own value; search opens the Clock setting"),
     ("Clock weight", "a part of the day’s own value; search opens the Clock setting"),
@@ -1915,53 +1884,33 @@ pub fn search_id() -> cosmic::widget::Id {
 }
 
 impl Page {
-    /// Breadcrumb ownership also defines Alt+Left and search-result context.
-    /// Only the few detailed editors that open from a menu page go Back;
-    /// every other page is in the menu itself.
+    /// The parent used for a direct link when Back has no visit to return to.
     pub(super) fn parent(self) -> Option<Self> {
         match self.canonical() {
-            // Flat tabs and root landings have no parent.
             Self::Home
             | Self::Overview
-            | Self::Themes
-            | Self::DesktopWallpaper
-            | Self::WeatherEffects
-            | Self::DesktopPanel
-            | Self::DesktopDock
-            | Self::ActivityIsland
-            | Self::DesktopAppearance
-            | Self::DesktopWindows
-            | Self::DesktopMotion
+            | Self::AppearanceMenu
+            | Self::DesktopMenu
             | Self::General
             | Self::Changes => None,
-            // Detail editors that open from rows on Appearance.
-            // Looks and Time of day left the sidebar; Appearance leads to them.
+            Self::Themes
+            | Self::DesktopWallpaper
+            | Self::WeatherEffects
+            | Self::DesktopAppearance => Some(Self::AppearanceMenu),
+            Self::DesktopPanel
+            | Self::DesktopDock
+            | Self::ActivityIsland
+            | Self::DesktopWindows
+            | Self::DesktopMotion
+            | Self::DesktopIcons => Some(Self::DesktopMenu),
+            // The style gallery links to these editors.
             Self::Appearance | Self::DesktopProfiles | Self::DesktopAutomation => {
                 Some(Self::Themes)
             }
             Self::AdaptiveLooks => Some(Self::DesktopAutomation),
             Self::PendingChanges => Some(Self::Changes),
             Self::DesktopWindowRules | Self::DesktopShortcuts => Some(Self::DesktopWindows),
-            Self::DesktopIcons => Some(Self::DesktopWallpaper),
             _ => Some(Self::Overview),
-        }
-    }
-    /// The sidebar group a page belongs to, which also says what it changes.
-    pub(super) fn area(self) -> Area {
-        // The menu group a page sits in.
-        match self.sidebar() {
-            Self::Home => Area::Home,
-            Self::Themes => Area::Appearance,
-            Self::DesktopAppearance => Area::Fonts,
-            Self::DesktopWallpaper => Area::Wallpaper,
-            Self::WeatherEffects => Area::Effects,
-            Self::DesktopPanel => Area::Panel,
-            Self::DesktopDock => Area::Dock,
-            Self::ActivityIsland => Area::Island,
-            Self::DesktopWindows => Area::Windows,
-            Self::DesktopMotion => Area::Accessibility,
-            Self::General | Self::Changes => Area::App,
-            _ => Area::Widgets,
         }
     }
     pub(super) fn save_hint(self) -> &'static str {
@@ -2197,7 +2146,7 @@ mod tests {
         // Wallpaper itself stays where it was.
         assert_eq!(search("wallpaper")[0].page, Page::DesktopWallpaper);
         // A root of its own, counted where effects always were.
-        assert_eq!(Page::WeatherEffects.parent(), None);
+        assert_eq!(Page::WeatherEffects.parent(), Some(Page::AppearanceMenu));
         assert_eq!(Page::WeatherEffects.sidebar(), Page::WeatherEffects);
         assert_eq!(Page::WeatherEffects.usage_key(), "desktop-wallpaper");
         assert_eq!(Page::WeatherEffects.nav_title(), "Weather effects");
@@ -2251,7 +2200,7 @@ mod tests {
         for page in Page::ALL {
             // Every page lights exactly one menu entry.
             assert!(
-                entries.contains(&page.sidebar()) || page.sidebar() == Page::PINNED,
+                entries.contains(&page.menu()) || page.menu() == Page::PINNED,
                 "{page:?}"
             );
             let destination = match page {
@@ -2264,7 +2213,7 @@ mod tests {
             assert_eq!(Page::parse(page.key()), destination);
             // Back never leaves a page's own sidebar entry for another group.
             if let Some(parent) = page.parent() {
-                assert_eq!(parent.area(), page.area(), "{page:?}");
+                assert_eq!(parent.menu(), page.menu(), "{page:?}");
             }
         }
         assert_eq!(Page::parse("layout"), Page::Overview);
@@ -2285,7 +2234,7 @@ mod tests {
         assert_eq!(Page::parse("settings"), Page::General);
         assert_eq!(Page::parse("adaptive"), Page::DesktopAutomation);
         assert_eq!(Page::Calendar.parent(), Some(Page::Overview));
-        assert_eq!(Page::DesktopDock.parent(), None);
+        assert_eq!(Page::DesktopDock.parent(), Some(Page::DesktopMenu));
         assert_eq!(Page::DesktopWorkspaces.sidebar(), Page::DesktopWindows);
         // Looks and Time of day left the sidebar; Appearance leads to them.
         assert_eq!(Page::Moments.sidebar(), Page::Themes);
@@ -2297,16 +2246,9 @@ mod tests {
             entries,
             [
                 Page::Home,
-                Page::DesktopWallpaper,
-                Page::WeatherEffects,
                 Page::Overview,
-                Page::DesktopPanel,
-                Page::DesktopDock,
-                Page::ActivityIsland,
-                Page::Themes,
-                Page::DesktopAppearance,
-                Page::DesktopWindows,
-                Page::DesktopMotion,
+                Page::AppearanceMenu,
+                Page::DesktopMenu,
                 Page::General
             ]
         );
@@ -2316,9 +2258,9 @@ mod tests {
             assert_eq!(page.parent(), None, "{page:?}");
         }
         // Roots have no parent; detailed editors go Back to their root.
-        assert_eq!(Page::DesktopAppearance.parent(), None);
+        assert_eq!(Page::DesktopAppearance.parent(), Some(Page::AppearanceMenu));
         assert_eq!(Page::Moments.parent(), Some(Page::Themes));
-        assert_eq!(Page::DesktopMotion.parent(), None);
+        assert_eq!(Page::DesktopMotion.parent(), Some(Page::DesktopMenu));
         assert_eq!(
             Page::DesktopWindowRules.parent(),
             Some(Page::DesktopWindows)
@@ -2612,7 +2554,7 @@ pub(super) fn model(page: Page) -> cosmic::widget::nav_bar::Model {
 pub(super) fn select(model: &mut cosmic::widget::nav_bar::Model, page: Page) {
     let id = model
         .iter()
-        .find(|&id| model.data::<Page>(id) == Some(&page.sidebar()));
+        .find(|&id| model.data::<Page>(id) == Some(&page.menu()));
     if let Some(id) = id {
         model.activate(id);
     }
@@ -2895,10 +2837,7 @@ impl Settings {
     fn route_title(&self, route: &Route) -> String {
         match route.page {
             Page::General if route.report.is_some() => "Support report".into(),
-            Page::General => match route.app {
-                AppSettingsPage::Home => "Halcyon".into(),
-                page => page.tab_title().into(),
-            },
+            Page::General => route.app.tab_title().into(),
             Page::DesktopDock => match route.bar {
                 crate::desktop::panels::PanelKind::Dock => "Dock".into(),
                 crate::desktop::panels::PanelKind::Panel => "Panel".into(),

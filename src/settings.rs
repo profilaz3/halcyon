@@ -77,6 +77,8 @@ pub enum Page {
     /// The page Settings opens on: the whole desktop in one picture, with
     /// a tile for every part.
     Home,
+    AppearanceMenu,
+    DesktopMenu,
     Overview,
     WidgetLayout,
     PendingChanges,
@@ -142,31 +144,25 @@ pub enum Page {
     EdgeMenu,
 }
 impl Page {
-    /// Home, then one root per part of the desktop, each named for what it
-    /// changes; leaf routes keep their existing command keys.
+    /// Settings destinations shown in both the sidebar and compact rail.
     const SIDEBAR: [(Option<&'static str>, &'static [Self]); 2] = [
         (None, &[Self::Home]),
         (
             None,
             &[
-                Self::DesktopWallpaper,
-                Self::WeatherEffects,
                 Self::Overview,
-                Self::DesktopPanel,
-                Self::DesktopDock,
-                Self::ActivityIsland,
-                Self::Themes,
-                Self::DesktopAppearance,
-                Self::DesktopWindows,
-                Self::DesktopMotion,
+                Self::AppearanceMenu,
+                Self::DesktopMenu,
                 Self::General,
             ],
         ),
     ];
     /// Pinned below the roots, at the bottom of the sidebar.
     const PINNED: Self = Self::Changes;
-    const ALL: [Self; 42] = [
+    const ALL: [Self; 44] = [
         Self::Home,
+        Self::AppearanceMenu,
+        Self::DesktopMenu,
         Self::Overview,
         Self::WidgetLayout,
         Self::PendingChanges,
@@ -228,9 +224,19 @@ impl Page {
             page => page,
         }
     }
-    /// The sidebar root a page belongs to.
+    /// The navigation destination highlighted while an editor is open.
+    fn menu(self) -> Self {
+        let mut page = self.canonical();
+        while let Some(parent) = page.parent() {
+            page = parent;
+        }
+        page
+    }
+    /// The editing area. Preview ownership and Undo stay scoped to a part
+    /// of the desktop even when several parts share a menu.
     fn sidebar(self) -> Self {
         match self.canonical() {
+            Self::AppearanceMenu | Self::DesktopMenu => self,
             Self::Home => Self::Home,
             // Looks left the sidebar. Their pages stay, under Appearance,
             // which links to Time of day.
@@ -297,18 +303,19 @@ impl Page {
             Self::DesktopAppearance => "Fonts and icons",
             Self::DesktopWallpaper => "Wallpaper",
             Self::WeatherEffects => "Weather effects",
-            Self::Themes => "Appearance",
+            Self::Themes => "Styles and Looks",
             Self::DesktopProfiles => "Looks",
             Self::DesktopWindows => "Windows",
             Self::DesktopIcons => "Desktop icons",
             Self::DesktopMotion => "Accessibility",
-            Self::General => "Halcyon",
+            Self::General => "App settings",
             page => page.title(),
         }
     }
     /// The name in the narrow rail, short enough for one line.
     fn rail_title(self) -> &'static str {
         match self.sidebar() {
+            Self::General => "Settings",
             Self::ActivityIsland => "Island",
             Self::DesktopAppearance => "Fonts",
             Self::WeatherEffects => "Effects",
@@ -318,6 +325,8 @@ impl Page {
     fn nav_icon(self) -> &'static str {
         match self {
             Self::Home => "go-home-symbolic",
+            Self::AppearanceMenu => "preferences-color-symbolic",
+            Self::DesktopMenu => "preferences-desktop-display-symbolic",
             Self::Overview => "view-grid-symbolic",
             Self::Widgets => "view-grid-symbolic",
             Self::Appearance => "applications-graphics-symbolic",
@@ -357,6 +366,8 @@ impl Page {
     fn key(self) -> &'static str {
         match self {
             Self::Home => "home",
+            Self::AppearanceMenu => "appearance-menu",
+            Self::DesktopMenu => "desktop-controls",
             Self::Overview => "overview",
             Self::WidgetLayout => "layout",
             Self::PendingChanges => "pending",
@@ -403,6 +414,8 @@ impl Page {
     fn title(self) -> &'static str {
         match self {
             Self::Home => "Home",
+            Self::AppearanceMenu => "Appearance",
+            Self::DesktopMenu => "Desktop",
             Self::Overview => "Widgets",
             Self::WidgetLayout => "Arrange widgets",
             Self::PendingChanges => "Recover unfinished work",
@@ -422,7 +435,7 @@ impl Page {
             Self::Markets => "Markets",
             Self::Folder => "Folder",
             Self::Tiles => "Data tiles",
-            Self::General => "Halcyon",
+            Self::General => "App settings",
             Self::Desktop => "Desktop",
             Self::DesktopDock => "Dock",
             Self::DesktopPanel => "Panel",
@@ -430,9 +443,9 @@ impl Page {
             Self::DesktopAppearance => "Fonts and icons",
             Self::DesktopWallpaper => "Wallpaper",
             Self::WeatherEffects => "Weather effects",
-            Self::DesktopIcons => "Icons on the desktop",
+            Self::DesktopIcons => "Desktop icons",
             Self::DesktopProfiles => "Looks",
-            Self::Themes => "Appearance",
+            Self::Themes => "Styles and Looks",
             Self::DesktopWindows => "Windows",
             Self::DesktopWorkspaces => "Workspaces",
             Self::DesktopMotion => "Accessibility",
@@ -538,6 +551,8 @@ impl Page {
     fn icon(self) -> &'static str {
         match self {
             Self::Home => "go-home-symbolic",
+            Self::AppearanceMenu => "preferences-color-symbolic",
+            Self::DesktopMenu => "preferences-desktop-display-symbolic",
             Self::Overview => "preferences-desktop-display-symbolic",
             Self::WidgetLayout => "object-move-symbolic",
             Self::PendingChanges => "document-save-symbolic",
@@ -12183,11 +12198,10 @@ mod tests {
             );
             native_click(&mut app, &mut native, "wallpaper-open-weather");
             assert_eq!(app.page, Page::WeatherEffects);
-            // Weather is a root of its own, right after Wallpaper.
-            let wallpaper = native.bounds(app.settings_view(), "nav-desktop-wallpaper");
-            let weather = native.bounds(app.settings_view(), "nav-weather-effects");
-            let widgets = native.bounds(app.settings_view(), "nav-overview");
-            assert!(wallpaper.y < weather.y && weather.y < widgets.y);
+            assert_eq!(
+                app.nav_model.active_data::<Page>(),
+                Some(&Page::AppearanceMenu)
+            );
             native_reveal(&app, &mut native, "rain-controls");
             native.capture(
                 app.settings_view(),

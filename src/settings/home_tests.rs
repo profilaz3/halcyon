@@ -58,19 +58,8 @@ fn home_picture_picks_parts_and_opens_their_pages() {
     ) {
         return;
     }
-    // A tile for every sidebar root after Home, in sidebar order.
-    let roots: Vec<Page> = Page::SIDEBAR
-        .iter()
-        .flat_map(|(_, pages)| pages.iter().copied())
-        .filter(|page| *page != Page::Home)
-        .collect();
-    assert_eq!(PARTS.to_vec(), roots);
-    // The tiles are the same, with Looks after Appearance: it has no
-    // sidebar entry, and a whole new desktop is one tile away.
-    let mut tiles = roots.clone();
-    let after = tiles.iter().position(|p| *p == Page::Themes).unwrap() + 1;
-    tiles.insert(after, Page::DesktopProfiles);
-    assert_eq!(TILES.to_vec(), tiles);
+    assert!(PARTS.iter().all(|page| TILES.contains(page)));
+    assert!(TILES.contains(&Page::DesktopProfiles));
     let root = isolated_root();
     seed_island(&root);
     let mut app = open_isolated_editor(&root);
@@ -108,7 +97,14 @@ fn home_picture_picks_parts_and_opens_their_pages() {
                 "{tag} {id}: {b:?}"
             );
         }
-        // So is one tile per sidebar entry and Looks, inside the window's width.
+        if !app.open_sections.contains("home-directory") {
+            assert!(
+                native
+                    .try_bounds(app.settings_view(), "home-tile-desktop-motion")
+                    .is_none()
+            );
+            native_click(&mut app, &mut native, "home-directory");
+        }
         for page in TILES {
             let id = format!("home-tile-{}", page.key());
             let b = native.bounds(app.settings_view(), &id);
@@ -196,11 +192,17 @@ fn home_picture_picks_parts_and_opens_their_pages() {
         let mut native = crate::native_test::Native::new(size);
         for page in [Page::DesktopMotion, Page::DesktopAppearance] {
             send_settings(&mut app, Message::Page(Page::Home));
+            if !app.open_sections.contains("home-directory") {
+                native_click(&mut app, &mut native, "home-directory");
+            }
             native_click(&mut app, &mut native, &format!("home-tile-{}", page.key()));
             assert_eq!(app.page, page, "{size:?}");
         }
         // The dock opens on its own bar.
         send_settings(&mut app, Message::Page(Page::Home));
+        if !app.open_sections.contains("home-directory") {
+            native_click(&mut app, &mut native, "home-directory");
+        }
         native_click(&mut app, &mut native, "home-tile-desktop-dock");
         assert_eq!(app.page, Page::DesktopDock);
         assert_eq!(app.desktop.selected, PanelKind::Dock);
@@ -267,7 +269,7 @@ fn panel_dock_and_island_pages_open_from_the_sidebar() {
     assert!(app.rail());
     let mut native = crate::native_test::Native::new(Size::new(820., 600.));
     let text = native.all_text(app.settings_view());
-    for title in ["Home", "Panel", "Dock", "Island", "Effects"] {
+    for title in ["Home", "Widgets", "Appearance", "Desktop", "Settings"] {
         assert!(text.iter().any(|t| t == title), "{title}: {text:?}");
     }
     for (theme_name, theme) in home_themes() {
@@ -576,12 +578,10 @@ fn previews_only_act_on_their_own_page() {
     assert_eq!(app.page, Page::DesktopWallpaper);
 }
 
-// Fonts and icons is a sidebar root of its own, right after Appearance:
-// the sidebar opens it and lights it, it has no Back, and searching for
-// icons or fonts lands there. Captured at 1280x800 in dark.
+// Fonts and icons opens from the Appearance directory and from search.
 #[test]
-fn fonts_and_icons_is_a_sidebar_root_after_appearance() {
-    let name = "fonts_and_icons_is_a_sidebar_root_after_appearance";
+fn fonts_and_icons_opens_from_appearance_and_search() {
+    let name = "fonts_and_icons_opens_from_appearance_and_search";
     if desktop_test_child(
         name,
         DesktopEnv {
@@ -597,15 +597,9 @@ fn fonts_and_icons_is_a_sidebar_root_after_appearance() {
         .iter()
         .flat_map(|(_, pages)| pages.iter().copied())
         .collect();
-    let at = roots.iter().position(|page| *page == Page::Themes).unwrap();
-    assert_eq!(
-        roots.get(at + 1),
-        Some(&Page::DesktopAppearance),
-        "{roots:?}"
-    );
-    assert_eq!(Page::DesktopAppearance.sidebar(), Page::DesktopAppearance);
-    assert_eq!(Page::DesktopAppearance.parent(), None);
-    assert_eq!(Page::DesktopAppearance.root_title(), "Fonts and icons");
+    assert!(!roots.contains(&Page::DesktopAppearance));
+    assert!(roots.contains(&Page::AppearanceMenu));
+    assert_eq!(Page::DesktopAppearance.parent(), Some(Page::AppearanceMenu));
     // One record still covers the system appearance draft.
     assert_eq!(
         Page::DesktopAppearance.undo_group(),
@@ -620,79 +614,24 @@ fn fonts_and_icons_is_a_sidebar_root_after_appearance() {
     let mut native = crate::native_test::Native::new(size);
     let theme = cosmic::Theme::dark();
 
-    // The entry sits directly below Appearance, named in full.
-    let entry = |native: &mut crate::native_test::Native, app: &Settings, page: Page| {
-        native.bounds(app.settings_view(), &format!("nav-{}", page.key()))
-    };
-    let appearance = entry(&mut native, &app, Page::Themes);
-    let fonts = entry(&mut native, &app, Page::DesktopAppearance);
-    let windows = entry(&mut native, &app, Page::DesktopWindows);
-    assert!(
-        appearance.y < fonts.y && fonts.y < windows.y,
-        "{appearance:?} {fonts:?} {windows:?}"
-    );
-    for page in roots
-        .iter()
-        .filter(|page| **page != Page::DesktopAppearance)
-    {
-        let other = entry(&mut native, &app, *page);
-        assert!(
-            !(other.y > appearance.y && other.y < fonts.y),
-            "{page:?} sits between Appearance and Fonts and icons"
-        );
-    }
-    let text = native.all_text(app.settings_view());
-    assert!(text.iter().any(|t| t == "Fonts and icons"), "{text:?}");
-
-    // Selecting it opens the page and lights its own entry. Back behaves
-    // as on Windows, another root: it only retraces history.
-    let back = |app: &Settings, native: &mut crate::native_test::Native| {
-        (
-            app.back_title(),
-            native
-                .try_bounds(app.settings_view(), "settings-back")
-                .is_some(),
-        )
-    };
-    native_click(&mut app, &mut native, "nav-desktop-windows");
-    let windows_back = back(&app, &mut native);
-    send_settings(&mut app, Message::Page(Page::Home));
-    native_click(&mut app, &mut native, "nav-desktop-appearance");
+    native_click(&mut app, &mut native, "nav-appearance-menu");
+    native.capture(app.settings_view(), &theme, "appearance-directory");
+    native_click(&mut app, &mut native, "desktop-appearance");
     assert_eq!(app.page, Page::DesktopAppearance);
     assert_eq!(
         app.nav_model.active_data::<Page>(),
-        Some(&Page::DesktopAppearance)
+        Some(&Page::AppearanceMenu)
     );
-    assert_eq!(back(&app, &mut native), windows_back);
-    assert_ne!(app.back_title().as_deref(), Some("Appearance"));
-    native.capture(
-        app.settings_view(),
-        &theme,
-        "fonts-and-icons-sidebar-1280x800-dark",
-    );
-
-    // Appearance no longer has a row that leads there.
-    send_settings(&mut app, Message::Page(Page::Themes));
-    assert_eq!(app.nav_model.active_data::<Page>(), Some(&Page::Themes));
-    assert!(
-        native
-            .try_bounds(app.settings_view(), "themes-fonts-icons")
-            .is_none()
-    );
-    // A fresh window, so no entry keeps focus from the clicks above.
-    crate::native_test::Native::new(size).capture(
-        app.settings_view(),
-        &theme,
-        "appearance-after-fonts-move-1280x800-dark",
-    );
+    send_settings(&mut app, Message::Back);
+    assert_eq!(app.page, Page::AppearanceMenu);
 
     // Search for icons or fonts lands on it, with its entry lit.
     for query in ["icons", "font", "fonts"] {
         let hit = super::navigation::search(query)[0];
         assert_eq!(hit.page, Page::DesktopAppearance, "{query}: {hit:?}");
-        // It is placed under its own root, not under Appearance.
+        // The breadcrumb names its location in the sidebar.
         assert!(
-            !hit.crumb().contains("Appearance"),
+            hit.crumb().contains("Appearance"),
             "{query}: {}",
             hit.crumb()
         );
@@ -701,7 +640,7 @@ fn fonts_and_icons_is_a_sidebar_root_after_appearance() {
         assert_eq!(app.page, Page::DesktopAppearance, "{query}");
         assert_eq!(
             app.nav_model.active_data::<Page>(),
-            Some(&Page::DesktopAppearance),
+            Some(&Page::AppearanceMenu),
             "{query}"
         );
     }

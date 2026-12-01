@@ -689,7 +689,7 @@ impl State {
                 compatible: Some(false),
                 ..
             } => Some(
-                "The Islands panel is installed but unavailable for this desktop. The standard dock and panel remain available. See Halcyon › Updates for details.",
+                "The Islands panel is installed but unavailable for this desktop. The standard dock and panel remain available. See App settings › Updates for details.",
             ),
             Installation::Installed { enabled: false, .. } => Some(
                 "The Islands panel is installed but disabled. Choose Islands in Dock and panel to use it. The standard dock and panel remain available.",

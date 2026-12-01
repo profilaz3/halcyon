@@ -447,7 +447,7 @@ impl Settings {
             Some("Desktop"),
             vec![
                 self.subpage_row(
-                    "Icons on the desktop",
+                    "Desktop icons",
                     "Files, folders and drives on top of the wallpaper",
                     Page::DesktopIcons,
                     "desktop-open-desktop-icons",

@@ -585,7 +585,7 @@ fn ax07_at_150_percent_the_selected_page_stays_in_view_in_the_sidebar() {
         let id = if page.sidebar() == Page::PINNED {
             "nav-changes".to_owned()
         } else {
-            format!("nav-{}", page.sidebar().key())
+            format!("nav-{}", page.menu().key())
         };
         let entry = native.bounds(app.settings_view(), &id);
         assert!(
@@ -659,6 +659,7 @@ fn home_tiles_take_tab_space_and_enter() {
     settle_settings(&mut app, initial);
     send_settings(&mut app, Message::Resized(SIZE));
     let mut native = Native::new(SIZE);
+    send_settings(&mut app, Message::ToggleSection("home-directory"));
     let nodes = native.a11y(app.settings_view());
     for page in crate::settings::view::home_picture::TILES {
         assert!(

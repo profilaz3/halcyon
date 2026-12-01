@@ -5,6 +5,87 @@ use cosmic::Apply;
 const SEARCH_TINT: f32 = 0.1;
 
 impl Settings {
+    pub(super) fn settings_directory(&self) -> Element<'_, Message> {
+        let link = |page: Page, description: &'static str| {
+            self.link_row_state(
+                page.nav_title(),
+                description,
+                Message::Page(page),
+                page.key().into(),
+            )
+        };
+        let sections = if self.page == Page::AppearanceMenu {
+            [
+                group(
+                    Some("Style"),
+                    vec![
+                        link(
+                            Page::Themes,
+                            "Change colors and finishes, or try a complete desktop setup.",
+                        ),
+                        link(
+                            Page::Appearance,
+                            "Choose finishes for widgets, the dock and the panel.",
+                        ),
+                        link(
+                            Page::DesktopAppearance,
+                            "Choose typefaces and the app icon theme.",
+                        ),
+                    ],
+                ),
+                group(
+                    Some("Background"),
+                    vec![
+                        link(
+                            Page::DesktopWallpaper,
+                            "Choose a picture, a color or a slideshow.",
+                        ),
+                        link(Page::WeatherEffects, "Add weather to your wallpaper."),
+                    ],
+                ),
+            ]
+        } else {
+            [
+                group(
+                    Some("Panel and dock"),
+                    vec![
+                        link(
+                            Page::DesktopPanel,
+                            "Position the panel and choose its applets.",
+                        ),
+                        link(
+                            Page::DesktopDock,
+                            "Arrange the launcher and choose when it hides.",
+                        ),
+                        link(
+                            Page::ActivityIsland,
+                            "Enable Islands and choose which activities appear.",
+                        ),
+                    ],
+                ),
+                group(
+                    Some("Workspace"),
+                    vec![
+                        link(
+                            Page::DesktopWindows,
+                            "Manage workspaces, tiling and keyboard shortcuts.",
+                        ),
+                        link(
+                            Page::DesktopIcons,
+                            "Choose whether files, folders and drives appear.",
+                        ),
+                        link(Page::DesktopMotion, "Adjust motion and readability."),
+                    ],
+                ),
+            ]
+        };
+        column::with_children(
+            std::iter::once(text::title1(self.page.title()).into()).chain(sections),
+        )
+        .spacing(16)
+        .into()
+    }
+
     pub(super) fn search_target<'a>(
         &'a self,
         id: &str,
@@ -321,7 +402,7 @@ impl Settings {
             rows.push(
                 button::custom(split(
                     row::with_children(vec![
-                        dot(area_tint(hit.page.area(), self.settings_accent()), 8.),
+                        dot(self.settings_accent(), 8.),
                         detail_state(hit.label, hit.crumb()),
                     ])
                     .spacing(12)

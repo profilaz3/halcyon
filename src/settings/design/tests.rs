@@ -110,12 +110,10 @@ fn fb16_native_migration_review_keyboard_apply_and_recovery_fit() {
     let size = Size::new(1280., 800.);
     send_settings(&mut app, super::super::Message::Resized(size));
     let mut native = crate::native_test::Native::new(size);
-    let nav = format!("nav-{}", Page::DesktopWallpaper.key());
+    let nav = format!("nav-{}", Page::AppearanceMenu.key());
     assert!(native.try_bounds(app.settings_view(), &nav).is_some());
-    send_settings(
-        &mut app,
-        super::super::Message::Page(Page::DesktopWallpaper),
-    );
+    crate::settings::tests::native_click(&mut app, &mut native, &nav);
+    crate::settings::tests::native_click(&mut app, &mut native, Page::DesktopWallpaper.key());
     assert_eq!(app.page, Page::DesktopWallpaper);
     assert!(
         !native

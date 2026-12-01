@@ -94,7 +94,7 @@ impl Settings {
         let mut items: Vec<Element<'_, Message>> = Vec::new();
         let heading = || {
             column::with_children(vec![split(
-                heading("Icons on the desktop", "Files, folders and drives on top of the wallpaper."),
+                heading("Desktop icons", "Files, folders and drives on top of the wallpaper."),
                 store_pill(editor.store(), accent),
             )])
             .spacing(4)
