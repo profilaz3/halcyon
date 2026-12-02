@@ -491,7 +491,10 @@ impl Settings {
             .find(|draft| draft.kind() == PanelKind::Panel && draft.listed())
             .filter(|draft| has_island(draft))
             .copied();
-        let effect = self.effects_on().map(|effect| effect.effect);
+        // A dry widget lens is already visible on the cards. Only atmospheric
+        // effects get the weather overlay and its clickable cloud badge.
+        let effect = self.effects_on().map(|effect| effect.effect)
+            .filter(|effect| *effect != crate::rain::Effect::Lens);
         let window = self
             .system_appearance
             .draft()
@@ -559,6 +562,9 @@ impl Settings {
                         .into()
                 });
             }
+            layers.extend(super::profiles::glass_layer(
+                self.profiles.home_image(), config, &layout, screen,
+            ));
             // Widgets where they sit on the desktop.
             let mut cards = Vec::new();
             for geometry in &layout.widgets {

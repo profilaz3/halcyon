@@ -356,7 +356,7 @@ impl Settings {
             )
         });
         column::with_children(vec![
-            section_title("Starter themes", "Preview a wallpaper and matching widget style. Your layout stays yours."),
+            section_title("Starter themes", "Preview the wallpaper, widget finish and accent colors. Keep your layout."),
             row::with_children(tiles).spacing(10).into(),
         ])
         .spacing(8)

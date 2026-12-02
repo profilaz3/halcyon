@@ -1,8 +1,8 @@
 {
   "format": "desktop-cards-profile",
-  "version": 22,
+  "version": 26,
   "name": "Racing Orange",
-  "description": "Smoked graphite glass with a fine orange edge over lacquered bodywork.",
+  "description": "Frosted charcoal widgets, lacquer orange accents and copper outlines.",
   "wallpaper": {
     "background": {
       "source": {
@@ -25,9 +25,31 @@
       "wallpaper_colors": false,
       "wallpaper_light": false,
       "surface": "panel",
-      "opacity": 62,
+      "opacity": 56,
       "corner_radius": 14,
       "border_opacity": 16
+    },
+    "rain": {
+      "enabled": true,
+      "effect": "lens",
+      "glass": {
+        "mode": "smoked",
+        "blur": 9,
+        "frost": 8,
+        "tint": 2,
+        "color": null,
+        "opacity": 56
+      }
+    }
+  },
+  "appearance": {
+    "dark": {
+      "accent": "#FF7922",
+      "outline": "#C5703B"
+    },
+    "light": {
+      "accent": "#A84810",
+      "outline": "#974819"
     }
   }
 }

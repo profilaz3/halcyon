@@ -15,6 +15,8 @@ use cosmic::iced::widget::{pin, stack};
 use cosmic::widget::responsive;
 
 mod discovery;
+mod glass;
+pub(super) use glass::glass_layer;
 mod looks;
 /// Reasons shown before the rest is counted.
 mod mix;
@@ -787,7 +789,7 @@ impl Settings {
             let scale = (available.width.max(1.) / screen_size[0].max(1.))
                 .min(available.height.max(1.) / screen_size[1].max(1.));
             let screen = [screen_size[0] * scale, screen_size[1] * scale];
-            let wallpaper = if current {
+            let picture = if current {
                 editor.home_image()
             } else {
                 editor.backdrop_image().or_else(|| {
@@ -799,8 +801,8 @@ impl Settings {
                         editor.home_image()
                     }
                 })
-            }
-            .map(|handle| {
+            };
+            let wallpaper = picture.map(|handle| {
                 cosmic::widget::image(handle.clone())
                     .width(screen[0])
                     .height(screen[1])
@@ -866,6 +868,7 @@ impl Settings {
                     )
                 })
                 .collect();
+            layers.extend(glass_layer(picture, &config, &layout, screen));
             let mut icon_area = None;
             let mut window_area = None;
             if looks {
