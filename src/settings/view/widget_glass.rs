@@ -269,6 +269,9 @@ impl Settings {
         let action = |v| Message::Rain(v);
         let mut rows = Vec::new();
         let widget = self.rain.finish_widget;
+        if let Some((w, mode)) = widget.and_then(|w| lib.local.get(&w).map(|mode| (w, mode))) {
+            rows.push(label(format!("{} uses {} from the desktop finish menu.", w.title(), mode.title()), 13., MUTED));
+        }
         let mut choose = |key: Option<u32>, title: String| {
             let selected = key == id;
             let mut buttons = vec![
@@ -277,7 +280,7 @@ impl Settings {
                     .into(),
             ];
             if let Some(w) = widget {
-                let linked = lib.links.get(&w).copied() == key;
+                let linked = !lib.local.contains_key(&w) && lib.links.get(&w).copied() == key;
                 buttons.push(
                     button::text(if linked {
                         "In use".to_string()

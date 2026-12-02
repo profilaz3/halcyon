@@ -53,15 +53,24 @@ pub(super) struct Frame {
 }
 impl Presentation {
     pub fn new(config: &Config) -> Self {
-        Self::project(config, config.wallpaper_palette(), false, BACKDROP.get())
+        let _card = crate::widget_style::for_card(Widget::Clock);
+        let has_finish = config.rain.finishes.local.contains_key(&Widget::Clock);
+        let palette = if has_finish { config.palette() } else { config.wallpaper_palette() };
+        Self::project(config, palette, false, BACKDROP.get(), has_finish.then_some(palette.background))
     }
     pub fn part(config: &Config, palette: Palette) -> Self {
-        Self::project(config, palette, false, None)
+        Self::project(config, palette, false, None, None)
     }
     pub fn grouped(config: &Config, palette: Palette) -> Self {
-        Self::project(config, palette, true, None)
+        Self::project(config, palette, true, None, None)
     }
-    fn project(config: &Config, palette: Palette, grouped: bool, backdrop: Option<f32>) -> Self {
+    fn project(
+        config: &Config,
+        palette: Palette,
+        grouped: bool,
+        backdrop: Option<f32>,
+        finish_backing: Option<Color>,
+    ) -> Self {
         let _scope = crate::widget_style::scope(config);
         let _fonts = grouped.then(|| {
             crate::widget_style::fonts(
@@ -70,6 +79,12 @@ impl Presentation {
             )
         });
         let mut style = crate::widget_style::presentation(config, palette, true);
+        if let Some(backing) = finish_backing {
+            // The wallpaper renderer adds the optical edges. Give a formerly
+            // text-only clock the same translucent backing as the other cards.
+            style.surface.value = Surface::Solid(backing);
+            style.padding.value = 16;
+        }
         if grouped {
             // The group owns its surface and ink; Clock owns face and type.
             style.ink.value = palette.foreground;
@@ -1249,4 +1264,19 @@ pub(super) mod tests {
         config.clock.surface = Some(ClockSurface::Panel);
         assert!(Presentation::new(&config).halo.is_none());
     }
+
+    #[test]
+    fn copying_a_finish_gives_only_the_standalone_clock_a_backing() {
+        let mut config = Config::default();
+        let original = Presentation::new(&config).style.surface.value;
+        assert_eq!(original, Surface::None);
+        config.rain.finishes.local.insert(Widget::Clock, crate::rain::GlassMode::Frosted);
+        let clock = Presentation::new(&config);
+        assert!(matches!(clock.style.surface.value, Surface::Solid(c) if c.a > 0. && c.a < 1.));
+        assert!(clock.halo.is_none());
+        assert_eq!(Presentation::grouped(&config, config.palette()).style.surface.value, original);
+        config.rain.finishes.local.remove(&Widget::Clock);
+        assert_eq!(Presentation::new(&config).style.surface.value, original);
+    }
+
 }

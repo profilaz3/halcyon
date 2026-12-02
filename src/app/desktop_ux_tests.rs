@@ -380,7 +380,7 @@ fn dt02_right_click_menu_hides_the_widget_it_was_opened_on() {
     let _ = cards.update(Message::WidgetMenu(Widget::Music));
     let (id, widget) = cards.menu.expect("menu opened");
     assert_eq!(widget, Widget::Music);
-    let size = Size::new(layout::MENU_WIDTH as f32, 120.);
+    let size = Size::new(layout::MENU_WIDTH as f32, 156.);
     let mut native = Native::new(size);
     for text in ["Music settings…", "Arrange widgets", "Hide music"] {
         let bounds = native.text_bounds(cards.view_window(id), text);
@@ -1962,4 +1962,89 @@ fn a_look_command_switches_like_the_edge_menu() {
             if id == "night" && name == "Night"
     ));
     assert!(Cards::command(&serde_json::json!({"action": "look", "look": "?"})).is_none());
+}
+
+#[test]
+fn music_finishes_are_scoped_shared_and_undoable_in_place() {
+    if isolated("music_finishes_are_scoped_shared_and_undoable_in_place") {
+        return;
+    }
+    use super::finish_menu::Edit;
+    use crate::rain::{Glass, GlassMode};
+    let mut app = cards();
+    let _ = app.update(Message::WidgetMenu(Widget::Music));
+    let id = app.menu.unwrap().0;
+    let send = |app: &mut Cards, edit| {
+        config_writes::update_saved(app, Message::WidgetMenuPick(layout::MenuPick::Finish(edit)))
+    };
+    send(&mut app, Edit::Open);
+    let mut view = Native::new(Size::new(278., 244.));
+    let preset = view
+        .bounds(app.view_window(id), "music-finish-frosted")
+        .center();
+    for event in [
+        cosmic::iced::mouse::Event::CursorMoved { position: preset },
+        cosmic::iced::mouse::Event::ButtonPressed(cosmic::iced::mouse::Button::Left),
+        cosmic::iced::mouse::Event::ButtonReleased(cosmic::iced::mouse::Button::Left),
+    ] {
+        let (messages, _) = view.event(
+            app.view_window(id),
+            cosmic::iced::Event::Mouse(event),
+            preset,
+        );
+        for message in messages {
+            config_writes::update_saved(&mut app, message);
+        }
+    }
+    let saved = Config::load();
+    assert!(!saved.rain.enabled);
+    assert_eq!(saved.rain.finishes.local.len(), 1);
+    {
+        let _scope = crate::widget_style::for_card(Widget::Music);
+        assert_eq!(
+            crate::widget_style::selected_glass(&saved),
+            Some(Glass::default().preset(GlassMode::Frosted))
+        );
+    }
+    {
+        let _scope = crate::widget_style::for_card(Widget::Clock);
+        assert_eq!(crate::widget_style::selected_glass(&saved), None);
+    }
+    assert!(view.text_bounds(app.view_window(id), "Undo").y < 224.);
+    view.capture(
+        app.view_window(id),
+        &cosmic::Theme::dark(),
+        "music-finish-on-desktop",
+    );
+    send(&mut app, Edit::Share);
+    send(&mut app, Edit::Target(Widget::Devbox, true));
+    send(&mut app, Edit::Apply);
+    let shared = Config::load();
+    assert_eq!(
+        shared.rain.finishes.local.get(&Widget::Devbox),
+        Some(&GlassMode::Frosted)
+    );
+    assert_eq!(shared.rain.finishes.local.len(), 2);
+    send(&mut app, Edit::Undo);
+    assert_eq!(Config::load().rain, saved.rain);
+    send(&mut app, Edit::Choose(Some(GlassMode::Crystal)));
+    send(&mut app, Edit::Done);
+    let _ = app.update(Message::WidgetMenu(Widget::Music));
+    send(&mut app, Edit::Open);
+    send(&mut app, Edit::Undo);
+    assert_eq!(Config::load().rain, saved.rain);
+    send(&mut app, Edit::Choose(None));
+    assert!(Config::load().rain.finishes.is_empty());
+    // A later change in another process must win over an old Undo.
+    send(&mut app, Edit::Choose(Some(GlassMode::Polished)));
+    let previous = app.finish_menu.undo.clone().unwrap();
+    let mut outside = Config::load().rain;
+    let before = outside.clone();
+    outside
+        .finishes
+        .local
+        .insert(Widget::Music, GlassMode::Crystal);
+    Config::save_rain(&before, &outside).unwrap();
+    assert!(previous.save(true).is_err());
+    assert_eq!(Config::load().rain, outside);
 }

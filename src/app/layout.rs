@@ -19,6 +19,7 @@ use std::collections::BTreeMap;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MenuPick {
     Interact,
+    Finish(super::finish_menu::Edit),
     /// Check the widget's source again now.
     Refresh,
     /// Show the widget on the menu's `n`th other display.
@@ -2169,32 +2170,46 @@ impl Cards {
         };
         let id = window::Id::unique();
         self.menu = Some((id, widget));
-        let rows = 3
+        let rows = 3 + u32::from(widget == Widget::Music)
             + u32::from(self.can_interact_with_tool(widget))
             + u32::from(self.can_refresh(widget))
             + self.menu_displays(widget).len() as u32;
         let height = MENU_ROW * rows + MENU_PADDING * 2;
+        let mut positioner = SctkPositioner {
+            size: Some((MENU_WIDTH, height)),
+            size_limits: cosmic::iced::Limits::NONE
+                .width(MENU_WIDTH as f32)
+                .height(height as f32),
+            anchor_rect: cosmic::iced::Rectangle {
+                x: at.x as i32,
+                y: at.y as i32,
+                width: 1,
+                height: 1,
+            },
+            anchor: PopupAnchor::BottomRight,
+            gravity: Gravity::BottomRight,
+            // Slide, then flip, to stay on screen near the pointer.
+            constraint_adjustment: 15,
+            offset: (0, 0),
+            reactive: true,
+        };
+        if widget == Widget::Music && parent == fallback {
+            // Keep the player visible while choosing a finish. Resizing the existing
+            // popup then preserves its anchor, keyboard focus and pointer grab.
+            let [w, h] = self.widget_size(widget);
+            let (margin, _) = self.shadow_px();
+            positioner.anchor_rect = cosmic::iced::Rectangle {
+                x: margin, y: margin, width: w as i32, height: h as i32,
+            };
+            positioner.anchor = PopupAnchor::Right;
+            positioner.gravity = Gravity::Right;
+            positioner.offset = (5, 0);
+            positioner.constraint_adjustment = 7;
+        }
         let popup = get_popup(SctkPopupSettings {
             parent,
             id,
-            positioner: SctkPositioner {
-                size: Some((MENU_WIDTH, height)),
-                size_limits: cosmic::iced::Limits::NONE
-                    .width(MENU_WIDTH as f32)
-                    .height(height as f32),
-                anchor_rect: cosmic::iced::Rectangle {
-                    x: at.x as i32,
-                    y: at.y as i32,
-                    width: 1,
-                    height: 1,
-                },
-                anchor: PopupAnchor::BottomRight,
-                gravity: Gravity::BottomRight,
-                // Slide, then flip, to stay on screen near the pointer.
-                constraint_adjustment: 15,
-                offset: (0, 0),
-                reactive: true,
-            },
+            positioner,
             parent_size: None,
             grab: true,
             close_with_children: false,
@@ -2256,6 +2271,7 @@ impl Cards {
             .collect()
     }
     pub(super) fn close_widget_menu(&mut self) -> Task<Message> {
+        self.finish_menu.close();
         match self.menu.take() {
             Some((id, _)) => destroy_popup(id),
             None => Task::none(),
@@ -2265,8 +2281,12 @@ impl Cards {
         let Some((_, widget)) = self.menu else {
             return Task::none();
         };
+        if let MenuPick::Finish(edit) = pick {
+            return self.edit_music_finish(widget, edit);
+        }
         let close = self.close_widget_menu();
         let next = self.update(match pick {
+            MenuPick::Finish(_) => unreachable!(),
             MenuPick::Interact => return close.chain(self.interact_with_tool(widget)),
             MenuPick::Refresh => {
                 self.refresh_now(widget);
@@ -2297,6 +2317,9 @@ impl Cards {
         Task::batch([close, next])
     }
     pub(super) fn widget_menu_view(&self, widget: Widget) -> Element<'_, Message> {
+        if self.finish_menu.open && widget == Widget::Music {
+            return self.music_finish_view();
+        }
         let item = |label: String, id: &'static str, pick: MenuPick| -> Element<'_, Message> {
             cosmic::widget::button::custom(
                 container(text::body(label))
@@ -2313,6 +2336,9 @@ impl Cards {
         };
         let (settings, hide) = widget_menu_labels(widget);
         let mut choices = Vec::new();
+        if widget == Widget::Music {
+            choices.push(item("Edit finish…".into(), "widget-menu-finish", MenuPick::Finish(super::finish_menu::Edit::Open)));
+        }
         if self.can_refresh(widget) {
             choices.push(item("Refresh now".into(), "widget-menu-refresh", MenuPick::Refresh));
         }

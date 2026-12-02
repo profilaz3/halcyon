@@ -404,7 +404,7 @@ impl Summary {
             .map(ItemChange::title)
     }
     pub fn is_widget_glass(&self) -> bool {
-        Owner::parse(&self.owner) == Some(Owner::Wallpaper)
+        matches!(Owner::parse(&self.owner), Some(Owner::Wallpaper | Owner::Preferences))
             && self.widgets.len() == 1
             && self.widgets[0] == "Widget glass"
     }
@@ -677,7 +677,7 @@ pub(super) fn summarize(file: &UndoFile, display: bool) -> Summary {
         if !fields.is_empty() || file.entries.is_empty() {
             areas.push("Widgets".into());
         }
-        let glass_only = file.owner == Owner::Wallpaper.key()
+        let glass_only = matches!(Owner::parse(&file.owner), Some(Owner::Wallpaper | Owner::Preferences))
             && file.entries.is_empty()
             && fields.len() == 1
             && fields[0].pointer == "/rain"

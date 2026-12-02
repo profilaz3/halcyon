@@ -137,6 +137,7 @@ pub(crate) fn settings_clock_face_rows(
 mod activity;
 mod history;
 mod layout;
+mod finish_menu;
 mod panel;
 mod peek;
 mod projects;
@@ -553,6 +554,7 @@ pub struct Cards {
     notice: Option<Notice>,
     /// The open widget menu: its popup and the widget it's for.
     menu: Option<(window::Id, Widget)>,
+    finish_menu: finish_menu::State,
     interacting_tool: Option<Widget>,
     recovery_details: bool,
     /// Restarting into an update once the desktop is left alone.
@@ -685,6 +687,7 @@ impl cosmic::Application for Cards {
             edge: Default::default(),
             notice: None,
             menu: None,
+            finish_menu: Default::default(),
             interacting_tool: None,
             recovery_details: false,
             restart: Default::default(),
@@ -1988,6 +1991,14 @@ impl Cards {
                     };
                 }
                 if self.menu.is_some_and(|(menu, _)| menu == id) {
+                    if self.finish_menu.open && key == cosmic::iced::keyboard::Key::Named(cosmic::iced::keyboard::key::Named::Tab) {
+                        use cosmic::iced::advanced::widget::operation::{focusable, scoped};
+                        return if modifiers.shift() {
+                            cosmic::iced::runtime::task::widget(scoped("music-finish-controls".into(), focusable::focus_previous()))
+                        } else {
+                            cosmic::iced::runtime::task::widget(scoped("music-finish-controls".into(), focusable::focus_next()))
+                        };
+                    }
                     if matches!(
                         key,
                         cosmic::iced::keyboard::Key::Named(
@@ -2047,6 +2058,7 @@ impl Cards {
                 }
                 if self.menu.is_some_and(|(menu, _)| menu == id) {
                     self.menu = None;
+                    self.finish_menu.close();
                 }
                 Task::none()
             }

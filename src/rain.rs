@@ -176,7 +176,7 @@ impl Preferences {
         draft
     }
     pub fn reflects_pointer(&self) -> bool {
-        self.enabled
+        self.finishes.local.values().any(|mode| *mode == GlassMode::Polished) || self.enabled
             && self.effect == Effect::Lens
             && (self.glass.is_none_or(|g| g.mode == GlassMode::Polished)
                 || self.finishes.links.keys().any(|w| {
@@ -215,7 +215,7 @@ impl Preferences {
     }
     /// An effect may play: one is chosen, or the weather may pick one.
     pub fn wanted(&self) -> bool {
-        self.enabled || self.weather
+        self.enabled || self.weather || !self.finishes.local.is_empty()
     }
     /// Reduce motion, an unknown session, lock, sleep or (when asked) battery
     /// stop every effect at once, whoever chose it.

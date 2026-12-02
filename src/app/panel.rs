@@ -1,4 +1,4 @@
-use super::config_writes::{Failure, Revert};
+use super::config_writes::{Failure, AfterWrite};
 use super::*;
 use cosmic::Application;
 use cosmic::iced::mouse;
@@ -98,7 +98,7 @@ impl Cards {
                 "The widgets are back in their saved order.",
                 Some(Message::SaveOrder(retry)),
             ),
-            Some(Revert::WidgetOrder(original)),
+            Some(AfterWrite::WidgetOrder(original)),
             move || config.save_order(&order).map(|()| config),
         )
     }

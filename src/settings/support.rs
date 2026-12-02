@@ -305,10 +305,15 @@ impl Settings {
         let Some(entry) = self.support.local.recent.entries.iter().find(|e| e.id == id) else {
             return Task::none();
         };
-        if entry.is_widget_glass() {
-            return self.handle(AppMessage::Rain(super::rain::Edit::OpenGlass));
-        }
         let page = change_page(entry);
+        if entry.is_widget_glass() && page == Page::WeatherEffects {
+            let edit = if crate::desktop::Owner::parse(&entry.owner) == Some(crate::desktop::Owner::Preferences) {
+                super::rain::Edit::OpenWidgetFinish(crate::drawer::Widget::Music)
+            } else {
+                super::rain::Edit::OpenGlass
+            };
+            return self.handle(AppMessage::Rain(edit));
+        }
         if page == Page::Changes {
             return Task::none();
         }
