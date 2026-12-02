@@ -44,22 +44,25 @@ impl Settings {
         }
         // Arranging happens on the desktop itself; the same editor in this
         // window stays one click away, and each button says where it opens.
-        let header = split(
-            heading("Widgets", "Select a widget in the preview to edit it."),
-            row::with_children(vec![
+        let mut arrange = row::with_children([])
+            .spacing(8)
+            .align_y(Alignment::Center)
+            .push(
                 button::text("Arrange in this window")
                     .id(cosmic::widget::Id::new("canvas-start"))
-                    .on_press(Message::Canvas(crate::settings::canvas::Message::Start))
-                    .into(),
+                    .on_press(Message::Canvas(crate::settings::canvas::Message::Start)),
+            );
+        if !self.widgets_stopped() {
+            arrange = arrange.push(
                 button::suggested("Arrange on desktop")
                     .leading_icon(icon::from_name("view-grid-symbolic").size(16))
                     .id(cosmic::widget::Id::new("arrange-widgets"))
-                    .on_press_maybe((!self.busy).then_some(Message::ArrangeWidgets))
-                    .into(),
-            ])
-            .spacing(8)
-            .align_y(Alignment::Center)
-            .into(),
+                    .on_press_maybe((!self.busy).then_some(Message::ArrangeWidgets)),
+            );
+        }
+        let header = split(
+            heading("Widgets", "Select a widget in the preview to edit it."),
+            arrange.into(),
         );
         // Your real wallpaper, bars and widgets; every object opens its editor.
         let height = if self.content_width() >= 820. {
@@ -78,7 +81,11 @@ impl Settings {
         if setup {
             parts.push(self.setup_card());
         }
-        parts.extend(self.updated_card());
+        // Give starting widgets priority. Unread release notes return once
+        // the desktop is running and remain accessible in Updates.
+        if !self.widgets_stopped() {
+            parts.extend(self.updated_card());
+        }
         if !setup {
             parts.extend(self.widgets_stopped_banner(true));
         }

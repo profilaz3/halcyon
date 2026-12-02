@@ -322,7 +322,11 @@ impl Settings {
         // One page, no tabs: its shape, how it looks, where it sits, what it
         // holds. A missing or unhealthy host must not hide a saved Islands
         // shape or the way back to the bar.
-        items.push(self.islands_section(draft));
+        let plain = draft.islands().known().is_some_and(|islands| !islands.enabled);
+        if !plain {
+            items.push(self.islands_section(draft));
+        }
+        items.push(self.bar_position(draft, plain));
         items.push(self.bar_style(draft));
         if editor.selected == PanelKind::Dock {
             use crate::desktop::panels::{MAGNIFYING_APP_LIST, STOCK_APP_LIST};
@@ -349,7 +353,6 @@ impl Settings {
                 )],
             )));
         }
-        items.push(self.bar_position(draft));
         // Both bars edit their items with the same editor.
         items.push(self.bar_items(draft));
         items.push(self.advanced_section(draft));
@@ -357,7 +360,7 @@ impl Settings {
         column::with_children(items).spacing(16).into()
     }
 
-    fn bar_position(&self, draft: &PanelDraft) -> Element<'_, Message> {
+    fn bar_position(&self, draft: &PanelDraft, include_shape: bool) -> Element<'_, Message> {
         let accent = self.settings_accent();
         let anchors = Anchor::ALL
             .into_iter()
@@ -388,12 +391,30 @@ impl Settings {
                 choice(&draft.output(), outputs, Edit::Output, accent),
             ));
         }
-        rows.extend([
-            restarting(
-                draft.kind(),
-                "Screen edge",
-                choice(&draft.anchor(), anchors, Edit::Anchor, accent),
-            ),
+        let edge = restarting(
+            draft.kind(),
+            "Screen edge",
+            choice(&draft.anchor(), anchors, Edit::Anchor, accent),
+        );
+        if include_shape && self.content_width() >= 940. {
+            rows.push(
+                row::with_children(vec![
+                    container(self.panel_style(draft))
+                        .width(Length::FillPortion(1))
+                        .into(),
+                    container(edge).width(Length::FillPortion(1)).into(),
+                ])
+                .spacing(24)
+                .align_y(Alignment::Center)
+                .into(),
+            );
+        } else {
+            if include_shape {
+                rows.push(self.panel_style(draft));
+            }
+            rows.push(edge);
+        }
+        rows.push(
             self.search_target(
                 "dock-visibility",
                 super::field(
@@ -418,7 +439,7 @@ impl Settings {
                     .into(),
                 ),
             ),
-        ]);
+        );
         group(Some("Position"), rows)
     }
 

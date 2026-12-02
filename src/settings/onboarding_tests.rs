@@ -483,6 +483,29 @@ fn upgrade_home_names_whats_new_since_the_last_version_seen() {
     for size in [Size::new(820., 600.), Size::new(1280., 800.)] {
         let mut app = open(None, size);
         let mut native = Native::new(size);
+        for running in [false, true] {
+            let _ = app.update(Message::Service(Ok(ServiceState {
+                running,
+                startup: false,
+            })));
+            assert_eq!(
+                native
+                    .try_bounds(app.settings_view(), "updated-whats-new")
+                    .is_some(),
+                running
+            );
+            assert_eq!(
+                native
+                    .try_bounds(app.settings_view(), "arrange-widgets")
+                    .is_some(),
+                running
+            );
+            assert!(
+                native
+                    .try_bounds(app.settings_view(), "canvas-start")
+                    .is_some()
+            );
+        }
         let card = native.bounds(app.settings_view(), "updated-whats-new");
         assert!(
             card.y >= 0. && card.y + card.height <= size.height,
@@ -696,6 +719,18 @@ fn arrange_widgets_opens_the_desktop_editor_and_falls_back_to_settings() {
         click(&mut app, &mut native, "canvas-start");
         assert!(app.canvas.is_some() && !app.busy);
         click(&mut app, &mut native, "canvas-cancel");
+        // With widgets stopped, search opens the working editor immediately.
+        let _ = app.update(Message::Service(Ok(ServiceState {
+            running: false,
+            startup: false,
+        })));
+        let _ = app.update(Message::SearchResult(hit));
+        assert!(app.canvas.is_some() && !app.busy);
+        let _ = app.update(Message::Canvas(canvas::Message::Cancel));
+        let _ = app.update(Message::Service(Ok(ServiceState {
+            running: true,
+            startup: false,
+        })));
         // Nothing on the desktop to arrange there: Settings' editor.
         app.config.enabled_widgets.clear();
         assert!(!desktop_arrange_available(&app.config));

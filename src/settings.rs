@@ -4483,7 +4483,7 @@ impl Settings {
                 if self.busy || self.canvas.is_some() {
                     return Task::none();
                 }
-                if !desktop_arrange_available(&self.config) {
+                if self.widgets_stopped() || !desktop_arrange_available(&self.config) {
                     return self.update(Message::Canvas(canvas::Message::Start));
                 }
                 self.working("Opening desktop arrangement…");
@@ -4507,7 +4507,10 @@ impl Settings {
                     widget
                 };
                 // Only a widget the desktop shows can be picked there.
-                if !desktop_arrange_available(&self.config) || !self.config.widget_visible(picked) {
+                if self.widgets_stopped()
+                    || !desktop_arrange_available(&self.config)
+                    || !self.config.widget_visible(picked)
+                {
                     return self.update(Message::EditWidgetLayout(widget));
                 }
                 self.working("Opening desktop arrangement…");

@@ -175,18 +175,21 @@ impl Settings {
         };
         // One column of widgets: the daily trio, then everything else.
         let more = group("More widgets", &Widget::MORE);
-        let visibility = super::group(
+        let controls = super::group(
             None,
-            vec![split(
-                if self.config.widgets_visible {
-                    detail("Show widgets", "Turn off to hide every widget at once")
-                } else {
-                    detail_state("Show widgets", "Widgets are hidden; your choices are kept")
-                },
-                container(toggler(self.config.widgets_visible).on_toggle(Message::Desktop))
-                    .id(cosmic::widget::Id::new("widgets-show-all"))
-                    .into(),
-            )],
+            vec![
+                self.widget_style_link("widgets-choose-style"),
+                split(
+                    if self.config.widgets_visible {
+                        detail("Show widgets", "Turn off to hide every widget at once")
+                    } else {
+                        detail_state("Show widgets", "Widgets are hidden; your choices are kept")
+                    },
+                    container(toggler(self.config.widgets_visible).on_toggle(Message::Desktop))
+                        .id(cosmic::widget::Id::new("widgets-show-all"))
+                        .into(),
+                ),
+            ],
         );
         // How widgets look is set with the rest of the desktop's look; each
         // row says what it is now and opens the section that sets it.
@@ -207,8 +210,7 @@ impl Settings {
         ))
         .id(cosmic::widget::Id::new("widgets-behave"))
         .into();
-        let style = super::group(None, vec![self.widget_style_link("widgets-choose-style")]);
-        container(column::with_children(vec![visibility, style, daily, more, look, behave]).spacing(20))
+        container(column::with_children(vec![controls, daily, more, look, behave]).spacing(20))
             .id(cosmic::widget::Id::new("desktop-widgets"))
             .into()
     }

@@ -119,15 +119,57 @@ impl Settings {
             || appearance.family.unwrap_or(Family::Soft).title(),
             |preset| preset.profile.name.as_str(),
         );
-        self.link_row_state("Choose widget style", format!("{name} · Shared across widgets"), Message::OpenWidgetStyle, id.into())
+        let _scope = crate::widget_style::scope(&self.config);
+        let palette = self.config.palette();
+        let radius = crate::widget_style::corner_radius(&self.config).min(12.);
+        let sample = container(
+            text::body("Aa")
+                .size(20.)
+                .font(crate::widget_style::font())
+                .class(text_style(palette.foreground)),
+        )
+        .center_x(50.)
+        .center_y(40.)
+        .class(cosmic::theme::Container::custom(move |_| {
+            cosmic::iced::widget::container::Style {
+                background: Some(palette.background.into()),
+                border: Border {
+                    radius: radius.into(),
+                    width: 1.,
+                    color: palette.accent,
+                },
+                ..Default::default()
+            }
+        }));
+        button::custom(
+            row::with_children(vec![
+                sample.into(),
+                detail_state(
+                    "Choose widget style",
+                    format!("{name} · Shared across widgets"),
+                ),
+                icon::from_name("go-next-symbolic").size(16).icon().into(),
+            ])
+            .spacing(12)
+            .align_y(Alignment::Center),
+        )
+        .id(cosmic::widget::Id::new(id))
+        .class(nav_style(false, self.settings_accent()))
+        .width(Length::Fill)
+        .padding([4, 0])
+        .on_press(Message::OpenWidgetStyle)
+        .into()
     }
 
     pub(super) fn themes_page(&self) -> Element<'_, Message> {
         let editor = &self.profiles;
         let look = self.look();
-        let mut rows = vec![heading(
-            "Styles and Looks",
-            "Choose a widget style, then shape your dock and panel.",
+        let mut rows = vec![split(
+            heading(
+                "Styles and Looks",
+                "Choose a widget style, then shape your dock and panel.",
+            ),
+            super::windows::store_pill(editor.store(), self.settings_accent()),
         )];
         // Like Looks: say so plainly, keep the raw error under Details in
         // the footer, and offer a way on.
@@ -137,12 +179,12 @@ impl Settings {
         }
         rows.extend(super::windows::recovery_banner(
             editor.recovery(),
-            true,
+            editor.writable(),
             edit(Edit::Recover),
             edit(Edit::KeepRecovery),
         ));
         rows.push(self.appearance_styles(&look));
-        rows.push(self.theme_stage(&look));
+        let scene = self.theme_stage(&look);
         let mut bars = vec![
             self.subpage_row("Dock layout", "Size, position and behavior", Page::DesktopDock, "style-dock-layout"),
             self.subpage_row("Panel layout", "Position, spacing and applets", Page::DesktopPanel, "style-panel-layout"),
@@ -150,7 +192,19 @@ impl Settings {
         if let Some(row) = self.style_bars_row() {
             bars.insert(0, row);
         }
-        rows.push(group(Some("Dock and panel"), bars));
+        let layouts = group(Some("Dock and panel"), bars);
+        rows.push(if self.content_width() >= 660. {
+            row::with_children(vec![
+                container(scene).width(Length::FillPortion(1)).into(),
+                container(layouts).width(Length::FillPortion(1)).into(),
+            ])
+            .spacing(16)
+            .into()
+        } else {
+            column::with_children(vec![scene, layouts])
+                .spacing(12)
+                .into()
+        });
         if !themes::named().is_empty() {
             rows.push(self.appearance_themes());
         }
@@ -366,7 +420,7 @@ impl Settings {
         if !a.style_bars || !self.profiles.bar_shape_differs(record) {
             return None;
         }
-        Some(split(
+        Some(column::with_children(vec![
             label(
                 "Your dock and panel keep their own shape when you choose a style.",
                 12.,
@@ -379,7 +433,9 @@ impl Settings {
                         .then_some(edit(Edit::UseStyleBars(id))),
                 )
                 .into(),
-        ))
+        ])
+        .spacing(4)
+        .into())
     }
 
     /// One color, light or dark, and where the color is used.
@@ -1181,6 +1237,16 @@ impl Settings {
             .into()
     }
 
+    fn gallery_marker(&self, applied: bool, selected: bool) -> Element<'_, Message> {
+        if applied {
+            label("Current", CAPTION, self.settings_accent())
+        } else if selected {
+            label("Preview", CAPTION, self.settings_accent())
+        } else {
+            cosmic::iced::widget::space().into()
+        }
+    }
+
     fn theme_tile(
         &self,
         preset: &'static crate::desktop::profiles::Preset,
@@ -1189,11 +1255,7 @@ impl Settings {
         let selected = *self.profiles.selection() == Selection::Preset(preset.id);
         let applied = themes::applied_named(&self.config.appearance)
             .is_some_and(|applied| applied.id == preset.id);
-        let marker: Element<'_, Message> = if applied {
-            label("Current", CAPTION, self.settings_accent())
-        } else {
-            cosmic::iced::widget::space().into()
-        };
+        let marker = self.gallery_marker(applied, selected);
         let specimen = self.gallery_specimen(preset.id, width - 16., move || {
             self.theme_specimen(&preset.profile, width - 16.)
                 .unwrap_or_else(|| cosmic::iced::widget::space().into())
@@ -1244,11 +1306,7 @@ impl Settings {
             || (self.config.appearance.family.is_none() && family == Family::Soft))
             && themes::applied_named(&self.config.appearance).is_none();
         let selected = selected || applied;
-        let marker: Element<'_, Message> = if applied {
-            label("Current", CAPTION, self.settings_accent())
-        } else {
-            cosmic::iced::widget::space().into()
-        };
+        let marker = self.gallery_marker(applied, selected);
         container(
             button::custom(
                 column::with_children(vec![
@@ -1264,7 +1322,10 @@ impl Settings {
                     .spacing(4)
                     .align_y(Alignment::Center)
                     .into(),
-                    line(family.description(), 12., MUTED),
+                    container(label(family.description(), 12., MUTED))
+                        .height(36.)
+                        .clip(true)
+                        .into(),
                 ])
                 .spacing(6),
             )
