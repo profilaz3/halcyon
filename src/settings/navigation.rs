@@ -368,6 +368,13 @@ pub(super) const ACTIVITY_ISLAND: SearchHit = hit(
 )
 .names_page()
 .at("activity-island");
+pub(super) const WIDGET_STYLE: SearchHit = hit(
+    Page::Themes,
+    "Widget style",
+    "widget cards card styles shape corners borders type soft outline paper bare glass dark glass shader grain sheen tinted frosted midnight terminal neon editorial retro pastel bauhaus",
+    false,
+)
+.at("widget-style-picker");
 pub(super) const SEE_THROUGH: SearchHit = hit(
     Page::Appearance,
     "Glass and transparency",
@@ -558,12 +565,7 @@ const SEARCH: &[SearchHit] = &[
         "ready-made colors colours deep purple rainy lake theme",
         false,
     ),
-    hit(
-        Page::Themes,
-        "Style",
-        "widget cards card styles shape corners borders type soft outline paper bare glass dark glass shader grain sheen tinted frosted midnight terminal neon editorial retro pastel bauhaus",
-        false,
-    ),
+    WIDGET_STYLE,
     hit(Page::Themes, "Mica Slate", "windows 11 fluent blue graphite style", false)
         .open(SearchOpen::Styles).at("preset-theme-mica-slate"),
     hit(Page::Themes, "Tape Deck", "hifi stereo amber charcoal instruments style", false)
@@ -1409,6 +1411,8 @@ const ROWS: &[SearchHit] = &[
     hit(Page::PendingChanges, "Unfinished changes", "", false).names_page(),
     hit(Page::Projects, "Add a folder", "", false),
     hit(Page::Projects, "How often it updates", "", false),
+    hit(Page::Themes, "Dock layout", "dock size position behavior", false).at("style-dock-layout"),
+    hit(Page::Themes, "Panel layout", "panel position spacing applets", false).at("style-panel-layout"),
     hit(Page::Themes, "Color", "", false),
     hit(Page::Themes, "Surfaces", "", false),
     hit(Page::Themes, "Apps", "", false),
@@ -1416,7 +1420,7 @@ const ROWS: &[SearchHit] = &[
     hit(Page::Widgets, "How widgets behave", "", false).at("widgets-behave"),
     hit(
         Page::Widgets,
-        "Look",
+        "Widget details",
         "widgets look glass transparency font day night styles",
         false,
     )
@@ -1481,6 +1485,7 @@ pub(super) fn probe(
 /// Row titles that are not settings, and why search leaves them out.
 #[cfg(test)]
 pub(super) const NOT_INDEXED: &[(&str, &str)] = &[
+    ("Choose widget style", "cross-page shortcut to the indexed Widget style picker"),
     ("Panel and dock", "directory heading for Panel, Dock and Activity island"),
     ("Halcyon", "service name shown while Running and startup checks its state"),
     ("Workspace", "directory heading for windows, desktop icons and accessibility"),

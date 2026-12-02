@@ -1179,7 +1179,7 @@ fn review_r1_gallery_keyboard_actions_are_reachable() {
             // its own, so there is no browser or Apply. Saving, sharing and the
             // matching wallpaper moved to Looks.
             for expected in [
-                r#"Profiles(Select(Preset("theme-outline")))"#,
+                r#"Profiles(Select(Preset("theme-dark-glass")))"#,
                 r#"ToggleSection("appearance-all-styles")"#,
                 "Profiles(ThemeColors(true))",
                 "Profiles(ThemeColors(false))",

@@ -525,6 +525,7 @@ impl Settings {
             ),
         ));
         style.push(self.penumbra_controls(draft));
+        style.push(self.widget_style_link("bar-choose-widget-style"));
         group(Some("Style"), style)
     }
 

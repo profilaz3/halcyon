@@ -35,20 +35,23 @@ impl Settings {
             );
         }
         parts.extend(sections);
+        let finishes = &self.config.rain.finishes;
+        let finish_name = finishes.local.get(&widget).map(|mode| mode.title())
+            .or_else(|| finishes.linked(widget).map(|finish| finish.name.as_str()))
+            .unwrap_or("Shared finish");
         let finish = group_row(
             "Glass finish",
-            self.config
-                .rain
-                .finishes
-                .linked(widget)
-                .map_or("Shared finish", |f| f.name.as_str()),
+            finish_name,
             button::text("Choose…")
                 .on_press(Message::Rain(
                     crate::settings::rain::Edit::OpenWidgetFinish(widget),
                 ))
                 .into(),
         );
-        parts.push(self.search_target("widget-glass-finish", finish));
+        parts.push(group(Some("Appearance"), vec![
+            self.widget_style_link("widget-shared-style"),
+            self.search_target("widget-glass-finish", finish),
+        ]));
         parts.push(self.widget_extras(widget));
         self.search_target(
             "widget-design",

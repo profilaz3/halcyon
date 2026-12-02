@@ -190,7 +190,7 @@ impl Settings {
         );
         // How widgets look is set with the rest of the desktop's look; each
         // row says what it is now and opens the section that sets it.
-        let look = container(super::group(Some("Look"), self.widget_look_rows()))
+        let look = container(super::group(Some("Widget details"), self.widget_look_rows()))
             .id(cosmic::widget::Id::new("widgets-look"))
             .into();
         // How widgets behave on the desktop lives with the widgets; Halcyon’s
@@ -207,7 +207,8 @@ impl Settings {
         ))
         .id(cosmic::widget::Id::new("widgets-behave"))
         .into();
-        container(column::with_children(vec![visibility, daily, more, look, behave]).spacing(20))
+        let style = super::group(None, vec![self.widget_style_link("widgets-choose-style")]);
+        container(column::with_children(vec![visibility, style, daily, more, look, behave]).spacing(20))
             .id(cosmic::widget::Id::new("desktop-widgets"))
             .into()
     }

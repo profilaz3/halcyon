@@ -706,6 +706,7 @@ impl WeatherOutlookPart {
 #[derive(Debug, Clone)]
 pub enum Message {
     AppSettingsPage(AppSettingsPage),
+    OpenWidgetStyle,
     ToggleScene,
     ToggleSceneObjects,
     /// Home: pick a part of the picture; a second pick opens its page.
@@ -3964,6 +3965,12 @@ impl Settings {
                     }
                 }
                 return Task::batch(tasks);
+            }
+            Message::OpenWidgetStyle => {
+                // A shared-style shortcut opens the picker even after a previous
+                // visit to the font or color controls farther down the page.
+                self.page_scroll.remove(Page::Themes.key());
+                return self.handle(Message::Page(Page::Themes));
             }
             Message::Page(page) => {
                 let reveal_widgets = page == Page::Widgets;

@@ -112,12 +112,22 @@ impl Settings {
         }
     }
 
+    /// Shared entry point from Widgets and the individual bar inspectors.
+    pub(super) fn widget_style_link(&self, id: &'static str) -> Element<'_, Message> {
+        let appearance = &self.config.appearance;
+        let name = themes::applied_named(appearance).map_or_else(
+            || appearance.family.unwrap_or(Family::Soft).title(),
+            |preset| preset.profile.name.as_str(),
+        );
+        self.link_row_state("Choose widget style", format!("{name} · Shared across widgets"), Message::OpenWidgetStyle, id.into())
+    }
+
     pub(super) fn themes_page(&self) -> Element<'_, Message> {
         let editor = &self.profiles;
         let look = self.look();
         let mut rows = vec![heading(
             "Styles and Looks",
-            "Colors and styles for your desktop and apps. For a whole new desktop, start from a look.",
+            "Choose a widget style, then shape your dock and panel.",
         )];
         // Like Looks: say so plainly, keep the raw error under Details in
         // the footer, and offer a way on.
@@ -131,16 +141,24 @@ impl Settings {
             edit(Edit::Recover),
             edit(Edit::KeepRecovery),
         ));
-        rows.push(self.appearance_looks());
+        rows.push(self.appearance_styles(&look));
         rows.push(self.theme_stage(&look));
-        rows.push(self.library_section());
+        let mut bars = vec![
+            self.subpage_row("Dock layout", "Size, position and behavior", Page::DesktopDock, "style-dock-layout"),
+            self.subpage_row("Panel layout", "Position, spacing and applets", Page::DesktopPanel, "style-panel-layout"),
+        ];
+        if let Some(row) = self.style_bars_row() {
+            bars.insert(0, row);
+        }
+        rows.push(group(Some("Dock and panel"), bars));
         if !themes::named().is_empty() {
             rows.push(self.appearance_themes());
         }
-        rows.push(self.appearance_styles(&look));
         rows.push(self.appearance_color(&look));
         rows.push(self.appearance_surfaces());
         rows.push(self.appearance_windows());
+        rows.push(self.appearance_looks());
+        rows.push(self.library_section());
         if let Some(p) = editor.profile().filter(|p| !p.appearance_only) {
             rows.push(banner(
                 format!("“{}” is a whole-desktop look. Open it in Looks.", p.name),
@@ -187,8 +205,7 @@ impl Settings {
         (columns, tile)
     }
 
-    /// A few looks as pictures, and the way to all of them. A look changes
-    /// the whole desktop, so it comes before the colors and styles below.
+    /// Whole-desktop alternatives to the shared style.
     fn appearance_looks(&self) -> Element<'_, Message> {
         let (columns, tile) = self.tile_grid();
         let presets = self.profiles.presets();
@@ -278,8 +295,17 @@ impl Settings {
         // One row of styles, the chosen one included; the rest on request.
         let all = self.open_sections.contains("appearance-all-styles");
         let applied = self.config.appearance.family;
-        let mut families: Vec<Family> = Family::ALL.into_iter().collect();
+        // Give a small window visibly different starting points. The expanded
+        // gallery keeps its familiar order and every saved family stays available.
+        let mut families = if all {
+            Family::ALL.to_vec()
+        } else {
+            vec![Family::Soft, Family::DarkGlass, Family::Paper, Family::MicaSlate, Family::Terminal, Family::Blueprint]
+        };
         if !all {
+            if let Some(applied) = applied.filter(|family| !families.contains(family)) {
+                families.push(applied);
+            }
             if let Some(index) = applied.and_then(|f| families.iter().position(|x| *x == f))
                 && index >= columns
             {
@@ -292,11 +318,11 @@ impl Settings {
             .into_iter()
             .map(|family| self.style_tile(family, look, tile))
             .collect();
-        let mut items = vec![
-            split(
+        let items = vec![
+            self.search_target("widget-style-picker", split(
                 section_title(
-                    "Style",
-                    "Shape, type and finish for widgets, dock, panel and Activity island",
+                    "Widget style",
+                    "Choose the shape, type and finish. Your dock and panel keep their layout.",
                 ),
                 button::text(if all {
                     "Show fewer".to_string()
@@ -306,14 +332,13 @@ impl Settings {
                 .id(cosmic::widget::Id::new("appearance-all-styles"))
                 .on_press(Message::ToggleSection("appearance-all-styles"))
                 .into(),
-            ),
+            )),
             row::with_children(tiles)
                 .spacing(10)
                 .wrap()
                 .vertical_spacing(10)
                 .into(),
         ];
-        items.extend(self.style_bars_row());
         column::with_children(items).spacing(10).into()
     }
 
@@ -325,6 +350,13 @@ impl Settings {
             Some(preset) => (preset.id, "Use this theme’s dock and panel"),
             None => (a.family?.preset(), "Use this style’s dock and panel"),
         };
+        // An unresolved preview may show a different style from the one
+        // on disk. Its layout action must never install the previous style.
+        if self.profiles.review_open()
+            && matches!(self.profiles.selection(), Selection::Preset(selected) if *selected != id)
+        {
+            return None;
+        }
         let record = &self
             .profiles
             .presets()
