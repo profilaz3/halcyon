@@ -4,7 +4,7 @@
 //! the desktop's own value when it is left out.
 use super::*;
 use crate::desktop::desktop_icons::DesktopIcons;
-use crate::desktop::panels::{Anchor, AutoHide, PanelDraft, PanelKind};
+use crate::desktop::panels::{Anchor, AutoHide, PanelKind};
 use crate::desktop::profiles::{IconShape, PanelLook, Profile};
 use crate::settings::profiles::{Parts, Preview as ScenePreview};
 
@@ -575,16 +575,14 @@ pub(super) fn ring<'a>(area: Rect, accent: Color, radius: f32) -> Element<'a, Me
 /// Where each part sits on the miniature, for the ring.
 pub(super) fn part_areas(
     domain: Domain,
-    bars: &[&PanelDraft],
+    bands: &[(PanelKind, Point, [f32; 2])],
     widgets: &[Rect],
     windows: Option<Rect>,
     icons: Option<Rect>,
     screen: [f32; 2],
-    scale: f32,
 ) -> Vec<Rect> {
     let band = |kind: PanelKind| {
-        super::super::desktop::preview::bar_bands(bars, screen, scale)
-            .into_iter()
+        bands.iter().copied()
             .filter(move |(bar, _, _)| *bar == kind)
             .map(|(_, at, size)| (at, size))
     };

@@ -382,7 +382,7 @@ fn whole_bar<'a>(
     let length = if look.extend {
         room
     } else {
-        natural.clamp(look.thickness * 2., room)
+        natural.max(look.thickness).min(room)
     };
     // Each run keeps to its share of the bar; a long one folds into "more".
     let share = ((length - look.padding * 2.) / 3.).max(look.cell);
@@ -417,13 +417,13 @@ fn whole_bar<'a>(
         row::with_children(parts)
             .align_y(Alignment::Center)
             .padding([0., look.padding])
-            .width(Length::Fill)
+            .width(if look.extend { Length::Fill } else { Length::Shrink })
             .into()
     } else {
         column::with_children(parts)
             .align_x(Alignment::Center)
             .padding([look.padding, 0.])
-            .height(Length::Fill)
+            .height(if look.extend { Length::Fill } else { Length::Shrink })
             .into()
     };
     let size = if horizontal {

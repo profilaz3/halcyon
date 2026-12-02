@@ -1010,14 +1010,20 @@ impl Settings {
             ));
             if let Some(domain) = highlight {
                 let ring = self.settings_accent();
+                let bands = super::desktop::preview::bar_bands(
+                    self.desktop.islands.installation.installed(),
+                    &self.desktop.catalog,
+                    &bar_refs,
+                    screen,
+                    scale,
+                );
                 for area in looks::part_areas(
                     domain,
-                    &bar_refs,
+                    &bands,
                     &widget_areas,
                     window_area,
                     icon_area,
                     screen,
-                    scale,
                 ) {
                     layers.push(looks::ring(area, ring, 8.));
                 }

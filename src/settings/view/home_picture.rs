@@ -8,7 +8,7 @@
 use super::activate::{activate, quiet};
 use super::profiles::{card, scene_geometry, schematic_window};
 use super::*;
-use crate::desktop::panels::{Anchor, PanelDraft, PanelKind, PanelSize};
+use crate::desktop::panels::{Anchor, PanelDraft, PanelKind};
 use cosmic::iced::widget::{pin, stack};
 use cosmic::iced::{Point, Rectangle};
 use cosmic::widget::{canvas, responsive};
@@ -58,46 +58,6 @@ pub(in crate::settings) fn part_id(page: Page) -> String {
 }
 pub(in crate::settings) fn tile_id(page: Page) -> String {
     format!("home-tile-{}", page.key())
-}
-
-/// A bar's box on the miniature: its edge, thickness and gap as the bar
-/// preview draws them. Used to place the island and the name label.
-fn bar_rect(draft: &PanelDraft, screen: [f32; 2], scale: f32) -> (Anchor, Rectangle) {
-    let anchor = draft.anchor().known().copied().unwrap_or(Anchor::Bottom);
-    let size = draft.size().known().cloned().unwrap_or(PanelSize::M);
-    let padding = draft.padding().known().copied().unwrap_or(4) as f32;
-    let zoom = (scale * 1.5).max(0.2);
-    let thickness = ((size.thickness() as f32 + padding * 2.) * zoom).clamp(10., 36.);
-    let margin = if draft.floating().known().copied().unwrap_or(false) {
-        (f32::from(draft.margin().known().copied().unwrap_or(4)) * zoom).max(3.)
-    } else {
-        0.
-    };
-    let extend = draft.extend().known().copied().unwrap_or(true);
-    let full = if anchor.horizontal() {
-        screen[0]
-    } else {
-        screen[1]
-    } - margin * 2.;
-    let length = if extend { full } else { full * 0.5 };
-    let along = if extend {
-        margin
-    } else {
-        (full + margin * 2. - length) / 2.
-    };
-    let rect = match anchor {
-        Anchor::Top => Rectangle::new(Point::new(along, margin), [length, thickness].into()),
-        Anchor::Bottom => Rectangle::new(
-            Point::new(along, screen[1] - thickness - margin),
-            [length, thickness].into(),
-        ),
-        Anchor::Left => Rectangle::new(Point::new(margin, along), [thickness, length].into()),
-        Anchor::Right => Rectangle::new(
-            Point::new(screen[0] - thickness - margin, along),
-            [thickness, length].into(),
-        ),
-    };
-    (anchor, rect)
 }
 
 pub(super) fn has_island(draft: &PanelDraft) -> bool {
@@ -634,6 +594,16 @@ impl Settings {
             // The bars at their real edges.
             let output = self.placement.display.as_deref().unwrap_or("");
             let installed = self.desktop.islands.installation.installed();
+            let bounds = super::desktop::preview::bar_bands(
+                installed, &self.desktop.catalog, &bars, screen, scale,
+            );
+            let bar_rect = |draft: &PanelDraft| {
+                let (_, at, size) = bounds.iter()
+                    .find(|(kind, _, _)| *kind == draft.kind())
+                    .expect("listed bar has bounds");
+                let anchor = draft.anchor().known().copied().unwrap_or(Anchor::Bottom);
+                (anchor, Rectangle::new(*at, (*size).into()))
+            };
             layers.extend(super::desktop::preview::bars_on_output(
                 installed,
                 bars.clone(),
@@ -648,7 +618,7 @@ impl Settings {
             // Each bar picks its own page, under a named, focusable spot.
             for draft in bars.iter().filter(|draft| draft.listed()) {
                 let page = Page::of_bar(draft.kind());
-                let rect = bar_rect(draft, screen, scale).1;
+                let rect = bar_rect(draft).1;
                 let size = [rect.width.max(8.), rect.height.max(8.)];
                 layers.push(
                     pin(hotspot(
@@ -665,7 +635,7 @@ impl Settings {
             }
             // The island over the panel's middle.
             let island_rect = island.map(|panel| {
-                let (anchor, rect) = bar_rect(panel, screen, scale);
+                let (anchor, rect) = bar_rect(panel);
                 if anchor.horizontal() {
                     let h = rect.height * 0.78;
                     let w = (h * 3.4).max(36.);
@@ -701,7 +671,7 @@ impl Settings {
             let top_inset = bars
                 .iter()
                 .filter(|draft| draft.listed())
-                .map(|draft| bar_rect(draft, screen, scale))
+                .map(|draft| bar_rect(draft))
                 .filter(|(anchor, _)| *anchor == Anchor::Top)
                 .map(|(_, rect)| rect.y + rect.height)
                 .fold(0., f32::max);
@@ -790,7 +760,7 @@ impl Settings {
                     })
                     .unwrap_or_default()
             };
-            let bar_box = |kind: PanelKind| bar_of(kind).map(|d| bar_rect(d, screen, scale).1);
+            let bar_box = |kind: PanelKind| bar_of(kind).map(|d| bar_rect(d).1);
             let lit_card = |widget: Widget, rect: Rectangle| -> Element<'static, Message> {
                 pin(quiet(draw_card(widget, [rect.width, rect.height])))
                     .position(rect.position())
