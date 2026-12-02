@@ -318,7 +318,9 @@ impl SettingsSamples {
         cards
     }
     pub(in crate::app) fn calendar() -> CalendarData {
-        let now = Local::now();
+        Self::calendar_at(Local::now())
+    }
+    pub(in crate::app) fn calendar_at(now: chrono::DateTime<Local>) -> CalendarData {
         CalendarData {
             month: now.format("%Y-%m").to_string(),
             updated_at: now.to_rfc3339(),

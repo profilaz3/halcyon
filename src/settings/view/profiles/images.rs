@@ -4,6 +4,32 @@ use std::sync::OnceLock;
 
 include!(concat!(env!("OUT_DIR"), "/gallery.rs"));
 
+/// Native stills for the three theme covers. Decoding is deferred until displayed.
+pub(super) fn starter_cover(id: &str) -> Option<Handle> {
+    macro_rules! cover {
+        ($name:literal) => {{
+            static IMAGE: OnceLock<Handle> = OnceLock::new();
+            IMAGE
+                .get_or_init(|| {
+                    Handle::from_bytes(
+                        &include_bytes!(concat!(
+                            "../../../../assets/previews/",
+                            $name,
+                            "-cover.jpg"
+                        ))[..],
+                    )
+                })
+                .clone()
+        }};
+    }
+    Some(match id {
+        "racing-orange" => cover!("racing-orange"),
+        "tidal-jade" => cover!("tidal-jade"),
+        "dune-paper" => cover!("dune-paper"),
+        _ => return None,
+    })
+}
+
 pub(super) fn look(id: &str) -> Option<Handle> {
     match id {
         "tidal" => bundled("teal"),
@@ -24,6 +50,20 @@ pub(super) fn bundled(name: &str) -> Option<Handle> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn starter_covers_share_native_images_at_gallery_and_detail_sizes() {
+        for id in crate::desktop::profiles::STARTER_THEMES {
+            let cover = starter_cover(id).unwrap();
+            assert_eq!(cover.id(), starter_cover(id).unwrap().id());
+            let Handle::Bytes(_, bytes) = cover else {
+                panic!("expected an embedded cover for {id}")
+            };
+            let pixels = image::load_from_memory(&bytes).unwrap();
+            assert_eq!((pixels.width(), pixels.height()), (960, 540), "{id}");
+        }
+        assert!(starter_cover("calm").is_none());
+    }
+
     #[test]
     fn fb10_gallery_pixels_are_bounded_shared_and_cover_new_presets() {
         for id in [

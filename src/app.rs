@@ -66,6 +66,16 @@ pub(crate) fn settings_recipe_preview(
     missing: bool,
     size: [f32; 2],
 ) -> cosmic::Element<'static, Message> {
+    settings_recipe_preview_at(config, recipe, missing, size, chrono::Local::now())
+}
+
+pub(crate) fn settings_recipe_preview_at(
+    config: &Config,
+    recipe: &crate::recipes::Recipe,
+    missing: bool,
+    size: [f32; 2],
+    now: chrono::DateTime<chrono::Local>,
+) -> cosmic::Element<'static, Message> {
     if recipe.tool() {
         return crate::tools::cards::recipe::miniature(
             config,
@@ -85,7 +95,6 @@ pub(crate) fn settings_recipe_preview(
         longitude: 0.,
         timezone: None,
     });
-    let now = chrono::Local::now();
     if recipe.kind == crate::recipes::Kind::Clock {
         clock::view_context(
             &config,
@@ -97,7 +106,7 @@ pub(crate) fn settings_recipe_preview(
             crate::widget_presentation::Context::LocalPreview,
         )
     } else if recipe.kind == crate::recipes::Kind::Calendar {
-        recipe::calendar::sample(&config, recipe, missing, size)
+        recipe::calendar::sample(&config, recipe, missing, size, now)
     } else if recipe.kind == crate::recipes::Kind::System {
         recipe::system::sample(&config, recipe, missing, size)
     } else if missing {

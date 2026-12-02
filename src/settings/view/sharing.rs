@@ -11,7 +11,7 @@ use cosmic::iced::{
     widget::{pin, stack},
 };
 
-fn bar(kind: PanelKind, look: &PanelLook, background: Color) -> PanelDraft {
+pub(super) fn bar(kind: PanelKind, look: &PanelLook, background: Color) -> PanelDraft {
     let mut snapshot = Snapshot::default();
     let mut put = |key, value| {
         snapshot.insert(

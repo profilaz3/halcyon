@@ -1,0 +1,144 @@
+//! Capture the native UI for the three shipped starter theme covers. Run the ignored test with
+//! HALCYON_COVER_DIR pointing at a scratch directory, then copy the reviewed JPEGs.
+use super::*;
+use crate::{
+    desktop::{
+        applets::AppletCatalog,
+        panels::{PanelKind, STOCK_APP_LIST},
+        profiles::{Applets, STARTER_THEMES, preset},
+    },
+    layout_state::{Snapshot, WidgetGeometry},
+    native_test::Native,
+};
+use chrono::TimeZone;
+use cosmic::iced::Size;
+use std::{fs::File, path::PathBuf};
+
+const SCREEN: [f32; 2] = [640., 360.];
+
+fn composition(id: &str) -> Element<'static, Message> {
+    let preset = preset(id).unwrap();
+    let mut config = preset_config(&Config::default(), &preset);
+    let (widget, position, size) = match id {
+        "racing-orange" => (Widget::Weather, [309., 85.], [287., 177.]),
+        "tidal-jade" => (Widget::Clock, [352., 136.], [225., 110.]),
+        "dune-paper" => (Widget::Calendar, [335., 99.], [252., 143.]),
+        _ => panic!("missing starter cover composition for {id}"),
+    };
+    config.glance.enabled = false;
+    config.enabled_widgets = vec![widget.key().into()];
+    config.clock.surface = Some(crate::widget_style::resolver::ClockSurface::Panel);
+    config.clock.alignment = crate::config::ClockAlignment::Center;
+    config.clock.center_vertically = true;
+    if widget == Widget::Calendar {
+        use crate::recipes::{Kind, Part, Recipe};
+        let mut calendar = Recipe::starter(Kind::Calendar);
+        calendar.parts = vec![Part::Date, Part::Agenda];
+        config.recipes.set(Kind::Calendar, Some(calendar));
+    }
+    config.location = Some(crate::config::Location {
+        name: "Monte Carlo".into(),
+        latitude: 43.74,
+        longitude: 7.43,
+        timezone: None,
+    });
+    let wallpaper = bundled_name(&preset.profile).unwrap();
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("assets/wallpapers")
+        .join(format!("{wallpaper}.jpg"));
+    let pixels = image::open(path)
+        .unwrap()
+        .resize_to_fill(960, 540, image::imageops::FilterType::Lanczos3)
+        .into_rgba8();
+    let handle = cosmic::widget::image::Handle::from_rgba(
+        pixels.width(),
+        pixels.height(),
+        pixels.into_raw(),
+    );
+    let mut layers = vec![
+        cosmic::widget::image(handle.clone())
+            .width(SCREEN[0])
+            .height(SCREEN[1])
+            .content_fit(cosmic::iced::ContentFit::Cover)
+            .into(),
+    ];
+    let layout = Snapshot {
+        screen: SCREEN,
+        monitors: Default::default(),
+        widget_displays: Default::default(),
+        display: None,
+        output: None,
+        widgets: vec![WidgetGeometry {
+            key: widget.key().into(),
+            position,
+            size,
+            natural_height: None,
+            natural_size: None,
+        }],
+    };
+    if let Some(glass) = glass_layer(Some(&handle), &config, &layout, SCREEN) {
+        layers.push(glass);
+    }
+    let now = chrono::Local
+        .with_ymd_and_hms(2026, 10, 19, 9, 41, 0)
+        .earliest()
+        .unwrap();
+    layers.push(
+        pin(card_at(widget, size, &config, 1., Some(now)))
+            .position(Point::new(position[0], position[1]))
+            .into(),
+    );
+
+    let mut look = preset.profile.dock.clone().unwrap_or_default();
+    look.floating = Some(true);
+    look.margin = Some(9);
+    look.applets = Some(Applets {
+        start: vec![],
+        center: vec![STOCK_APP_LIST.into()],
+        end: vec![],
+    });
+    let dock = super::super::sharing::bar(PanelKind::Dock, &look, config.palette().background);
+    let catalog = AppletCatalog::public_sample().with_pinned(
+        [
+            "com.system76.CosmicFiles",
+            "firefox",
+            "com.system76.CosmicEdit",
+            "com.system76.CosmicTerm",
+            "com.system76.CosmicSettings",
+        ]
+        .map(str::to_owned)
+        .to_vec(),
+    );
+    layers.extend(super::super::desktop::preview::bars(
+        false,
+        vec![&dock],
+        &catalog,
+        None,
+        SCREEN,
+        0.48,
+        config.palette().accent,
+        None,
+    ));
+    stack(layers).width(SCREEN[0]).height(SCREEN[1]).into()
+}
+
+#[test]
+#[ignore = "native GPU cover capture; set HALCYON_COVER_DIR to the output directory"]
+fn capture_starter_covers() {
+    let root = PathBuf::from(std::env::var_os("HALCYON_COVER_DIR").unwrap());
+    std::fs::create_dir_all(&root).unwrap();
+    let mut native = Native::with_backend(Size::new(SCREEN[0], SCREEN[1]), "wgpu");
+    for id in STARTER_THEMES {
+        let pixels = native.render_scaled(composition(id), &cosmic::Theme::dark(), 1.5);
+        let image = image::RgbaImage::from_raw(960, 540, pixels).unwrap();
+        assert!(
+            image.pixels().all(|pixel| pixel[3] == 255),
+            "{id} wallpaper did not render"
+        );
+        image.save(root.join(format!("{id}-cover.png"))).unwrap();
+        let jpeg = File::create(root.join(format!("{id}-cover.jpg"))).unwrap();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(jpeg, 92)
+            .encode_image(&image::DynamicImage::ImageRgba8(image).into_rgb8())
+            .unwrap();
+    }
+}

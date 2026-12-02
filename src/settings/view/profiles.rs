@@ -14,6 +14,8 @@ use cosmic::iced::Point;
 use cosmic::iced::widget::{pin, stack};
 use cosmic::widget::responsive;
 
+#[cfg(test)]
+mod cover_capture;
 mod discovery;
 mod glass;
 pub(super) use glass::glass_layer;
@@ -258,8 +260,14 @@ pub(in crate::settings) fn card_at<'a>(
         };
         let source = [(size[0] / scale).max(1.), (size[1] / scale).max(1.)];
         return super::sample::thumbnail(
-            crate::app::settings_recipe_preview(config, recipe, false, source)
-                .map(|_| Message::Preview),
+            crate::app::settings_recipe_preview_at(
+                config,
+                recipe,
+                false,
+                source,
+                now.unwrap_or_else(chrono::Local::now),
+            )
+            .map(|_| Message::Preview),
             source,
             size,
         );
@@ -1087,8 +1095,15 @@ impl Settings {
         preset: &Preset,
         height: f32,
     ) -> Element<'static, Message> {
-        // Render the actual recipe. The old baked desktop images all used
-        // one composition, so they cannot represent purpose-led setups.
+        if let Some(cover) = images::starter_cover(preset.id) {
+            return cosmic::widget::image(cover)
+                .width(Length::Fill)
+                .height(height)
+                .content_fit(cosmic::iced::ContentFit::Contain)
+                .border_radius(6.)
+                .into();
+        }
+        // Complete setups illustrate their widget layout and available panel implementation.
         let starter =
             !preset.profile.appearance_only && preset.id != crate::desktop::profiles::CLEAN;
         let installed = self.desktop.islands.installation.installed();
