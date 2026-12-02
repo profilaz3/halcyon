@@ -323,6 +323,46 @@ impl Settings {
         .into()
     }
 
+    pub(super) fn starter_themes(&self) -> Element<'_, Message> {
+        use crate::desktop::profiles::{STARTER_THEMES, built_in_looks};
+
+        let width = ((self.content_width() - 24.) / 3.).floor();
+        let tiles = STARTER_THEMES.into_iter().filter_map(|id| {
+            let preset = built_in_looks().iter().find(|preset| preset.id == id)?;
+            if width < 300. {
+                return Some(self.look_tile(preset, width));
+            }
+            let picture_width = (width * 0.5).min(230.);
+            let height = picture_width * 9. / 16.;
+            let picture = self.gallery_tile(id, picture_width, height, move || {
+                self.preset_thumbnail(preset, height)
+            });
+            let caption = column::with_children(vec![
+                label(preset.profile.name.clone(), 16., FG),
+                label(preset.description, 12., MUTED),
+            ])
+            .width(Length::Fill)
+            .spacing(4);
+            Some(
+                button::custom(row::with_children(vec![picture, caption.into()])
+                    .spacing(10)
+                    .align_y(Alignment::Center))
+                    .class(tile_style(false, self.settings_accent()))
+                    .id(cosmic::widget::Id::new(format!("appearance-look-{id}")))
+                    .width(width)
+                    .padding(8)
+                    .on_press(Message::TryPreset(id))
+                    .into()
+            )
+        });
+        column::with_children(vec![
+            section_title("Starter themes", "Preview a wallpaper and matching widget style. Your layout stays yours."),
+            row::with_children(tiles).spacing(10).into(),
+        ])
+        .spacing(8)
+        .into()
+    }
+
     /// The ready-made themes: a style in its own colors. Choosing one
     /// applies it at once; the dock and panel keep their shape.
     fn appearance_themes(&self) -> Element<'_, Message> {

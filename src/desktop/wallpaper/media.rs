@@ -35,7 +35,7 @@ pub const MISSING: &str = "Picture not found";
 pub const TOO_LARGE: &str = "Too large to preview";
 
 /// The bundled wallpapers' compiled-in thumbnails (`assets/previews`).
-const BUNDLED: [(&str, &[u8]); 16] = [
+const BUNDLED: [(&str, &[u8]); 17] = [
     (
         "halcyon-night",
         include_bytes!("../../../assets/previews/halcyon-night-thumb.png"),
@@ -79,6 +79,10 @@ const BUNDLED: [(&str, &[u8]); 16] = [
     (
         "lavender",
         include_bytes!("../../../assets/previews/lavender-thumb.png"),
+    ),
+    (
+        "racing-orange",
+        include_bytes!("../../../assets/previews/racing-orange-thumb.png"),
     ),
     (
         "amber",
@@ -315,7 +319,8 @@ pub(crate) fn bundled_scene(name: &str) -> Option<Pixels> {
         "teal",
         "ocean",
         "rose",
-        "graphite"
+        "graphite",
+        "racing-orange"
     );
     let (_, bytes) = scenes.iter().find(|(id, _)| *id == name)?;
     match decode_at(bytes, SCENE) {

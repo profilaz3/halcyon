@@ -36,7 +36,7 @@ release targets Pop!_OS 24.04 with COSMIC.
 | `bin/halcyon-ctl` | Controller (Python 3) |
 | `lib/cosmic-ext-halcyon/` | Helpers run by the program: `calendar-sync.py`, `project-status.py` |
 | `share/cosmic-ext-halcyon/` | `google-calendar-setup.html`; optional `google-calendar-client.json` (publisher OAuth client, added at release build time, never committed) |
-| `share/backgrounds/halcyon/` | Sixteen JPEG wallpapers and the prepared `halcyon-ridge.png`; identical assets for Debian and per-user installs |
+| `share/backgrounds/halcyon/` | Seventeen JPEG wallpapers and the prepared `halcyon-ridge.png`; identical assets for Debian and per-user installs |
 | `share/applications/io.github.profilaz3.Halcyon.desktop` | Launcher (opens Settings) |
 | `share/metainfo/io.github.profilaz3.Halcyon.metainfo.xml` | AppStream metadata |
 | `share/icons/hicolor/<size>x<size>/apps/io.github.profilaz3.Halcyon.png` | Icon at 48, 64, 128, 256 and 512 px |

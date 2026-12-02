@@ -709,6 +709,9 @@ const CLEAN_RECORD: &str = r##"{
                      "focus": { "enabled": false } }
 }"##;
 
+/// Home's wallpaper and widget pairings, in display order.
+pub const STARTER_THEMES: [&str; 3] = ["racing-orange", "tidal-jade", "dune-paper"];
+
 /// The built-in presets in display order: the starter looks, then the
 /// quick switch. Pure data: no files are read.
 pub fn presets() -> Vec<Preset> {
@@ -1047,11 +1050,15 @@ pub fn fitted(
     {
         widgets.retain(|widget| widget != "projects");
     }
-    if preset.id != CLEAN {
-        keep_widget_content(&mut preset, config);
-        complete_clock(&mut preset);
+    // These pairings change just the wallpaper and widget palette, so a
+    // running weather effect and the clock's existing geometry stay intact.
+    if !STARTER_THEMES.contains(&preset.id) {
+        if preset.id != CLEAN {
+            keep_widget_content(&mut preset, config);
+            complete_clock(&mut preset);
+        }
+        follow_atmosphere(&mut preset, config);
     }
-    follow_atmosphere(&mut preset, config);
     if !installed(&preset, bundled_dir) {
         preset.profile.wallpaper = None;
         if let Some(style) = preset.profile.widget_style.as_mut() {
@@ -2422,6 +2429,37 @@ mod tests {
                 .keys()
                 .all(|k| !k.key().starts_with("plugins_"))
         );
+    }
+
+    #[test]
+    fn starter_themes_apply_and_undo_only_wallpaper_and_widget_style() {
+        let (_fixture, store) = desk("starter-theme-roundtrip");
+        let installed = Installed::discover(&store);
+        let dir = crate::desktop::wallpaper::bundled_dir(&store);
+        let path = store.app_config().unwrap();
+        let mut original: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        original["rain"] = json!({"enabled": true});
+        original["clock"] = json!({"scale": 125});
+        std::fs::write(path, original.to_string()).unwrap();
+        let config = crate::config::Config::from_bytes(&std::fs::read(path).unwrap()).unwrap();
+        for id in STARTER_THEMES {
+            let profile = fitted(preset(id).unwrap(), &config, &dir, true).profile;
+            let selected: BTreeSet<_> = profile.domains().into_iter().collect();
+            assert_eq!(selected, BTreeSet::from([Domain::Wallpaper, Domain::WidgetStyle]), "{id}");
+            let plan = plan(&store, &installed, &profile, &selected);
+            assert!(plan.can_apply(), "{id}: {:?}", plan.blocking_reasons());
+            let change = apply(&store, &plan).unwrap();
+            let applied: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+            let style = profile.widget_style.as_ref().unwrap();
+            assert_eq!(applied["appearance"]["accent"], style["appearance"]["accent"]);
+            assert_eq!(applied["appearance"]["family"], style["appearance"]["family"]);
+            for key in ["rain", "clock", "glance", "enabled_widgets", "location", "project_roots"] {
+                assert_eq!(applied[key], original[key], "{id} changed {key}");
+            }
+            store.undo_latest(&change.id).unwrap();
+            let restored: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+            assert_eq!(restored, original, "{id}");
+        }
     }
 
     #[test]

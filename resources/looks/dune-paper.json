@@ -1,0 +1,29 @@
+{
+  "format": "desktop-cards-profile",
+  "version": 22,
+  "name": "Dune Paper",
+  "description": "Sunlit dunes, paper surfaces and warm copper accents.",
+  "wallpaper": {
+    "background": {
+      "source": {
+        "bundled": "halcyon-paper"
+      },
+      "fit": "fill"
+    }
+  },
+  "widget_style": {
+    "theme": "amber",
+    "appearance": {
+      "family": "paper",
+      "accent": [
+        156,
+        78,
+        36
+      ],
+      "color_source": "custom",
+      "color_policy": "custom",
+      "wallpaper_colors": false,
+      "wallpaper_light": true
+    }
+  }
+}

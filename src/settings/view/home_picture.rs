@@ -431,6 +431,8 @@ impl Settings {
         }
         if let Some(page) = selected {
             parts.push(self.home_detail(page));
+        } else {
+            parts.push(self.starter_themes());
         }
         if !self.config.islands_offer_dismissed || self.panel_host() != Host::Switch {
             parts.push(self.islands_activation_card());

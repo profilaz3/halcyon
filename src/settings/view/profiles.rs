@@ -1623,6 +1623,12 @@ impl Settings {
         column::with_children(rows).spacing(6).into()
     }
 
+    fn previewing_starter_theme(&self) -> bool {
+        self.profiles.mix.is_none()
+            && matches!(self.profiles.selection(), Selection::Preset(id)
+                if crate::desktop::profiles::STARTER_THEMES.contains(id))
+    }
+
     /// The selection: miniature, name and actions, parts to include, what
     /// blocks it, missing components and (on demand) every change.
     fn selection_scene(&self) -> Element<'_, Message> {
@@ -1690,6 +1696,14 @@ impl Settings {
                     .id(cosmic::widget::Id::new("desktop-scene"))
                     .into(),
             );
+            if looks && self.previewing_starter_theme() {
+                content.push(label(
+                    "Choose Now to compare with your desktop. Your widgets, dock and panel keep their layout.",
+                    12.,
+                    MUTED,
+                ));
+                return column::with_children(content).spacing(12).into();
+            }
             if looks && let (Some(preview), Some(profile)) = (&shown, editor.profile()) {
                 let config = preview
                     .config
@@ -2213,49 +2227,51 @@ impl Settings {
             .align_y(Alignment::Center)
             .into(),
         ];
-        use crate::settings::profiles::Parts;
-        let offers_constellation = editor.installed.constellations
-            && domains
-                .iter()
-                .any(|domain| !Parts::KeepConstellation.includes(*domain))
-            && domains
-                .iter()
-                .any(|domain| Parts::KeepConstellation.includes(*domain));
-        let choices = Parts::ALL
-            .into_iter()
-            .filter(|choice| *choice != Parts::KeepConstellation || offers_constellation);
-        let current =
-            looks::matching_parts(profile, choices.clone(), |domain| editor.included(domain));
-        rows.push(
-            row::with_children(
-                choices
-                    .map(|choice| {
-                        let selected = current == Some(choice);
-                        button::custom(label(choice.title(), 12., FG))
-                            .class(nav_style(selected, accent))
-                            .selected(selected)
-                            .padding([5, 10])
-                            .id(cosmic::widget::Id::new(choice.id()))
-                            .on_press(edit(Edit::Parts(choice)))
-                            .into()
-                    })
-                    .collect::<Vec<_>>(),
-            )
-            .spacing(6)
-            .wrap()
-            .into(),
-        );
-        if current == Some(Parts::KeepConstellation) {
-            let name = editor
-                .constellation_name
-                .as_deref()
-                .unwrap_or("your current Constellation");
-            rows.push(label(format!("COSMIC keeps the colors and wallpaper from {name}. Halcyon applies the parts selected below."), 13., MUTED));
+        if !self.previewing_starter_theme() {
+            use crate::settings::profiles::Parts;
+            let offers_constellation = editor.installed.constellations
+                && domains
+                    .iter()
+                    .any(|domain| !Parts::KeepConstellation.includes(*domain))
+                && domains
+                    .iter()
+                    .any(|domain| Parts::KeepConstellation.includes(*domain));
+            let choices = Parts::ALL
+                .into_iter()
+                .filter(|choice| *choice != Parts::KeepConstellation || offers_constellation);
+            let current =
+                looks::matching_parts(profile, choices.clone(), |domain| editor.included(domain));
             rows.push(
-                button::text("Choose a Constellation in COSMIC Settings")
-                    .on_press(Message::OpenDesktop("appearance"))
-                    .into(),
+                row::with_children(
+                    choices
+                        .map(|choice| {
+                            let selected = current == Some(choice);
+                            button::custom(label(choice.title(), 12., FG))
+                                .class(nav_style(selected, accent))
+                                .selected(selected)
+                                .padding([5, 10])
+                                .id(cosmic::widget::Id::new(choice.id()))
+                                .on_press(edit(Edit::Parts(choice)))
+                                .into()
+                        })
+                        .collect::<Vec<_>>(),
+                )
+                .spacing(6)
+                .wrap()
+                .into(),
             );
+            if current == Some(Parts::KeepConstellation) {
+                let name = editor
+                    .constellation_name
+                    .as_deref()
+                    .unwrap_or("your current Constellation");
+                rows.push(label(format!("COSMIC keeps the colors and wallpaper from {name}. Halcyon applies the parts selected below."), 13., MUTED));
+                rows.push(
+                    button::text("Choose a Constellation in COSMIC Settings")
+                        .on_press(Message::OpenDesktop("appearance"))
+                        .into(),
+                );
+            }
         }
         // On a short window each chip is one line, so every part shows
         // without scrolling.
@@ -2798,6 +2814,7 @@ impl Settings {
                     .filter(|domain| editor.included(*domain))
                     .count();
                 match (on, total) {
+                    (on, total) if on == total && self.previewing_starter_theme() => "Apply theme".into(),
                     (_, 1) => "Apply look".into(),
                     (on, total) if on == total => format!("Apply all {total} parts"),
                     (on, total) => format!("Apply {on} of {total} parts"),

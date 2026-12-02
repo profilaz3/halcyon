@@ -1,0 +1,29 @@
+{
+  "format": "desktop-cards-profile",
+  "version": 22,
+  "name": "Racing Orange",
+  "description": "Lacquered orange on graphite, with dark glass widgets.",
+  "wallpaper": {
+    "background": {
+      "source": {
+        "bundled": "racing-orange"
+      },
+      "fit": "fill"
+    }
+  },
+  "widget_style": {
+    "theme": "graphite",
+    "appearance": {
+      "family": "dark_glass",
+      "accent": [
+        255,
+        138,
+        56
+      ],
+      "color_source": "custom",
+      "color_policy": "custom",
+      "wallpaper_colors": false,
+      "wallpaper_light": false
+    }
+  }
+}
