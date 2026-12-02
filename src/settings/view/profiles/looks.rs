@@ -42,6 +42,16 @@ pub(super) fn picture_title(name: &str) -> String {
 }
 
 fn bar_note(look: &PanelLook, kind: PanelKind) -> Vec<String> {
+    if look.colors_only() {
+        let mut items = Vec::new();
+        if look.background.is_some() {
+            items.push("background color".into());
+        }
+        if let Some(opacity) = look.opacity {
+            items.push(format!("{:.0}% opacity", opacity * 100.));
+        }
+        return items;
+    }
     let mut items = Vec::new();
     if kind == PanelKind::Panel && look.islands.as_ref().is_some_and(|islands| islands.enabled) {
         items.push("islands".to_string());

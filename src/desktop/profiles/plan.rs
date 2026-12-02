@@ -845,7 +845,7 @@ pub fn plan_with(
                     Domain::Dock => (PanelKind::Dock, profile.dock.as_ref()),
                     _ => (PanelKind::Panel, profile.panel.as_ref()),
                 };
-                if profile.appearance_only
+                if (profile.appearance_only || look.is_some_and(PanelLook::colors_only))
                     && let Ok(draft) = PanelDraft::load(store, kind)
                     && !draft.installed()
                 {

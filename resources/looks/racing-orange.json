@@ -2,7 +2,15 @@
   "format": "desktop-cards-profile",
   "version": 26,
   "name": "Racing Orange",
-  "description": "Frosted charcoal widgets, lacquer orange accents and copper outlines.",
+  "description": "Frosted widgets, warm graphite bars and lacquer orange accents.",
+  "dock": {
+    "background": "Dark",
+    "opacity": 0.70
+  },
+  "panel": {
+    "background": "Dark",
+    "opacity": 0.82
+  },
   "wallpaper": {
     "background": {
       "source": {

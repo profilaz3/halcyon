@@ -2500,7 +2500,10 @@ mod tests {
             let selected: BTreeSet<_> = profile.domains().into_iter().collect();
             let mut expected = BTreeSet::from([Domain::Wallpaper, Domain::WidgetStyle]);
             if id == "racing-orange" {
-                expected.insert(Domain::Appearance);
+                expected.extend([Domain::Appearance, Domain::Dock, Domain::Panel]);
+                for bar in [profile.dock.as_ref(), profile.panel.as_ref()] {
+                    assert!(bar.unwrap().colors_only());
+                }
             }
             assert_eq!(selected, expected, "{id}");
             let plan = plan(&store, &installed, &profile, &selected);
@@ -2517,6 +2520,28 @@ mod tests {
             let restored: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
             assert_eq!(restored, original, "{id}");
         }
+    }
+
+    #[test]
+    fn racing_orange_can_style_the_dock_alone_and_skip_an_absent_panel() {
+        let (fixture, store) = desk("starter-bar-colors");
+        let profile = preset("racing-orange").unwrap().profile;
+        std::fs::remove_dir_all(fixture.0.join("system/cosmic").join(PANEL)).unwrap();
+        fixture.system("com.system76.CosmicPanel", "entries", r#"["Dock"]"#);
+        fixture.user(DOCK, "opacity", "0.91");
+        let installed = Installed::discover(&store);
+        let plan = plan(&store, &installed, &profile, &[Domain::Dock, Domain::Panel].into());
+        assert!(plan.can_apply(), "{:?}", plan.blocking_reasons());
+        let change = apply(&store, &plan).unwrap();
+        let root = fixture.0.join("config/cosmic");
+        let dock = root.join(DOCK).join("v1");
+        assert_eq!(std::fs::read_to_string(dock.join("opacity")).unwrap(), "0.7");
+        assert_eq!(std::fs::read_to_string(dock.join("background")).unwrap(), "Dark");
+        assert_eq!(std::fs::read_dir(&dock).unwrap().count(), 2);
+        assert!(!root.join(PANEL).exists());
+        store.undo_latest(&change.id).unwrap();
+        assert_eq!(std::fs::read_to_string(dock.join("opacity")).unwrap(), "0.91");
+        assert!(!dock.join("background").exists());
     }
 
     #[test]
