@@ -13,6 +13,7 @@ pub(super) enum Closes {
     FontList,
     Explanation,
     Search,
+    Sidebar,
 }
 
 impl Settings {
@@ -38,6 +39,8 @@ impl Settings {
             Some(Closes::Explanation)
         } else if self.search_open || !self.search_query.is_empty() {
             Some(Closes::Search)
+        } else if self.sidebar_menu.is_some() {
+            Some(Closes::Sidebar)
         } else {
             None
         }
@@ -57,6 +60,7 @@ impl Settings {
                 self.search_open = false;
                 self.handle(Message::SearchSettings(String::new()))
             }
+            Some(Closes::Sidebar) => self.handle(Message::CloseSidebarMenu),
             None => Task::none(),
         }
     }

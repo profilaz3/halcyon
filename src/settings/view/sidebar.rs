@@ -1,5 +1,5 @@
 //! Arrow-key navigation for the split sidebar, scoped to its focused buttons.
-use super::Message;
+use super::{Message, Page};
 use cosmic::iced::advanced::widget::{Operation, Tree, operation::Focusable};
 use cosmic::iced::advanced::{Clipboard, Layout, Shell, Widget, layout, overlay, renderer};
 use cosmic::iced::{Event, Length, Rectangle, Size, Vector, keyboard, mouse};
@@ -9,13 +9,22 @@ use cosmic::{Element, Renderer, Theme};
 pub(super) fn navigation<'a>(
     content: Element<'a, Message>,
     entries: Vec<(Id, Message)>,
+    children: Vec<Id>,
+    expanded: Option<Page>,
 ) -> Element<'a, Message> {
-    Element::new(Navigation { content, entries })
+    Element::new(Navigation {
+        content,
+        entries,
+        children,
+        expanded,
+    })
 }
 
 struct Navigation<'a> {
     content: Element<'a, Message>,
     entries: Vec<(Id, Message)>,
+    children: Vec<Id>,
+    expanded: Option<Page>,
 }
 
 #[derive(Default)]
@@ -105,7 +114,12 @@ impl Widget<Message, Theme, Renderer> for Navigation<'_> {
         if let Event::Keyboard(keyboard::Event::KeyPressed {
             key:
                 keyboard::Key::Named(
-                    key @ (Named::ArrowUp | Named::ArrowDown | Named::Home | Named::End),
+                    key @ (Named::ArrowUp
+                    | Named::ArrowDown
+                    | Named::ArrowLeft
+                    | Named::ArrowRight
+                    | Named::Home
+                    | Named::End),
                 ),
             modifiers,
             ..
@@ -115,10 +129,49 @@ impl Widget<Message, Theme, Renderer> for Navigation<'_> {
             let mut focused = Focused::default();
             self.operate(tree, layout, renderer, &mut focused);
             if let Some(index) = self
+                .children
+                .iter()
+                .position(|id| Some(id) == focused.0.as_ref())
+            {
+                let next = match key {
+                    Named::ArrowUp => index.saturating_sub(1),
+                    Named::ArrowDown => (index + 1).min(self.children.len() - 1),
+                    Named::Home => 0,
+                    Named::End => self.children.len() - 1,
+                    Named::ArrowLeft => {
+                        shell.publish(Message::CloseSidebarMenu);
+                        shell.capture_event();
+                        return;
+                    }
+                    _ => return,
+                };
+                shell.publish(Message::FocusSidebarItem(self.children[next].clone()));
+                shell.capture_event();
+                return;
+            }
+            if let Some(index) = self
                 .entries
                 .iter()
                 .position(|(id, _)| Some(id) == focused.0.as_ref())
             {
+                if matches!(key, Named::ArrowRight | Named::ArrowLeft) {
+                    if let Message::OpenRoot(page) = self.entries[index].1 {
+                        if key == &Named::ArrowRight && page.has_submenu() {
+                            if self.expanded == Some(page) {
+                                if let Some(first) = self.children.first() {
+                                    shell.publish(Message::FocusSidebarItem(first.clone()));
+                                }
+                            } else {
+                                shell.publish(Message::ExpandSidebarMenu(page));
+                            }
+                            shell.capture_event();
+                        } else if key == &Named::ArrowLeft && self.expanded == Some(page) {
+                            shell.publish(Message::CloseSidebarMenu);
+                            shell.capture_event();
+                        }
+                    }
+                    return;
+                }
                 let next = match key {
                     Named::ArrowUp => index.saturating_sub(1),
                     Named::ArrowDown => (index + 1).min(self.entries.len() - 1),

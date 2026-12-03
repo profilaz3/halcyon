@@ -656,6 +656,19 @@ fn split_sidebar_keyboard_navigation_keeps_focus_and_drafts() {
             repeat: false,
         })
     };
+    // Right enters the open submenu. End reveals its last entry without
+    // leaving the draft. Left returns focus to the compact root.
+    for name in [Named::ArrowRight, Named::End, Named::ArrowLeft] {
+        let (messages, status) = native.event(app.settings_view(), key(name), Point::ORIGIN);
+        assert_eq!(status, cosmic::iced::event::Status::Captured);
+        for message in messages {
+            crate::settings::tests::native_send(&mut app, &mut native, message);
+        }
+        let focus = native.focused(app.settings_view()).unwrap();
+        assert!(focus.y >= 0. && focus.y + focus.height <= native.size.height);
+    }
+    assert!(app.sidebar_menu.is_none());
+    assert_eq!(app.page, Page::Overview);
     // Arrows walk the root destinations, then the pinned Changes, and
     // retain focus across changes.
     for (name, page) in [

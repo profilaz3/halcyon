@@ -2951,6 +2951,22 @@ impl Settings {
             ),
         ])
     }
+    pub(super) fn focus_sidebar_item(id: impl Into<cosmic::widget::Id>) -> Task<Message> {
+        cosmic::widget::button::focus(id.into()).chain(cosmic::iced::runtime::task::effect(
+            cosmic::iced::runtime::Action::widget(FocusReveal::default()),
+        ))
+    }
+
+    pub(super) fn open_sidebar_item(&mut self, message: Message, key: &str) -> Task<Message> {
+        let parent = self.sidebar_menu;
+        let task = self.handle(message);
+        let id = match parent {
+            Some(root) if self.rail() => format!("nav-{}", root.key()),
+            _ => format!("submenu-{key}"),
+        };
+        task.chain(Self::focus_sidebar_item(id))
+    }
+
     /// A root click always opens that root's stable landing, from the top.
     pub(super) fn open_root(&mut self, root: Page) -> Task<Message> {
         let same = self.page == root && !self.arranging;

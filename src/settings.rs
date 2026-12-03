@@ -292,6 +292,10 @@ impl Page {
             _ => &[],
         }
     }
+    fn has_submenu(self) -> bool {
+        matches!(self, Self::Overview | Self::AppearanceMenu | Self::DesktopMenu | Self::General)
+    }
+
     /// The short sidebar name.
     fn nav_title(self) -> &'static str {
         match self {
@@ -766,8 +770,13 @@ pub enum Message {
     /// Reveals the unresolved values inside the page's preview review.
     ReviewPreviewConflicts,
     NavSelected(cosmic::widget::nav_bar::Id),
-    /// Open a sidebar root that isn't in the nav model (the pinned Changes).
+    /// Open a root landing without expanding its submenu.
     OpenRoot(Page),
+    ExpandSidebarMenu(Page),
+    CloseSidebarMenu,
+    FocusSidebarItem(cosmic::widget::Id),
+    SidebarPage(Page),
+    SidebarSection(AppSettingsPage),
     SearchSettings(String),
     SearchFirst,
     SearchResult(navigation::SearchHit),
@@ -1118,6 +1127,7 @@ pub struct Settings {
     explained: Option<(Page, u64)>,
     advanced_pages: Vec<Page>,
     help_open: Option<&'static str>,
+    sidebar_menu: Option<Page>,
     open_sections: std::collections::BTreeSet<&'static str>,
     last_desktop_change: Option<(crate::desktop::Owner, String, String)>,
     /// `last_desktop_change` as Changes lists it: its page and its words.
@@ -1438,6 +1448,7 @@ impl cosmic::Application for Settings {
             explained: None,
             advanced_pages: Vec::new(),
             help_open: None,
+            sidebar_menu: None,
             // `--settings styles` opens Appearance with every style shown.
             open_sections: if page == Page::Themes
                 && OPEN_STYLES.swap(false, std::sync::atomic::Ordering::Relaxed)
@@ -2270,6 +2281,11 @@ impl cosmic::Application for Settings {
                 // own settings, keep working.
                 | Message::Page(_)
                 | Message::FlatPage(_)
+                | Message::CloseSidebarMenu
+                | Message::FocusSidebarItem(_)
+                | Message::SidebarPage(_)
+                | Message::SidebarSection(_)
+                | Message::ExpandSidebarMenu(_)
                 | Message::OpenRoot(_)
                 | Message::NavSelected(_)
                 | Message::Back
@@ -2995,8 +3011,25 @@ impl Settings {
             }
             Message::NavSelected(id) => {
                 if let Some(page) = self.nav_model.data::<Page>(id).copied() {
-                    return self.open_root(page);
+                    let task = self.open_root(page);
+                    self.sidebar_menu = page.has_submenu().then_some(page);
+                    return task;
                 }
+            }
+            Message::ExpandSidebarMenu(page) => {
+                if page.has_submenu() { self.sidebar_menu = Some(page); }
+            }
+            Message::CloseSidebarMenu => {
+                if let Some(page) = self.sidebar_menu.take() {
+                    return Self::focus_sidebar_item(format!("nav-{}", page.key()));
+                }
+            }
+            Message::FocusSidebarItem(id) => return Self::focus_sidebar_item(id),
+            Message::SidebarPage(page) => {
+                return self.open_sidebar_item(Message::Page(page), page.key());
+            }
+            Message::SidebarSection(section) => {
+                return self.open_sidebar_item(Message::AppSettingsPage(section), section.key());
             }
             Message::OpenRoot(page) => return self.open_root(page),
             Message::Back => {
@@ -3445,6 +3478,7 @@ impl Settings {
             }
             Message::Automation(message) => return self.update_automation(message),
             Message::AppSettingsPage(page) => {
+                if self.rail() { self.sidebar_menu = None; }
                 if self.app_settings_page != page {
                     self.explained = None;
                 }
@@ -3989,6 +4023,9 @@ impl Settings {
                 }
                 let legacy_layout = page == Page::WidgetLayout;
                 let page = page.canonical();
+                if self.sidebar_menu != Some(page.menu()) || self.rail() {
+                    self.sidebar_menu = None;
+                }
                 let from = self.page;
                 // Held Dock or Panel item edits apply before the page goes.
                 let held = if self.page != page {

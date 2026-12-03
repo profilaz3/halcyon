@@ -814,3 +814,88 @@ fn project_command_settings_validate_save_and_restore_files() {
     let saved = native.bounds(app.settings_view(), "project-choice-Zed");
     assert!(native.focus_stops(app.settings_view()).contains(&saved));
 }
+
+#[test]
+fn sidebar_submenus_open_real_destinations_and_fit_compact_settings() {
+    let name = "sidebar_submenus_open_real_destinations_and_fit_compact_settings";
+    if desktop_test_child(
+        name,
+        DesktopEnv {
+            app_config: true,
+            fixture: true,
+            ..Default::default()
+        },
+    ) {
+        return;
+    }
+    fn pick(app: &mut Settings, native: &mut crate::native_test::Native, id: &str) {
+        native.operate(
+            app.settings_view(),
+            Box::new(navigation::Reveal::target(id)),
+        );
+        let at = native.bounds(app.settings_view(), id).center();
+        assert!(at.y >= 0. && at.y < native.size.height, "{id}: {at:?}");
+        use cosmic::iced::{Event, mouse};
+        for e in [
+            mouse::Event::CursorMoved { position: at },
+            mouse::Event::ButtonPressed(mouse::Button::Left),
+            mouse::Event::ButtonReleased(mouse::Button::Left),
+        ] {
+            for msg in native.event(app.settings_view(), Event::Mouse(e), at).0 {
+                native_send(app, native, msg);
+            }
+        }
+    }
+
+    for size in HOME_SIZES {
+        let (mut app, _) = Settings::init(Core::default(), Page::Home);
+        send_settings(&mut app, Message::Resized(size));
+        let compact = app.rail();
+        let mut native = crate::native_test::Native::new(size);
+        if !compact {
+            pick(&mut app, &mut native, "nav-menu-overview");
+            assert_eq!(app.page, Page::Home);
+            pick(&mut app, &mut native, "nav-menu-overview");
+            assert!(app.sidebar_menu.is_none());
+        }
+        pick(&mut app, &mut native, "nav-overview");
+        assert_eq!(app.sidebar_menu, Some(Page::Overview));
+        pick(&mut app, &mut native, "submenu-projects");
+        assert_eq!(app.page, Page::Projects);
+        assert_eq!(app.sidebar_menu, (!compact).then_some(Page::Overview));
+        let selected = if compact {
+            "nav-overview"
+        } else {
+            "submenu-projects"
+        };
+        let button = native.bounds(app.settings_view(), selected);
+        assert!(
+            native
+                .focused(app.settings_view())
+                .is_some_and(|r| r.intersects(&button))
+        );
+        pick(
+            &mut app,
+            &mut native,
+            &format!("nav-{}", Page::DesktopMenu.key()),
+        );
+        assert!(
+            native
+                .try_bounds(app.settings_view(), "submenu-projects")
+                .is_none()
+        );
+        assert!(native.duplicate_ids(app.settings_view()).is_empty());
+        native.capture(
+            app.settings_view(),
+            &cosmic::Theme::dark(),
+            &format!("sidebar-desktop-{}", size.width),
+        );
+        pick(&mut app, &mut native, "submenu-activity-island");
+        assert_eq!(app.page, Page::ActivityIsland);
+        pick(&mut app, &mut native, "nav-general");
+        pick(&mut app, &mut native, "submenu-privacy");
+        assert_eq!(app.app_settings_page, AppSettingsPage::Privacy);
+        native_send(&mut app, &mut native, Message::Back);
+        assert_eq!(app.app_settings_page, AppSettingsPage::Home);
+    }
+}

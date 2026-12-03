@@ -559,7 +559,7 @@ impl Settings {
     }
     pub(in crate::settings) fn sidebar_width(&self) -> f32 {
         if self.rail() {
-            84.
+            if self.sidebar_menu.is_some() { 196. } else { 84. }
         } else {
             (self.window.width * 0.2).clamp(176., 196.)
         }
@@ -943,7 +943,7 @@ impl Settings {
     fn sidebar(&self, _accent: Color) -> Element<'_, Message> {
         // Keep the icon and label together in the compact navigation.
         const RAIL_LINE: f32 = 14.;
-        let rail = self.rail();
+        let rail = self.rail() && self.sidebar_menu.is_none();
         let kept = self.kept_previews();
         let entry = |id: cosmic::widget::segmented_button::Entity| -> Element<'_, Message> {
             // The Changes entry has no place in the model.
@@ -976,9 +976,23 @@ impl Settings {
                 Some(icon) => icon.clone().into(),
                 None => cosmic::iced::widget::space().width(0).into(),
             };
+            let arrow = || -> Element<'_, Message> {
+                if page.is_some_and(Page::has_submenu) {
+                    icon::from_name(if self.sidebar_menu == page {
+                        "go-down-symbolic"
+                    } else {
+                        "go-next-symbolic"
+                    })
+                    .size(if rail { 10 } else { 14 })
+                    .icon()
+                    .into()
+                } else {
+                    cosmic::iced::widget::space().width(0).into()
+                }
+            };
             let content: Element<'_, Message> = if rail {
                 column::with_children(vec![
-                    row::with_children(vec![icon, mark])
+                    row::with_children(vec![icon, mark, arrow()])
                         .spacing(2)
                         .align_y(Alignment::Start)
                         .into(),
@@ -998,7 +1012,8 @@ impl Settings {
                 .align_y(Alignment::Center)
                 .into()
             };
-            button::custom(content)
+            let entry: Element<'_, Message> = button::custom(content)
+                .name(name)
                 .id(cosmic::widget::Id::new(format!(
                     "nav-{}",
                     page.map(Page::key).unwrap_or_default()
@@ -1008,7 +1023,28 @@ impl Settings {
                 .padding(if rail { [3, 2] } else { [9, 12] })
                 .width(Length::Fill)
                 .on_press(Message::NavSelected(id))
-                .into()
+                .into();
+            if !rail && let Some(menu) = page.filter(|p| p.has_submenu()) {
+                let open = self.sidebar_menu == Some(menu);
+                let toggle = button::custom(arrow())
+                    .id(cosmic::widget::Id::new(format!("nav-menu-{}", menu.key())))
+                    .name(format!(
+                        "{} {name} submenu",
+                        if open { "Collapse" } else { "Expand" }
+                    ))
+                    .class(nav_style(false, self.settings_accent()))
+                    .padding([8, 6])
+                    .on_press(if open {
+                        Message::CloseSidebarMenu
+                    } else {
+                        Message::ExpandSidebarMenu(menu)
+                    });
+                row::with_children([entry, toggle.into()])
+                    .align_y(Alignment::Center)
+                    .into()
+            } else {
+                entry
+            }
         };
         let mut groups: Vec<Element<'_, Message>> = if rail {
             vec![
@@ -1054,6 +1090,7 @@ impl Settings {
                 container(search).padding([0, 2, 12, 2]).into(),
             ]
         };
+        let mut submenu_ids = Vec::new();
         for (_, pages) in Page::SIDEBAR {
             let items: Vec<Element<'_, Message>> = pages
                 .iter()
@@ -1061,7 +1098,34 @@ impl Settings {
                     self.nav_model
                         .iter()
                         .find(|&id| self.nav_model.data::<Page>(id) == Some(page))
-                        .map(&entry)
+                        .map(|id| {
+                            let mut rows = vec![entry(id)];
+                            if self.sidebar_menu == Some(*page) {
+                                let mut children = Vec::new();
+                                for (key, title, selected, message) in self.sidebar_links(*page) {
+                                    let id = cosmic::widget::Id::new(format!("submenu-{key}"));
+                                    submenu_ids.push(id.clone());
+                                    children.push(
+                                        button::custom(text::body(title).size(14))
+                                            .id(id)
+                                            .name(title)
+                                            .selected(selected)
+                                            .class(nav_style(selected, self.settings_accent()))
+                                            .width(Length::Fill)
+                                            .padding([6, 9])
+                                            .on_press(message)
+                                            .into(),
+                                    );
+                                }
+                                rows.push(
+                                    container(column::with_children(children).spacing(2))
+                                        .padding([2, 0, 4, 17])
+                                        .width(Length::Fill)
+                                        .into(),
+                                );
+                            }
+                            column::with_children(rows).into()
+                        })
                 })
                 .collect();
             groups.push(
@@ -1151,7 +1215,7 @@ impl Settings {
                 self.nav_model.data::<Page>(entity).map(|page| {
                     (
                         cosmic::widget::Id::new(format!("nav-{}", page.key())),
-                        Message::NavSelected(entity),
+                        Message::OpenRoot(*page),
                     )
                 })
             })
@@ -1161,7 +1225,7 @@ impl Settings {
             cosmic::widget::Id::new("nav-changes"),
             Message::OpenRoot(Page::PINNED),
         ));
-        sidebar::navigation(content, entries)
+        sidebar::navigation(content, entries, submenu_ids, self.sidebar_menu)
     }
 
     /// The System appearance header stays pinned only while it leaves room
