@@ -479,172 +479,154 @@ pub(in crate::settings) fn card_at<'a>(
         .into()
 }
 
-/// The selected theme as a small window without words: its surfaces,
-/// accent, corners, outline and title dots, with an accent pill and quiet
-/// lines where the text would be. Sized for the miniature.
+/// A miniature Files window, rendered in the candidate window palette.
 pub(super) fn schematic_window<'a>(preview: Preview, size: [f32; 2]) -> Element<'a, Message> {
     schematic_window_with(preview, size, 3)
 }
 
-/// [`schematic_window`] with `buttons` title buttons (close always last,
-/// in the accent).
 pub(super) fn schematic_window_with<'a>(
     preview: Preview,
     size: [f32; 2],
     buttons: usize,
 ) -> Element<'a, Message> {
-    let [width, height] = size;
-    let pad = (height / 10.).clamp(4., 8.);
-    let gap = (height / 14.).clamp(3., 6.);
-    let inset = (height / 16.).clamp(3., 6.);
-    let dot = (height / 14.).clamp(4., 8.);
-    let bar = (height / 26.).clamp(2., 4.);
-    let pill = (height / 9.).clamp(5., 10.);
-    let radius_s = preview.radius_s.min(pill / 2.);
-    let faint = |tone, alpha: f32| {
-        let tone = color(tone);
-        Color {
-            a: tone.a * alpha,
-            ..tone
-        }
+    window_sample(preview, size, [buttons >= 3, buttons >= 2], false)
+}
+
+fn window_sample<'a>(
+    preview: Preview,
+    [width, height]: [f32; 2],
+    title_controls: [bool; 2],
+    document: bool,
+) -> Element<'a, Message> {
+    let pad = (width * 0.04).clamp(2., 8.);
+    let ink = color(preview.on_background);
+    let accent = color(preview.accent);
+    let title_ink = color(preview.on_primary);
+    let glyph = |name, size, tone| {
+        icon::from_name(name).symbolic(true).size(size).icon()
+            .class(cosmic::theme::Svg::custom(move |_| {
+                cosmic::iced::widget::svg::Style { color: Some(tone) }
+            })).into()
     };
-    let block = |width: f32, height: f32, tone: Color, radius: f32| -> Element<'a, Message> {
-        fill(
-            cosmic::iced::widget::space()
-                .width(width.max(1.))
-                .height(height)
-                .into(),
-            tone,
-            Color::TRANSPARENT,
-            0.,
-            radius,
-        )
-        .into()
-    };
-    let mut title: Vec<Element<'a, Message>> = vec![
-        if width >= 170. {
-            label("Files", 11., color(preview.on_background))
+    let icon_size = (height * 0.12).clamp(6., 14.) as u16;
+    let mut header = vec![glyph(
+        if document {
+            "text-x-generic-symbolic"
         } else {
-            block(
-                width * 0.22,
-                bar,
-                faint(preview.on_background, 0.45),
-                bar / 2.,
-            )
+            "folder-symbolic"
         },
-        cosmic::iced::widget::space().width(Length::Fill).into(),
-    ];
-    for _ in 1..buttons.max(1) {
-        title.push(block(dot, dot, faint(preview.on_background, 0.5), dot / 2.));
+        icon_size,
+        title_ink,
+    )];
+    if width >= 86. {
+        header.push(line(if document { "Notes" } else { "Files" }, 10., title_ink));
     }
-    title.push(block(dot, dot, color(preview.accent), dot / 2.));
-    let title_bar = row::with_children(title)
-        .spacing(dot * 0.6)
-        .align_y(Alignment::Center);
-    let inner = (width - 2. * pad - gap).max(2.);
-    let side = inner * 0.4;
-    let main = inner - side;
-    let line_in = |panel: f32, fraction: f32| (panel - 2. * inset) * fraction;
-    let sidebar = fill(
-        column::with_children(vec![
-            if width >= 170. {
+    header.push(cosmic::widget::space().width(Length::Fill).into());
+    if width >= 105. {
+        for (name, visible) in ["window-minimize-symbolic", "window-maximize-symbolic"]
+            .into_iter().zip(title_controls)
+        {
+            if visible {
+                header.push(glyph(name, icon_size.min(10), title_ink));
+            }
+        }
+    }
+    header.push(glyph("window-close-symbolic", icon_size.min(10), title_ink));
+    let radius = preview.radius_m.min(width.min(height) * 0.12);
+    let header_color = color(preview.primary);
+    let header = container(row::with_children(header).spacing(3).align_y(Alignment::Center))
+        .class(cosmic::theme::Container::custom(move |_| cosmic::iced::widget::container::Style {
+            background: Some(header_color.into()),
+            border: Border { radius: cosmic::iced::border::top(radius), ..Default::default() },
+            ..Default::default()
+        }))
+        .padding([2., pad])
+        .width(Length::Fill);
+    let mut body = Vec::new();
+    if document {
+        for (fraction, tone) in [(0.52, accent), (0.83, ink), (0.70, ink), (0.42, ink)] {
+            let tone = Color {
+                a: tone.a * 0.55,
+                ..tone
+            };
+            body.push(
                 fill(
-                    label("Home", 10., color(preview.on_accent)),
-                    color(preview.accent),
+                    cosmic::widget::space().into(),
+                    tone,
                     Color::TRANSPARENT,
                     0.,
-                    radius_s,
+                    1.,
                 )
-                .padding([3, 5])
-                .width(Length::Fill)
-                .into()
-            } else {
-                block(line_in(side, 1.), pill, color(preview.accent), radius_s)
-            },
-            if width >= 170. {
-                column::with_children(vec![
-                    line("Documents", 10., color(preview.on_primary)),
-                    line("Pictures", 10., color(preview.on_primary)),
-                    line("Downloads", 10., color(preview.on_primary)),
-                ])
-                .spacing(6)
-                .into()
-            } else {
-                block(
-                    line_in(side, 0.65),
-                    bar,
-                    faint(preview.on_primary, 0.4),
-                    bar / 2.,
-                )
-            },
-        ])
-        .spacing(gap)
-        .into(),
-        color(preview.primary),
-        Color::TRANSPARENT,
-        0.,
-        radius_s,
-    )
-    .padding(inset)
-    .width(side)
-    .height(Length::Fill);
-    let card = fill(
-        column::with_children(vec![
-            if width >= 170. {
-                column::with_children(vec![
-                    line("Recent files", 11., color(preview.on_secondary)),
-                    cosmic::widget::space().height(4).into(),
-                    line("Design notes", 10., color(preview.on_secondary)),
-                    line("Ideas.txt", 10., faint(preview.on_secondary, 0.75)),
-                    line("Screenshots", 10., faint(preview.on_secondary, 0.75)),
-                ])
-                .spacing(6)
-                .into()
-            } else {
-                block(
-                    line_in(main, 0.8),
-                    bar,
-                    faint(preview.on_secondary, 0.6),
-                    bar / 2.,
-                )
-            },
-            block(
-                line_in(main, 0.55),
-                bar,
-                faint(preview.on_secondary, 0.35),
-                bar / 2.,
-            ),
-        ])
-        .spacing(gap)
-        .into(),
-        color(preview.secondary),
-        Color::TRANSPARENT,
-        0.,
-        radius_s,
-    )
-    .padding(inset)
-    .width(main)
-    .height(Length::Fill);
-    fill(
-        column::with_children(vec![
-            title_bar.into(),
-            row::with_children(vec![sidebar.into(), card.into()])
-                .spacing(gap)
-                .height(Length::Fill)
+                .width(((width - 2. * pad) * fraction).max(1.))
+                .height(2.)
                 .into(),
-        ])
-        .spacing(gap)
-        .into(),
-        color(preview.background),
-        color(preview.outline),
-        (preview.outline_width as f32).clamp(0., 3.),
-        preview.radius_m.min(height / 6.),
-    )
-    .padding(pad)
-    .width(width)
-    .height(height)
-    .clip(true)
-    .into()
+            );
+        }
+    } else {
+        let folders = [
+            ("folder-documents-symbolic", "Documents"),
+            ("folder-pictures-symbolic", "Pictures"),
+            ("folder-download-symbolic", "Downloads"),
+        ];
+        let count = (((height - f32::from(icon_size) - pad * 2. - 5.) / (f32::from(icon_size) + 3.)).floor() as usize).clamp(1, folders.len());
+        if width >= 170. && height >= 64. {
+            let tiles = folders.into_iter().map(|(name, title)| {
+                let glyph_size = (height * 0.24).clamp(14., 25.) as u16;
+                column::with_children(vec![glyph(name, glyph_size, accent), line(title, 9., ink)])
+                    .spacing(4)
+                    .width(Length::FillPortion(1))
+                    .align_x(Alignment::Center)
+                    .into()
+            });
+            body.push(row::with_children(tiles).width(Length::Fill).into());
+        } else if width < 76. {
+            body.push(
+                row::with_children(
+                    folders
+                        .iter()
+                        .take(if width < 42. { 1 } else { 2 })
+                        .map(|(name, _)| glyph(*name, icon_size, accent)),
+                )
+                .spacing(4)
+                .into(),
+            );
+        } else {
+            for (name, title) in &folders[..count] {
+                body.push(
+                    row::with_children(vec![glyph(*name, icon_size, accent), line(*title, 10., ink)])
+                        .spacing(5)
+                        .align_y(Alignment::Center)
+                        .into(),
+                );
+            }
+        }
+    }
+    let content = column::with_children(vec![
+        header.into(),
+        container(column::with_children(body).spacing(3))
+            .align_y(Alignment::Center)
+            .height(Length::Fill)
+            .padding([pad * 0.65, pad])
+            .into(),
+    ]);
+    container(content)
+        .padding((preview.outline_width as f32).clamp(0., 1.))
+        .width(width.max(1.))
+        .height(height.max(1.))
+        .clip(true)
+        .class(cosmic::theme::Container::custom(move |_| {
+            cosmic::iced::widget::container::Style {
+                background: Some(color(preview.background).into()),
+                icon_color: Some(ink),
+                border: Border {
+                    color: color(preview.outline),
+                    width: (preview.outline_width as f32).clamp(0., 1.),
+                    radius: radius.into(),
+                },
+                ..Default::default()
+            }
+        }))
+        .into()
 }
 
 impl Settings {

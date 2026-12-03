@@ -522,6 +522,16 @@ impl Settings {
                         .into()
                 });
             }
+            let weather = |strength: f32| -> Option<Element<'static, Message>> {
+                effect.map(|effect| {
+                    quiet(
+                        canvas::Canvas::new(Weather { effect, strength })
+                            .width(screen[0])
+                            .height(screen[1]),
+                    )
+                })
+            };
+            layers.extend(weather(0.55));
             layers.extend(super::profiles::glass_layer(
                 self.profiles.home_image(), config, &layout, screen,
             ));
@@ -683,15 +693,6 @@ impl Settings {
                 ),
                 [badge, badge].into(),
             );
-            let weather = |strength: f32| -> Option<Element<'static, Message>> {
-                effect.map(|effect| {
-                    quiet(
-                        canvas::Canvas::new(Weather { effect, strength })
-                            .width(screen[0])
-                            .height(screen[1]),
-                    )
-                })
-            };
             let draw_badge = || -> Element<'static, Message> {
                 container(
                     icon::from_name(Page::WeatherEffects.nav_icon())
@@ -718,8 +719,7 @@ impl Settings {
                 }))
                 .into()
             };
-            if let Some(overlay) = weather(0.55) {
-                layers.push(overlay);
+            if effect.is_some() {
                 layers.push(
                     pin(hotspot(
                         draw_badge(),

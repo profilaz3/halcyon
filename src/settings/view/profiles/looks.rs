@@ -466,9 +466,10 @@ pub(super) fn window_pair<'a>(
             .unwrap_or(default)
     };
     let hint = flag(Behavior::ActiveHint, true);
-    let buttons = 1
-        + usize::from(flag(Behavior::ShowMinimize, true))
-        + usize::from(flag(Behavior::ShowMaximize, true));
+    let title_controls = [
+        flag(Behavior::ShowMinimize, true),
+        flag(Behavior::ShowMaximize, true),
+    ];
     let zoom = (scale * 2.).max(0.3);
     let gap = if inner == 0 {
         0.
@@ -485,10 +486,11 @@ pub(super) fn window_pair<'a>(
     };
     let radius = colors.radius_m.min(size[1] / 6.);
     let accent = color(colors.accent);
-    let focused = container(super::schematic_window_with(
+    let focused = container(super::window_sample(
         colors.clone(),
         [first - 2. * ring, size[1] - 2. * ring],
-        buttons,
+        title_controls,
+        false,
     ))
     .padding(ring)
     .class(cosmic::theme::Container::custom(move |_| {
@@ -501,7 +503,7 @@ pub(super) fn window_pair<'a>(
             ..Default::default()
         }
     }));
-    let other = super::schematic_window_with(colors, [second, size[1]], buttons);
+    let other = super::window_sample(colors, [second, size[1]], title_controls, true);
     let mut pair = container(
         row::with_children(vec![focused.into(), other])
             .spacing(gap)
