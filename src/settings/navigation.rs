@@ -1409,6 +1409,7 @@ const ROWS: &[SearchHit] = &[
     hit(Page::Overview, "Set up your desktop", "", false),
     hit(Page::Overview, "Show widgets", "", false),
     hit(Page::PendingChanges, "Unfinished changes", "", false).names_page(),
+    hit(Page::Projects, "Open with", "project checkout launcher editor VS Code VSCodium Zed Cursor Sublime COSMIC Text Editor Neovim Lazygit terminal custom command file manager", false).at("project-open-with"),
     hit(Page::Projects, "Add a folder", "", false),
     hit(Page::Projects, "How often it updates", "", false),
     hit(Page::Themes, "Dock layout", "dock size position behavior", false).at("style-dock-layout"),

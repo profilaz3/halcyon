@@ -2319,7 +2319,7 @@ impl Cards {
                 }
                 let opened = Opened {
                     name: "the project".into(),
-                    hint: "Check the click command in Projects settings.",
+                    hint: "Check Open with in Projects settings.",
                 };
                 match crate::project_command::arguments(template, &path) {
                     Ok((program, args)) => Self::run_opened(program.into(), args, opened, Some(path)),

@@ -985,6 +985,8 @@ pub enum Message {
     ChooseScheduleCity(usize),
     FolderInput(String),
     ProjectCommandInput(String),
+    ChooseProjectLauncher(Option<crate::project_command::Launcher>),
+    CancelProjectCommand,
     SaveProjectCommand,
     AddFolder,
     BrowseFolder,
@@ -1222,6 +1224,7 @@ pub struct Settings {
     calendar: calendar::Editor,
     folder_input: String,
     project_command_input: Option<String>,
+    project_launchers: std::cell::OnceCell<Vec<crate::project_command::Launcher>>,
     folder_pending: bool,
     /// The folder chooser failed, so a typed path is offered instead.
     folder_typing: bool,
@@ -1551,6 +1554,7 @@ impl cosmic::Application for Settings {
             calendar: calendar::Editor::default(),
             folder_input: String::new(),
             project_command_input: None,
+            project_launchers: Default::default(),
             folder_pending: false,
             folder_typing: false,
             service: ServiceState::default(),
@@ -4027,6 +4031,9 @@ impl Settings {
                 self.placement.leave();
                 self.placement.refresh(&self.config);
                 self.refresh_canvas();
+                if page == Page::Projects {
+                    self.project_launchers.take();
+                }
                 self.page = page;
                 if page.edits_wallpaper() {
                     self.rain.refresh_weather(&self.config);
@@ -5113,12 +5120,30 @@ impl Settings {
                     }
                 }
             }
+            Message::ChooseProjectLauncher(Some(launcher)) => {
+                if self.config.project_open_command != launcher.command {
+                    self.save(json!({"project_open_command": launcher.command}));
+                }
+                if self.config.project_open_command == launcher.command {
+                    self.project_command_input = None;
+                }
+            }
+            Message::ChooseProjectLauncher(None) => {
+                self.project_command_input.get_or_insert_with(|| self.config.project_open_command.clone());
+                return cosmic::widget::text_input::focus(cosmic::widget::Id::new("project-open-command"));
+            }
+            Message::CancelProjectCommand => {
+                self.project_command_input = None;
+                return cosmic::widget::button::focus(cosmic::widget::Id::new("project-choice-Custom command"));
+            }
             Message::ProjectCommandInput(value) => self.project_command_input = Some(value),
             Message::SaveProjectCommand => {
                 if let Some(draft) = &self.project_command_input {
                     let value = draft.trim().to_owned();
-                    if value.is_empty() || crate::project_command::arguments(&value, "{path}").is_ok() {
-                        self.save(json!({"project_open_command": value}));
+                    if !value.is_empty() && crate::project_command::arguments(&value, "{path}").is_ok() {
+                        if self.config.project_open_command != value {
+                            self.save(json!({"project_open_command": value}));
+                        }
                         if self.config.project_open_command == value {
                             self.project_command_input = None;
                         }

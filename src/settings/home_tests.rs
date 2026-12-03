@@ -710,20 +710,107 @@ fn home_notes_settings_that_were_set_aside_and_saves_still_work() {
 
 #[test]
 fn project_command_settings_validate_save_and_restore_files() {
-    if desktop_test_child("project_command_settings_validate_save_and_restore_files", DesktopEnv {
-        app_config: true, fixture: true, ..Default::default()
-    }) { return; }
+    if desktop_test_child(
+        "project_command_settings_validate_save_and_restore_files",
+        DesktopEnv {
+            app_config: true,
+            fixture: true,
+            ..Default::default()
+        },
+    ) {
+        return;
+    }
     let (mut app, _) = Settings::init(Core::default(), Page::Projects);
-    let _ = app.update(Message::ProjectCommandInput("code {path}".into()));
-    let before = Config::load();
-    assert!(before.project_open_command.is_empty());
-    let _ = app.update(Message::SaveProjectCommand);
-    assert_eq!(Config::load().project_open_command, "code {path}", "{}", app.status);
+    use crate::project_command::FILES;
+    let editor = crate::project_command::Launcher {
+        name: "VS Code",
+        command: "code {path}",
+        icon: "accessories-text-editor-symbolic",
+    };
+    app.project_launchers.set(vec![FILES, editor]).unwrap();
+    let size = Size::new(1000., 1600.);
+    send_settings(&mut app, Message::Resized(size));
+    let mut native = crate::native_test::Native::new(size);
+    assert!(
+        native
+            .try_bounds(app.settings_view(), "project-open-command")
+            .is_none()
+    );
+    let choice = native
+        .bounds(app.settings_view(), "project-choice-VS Code")
+        .center();
+    home_click_at(&mut app, &mut native, choice);
+    assert_eq!(Config::load().project_open_command, "code {path}");
+    native_send(&mut app, &mut native, Message::ChooseProjectLauncher(None));
+    let input = native.bounds(app.settings_view(), "project-open-command");
+    assert!(
+        native
+            .focused(app.settings_view())
+            .is_some_and(|r| r.intersects(&input))
+    );
     let _ = app.update(Message::ProjectCommandInput("code 'unfinished".into()));
     let _ = app.update(Message::SaveProjectCommand);
-    assert_eq!(Config::load().project_open_command, "code {path}", "{}", app.status);
+    assert_eq!(Config::load().project_open_command, "code {path}");
+    native_send(&mut app, &mut native, Message::CancelProjectCommand);
+    let custom = native.bounds(app.settings_view(), "project-choice-Custom command");
+    assert!(
+        native
+            .focused(app.settings_view())
+            .is_some_and(|r| r.intersects(&custom))
+    );
+    assert!(app.project_command_input.is_none());
+    let _ = app.update(Message::ChooseProjectLauncher(None));
     let _ = app.update(Message::ProjectCommandInput(String::new()));
     let _ = app.update(Message::SaveProjectCommand);
+    assert_eq!(Config::load().project_open_command, "code {path}");
+    let _ = app.update(Message::ProjectCommandInput("my-editor {path}".into()));
+    let _ = app.update(Message::SaveProjectCommand);
+    assert_eq!(Config::load().project_open_command, "my-editor {path}");
+    assert!(
+        native
+            .try_bounds(app.settings_view(), "project-open-command")
+            .is_some()
+    );
+    let _ = app.update(Message::ChooseProjectLauncher(Some(FILES)));
     assert!(Config::load().project_open_command.is_empty());
-    assert_eq!(Config::load().project_roots, before.project_roots);
+    let mut many = vec![FILES, editor];
+    for (name, command) in [
+        ("Zed", "zed {path}"),
+        ("Cursor", "cursor {path}"),
+        ("Sublime Text", "subl {path}"),
+        ("Terminal", "cosmic-term --working-directory {path}"),
+    ] {
+        many.push(crate::project_command::Launcher {
+            name,
+            command,
+            ..editor
+        });
+    }
+    app.project_launchers.take();
+    app.project_launchers.set(many).unwrap();
+    assert!(
+        native
+            .try_bounds(app.settings_view(), "project-choice-Zed")
+            .is_none()
+    );
+    let more = native
+        .bounds(app.settings_view(), "project-more-launchers")
+        .center();
+    home_click_at(&mut app, &mut native, more);
+    let zed = native
+        .bounds(app.settings_view(), "project-choice-Zed")
+        .center();
+    home_click_at(&mut app, &mut native, zed);
+    assert_eq!(Config::load().project_open_command, "zed {path}");
+    let fewer = native
+        .bounds(app.settings_view(), "project-more-launchers")
+        .center();
+    home_click_at(&mut app, &mut native, fewer);
+    assert!(
+        native
+            .try_bounds(app.settings_view(), "project-choice-Cursor")
+            .is_none()
+    );
+    let saved = native.bounds(app.settings_view(), "project-choice-Zed");
+    assert!(native.focus_stops(app.settings_view()).contains(&saved));
 }

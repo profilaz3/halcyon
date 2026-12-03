@@ -813,24 +813,145 @@ impl Settings {
     }
 
     fn project_click_settings(&self) -> Element<'_, Message> {
-        let value = self
-            .project_command_input
-            .as_deref()
-            .unwrap_or(&self.config.project_open_command);
-        let error = (!value.trim().is_empty())
-            .then(|| crate::project_command::arguments(value.trim(), "{path}").err())
-            .flatten();
-        let can_save = value.trim() != self.config.project_open_command && error.is_none();
-        let input = text_input("File manager (default)", value)
-            .id(cosmic::widget::Id::new("project-open-command"))
-            .on_input(Message::ProjectCommandInput)
-            .on_submit(|_| Message::SaveProjectCommand)
-            .width(Length::Fill);
-        group(Some("Open a project"), vec![
-            detail("Click action", "Leave blank to use Files. Try code {path} for VS Code or x-terminal-emulator -e lazygit. Commands start in the checkout folder."),
-            row::with_children(vec![input.into(), button::standard("Save").on_press_maybe(can_save.then_some(Message::SaveProjectCommand)).into()])
-                .align_y(Alignment::Center).spacing(8).into(),
-        ].into_iter().chain(error.map(|message| text::body(message).into())).collect())
+        let launchers = self
+            .project_launchers
+            .get_or_init(crate::project_command::installed_launchers);
+        let saved = &self.config.project_open_command;
+        let editing = self.project_command_input.as_deref();
+        let custom =
+            editing.is_some() || !launchers.iter().any(|launcher| launcher.command == saved);
+        let accent = self.settings_accent();
+        let choice = |name: &'static str, icon_name, selected, launcher| {
+            let mut parts = vec![
+                icon::from_name(icon_name).size(16).icon().into(),
+                label(name, 14., FG),
+            ];
+            if selected {
+                parts.push(
+                    icon::from_name("object-select-symbolic")
+                        .size(14)
+                        .icon()
+                        .into(),
+                );
+            }
+            button::custom(
+                row::with_children(parts)
+                    .align_y(Alignment::Center)
+                    .spacing(6),
+            )
+            .id(cosmic::widget::Id::new(format!("project-choice-{name}")))
+            .name(name)
+            .selected(selected)
+            .class(nav_style(selected, accent))
+            .padding([7, 10])
+            .on_press(Message::ChooseProjectLauncher(launcher))
+            .into()
+        };
+        let expanded = self.open_sections.contains("project-more-launchers");
+        let mut buttons: Vec<Element<'_, Message>> = Vec::new();
+        let mut extra = 0;
+        for (index, launcher) in launchers.iter().enumerate() {
+            let primary = index < 2 || launcher.command == saved || launcher.name == "Terminal";
+            if launchers.len() > 5 && !primary {
+                extra += 1;
+                if !expanded {
+                    continue;
+                }
+            }
+            buttons.push(choice(
+                launcher.name,
+                launcher.icon,
+                !custom && launcher.command == saved,
+                Some(*launcher),
+            ));
+        }
+        buttons.push(choice(
+            "Custom command",
+            "system-run-symbolic",
+            custom,
+            None,
+        ));
+        if extra > 0 {
+            let wording = if expanded {
+                "Fewer apps".into()
+            } else {
+                format!("More apps ({extra})")
+            };
+            buttons.push(
+                button::text(wording)
+                    .id(cosmic::widget::Id::new("project-more-launchers"))
+                    .on_press(Message::ToggleSection("project-more-launchers"))
+                    .into(),
+            );
+        }
+        // Iced reconciles a wrapping row by position. Keep each slot anonymous so its
+        // named button can move when the list expands or a saved choice becomes visible.
+        let slots = buttons
+            .into_iter()
+            .map(|button| row::with_children([button]).into());
+        let mut fields = vec![
+            row::with_children(slots)
+                .spacing(5)
+                .wrap()
+                .vertical_spacing(5)
+                .into(),
+        ];
+        if custom {
+            let value = editing.unwrap_or(saved);
+            let error = if value.trim().is_empty() {
+                None
+            } else {
+                crate::project_command::arguments(value.trim(), "{path}").err()
+            };
+            let can_save = !value.trim().is_empty() && value.trim() != saved && error.is_none();
+            let input = text_input("code {path}", value)
+                .id(cosmic::widget::Id::new("project-open-command"))
+                .on_input(Message::ProjectCommandInput)
+                .on_submit(|_| Message::SaveProjectCommand)
+                .width(Length::Fill);
+            let mut form = vec![
+                label("Command", BODY, FG),
+                input.into(),
+                label(
+                    "Commands start in the checkout folder. Pass {path} as a separate argument when an app needs the folder name.",
+                    CAPTION,
+                    MUTED,
+                ),
+            ];
+            if editing.is_some() && (value != saved || launchers.iter().any(|l| l.command == saved))
+            {
+                let active = launchers
+                    .iter()
+                    .find(|l| l.command == saved)
+                    .map_or("your saved command", |l| l.name);
+                form.push(label(
+                    format!("Currently opens with {active}."),
+                    CAPTION,
+                    MUTED,
+                ));
+            }
+            if let Some(message) = error {
+                form.push(label(message, CAPTION, super::desktop::ERROR));
+            }
+            if editing.is_some() {
+                form.push(
+                    row::with_children(vec![
+                        button::suggested("Save command")
+                            .on_press_maybe(can_save.then_some(Message::SaveProjectCommand))
+                            .into(),
+                        button::text("Cancel")
+                            .on_press(Message::CancelProjectCommand)
+                            .into(),
+                    ])
+                    .spacing(6)
+                    .into(),
+                );
+            }
+            fields.push(column::with_children(form).spacing(6).into());
+        }
+        container(group(Some("Open with"), fields))
+            .id(cosmic::widget::Id::new("project-open-with"))
+            .into()
     }
 
     pub(super) fn refresh_control(&self, widget: Widget) -> Element<'_, Message> {
