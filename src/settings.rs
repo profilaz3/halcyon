@@ -984,6 +984,8 @@ pub enum Message {
     ScheduleCities(u64, Result<Vec<City>, String>),
     ChooseScheduleCity(usize),
     FolderInput(String),
+    ProjectCommandInput(String),
+    SaveProjectCommand,
     AddFolder,
     BrowseFolder,
     FolderChosen(Result<Option<PathBuf>, String>),
@@ -1219,6 +1221,7 @@ pub struct Settings {
     automation: automation::AutomationEditor,
     calendar: calendar::Editor,
     folder_input: String,
+    project_command_input: Option<String>,
     folder_pending: bool,
     /// The folder chooser failed, so a typed path is offered instead.
     folder_typing: bool,
@@ -1547,6 +1550,7 @@ impl cosmic::Application for Settings {
             devbox_details: Vec::new(),
             calendar: calendar::Editor::default(),
             folder_input: String::new(),
+            project_command_input: None,
             folder_pending: false,
             folder_typing: false,
             service: ServiceState::default(),
@@ -5106,6 +5110,18 @@ impl Settings {
                         self.city_search.select(name);
                         self.cities.clear();
                         self.city_editing = false;
+                    }
+                }
+            }
+            Message::ProjectCommandInput(value) => self.project_command_input = Some(value),
+            Message::SaveProjectCommand => {
+                if let Some(draft) = &self.project_command_input {
+                    let value = draft.trim().to_owned();
+                    if value.is_empty() || crate::project_command::arguments(&value, "{path}").is_ok() {
+                        self.save(json!({"project_open_command": value}));
+                        if self.config.project_open_command == value {
+                            self.project_command_input = None;
+                        }
                     }
                 }
             }

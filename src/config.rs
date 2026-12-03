@@ -68,6 +68,7 @@ pub struct Config {
     /// The event's place is shown under its title where the card has room.
     pub calendar_show_location: bool,
     pub project_roots: Vec<String>,
+    pub project_open_command: String,
     pub refresh_intervals: RefreshIntervals,
     pub appearance: Appearance,
     pub materials: crate::materials::Materials,
@@ -149,6 +150,7 @@ impl Default for Config {
             calendar_colors: true,
             calendar_show_location: false,
             project_roots: vec![],
+            project_open_command: String::new(),
             refresh_intervals: RefreshIntervals::default(),
             appearance: Appearance::default(),
             materials: Default::default(),

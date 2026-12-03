@@ -266,7 +266,7 @@ pub fn widget_group(pointer: &str) -> Option<&'static str> {
         "music" => "Music",
         "notes" => "Notes",
         "focus" => "Focus",
-        "project_roots" => "Projects",
+        "project_roots" | "project_open_command" => "Projects",
         "recipes" => "Recipes",
         "activity_island" => "Activity",
         "moments" => "Time of day",

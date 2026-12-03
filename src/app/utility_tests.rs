@@ -357,7 +357,7 @@ fn expanding_projects_does_not_open_folders_and_each_branch_targets_its_checkout
             let bounds = native.bounds(cards.projects_card(), &format!("project-checkout:{path}"));
             let messages = click(&mut native, &cards, Widget::Projects, bounds.center());
             assert!(
-                matches!(messages.as_slice(), [Message::Open(target)] if target == path),
+                matches!(messages.as_slice(), [Message::OpenCheckout(target)] if target == path),
                 "{messages:?}"
             );
         }
@@ -757,4 +757,28 @@ fn times_follow_the_clocks_24_hour_switch() {
         read.push(crate::config::format_24h_at(Some(&path)));
     }
     assert_eq!(read, [true, false, true, true]);
+}
+
+#[tokio::test]
+async fn project_command_launches_with_checkout_path_and_working_directory() {
+    use cosmic::iced::futures::StreamExt;
+    let checkout = std::env::temp_dir().join(format!("halcyon checkout $; {}", std::process::id()));
+    std::fs::create_dir(&checkout).unwrap();
+    let (mut cards, _) = Cards::init(Core::default(), Config {
+        enabled_widgets: vec![],
+        project_open_command: "/usr/bin/ln -s {path} opened".into(),
+        ..Default::default()
+    });
+    let task = cards.update(Message::OpenCheckout(checkout.to_str().unwrap().into()));
+    let mut stream = cosmic::iced::runtime::task::into_stream(task).unwrap();
+    let mut completed = false;
+    while let Some(action) = stream.next().await {
+        if let cosmic::iced::runtime::Action::Output(cosmic::Action::App(Message::ControlFinished(_, result))) = action {
+            result.unwrap();
+            completed = true;
+        }
+    }
+    assert!(completed);
+    assert_eq!(std::fs::read_link(checkout.join("opened")).unwrap(), checkout);
+    std::fs::remove_dir_all(checkout).unwrap();
 }

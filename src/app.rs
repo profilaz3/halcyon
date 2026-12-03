@@ -303,6 +303,7 @@ pub enum Message {
     Today,
     RefreshCalendar,
     Open(String),
+    OpenCheckout(String),
     AgendaLink(Widget, String),
     Settings,
     WeatherSettings,
@@ -2311,6 +2312,20 @@ impl Cards {
                 crate::paths::CONTROLLER,
                 vec!["settings".into(), "--page".into(), "projects".into()],
             ),
+            Message::OpenCheckout(path) => {
+                let template = self.config.project_open_command.trim();
+                if template.is_empty() {
+                    return self.launch("xdg-open", vec![path]);
+                }
+                let opened = Opened {
+                    name: "the project".into(),
+                    hint: "Check the click command in Projects settings.",
+                };
+                match crate::project_command::arguments(template, &path) {
+                    Ok((program, args)) => Self::run_opened(program.into(), args, opened, Some(path)),
+                    Err(error) => self.update(Message::ControlFinished(opened, Err(error))),
+                }
+            }
             Message::Open(url) if url.starts_with("halcyon-event:") => {
                 let widget = self.reading_window
                     .map(|(_, widget)| widget)
@@ -3085,6 +3100,11 @@ impl Cards {
         } else {
             std::path::PathBuf::from("/usr/bin/xdg-open")
         };
+        Self::run_opened(command, args, opened, None)
+    }
+
+    fn run_opened(command: std::path::PathBuf, args: Vec<String>, opened: Opened, checkout: Option<String>) -> Task<Message> {
+        let app = checkout.is_none() && command == std::path::Path::new("gtk-launch");
         cosmic::task::future(async move {
             let result = tokio::task::spawn_blocking(move || {
                 // Without gtk-launch, GLib's gio opens the same entry by its
@@ -3104,9 +3124,11 @@ impl Cards {
                 // Outside the service's control group, so restarting the
                 // widgets (after an upgrade) leaves what they opened running.
                 let in_service = crate::settings_lifecycle::in_widget_service_now();
-                let status =
-                    crate::settings_lifecycle::independent_command(&command, &args, in_service)
-                        .status()
+                let mut process = crate::settings_lifecycle::independent_command(&command, &args, in_service);
+                if let Some(path) = checkout {
+                    process.current_dir(path);
+                }
+                let status = process.status()
                         .map_err(|e| format!("{}: {e}", command.display()))?;
                 if status.success() {
                     Ok(())

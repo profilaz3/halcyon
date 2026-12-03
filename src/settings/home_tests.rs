@@ -707,3 +707,23 @@ fn home_notes_settings_that_were_set_aside_and_saves_still_work() {
     assert_eq!(raw["clock"]["format_24h"], false);
     assert_eq!(raw["theme"], "amber");
 }
+
+#[test]
+fn project_command_settings_validate_save_and_restore_files() {
+    if desktop_test_child("project_command_settings_validate_save_and_restore_files", DesktopEnv {
+        app_config: true, fixture: true, ..Default::default()
+    }) { return; }
+    let (mut app, _) = Settings::init(Core::default(), Page::Projects);
+    let _ = app.update(Message::ProjectCommandInput("code {path}".into()));
+    let before = Config::load();
+    assert!(before.project_open_command.is_empty());
+    let _ = app.update(Message::SaveProjectCommand);
+    assert_eq!(Config::load().project_open_command, "code {path}", "{}", app.status);
+    let _ = app.update(Message::ProjectCommandInput("code 'unfinished".into()));
+    let _ = app.update(Message::SaveProjectCommand);
+    assert_eq!(Config::load().project_open_command, "code {path}", "{}", app.status);
+    let _ = app.update(Message::ProjectCommandInput(String::new()));
+    let _ = app.update(Message::SaveProjectCommand);
+    assert!(Config::load().project_open_command.is_empty());
+    assert_eq!(Config::load().project_roots, before.project_roots);
+}

@@ -643,7 +643,7 @@ fn open_checkout<'a>(content: Element<'a, Message>, path: &str) -> Element<'a, M
             .class(cosmic::theme::Button::Text)
             .padding(0)
             .width(Length::Fill)
-            .on_press(Message::Open(target))
+            .on_press(Message::OpenCheckout(target))
             .into(),
         None => content,
     }

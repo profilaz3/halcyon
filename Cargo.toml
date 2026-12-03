@@ -20,6 +20,7 @@ path = "src/main.rs"
 image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg"] }
 
 [dependencies]
+shlex = "=2.0.1"
 dock-islands-core = { path = "companion/dock-islands-core" }
 # Reuse libcosmic's already locked icon resolver for selected-theme specimens.
 freedesktop-icons = { package = "cosmic-freedesktop-icons", git = "https://github.com/pop-os/freedesktop-icons" }

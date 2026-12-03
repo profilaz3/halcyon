@@ -803,12 +803,34 @@ impl Settings {
                     }),
                 ),
                 group(Some("Project folders"), roots),
+                self.project_click_settings(),
                 self.page_settings_advanced(
                     Page::Projects,
                     vec![self.refresh_control(Widget::Projects)],
                 ),
             ],
         )
+    }
+
+    fn project_click_settings(&self) -> Element<'_, Message> {
+        let value = self
+            .project_command_input
+            .as_deref()
+            .unwrap_or(&self.config.project_open_command);
+        let error = (!value.trim().is_empty())
+            .then(|| crate::project_command::arguments(value.trim(), "{path}").err())
+            .flatten();
+        let can_save = value.trim() != self.config.project_open_command && error.is_none();
+        let input = text_input("File manager (default)", value)
+            .id(cosmic::widget::Id::new("project-open-command"))
+            .on_input(Message::ProjectCommandInput)
+            .on_submit(|_| Message::SaveProjectCommand)
+            .width(Length::Fill);
+        group(Some("Open a project"), vec![
+            detail("Click action", "Leave blank to use Files. Try code {path} for VS Code or x-terminal-emulator -e lazygit. Commands start in the checkout folder."),
+            row::with_children(vec![input.into(), button::standard("Save").on_press_maybe(can_save.then_some(Message::SaveProjectCommand)).into()])
+                .align_y(Alignment::Center).spacing(8).into(),
+        ].into_iter().chain(error.map(|message| text::body(message).into())).collect())
     }
 
     pub(super) fn refresh_control(&self, widget: Widget) -> Element<'_, Message> {

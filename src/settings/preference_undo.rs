@@ -132,6 +132,7 @@ fn message_scope(config: &Config, message: &Message) -> Vec<String> {
             }
         }
         Message::ChooseCity(_) => add(&["location"]),
+        Message::SaveProjectCommand => add(&["project_open_command"]),
         Message::AddFolder | Message::FolderChosen(Ok(Some(_))) | Message::RemoveFolder(_) => {
             add(&["project_roots"]);
         }
