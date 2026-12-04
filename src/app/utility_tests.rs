@@ -367,6 +367,17 @@ fn expanding_projects_does_not_open_folders_and_each_branch_targets_its_checkout
         ));
         assert!(cards.expanded_projects.contains("repository:atlas"));
     }
+    // A short card opens the selected repository in the reader and keeps its own summary.
+    cards.expanded_projects.clear();
+    cards.config.widget_sizes.insert("projects".into(), [360., 220.]);
+    let mut compact = Native::new(Size::new(360., 220.));
+    let branches = compact.bounds(cards.projects_card(), "project-branches:repository:atlas");
+    let actions = click(&mut compact, &cards, Widget::Projects, branches.center());
+    assert!(matches!(actions.as_slice(), [Message::ReadProjectGroup(_)]));
+    let _ = cards.update(actions[0].clone());
+    assert!(cards.reading_window.is_some_and(|(_, widget)| widget == Widget::Projects));
+    compact.bounds(cards.projects_card(), "project-branches:repository:atlas");
+    reader.bounds(cards.full_projects(), "project-checkout:/worktrees/atlas-layout");
     let _ = cards.update(Message::Projects(
         cards.config.project_roots.clone(),
         Ok(ProjectsData::default()),

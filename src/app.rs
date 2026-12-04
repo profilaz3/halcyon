@@ -282,6 +282,7 @@ pub enum Message {
     Pointer(window::Id, cosmic::iced::mouse::Event),
     SurfaceResized(window::Id, cosmic::iced::Size),
     ToggleProject(String),
+    ReadProjectGroup(String),
     ToggleEarlier,
     RefreshProjects,
     Projects(Vec<String>, Result<ProjectsData, String>),
@@ -2130,6 +2131,13 @@ impl Cards {
                 } else {
                     Task::none()
                 }
+            }
+            Message::ReadProjectGroup(id) => {
+                if self.projects.as_ref().is_some_and(|data| projects::has_group(&data.projects, &id)) {
+                    self.expanded_projects.insert(id);
+                    return self.open_reading(Widget::Projects);
+                }
+                Task::none()
             }
             Message::ToggleProject(id) => {
                 if self
