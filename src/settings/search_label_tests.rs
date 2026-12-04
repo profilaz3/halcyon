@@ -48,6 +48,7 @@ fn search_result_paths_never_repeat_a_step() {
         }
         assert!(!steps.contains(&hit.label), "{} · {crumb}", hit.label);
     }
+    assert_eq!(navigation::WIDGET_GLASS.crumb(), "Appearance › Glass and transparency");
     let crumb = |query: &str, label: &str| {
         navigation::search(query)
             .into_iter()

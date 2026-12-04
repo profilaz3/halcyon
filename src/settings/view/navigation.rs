@@ -23,9 +23,18 @@ impl Settings {
                 .collect();
         }
         let pages: Vec<_> = if root == Page::DesktopMenu {
-            crate::settings::navigation::DESKTOP_PAGES
+            crate::settings::navigation::DESKTOP_GROUPS
                 .iter()
+                .flat_map(|(_, pages)| pages.iter())
                 .map(|&(page, _)| page)
+                .collect()
+        } else if root == Page::AppearanceMenu {
+            std::iter::once(Page::Themes)
+                .chain(
+                    crate::settings::navigation::APPEARANCE_PAGES
+                        .iter()
+                        .map(|&(page, _)| page),
+                )
                 .collect()
         } else {
             let mut pages: Vec<_> = Page::ALL
@@ -35,13 +44,22 @@ impl Settings {
             pages.sort_by_key(|page| page.nav_title());
             pages
         };
+        // A nested editor highlights the nearest destination the submenu offers.
+        let mut active = self
+            .page
+            .canonical()
+            .navigation_owner(self.rain.glass_editor);
+        while !pages.contains(&active) {
+            let Some(parent) = active.parent() else { break };
+            active = parent;
+        }
         pages
             .into_iter()
             .map(|page| {
                 (
                     page.key(),
                     page.nav_title(),
-                    self.page == page,
+                    active == page,
                     Message::SidebarPage(page),
                 )
             })

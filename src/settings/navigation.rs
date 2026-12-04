@@ -113,12 +113,13 @@ impl SearchHit {
     /// Where the result is, as the sidebar, tab and section name it. A
     /// step that repeats the one before it is left out.
     pub(super) fn crumb(self) -> String {
+        let owner = self.page.navigation_owner(self.open == SearchOpen::WidgetGlass);
         let page = if self.page == Page::General {
             self.destination.tab_title()
         } else if let Some(bar) = self.bar.filter(|_| self.page.bar().is_some()) {
             bar.title()
         } else {
-            self.page.nav_title()
+            owner.nav_title()
         };
         let section = self.section.filter(|_| self.advanced);
         let mut steps: Vec<&str> = Vec::new();
@@ -353,14 +354,36 @@ pub(super) const STARTUP: SearchHit = hit(
     false,
 )
 .names_page();
+/// The featured style gallery leads these same destinations in the Appearance directory.
+pub(super) const APPEARANCE_PAGES: &[(Page, &str)] = &[
+    (Page::DesktopWallpaper, "Pictures, colors and slideshows"),
+    (Page::WeatherEffects, "Rain, snow, fog and cloud shadows"),
+    (
+        Page::Appearance,
+        "Glass finishes for widgets, dock and panel",
+    ),
+    (Page::DesktopAppearance, "Typefaces and app icon themes"),
+];
+
 /// The Desktop submenu follows the same order as its directory.
-pub(super) const DESKTOP_PAGES: &[(Page, &str)] = &[
-    (Page::DesktopDock, "Launch apps and magnify icons on hover"),
-    (Page::DesktopPanel, "Arrange applets and blend the bar into wallpaper"),
-    (Page::ActivityIsland, "See music, timers and connected devices"),
-    (Page::DesktopWindows, "Workspaces, tiling and shortcuts"),
-    (Page::DesktopIcons, "Files, folders and drives"),
-    (Page::DesktopMotion, "Motion and readability"),
+pub(super) const DESKTOP_GROUPS: &[(&str, &[(Page, &str)])] = &[
+    (
+        "Bars and menus",
+        &[
+            (Page::DesktopDock, "Position and icon magnification"),
+            (Page::DesktopPanel, "Applets and panel layout"),
+            (Page::ActivityIsland, "Music, timers and devices"),
+            (Page::EdgeMenu, "App and folder shortcuts"),
+        ],
+    ),
+    (
+        "Workspace",
+        &[
+            (Page::DesktopWindows, "Workspaces, tiling and shortcuts"),
+            (Page::DesktopIcons, "Files, folders and drives"),
+            (Page::DesktopMotion, "Motion and readability"),
+        ],
+    ),
 ];
 
 pub(super) const fn bar_shape(bar: PanelKind) -> SearchHit {
@@ -1516,7 +1539,7 @@ pub(super) fn probe(
 #[cfg(test)]
 pub(super) const NOT_INDEXED: &[(&str, &str)] = &[
     ("Choose widget style", "cross-page shortcut to the indexed Widget style picker"),
-    ("Panel and dock", "directory heading for Panel, Dock and Activity island"),
+    ("Bars and menus", "desktop directory heading"),
     ("Halcyon", "service name shown while Running and startup checks its state"),
     ("Workspace", "directory heading for windows, desktop icons and accessibility"),
     ("Style", "directory heading for styles, glass, fonts and icons"),
@@ -1701,9 +1724,10 @@ pub fn find(query: &str) -> Matches {
     let mut some = Vec::new();
     for (index, entry) in index().iter().copied().enumerate() {
         let label = search_words(entry.label);
-        let page = search_words(entry.page.title());
+        let owner = entry.page.navigation_owner(entry.open == SearchOpen::WidgetGlass);
+        let page = search_words(owner.title());
         let terms = search_words(entry.terms);
-        let parent = search_words(entry.page.nav().title());
+        let parent = search_words(owner.nav().title());
         let fields = [(&label, 12), (&page, 8), (&terms, 6), (&parent, 2)];
         let mut corrections = 0;
         let mut aliases = 0;
@@ -1937,6 +1961,15 @@ pub fn search_id() -> cosmic::widget::Id {
 }
 
 impl Page {
+    /// Widget finishes share the wallpaper renderer but are edited under Appearance.
+    pub(super) fn navigation_owner(self, editing_glass: bool) -> Self {
+        if self == Self::WeatherEffects && editing_glass {
+            Self::Appearance
+        } else {
+            self
+        }
+    }
+
     /// The parent used for a direct link when Back has no visit to return to.
     pub(super) fn parent(self) -> Option<Self> {
         match self.canonical() {
@@ -1947,6 +1980,7 @@ impl Page {
             | Self::General
             | Self::Changes => None,
             Self::Themes
+            | Self::Appearance
             | Self::DesktopWallpaper
             | Self::WeatherEffects
             | Self::DesktopAppearance => Some(Self::AppearanceMenu),
@@ -1955,9 +1989,10 @@ impl Page {
             | Self::ActivityIsland
             | Self::DesktopWindows
             | Self::DesktopMotion
-            | Self::DesktopIcons => Some(Self::DesktopMenu),
+            | Self::DesktopIcons
+            | Self::EdgeMenu => Some(Self::DesktopMenu),
             // The style gallery links to these editors.
-            Self::Appearance | Self::DesktopProfiles | Self::DesktopAutomation => {
+            Self::DesktopProfiles | Self::DesktopAutomation => {
                 Some(Self::Themes)
             }
             Self::AdaptiveLooks => Some(Self::DesktopAutomation),

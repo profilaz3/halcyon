@@ -75,7 +75,7 @@ const FONT_PAGE_SIZE: usize = 12;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
     /// The page Settings opens on: the whole desktop in one picture, with
-    /// a tile for every part.
+    /// starter looks and direct access to visible parts.
     Home,
     AppearanceMenu,
     DesktopMenu,
@@ -140,7 +140,7 @@ pub enum Page {
     Builder,
     /// Every recorded change, pinned at the bottom of the sidebar.
     Changes,
-    /// The edge menu's strip and items, a subpage of Widgets.
+    /// The edge menu's strip and items, also reachable from Widgets.
     EdgeMenu,
 }
 impl Page {
@@ -520,7 +520,7 @@ impl Page {
             Self::WeatherEffects => Self::DesktopWallpaper.key(),
             Self::Home => Self::Desktop.key(),
             Self::DesktopPanel | Self::ActivityIsland => Self::DesktopDock.key(),
-            // Counted with the Widgets page it opens from.
+            // Preserve the historical usage key for the edge menu.
             Self::EdgeMenu => Self::Widgets.key(),
             page => page.key(),
         }
@@ -3018,7 +3018,7 @@ impl Settings {
                     }
                     let task = self.open_root(page);
                     self.sidebar_menu = page.has_submenu().then_some(page);
-                    return task;
+                    return task.chain(Self::focus_sidebar_item(format!("nav-{}", page.key())));
                 }
             }
             Message::ExpandSidebarMenu(page) => {

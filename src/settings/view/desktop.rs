@@ -234,17 +234,6 @@ impl Settings {
         let mut parts = Vec::new();
         if editor.current().is_some_and(|draft| draft.installed()) {
             parts.push(self.scene_frame(self.bar_closeup(), ""));
-            let feature = match editor.selected {
-                PanelKind::Dock => ("Magnify dock icons", crate::settings::navigation::DOCK_MAGNIFICATION),
-                PanelKind::Panel => ("Panel shape", crate::settings::navigation::bar_shape(PanelKind::Panel)),
-            };
-            let blend = ("Wallpaper blend", crate::settings::navigation::wallpaper_blend(editor.selected));
-            let links = [feature, blend].map(|(title, hit)| {
-                button::text(title)
-                    .on_press(Message::SearchResult(hit))
-                    .into()
-            });
-            parts.push(row::with_children(links).spacing(8).wrap().into());
         }
         parts.push(self.desktop_dock_page());
         column::with_children(parts).spacing(20).into()

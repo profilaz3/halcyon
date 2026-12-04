@@ -310,6 +310,7 @@ impl Settings {
         }
         container(
             button::custom(column::with_children(parts).spacing(6))
+                .name(format!("Preview {}", preset.profile.name))
                 .class(tile_style(false, self.settings_accent()))
                 .padding(8)
                 .width(Length::Fill)
@@ -323,41 +324,59 @@ impl Settings {
         .into()
     }
 
-    pub(super) fn starter_themes(&self) -> Element<'_, Message> {
+    pub(super) fn starter_themes(&self, beside_preview: bool) -> Element<'_, Message> {
         use crate::desktop::profiles::{STARTER_THEMES, built_in_looks};
 
         let width = ((self.content_width() - 24.) / 3.).floor();
         let tiles = STARTER_THEMES.into_iter().filter_map(|id| {
             let preset = built_in_looks().iter().find(|preset| preset.id == id)?;
-            if width < 300. {
+            if !beside_preview {
                 return Some(self.look_tile(preset, width));
             }
-            let picture_width = (width * 0.5).min(230.);
-            let height = picture_width * 9. / 16.;
-            let picture = self.gallery_tile(id, picture_width, height, move || {
-                self.preset_thumbnail(preset, height)
-            });
+            let picture = self.gallery_tile(id, 92., 54., || self.preset_thumbnail(preset, 54.));
             let caption = column::with_children(vec![
-                label(preset.profile.name.clone(), 16., FG),
-                label(preset.description, 12., MUTED),
+                label(preset.profile.name.clone(), 15., FG),
+                label(
+                    if self.profiles.picture_missing(id) {
+                        super::profiles::PICTURE_MISSING
+                    } else {
+                        preset.description
+                    },
+                    CAPTION,
+                    MUTED,
+                ),
             ])
             .width(Length::Fill)
-            .spacing(4);
+            .spacing(3);
             Some(
-                button::custom(row::with_children(vec![picture, caption.into()])
-                    .spacing(10)
-                    .align_y(Alignment::Center))
-                    .class(tile_style(false, self.settings_accent()))
-                    .id(cosmic::widget::Id::new(format!("appearance-look-{id}")))
-                    .width(width)
-                    .padding(8)
-                    .on_press(Message::TryPreset(id))
-                    .into()
+                button::custom(
+                    row::with_children(vec![picture, caption.into()])
+                        .spacing(10)
+                        .align_y(Alignment::Center),
+                )
+                .class(tile_style(false, self.settings_accent()))
+                .id(cosmic::widget::Id::new(format!("appearance-look-{id}")))
+                .name(format!("Preview {}", preset.profile.name))
+                .width(Length::Fill)
+                .padding(8)
+                .on_press(Message::TryPreset(id))
+                .into(),
             )
         });
+        let gallery: Element<_> = if beside_preview {
+            column::with_children(tiles).spacing(8).into()
+        } else {
+            row::with_children(tiles).spacing(10).into()
+        };
         column::with_children(vec![
-            section_title("Starter themes", "Preview the wallpaper, widget finish and accent colors. Keep your layout."),
-            row::with_children(tiles).spacing(10).into(),
+            split(
+                section_title("Starter looks", "Preview a wallpaper and matching style."),
+                button::text("Browse all looks")
+                    .id("home-looks".into())
+                    .on_press(Message::Page(Page::DesktopProfiles))
+                    .into(),
+            ),
+            gallery,
         ])
         .spacing(8)
         .into()

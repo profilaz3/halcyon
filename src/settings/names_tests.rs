@@ -45,7 +45,7 @@ fn back_goes_where_alt_left_goes_and_links_open_their_setting() {
     // A subpage opened from there names Accessibility, not its parent,
     // and Back and Alt+← both return there.
     send_settings(&mut app, Message::Page(Page::Appearance));
-    assert_eq!(Page::Appearance.parent(), Some(Page::Themes));
+    assert_eq!(Page::Appearance.parent(), Some(Page::AppearanceMenu));
     assert_eq!(back_link(&app).as_deref(), Some("Accessibility"));
     assert_eq!(app.back_title(), back_link(&app));
     let mut native = crate::native_test::Native::new(size);

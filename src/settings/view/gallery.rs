@@ -72,16 +72,29 @@ fn photo(page: Page) -> Option<Handle> {
     Some(cache.get_or_init(|| Handle::from_bytes(png)).clone())
 }
 
+// Give cover photos their own render layer. The software renderer can otherwise
+// paint the cropped edges over neighboring cards.
+fn cover<'a>(handle: Handle, width: Length, height: f32, radius: f32) -> Element<'a, Message> {
+    let art = cosmic::widget::image(handle)
+        .width(Length::Fill)
+        .height(height)
+        .content_fit(ContentFit::Cover)
+        .border_radius(radius);
+    cosmic::iced::widget::stack([
+        cosmic::widget::space().width(Length::Fill).height(height).into(),
+        art.into(),
+    ])
+    .width(width)
+    .height(height)
+    .clip(true)
+    .into()
+}
+
 /// An illustration on a colored field, separate from the native label and focus ring.
 pub(super) fn specimen<'a>(page: Page, width: impl Into<Length>, h: f32) -> Element<'a, Message> {
     let w = width.into();
     if let Some(handle) = photo(page) {
-        return cosmic::widget::image(handle)
-            .width(w)
-            .height(h)
-            .content_fit(ContentFit::Cover)
-            .border_radius(9.)
-            .into();
+        return cover(handle, w, h, 9.);
     }
     let (left, right) = match page {
         Page::Appearance => ([45, 53, 99], [129, 106, 167]),
@@ -209,6 +222,14 @@ impl Diagram {
                     rect(62. + 4. * i as f32, 31. - h / 2., 2.5, h, 1.25, white);
                 }
             }
+            Page::EdgeMenu => {
+                rect(12., 8., 74., 46., 5., glass);
+                rect(54., 11., 30., 40., 4., ink);
+                for y in [17., 27., 37.] {
+                    rect(58., y, 5., 5., 2., white);
+                    rect(66., y + 1., 12., 2., 1., white);
+                }
+            }
             Page::DesktopWindows => {
                 rect(13., 12., 47., 30., 4., glass);
                 rect(33., 20., 50., 32., 4., ink);
@@ -237,15 +258,11 @@ impl Settings {
                 include_bytes!("../../../assets/previews/appearance-banner.jpg").as_slice(),
             )
         });
-        let art = cosmic::widget::image(handle.clone())
-            .width(Length::Fill)
-            .height(height)
-            .border_radius(12.)
-            .content_fit(ContentFit::Cover);
+        let art = cover(handle.clone(), Length::FillPortion(3), height, 12.);
         let mut layers = vec![
             row::with_children(vec![
                 cosmic::widget::space().width(Length::FillPortion(2)).into(),
-                container(art).width(Length::FillPortion(3)).into(),
+                art,
             ])
             .into(),
         ];
@@ -319,89 +336,73 @@ impl Settings {
 
     pub(super) fn settings_directory(&self) -> Element<'_, Message> {
         let appearance = self.page == Page::AppearanceMenu;
-        let pages: &[(Page, &str)] = if appearance {
-            &[
-                (Page::Appearance, "Finishes, blur, tint and shape"),
-                (Page::DesktopAppearance, "Typefaces and app icon themes"),
-                (Page::DesktopWallpaper, "Pictures, colors and slideshows"),
-                (Page::WeatherEffects, "Rain, snow, fog and cloud shadows"),
-            ]
+        let groups: &[(&str, &[(Page, &str)])] = if appearance {
+            &[("", crate::settings::navigation::APPEARANCE_PAGES)]
         } else {
-            crate::settings::navigation::DESKTOP_PAGES
+            crate::settings::navigation::DESKTOP_GROUPS
         };
         let wide = self.content_width() >= 790.;
-        let cols = if !appearance && wide {
-            3
-        } else if self.content_width() >= 610. {
-            2
-        } else {
-            1
-        };
         let mut sections = vec![text::title1(self.page.title()).into()];
         if appearance {
             sections.push(self.featured_looks());
         }
-        for (index, pair) in pages.chunks(cols).enumerate() {
-            if !appearance && wide {
-                sections.push(
-                    text::heading(if index == 0 {
-                        "Panel and dock"
-                    } else {
-                        "Workspace"
-                    })
-                    .into(),
-                );
+        for &(heading, pages) in groups {
+            if !heading.is_empty() {
+                sections.push(text::heading(heading).into());
             }
-            let cards = pair.iter().map(|&(page, caption)| -> Element<'_, Message> {
-                let title = if page == Page::Appearance {
-                    "Widget glass"
-                } else {
-                    page.nav_title()
-                };
-                let body: Element<_> = if !appearance && wide {
-                    column::with_children(vec![
-                        specimen(page, Length::Fill, 82.),
+            let cols = if !appearance && self.content_width() >= 960. && pages.len() == 4 {
+                4
+            } else if wide && pages.len() == 3 {
+                3
+            } else if self.content_width() >= 610. {
+                2
+            } else {
+                1
+            };
+            for pair in pages.chunks(cols) {
+                let cards = pair.iter().map(|&(page, caption)| -> Element<'_, Message> {
+                    let title = page.nav_title();
+                    let body: Element<_> = if cols >= 3 {
+                        column::with_children(vec![
+                            specimen(page, Length::Fill, 82.),
+                            row::with_children(vec![
+                                detail_state(title, caption),
+                                icon::from_name("go-next-symbolic").size(14).icon().into(),
+                            ])
+                            .align_y(Alignment::Center)
+                            .into(),
+                        ])
+                        .spacing(12)
+                        .into()
+                    } else {
                         row::with_children(vec![
+                            specimen(
+                                page,
+                                if self.rail() { 68. } else { 96. },
+                                if self.rail() { 54. } else { 66. },
+                            ),
                             detail_state(title, caption),
                             icon::from_name("go-next-symbolic").size(14).icon().into(),
                         ])
+                        .spacing(12)
                         .align_y(Alignment::Center)
+                        .into()
+                    };
+                    button::custom(body)
+                        .padding(12)
+                        .width(Length::Fill)
+                        .id(cosmic::widget::Id::new(page.key()))
+                        .name(title)
+                        .class(super::home_picture::surface(false, self.settings_accent()))
+                        .on_press(Message::Page(page))
+                        .into()
+                });
+                sections.push(
+                    row::with_children(cards.collect::<Vec<_>>())
+                        .spacing(12)
                         .into(),
-                    ])
-                    .spacing(12)
-                    .into()
-                } else {
-                    row::with_children(vec![
-                        specimen(
-                            page,
-                            if self.rail() { 68. } else { 96. },
-                            if self.rail() { 54. } else { 66. },
-                        ),
-                        detail_state(title, caption),
-                        icon::from_name("go-next-symbolic").size(14).icon().into(),
-                    ])
-                    .spacing(12)
-                    .align_y(Alignment::Center)
-                    .into()
-                };
-                button::custom(body)
-                    .padding(12)
-                    .width(Length::Fill)
-                    .id(cosmic::widget::Id::new(page.key()))
-                    .name(title)
-                    .class(super::home_picture::surface(false, self.settings_accent()))
-                    .on_press(if page == Page::Appearance {
-                        Message::Rain(crate::settings::rain::Edit::OpenGlass)
-                    } else {
-                        Message::Page(page)
-                    })
-                    .into()
-            });
-            sections.push(
-                row::with_children(cards.collect::<Vec<_>>())
-                    .spacing(12)
-                    .into(),
-            );
+                );
+            }
         }
         column::with_children(sections).spacing(12).into()
     }
