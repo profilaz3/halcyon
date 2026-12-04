@@ -3011,6 +3011,9 @@ impl Settings {
             }
             Message::NavSelected(id) => {
                 if let Some(page) = self.nav_model.data::<Page>(id).copied() {
+                    if self.sidebar_menu == Some(page) {
+                        return self.handle(Message::CloseSidebarMenu);
+                    }
                     let task = self.open_root(page);
                     self.sidebar_menu = page.has_submenu().then_some(page);
                     return task;

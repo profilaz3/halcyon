@@ -852,14 +852,13 @@ fn sidebar_submenus_open_real_destinations_and_fit_compact_settings() {
         send_settings(&mut app, Message::Resized(size));
         let compact = app.rail();
         let mut native = crate::native_test::Native::new(size);
-        if !compact {
-            pick(&mut app, &mut native, "nav-menu-overview");
-            assert_eq!(app.page, Page::Home);
-            pick(&mut app, &mut native, "nav-menu-overview");
-            assert!(app.sidebar_menu.is_none());
-        }
         pick(&mut app, &mut native, "nav-overview");
         assert_eq!(app.sidebar_menu, Some(Page::Overview));
+        pick(&mut app, &mut native, "nav-overview");
+        assert!(app.sidebar_menu.is_none());
+        assert_eq!(app.page, Page::Overview);
+        assert!(native.try_bounds(app.settings_view(), "submenu-projects").is_none());
+        pick(&mut app, &mut native, "nav-overview");
         pick(&mut app, &mut native, "submenu-projects");
         assert_eq!(app.page, Page::Projects);
         assert_eq!(app.sidebar_menu, (!compact).then_some(Page::Overview));

@@ -976,23 +976,9 @@ impl Settings {
                 Some(icon) => icon.clone().into(),
                 None => cosmic::iced::widget::space().width(0).into(),
             };
-            let arrow = || -> Element<'_, Message> {
-                if page.is_some_and(Page::has_submenu) {
-                    icon::from_name(if self.sidebar_menu == page {
-                        "go-down-symbolic"
-                    } else {
-                        "go-next-symbolic"
-                    })
-                    .size(if rail { 10 } else { 14 })
-                    .icon()
-                    .into()
-                } else {
-                    cosmic::iced::widget::space().width(0).into()
-                }
-            };
             let content: Element<'_, Message> = if rail {
                 column::with_children(vec![
-                    row::with_children(vec![icon, mark, arrow()])
+                    row::with_children(vec![icon, mark])
                         .spacing(2)
                         .align_y(Alignment::Start)
                         .into(),
@@ -1012,8 +998,13 @@ impl Settings {
                 .align_y(Alignment::Center)
                 .into()
             };
-            let entry: Element<'_, Message> = button::custom(content)
-                .name(name)
+            let entry = button::custom(content).name(name);
+            let entry = if page.is_some_and(Page::has_submenu) {
+                entry.description(if self.sidebar_menu == page { "Collapse submenu" } else { "Open submenu" })
+            } else {
+                entry
+            };
+            entry
                 .id(cosmic::widget::Id::new(format!(
                     "nav-{}",
                     page.map(Page::key).unwrap_or_default()
@@ -1023,28 +1014,7 @@ impl Settings {
                 .padding(if rail { [3, 2] } else { [9, 12] })
                 .width(Length::Fill)
                 .on_press(Message::NavSelected(id))
-                .into();
-            if !rail && let Some(menu) = page.filter(|p| p.has_submenu()) {
-                let open = self.sidebar_menu == Some(menu);
-                let toggle = button::custom(arrow())
-                    .id(cosmic::widget::Id::new(format!("nav-menu-{}", menu.key())))
-                    .name(format!(
-                        "{} {name} submenu",
-                        if open { "Collapse" } else { "Expand" }
-                    ))
-                    .class(nav_style(false, self.settings_accent()))
-                    .padding([8, 6])
-                    .on_press(if open {
-                        Message::CloseSidebarMenu
-                    } else {
-                        Message::ExpandSidebarMenu(menu)
-                    });
-                row::with_children([entry, toggle.into()])
-                    .align_y(Alignment::Center)
-                    .into()
-            } else {
-                entry
-            }
+                .into()
         };
         let mut groups: Vec<Element<'_, Message>> = if rail {
             vec![
@@ -1119,7 +1089,7 @@ impl Settings {
                                 }
                                 rows.push(
                                     container(column::with_children(children).spacing(2))
-                                        .padding([2, 0, 4, 17])
+                                        .padding([2, 0, 6, 32])
                                         .width(Length::Fill)
                                         .into(),
                                 );
@@ -1169,7 +1139,7 @@ impl Settings {
                                     .icon()
                                     .into()
                             } else {
-                                icon::from_name("go-next-symbolic").size(14).icon().into()
+                                cosmic::iced::widget::space().width(0).into()
                             },
                         ])
                         .spacing(6)
