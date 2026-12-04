@@ -175,7 +175,7 @@ Choose project folders in **Settings → Widgets → Projects**. There are no as
 
 Each repository appears once with a human-readable title, a compact branch label, change/conflict status, and live-server links. Linked worktrees are grouped by repository identity; checkout paths and generated hashes are not displayed. The title opens the most relevant local checkout, prioritizing conflicts, active web servers, edits, and recent activity. Click **N branches ↓** (or **N checkouts ↓** when branches repeat) to reveal each checkout’s branch and local changes. Clicking a branch row opens that checkout; expanding the list itself never opens a folder. These disclosures are temporary and survive status refreshes. Distinct repositories with the same title remain separate. Explicit product/display names can override the repository-folder title; template package names do not.
 
-Processes listening on TCP ports are matched to checkouts by their working directory. Web-server ports are deduplicated across a project's checkouts. The activity dot indicates a listening development port, not a health probe. The three most relevant projects appear first; **All projects** reveals the remainder. The card scrolls when needed, with its header and footer fixed.
+The widget adapts to its size. Compact rows show the repository name and its branch or status. Taller widgets can show more repositories and their checkouts. **View all** in the header opens the complete list in a separate window. Hover over Refresh for the last update time. A **Live** status means a web server is listening in a checkout. The detailed view lists each web port once per repository.
 
 ```
 desktop-cards settings
