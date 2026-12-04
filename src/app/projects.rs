@@ -636,17 +636,48 @@ fn checkout_target(path: &str) -> Option<String> {
         .then(|| path.into())
 }
 
-fn open_checkout<'a>(content: Element<'a, Message>, path: &str) -> Element<'a, Message> {
-    match checkout_target(path) {
-        Some(target) => cosmic::widget::button::custom(content)
-            .name(format!("Open checkout {path}"))
-            .class(cosmic::theme::Button::Text)
-            .padding(0)
-            .width(Length::Fill)
-            .on_press(Message::OpenCheckout(target))
-            .into(),
-        None => content,
+fn open_checkout(
+    content: Element<'static, Message>,
+    path: &str,
+    resume: bool,
+) -> Element<'static, Message> {
+    let Some(target) = checkout_target(path) else {
+        return content;
+    };
+    let open: Element<'static, Message> = cosmic::widget::button::custom(content)
+        .name(format!("Open checkout {path}"))
+        .class(cosmic::theme::Button::Text)
+        .padding(0)
+        .width(Length::Fill)
+        .on_press(Message::OpenCheckout(target.clone()))
+        .into();
+    if !resume {
+        return open;
     }
+    use cosmic::widget::{context_menu, menu, tooltip};
+    let action = Message::ResumeCheckout(target);
+    let item = menu::menu_button(vec![cosmic::widget::text("Resume work").into()])
+        .on_press(action.clone());
+    let checkout = context_menu(open, Some(vec![menu::Tree::new(Element::from(item))]));
+    let resume = cosmic::widget::button::custom(
+        cosmic::widget::icon::from_name("media-playback-start-symbolic")
+            .size(16)
+            .icon(),
+    )
+    .id(cosmic::widget::Id::new(format!("resume-checkout:{path}")))
+    .name(format!("Resume work in {path}"))
+    .class(cosmic::theme::Button::Text)
+    .padding([2, 4])
+    .on_press(action);
+    let resume = tooltip(
+        resume,
+        cosmic::widget::text("Resume work"),
+        tooltip::Position::Top,
+    );
+    row::with_children([checkout.into(), resume.into()])
+        .spacing(4)
+        .align_y(cosmic::iced::Alignment::Center)
+        .into()
 }
 
 fn relevance(a: &data::Project, b: &data::Project) -> std::cmp::Ordering {
@@ -803,7 +834,7 @@ pub(super) fn has_group(projects: &[data::Project], id: &str) -> bool {
         .any(|group| group.id == id && group.checkouts.len() > 1)
 }
 
-fn checkout_row(project: &data::Project, p: Palette) -> Element<'static, Message> {
+fn checkout_row(project: &data::Project, p: Palette, resume: bool) -> Element<'static, Message> {
     let status = if project.error {
         "Unavailable".into()
     } else if project.conflicts > 0 {
@@ -856,7 +887,7 @@ fn checkout_row(project: &data::Project, p: Palette) -> Element<'static, Message
         )))
         .width(Length::Fill)
         .into(),
-        &project.path,
+        &project.path, resume,
     )
 }
 
@@ -936,7 +967,8 @@ impl Presentation<'_> {
         let mut height = CHROME + count.saturating_sub(1) as f32 * 6.;
         for group in groups.iter().take(count) {
             let ports = group.web_ports();
-            let title_width = width - 72. - if ports.is_empty() { 10. } else { 36. };
+            let resume_width = if self.config.project_resume_enabled { 28. } else { 0. };
+            let title_width = width - 72. - resume_width - if ports.is_empty() { 10. } else { 36. };
             let title_lines = estimated_text_lines(&group.title, 15., title_width);
             let project = group.selected;
             let upstream_width = if project.upstream && project.ahead + project.behind > 0 {
@@ -948,7 +980,7 @@ impl Presentation<'_> {
             let branch_lines = estimated_text_lines(
                 &format!("↳ {}", short(&branch_label(&project.branch), 30)),
                 11.,
-                width - 72. - upstream_width,
+                width - 72. - resume_width - upstream_width,
             );
             height += 87. + (title_lines - 1.) * 21. + (branch_lines - 1.) * 13.75;
             if self.expanded_projects.contains(&group.id) {
@@ -962,7 +994,7 @@ impl Presentation<'_> {
                             + (estimated_text_lines(
                                 &format!("↳ {}", short(&branch_label(&project.branch), 32)),
                                 11.,
-                                width - 98.,
+                                width - 98. - resume_width,
                             ) - 1.)
                                 * 13.75
                     })
@@ -1094,7 +1126,7 @@ impl Presentation<'_> {
                             widget_details::summary_line(group.title.clone(), 14., p.foreground),
                             label(status, 11., p.accent),
                         ),
-                        &group.selected.path,
+                        &group.selected.path, self.config.project_resume_enabled,
                     ));
                 }
                 footer = action(
@@ -1165,7 +1197,7 @@ impl Presentation<'_> {
                         .spacing(5)
                         .width(Length::Fill)
                         .into(),
-                    &project.path,
+                    &project.path, self.config.project_resume_enabled && !expanded,
                 )];
                 let branches = if group.checkouts.len() > 1 {
                     let count = group.checkouts.len();
@@ -1196,7 +1228,7 @@ impl Presentation<'_> {
                         group
                             .checkouts
                             .iter()
-                            .map(|project| checkout_row(project, p)),
+                            .map(|project| checkout_row(project, p, self.config.project_resume_enabled)),
                     );
                 }
                 for ports in web.chunks(3) {
@@ -1344,8 +1376,144 @@ impl Presentation<'_> {
     }
 }
 
+pub(super) struct ResumePicker {
+    path: String,
+    terminal: &'static str,
+    choices: Vec<(String, String)>,
+    opened_window: bool,
+}
+
+impl Cards {
+    pub(super) fn resume_checkout(&mut self, path: String) -> Task<Message> {
+        if !self.config.project_resume_enabled {
+            return Task::none();
+        }
+        if checkout_target(&path).is_none() || !std::path::Path::new(&path).is_dir() {
+            self.raise_notice(
+                "Checkout unavailable",
+                "Refresh Projects and choose an existing checkout.",
+                path,
+                None,
+            );
+            return Task::none();
+        }
+        let installed = crate::project_command::installed_launchers();
+        let Some(terminal) = installed.iter().find(|app| app.name == "Terminal") else {
+            self.raise_notice(
+                "Terminal unavailable",
+                "Install COSMIC Terminal or an x-terminal-emulator provider to resume work.",
+                String::new(),
+                None,
+            );
+            return Task::none();
+        };
+        let usual = &self.config.project_open_command;
+        if let Some(editor) = crate::project_command::resume_editor(
+            &installed,
+            usual,
+            &self.config.project_resume_editor,
+        ) {
+            return Self::launch_pair(&path, editor, terminal.command);
+        }
+        self.resume_picker = Some(ResumePicker {
+            path,
+            terminal: terminal.command,
+            choices: crate::project_command::editor_choices(&installed, usual),
+            opened_window: self.reading_window.is_none(),
+        });
+        self.open_reading(Widget::Projects)
+    }
+
+    pub(super) fn resume_with_editor(&mut self, command: String) -> Task<Message> {
+        let Some(picker) = self.resume_picker.take() else {
+            return Task::none();
+        };
+        if !self.config.project_resume_enabled
+            || !picker.choices.iter().any(|(_, choice)| choice == &command)
+        {
+            return Task::none();
+        }
+        let launch = Self::launch_pair(&picker.path, &command, picker.terminal);
+        let save = self.save_config_later(
+            "Resume editor",
+            config_writes::Failure::notice(
+                "Couldn’t remember the editor",
+                "Choose an editor again in Projects settings.",
+                None,
+            ),
+            None,
+            move || Config::save_changes(serde_json::json!({"project_resume_editor": command})),
+        );
+        let close = if picker.opened_window {
+            self.update(Message::CloseReading)
+        } else {
+            Task::none()
+        };
+        Task::batch([launch, save, close])
+    }
+
+    fn launch_pair(path: &str, editor: &str, terminal: &str) -> Task<Message> {
+        let mut commands = Vec::with_capacity(2);
+        for (name, template) in [("project editor", editor), ("project terminal", terminal)] {
+            let opened = Opened {
+                name: name.into(),
+                hint: "Check Resume work in Projects settings.",
+            };
+            match crate::project_command::arguments(template, path) {
+                Ok((program, args)) => {
+                    if program_path(&program).is_none() {
+                        return cosmic::task::message(Message::ControlFinished(
+                            opened,
+                            Err(format!("{program} is unavailable.")),
+                        ));
+                    }
+                    commands.push((program, args, opened));
+                }
+                Err(error) => {
+                    return cosmic::task::message(Message::ControlFinished(opened, Err(error)));
+                }
+            }
+        }
+        Task::batch(commands.into_iter().map(|(program, args, opened)| {
+            Self::run_opened(program.into(), args, opened, Some(path.to_owned()))
+        }))
+    }
+}
+
 impl Cards {
     pub(super) fn full_projects(&self) -> Element<'static, Message> {
+        if self.config.project_resume_enabled
+            && let Some(picker) = &self.resume_picker
+        {
+            let p = self.config.palette();
+            let mut rows = vec![
+                label("Choose an editor for Resume work", 18., p.foreground),
+                label(picker.path.clone(), 13., p.muted),
+                label(
+                    "Halcyon remembers this editor. You can change it in Projects settings.",
+                    13.,
+                    p.muted,
+                ),
+            ];
+            rows.extend(picker.choices.iter().map(|(name, command)| {
+                cosmic::widget::button::text(name.clone())
+                    .on_press(Message::ResumeWithEditor(command.clone()))
+                    .into()
+            }));
+            if picker.choices.is_empty() {
+                rows.push(label(
+                    "Install an editor or set a custom Open with command in Projects settings.",
+                    14.,
+                    p.foreground,
+                ));
+                rows.push(
+                    cosmic::widget::button::text("Projects settings")
+                        .on_press(Message::ProjectSettings)
+                        .into(),
+                );
+            }
+            return column::with_children(rows).spacing(8).into();
+        }
         self.projects_presentation().project_list(0., false, true)
     }
 

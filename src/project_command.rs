@@ -31,6 +31,43 @@ pub struct Launcher {
     pub icon: &'static str,
 }
 
+impl Launcher {
+    pub fn is_editor(self) -> bool {
+        !matches!(self.name, "File manager" | "Terminal" | "Lazygit")
+    }
+}
+
+/// Eligible editors plus the user's own unclassified command, which must be
+/// explicitly chosen before Resume uses it as an editor.
+pub fn editor_choices(installed: &[Launcher], usual: &str) -> Vec<(String, String)> {
+    let mut choices: Vec<_> = installed
+        .iter()
+        .filter(|app| app.is_editor())
+        .map(|app| (app.name.into(), app.command.into()))
+        .collect();
+    if !usual.is_empty() && !installed.iter().any(|app| app.command == usual) {
+        choices.push((format!("Custom · {usual}"), usual.into()));
+    }
+    choices
+}
+
+pub fn resume_editor<'a>(
+    installed: &[Launcher],
+    usual: &'a str,
+    saved: &'a str,
+) -> Option<&'a str> {
+    if saved.is_empty() {
+        return installed
+            .iter()
+            .any(|app| app.is_editor() && app.command == usual)
+            .then_some(usual);
+    }
+    editor_choices(installed, usual)
+        .iter()
+        .any(|(_, command)| command == saved)
+        .then_some(saved)
+}
+
 pub const FILES: Launcher = Launcher {
     name: "File manager",
     command: "",
@@ -181,6 +218,19 @@ mod tests {
                 .iter()
                 .all(|l| l.name != "Lazygit")
         );
+    }
+
+    #[test]
+    fn resume_work_follows_an_editor_and_asks_before_using_other_commands() {
+        let installed = launchers(|name| matches!(name, "code" | "cosmic-term"), |_| false);
+        let editor = "code {path}";
+        assert_eq!(resume_editor(&installed, editor, ""), Some(editor));
+        for usual in ["", "cosmic-term --working-directory {path}", "my-editor {path}"] {
+            assert_eq!(resume_editor(&installed, usual, ""), None);
+            assert_eq!(resume_editor(&installed, usual, editor), Some(editor));
+        }
+        assert_eq!(resume_editor(&installed, "", "removed-editor {path}"), None);
+        assert_eq!(resume_editor(&installed, "my-editor {path}", "my-editor {path}"), Some("my-editor {path}"));
     }
 
     #[test]

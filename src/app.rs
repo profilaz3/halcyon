@@ -304,6 +304,8 @@ pub enum Message {
     RefreshCalendar,
     Open(String),
     OpenCheckout(String),
+    ResumeCheckout(String),
+    ResumeWithEditor(String),
     AgendaLink(Widget, String),
     Settings,
     WeatherSettings,
@@ -499,6 +501,7 @@ pub struct Cards {
     next_projects: Instant,
     peek: Option<peek::Peek>,
     reading_window: Option<(window::Id, Widget)>,
+    resume_picker: Option<projects::ResumePicker>,
     expanded_projects: std::collections::BTreeSet<String>,
     config: Config,
     /// The system's “enable animations” (Accessibility › Reduce motion off).
@@ -645,6 +648,7 @@ impl cosmic::Application for Cards {
             next_projects: Instant::now(),
             peek: None,
             reading_window: None,
+            resume_picker: None,
             expanded_projects: Default::default(),
             config,
             sampler: Sampler::default(),
@@ -2042,6 +2046,7 @@ impl Cards {
             Message::Unfocused(_) => self.note_focus_lost(),
             Message::PointerLeft(_) => self.note_pointer_left(),
             Message::ReadingDetails(widget) => {
+                self.resume_picker = None;
                 self.calendar_details = None;
                 let read = if widget == Widget::Folder {
                     self.tools.folder_reading = None;
@@ -2052,6 +2057,7 @@ impl Cards {
                 Task::batch([self.open_reading(widget), read])
             }
             Message::CloseReading => {
+                self.resume_picker = None;
                 self.calendar_details = None;
                 self.reading_window.take().map_or_else(Task::none, |(id, _)| window::close(id))
             }
@@ -2064,6 +2070,7 @@ impl Cards {
                     .is_some_and(|(reading, _)| reading == id)
                 {
                     self.reading_window = None;
+                    self.resume_picker = None;
                     self.calendar_details = None;
                 }
                 if self.menu.is_some_and(|(menu, _)| menu == id) {
@@ -2312,6 +2319,8 @@ impl Cards {
                 crate::paths::CONTROLLER,
                 vec!["settings".into(), "--page".into(), "projects".into()],
             ),
+            Message::ResumeCheckout(path) => self.resume_checkout(path),
+            Message::ResumeWithEditor(command) => self.resume_with_editor(command),
             Message::OpenCheckout(path) => {
                 let template = self.config.project_open_command.trim();
                 if template.is_empty() {

@@ -997,6 +997,8 @@ pub enum Message {
     ChooseProjectLauncher(Option<crate::project_command::Launcher>),
     CancelProjectCommand,
     SaveProjectCommand,
+    ProjectResumeEnabled(bool),
+    ProjectResumeEditor(String),
     AddFolder,
     BrowseFolder,
     FolderChosen(Result<Option<PathBuf>, String>),
@@ -5177,6 +5179,8 @@ impl Settings {
                 return cosmic::widget::button::focus(cosmic::widget::Id::new("project-choice-Custom command"));
             }
             Message::ProjectCommandInput(value) => self.project_command_input = Some(value),
+            Message::ProjectResumeEnabled(enabled) => self.save(json!({"project_resume_enabled": enabled})),
+            Message::ProjectResumeEditor(editor) => self.save(json!({"project_resume_editor": editor})),
             Message::SaveProjectCommand => {
                 if let Some(draft) = &self.project_command_input {
                     let value = draft.trim().to_owned();

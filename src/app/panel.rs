@@ -369,6 +369,7 @@ impl Cards {
         cfg.sidebar_slide = false;
     }
     pub(super) fn apply_config(&mut self, mut cfg: Config) -> Task<Message> {
+        if !cfg.project_resume_enabled { self.resume_picker = None; }
         if !self.system_animations {
             Self::still(&mut cfg);
         }

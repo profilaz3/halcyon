@@ -804,12 +804,58 @@ impl Settings {
                 ),
                 group(Some("Project folders"), roots),
                 self.project_click_settings(),
+                self.project_resume_settings(),
                 self.page_settings_advanced(
                     Page::Projects,
                     vec![self.refresh_control(Widget::Projects)],
                 ),
             ],
         )
+    }
+
+    fn project_resume_settings(&self) -> Element<'_, Message> {
+        let mut rows = vec![switch(
+            "Resume work",
+            "Show a checkout action that opens an editor and terminal together.",
+            self.config.project_resume_enabled,
+            Message::ProjectResumeEnabled,
+        )];
+        if self.config.project_resume_enabled {
+            let installed = self
+                .project_launchers
+                .get_or_init(crate::project_command::installed_launchers);
+            let saved = &self.config.project_resume_editor;
+            let mut editors = crate::project_command::editor_choices(
+                installed,
+                &self.config.project_open_command,
+            );
+            if !saved.is_empty() && !editors.iter().any(|(_, command)| command == saved) {
+                editors.push((format!("Unavailable · {saved}"), saved.clone()));
+            }
+            let automatic = installed
+                .iter()
+                .find(|app| app.is_editor() && app.command == self.config.project_open_command)
+                .map_or_else(
+                    || "Ask on first use".into(),
+                    |app| format!("Follow Open with · {}", app.name),
+                );
+            editors.insert(0, (automatic, String::new()));
+            rows.push(label("Editor", BODY, FG));
+            rows.push(segmented(
+                editors
+                    .into_iter()
+                    .map(|(name, command)| {
+                        (
+                            name,
+                            command == *saved,
+                            Some(Message::ProjectResumeEditor(command)),
+                        )
+                    })
+                    .collect(),
+                self.settings_accent(),
+            ));
+        }
+        self.search_target("project-resume", group(None, rows))
     }
 
     fn project_click_settings(&self) -> Element<'_, Message> {

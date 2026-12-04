@@ -728,6 +728,16 @@ fn project_command_settings_validate_save_and_restore_files() {
         icon: "accessories-text-editor-symbolic",
     };
     app.project_launchers.set(vec![FILES, editor]).unwrap();
+    assert!(!app.config.project_resume_enabled);
+    let _ = app.update(Message::ProjectResumeEnabled(true));
+    let _ = app.update(Message::ProjectResumeEditor(editor.command.into()));
+    assert!(Config::load().project_resume_enabled);
+    assert_eq!(Config::load().project_resume_editor, editor.command);
+    assert!(Config::load().project_open_command.is_empty());
+    let _ = app.update(Message::ProjectResumeEnabled(false));
+    assert!(!Config::load().project_resume_enabled);
+    assert_eq!(Config::load().project_resume_editor, editor.command);
+
     let size = Size::new(1000., 1600.);
     send_settings(&mut app, Message::Resized(size));
     let mut native = crate::native_test::Native::new(size);

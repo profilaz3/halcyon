@@ -260,6 +260,7 @@ impl SettingsSamples {
             peek: None,
             reading_window: None,
             interacting_tool: None,
+            resume_picker: None,
             expanded_projects: Default::default(),
             config,
             sampler: Sampler::default(),
