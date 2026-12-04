@@ -154,7 +154,7 @@ pub(crate) fn settings_weather_reading_sized(
 /// Projects preview needs only immutable sample readings and the chosen style.
 /// The caller maps every action to Preview, so links and refresh stay inactive.
 pub(crate) fn settings_projects_preview(config: &Config) -> Element<'static, Message> {
-    static SAMPLE: OnceLock<(ProjectsData, std::collections::BTreeSet<String>)> = OnceLock::new();
+    static SAMPLE: OnceLock<(ProjectsData, std::collections::BTreeMap<String, bool>)> = OnceLock::new();
     let (data, expanded) = SAMPLE.get_or_init(|| {
         let projects=serde_json::from_value(serde_json::json!({"updated_at": Local::now().to_rfc3339(),"projects":[{
             "path":"/sample/atlas","name":"Atlas","title":"Atlas","repository_id":"sample-atlas",
@@ -169,7 +169,7 @@ pub(crate) fn settings_projects_preview(config: &Config) -> Element<'static, Mes
         projects: Some(data),
         projects_fetching: false,
         projects_error: false,
-        expanded_projects: expanded,
+        project_disclosures: expanded,
     };
     view.view(view.natural_height(360.), false)
 }
@@ -261,7 +261,7 @@ impl SettingsSamples {
             reading_window: None,
             interacting_tool: None,
             resume_picker: None,
-            expanded_projects: Default::default(),
+            project_disclosures: Default::default(),
             config,
             sampler: Sampler::default(),
             metrics: Metrics::default(),

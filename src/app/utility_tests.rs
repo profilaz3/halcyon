@@ -322,13 +322,26 @@ fn expanding_projects_does_not_open_folders_and_each_branch_targets_its_checkout
     assert!(focus.iter().any(|r| r.contains(port.center())));
     let theme = cosmic::Theme::dark();
     for width in [300., 360.] {
-        cards.expanded_projects.clear();
+        cards.project_disclosures.clear();
         cards
             .config
             .widget_sizes
             .insert("projects".into(), [width, 400.]);
         let height = cards.projects_natural_height();
         let mut native = Native::new(Size::new(width, 400.));
+        native.bounds(cards.projects_card(), "project-checkout:/projects/atlas");
+        let disclosure = native.bounds(cards.projects_card(), "project-branches:repository:atlas");
+        let close = click(&mut native, &cards, Widget::Projects, disclosure.center());
+        assert!(matches!(
+            close.as_slice(),
+            [Message::ProjectExpanded(_, false)]
+        ));
+        let _ = cards.update(close[0].clone());
+        assert!(
+            native
+                .try_bounds(cards.projects_card(), "project-checkout:/projects/atlas")
+                .is_none()
+        );
         native.capture(
             cards.projects_card(),
             &theme,
@@ -337,7 +350,7 @@ fn expanding_projects_does_not_open_folders_and_each_branch_targets_its_checkout
         let bounds = native.bounds(cards.projects_card(), "project-branches:repository:atlas");
         let messages = click(&mut native, &cards, Widget::Projects, bounds.center());
         assert!(
-            matches!(messages.as_slice(), [Message::ToggleProject(_)]),
+            matches!(messages.as_slice(), [Message::ProjectExpanded(_, true)]),
             "{messages:?}"
         );
         let _ = cards.update(messages[0].clone());
@@ -365,12 +378,18 @@ fn expanding_projects_does_not_open_folders_and_each_branch_targets_its_checkout
             cards.config.project_roots.clone(),
             Ok(cards.projects.clone().unwrap()),
         ));
-        assert!(cards.expanded_projects.contains("repository:atlas"));
+        assert_eq!(
+            cards.project_disclosures.get("repository:atlas"),
+            Some(&true)
+        );
     }
     // A short card opens the selected repository in the reader and keeps its own summary.
-    cards.expanded_projects.clear();
-    cards.config.widget_sizes.insert("projects".into(), [360., 220.]);
-    let mut compact = Native::new(Size::new(360., 220.));
+    cards.project_disclosures.clear();
+    cards
+        .config
+        .widget_sizes
+        .insert("projects".into(), [360., 178.]);
+    let mut compact = Native::new(Size::new(360., 178.));
     let branches = compact.bounds(cards.projects_card(), "project-branches:repository:atlas");
     let actions = click(&mut compact, &cards, Widget::Projects, branches.center());
     assert!(matches!(actions.as_slice(), [Message::ReadProjectGroup(_)]));
@@ -382,7 +401,7 @@ fn expanding_projects_does_not_open_folders_and_each_branch_targets_its_checkout
         cards.config.project_roots.clone(),
         Ok(ProjectsData::default()),
     ));
-    assert!(cards.expanded_projects.is_empty());
+    assert!(cards.project_disclosures.is_empty());
 }
 
 #[test]
@@ -810,7 +829,9 @@ fn resume_work_button_targets_the_branch_and_respects_the_switch() {
             checkout("/repo/worktree", "dev", 2),
         ],
     });
-    cards.expanded_projects.insert("repository:atlas".into());
+    cards
+        .project_disclosures
+        .insert("repository:atlas".into(), true);
     let mut native = Native::new(Size::new(520., 480.));
     assert!(
         native

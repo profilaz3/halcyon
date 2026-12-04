@@ -281,7 +281,7 @@ pub enum Message {
     SidebarPress(Widget),
     Pointer(window::Id, cosmic::iced::mouse::Event),
     SurfaceResized(window::Id, cosmic::iced::Size),
-    ToggleProject(String),
+    ProjectExpanded(String, bool),
     ReadProjectGroup(String),
     ToggleEarlier,
     RefreshProjects,
@@ -503,7 +503,7 @@ pub struct Cards {
     peek: Option<peek::Peek>,
     reading_window: Option<(window::Id, Widget)>,
     resume_picker: Option<projects::ResumePicker>,
-    expanded_projects: std::collections::BTreeSet<String>,
+    project_disclosures: std::collections::BTreeMap<String, bool>,
     config: Config,
     /// The system's “enable animations” (Accessibility › Reduce motion off).
     /// While it is off, the loaded config is read with every motion
@@ -650,7 +650,7 @@ impl cosmic::Application for Cards {
             peek: None,
             reading_window: None,
             resume_picker: None,
-            expanded_projects: Default::default(),
+            project_disclosures: Default::default(),
             config,
             sampler: Sampler::default(),
             metrics: Metrics::default(),
@@ -2133,21 +2133,23 @@ impl Cards {
                 }
             }
             Message::ReadProjectGroup(id) => {
-                if self.projects.as_ref().is_some_and(|data| projects::has_group(&data.projects, &id)) {
-                    self.expanded_projects.insert(id);
-                    return self.open_reading(Widget::Projects);
-                }
-                Task::none()
-            }
-            Message::ToggleProject(id) => {
                 if self
                     .projects
                     .as_ref()
                     .is_some_and(|data| projects::has_group(&data.projects, &id))
                 {
-                    if !self.expanded_projects.remove(&id) {
-                        self.expanded_projects.insert(id);
-                    }
+                    self.project_disclosures.insert(id, true);
+                    return self.open_reading(Widget::Projects);
+                }
+                Task::none()
+            }
+            Message::ProjectExpanded(id, expanded) => {
+                if self
+                    .projects
+                    .as_ref()
+                    .is_some_and(|data| projects::has_group(&data.projects, &id))
+                {
+                    self.project_disclosures.insert(id, expanded);
                 }
                 self.sync_widget_surfaces()
             }
@@ -2167,8 +2169,8 @@ impl Cards {
                 }
                 self.projects_error = result.is_err();
                 if let Ok(projects) = result {
-                    self.expanded_projects
-                        .retain(|id| projects::has_group(&projects.projects, id));
+                    self.project_disclosures
+                        .retain(|id, _| projects::has_group(&projects.projects, id));
                     self.projects = Some(projects);
                     self.remember_projects_height();
                 }
@@ -2875,6 +2877,24 @@ fn card_frame_width<'a>(
     height: Length,
     width: Length,
 ) -> Element<'a, Message> {
+    padded_card_frame(
+        content,
+        p,
+        appearance,
+        height,
+        width,
+        crate::widget_style::PADDING,
+    )
+}
+
+fn padded_card_frame<'a>(
+    content: Element<'a, Message>,
+    p: Palette,
+    appearance: Appearance,
+    height: Length,
+    width: Length,
+    padding: u16,
+) -> Element<'a, Message> {
     // The pinned keyed column diffs card roots directly. Keep their root types
     // identical so switching between an agenda and a scroller reconciles state
     // through Tree::diff instead of reusing a different widget's state.
@@ -2895,7 +2915,7 @@ fn card_frame_width<'a>(
             }),
     )
     .height(height)
-    .padding(crate::widget_style::PADDING)
+    .padding(padding)
     .width(width)
     .class(cosmic::theme::Container::custom(move |_| {
         cosmic::iced::widget::container::Style {
@@ -4060,12 +4080,12 @@ mod tests {
         );
         cards.projects = Some(ProjectsData::default());
         cards.projects_error = true;
-        cards.expanded_projects.insert("old-project".into());
+        cards.project_disclosures.insert("old-project".into(), true);
         let mut config = cards.config.clone();
         config.project_roots = vec!["/new/project".into()];
         let _ = cards.apply_config(config);
         assert!(cards.projects.is_none());
-        assert!(!cards.projects_error && cards.expanded_projects.is_empty());
+        assert!(!cards.projects_error && cards.project_disclosures.is_empty());
         let _ = cards.update(Message::Projects(
             vec!["/old/project".into()],
             Ok(ProjectsData::default()),
