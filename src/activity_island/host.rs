@@ -40,7 +40,7 @@ impl Frame {
     }
     pub fn popup_width(self) -> f32 {
         if self.attached {
-            super::surface::ATTACHED_WIDTH + 2. * super::surface::SHOULDER
+            super::WIDTH + 2. * super::surface::SHOULDER
         } else {
             super::WIDTH + 2. * self.padding
         }

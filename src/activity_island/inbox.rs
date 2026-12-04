@@ -366,7 +366,7 @@ impl Applet {
     }
     /// The list's width inside the open card.
     fn list_inner(&self) -> f32 {
-        LIST_WIDTH - if self.frame().attached { 24. } else { 28. }
+        WIDTH - if self.frame().attached { 24. } else { 28. }
     }
     /// A row's message column: the list less the row's padding and icon.
     fn message_width(&self) -> f32 {

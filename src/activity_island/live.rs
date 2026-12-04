@@ -460,7 +460,7 @@ impl Applet {
         )
         .id("activity-choice-timer".into())
         .width(Length::Fill)
-        .height(32)
+        .height(super::reactive::CHOICE_HEIGHT)
         .padding([6, 10])
         .class(capsule_button(palette, tint, reveal, Role::Ghost))
         .on_press(Message::Live(Msg::TimerPicker))
@@ -475,11 +475,7 @@ impl Applet {
             View::Picker => PICKER_EXTRA,
             View::Outputs => {
                 // Room for a few while the list loads, so it seldom regrows.
-                let rows = if self.ui.sinks.is_empty() {
-                    3
-                } else {
-                    self.ui.sinks.len()
-                } as f32;
+                let rows = self.ui.sinks.len().max(3) as f32;
                 (rows * (OUTPUT_ROW + OUTPUT_GAP) - OUTPUT_GAP - ROOM).max(0.)
             }
         }
@@ -1440,8 +1436,7 @@ impl Applet {
             .into(),
         )
     }
-    /// Grows the open island to fit the live view: a popup's size is fixed
-    /// when it opens, so it reopens in hand when it needs more room.
+    /// Open or resize the island to fit the selected live view.
     pub(super) fn regrow(&mut self, now: Instant) -> Task<Message> {
         self.reveal_deadline = None;
         self.revealed = false;

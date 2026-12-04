@@ -230,6 +230,29 @@ fn native_controls_are_inert_when_collapsed_and_fit_scaled_surfaces() {
 }
 
 #[test]
+fn opening_from_idle_keeps_the_anchor_and_fits_the_title_next_to_its_controls() {
+    let mut app = app();
+    app.supported = true;
+    app.panel_frame.attached = true;
+    app.snapshot.reduced_motion = true;
+    app.kind = Kind::Idle;
+    let slot = app.slot_width();
+    let _ = app.update(Message::Choose);
+    let id = app.popup.unwrap();
+    let mut ui = crate::native_test::Native::new(cosmic::iced::Size::new(app.popup_width(), app.popup_height()));
+    let heading = ui.text_bounds(app.capsule(true), "Activities");
+    let back = ui.bounds(app.capsule(true), "activity-home");
+    assert!(heading.width > 40. && heading.y >= app.frame().bar());
+    assert!(heading.x + heading.width < back.x);
+    app.snapshot.music = Some(music());
+    let _ = app.update(Message::Select(Kind::Music));
+    assert_eq!(app.popup, Some(id));
+    assert_eq!(app.slot_width(), slot);
+    let _ = app.update(Message::PopupGone(id));
+    assert_eq!(app.slot_width(), COMPACT_WIDTH);
+}
+
+#[test]
 fn activity_home_is_reachable_by_pointer_and_keyboard_and_restores_card_sizes() {
     use cosmic::iced::{Size, advanced::widget::operation::focusable::focus_next};
     let mut app = app();
@@ -389,7 +412,7 @@ fn selecting_music_from_notification_rules_drops_the_previous_menu_and_height() 
         let _ = app.update(Message::PopupGone(old));
     }
     assert!(app.menu.is_none() && !app.list && !app.chooser);
-    assert_eq!((app.popup_extra, app.popup_wide), (0., 0.));
+    assert_eq!(app.popup_extra, 0.);
     let _ = app.update(Message::Key(keyboard::Key::Named(keyboard::key::Named::Escape)));
     assert!(app.chooser);
 }
@@ -401,16 +424,14 @@ fn held_notification_list_fits_arrivals_and_returns_to_card_size_when_offline() 
     let _ = open_list(&mut app);
     let before = app.popup_height();
     notify(&mut app, note(4, "Calendar", "", "Meeting", ""));
-    let old = app.promote_popup.expect("the fourth notification needs another row");
-    let _ = app.update(Message::PopupGone(old));
+    assert!(app.promote_popup.is_none());
     assert!(app.held && app.listing() && app.popup_height() > before);
     let mut ui = crate::native_test::Native::new(cosmic::iced::Size::new(app.popup_width(), app.popup_height()));
     assert!(ui.bounds(app.capsule(true), "activity-note-row-4").height > 0.);
     let _ = app.update(Message::Backend(ClientEvent::Offline));
-    let old = app.promote_popup.expect("the offline card uses a small popup");
-    let _ = app.update(Message::PopupGone(old));
+    assert!(app.promote_popup.is_none());
     assert!(app.held && !app.listing());
-    assert_eq!((app.popup_wide, app.popup_extra), (0., 0.));
+    assert_eq!(app.popup_extra, 0.);
 }
 
 #[test]
@@ -1731,7 +1752,7 @@ fn slim_compact_identity_is_centered_and_popup_retains_full_transport_targets() 
         assert_eq!(b.height, 44.);
         assert!(b.y + b.height <= HEIGHT - 8.);
     }
-    assert_eq!(a.frame().popup_width(), 296.);
+    assert_eq!(a.frame().popup_width(), 380.);
     assert_eq!(a.frame().popup_height(), 128.);
 }
 
@@ -1942,7 +1963,7 @@ fn standard_bar_card_hangs_from_the_bar_and_renders_over_a_translucent_panel() {
             assert!(popup.duplicate_ids(app.capsule(true)).is_empty());
             if p == 1. {
                 // Every control fits inside the card, never clipped by its edge.
-                let card_left = (frame.popup_width() - surface::ATTACHED_WIDTH) / 2.;
+                let card_left = (frame.popup_width() - WIDTH) / 2.;
                 for id in [
                     "activity-pause",
                     "activity-play",
@@ -1960,7 +1981,7 @@ fn standard_bar_card_hangs_from_the_bar_and_renders_over_a_translucent_panel() {
                     };
                     if b.y >= frame.bar() {
                         assert!(
-                            b.x >= card_left && b.x + b.width <= card_left + surface::ATTACHED_WIDTH,
+                            b.x >= card_left && b.x + b.width <= card_left + WIDTH,
                             "{state}: {id} leaves the card"
                         );
                     }
@@ -2264,7 +2285,7 @@ fn notifications_render_on_islands_and_standard_bars() {
                     );
                 }
                 if p == 1. {
-                    let edge = (frame.popup_width() - if attached { surface::ATTACHED_WIDTH } else { WIDTH }) / 2.;
+                    let edge = (frame.popup_width() - WIDTH) / 2.;
                     for id in ["activity-note-dismiss", "activity-note-action-0", "activity-note-clear"] {
                         let Some(b) = ui.try_bounds(app.capsule(true), id) else {
                             continue;
@@ -2295,7 +2316,6 @@ fn notifications_render_on_islands_and_standard_bars() {
             // Open on the list: every notification in a taller popup.
             app.kind = Kind::Notification(3);
             app.list = true;
-            app.popup_wide = app.list_wide();
             app.popup_extra = app.list_extra();
             app.hover_row = Some(inbox::RowId::Note(1));
             app.motion.retarget(1., false, Instant::now());
@@ -2303,7 +2323,7 @@ fn notifications_render_on_islands_and_standard_bars() {
             let wide = app.popup_width();
             let mut tall = crate::native_test::Native::new(Size::new(wide, height));
             assert!(tall.duplicate_ids(app.capsule(true)).is_empty());
-            let edge = (wide - LIST_WIDTH) / 2.;
+            let edge = (wide - WIDTH) / 2.;
             for id in [
                 "activity-note-row-3",
                 "activity-note-row-2",
@@ -2321,7 +2341,6 @@ fn notifications_render_on_islands_and_standard_bars() {
             let pixels = tall.render_scaled(app.capsule(true), &theme, scale as f64);
             app.list = false;
             app.popup_extra = 0.;
-            app.popup_wide = 0.;
             app.hover_row = None;
             let Some(root) = &root else { continue };
             save_scene(
@@ -2393,9 +2412,8 @@ fn notification_list_shows_every_notification_newest_first() {
     assert_eq!(height, app.frame().popup_height() + app.popup_extra);
     assert!(ui.text_bounds(app.capsule(true), "3 notifications").width > 0.);
     assert!(ui.duplicate_ids(app.capsule(true)).is_empty());
-    // The list is wider than other cards, and the popup with it.
-    assert_eq!(app.popup_wide, app.list_wide());
-    assert_eq!(app.popup_width(), LIST_WIDTH + 2. * app.frame().padding);
+    // Inbox and activity cards share a reading width.
+    assert_eq!(app.popup_width(), WIDTH + 2. * app.frame().padding);
     // Newest first, all inside the popup. A row's buttons wait for the
     // pointer, so the message has the row's whole width.
     assert!(
@@ -2568,11 +2586,7 @@ fn clear_all_waits_to_dismiss_and_undo_brings_everything_back() {
     assert!(dismissed().is_empty());
     assert_eq!(app.recent.len(), recent);
     assert!(app.popup.is_some() && app.held && app.motion.target() == 1.);
-    // The list-sized popup reopens in hand at a card's size.
-    let old = app.popup.unwrap();
-    assert_eq!(app.promote_popup, Some(old));
-    let _ = app.update(Message::PopupGone(old));
-    assert!(app.popup.is_some_and(|id| id != old) && app.popup_wide == 0.);
+    assert!(app.promote_popup.is_none() && app.popup_extra == 0.);
     app.motion.retarget(1., false, Instant::now());
     let mut ui = crate::native_test::Native::new(cosmic::iced::Size::new(
         app.popup_width(),
@@ -3533,7 +3547,7 @@ fn notification_groups_gather_an_app_and_keep_urgent_ones_on_top() {
     ));
     let _ = app.update(Message::GroupToggle(SLACK.into()));
     assert_eq!(app.open_group.as_deref(), Some(SLACK));
-    assert!(app.promote_popup.is_some(), "the popup grows for the members");
+    assert!(app.promote_popup.is_none(), "the list keeps its grab");
     let mut ui = regrow(&mut app);
     assert!(app.popup.is_some() && app.listing());
     assert_eq!(app.popup_extra, app.list_extra());
@@ -3865,7 +3879,7 @@ fn notification_groups_recent_and_rules_render_for_review() {
             let frame = app.frame();
             let height = app.popup_height();
             let wide = app.popup_width();
-            let edge = (wide - LIST_WIDTH) / 2.;
+            let edge = (wide - WIDTH) / 2.;
             for id in [
                 "activity-note-clear",
                 "activity-recent-toggle",
@@ -4086,11 +4100,11 @@ fn notification_list_long_messages_render_for_review() {
             );
             let (wide, height) = (app.popup_width(), app.popup_height());
             assert_eq!(
-                wide - app.frame().popup_width(),
-                app.list_wide(),
+                wide,
+                app.frame().popup_width(),
                 "{shape} {name}"
             );
-            let edge = (wide - LIST_WIDTH) / 2.;
+            let edge = (wide - WIDTH) / 2.;
             for id in [
                 "activity-note-row-1",
                 "activity-note-group-Antigravity",
@@ -4582,13 +4596,8 @@ fn output_list_regrows_the_open_island_to_fit() {
         .collect();
     let _ = app.update(Message::Live(live::Msg::OutputsLoaded(Ok(sinks.clone()))));
     assert!(!app.ui.sinks_loading);
-    assert_eq!(
-        app.promote_popup,
-        Some(first),
-        "a longer list reopens taller"
-    );
-    let _ = app.update(Message::PopupGone(first));
-    assert!(app.popup.is_some_and(|id| id != first));
+    assert_eq!(app.popup, Some(first), "the longer list keeps its surface");
+    assert!(app.promote_popup.is_none());
     assert_eq!(app.popup_extra, app.live_extra());
     let _ = app.update(Message::Live(live::Msg::OutputPick(sinks[3].clone())));
     assert_eq!(app.ui.view, live::View::Card);
@@ -5191,7 +5200,7 @@ fn attached_card_joins_a_matching_bar_and_floats_below_otherwise() {
         // The artwork disc leads the card, under the title's glyph, with the
         // title and artist beside it and the controls below.
         let art = ui.bounds(app.capsule(true), "activity-artwork");
-        let glyph_x = (w - surface::ATTACHED_WIDTH) / 2. + 24.;
+        let glyph_x = (w - WIDTH) / 2. + 24.;
         assert_eq!(art.size(), Size::new(surface::ART, surface::ART));
         assert_eq!(art.x, glyph_x);
         assert!(art.y >= frame.bar() + if joined { 0. } else { 6. });

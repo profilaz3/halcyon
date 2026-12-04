@@ -22,6 +22,7 @@ const GAP: f32 = 6.;
 const JOINED_TOP: f32 = 4.;
 const DETACHED_TOP: f32 = 12.;
 const CARD_BOTTOM: f32 = 14.;
+pub(super) const CARD_HEADER: f32 = 34.;
 /// The music artwork disc beside the title and artist.
 pub(super) const ART: f32 = 40.;
 /// Music on a Standard bar: the header, the scrubber and the controls.
@@ -33,9 +34,6 @@ const MUSIC_TIMES_Y: f32 = 55.;
 const MUSIC_ACTIONS_Y: f32 = 72.;
 /// Room a Standard bar's popup keeps below the bar for its tallest card.
 pub(super) const CARD_ROOM: f32 = GAP + DETACHED_TOP + MUSIC_BODY + CARD_BOTTOM;
-/// An attached card keeps the title's text column: the resting capsule plus
-/// its own margin on each side.
-pub(super) const ATTACHED_WIDTH: f32 = COMPACT_WIDTH + 24.;
 /// Concave corners where an attached card meets the bar.
 pub(super) const SHOULDER: f32 = 12.;
 const CARD_RADIUS: f32 = 22.;
@@ -78,13 +76,10 @@ pub(super) struct Surface<'a> {
     pub slot_width: f32,
     /// The chooser or the notification list fills the card below the title.
     pub chooser: bool,
-    /// Popup height beyond the frame's own, fixed when the popup opened.
+    /// Popup body height beyond the frame's own.
     pub extra: f32,
-    /// Popup width beyond the frame's own, fixed when the popup opened.
-    pub extra_width: f32,
-    /// How much of `extra_width` the open card spreads into: the
-    /// notification list's, none for other cards.
-    pub card_width: f32,
+    /// A short panel slot keeps its resting identity while the card hosts its own header.
+    pub card_header: bool,
     /// How much of `extra` the card grows into; the list's rows decide.
     pub card_extra: f32,
     /// Buttons the open title line keeps before Collapse: the list's Clear
@@ -132,7 +127,7 @@ impl Surface<'_> {
     /// An attached card: it widens from the slot and drops from the bar.
     fn card(&self, b: Rectangle) -> Rectangle {
         let width =
-            self.slot_width + (ATTACHED_WIDTH + self.card_width - self.slot_width) * self.progress;
+            self.slot_width + (WIDTH - self.slot_width) * self.progress;
         Rectangle {
             x: (b.x + (b.width - width) / 2.).round(),
             y: b.y + self.card_top(),
@@ -147,6 +142,10 @@ impl Surface<'_> {
     /// An attached card's first line, in popup coordinates.
     fn content_top(&self) -> f32 {
         self.card_top() + if self.joined { JOINED_TOP } else { DETACHED_TOP }
+            + self.header_room()
+    }
+    fn header_room(&self) -> f32 {
+        if self.card_header { CARD_HEADER } else { 0. }
     }
     /// An attached card's full height: its margins around what it holds.
     fn card_height(&self) -> f32 {
@@ -176,7 +175,7 @@ impl Surface<'_> {
         let width = if self.popup {
             self.slot_width
                 + 2. * self.frame.padding
-                + (WIDTH + self.card_width - self.slot_width) * self.progress
+                + (WIDTH - self.slot_width) * self.progress
         } else {
             self.slot_width
         };
@@ -247,12 +246,12 @@ impl Widget<Message, Theme, Renderer> for Surface<'_> {
     fn size(&self) -> Size<Length> {
         Size::new(
             Length::Fixed(if self.popup {
-                self.frame.popup_width() + self.extra_width
+                self.frame.popup_width()
             } else {
                 self.slot_width
             }),
             Length::Fixed(if self.popup {
-                self.frame.popup_height() + self.extra
+                self.frame.popup_height() + self.extra + self.header_room()
             } else {
                 self.frame.height
             }),
@@ -261,19 +260,18 @@ impl Widget<Message, Theme, Renderer> for Surface<'_> {
     fn layout(&mut self, t: &mut Tree, r: &Renderer, _: &layout::Limits) -> layout::Node {
         let p = self.progress;
         let outer_width = if self.popup {
-            self.frame.popup_width() + self.extra_width
+            self.frame.popup_width()
         } else {
             self.slot_width
         };
         let top = self.frame.inset() + if self.popup { self.frame.padding } else { 0. };
         let attached = self.frame.attached;
         let compact = COMPACT_WIDTH.min(self.slot_width);
-        // On a Standard bar the title line keeps its resting width and place;
-        // only the card beneath it grows.
-        let w = if attached {
+        // A full-size Standard slot keeps its title in the bar.
+        let w = if attached && !self.card_header {
             compact
         } else {
-            compact + (WIDTH + self.card_width - compact) * p
+            compact + (WIDTH - compact) * p
         };
         let inset = if attached { 12. } else { 12. + 2. * p };
         let (left, right) = (
@@ -284,13 +282,19 @@ impl Widget<Message, Theme, Renderer> for Surface<'_> {
         // Attached details start under the title's glyph, with no indent;
         // actions may use the card's full width, centred.
         let (card_left, card_inner, action_left, action_inner) = if attached {
-            let w = self.slot_width + (ATTACHED_WIDTH + self.card_width - self.slot_width) * p;
+            let w = self.slot_width + (WIDTH - self.slot_width) * p;
             let edge = (outer_width - w) / 2.;
             (edge + 24., w - 48., edge + 12., w - 24.)
         } else {
             (left, inner, left, inner)
         };
-        let rise = if attached { 0. } else { 6. * p };
+        let rise = if self.card_header {
+            self.content_top() - CARD_HEADER - top
+        } else if attached {
+            0.
+        } else {
+            6. * p
+        };
         let lift = self.lift();
         // The first line of an attached card, and what follows it.
         let first = self.content_top() - top;
@@ -360,7 +364,7 @@ impl Widget<Message, Theme, Renderer> for Surface<'_> {
             place(
                 1,
                 right - PIN_WIDTH - tools,
-                if attached { 2. } else { 8. },
+                if attached { 2. + rise } else { 8. },
                 PIN_WIDTH + tools,
                 28.,
             ),
@@ -384,7 +388,7 @@ impl Widget<Message, Theme, Renderer> for Surface<'_> {
             Size::new(
                 outer_width,
                 if self.popup {
-                    self.frame.popup_height() + self.extra
+                    self.frame.popup_height() + self.extra + self.header_room()
                 } else {
                     self.frame.height
                 },
@@ -508,6 +512,14 @@ impl Widget<Message, Theme, Renderer> for Surface<'_> {
                 if self.contains(l.bounds(), cursor) =>
             {
                 match button {
+                    mouse::Button::Left
+                        if self.card_header
+                            && cursor.is_over(self.slot(l.bounds()))
+                            && !shell.is_event_captured() =>
+                    {
+                        shell.publish(Message::Hold);
+                        shell.capture_event();
+                    }
                     mouse::Button::Middle => shell.publish(Message::Middle),
                     // A notification row's own menu takes its right-click.
                     mouse::Button::Right if !shell.is_event_captured() => {
@@ -741,7 +753,7 @@ impl Surface<'_> {
         } else {
             self.palette.surface
         };
-        if self.palette.own_pill {
+        if self.palette.own_pill && !self.card_header {
             let pill = self.pill(l.bounds());
             r.fill_quad(
                 renderer::Quad {
@@ -828,8 +840,8 @@ impl Surface<'_> {
         }
         let children = self.children.iter().zip(&t.children).zip(l.children());
         for (i, ((c, t), l)) in children.enumerate() {
-            // The title line belongs to the bar and is never clipped by the card.
-            if i == 0 || i == 4 || (i == 1 && self.content_shown(i)) {
+            // A header that fits the panel slot stays on the bar.
+            if !self.card_header && (i == 0 || i == 4 || (i == 1 && self.content_shown(i))) {
                 c.as_widget().draw(t, r, theme, style, l, cursor, v)
             }
         }
@@ -837,7 +849,7 @@ impl Surface<'_> {
             r.with_layer(clip, |r| {
                 let children = self.children.iter().zip(&t.children).zip(l.children());
                 for (i, ((c, t), l)) in children.enumerate() {
-                    if matches!(i, 2 | 3 | 5 | 6)
+                    if (self.card_header || matches!(i, 2 | 3 | 5 | 6))
                         && !(self.chooser && matches!(i, 2 | 5 | 6))
                         && self.content_shown(i)
                     {

@@ -867,7 +867,7 @@ impl Applet {
         // A Standard bar keeps the title line at its resting width, too
         // narrow for the word; the tray glyph names the card there and the
         // title carries only the count.
-        let attached = self.frame().attached;
+        let attached = self.frame().attached && !self.card_header();
         match self.shelf.items.len() {
             _ if self.shelf.over && attached => String::new(),
             _ if self.shelf.over => "Shelf".into(),
@@ -908,20 +908,15 @@ impl Applet {
         self.ui.view = live::View::Card;
         self.problem = None;
         self.now_ms = chrono::Utc::now().timestamp_millis();
-        let Some(id) = self.popup else {
+        if self.popup.is_none() {
             self.held = true;
             self.paused_until = None;
             return self.open_popup_sized();
-        };
-        if !self.held || self.popup_extra + 0.5 < self.shelf_extra() {
-            self.held = true;
-            self.promote_popup = Some(id);
-            return self.update(Message::Surface(cosmic::surface::action::destroy_popup(id)));
         }
         if self.motion.target() == 0. {
             self.motion.retarget(1., self.animates(), now);
         }
-        Task::none()
+        self.hold_popup()
     }
     /// What only showing the shelf asks for: thumbnails of new pictures and
     /// the phones in reach.
@@ -961,12 +956,8 @@ impl Applet {
     }
     /// Makes the open island tall enough again when the list grew under it.
     fn shelf_fit(&mut self) -> Task<Message> {
-        let Some(id) = self.popup else {
-            return Task::none();
-        };
-        if self.shelf.open && self.held && self.popup_extra + 0.5 < self.shelf_extra() {
-            self.promote_popup = Some(id);
-            return self.update(Message::Surface(cosmic::surface::action::destroy_popup(id)));
+        if self.shelf.open && self.held {
+            return self.resize_popup();
         }
         Task::none()
     }

@@ -1,5 +1,8 @@
 //! Eligibility and selection are independent of drawing and provider observation.
 use super::*;
+pub(super) const CHOICE_HEIGHT: f32 = 36.;
+const CHOICE_GAP: f32 = 3.;
+
 impl Applet {
     pub(super) fn capture_source(&mut self) {
         self.selected_source = match self.kind {
@@ -42,6 +45,9 @@ impl Applet {
             .collect();
     }
     pub(super) fn slot_width(&self) -> f32 {
+        if let Some(width) = self.open_slot {
+            return width;
+        }
         if self.kind == Kind::Idle && self.live() {
             // The shelf's tray and count sit beside the title.
             112. + self.shelf_trailing_width()
@@ -254,7 +260,7 @@ impl Applet {
             },
         }
     }
-    /// Show up to five activity rows before the list needs to scroll.
+    /// Show up to eight activity rows before the list needs to scroll.
     pub(super) fn chooser_extra(&self) -> f32 {
         let rows = self.eligible_kinds().len()
             + usize::from(self.notes.len() > 1 && self.notes_shown())
@@ -263,7 +269,7 @@ impl Applet {
             + usize::from(self.shelf_enabled())
             + usize::from(!self.snapshot.devices.is_empty() && !self.devices_eligible())
             + 2; // Do Not Disturb and settings.
-        (rows.min(5) as f32 * 34. - 2. - LIST_ROOM).max(0.)
+        (rows.min(8) as f32 * (CHOICE_HEIGHT + CHOICE_GAP) - CHOICE_GAP - LIST_ROOM).max(0.)
     }
     pub(super) fn chooser_view(
         &self,
@@ -271,7 +277,7 @@ impl Applet {
         tint: Color,
         reveal: f32,
     ) -> Element<'_, Message> {
-        let mut list = widget::column([]).spacing(2);
+        let mut list = widget::column([]).spacing(CHOICE_GAP);
         for kind in self.eligible_kinds() {
             let label = match kind {
                 Kind::Music => self
@@ -307,7 +313,7 @@ impl Applet {
                 widget::button::custom(row)
                     .id(id.into())
                     .width(Length::Fill)
-                    .height(32)
+                    .height(CHOICE_HEIGHT)
                     .padding([6, 10])
                     .class(capsule_button(palette, tint, reveal, Role::Ghost))
                     .on_press(Message::Select(kind)),
@@ -328,7 +334,7 @@ impl Applet {
                 )
                 .id("activity-choice-clear".into())
                 .width(Length::Fill)
-                .height(32)
+                .height(CHOICE_HEIGHT)
                 .padding([6, 10])
                 .class(capsule_button(palette, tint, reveal, Role::Ghost))
                 .on_press(Message::NotesClear),
@@ -356,7 +362,7 @@ impl Applet {
                 )
                 .id("activity-choice-recent".into())
                 .width(Length::Fill)
-                .height(32)
+                .height(CHOICE_HEIGHT)
                 .padding([6, 10])
                 .class(capsule_button(palette, tint, reveal, Role::Ghost))
                 .on_press(Message::ShowRecent),
@@ -387,7 +393,7 @@ impl Applet {
             )
             .id("activity-choice-dnd".into())
             .width(Length::Fill)
-            .height(32)
+            .height(CHOICE_HEIGHT)
             .padding([6, 10])
             .class(capsule_button(palette, tint, reveal, Role::Ghost))
             .on_press(Message::Dnd(!dnd)),
@@ -403,7 +409,7 @@ impl Applet {
             )
             .id(id.into())
             .width(Length::Fill)
-            .height(32)
+            .height(CHOICE_HEIGHT)
             .padding([6, 10])
             .class(capsule_button(palette, tint, reveal, Role::Ghost))
             .on_press(msg)
