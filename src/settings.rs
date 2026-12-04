@@ -539,7 +539,7 @@ impl Page {
         }
     }
     /// The page that edits `kind`.
-    pub(super) fn of_bar(kind: crate::desktop::panels::PanelKind) -> Self {
+    pub(super) const fn of_bar(kind: crate::desktop::panels::PanelKind) -> Self {
         match kind {
             crate::desktop::panels::PanelKind::Dock => Self::DesktopDock,
             crate::desktop::panels::PanelKind::Panel => Self::DesktopPanel,

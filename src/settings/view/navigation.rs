@@ -22,11 +22,19 @@ impl Settings {
                 })
                 .collect();
         }
-        let mut pages: Vec<_> = Page::ALL
-            .into_iter()
-            .filter(|page| *page != root && page.canonical() == *page && page.menu() == root)
-            .collect();
-        pages.sort_by_key(|page| page.nav_title());
+        let pages: Vec<_> = if root == Page::DesktopMenu {
+            crate::settings::navigation::DESKTOP_PAGES
+                .iter()
+                .map(|&(page, _)| page)
+                .collect()
+        } else {
+            let mut pages: Vec<_> = Page::ALL
+                .into_iter()
+                .filter(|page| *page != root && page.canonical() == *page && page.menu() == root)
+                .collect();
+            pages.sort_by_key(|page| page.nav_title());
+            pages
+        };
         pages
             .into_iter()
             .map(|page| {

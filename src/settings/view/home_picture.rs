@@ -39,15 +39,15 @@ pub(super) enum Picks {
 /// Keeping the three shortcuts first also holds their positions when the list opens.
 const QUICK_COUNT: usize = 3;
 pub(in crate::settings) const TILES: [Page; 12] = [
+    Page::DesktopDock,
+    Page::DesktopPanel,
+    Page::ActivityIsland,
     Page::DesktopProfiles,
     Page::DesktopWallpaper,
-    Page::ActivityIsland,
     Page::Overview,
     Page::Themes,
     Page::DesktopAppearance,
     Page::WeatherEffects,
-    Page::DesktopPanel,
-    Page::DesktopDock,
     Page::DesktopWindows,
     Page::DesktopMotion,
     Page::General,
@@ -391,17 +391,18 @@ impl Settings {
         }
         if let Some(page) = selected {
             parts.push(self.home_detail(page));
-        } else {
-            parts.push(self.starter_themes());
-        }
-        if !self.config.islands_offer_dismissed || self.panel_host() != Host::Switch {
-            parts.push(self.islands_activation_card());
         }
         if !side {
             parts.push(self.home_tiles(selected, false));
         }
         if side && self.open_sections.contains("home-directory") {
             parts.push(self.home_shortcuts(selected, &TILES[QUICK_COUNT..], 3));
+        }
+        if selected.is_none() {
+            parts.push(self.starter_themes());
+        }
+        if !self.config.islands_offer_dismissed || self.panel_host() != Host::Switch {
+            parts.push(self.islands_activation_card());
         }
         if self.offers_setup() {
             parts.push(self.setup_card());
@@ -939,27 +940,82 @@ impl Settings {
         .into()
     }
 
-    /// Each shortcut shows its current state. A tile opens its
-    /// page on one press; the picture and its card may be out of view.
+    /// Direct routes to the desktop controls, including effects on an idle or empty desktop.
     fn home_tiles(&self, selected: Option<Page>, side: bool) -> Element<'_, Message> {
-        let columns = if side {
+        let columns = if side || self.content_width() < 430. {
             1
         } else {
-            ((self.content_width() + 8.) / 158.).floor().clamp(1., 3.) as usize
+            2
         };
         let expanded = self.open_sections.contains("home-directory");
         let (quick, more) = TILES.split_at(QUICK_COUNT);
-        let mut rows = vec![self.home_shortcuts(selected, quick, columns)];
-        rows.push(
+        let header = split(
+            text::heading("Desktop controls").into(),
             button::text(if expanded {
                 "Fewer shortcuts"
             } else {
-                "More shortcuts"
+                "All shortcuts"
             })
             .id(cosmic::widget::Id::new("home-directory"))
             .on_press(Message::ToggleSection("home-directory"))
             .into(),
         );
+        let mut tiles = Vec::new();
+        for &page in quick {
+            let caption = match page {
+                Page::DesktopDock => "App icons and hover zoom",
+                Page::DesktopPanel => "Applets and floating groups",
+                _ => "Music, timers and devices",
+            };
+            tiles.push(self.home_feature(
+                super::gallery::specimen(page, 48., 36.),
+                page.nav_title(),
+                caption,
+                tile_id(page),
+                selected == Some(page),
+                Message::Page(page),
+            ));
+        }
+        let mut sample = self.home_backdrop([48., 36.]);
+        sample.push(
+            container(cosmic::widget::space())
+                .width(48)
+                .height(36)
+                .class(cosmic::theme::Container::custom(|_| {
+                    cosmic::iced::widget::container::Style {
+                        background: Some(Background::Gradient(cosmic::iced::Gradient::Linear(
+                            cosmic::iced::gradient::Linear::new(cosmic::iced::Radians(0.))
+                                .add_stop(0., Color::BLACK)
+                                .add_stop(0.8, Color::TRANSPARENT),
+                        ))),
+                        border: Border {
+                            radius: 8.into(),
+                            ..Default::default()
+                        },
+                        ..Default::default()
+                    }
+                }))
+                .into(),
+        );
+        tiles.push(self.home_feature(
+            stack(sample).width(48).height(36).clip(true).into(),
+            "Wallpaper blend",
+            "Fade the panel edge",
+            "home-panel-blend".into(),
+            false,
+            Message::SearchResult(crate::settings::navigation::wallpaper_blend(
+                PanelKind::Panel,
+            )),
+        ));
+        let mut tiles = tiles.into_iter();
+        let mut rows = vec![header];
+        while tiles.len() > 0 {
+            rows.push(
+                row::with_children(tiles.by_ref().take(columns))
+                    .spacing(8)
+                    .into(),
+            );
+        }
         if expanded && !side {
             rows.push(self.home_shortcuts(selected, more, columns));
         }
@@ -967,6 +1023,36 @@ impl Settings {
             .id(cosmic::widget::Id::new("home-tiles"))
             .width(Length::Fill)
             .into()
+    }
+
+    fn home_feature<'a>(
+        &self,
+        sample: Element<'a, Message>,
+        title: &'static str,
+        caption: &'static str,
+        id: String,
+        chosen: bool,
+        action: Message,
+    ) -> Element<'a, Message> {
+        let text = column::with_children(vec![
+            text::body(title).size(14).font(cosmic::font::semibold()).into(),
+            label(caption, CAPTION, MUTED),
+        ])
+        .spacing(3)
+        .width(Length::Fill);
+        button::custom(
+            row::with_children(vec![sample, text.into()])
+                .align_y(Alignment::Center)
+                .spacing(10),
+        )
+        .id(cosmic::widget::Id::new(id))
+        .name(title)
+        .description(caption)
+        .class(surface(chosen, self.settings_accent()))
+        .padding([8, 10])
+        .width(Length::Fill)
+        .on_press(action)
+        .into()
     }
 
     fn home_shortcuts(
@@ -994,22 +1080,7 @@ impl Settings {
             ])
             .spacing(3)
             .width(Length::Fill);
-            let body: Element<_> = if TILES[..QUICK_COUNT].contains(&page) {
-                let width = if columns == 1 { 82. } else { 44. };
-                let height = if columns == 1 { 54. } else { 36. };
-                let illustration = if page == Page::DesktopWallpaper {
-                    column::with_children(self.home_backdrop([width, height])).into()
-                } else {
-                    super::gallery::specimen(page, width, height)
-                };
-                row::with_children(vec![illustration, lines.into()])
-                    .spacing(10)
-                    .align_y(Alignment::Center)
-                    .into()
-            } else {
-                lines.into()
-            };
-            button::custom(body)
+            button::custom(lines)
                 .id(cosmic::widget::Id::new(tile_id(page)))
                 .name(page.nav_title())
                 .selected(chosen)

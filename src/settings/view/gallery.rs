@@ -327,14 +327,7 @@ impl Settings {
                 (Page::WeatherEffects, "Rain, snow, fog and cloud shadows"),
             ]
         } else {
-            &[
-                (Page::DesktopPanel, "Panel position and applets"),
-                (Page::DesktopDock, "Launcher layout and visibility"),
-                (Page::ActivityIsland, "Panel setup and activities"),
-                (Page::DesktopWindows, "Workspaces, tiling and shortcuts"),
-                (Page::DesktopIcons, "Files, folders and drives"),
-                (Page::DesktopMotion, "Motion and readability"),
-            ]
+            crate::settings::navigation::DESKTOP_PAGES
         };
         let wide = self.content_width() >= 790.;
         let cols = if !appearance && wide {

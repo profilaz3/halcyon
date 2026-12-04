@@ -870,7 +870,8 @@ impl Settings {
         let choice = |name: &'static str, icon_name, selected, launcher| {
             let mut parts = vec![
                 icon::from_name(icon_name).size(16).icon().into(),
-                label(name, 14., FG),
+                // An installed app is a choice under the searchable “Open with” control.
+                text::body(name).size(14).line_height(1.25).class(text_style(FG)).into(),
             ];
             if selected {
                 parts.push(

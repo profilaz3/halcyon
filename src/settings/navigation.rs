@@ -353,6 +353,34 @@ pub(super) const STARTUP: SearchHit = hit(
     false,
 )
 .names_page();
+/// The Desktop submenu follows the same order as its directory.
+pub(super) const DESKTOP_PAGES: &[(Page, &str)] = &[
+    (Page::DesktopDock, "Launch apps and magnify icons on hover"),
+    (Page::DesktopPanel, "Arrange applets and blend the bar into wallpaper"),
+    (Page::ActivityIsland, "See music, timers and connected devices"),
+    (Page::DesktopWindows, "Workspaces, tiling and shortcuts"),
+    (Page::DesktopIcons, "Files, folders and drives"),
+    (Page::DesktopMotion, "Motion and readability"),
+];
+
+pub(super) const fn bar_shape(bar: PanelKind) -> SearchHit {
+    let page = Page::of_bar(bar);
+    hit(page, "Shape", "floating groups islands split bar segments", false)
+        .at("bar-shape")
+        .bar(bar)
+}
+
+pub(super) const fn wallpaper_blend(bar: PanelKind) -> SearchHit {
+    let page = Page::of_bar(bar);
+    hit(
+        page,
+        "Blend into wallpaper",
+        "penumbra fade gradient wallpaper blend",
+        false,
+    )
+    .at("penumbra-controls")
+    .bar(bar)
+}
 pub(super) const ISLANDS_PANEL: SearchHit = hit(
     Page::ActivityIsland,
     "Islands panel",
@@ -1228,7 +1256,7 @@ const ROWS: &[SearchHit] = &[
         .at("dock-advanced")
         .bar(PanelKind::Dock)
         .section(BAR_ADVANCED),
-    hit(Page::DesktopDock, "Blend into wallpaper", "", false).bar(PanelKind::Dock),
+    wallpaper_blend(PanelKind::Dock),
     hit(Page::DesktopDock, BAR_ADVANCED, "", true)
         .at("dock-advanced")
         .bar(PanelKind::Dock)
@@ -1253,7 +1281,7 @@ const ROWS: &[SearchHit] = &[
         .section(BAR_ADVANCED),
     hit(Page::DesktopDock, "Screen edge", "", false).bar(PanelKind::Dock),
     hit(Page::DesktopDock, "See-through", "", false).bar(PanelKind::Dock),
-    hit(Page::DesktopDock, "Shape", "", false).bar(PanelKind::Dock),
+    bar_shape(PanelKind::Dock),
     hit(Page::DesktopDock, "Show after", "", true)
         .at("dock-timing")
         .bar(PanelKind::Dock)
@@ -1268,7 +1296,7 @@ const ROWS: &[SearchHit] = &[
         .at("dock-advanced")
         .bar(PanelKind::Panel)
         .section(BAR_ADVANCED),
-    hit(Page::DesktopPanel, "Blend into wallpaper", "", false).bar(PanelKind::Panel),
+    wallpaper_blend(PanelKind::Panel),
     hit(Page::DesktopPanel, BAR_ADVANCED, "", true)
         .at("dock-advanced")
         .bar(PanelKind::Panel)
@@ -1293,7 +1321,7 @@ const ROWS: &[SearchHit] = &[
         .section(BAR_ADVANCED),
     hit(Page::DesktopPanel, "Screen edge", "", false).bar(PanelKind::Panel),
     hit(Page::DesktopPanel, "See-through", "", false).bar(PanelKind::Panel),
-    hit(Page::DesktopPanel, "Shape", "", false).bar(PanelKind::Panel),
+    bar_shape(PanelKind::Panel),
     hit(Page::DesktopPanel, "Show after", "", true)
         .at("dock-timing")
         .bar(PanelKind::Panel)
@@ -2132,6 +2160,20 @@ impl Settings {
 mod tests {
     use super::*;
     use cosmic::Application;
+    #[test]
+    fn wallpaper_fade_searches_reach_the_control_for_each_bar() {
+        for (query, kind) in [
+            ("dock penumbra", PanelKind::Dock),
+            ("panel fade", PanelKind::Panel),
+        ] {
+            assert_eq!(search(query)[0], wallpaper_blend(kind), "{query}");
+        }
+        let hits = search("penumbra");
+        for kind in PanelKind::ALL {
+            assert!(hits.contains(&wallpaper_blend(kind)));
+        }
+    }
+
     #[test]
     fn weather_effects_are_found_on_their_own_page_by_old_and_new_names() {
         for query in [

@@ -68,14 +68,8 @@ fn home_picture_picks_parts_and_opens_their_pages() {
     app.config.rain.enabled = true;
     send_settings(&mut app, Message::Page(Page::Home));
     assert_eq!(app.page, Page::Home);
-    send_settings(
-        &mut app,
-        Message::Service(Ok(ServiceState {
-            running: false,
-            startup: false,
-        })),
-    );
     for size in HOME_SIZES {
+        send_settings(&mut app, Message::Service(Ok(ServiceState { running: false, startup: false })));
         send_settings(&mut app, Message::Resized(size));
         let mut native = crate::native_test::Native::new(size);
         let tag = size_name(size);
@@ -97,6 +91,39 @@ fn home_picture_picks_parts_and_opens_their_pages() {
                 "{tag} {id}: {b:?}"
             );
         }
+        if app.open_sections.contains("home-directory") {
+            send_settings(&mut app, Message::ToggleSection("home-directory"));
+        }
+        for id in [
+            "home-tile-desktop-dock", "home-tile-desktop-panel",
+            "home-tile-activity-island", "home-panel-blend",
+        ] {
+            let b = native.bounds(app.settings_view(), id);
+            assert!(b.y >= 0. && b.y + b.height <= size.height, "{tag} {id}: {b:?}");
+        }
+        native.capture(app.settings_view(), &cosmic::Theme::dark(), &format!("discover-{tag}"));
+        // Follow the actual shortcut, including the delayed scroll on the new page.
+        let blend = navigation::wallpaper_blend(PanelKind::Panel);
+        let point = native.bounds(app.settings_view(), "home-panel-blend").center();
+        for event in [
+            cosmic::iced::mouse::Event::CursorMoved { position: point },
+            cosmic::iced::mouse::Event::ButtonPressed(cosmic::iced::mouse::Button::Left),
+            cosmic::iced::mouse::Event::ButtonReleased(cosmic::iced::mouse::Button::Left),
+        ] {
+            for message in native.event(app.settings_view(), cosmic::iced::Event::Mouse(event), point).0 {
+                native_send(&mut app, &mut native, message);
+            }
+        }
+        assert_eq!((app.page, app.desktop.selected), (Page::DesktopPanel, PanelKind::Panel));
+        assert_eq!(app.search_selected, Some(blend));
+        assert!(!app.desktop.dirty());
+        let target = native.bounds(app.settings_view(), blend.anchor());
+        let viewport = native.bounds(app.settings_view(), "settings-viewport");
+        assert!(target.y >= viewport.y && target.y + target.height <= viewport.y + viewport.height,
+            "{tag}: {target:?} outside {viewport:?}");
+        native_send(&mut app, &mut native, Message::Back);
+        assert_eq!(app.page, Page::Home);
+        send_settings(&mut app, Message::Service(Ok(ServiceState { running: false, startup: false })));
         if !app.open_sections.contains("home-directory") {
             assert!(
                 native
@@ -167,7 +194,10 @@ fn home_picture_picks_parts_and_opens_their_pages() {
     // Coming back starts with nothing picked.
     send_settings(&mut app, Message::Page(Page::Home));
     assert_eq!(app.home_part, None);
-    // The Looks tile opens Looks, though it has no sidebar entry.
+    // The shortcut directory includes Looks, even without a sidebar entry.
+    if !app.open_sections.contains("home-directory") {
+        native_click(&mut app, &mut native, "home-directory");
+    }
     native_click(&mut app, &mut native, "home-tile-desktop-profiles");
     assert_eq!(app.page, Page::DesktopProfiles);
     send_settings(&mut app, Message::Page(Page::Home));

@@ -1641,7 +1641,7 @@ fn islands_shape_shows_one_step_then_layout_controls() {
     );
     native.text_bounds(
         app.settings_view(),
-        "Comes with the Islands panel. See Shape above.",
+        "Wallpaper blending uses the Islands panel.",
     );
     assert!(native.duplicate_ids(app.settings_view()).is_empty());
     assert!(

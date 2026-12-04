@@ -334,8 +334,10 @@ fn activity_island_has_one_name_apart_from_the_islands_shape() {
     native_reveal(&app, &mut native, "native-islands-style");
     native.text_bounds(
         app.settings_view(),
-        "Islands splits the panel into floating pieces. It is not the Activity island, which is an item you add to the panel.",
+        "Islands groups applets into floating sections.",
     );
+    native_click_text(&mut app, &mut native, "Activity island settings");
+    assert_eq!(app.page, Page::ActivityIsland);
 }
 
 /// At 820 × 600 every picture leaves the page's first controls in view:
