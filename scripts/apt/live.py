@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[2]
 PUBLIC = ROOT/'packaging/updates/halcyon-archive-keyring.gpg'
 INPUTS = ROOT/'scripts/apt/distribution.json'
 RELEASE_BASE = 'https://github.com/profilaz3/halcyon/releases/download/'
-MAX_SITE = 850_000_000
+MAX_SITE = 900_000_000
 PACKAGE_KINDS = ('main-deb', 'islands-deb', 'transition-deb', 'enrollment-deb')
 
 
