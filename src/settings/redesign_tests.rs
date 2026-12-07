@@ -734,23 +734,7 @@ fn comfort_navigation_and_scene_shortcuts_are_reachable_without_writes() {
     }
     assert_eq!(app.page, Page::Themes);
     native_click(&mut app, &mut native, "nav-appearance-menu");
-    let entry = native.bounds(app.settings_view(), "desktop-appearance");
-    {
-        use cosmic::iced::{Event, mouse};
-        let point = entry.center();
-        for event in [
-            mouse::Event::CursorMoved { position: point },
-            mouse::Event::ButtonPressed(mouse::Button::Left),
-            mouse::Event::ButtonReleased(mouse::Button::Left),
-        ] {
-            for message in native
-                .event(app.settings_view(), Event::Mouse(event), point)
-                .0
-            {
-                send_settings(&mut app, message);
-            }
-        }
-    }
+    native_click(&mut app, &mut native, "desktop-appearance");
     assert_eq!(app.page, Page::DesktopAppearance);
     assert_eq!(std::fs::read(Config::path().unwrap()).unwrap(), before);
     assert!(!checkpoint_message(&Message::ToggleSceneObjects));
@@ -794,6 +778,7 @@ fn comfort_theme_inspector_keeps_color_picker_inside_its_column() {
         let mut native = crate::native_test::Native::new(size);
         let scene = native.bounds(app.settings_view(), "desktop-scene");
         let picker = native.bounds(app.settings_view(), "color-panel");
+        let content = native.bounds(app.settings_view(), "settings-viewport");
         assert!(picker.x + picker.width <= size.width - 20., "{picker:?}");
         // One column at every width: the picker opens under the color row,
         // below the preview and inside the content column.
@@ -802,8 +787,8 @@ fn comfort_theme_inspector_keeps_color_picker_inside_its_column() {
             "picker stacks under the preview: {scene:?}; {picker:?}"
         );
         assert!(
-            picker.x >= scene.x && picker.x + picker.width <= scene.x + scene.width + 1.,
-            "picker stays inside the content column: {scene:?}; {picker:?}"
+            picker.x >= content.x && picker.x + picker.width <= content.x + content.width + 1.,
+            "picker stays inside the content column: {content:?}; {picker:?}"
         );
         assert!(
             picker.width >= 328.,

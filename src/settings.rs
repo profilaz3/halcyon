@@ -14106,7 +14106,8 @@ mod tests {
         native: &mut crate::native_test::Native,
         id: &str,
     ) -> cosmic::iced::Rectangle {
-        let fixed = id.starts_with("nav-")
+        let sidebar_entry = id.starts_with("nav-");
+        let fixed = sidebar_entry
             || id.starts_with("rail-")
             || id.starts_with("canvas-")
             || matches!(
@@ -14141,7 +14142,7 @@ mod tests {
         } else {
             native.bounds(app.settings_view(), "settings-viewport")
         };
-        if !fixed {
+        if sidebar_entry || !fixed {
             native.operate(
                 app.settings_view(),
                 Box::new(navigation::Reveal::target(id)),
