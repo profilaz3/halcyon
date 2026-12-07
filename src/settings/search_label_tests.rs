@@ -1,5 +1,4 @@
-// Search results are named the way their screens are. Each result opens its
-// page in the real widget tree, which must draw the result's label.
+// Search results use the labels drawn by their controls in the real widget tree.
 #[test]
 fn search_results_use_the_words_on_their_screens() {
     let name = "search_results_use_the_words_on_their_screens";
@@ -28,10 +27,27 @@ fn search_results_use_the_words_on_their_screens() {
         {
             continue;
         }
-        send_settings(&mut app, Message::SearchResult(*hit));
+        let opens_arranger = hit.open == navigation::SearchOpen::Arrange;
+        if opens_arranger {
+            // This result performs the action. Its label belongs to the Widgets
+            // page with the service running, before the desktop editor opens.
+            send_settings(&mut app, Message::Page(hit.page));
+            send_settings(&mut app, Message::Service(Ok(ServiceState {
+                running: true,
+                startup: false,
+            })));
+        } else {
+            send_settings(&mut app, Message::SearchResult(*hit));
+        }
         let mut native = crate::native_test::Native::new(size);
         if native.text_all(app.settings_view(), hit.label).is_empty() {
             missing.push(format!("{:?} “{}”", hit.page, hit.label));
+        }
+        if opens_arranger {
+            send_settings(&mut app, Message::SearchResult(*hit));
+            let command = std::fs::read(desktop_command_path().unwrap()).unwrap();
+            let command: serde_json::Value = serde_json::from_slice(&command).unwrap();
+            assert_eq!(command["action"], "arrange");
         }
     }
     assert!(missing.is_empty(), "not on screen: {missing:#?}");
