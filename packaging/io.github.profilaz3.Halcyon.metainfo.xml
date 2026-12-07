@@ -43,6 +43,14 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.8.5" date="2026-12-07">
+      <description><ul>
+        <li>Open Activity island views with more room and keep them anchored as their contents change.</li>
+        <li>Open a checkout from Projects in your preferred app, or resume with an editor and a terminal.</li>
+        <li>Try coordinated wallpapers and widget finishes from Home and undo the change.</li>
+        <li>Find dock, panel and widget controls through the reorganized Settings sidebar.</li>
+      </ul></description>
+    </release>
     <release version="0.8.0" date="2026-11-26">
       <description><ul>
         <li>Add Data tiles to show values from JSON files and web addresses as text, a bar, a dial or a graph.</li>

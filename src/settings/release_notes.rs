@@ -19,6 +19,35 @@ pub(super) struct Release {
 
 pub(super) const RELEASES: &[Release] = &[
     Release {
+        version: "0.8.5",
+        notes: &[
+            Note {
+                title: "More room in the Activity island",
+                body: "Open a detail view and the island resizes in place while keeping its panel position.",
+                place: Some(navigation::ACTIVITY_ISLAND),
+                link: None,
+            },
+            Note {
+                title: "Resume a project",
+                body: "Choose an app for opening checkouts, or open an editor and a terminal together.",
+                place: Some(navigation::RESUME_WORK),
+                link: None,
+            },
+            Note {
+                title: "Starter desktop themes",
+                body: "Try a wallpaper and matching widget finish from Home. Undo takes you back.",
+                place: None,
+                link: None,
+            },
+            Note {
+                title: "Style your widgets",
+                body: "Pick a shared widget style or adjust a finish directly from the Music widget.",
+                place: Some(navigation::WIDGET_STYLE),
+                link: None,
+            },
+        ],
+    },
+    Release {
         version: "0.8.0",
         notes: &[
             Note {

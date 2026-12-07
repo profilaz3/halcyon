@@ -411,6 +411,8 @@ pub(super) const ISLANDS_PANEL: SearchHit = hit(
     false,
 )
 .at("islands-activation");
+pub(super) const RESUME_WORK: SearchHit =
+    hit(Page::Projects, "Resume work", "editor terminal workspace checkout", false).at("project-resume");
 pub(super) const ACTIVITY_ISLAND: SearchHit = hit(
     Page::ActivityIsland,
     "Activity island",
@@ -1460,7 +1462,7 @@ const ROWS: &[SearchHit] = &[
     hit(Page::Overview, "Set up your desktop", "", false),
     hit(Page::Overview, "Show widgets", "", false),
     hit(Page::PendingChanges, "Unfinished changes", "", false).names_page(),
-    hit(Page::Projects, "Resume work", "editor terminal workspace checkout", false).at("project-resume"),
+    RESUME_WORK,
     hit(Page::Projects, "Open with", "project checkout launcher editor VS Code VSCodium Zed Cursor Sublime COSMIC Text Editor Neovim Lazygit terminal custom command file manager", false).at("project-open-with"),
     hit(Page::Projects, "Add a folder", "", false),
     hit(Page::Projects, "How often it updates", "", false),
