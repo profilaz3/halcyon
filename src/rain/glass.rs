@@ -1,7 +1,7 @@
 //! The optical finish of a widget pane. An absent finish keeps the original Liquid lens.
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum GlassMode {
     Smoked,
@@ -22,7 +22,7 @@ impl GlassMode {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Glass {
     pub mode: GlassMode,
@@ -127,6 +127,9 @@ mod tests {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct FinishLibrary {
+    /// Independent quick finishes. The shared finish and named links survive an override.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub local: std::collections::BTreeMap<crate::drawer::Widget, GlassMode>,
     pub entries: std::collections::BTreeMap<u32, NamedFinish>,
     pub links: std::collections::BTreeMap<crate::drawer::Widget, u32>,
 }
@@ -141,7 +144,7 @@ pub struct NamedFinish {
 
 impl FinishLibrary {
     pub fn is_empty(&self) -> bool {
-        self.entries.is_empty() && self.links.is_empty()
+        self.entries.is_empty() && self.links.is_empty() && self.local.is_empty()
     }
 
     pub fn valid_name(&self, name: &str, excluding: Option<u32>) -> bool {

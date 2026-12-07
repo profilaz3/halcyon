@@ -750,7 +750,7 @@ fn cancel_undoes_setup_after_a_city_and_after_reopening() {
     let _ = app.update(Message::Resized(size));
     assert!(app.setup_kept && app.offers_setup());
     native.text_bounds(app.settings_view(), "Finish setting up your desktop");
-    click(&mut app, &mut native, "setup-resume");
+    super::tests::native_click(&mut app, &mut native, "setup-resume");
     let wizard = app.wizard.as_ref().unwrap();
     assert_eq!(wizard.city.as_ref().unwrap().name, "Belgrade");
     assert_eq!(wizard.look, Some("calm"));

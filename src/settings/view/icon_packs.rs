@@ -232,7 +232,7 @@ impl Settings {
         // The files and drives on the wallpaper have a page of their own.
         let desktop_icons = || {
             self.subpage_row(
-                "Icons on the desktop",
+                "Desktop icons",
                 "Files, folders and drives on top of the wallpaper",
                 Page::DesktopIcons,
                 "appearance-open-desktop-icons",

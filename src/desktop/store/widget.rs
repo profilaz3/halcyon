@@ -423,6 +423,9 @@ pub static LOCAL_FIELDS: &[WidgetField] = &fields![
     "/placement/columns", "Arrangement grid", Layout, |v| int_in(v,12,24);
     "/widgets_visible", "Show widgets", Layout, boolean;
     "/location", "Weather city", Style, |v| v.is_null() || serde_json::from_value::<crate::config::Location>(v.clone()).is_ok();
+    "/project_open_command", "Project click action", Style, Value::is_string;
+    "/project_resume_enabled", "Resume work", Style, boolean;
+    "/project_resume_editor", "Resume editor", Style, Value::is_string;
     "/project_roots", "Project folders", Style, |v| v.as_array().is_some_and(|a| a.len() <= 128 && a.iter().all(Value::is_string));
     "/refresh_intervals/devbox", "Monitor refresh", Style, |v| int_in(v,1,60);
     "/refresh_intervals/clock", "Clock refresh", Style, |v| int_in(v,1,60);

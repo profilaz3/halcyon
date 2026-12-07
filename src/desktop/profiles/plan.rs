@@ -39,10 +39,35 @@ use crate::desktop::workspaces::WorkspacesDraft;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+/// COSMIC identifies the worn Constellation by the name of the live theme
+/// for the active mode. Read through the store so previews honor fixtures
+/// and the same user/system precedence as the rest of the review.
+pub(crate) fn active_constellation(store: &DesktopStore) -> Option<String> {
+    let mode = ConfigKey::new(appearance::MODE, 1, "is_dark").ok()?;
+    let snapshot = store.load(std::slice::from_ref(&mode)).ok()?;
+    let dark = match snapshot.effective(&mode) {
+        Some(value) => value.decode::<bool>().ok()?,
+        None => true,
+    };
+    let variant = if dark {
+        appearance::ThemeVariant::Dark
+    } else {
+        appearance::ThemeVariant::Light
+    };
+    let key = appearance::theme::theme_key(variant, "name");
+    let snapshot = store.load(std::slice::from_ref(&key)).ok()?;
+    let name = snapshot.effective(&key)?.decode::<String>().ok()?;
+    let name = name.trim();
+    (!name.is_empty() && name.chars().count() <= 80 && !name.chars().any(char::is_control))
+        .then(|| name.to_owned())
+}
+
 /// Installed components that profile identifiers are resolved against.
 /// An empty catalog means "could not check", not "nothing installed".
 #[derive(Clone, Debug, Default)]
 pub struct Installed {
+    /// COSMIC ships this bundle with its native Constellation chooser.
+    pub constellations: bool,
     pub fonts: FontCatalog,
     pub icons: IconCatalog,
     pub applets: AppletCatalog,
@@ -97,6 +122,10 @@ impl Installed {
             )),
         };
         Self {
+            constellations: store.system_roots().iter().any(|dir| {
+                dir.join("com.system76.CosmicThemeBundle.cosmic-dark.Package/v1/package_id")
+                    .is_file()
+            }),
             bundled_dir: wallpaper::bundled_dir(store),
             background_dirs: wallpaper::background_dirs(store),
             files,
@@ -816,7 +845,7 @@ pub fn plan_with(
                     Domain::Dock => (PanelKind::Dock, profile.dock.as_ref()),
                     _ => (PanelKind::Panel, profile.panel.as_ref()),
                 };
-                if profile.appearance_only
+                if (profile.appearance_only || look.is_some_and(PanelLook::colors_only))
                     && let Ok(draft) = PanelDraft::load(store, kind)
                     && !draft.installed()
                 {

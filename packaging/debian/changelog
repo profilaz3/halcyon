@@ -1,3 +1,12 @@
+cosmic-ext-halcyon (0.8.5) unstable; urgency=medium
+
+  * Resize open Activity island views in place and preserve their panel anchor.
+  * Launch a project checkout in a chosen editor or terminal, or open both.
+  * Add starter desktop themes and make widget finishes easier to apply.
+  * Organize Settings around desktop tasks and defer gallery preview work.
+
+ -- profilaz3 <261673162+profilaz3@users.noreply.github.com>  Mon, 07 Dec 2026 15:22:00 +0000
+
 cosmic-ext-halcyon (0.8.0) unstable; urgency=medium
 
   * Add Data tiles, which show values from JSON files and web addresses.

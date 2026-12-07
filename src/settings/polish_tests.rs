@@ -991,19 +991,7 @@ fn rail_entries_keep_one_line_labels() {
             .collect::<Vec<_>>()
     };
     let one = label.height;
-    for text in [
-        "Home",
-        "Wallpaper",
-        "Effects",
-        "Widgets",
-        "Panel",
-        "Dock",
-        "Island",
-        "Appearance",
-        "Windows",
-        "Accessibility",
-        "Halcyon",
-    ] {
+    for text in ["Home", "Widgets", "Appearance", "Desktop", "Settings"] {
         let found = lines(&mut native, text);
         assert_eq!(found.len(), 1, "{text} shows once in the rail");
         assert!(found[0].height <= one + 1., "{text} wraps: {:?}", found[0]);
@@ -1024,7 +1012,12 @@ fn rail_entries_keep_one_line_labels() {
     // The wide sidebar keeps the full name.
     send_settings(&mut app, Message::Resized(Size::new(1280., 800.)));
     let mut native = crate::native_test::Native::new(Size::new(1280., 800.));
-    assert!(!native.text_all(app.settings_view(), "Activity island").is_empty());
+    let settings = native.bounds(app.settings_view(), "nav-general");
+    assert!(
+        native.text_all(app.settings_view(), "App settings")
+            .iter()
+            .any(|label| settings.contains(label.center()))
+    );
 }
 
 /// Every sidebar root and the main subpages in the narrow layout, light and

@@ -1,0 +1,63 @@
+{
+  "format": "desktop-cards-profile",
+  "version": 26,
+  "name": "Racing Orange",
+  "description": "Frosted widgets, warm graphite bars and lacquer orange accents.",
+  "dock": {
+    "background": "Dark",
+    "opacity": 0.70
+  },
+  "panel": {
+    "background": "Dark",
+    "opacity": 0.82
+  },
+  "wallpaper": {
+    "background": {
+      "source": {
+        "bundled": "racing-orange"
+      },
+      "fit": "fill"
+    }
+  },
+  "widget_style": {
+    "theme": "graphite",
+    "appearance": {
+      "family": "dark_glass",
+      "accent": [
+        255,
+        121,
+        34
+      ],
+      "color_source": "custom",
+      "color_policy": "custom",
+      "wallpaper_colors": false,
+      "wallpaper_light": false,
+      "surface": "panel",
+      "opacity": 56,
+      "corner_radius": 14,
+      "border_opacity": 16
+    },
+    "rain": {
+      "enabled": true,
+      "effect": "lens",
+      "glass": {
+        "mode": "smoked",
+        "blur": 9,
+        "frost": 8,
+        "tint": 2,
+        "color": null,
+        "opacity": 56
+      }
+    }
+  },
+  "appearance": {
+    "dark": {
+      "accent": "#FF7922",
+      "outline": "#C5703B"
+    },
+    "light": {
+      "accent": "#A84810",
+      "outline": "#974819"
+    }
+  }
+}

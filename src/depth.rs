@@ -210,21 +210,15 @@ pub fn behind_glass(config: &Config) -> bool {
     use crate::widget_style::resolver::Surface;
     let _scope = crate::widget_style::scope(config);
     let style = crate::widget_style::presentation(config, config.wallpaper_palette(), true);
-    config.recipes.clock.is_none()
+    !config.rain.finishes.local.contains_key(&crate::drawer::Widget::Clock)
+        && config.recipes.clock.is_none()
         && !config.glance.enabled
         && style.surface.value == Surface::None
         && !config.appearance.contrast_assist
 }
 
 pub fn eligible(config: &Config) -> bool {
-    use crate::widget_style::resolver::Surface;
-    let _scope = crate::widget_style::scope(config);
-    let style = crate::widget_style::presentation(config, config.wallpaper_palette(), true);
-    config.clock.depth
-        && config.recipes.clock.is_none()
-        && !config.glance.enabled
-        && style.surface.value == Surface::None
-        && !config.appearance.contrast_assist
+    config.clock.depth && behind_glass(config)
 }
 
 /// Read exactly the output being rendered, without discovering other displays.

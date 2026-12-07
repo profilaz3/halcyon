@@ -1,4 +1,4 @@
-use super::config_writes::{Failure, Revert};
+use super::config_writes::{Failure, AfterWrite};
 use super::*;
 use cosmic::Application;
 use cosmic::iced::mouse;
@@ -98,7 +98,7 @@ impl Cards {
                 "The widgets are back in their saved order.",
                 Some(Message::SaveOrder(retry)),
             ),
-            Some(Revert::WidgetOrder(original)),
+            Some(AfterWrite::WidgetOrder(original)),
             move || config.save_order(&order).map(|()| config),
         )
     }
@@ -369,6 +369,7 @@ impl Cards {
         cfg.sidebar_slide = false;
     }
     pub(super) fn apply_config(&mut self, mut cfg: Config) -> Task<Message> {
+        if !cfg.project_resume_enabled { self.resume_picker = None; }
         if !self.system_animations {
             Self::still(&mut cfg);
         }
@@ -392,7 +393,7 @@ impl Cards {
             // old selection while its first scan is in flight.
             self.projects = cfg.project_roots.is_empty().then(ProjectsData::default);
             self.projects_error = false;
-            self.expanded_projects.clear();
+            self.project_disclosures.clear();
             self.next_projects = now;
         }
         for widget in Widget::ALL {
@@ -485,7 +486,7 @@ impl Cards {
                 .map(|c| c.updated_at.as_str())
                 .unwrap_or(""),
             self.show_earlier,
-            self.expanded_projects
+            self.project_disclosures
         );
         if self.capture_key.as_deref() == Some(&key) {
             return Task::none();

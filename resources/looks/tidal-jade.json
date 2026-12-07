@@ -1,0 +1,29 @@
+{
+  "format": "desktop-cards-profile",
+  "version": 22,
+  "name": "Tidal Jade",
+  "description": "A moonlit coast with frosted widgets and sea-glass green accents.",
+  "wallpaper": {
+    "background": {
+      "source": {
+        "bundled": "halcyon-calm"
+      },
+      "fit": "fill"
+    }
+  },
+  "widget_style": {
+    "theme": "teal",
+    "appearance": {
+      "family": "frosted",
+      "accent": [
+        110,
+        218,
+        190
+      ],
+      "color_source": "custom",
+      "color_policy": "custom",
+      "wallpaper_colors": false,
+      "wallpaper_light": false
+    }
+  }
+}

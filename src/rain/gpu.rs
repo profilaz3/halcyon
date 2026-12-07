@@ -20,6 +20,8 @@ use std::{
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Panes {
     pub rects: Vec<[f32; 4]>,
+    /// These panes keep their local lens while a desktop weather effect is playing.
+    pub local_mask: u32,
     pub finishes: Vec<Option<(Option<super::Glass>, u8, f32)>>,
     pub pointer: Option<[f32; 2]>,
     pub radius: f32,
@@ -1116,7 +1118,9 @@ impl shader::Primitive for Primitive {
         }
         let mut slot = self.scene.resources.lock().unwrap();
         let effect = self.preferences.effect;
-        let custom_glass = effect == Effect::Lens
+        let local_glass = !self.preferences.finishes.local.is_empty()
+            && self.scene.panes.lock().unwrap().local_mask != 0;
+        let custom_glass = local_glass || effect == Effect::Lens
             && (self.preferences.glass.is_some()
                 || self.preferences.finishes.links.keys().any(|w| {
                     self.preferences
@@ -1281,7 +1285,7 @@ impl shader::Primitive for Primitive {
         let rect = r.behind.as_ref().map_or([0.; 4], |(b, ..)| b.rect);
         queue.write_buffer(&r.uniform, 0, &block(&values, rect));
         // Only composition reads this tail. Replay copies just the field uniforms.
-        if p.confined_to_widgets() {
+        if p.confined_to_widgets() || local_glass {
             let panes = self.scene.panes.lock().unwrap();
             let count = panes.rects.len().min(MAX_PANES);
             if r.panes.as_ref() != Some(&*panes) || r.pane_scale != scale {
@@ -1301,8 +1305,9 @@ impl shader::Primitive for Primitive {
                             pipeline.background_format.is_srgb(),
                         );
                         data.extend(optics);
-                        data.extend(tint);
-                        data.extend([1., radius, f32::from(bend) / 100., 0.]);
+                        data.extend([tint[0], tint[1], tint[2], scale]);
+                        let local = (panes.local_mask >> i) & 1;
+                        data.extend([1., radius, f32::from(bend) / 100., local as f32]);
                     } else {
                         data.extend([0.; 12]);
                     }
@@ -1433,7 +1438,14 @@ impl shader::Primitive for Primitive {
             &[],
         );
         match &r.panes {
-            Some(panes) => draw.draw(0..6, 0..panes.rects.len().min(MAX_PANES) as u32),
+            Some(panes) => {
+                if !self.preferences.confined_to_widgets() {
+                    // The fullscreen triangle and the widget quads share one wallpaper texture.
+                    draw.draw(0..3, MAX_PANES as u32..MAX_PANES as u32 + 1);
+                    draw.set_pipeline(&pipeline.composite);
+                }
+                draw.draw(0..6, 0..panes.rects.len().min(MAX_PANES) as u32);
+            }
             None => draw.draw(0..3, 0..1),
         }
     }

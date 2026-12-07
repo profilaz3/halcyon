@@ -40,12 +40,11 @@ fn home_click_at(app: &mut Settings, native: &mut crate::native_test::Native, at
 }
 
 // Home: the picture shows every part where it is, a click picks one and a
-// second click opens its page; a tile opens its page at once. Captured in
+// second click opens its page. Starter looks stay within reach. Captured in
 // light and dark at both sizes.
 #[test]
 fn home_picture_picks_parts_and_opens_their_pages() {
     use crate::desktop::panels::PanelKind;
-    use crate::settings::view::home_picture::{PARTS, TILES};
     let name = "home_picture_picks_parts_and_opens_their_pages";
     if desktop_test_child(
         name,
@@ -58,35 +57,29 @@ fn home_picture_picks_parts_and_opens_their_pages() {
     ) {
         return;
     }
-    // A tile for every sidebar root after Home, in sidebar order.
-    let roots: Vec<Page> = Page::SIDEBAR
-        .iter()
-        .flat_map(|(_, pages)| pages.iter().copied())
-        .filter(|page| *page != Page::Home)
-        .collect();
-    assert_eq!(PARTS.to_vec(), roots);
-    // The tiles are the same, with Looks after Appearance: it has no
-    // sidebar entry, and a whole new desktop is one tile away.
-    let mut tiles = roots.clone();
-    let after = tiles.iter().position(|p| *p == Page::Themes).unwrap() + 1;
-    tiles.insert(after, Page::DesktopProfiles);
-    assert_eq!(TILES.to_vec(), tiles);
     let root = isolated_root();
     seed_island(&root);
-    let mut app = open_isolated_editor(&root);
+    let store = crate::desktop::DesktopStore::from_env().unwrap();
+    let pictures = crate::desktop::wallpaper::bundled_dir(&store);
+    assert!(pictures.starts_with(&root));
+    std::fs::create_dir_all(&pictures).unwrap();
+    for file in ["racing-orange.jpg", "halcyon-calm.jpg", "halcyon-paper.jpg"] {
+        let asset = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/wallpapers").join(file);
+        std::fs::copy(asset, pictures.join(file)).unwrap();
+    }
+
+    let (mut app, task) = Settings::init(Core::default(), Page::Home);
+    settle_settings(&mut app, task);
+    for id in crate::desktop::profiles::STARTER_THEMES {
+        assert!(!app.profiles.picture_missing(id), "{id}");
+    }
     send_settings(&mut app, Message::DesktopEditor(desktop::Message::Refresh));
     // Effects on, so the picture shows them too.
     app.config.rain.enabled = true;
     send_settings(&mut app, Message::Page(Page::Home));
     assert_eq!(app.page, Page::Home);
-    send_settings(
-        &mut app,
-        Message::Service(Ok(ServiceState {
-            running: false,
-            startup: false,
-        })),
-    );
     for size in HOME_SIZES {
+        send_settings(&mut app, Message::Service(Ok(ServiceState { running: false, startup: false })));
         send_settings(&mut app, Message::Resized(size));
         let mut native = crate::native_test::Native::new(size);
         let tag = size_name(size);
@@ -108,22 +101,12 @@ fn home_picture_picks_parts_and_opens_their_pages() {
                 "{tag} {id}: {b:?}"
             );
         }
-        // So is one tile per sidebar entry and Looks, inside the window's width.
-        for page in TILES {
-            let id = format!("home-tile-{}", page.key());
-            let b = native.bounds(app.settings_view(), &id);
+        assert!(native.try_bounds(app.settings_view(), "home-panel-blend").is_none());
+        assert!(native.try_bounds(app.settings_view(), "home-detail").is_none());
+        for id in crate::desktop::profiles::STARTER_THEMES {
+            let b = native.bounds(app.settings_view(), &format!("appearance-look-{id}"));
             assert!(b.width > 40. && b.x + b.width <= size.width, "{tag} {id}: {b:?}");
         }
-        let text = native.all_text(app.settings_view());
-        assert!(native.try_bounds(app.settings_view(), "home-detail").is_none());
-        // Fonts and icons says which font and icon theme are in use.
-        let fonts = app.part_state(Page::DesktopAppearance);
-        assert!(!fonts.is_empty() && text.contains(&fonts), "{fonts:?}: {text:?}");
-        // Light and dark are a mode, never a style; Looks says what it does.
-        let mode = app.part_state(Page::Themes);
-        assert!(!mode.contains("style"), "{mode:?}");
-        let looks = app.part_state(Page::DesktopProfiles);
-        assert!(text.contains(&looks), "{looks:?}: {text:?}");
         for (theme_name, theme) in home_themes() {
             native.capture(
                 app.settings_view(),
@@ -171,10 +154,19 @@ fn home_picture_picks_parts_and_opens_their_pages() {
     // Coming back starts with nothing picked.
     send_settings(&mut app, Message::Page(Page::Home));
     assert_eq!(app.home_part, None);
-    // The Looks tile opens Looks, though it has no sidebar entry.
-    native_click(&mut app, &mut native, "home-tile-desktop-profiles");
+    native_click(&mut app, &mut native, "home-looks");
     assert_eq!(app.page, Page::DesktopProfiles);
     send_settings(&mut app, Message::Page(Page::Home));
+    let clock = native.bounds(app.settings_view(), "home-part-widget-clock");
+    // The middle of this translucent card can be under the sample window.
+    home_click_at(
+        &mut app,
+        &mut native,
+        cosmic::iced::Point::new(clock.x + 7., clock.y + 7.),
+    );
+    assert_eq!(app.page, Page::Clock);
+    send_settings(&mut app, Message::Back);
+    assert_eq!(app.page, Page::Home);
     // Empty wallpaper picks Wallpaper.
     let picture = native.bounds(app.settings_view(), "home-part-desktop-wallpaper");
     home_click_at(
@@ -189,22 +181,25 @@ fn home_picture_picks_parts_and_opens_their_pages() {
     // Open goes to the picked part's page.
     native_click(&mut app, &mut native, "home-open");
     assert_eq!(app.page, Page::DesktopWallpaper);
-    // A tile opens its page on one press, even one the picture has no place
-    // for, at the small window size where the picture is scrolled away.
+    // Specialized settings live in their respective directories.
     for size in HOME_SIZES {
         send_settings(&mut app, Message::Resized(size));
         let mut native = crate::native_test::Native::new(size);
-        for page in [Page::DesktopMotion, Page::DesktopAppearance] {
-            send_settings(&mut app, Message::Page(Page::Home));
-            native_click(&mut app, &mut native, &format!("home-tile-{}", page.key()));
+        for (root, page) in [
+            (Page::DesktopMenu, Page::DesktopMotion),
+            (Page::DesktopMenu, Page::EdgeMenu),
+            (Page::AppearanceMenu, Page::DesktopAppearance),
+            (Page::AppearanceMenu, Page::Appearance),
+            (Page::DesktopMenu, Page::DesktopDock),
+        ] {
+            send_settings(&mut app, Message::Page(root));
+            native_click(&mut app, &mut native, page.key());
             assert_eq!(app.page, page, "{size:?}");
+            send_settings(&mut app, Message::Back);
+            assert_eq!(app.page, root);
         }
-        // The dock opens on its own bar.
-        send_settings(&mut app, Message::Page(Page::Home));
-        native_click(&mut app, &mut native, "home-tile-desktop-dock");
-        assert_eq!(app.page, Page::DesktopDock);
-        assert_eq!(app.desktop.selected, PanelKind::Dock);
     }
+
 }
 
 // Panel, Dock and Activity island: three sidebar entries, each opening on its
@@ -267,7 +262,7 @@ fn panel_dock_and_island_pages_open_from_the_sidebar() {
     assert!(app.rail());
     let mut native = crate::native_test::Native::new(Size::new(820., 600.));
     let text = native.all_text(app.settings_view());
-    for title in ["Home", "Panel", "Dock", "Island", "Effects"] {
+    for title in ["Home", "Widgets", "Appearance", "Desktop", "Settings"] {
         assert!(text.iter().any(|t| t == title), "{title}: {text:?}");
     }
     for (theme_name, theme) in home_themes() {
@@ -576,12 +571,10 @@ fn previews_only_act_on_their_own_page() {
     assert_eq!(app.page, Page::DesktopWallpaper);
 }
 
-// Fonts and icons is a sidebar root of its own, right after Appearance:
-// the sidebar opens it and lights it, it has no Back, and searching for
-// icons or fonts lands there. Captured at 1280x800 in dark.
+// Fonts and icons opens from the Appearance directory and from search.
 #[test]
-fn fonts_and_icons_is_a_sidebar_root_after_appearance() {
-    let name = "fonts_and_icons_is_a_sidebar_root_after_appearance";
+fn fonts_and_icons_opens_from_appearance_and_search() {
+    let name = "fonts_and_icons_opens_from_appearance_and_search";
     if desktop_test_child(
         name,
         DesktopEnv {
@@ -597,15 +590,9 @@ fn fonts_and_icons_is_a_sidebar_root_after_appearance() {
         .iter()
         .flat_map(|(_, pages)| pages.iter().copied())
         .collect();
-    let at = roots.iter().position(|page| *page == Page::Themes).unwrap();
-    assert_eq!(
-        roots.get(at + 1),
-        Some(&Page::DesktopAppearance),
-        "{roots:?}"
-    );
-    assert_eq!(Page::DesktopAppearance.sidebar(), Page::DesktopAppearance);
-    assert_eq!(Page::DesktopAppearance.parent(), None);
-    assert_eq!(Page::DesktopAppearance.root_title(), "Fonts and icons");
+    assert!(!roots.contains(&Page::DesktopAppearance));
+    assert!(roots.contains(&Page::AppearanceMenu));
+    assert_eq!(Page::DesktopAppearance.parent(), Some(Page::AppearanceMenu));
     // One record still covers the system appearance draft.
     assert_eq!(
         Page::DesktopAppearance.undo_group(),
@@ -620,79 +607,52 @@ fn fonts_and_icons_is_a_sidebar_root_after_appearance() {
     let mut native = crate::native_test::Native::new(size);
     let theme = cosmic::Theme::dark();
 
-    // The entry sits directly below Appearance, named in full.
-    let entry = |native: &mut crate::native_test::Native, app: &Settings, page: Page| {
-        native.bounds(app.settings_view(), &format!("nav-{}", page.key()))
-    };
-    let appearance = entry(&mut native, &app, Page::Themes);
-    let fonts = entry(&mut native, &app, Page::DesktopAppearance);
-    let windows = entry(&mut native, &app, Page::DesktopWindows);
-    assert!(
-        appearance.y < fonts.y && fonts.y < windows.y,
-        "{appearance:?} {fonts:?} {windows:?}"
-    );
-    for page in roots
-        .iter()
-        .filter(|page| **page != Page::DesktopAppearance)
-    {
-        let other = entry(&mut native, &app, *page);
-        assert!(
-            !(other.y > appearance.y && other.y < fonts.y),
-            "{page:?} sits between Appearance and Fonts and icons"
-        );
+    native_click(&mut app, &mut native, "nav-appearance-menu");
+    for size in HOME_SIZES {
+        send_settings(&mut app, Message::Resized(size));
+        let mut frame = crate::native_test::Native::new(size);
+        let banner = frame.bounds(app.settings_view(), Page::Themes.key());
+        let wallpaper = frame.bounds(app.settings_view(), Page::DesktopWallpaper.key());
+        assert!(wallpaper.y > banner.y + banner.height);
+        // The gap under the banner must stay clear even where a cover photo is cropped.
+        let y = ((banner.y + banner.height + wallpaper.y) / 2.) as usize;
+        let pixels = frame.render(app.settings_view(), &theme);
+        let pixel = |fraction: f32| {
+            let x = (banner.x + fraction * banner.width) as usize;
+            let i = (y * size.width as usize + x) * 4;
+            &pixels[i..i + 4]
+        };
+        assert_eq!(pixel(0.25), pixel(0.8), "Banner art overflow at {size:?}");
+        let name = if app.rail() { "appearance-directory-compact" } else { "appearance-directory" };
+        frame.capture(app.settings_view(), &theme, name);
     }
-    let text = native.all_text(app.settings_view());
-    assert!(text.iter().any(|t| t == "Fonts and icons"), "{text:?}");
-
-    // Selecting it opens the page and lights its own entry. Back behaves
-    // as on Windows, another root: it only retraces history.
-    let back = |app: &Settings, native: &mut crate::native_test::Native| {
-        (
-            app.back_title(),
-            native
-                .try_bounds(app.settings_view(), "settings-back")
-                .is_some(),
-        )
-    };
-    native_click(&mut app, &mut native, "nav-desktop-windows");
-    let windows_back = back(&app, &mut native);
-    send_settings(&mut app, Message::Page(Page::Home));
-    native_click(&mut app, &mut native, "nav-desktop-appearance");
+    native_click(&mut app, &mut native, "desktop-appearance");
     assert_eq!(app.page, Page::DesktopAppearance);
     assert_eq!(
         app.nav_model.active_data::<Page>(),
-        Some(&Page::DesktopAppearance)
+        Some(&Page::AppearanceMenu)
     );
-    assert_eq!(back(&app, &mut native), windows_back);
-    assert_ne!(app.back_title().as_deref(), Some("Appearance"));
-    native.capture(
-        app.settings_view(),
-        &theme,
-        "fonts-and-icons-sidebar-1280x800-dark",
-    );
+    send_settings(&mut app, Message::Back);
+    assert_eq!(app.page, Page::AppearanceMenu);
 
-    // Appearance no longer has a row that leads there.
-    send_settings(&mut app, Message::Page(Page::Themes));
-    assert_eq!(app.nav_model.active_data::<Page>(), Some(&Page::Themes));
-    assert!(
-        native
-            .try_bounds(app.settings_view(), "themes-fonts-icons")
-            .is_none()
-    );
-    // A fresh window, so no entry keeps focus from the clicks above.
-    crate::native_test::Native::new(size).capture(
-        app.settings_view(),
-        &theme,
-        "appearance-after-fonts-move-1280x800-dark",
-    );
+    // Both the directory and submenu lead to the shared material editor.
+    native_click(&mut app, &mut native, Page::Appearance.key());
+    assert_eq!(app.page, Page::Appearance);
+    send_settings(&mut app, Message::Page(Page::DesktopProfiles));
+    send_settings(&mut app, Message::ExpandSidebarMenu(Page::AppearanceMenu));
+    assert!(native.try_bounds(app.settings_view(), "submenu-desktop-profiles").is_none());
+    native_click(&mut app, &mut native, "submenu-appearance");
+    assert_eq!(app.page, Page::Appearance);
+    send_settings(&mut app, Message::Back);
+    assert_eq!(app.page, Page::DesktopProfiles);
 
     // Search for icons or fonts lands on it, with its entry lit.
     for query in ["icons", "font", "fonts"] {
         let hit = super::navigation::search(query)[0];
         assert_eq!(hit.page, Page::DesktopAppearance, "{query}: {hit:?}");
-        // It is placed under its own root, not under Appearance.
+        // The breadcrumb names its location in the sidebar.
         assert!(
-            !hit.crumb().contains("Appearance"),
+            hit.crumb().contains("Appearance"),
             "{query}: {}",
             hit.crumb()
         );
@@ -701,7 +661,7 @@ fn fonts_and_icons_is_a_sidebar_root_after_appearance() {
         assert_eq!(app.page, Page::DesktopAppearance, "{query}");
         assert_eq!(
             app.nav_model.active_data::<Page>(),
-            Some(&Page::DesktopAppearance),
+            Some(&Page::AppearanceMenu),
             "{query}"
         );
     }
@@ -757,4 +717,207 @@ fn home_notes_settings_that_were_set_aside_and_saves_still_work() {
     let raw: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
     assert_eq!(raw["clock"]["format_24h"], false);
     assert_eq!(raw["theme"], "amber");
+}
+
+#[test]
+fn project_command_settings_validate_save_and_restore_files() {
+    if desktop_test_child(
+        "project_command_settings_validate_save_and_restore_files",
+        DesktopEnv {
+            app_config: true,
+            fixture: true,
+            ..Default::default()
+        },
+    ) {
+        return;
+    }
+    let (mut app, _) = Settings::init(Core::default(), Page::Projects);
+    use crate::project_command::FILES;
+    let editor = crate::project_command::Launcher {
+        name: "VS Code",
+        command: "code {path}",
+        icon: "accessories-text-editor-symbolic",
+    };
+    app.project_launchers.set(vec![FILES, editor]).unwrap();
+    assert!(!app.config.project_resume_enabled);
+    let _ = app.update(Message::ProjectResumeEnabled(true));
+    let _ = app.update(Message::ProjectResumeEditor(editor.command.into()));
+    assert!(Config::load().project_resume_enabled);
+    assert_eq!(Config::load().project_resume_editor, editor.command);
+    assert!(Config::load().project_open_command.is_empty());
+    let _ = app.update(Message::ProjectResumeEnabled(false));
+    assert!(!Config::load().project_resume_enabled);
+    assert_eq!(Config::load().project_resume_editor, editor.command);
+
+    let size = Size::new(1000., 1600.);
+    send_settings(&mut app, Message::Resized(size));
+    let mut native = crate::native_test::Native::new(size);
+    assert!(
+        native
+            .try_bounds(app.settings_view(), "project-open-command")
+            .is_none()
+    );
+    let choice = native
+        .bounds(app.settings_view(), "project-choice-VS Code")
+        .center();
+    home_click_at(&mut app, &mut native, choice);
+    assert_eq!(Config::load().project_open_command, "code {path}");
+    native_send(&mut app, &mut native, Message::ChooseProjectLauncher(None));
+    let input = native.bounds(app.settings_view(), "project-open-command");
+    assert!(
+        native
+            .focused(app.settings_view())
+            .is_some_and(|r| r.intersects(&input))
+    );
+    let _ = app.update(Message::ProjectCommandInput("code 'unfinished".into()));
+    let _ = app.update(Message::SaveProjectCommand);
+    assert_eq!(Config::load().project_open_command, "code {path}");
+    native_send(&mut app, &mut native, Message::CancelProjectCommand);
+    let custom = native.bounds(app.settings_view(), "project-choice-Custom command");
+    assert!(
+        native
+            .focused(app.settings_view())
+            .is_some_and(|r| r.intersects(&custom))
+    );
+    assert!(app.project_command_input.is_none());
+    let _ = app.update(Message::ChooseProjectLauncher(None));
+    let _ = app.update(Message::ProjectCommandInput(String::new()));
+    let _ = app.update(Message::SaveProjectCommand);
+    assert_eq!(Config::load().project_open_command, "code {path}");
+    let _ = app.update(Message::ProjectCommandInput("my-editor {path}".into()));
+    let _ = app.update(Message::SaveProjectCommand);
+    assert_eq!(Config::load().project_open_command, "my-editor {path}");
+    assert!(
+        native
+            .try_bounds(app.settings_view(), "project-open-command")
+            .is_some()
+    );
+    let _ = app.update(Message::ChooseProjectLauncher(Some(FILES)));
+    assert!(Config::load().project_open_command.is_empty());
+    let mut many = vec![FILES, editor];
+    for (name, command) in [
+        ("Zed", "zed {path}"),
+        ("Cursor", "cursor {path}"),
+        ("Sublime Text", "subl {path}"),
+        ("Terminal", "cosmic-term --working-directory {path}"),
+    ] {
+        many.push(crate::project_command::Launcher {
+            name,
+            command,
+            ..editor
+        });
+    }
+    app.project_launchers.take();
+    app.project_launchers.set(many).unwrap();
+    assert!(
+        native
+            .try_bounds(app.settings_view(), "project-choice-Zed")
+            .is_none()
+    );
+    let more = native
+        .bounds(app.settings_view(), "project-more-launchers")
+        .center();
+    home_click_at(&mut app, &mut native, more);
+    let zed = native
+        .bounds(app.settings_view(), "project-choice-Zed")
+        .center();
+    home_click_at(&mut app, &mut native, zed);
+    assert_eq!(Config::load().project_open_command, "zed {path}");
+    let fewer = native
+        .bounds(app.settings_view(), "project-more-launchers")
+        .center();
+    home_click_at(&mut app, &mut native, fewer);
+    assert!(
+        native
+            .try_bounds(app.settings_view(), "project-choice-Cursor")
+            .is_none()
+    );
+    let saved = native.bounds(app.settings_view(), "project-choice-Zed");
+    assert!(native.focus_stops(app.settings_view()).contains(&saved));
+}
+
+#[test]
+fn sidebar_submenus_open_real_destinations_and_fit_compact_settings() {
+    let name = "sidebar_submenus_open_real_destinations_and_fit_compact_settings";
+    if desktop_test_child(
+        name,
+        DesktopEnv {
+            app_config: true,
+            fixture: true,
+            ..Default::default()
+        },
+    ) {
+        return;
+    }
+    fn pick(app: &mut Settings, native: &mut crate::native_test::Native, id: &str) {
+        native.operate(
+            app.settings_view(),
+            Box::new(navigation::Reveal::target(id)),
+        );
+        let at = native.bounds(app.settings_view(), id).center();
+        assert!(at.y >= 0. && at.y < native.size.height, "{id}: {at:?}");
+        use cosmic::iced::{Event, mouse};
+        for e in [
+            mouse::Event::CursorMoved { position: at },
+            mouse::Event::ButtonPressed(mouse::Button::Left),
+            mouse::Event::ButtonReleased(mouse::Button::Left),
+        ] {
+            for msg in native.event(app.settings_view(), Event::Mouse(e), at).0 {
+                native_send(app, native, msg);
+            }
+        }
+    }
+
+    for size in HOME_SIZES {
+        let (mut app, _) = Settings::init(Core::default(), Page::Home);
+        send_settings(&mut app, Message::Resized(size));
+        let compact = app.rail();
+        let mut native = crate::native_test::Native::new(size);
+        pick(&mut app, &mut native, "nav-overview");
+        assert_eq!(app.sidebar_menu, Some(Page::Overview));
+        pick(&mut app, &mut native, "nav-overview");
+        assert!(app.sidebar_menu.is_none());
+        assert_eq!(app.page, Page::Overview);
+        assert!(native.try_bounds(app.settings_view(), "submenu-projects").is_none());
+        pick(&mut app, &mut native, "nav-overview");
+        pick(&mut app, &mut native, "submenu-projects");
+        assert_eq!(app.page, Page::Projects);
+        assert_eq!(app.sidebar_menu, (!compact).then_some(Page::Overview));
+        let selected = if compact {
+            "nav-overview"
+        } else {
+            "submenu-projects"
+        };
+        let button = native.bounds(app.settings_view(), selected);
+        assert!(
+            native
+                .focused(app.settings_view())
+                .is_some_and(|r| r.intersects(&button))
+        );
+        pick(
+            &mut app,
+            &mut native,
+            &format!("nav-{}", Page::DesktopMenu.key()),
+        );
+        assert!(
+            native
+                .try_bounds(app.settings_view(), "submenu-projects")
+                .is_none()
+        );
+        assert!(native.duplicate_ids(app.settings_view()).is_empty());
+        let desktop = native.bounds(app.settings_view(), &format!("nav-{}", Page::DesktopMenu.key()));
+        assert!(native.focused(app.settings_view()).is_some_and(|focus| focus.intersects(&desktop)));
+        native.capture(
+            app.settings_view(),
+            &cosmic::Theme::dark(),
+            &format!("sidebar-desktop-{}", size.width),
+        );
+        pick(&mut app, &mut native, "submenu-activity-island");
+        assert_eq!(app.page, Page::ActivityIsland);
+        pick(&mut app, &mut native, "nav-general");
+        pick(&mut app, &mut native, "submenu-privacy");
+        assert_eq!(app.app_settings_page, AppSettingsPage::Privacy);
+        native_send(&mut app, &mut native, Message::Back);
+        assert_eq!(app.app_settings_page, AppSettingsPage::Home);
+    }
 }

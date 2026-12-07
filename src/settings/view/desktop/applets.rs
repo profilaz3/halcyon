@@ -31,11 +31,15 @@ impl Settings {
                 )))
                 .into(),
             );
-            if nested {
+            let row = self.search_target(
+                &format!("island-row-{key}"),
+                container(row).padding([2, 6]).into(),
+            );
+            slot(if nested {
                 container(row).padding([0, 0, 0, 20]).into()
             } else {
                 row
-            }
+            })
         };
         // Still in beta: said once, beside its heading.
         let heading = row::with_children(vec![
@@ -74,7 +78,20 @@ impl Settings {
                 p.notifications,
                 false,
             ));
-        if p.notifications {
+        let searched_notification = self.search_selected.is_some_and(|hit| {
+            matches!(
+                hit.anchor(),
+                "island-row-replace_popups" | "island-row-notification_text"
+            )
+        });
+        if !p.notifications && searched_notification {
+            controls = controls.push(label(
+                "Turn on Notifications to use these choices.",
+                13.,
+                MUTED,
+            ));
+        }
+        if p.notifications || searched_notification {
             controls = controls
                 .push(toggle(
                     "Use the island instead of popups",
@@ -99,7 +116,25 @@ impl Settings {
             p.system,
             false,
         ));
-        if p.system {
+        let expanded = self.open_sections.contains("island-system-sources");
+        controls = controls.push(slot(
+            button::text(if expanded {
+                "Hide system sources"
+            } else {
+                "Choose system sources…"
+            })
+            .id("island-system-disclosure".into())
+            .on_press(Message::ToggleSection("island-system-sources"))
+            .into(),
+        ));
+        if expanded {
+            if !p.system {
+                controls = controls.push(label(
+                    "These sources appear when System activities is on.",
+                    13.,
+                    MUTED,
+                ));
+            }
             for (name, description, key, on) in [
                 (
                     "Battery",
@@ -180,31 +215,41 @@ impl Settings {
             p.shelf,
             false,
         ));
-        controls = controls.push(split(
-            detail("Island style", "Follow the panel’s theme, or always dark."),
-            container(cosmic::widget::dropdown(
-                &["Follow the theme", "Dark"],
-                Some(p.style.index()),
-                Message::ActivityStyle,
-            ))
-            .id(cosmic::widget::Id::new("activity-preference-style"))
-            .into(),
-        ));
-        controls = controls.push(split(
-            detail(
-                "Meeting reminder",
-                "How long before a meeting the island shows it.",
+        controls = controls.push(slot(
+            self.search_target(
+                "island-row-style",
+                split(
+                    detail("Island style", "Follow the panel’s theme, or always dark."),
+                    container(cosmic::widget::dropdown(
+                        &["Follow the theme", "Dark"],
+                        Some(p.style.index()),
+                        Message::ActivityStyle,
+                    ))
+                    .id(cosmic::widget::Id::new("activity-preference-style"))
+                    .into(),
+                ),
             ),
-            cosmic::widget::dropdown(
-                &["5 minutes", "10 minutes", "15 minutes"],
-                Some(match p.lead_minutes {
-                    10 => 1,
-                    15 => 2,
-                    _ => 0,
-                }),
-                Message::ActivityLead,
-            )
-            .into(),
+        ));
+        controls = controls.push(slot(
+            self.search_target(
+                "island-row-reminder",
+                split(
+                    detail(
+                        "Meeting reminder",
+                        "How long before a meeting the island shows it.",
+                    ),
+                    cosmic::widget::dropdown(
+                        &["5 minutes", "10 minutes", "15 minutes"],
+                        Some(match p.lead_minutes {
+                            10 => 1,
+                            15 => 2,
+                            _ => 0,
+                        }),
+                        Message::ActivityLead,
+                    )
+                    .into(),
+                ),
+            ),
         ));
         container(controls).id("activity-preferences").into()
     }

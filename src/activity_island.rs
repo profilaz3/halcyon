@@ -36,7 +36,8 @@ use cosmic::iced::{Color, Length, Subscription, keyboard, window};
 use cosmic::{Application, Element, widget};
 use std::time::{Duration, Instant};
 pub use renderer::choose as choose_renderer;
-const WIDTH: f32 = 296.;
+/// Reading width shared by all expanded cards, independent of the panel slot.
+const WIDTH: f32 = 380.;
 const HEIGHT: f32 = 128.;
 const COMPACT_WIDTH: f32 = 220.;
 const COMPACT_HEIGHT: f32 = 32.;
@@ -61,9 +62,6 @@ fn overview_width(icons: usize, badges: usize) -> f32 {
     }
     icons as f32 * ICON_BADGE + badges as f32 * BADGE_WIDTH + (items - 1) as f32 * OVERVIEW_GAP
 }
-/// The open island's width while it lists notifications, wider than other
-/// cards so each message gets two readable lines.
-const LIST_WIDTH: f32 = 380.;
 /// Notifications listed in the open island, at most; the rest are counted.
 const LIST_ROWS: usize = 5;
 const ROW_HEIGHT: f32 = 44.;
@@ -426,8 +424,8 @@ pub struct Applet {
     list: bool,
     /// Height the open popup has beyond its usual size, for the list.
     popup_extra: f32,
-    /// Width the open popup has beyond its usual size, for the list.
-    popup_wide: f32,
+    /// Reserve the original panel slot until this visit closes, including grab promotion.
+    open_slot: Option<f32>,
     /// Notifications that left the list this session, newest first. Kept
     /// in memory only, like `notes`, and bounded.
     recent: Vec<notifications::Recent>,
@@ -627,7 +625,7 @@ impl Application for Applet {
                 revealed: false,
                 list: false,
                 popup_extra: 0.,
-                popup_wide: 0.,
+                open_slot: None,
                 recent: Vec::new(),
                 recent_open: false,
                 list_from: 0,
@@ -1304,7 +1302,7 @@ impl Applet {
                 self.chooser = false;
                 self.menu = None;
                 self.ui.view = live::View::Card;
-                return Task::batch([earlier, self.hold_cleared()]);
+                return Task::batch([earlier, self.hold_popup()]);
             }
             Message::ClearUndo => return self.undo_clear(),
             Message::ShowNotes => {
@@ -1335,26 +1333,16 @@ impl Applet {
                 self.list = true;
                 self.problem = None;
                 self.now_ms = chrono::Utc::now().timestamp_millis();
-                let Some(id) = self.popup else {
+                if self.popup.is_none() {
                     self.held = true;
                     self.paused_until = None;
                     self.seen_pending();
                     return self.open_popup_sized();
-                };
-                if !self.held
-                    || self.popup_extra < self.list_extra()
-                    || self.popup_wide + 0.5 < self.list_wide()
-                {
-                    // A popup's size is fixed when it opens: reopen it in
-                    // hand, wide and tall enough for the rows.
-                    self.held = true;
-                    self.promote_popup = Some(id);
-                    return self
-                        .update(Message::Surface(cosmic::surface::action::destroy_popup(id)));
                 }
                 if self.motion.target() == 0. {
                     self.motion.retarget(1., self.animates(), now);
                 }
+                return self.hold_popup();
             }
             Message::Middle => {
                 let Some(m) = self.snapshot.music.as_ref() else {
@@ -1775,54 +1763,54 @@ impl Applet {
         self.arm_expiry();
     }
     fn popup_height(&self) -> f32 {
-        self.frame().popup_height() + self.popup_extra
+        self.frame().popup_height() + self.popup_extra + self.header_room()
+    }
+    fn card_header(&self) -> bool {
+        self.frame().attached && self.open_slot.is_some_and(|width| width < COMPACT_WIDTH)
+    }
+    fn header_room(&self) -> f32 {
+        if self.card_header() { surface::CARD_HEADER } else { 0. }
     }
     fn popup_width(&self) -> f32 {
-        self.frame().popup_width() + self.popup_wide
-    }
-    /// How much wider than other cards the notification list is.
-    fn list_wide(&self) -> f32 {
-        LIST_WIDTH
-            - if self.frame().attached {
-                surface::ATTACHED_WIDTH
-            } else {
-                WIDTH
-            }
+        self.frame().popup_width()
     }
     fn open_popup(&mut self) -> Task<Message> {
         self.list = self.wants_list();
         self.open_popup_sized()
     }
-    fn popup_dimensions(&self) -> (f32, f32) {
+    fn content_extra(&self) -> f32 {
         if !self.live() {
-            (0., 0.)
+            0.
         } else if self.chooser {
-            (0., self.chooser_extra())
+            self.chooser_extra()
         } else if self.list || self.menu.is_some() {
-            (if self.list { self.list_wide() } else { 0. }, self.list_extra())
+            self.list_extra()
         } else if self.shelf_shown() {
-            (0., self.shelf_extra())
+            self.shelf_extra()
         } else {
-            (0., self.live_extra())
+            self.live_extra()
         }
     }
-    /// Wayland fixes a popup's size at creation. Reopen once at the new size,
-    /// keeping its grab, the selected activity and any change received meanwhile.
+    /// Resize the existing Wayland popup so pointer, keyboard focus and scroll
+    /// state stay with the current visit. Only promotion from hover needs a new grab.
     fn resize_popup(&mut self) -> Task<Message> {
         let Some(id) = self.popup else { return Task::none(); };
         if self.promote_popup.is_some() || self.motion.target() == 0. {
             return Task::none();
         }
-        let (wide, extra) = self.popup_dimensions();
-        if (wide - self.popup_wide).abs() > 0.5 || (extra - self.popup_extra).abs() > 0.5 {
-            self.promote_popup = Some(id);
-            return self.update(Message::Surface(cosmic::surface::action::destroy_popup(id)));
+        let extra = self.content_extra();
+        if (extra - self.popup_extra).abs() <= 0.5 {
+            return Task::none();
         }
-        Task::none()
+        self.popup_extra = extra;
+        cosmic::iced::platform_specific::shell::commands::popup::set_size(
+            id, self.popup_width() as u32, self.popup_height() as u32,
+        )
     }
     /// Opens the popup at the size of its current contents.
     fn open_popup_sized(&mut self) -> Task<Message> {
-        (self.popup_wide, self.popup_extra) = self.popup_dimensions();
+        self.popup_extra = self.content_extra();
+        self.open_slot = Some(self.slot_width());
         let id = window::Id::unique();
         self.capture_source();
         self.popup = Some(id);
@@ -1860,7 +1848,7 @@ impl Applet {
                     };
                     p.positioner.size_limits = cosmic::iced::Limits::NONE
                         .width(s.popup_width())
-                        .height(s.popup_height());
+                        .min_height(1.);
                     p.positioner.constraint_adjustment = 3;
                     // COSMIC's popup proxy drops offsets from multi-rectangle
                     // input regions. Keep one bounded native popup input area;
@@ -1876,6 +1864,7 @@ impl Applet {
     fn popup_closed(&mut self) -> Task<Message> {
         let now = Instant::now();
         let had_popup = self.popup.take().is_some();
+        self.open_slot = None;
         let cleared = self.finish_clear();
         self.cleared = None;
         self.promote_popup = None;
@@ -1914,25 +1903,6 @@ impl Applet {
             ])
         } else {
             closed
-        }
-    }
-    /// Clear all keeps the island open, in hand and at a card's size, while
-    /// Undo can still bring the notifications back.
-    fn hold_cleared(&mut self) -> Task<Message> {
-        let fits = self.popup_wide == 0. && self.popup_extra <= self.live_extra() + 0.5;
-        if !self.held {
-            // Reopened in hand, at the size of what it shows now.
-            return self.hold_popup();
-        }
-        self.reveal_deadline = None;
-        self.revealed = false;
-        self.leave_deadline = None;
-        match self.popup {
-            Some(id) if !fits => {
-                self.promote_popup = Some(id);
-                self.update(Message::Surface(cosmic::surface::action::destroy_popup(id)))
-            }
-            _ => Task::none(),
         }
     }
     /// Makes a Clear all final: COSMIC dismisses the notifications and they
@@ -2618,7 +2588,7 @@ impl Applet {
                 // The card's width decides how many of the app's own buttons
                 // fit beside Dismiss; Clear all comes last.
                 let mut room = if self.frame().attached {
-                    surface::ATTACHED_WIDTH - 24.
+                    WIDTH - 24.
                 } else {
                     WIDTH - 32.
                 };
@@ -2872,6 +2842,7 @@ impl Applet {
         let palette = self.palette();
         let p = if popup { self.motion.value } else { 0. };
         let live = self.live();
+        let chooser_title = self.chooser && (popup || !self.card_header());
         let recent_only = live && self.listing() && self.notes.is_empty();
         // Open on the shelf, or something dragged over the island.
         let shelf = popup && live && !self.chooser && !self.listing() && self.shelf_shown();
@@ -2885,7 +2856,7 @@ impl Applet {
             )
         } else if live {
             (
-                if self.chooser {
+                if chooser_title {
                     "view-list-symbolic"
                 } else if self.urgent() == Some(system::Source::Power) {
                     "battery-level-10-symbolic"
@@ -3005,17 +2976,13 @@ impl Applet {
         // The cue says when or how far along, so it keeps its full width and
         // the title gives way. This mirrors the title slot in `surface`.
         let compact = COMPACT_WIDTH.min(self.slot_width());
-        // A Standard bar keeps the title line at its resting width.
+        // A narrow Standard slot puts the full header inside the attached card.
         let attached = self.frame().attached;
-        let card_width = if popup && listing {
-            self.popup_wide
-        } else {
-            0.
-        };
-        let slot = if attached {
+        let card_header = popup && self.card_header();
+        let slot = if attached && !card_header {
             compact - 24.
         } else {
-            compact + (WIDTH + card_width - compact) * p - 2. * (12. + 2. * p)
+            compact + (WIDTH - compact) * p - 2. * (12. + 2. * p)
         } - (32. + tools) * p
             - balance * (1. - p)
             - others_width
@@ -3100,7 +3067,7 @@ impl Applet {
                 .flatten()
             {
                 Some(clock) => clock,
-                None => widget::text(if self.chooser {
+                None => widget::text(if chooser_title {
                     "Activities".to_owned()
                 } else {
                     title
@@ -3439,8 +3406,7 @@ impl Applet {
             // The list takes the chooser's place below the title line.
             chooser: self.chooser || listing || panel || shelf,
             extra,
-            extra_width: if popup { self.popup_wide } else { 0. },
-            card_width,
+            card_header,
             tools,
             card_extra: if self.chooser {
                 self.chooser_extra().min(extra)
@@ -3462,7 +3428,7 @@ impl Applet {
             art,
             // Hand the title to the popup after its first frame. Restore it at
             // the exact resting frame before destroying the closing popup.
-            show_content: popup || self.popup.is_none() || self.motion.value == 0.,
+            show_content: popup || self.popup.is_none() || self.motion.value == 0. || self.card_header(),
             children: vec![
                 title.into(),
                 pin,

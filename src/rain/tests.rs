@@ -1,6 +1,20 @@
 use super::*;
 use cosmic::iced::{Event, Length, Rectangle, Size, mouse, window};
 #[test]
+fn glass_history_distinguishes_finishes_from_weather_effects() {
+    let original = Preferences::default();
+    let lens = Preferences {
+        enabled: true,
+        effect: Effect::Lens,
+        ..original.clone()
+    };
+    assert!(original.glass_edit_to(&lens));
+    assert!(lens.glass_edit_to(&Preferences { enabled: false, ..lens.clone() }));
+    assert!(!lens.glass_edit_to(&Preferences { effect: Effect::Rain, ..lens.clone() }));
+    assert!(!lens.glass_edit_to(&lens));
+}
+
+#[test]
 fn rain_gpu_modes_render_distinct_native_pixels() {
     if std::env::var_os("HALCYON_RAIN_GPU_TEST").is_none() {
         return;
@@ -1803,4 +1817,80 @@ fn widget_glass_refracts_only_inside_rounded_panes() {
         dry,
         "hidden widgets leave the wallpaper dry"
     );
+}
+
+#[test]
+fn local_finish_preserves_weather_outside_the_music_pane() {
+    if std::env::var_os("HALCYON_RAIN_GPU_TEST").is_none() {
+        return;
+    }
+    use crate::drawer::Widget;
+    use cosmic::iced::widget::Shader;
+    let (width, height) = (256u32, 160u32);
+    let pixels = image::open(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/assets/looks/evening-wallpaper.jpg"
+    ))
+    .unwrap()
+    .resize_to_fill(width, height, image::imageops::FilterType::Triangle)
+    .to_rgba8();
+    let scene = gpu::Scene::new(crate::desktop::wallpaper::media::Pixels {
+        width,
+        height,
+        rgba: pixels.into_raw(),
+    });
+    let glass = Glass::default().preset(GlassMode::Frosted);
+    scene.set_panes(gpu::Panes {
+        rects: vec![[0.25, 0.25, 0.5, 0.5]],
+        finishes: vec![Some((Some(glass), 60, 0.03))],
+        local_mask: 1,
+        ..Default::default()
+    });
+    let mut native =
+        crate::native_test::Native::with_backend(Size::new(width as f32, height as f32), "wgpu");
+    let theme = cosmic::Theme::dark();
+    for effect in [Effect::Rain, Effect::Snow, Effect::Fog, Effect::Clouds] {
+        let frame = |local| -> cosmic::Element<'_, ()> {
+            let mut preferences = Preferences {
+                enabled: true,
+                effect,
+                ..Default::default()
+            };
+            if local {
+                preferences
+                    .finishes
+                    .local
+                    .insert(Widget::Music, GlassMode::Frosted);
+            }
+            Shader::new(gpu::Program {
+                scene: scene.clone(),
+                preferences,
+                running: false,
+                fixed_time: Some(4.),
+                fade: Default::default(),
+            })
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .into()
+        };
+        let before = native.render(frame(false), &theme);
+        let after = native.render(frame(true), &theme);
+        let mut inside = 0;
+        for (i, (a, b)) in before
+            .chunks_exact(4)
+            .zip(after.chunks_exact(4))
+            .enumerate()
+        {
+            let (x, y) = (i as u32 % width, i as u32 / width);
+            if (64..192).contains(&x) && (40..120).contains(&y) {
+                inside += usize::from(a != b);
+            } else {
+                assert_eq!(a, b, "{effect:?} at ({x},{y})");
+            }
+        }
+        assert!(
+            inside > 2000,
+            "{effect:?} should visibly frost the selected area: {inside}"
+        );
+    }
 }

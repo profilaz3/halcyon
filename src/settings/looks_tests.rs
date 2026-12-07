@@ -117,6 +117,81 @@ fn looks_capture(app: &Settings, native: &mut crate::native_test::Native, name: 
 }
 
 #[test]
+fn looks_keep_constellation_preserves_native_theme_and_wallpaper_through_undo() {
+    let name = "looks_keep_constellation_preserves_native_theme_and_wallpaper_through_undo";
+    if desktop_test_child(
+        name,
+        DesktopEnv {
+            app_config: true,
+            fixture: true,
+            ..Default::default()
+        },
+    ) {
+        return;
+    }
+    let root = isolated_root();
+    let marker = root.join("cosmic-root/system/cosmic/com.system76.CosmicThemeBundle.cosmic-dark.Package/v1/package_id");
+    std::fs::create_dir_all(marker.parent().unwrap()).unwrap();
+    std::fs::write(marker, r#""cosmic-dark""#).unwrap();
+    let mut app = looks_desktop(&root);
+    assert!(app.profiles.installed.constellations);
+    let store = crate::desktop::actions::history_store().unwrap();
+    let name_key = crate::desktop::appearance::theme::theme_key(
+        crate::desktop::appearance::ThemeVariant::Dark,
+        "name",
+    );
+    let name_path = store.user_path(&name_key);
+    std::fs::create_dir_all(name_path.parent().unwrap()).unwrap();
+    std::fs::write(name_path, r#""My Night Sky""#).unwrap();
+    let native = || {
+        let root = store.user_root();
+        [
+            "com.system76.CosmicTheme.Dark",
+            "com.system76.CosmicTheme.Light",
+            "com.system76.CosmicTheme.Dark.Builder",
+            "com.system76.CosmicTheme.Light.Builder",
+            "com.system76.CosmicTheme.Mode",
+            "com.system76.CosmicBackground",
+        ]
+        .map(|ns| {
+            let dir = root.join(ns);
+            dir.is_dir()
+                .then(|| crate::desktop::store::tests::tree(&dir))
+        })
+    };
+    let before = native();
+    looks_select(&mut app, "carbon");
+    looks_send(
+        &mut app,
+        profiles::Message::Parts(profiles::Parts::KeepConstellation),
+    );
+    assert_eq!(
+        app.profiles.constellation_name.as_deref(),
+        Some("My Night Sky")
+    );
+    assert!(!app.profiles.included(Domain::Appearance));
+    assert!(!app.profiles.included(Domain::Wallpaper));
+    assert!(app.profiles.included(Domain::WidgetLayout));
+    let plan = app.profiles.plan().unwrap();
+    assert!(plan.patch().keys().all(
+        |key| !key.namespace().starts_with("com.system76.CosmicTheme")
+            && key.namespace() != "com.system76.CosmicBackground"
+    ));
+    looks_send(&mut app, profiles::Message::Apply);
+    assert!(!app.error, "{}", app.status);
+    let applied = store.latest_change().unwrap().expect("look applied");
+    assert_eq!(native(), before);
+    app.refresh_latest_change();
+    send_settings(&mut app, Message::UndoDesktop);
+    assert!(!app.error, "{}", app.status);
+    assert_ne!(
+        store.latest_change().unwrap().map(|c| c.id),
+        Some(applied.id)
+    );
+    assert_eq!(native(), before);
+}
+
+#[test]
 fn looks_apply_label_counts_the_parts_kept_on() {
     let name = "looks_apply_label_counts_the_parts_kept_on";
     if desktop_test_child(
@@ -1073,8 +1148,8 @@ fn appearance_navigation_preserves_valid_widget_state() {
 /// change, calls the time of day page by its name, and on a fresh install
 /// marks Soft, the style the widgets are drawn in, as Current.
 #[test]
-fn appearance_starts_with_looks_and_names_each_kind_of_choice() {
-    let name = "appearance_starts_with_looks_and_names_each_kind_of_choice";
+fn appearance_starts_with_widget_styles_and_keeps_whole_looks_reachable() {
+    let name = "appearance_starts_with_widget_styles_and_keeps_whole_looks_reachable";
     if desktop_test_child(
         name,
         DesktopEnv {
@@ -1093,21 +1168,19 @@ fn appearance_starts_with_looks_and_names_each_kind_of_choice() {
     send_settings(&mut app, Message::Page(Page::Themes));
     looks_drive(&mut app);
     let mut native = crate::native_test::Native::new(size);
-    // Looks first, on the first screen, with a few of them as pictures.
-    let looks = native.bounds(app.settings_view(), "appearance-looks");
+    // A style is visible immediately. The native bar editors follow the
+    // preview, and whole-desktop replacements are still available below.
     let viewport = native.bounds(app.settings_view(), "settings-viewport");
-    assert!(
-        looks.y + looks.height <= viewport.y + viewport.height,
-        "{looks:?}"
-    );
-    let look = native.bounds(app.settings_view(), "appearance-look-halcyon");
     let soft = native.bounds(app.settings_view(), "preset-theme-soft");
-    assert!(look.y < soft.y, "{look:?} {soft:?}");
+    assert!(soft.y >= viewport.y && soft.y + soft.height <= viewport.y + viewport.height);
+    let dock = native.bounds(app.settings_view(), "style-dock-layout");
+    let look = native.bounds(app.settings_view(), "appearance-look-halcyon");
+    assert!(soft.y < dock.y && dock.y < look.y);
     let text = native.all_text(app.settings_view());
     for line in [
         "A whole new desktop at once: wallpaper, style, widgets, dock and panel",
         "Colors for widgets, windows, the dock and panel",
-        "Shape, type and finish for widgets, dock, panel and Activity island",
+        "Choose the shape, type and finish. Your dock and panel keep their layout.",
         "Time of day",
     ] {
         assert!(text.iter().any(|t| t == line), "{line}: {text:?}");
@@ -1168,13 +1241,13 @@ fn appearance_starts_with_looks_and_names_each_kind_of_choice() {
     assert!(themes.is_some_and(|at| at < 3), "{hits:?}");
     assert!(
         hits.iter()
-            .position(|hit| hit.label == "Style")
+            .position(|hit| hit.label == "Widget style")
             .is_none_or(|at| Some(at) > themes),
         "{hits:?}"
     );
     assert!(
         navigation::search("glass tinted")
             .iter()
-            .any(|hit| hit.label == "Style")
+            .any(|hit| hit.label == "Widget style")
     );
 }

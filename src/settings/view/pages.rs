@@ -27,7 +27,7 @@ impl AppSettingsPage {
 
     pub fn title(self) -> &'static str {
         match self {
-            Self::Home => "Halcyon",
+            Self::Home => "App settings",
             Self::Operation => "Running and startup",
             Self::Interface => "Interface",
             Self::Privacy => "Privacy",
@@ -175,22 +175,25 @@ impl Settings {
         };
         // One column of widgets: the daily trio, then everything else.
         let more = group("More widgets", &Widget::MORE);
-        let visibility = super::group(
+        let controls = super::group(
             None,
-            vec![split(
-                if self.config.widgets_visible {
-                    detail("Show widgets", "Turn off to hide every widget at once")
-                } else {
-                    detail_state("Show widgets", "Widgets are hidden; your choices are kept")
-                },
-                container(toggler(self.config.widgets_visible).on_toggle(Message::Desktop))
-                    .id(cosmic::widget::Id::new("widgets-show-all"))
-                    .into(),
-            )],
+            vec![
+                self.widget_style_link("widgets-choose-style"),
+                split(
+                    if self.config.widgets_visible {
+                        detail("Show widgets", "Turn off to hide every widget at once")
+                    } else {
+                        detail_state("Show widgets", "Widgets are hidden; your choices are kept")
+                    },
+                    container(toggler(self.config.widgets_visible).on_toggle(Message::Desktop))
+                        .id(cosmic::widget::Id::new("widgets-show-all"))
+                        .into(),
+                ),
+            ],
         );
         // How widgets look is set with the rest of the desktop's look; each
         // row says what it is now and opens the section that sets it.
-        let look = container(super::group(Some("Look"), self.widget_look_rows()))
+        let look = container(super::group(Some("Widget details"), self.widget_look_rows()))
             .id(cosmic::widget::Id::new("widgets-look"))
             .into();
         // How widgets behave on the desktop lives with the widgets; Halcyon’s
@@ -207,7 +210,7 @@ impl Settings {
         ))
         .id(cosmic::widget::Id::new("widgets-behave"))
         .into();
-        container(column::with_children(vec![visibility, daily, more, look, behave]).spacing(20))
+        container(column::with_children(vec![controls, daily, more, look, behave]).spacing(20))
             .id(cosmic::widget::Id::new("desktop-widgets"))
             .into()
     }
@@ -800,12 +803,202 @@ impl Settings {
                     }),
                 ),
                 group(Some("Project folders"), roots),
+                self.project_click_settings(),
+                self.project_resume_settings(),
                 self.page_settings_advanced(
                     Page::Projects,
                     vec![self.refresh_control(Widget::Projects)],
                 ),
             ],
         )
+    }
+
+    fn project_resume_settings(&self) -> Element<'_, Message> {
+        let mut rows = vec![switch(
+            "Resume work",
+            "Show a checkout action that opens an editor and terminal together.",
+            self.config.project_resume_enabled,
+            Message::ProjectResumeEnabled,
+        )];
+        if self.config.project_resume_enabled {
+            let installed = self
+                .project_launchers
+                .get_or_init(crate::project_command::installed_launchers);
+            let saved = &self.config.project_resume_editor;
+            let mut editors = crate::project_command::editor_choices(
+                installed,
+                &self.config.project_open_command,
+            );
+            if !saved.is_empty() && !editors.iter().any(|(_, command)| command == saved) {
+                editors.push((format!("Unavailable · {saved}"), saved.clone()));
+            }
+            let automatic = installed
+                .iter()
+                .find(|app| app.is_editor() && app.command == self.config.project_open_command)
+                .map_or_else(
+                    || "Ask on first use".into(),
+                    |app| format!("Follow Open with · {}", app.name),
+                );
+            editors.insert(0, (automatic, String::new()));
+            rows.push(label("Editor", BODY, FG));
+            rows.push(segmented(
+                editors
+                    .into_iter()
+                    .map(|(name, command)| {
+                        (
+                            name,
+                            command == *saved,
+                            Some(Message::ProjectResumeEditor(command)),
+                        )
+                    })
+                    .collect(),
+                self.settings_accent(),
+            ));
+        }
+        self.search_target("project-resume", group(None, rows))
+    }
+
+    fn project_click_settings(&self) -> Element<'_, Message> {
+        let launchers = self
+            .project_launchers
+            .get_or_init(crate::project_command::installed_launchers);
+        let saved = &self.config.project_open_command;
+        let editing = self.project_command_input.as_deref();
+        let custom =
+            editing.is_some() || !launchers.iter().any(|launcher| launcher.command == saved);
+        let accent = self.settings_accent();
+        let choice = |name: &'static str, icon_name, selected, launcher| {
+            let mut parts = vec![
+                icon::from_name(icon_name).size(16).icon().into(),
+                // An installed app is a choice under the searchable “Open with” control.
+                text::body(name).size(14).line_height(1.25).class(text_style(FG)).into(),
+            ];
+            if selected {
+                parts.push(
+                    icon::from_name("object-select-symbolic")
+                        .size(14)
+                        .icon()
+                        .into(),
+                );
+            }
+            button::custom(
+                row::with_children(parts)
+                    .align_y(Alignment::Center)
+                    .spacing(6),
+            )
+            .id(cosmic::widget::Id::new(format!("project-choice-{name}")))
+            .name(name)
+            .selected(selected)
+            .class(nav_style(selected, accent))
+            .padding([7, 10])
+            .on_press(Message::ChooseProjectLauncher(launcher))
+            .into()
+        };
+        let expanded = self.open_sections.contains("project-more-launchers");
+        let mut buttons: Vec<Element<'_, Message>> = Vec::new();
+        let mut extra = 0;
+        for (index, launcher) in launchers.iter().enumerate() {
+            let primary = index < 2 || launcher.command == saved || launcher.name == "Terminal";
+            if launchers.len() > 5 && !primary {
+                extra += 1;
+                if !expanded {
+                    continue;
+                }
+            }
+            buttons.push(choice(
+                launcher.name,
+                launcher.icon,
+                !custom && launcher.command == saved,
+                Some(*launcher),
+            ));
+        }
+        buttons.push(choice(
+            "Custom command",
+            "system-run-symbolic",
+            custom,
+            None,
+        ));
+        if extra > 0 {
+            let wording = if expanded {
+                "Fewer apps".into()
+            } else {
+                format!("More apps ({extra})")
+            };
+            buttons.push(
+                button::text(wording)
+                    .id(cosmic::widget::Id::new("project-more-launchers"))
+                    .on_press(Message::ToggleSection("project-more-launchers"))
+                    .into(),
+            );
+        }
+        // Iced reconciles a wrapping row by position. Keep each slot anonymous so its
+        // named button can move when the list expands or a saved choice becomes visible.
+        let slots = buttons
+            .into_iter()
+            .map(|button| row::with_children([button]).into());
+        let mut fields = vec![
+            row::with_children(slots)
+                .spacing(5)
+                .wrap()
+                .vertical_spacing(5)
+                .into(),
+        ];
+        if custom {
+            let value = editing.unwrap_or(saved);
+            let error = if value.trim().is_empty() {
+                None
+            } else {
+                crate::project_command::arguments(value.trim(), "{path}").err()
+            };
+            let can_save = !value.trim().is_empty() && value.trim() != saved && error.is_none();
+            let input = text_input("code {path}", value)
+                .id(cosmic::widget::Id::new("project-open-command"))
+                .on_input(Message::ProjectCommandInput)
+                .on_submit(|_| Message::SaveProjectCommand)
+                .width(Length::Fill);
+            let mut form = vec![
+                label("Command", BODY, FG),
+                input.into(),
+                label(
+                    "Commands start in the checkout folder. Pass {path} as a separate argument when an app needs the folder name.",
+                    CAPTION,
+                    MUTED,
+                ),
+            ];
+            if editing.is_some() && (value != saved || launchers.iter().any(|l| l.command == saved))
+            {
+                let active = launchers
+                    .iter()
+                    .find(|l| l.command == saved)
+                    .map_or("your saved command", |l| l.name);
+                form.push(label(
+                    format!("Currently opens with {active}."),
+                    CAPTION,
+                    MUTED,
+                ));
+            }
+            if let Some(message) = error {
+                form.push(label(message, CAPTION, super::desktop::ERROR));
+            }
+            if editing.is_some() {
+                form.push(
+                    row::with_children(vec![
+                        button::suggested("Save command")
+                            .on_press_maybe(can_save.then_some(Message::SaveProjectCommand))
+                            .into(),
+                        button::text("Cancel")
+                            .on_press(Message::CancelProjectCommand)
+                            .into(),
+                    ])
+                    .spacing(6)
+                    .into(),
+                );
+            }
+            fields.push(column::with_children(form).spacing(6).into());
+        }
+        container(group(Some("Open with"), fields))
+            .id(cosmic::widget::Id::new("project-open-with"))
+            .into()
     }
 
     pub(super) fn refresh_control(&self, widget: Widget) -> Element<'_, Message> {
@@ -1645,7 +1838,15 @@ impl Settings {
             ));
         }
         let content = vec![
-            switch("24-hour time", "Show 14:00 instead of 2:00 PM", clock.format_24h, Message::ClockFormat),
+            self.search_target(
+                "clock-time-format",
+                switch(
+                    "24-hour time",
+                    "Show 14:00 instead of 2:00 PM",
+                    clock.format_24h,
+                    Message::ClockFormat,
+                ),
+            ),
             switch("Show the date", "", clock.show_date, Message::ClockDate),
         ];
         let scene_row = clock.depth || self.picture_wallpaper();
@@ -1860,7 +2061,10 @@ impl Settings {
                 false,
             ));
         column::with_children(vec![
-            heading("Halcyon", "How Halcyon starts, updates and behaves."),
+            heading(
+                Page::General.nav_title(),
+                "How Halcyon starts, updates and behaves.",
+            ),
             halcyon.into(),
         ])
         .spacing(16)

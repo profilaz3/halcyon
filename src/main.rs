@@ -23,6 +23,7 @@ mod moments;
 #[cfg(test)]
 mod native_test;
 mod paths;
+mod project_command;
 mod providers;
 mod rain;
 mod recipes;

@@ -14,7 +14,11 @@ use cosmic::iced::Point;
 use cosmic::iced::widget::{pin, stack};
 use cosmic::widget::responsive;
 
+#[cfg(test)]
+mod cover_capture;
 mod discovery;
+mod glass;
+pub(super) use glass::glass_layer;
 mod looks;
 /// Reasons shown before the rest is counted.
 mod mix;
@@ -72,13 +76,10 @@ fn bundled_name(profile: &crate::desktop::profiles::Profile) -> Option<&str> {
     }
 }
 mod images;
-#[cfg(test)]
-pub(in crate::settings) use images::prepare as prepare_look_images;
 /// A look's tile when Halcyon's pictures aren't installed.
 pub(in crate::settings) const PICTURE_MISSING: &str = "Picture not installed";
-pub(in crate::settings) use images::{load as load_look_images, ready as look_images_ready};
-pub(super) fn look_image(id: &str, wallpaper: bool) -> Option<cosmic::widget::image::Handle> {
-    images::look(id, wallpaper)
+pub(super) fn look_image(id: &str) -> Option<cosmic::widget::image::Handle> {
+    images::look(id)
 }
 fn bundled_handle(name: &str) -> Option<cosmic::widget::image::Handle> {
     images::bundled(name)
@@ -259,8 +260,14 @@ pub(in crate::settings) fn card_at<'a>(
         };
         let source = [(size[0] / scale).max(1.), (size[1] / scale).max(1.)];
         return super::sample::thumbnail(
-            crate::app::settings_recipe_preview(config, recipe, false, source)
-                .map(|_| Message::Preview),
+            crate::app::settings_recipe_preview_at(
+                config,
+                recipe,
+                false,
+                source,
+                now.unwrap_or_else(chrono::Local::now),
+            )
+            .map(|_| Message::Preview),
             source,
             size,
         );
@@ -472,172 +479,154 @@ pub(in crate::settings) fn card_at<'a>(
         .into()
 }
 
-/// The selected theme as a small window without words: its surfaces,
-/// accent, corners, outline and title dots, with an accent pill and quiet
-/// lines where the text would be. Sized for the miniature.
+/// A miniature Files window, rendered in the candidate window palette.
 pub(super) fn schematic_window<'a>(preview: Preview, size: [f32; 2]) -> Element<'a, Message> {
     schematic_window_with(preview, size, 3)
 }
 
-/// [`schematic_window`] with `buttons` title buttons (close always last,
-/// in the accent).
 pub(super) fn schematic_window_with<'a>(
     preview: Preview,
     size: [f32; 2],
     buttons: usize,
 ) -> Element<'a, Message> {
-    let [width, height] = size;
-    let pad = (height / 10.).clamp(4., 8.);
-    let gap = (height / 14.).clamp(3., 6.);
-    let inset = (height / 16.).clamp(3., 6.);
-    let dot = (height / 14.).clamp(4., 8.);
-    let bar = (height / 26.).clamp(2., 4.);
-    let pill = (height / 9.).clamp(5., 10.);
-    let radius_s = preview.radius_s.min(pill / 2.);
-    let faint = |tone, alpha: f32| {
-        let tone = color(tone);
-        Color {
-            a: tone.a * alpha,
-            ..tone
-        }
+    window_sample(preview, size, [buttons >= 3, buttons >= 2], false)
+}
+
+fn window_sample<'a>(
+    preview: Preview,
+    [width, height]: [f32; 2],
+    title_controls: [bool; 2],
+    document: bool,
+) -> Element<'a, Message> {
+    let pad = (width * 0.04).clamp(2., 8.);
+    let ink = color(preview.on_background);
+    let accent = color(preview.accent);
+    let title_ink = color(preview.on_primary);
+    let glyph = |name, size, tone| {
+        icon::from_name(name).symbolic(true).size(size).icon()
+            .class(cosmic::theme::Svg::custom(move |_| {
+                cosmic::iced::widget::svg::Style { color: Some(tone) }
+            })).into()
     };
-    let block = |width: f32, height: f32, tone: Color, radius: f32| -> Element<'a, Message> {
-        fill(
-            cosmic::iced::widget::space()
-                .width(width.max(1.))
-                .height(height)
-                .into(),
-            tone,
-            Color::TRANSPARENT,
-            0.,
-            radius,
-        )
-        .into()
-    };
-    let mut title: Vec<Element<'a, Message>> = vec![
-        if width >= 170. {
-            label("Files", 11., color(preview.on_background))
+    let icon_size = (height * 0.12).clamp(6., 14.) as u16;
+    let mut header = vec![glyph(
+        if document {
+            "text-x-generic-symbolic"
         } else {
-            block(
-                width * 0.22,
-                bar,
-                faint(preview.on_background, 0.45),
-                bar / 2.,
-            )
+            "folder-symbolic"
         },
-        cosmic::iced::widget::space().width(Length::Fill).into(),
-    ];
-    for _ in 1..buttons.max(1) {
-        title.push(block(dot, dot, faint(preview.on_background, 0.5), dot / 2.));
+        icon_size,
+        title_ink,
+    )];
+    if width >= 86. {
+        header.push(line(if document { "Notes" } else { "Files" }, 10., title_ink));
     }
-    title.push(block(dot, dot, color(preview.accent), dot / 2.));
-    let title_bar = row::with_children(title)
-        .spacing(dot * 0.6)
-        .align_y(Alignment::Center);
-    let inner = (width - 2. * pad - gap).max(2.);
-    let side = inner * 0.4;
-    let main = inner - side;
-    let line_in = |panel: f32, fraction: f32| (panel - 2. * inset) * fraction;
-    let sidebar = fill(
-        column::with_children(vec![
-            if width >= 170. {
+    header.push(cosmic::widget::space().width(Length::Fill).into());
+    if width >= 105. {
+        for (name, visible) in ["window-minimize-symbolic", "window-maximize-symbolic"]
+            .into_iter().zip(title_controls)
+        {
+            if visible {
+                header.push(glyph(name, icon_size.min(10), title_ink));
+            }
+        }
+    }
+    header.push(glyph("window-close-symbolic", icon_size.min(10), title_ink));
+    let radius = preview.radius_m.min(width.min(height) * 0.12);
+    let header_color = color(preview.primary);
+    let header = container(row::with_children(header).spacing(3).align_y(Alignment::Center))
+        .class(cosmic::theme::Container::custom(move |_| cosmic::iced::widget::container::Style {
+            background: Some(header_color.into()),
+            border: Border { radius: cosmic::iced::border::top(radius), ..Default::default() },
+            ..Default::default()
+        }))
+        .padding([2., pad])
+        .width(Length::Fill);
+    let mut body = Vec::new();
+    if document {
+        for (fraction, tone) in [(0.52, accent), (0.83, ink), (0.70, ink), (0.42, ink)] {
+            let tone = Color {
+                a: tone.a * 0.55,
+                ..tone
+            };
+            body.push(
                 fill(
-                    label("Home", 10., color(preview.on_accent)),
-                    color(preview.accent),
+                    cosmic::widget::space().into(),
+                    tone,
                     Color::TRANSPARENT,
                     0.,
-                    radius_s,
+                    1.,
                 )
-                .padding([3, 5])
-                .width(Length::Fill)
-                .into()
-            } else {
-                block(line_in(side, 1.), pill, color(preview.accent), radius_s)
-            },
-            if width >= 170. {
-                column::with_children(vec![
-                    line("Documents", 10., color(preview.on_primary)),
-                    line("Pictures", 10., color(preview.on_primary)),
-                    line("Downloads", 10., color(preview.on_primary)),
-                ])
-                .spacing(6)
-                .into()
-            } else {
-                block(
-                    line_in(side, 0.65),
-                    bar,
-                    faint(preview.on_primary, 0.4),
-                    bar / 2.,
-                )
-            },
-        ])
-        .spacing(gap)
-        .into(),
-        color(preview.primary),
-        Color::TRANSPARENT,
-        0.,
-        radius_s,
-    )
-    .padding(inset)
-    .width(side)
-    .height(Length::Fill);
-    let card = fill(
-        column::with_children(vec![
-            if width >= 170. {
-                column::with_children(vec![
-                    line("Recent files", 11., color(preview.on_secondary)),
-                    cosmic::widget::space().height(4).into(),
-                    line("Design notes", 10., color(preview.on_secondary)),
-                    line("Ideas.txt", 10., faint(preview.on_secondary, 0.75)),
-                    line("Screenshots", 10., faint(preview.on_secondary, 0.75)),
-                ])
-                .spacing(6)
-                .into()
-            } else {
-                block(
-                    line_in(main, 0.8),
-                    bar,
-                    faint(preview.on_secondary, 0.6),
-                    bar / 2.,
-                )
-            },
-            block(
-                line_in(main, 0.55),
-                bar,
-                faint(preview.on_secondary, 0.35),
-                bar / 2.,
-            ),
-        ])
-        .spacing(gap)
-        .into(),
-        color(preview.secondary),
-        Color::TRANSPARENT,
-        0.,
-        radius_s,
-    )
-    .padding(inset)
-    .width(main)
-    .height(Length::Fill);
-    fill(
-        column::with_children(vec![
-            title_bar.into(),
-            row::with_children(vec![sidebar.into(), card.into()])
-                .spacing(gap)
-                .height(Length::Fill)
+                .width(((width - 2. * pad) * fraction).max(1.))
+                .height(2.)
                 .into(),
-        ])
-        .spacing(gap)
-        .into(),
-        color(preview.background),
-        color(preview.outline),
-        (preview.outline_width as f32).clamp(0., 3.),
-        preview.radius_m.min(height / 6.),
-    )
-    .padding(pad)
-    .width(width)
-    .height(height)
-    .clip(true)
-    .into()
+            );
+        }
+    } else {
+        let folders = [
+            ("folder-documents-symbolic", "Documents"),
+            ("folder-pictures-symbolic", "Pictures"),
+            ("folder-download-symbolic", "Downloads"),
+        ];
+        let count = (((height - f32::from(icon_size) - pad * 2. - 5.) / (f32::from(icon_size) + 3.)).floor() as usize).clamp(1, folders.len());
+        if width >= 170. && height >= 64. {
+            let tiles = folders.into_iter().map(|(name, title)| {
+                let glyph_size = (height * 0.24).clamp(14., 25.) as u16;
+                column::with_children(vec![glyph(name, glyph_size, accent), line(title, 9., ink)])
+                    .spacing(4)
+                    .width(Length::FillPortion(1))
+                    .align_x(Alignment::Center)
+                    .into()
+            });
+            body.push(row::with_children(tiles).width(Length::Fill).into());
+        } else if width < 76. {
+            body.push(
+                row::with_children(
+                    folders
+                        .iter()
+                        .take(if width < 42. { 1 } else { 2 })
+                        .map(|(name, _)| glyph(*name, icon_size, accent)),
+                )
+                .spacing(4)
+                .into(),
+            );
+        } else {
+            for (name, title) in &folders[..count] {
+                body.push(
+                    row::with_children(vec![glyph(*name, icon_size, accent), line(*title, 10., ink)])
+                        .spacing(5)
+                        .align_y(Alignment::Center)
+                        .into(),
+                );
+            }
+        }
+    }
+    let content = column::with_children(vec![
+        header.into(),
+        container(column::with_children(body).spacing(3))
+            .align_y(Alignment::Center)
+            .height(Length::Fill)
+            .padding([pad * 0.65, pad])
+            .into(),
+    ]);
+    container(content)
+        .padding((preview.outline_width as f32).clamp(0., 1.))
+        .width(width.max(1.))
+        .height(height.max(1.))
+        .clip(true)
+        .class(cosmic::theme::Container::custom(move |_| {
+            cosmic::iced::widget::container::Style {
+                background: Some(color(preview.background).into()),
+                icon_color: Some(ink),
+                border: Border {
+                    color: color(preview.outline),
+                    width: (preview.outline_width as f32).clamp(0., 1.),
+                    radius: radius.into(),
+                },
+                ..Default::default()
+            }
+        }))
+        .into()
 }
 
 impl Settings {
@@ -790,7 +779,7 @@ impl Settings {
             let scale = (available.width.max(1.) / screen_size[0].max(1.))
                 .min(available.height.max(1.) / screen_size[1].max(1.));
             let screen = [screen_size[0] * scale, screen_size[1] * scale];
-            let wallpaper = if current {
+            let picture = if current {
                 editor.home_image()
             } else {
                 editor.backdrop_image().or_else(|| {
@@ -802,8 +791,8 @@ impl Settings {
                         editor.home_image()
                     }
                 })
-            }
-            .map(|handle| {
+            };
+            let wallpaper = picture.map(|handle| {
                 cosmic::widget::image(handle.clone())
                     .width(screen[0])
                     .height(screen[1])
@@ -869,6 +858,7 @@ impl Settings {
                     )
                 })
                 .collect();
+            layers.extend(glass_layer(picture, &config, &layout, screen));
             let mut icon_area = None;
             let mut window_area = None;
             if looks {
@@ -1010,14 +1000,20 @@ impl Settings {
             ));
             if let Some(domain) = highlight {
                 let ring = self.settings_accent();
+                let bands = super::desktop::preview::bar_bands(
+                    self.desktop.islands.installation.installed(),
+                    &self.desktop.catalog,
+                    &bar_refs,
+                    screen,
+                    scale,
+                );
                 for area in looks::part_areas(
                     domain,
-                    &bar_refs,
+                    &bands,
                     &widget_areas,
                     window_area,
                     icon_area,
                     screen,
-                    scale,
                 ) {
                     layers.push(looks::ring(area, ring, 8.));
                 }
@@ -1076,13 +1072,20 @@ impl Settings {
 
     /// A miniature desktop: the look's wallpaper (or style colors) with its
     /// widget cards where the layout puts them.
-    pub(crate) fn preset_thumbnail<'a>(
-        &'a self,
-        preset: &'a Preset,
+    pub(crate) fn preset_thumbnail(
+        &self,
+        preset: &Preset,
         height: f32,
-    ) -> Element<'a, Message> {
-        // Render the actual recipe. The old baked desktop images all used
-        // one composition, so they cannot represent purpose-led setups.
+    ) -> Element<'static, Message> {
+        if let Some(cover) = images::starter_cover(preset.id) {
+            return cosmic::widget::image(cover)
+                .width(Length::Fill)
+                .height(height)
+                .content_fit(cosmic::iced::ContentFit::Contain)
+                .border_radius(6.)
+                .into();
+        }
+        // Complete setups illustrate their widget layout and available panel implementation.
         let starter =
             !preset.profile.appearance_only && preset.id != crate::desktop::profiles::CLEAN;
         let installed = self.desktop.islands.installation.installed();
@@ -1113,7 +1116,7 @@ impl Settings {
         specimen.widget_displays.clear();
         let geometry = scene_geometry(specimen, &config);
         // A starter look shows its own wallpaper; a style shows its colors.
-        let wallpaper = look_image(preset.id, true)
+        let wallpaper = look_image(preset.id)
             .or_else(|| bundled_name(&preset.profile).and_then(bundled_handle))
             .or_else(|| {
                 family
@@ -1121,6 +1124,9 @@ impl Settings {
                     .then(|| self.profiles.home_image().cloned())
                     .flatten()
             });
+        let id = preset.id;
+        let dock_autohide = preset.profile.dock.as_ref().and_then(|dock| dock.autohide);
+        let applets = has_islands.then(|| self.profiles.installed.applets.clone());
         responsive(move |bounds| {
             let scale = (bounds.width / geometry.screen[0]).min(bounds.height / geometry.screen[1]);
             let screen = [geometry.screen[0] * scale, geometry.screen[1] * scale];
@@ -1183,7 +1189,7 @@ impl Settings {
                 } else {
                     Color::from_rgba(0.08, 0.09, 0.11, 0.92)
                 };
-                if has_islands && let Some(draft) = &panel {
+                if let (Some(applets), Some(draft)) = (&applets, &panel) {
                     let mut draft = draft.clone();
                     draft.set_background(crate::desktop::panels::Background::Color([
                         bar_fill.r, bar_fill.g, bar_fill.b,
@@ -1191,7 +1197,7 @@ impl Settings {
                     let rendered = super::desktop::preview::bars(
                         installed,
                         vec![&draft],
-                        &self.profiles.installed.applets,
+                        applets,
                         None,
                         screen,
                         scale,
@@ -1202,7 +1208,7 @@ impl Settings {
                         container(stack(rendered).width(screen[0]).height(screen[1]))
                             .id(cosmic::widget::Id::new(format!(
                                 "starter-islands-panel-{}",
-                                preset.id
+                                id
                             )))
                             .into(),
                     );
@@ -1221,14 +1227,14 @@ impl Settings {
                         )
                         .id(cosmic::widget::Id::new(format!(
                             "starter-standard-panel-{}",
-                            preset.id
+                            id
                         ))))
                         .position(Point::ORIGIN)
                         .into(),
                     );
                 }
                 if !matches!(
-                    preset.profile.dock.as_ref().and_then(|d| d.autohide),
+                    dock_autohide,
                     Some(crate::desktop::panels::AutoHide::Always)
                 ) {
                     layers.push(
@@ -1623,6 +1629,12 @@ impl Settings {
         column::with_children(rows).spacing(6).into()
     }
 
+    fn previewing_starter_theme(&self) -> bool {
+        self.profiles.mix.is_none()
+            && matches!(self.profiles.selection(), Selection::Preset(id)
+                if crate::desktop::profiles::STARTER_THEMES.contains(id))
+    }
+
     /// The selection: miniature, name and actions, parts to include, what
     /// blocks it, missing components and (on demand) every change.
     fn selection_scene(&self) -> Element<'_, Message> {
@@ -1690,6 +1702,14 @@ impl Settings {
                     .id(cosmic::widget::Id::new("desktop-scene"))
                     .into(),
             );
+            if looks && self.previewing_starter_theme() {
+                content.push(label(
+                    "Choose Now to compare with your desktop. Your widgets, dock and panel keep their layout.",
+                    12.,
+                    MUTED,
+                ));
+                return column::with_children(content).spacing(12).into();
+            }
             if looks && let (Some(preview), Some(profile)) = (&shown, editor.profile()) {
                 let config = preview
                     .config
@@ -2213,27 +2233,52 @@ impl Settings {
             .align_y(Alignment::Center)
             .into(),
         ];
-        let current = looks::matching_parts(profile, |domain| editor.included(domain));
-        rows.push(
-            row::with_children(
-                crate::settings::profiles::Parts::ALL
-                    .into_iter()
-                    .map(|choice| {
-                        let selected = current == Some(choice);
-                        button::custom(label(choice.title(), 12., FG))
-                            .class(nav_style(selected, accent))
-                            .selected(selected)
-                            .padding([5, 10])
-                            .id(cosmic::widget::Id::new(choice.id()))
-                            .on_press(edit(Edit::Parts(choice)))
-                            .into()
-                    })
-                    .collect::<Vec<_>>(),
-            )
-            .spacing(6)
-            .wrap()
-            .into(),
-        );
+        if !self.previewing_starter_theme() {
+            use crate::settings::profiles::Parts;
+            let offers_constellation = editor.installed.constellations
+                && domains
+                    .iter()
+                    .any(|domain| !Parts::KeepConstellation.includes(*domain))
+                && domains
+                    .iter()
+                    .any(|domain| Parts::KeepConstellation.includes(*domain));
+            let choices = Parts::ALL
+                .into_iter()
+                .filter(|choice| *choice != Parts::KeepConstellation || offers_constellation);
+            let current =
+                looks::matching_parts(profile, choices.clone(), |domain| editor.included(domain));
+            rows.push(
+                row::with_children(
+                    choices
+                        .map(|choice| {
+                            let selected = current == Some(choice);
+                            button::custom(label(choice.title(), 12., FG))
+                                .class(nav_style(selected, accent))
+                                .selected(selected)
+                                .padding([5, 10])
+                                .id(cosmic::widget::Id::new(choice.id()))
+                                .on_press(edit(Edit::Parts(choice)))
+                                .into()
+                        })
+                        .collect::<Vec<_>>(),
+                )
+                .spacing(6)
+                .wrap()
+                .into(),
+            );
+            if current == Some(Parts::KeepConstellation) {
+                let name = editor
+                    .constellation_name
+                    .as_deref()
+                    .unwrap_or("your current Constellation");
+                rows.push(label(format!("COSMIC keeps the colors and wallpaper from {name}. Halcyon applies the parts selected below."), 13., MUTED));
+                rows.push(
+                    button::text("Choose a Constellation in COSMIC Settings")
+                        .on_press(Message::OpenDesktop("appearance"))
+                        .into(),
+                );
+            }
+        }
         // On a short window each chip is one line, so every part shows
         // without scrolling.
         let short = self.window.height > 0. && self.window.height < 760.;
@@ -2775,6 +2820,7 @@ impl Settings {
                     .filter(|domain| editor.included(*domain))
                     .count();
                 match (on, total) {
+                    (on, total) if on == total && self.previewing_starter_theme() => "Apply theme".into(),
                     (_, 1) => "Apply look".into(),
                     (on, total) if on == total => format!("Apply all {total} parts"),
                     (on, total) => format!("Apply {on} of {total} parts"),
@@ -3132,32 +3178,29 @@ mod image_tests {
     #[test]
     fn look_handles_reuse_the_same_decoded_pixels() {
         use cosmic::widget::image::Handle;
-        images::prepare();
         for id in ["halcyon", "calm", "evening", "focus", "paper", "rose"] {
-            for wallpaper in [false, true] {
-                let first = look_image(id, wallpaper).unwrap();
-                let second = look_image(id, wallpaper).unwrap();
-                assert_eq!(first.id(), second.id());
-                let (
-                    Handle::Rgba {
-                        pixels: a,
-                        width,
-                        height,
-                        ..
-                    },
-                    Handle::Rgba { pixels: b, .. },
-                ) = (&first, &second)
-                else {
-                    panic!("decoded pixels");
-                };
-                assert_eq!(
-                    a.as_ptr(),
-                    b.as_ptr(),
-                    "handles share the only cached pixel buffer"
-                );
-                assert_eq!(a.len(), *width as usize * *height as usize * 4);
-            }
+            let first = look_image(id).unwrap();
+            let second = look_image(id).unwrap();
+            assert_eq!(first.id(), second.id());
+            let (
+                Handle::Rgba {
+                    pixels: a,
+                    width,
+                    height,
+                    ..
+                },
+                Handle::Rgba { pixels: b, .. },
+            ) = (&first, &second)
+            else {
+                panic!("decoded pixels");
+            };
+            assert_eq!(
+                a.as_ptr(),
+                b.as_ptr(),
+                "handles share the only cached pixel buffer"
+            );
+            assert_eq!(a.len(), *width as usize * *height as usize * 4);
         }
-        assert!(look_image("unknown", true).is_none());
+        assert!(look_image("unknown").is_none());
     }
 }

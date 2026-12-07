@@ -4,7 +4,7 @@
 //! the desktop's own value when it is left out.
 use super::*;
 use crate::desktop::desktop_icons::DesktopIcons;
-use crate::desktop::panels::{Anchor, AutoHide, PanelDraft, PanelKind};
+use crate::desktop::panels::{Anchor, AutoHide, PanelKind};
 use crate::desktop::profiles::{IconShape, PanelLook, Profile};
 use crate::settings::profiles::{Parts, Preview as ScenePreview};
 
@@ -42,6 +42,16 @@ pub(super) fn picture_title(name: &str) -> String {
 }
 
 fn bar_note(look: &PanelLook, kind: PanelKind) -> Vec<String> {
+    if look.colors_only() {
+        let mut items = Vec::new();
+        if look.background.is_some() {
+            items.push("background color".into());
+        }
+        if let Some(opacity) = look.opacity {
+            items.push(format!("{:.0}% opacity", opacity * 100.));
+        }
+        return items;
+    }
     let mut items = Vec::new();
     if kind == PanelKind::Panel && look.islands.as_ref().is_some_and(|islands| islands.enabled) {
         items.push("islands".to_string());
@@ -181,10 +191,11 @@ pub(super) fn part_note(profile: &Profile, domain: Domain) -> String {
 /// The quick choice that matches the parts now included, if any.
 pub(super) fn matching_parts(
     profile: &Profile,
+    mut choices: impl Iterator<Item = Parts>,
     included: impl Fn(Domain) -> bool,
 ) -> Option<Parts> {
     let domains = profile.domains();
-    Parts::ALL.into_iter().find(|choice| {
+    choices.find(|choice| {
         domains
             .iter()
             .all(|domain| choice.includes(*domain) == included(*domain))
@@ -455,9 +466,10 @@ pub(super) fn window_pair<'a>(
             .unwrap_or(default)
     };
     let hint = flag(Behavior::ActiveHint, true);
-    let buttons = 1
-        + usize::from(flag(Behavior::ShowMinimize, true))
-        + usize::from(flag(Behavior::ShowMaximize, true));
+    let title_controls = [
+        flag(Behavior::ShowMinimize, true),
+        flag(Behavior::ShowMaximize, true),
+    ];
     let zoom = (scale * 2.).max(0.3);
     let gap = if inner == 0 {
         0.
@@ -474,10 +486,11 @@ pub(super) fn window_pair<'a>(
     };
     let radius = colors.radius_m.min(size[1] / 6.);
     let accent = color(colors.accent);
-    let focused = container(super::schematic_window_with(
+    let focused = container(super::window_sample(
         colors.clone(),
         [first - 2. * ring, size[1] - 2. * ring],
-        buttons,
+        title_controls,
+        false,
     ))
     .padding(ring)
     .class(cosmic::theme::Container::custom(move |_| {
@@ -490,7 +503,7 @@ pub(super) fn window_pair<'a>(
             ..Default::default()
         }
     }));
-    let other = super::schematic_window_with(colors, [second, size[1]], buttons);
+    let other = super::window_sample(colors, [second, size[1]], title_controls, true);
     let mut pair = container(
         row::with_children(vec![focused.into(), other])
             .spacing(gap)
@@ -564,16 +577,14 @@ pub(super) fn ring<'a>(area: Rect, accent: Color, radius: f32) -> Element<'a, Me
 /// Where each part sits on the miniature, for the ring.
 pub(super) fn part_areas(
     domain: Domain,
-    bars: &[&PanelDraft],
+    bands: &[(PanelKind, Point, [f32; 2])],
     widgets: &[Rect],
     windows: Option<Rect>,
     icons: Option<Rect>,
     screen: [f32; 2],
-    scale: f32,
 ) -> Vec<Rect> {
     let band = |kind: PanelKind| {
-        super::super::desktop::preview::bar_bands(bars, screen, scale)
-            .into_iter()
+        bands.iter().copied()
             .filter(move |(bar, _, _)| *bar == kind)
             .map(|(_, at, size)| (at, size))
     };

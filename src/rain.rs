@@ -77,6 +77,23 @@ pub struct Preferences {
     pub quality: Quality,
     pub pause_on_battery: bool,
 }
+impl Preferences {
+    /// Whether this edit changes only the widget lens or its saved finishes.
+    pub(crate) fn glass_edit_to(&self, next: &Self) -> bool {
+        if self == next {
+            return false;
+        }
+        let mut allowed = self.clone();
+        allowed.finishes = next.finishes.clone();
+        allowed.glass = next.glass;
+        if next.effect == Effect::Lens {
+            allowed.enabled = next.enabled;
+            allowed.effect = next.effect;
+            allowed.refraction = next.refraction;
+        }
+        allowed == *next
+    }
+}
 impl Default for Preferences {
     fn default() -> Self {
         Self {
@@ -159,7 +176,7 @@ impl Preferences {
         draft
     }
     pub fn reflects_pointer(&self) -> bool {
-        self.enabled
+        self.finishes.local.values().any(|mode| *mode == GlassMode::Polished) || self.enabled
             && self.effect == Effect::Lens
             && (self.glass.is_none_or(|g| g.mode == GlassMode::Polished)
                 || self.finishes.links.keys().any(|w| {
@@ -198,7 +215,7 @@ impl Preferences {
     }
     /// An effect may play: one is chosen, or the weather may pick one.
     pub fn wanted(&self) -> bool {
-        self.enabled || self.weather
+        self.enabled || self.weather || !self.finishes.local.is_empty()
     }
     /// Reduce motion, an unknown session, lock, sleep or (when asked) battery
     /// stop every effect at once, whoever chose it.

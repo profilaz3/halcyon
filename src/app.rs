@@ -66,6 +66,16 @@ pub(crate) fn settings_recipe_preview(
     missing: bool,
     size: [f32; 2],
 ) -> cosmic::Element<'static, Message> {
+    settings_recipe_preview_at(config, recipe, missing, size, chrono::Local::now())
+}
+
+pub(crate) fn settings_recipe_preview_at(
+    config: &Config,
+    recipe: &crate::recipes::Recipe,
+    missing: bool,
+    size: [f32; 2],
+    now: chrono::DateTime<chrono::Local>,
+) -> cosmic::Element<'static, Message> {
     if recipe.tool() {
         return crate::tools::cards::recipe::miniature(
             config,
@@ -85,7 +95,6 @@ pub(crate) fn settings_recipe_preview(
         longitude: 0.,
         timezone: None,
     });
-    let now = chrono::Local::now();
     if recipe.kind == crate::recipes::Kind::Clock {
         clock::view_context(
             &config,
@@ -97,7 +106,7 @@ pub(crate) fn settings_recipe_preview(
             crate::widget_presentation::Context::LocalPreview,
         )
     } else if recipe.kind == crate::recipes::Kind::Calendar {
-        recipe::calendar::sample(&config, recipe, missing, size)
+        recipe::calendar::sample(&config, recipe, missing, size, now)
     } else if recipe.kind == crate::recipes::Kind::System {
         recipe::system::sample(&config, recipe, missing, size)
     } else if missing {
@@ -137,6 +146,7 @@ pub(crate) fn settings_clock_face_rows(
 mod activity;
 mod history;
 mod layout;
+mod finish_menu;
 mod panel;
 mod peek;
 mod projects;
@@ -271,7 +281,8 @@ pub enum Message {
     SidebarPress(Widget),
     Pointer(window::Id, cosmic::iced::mouse::Event),
     SurfaceResized(window::Id, cosmic::iced::Size),
-    ToggleProject(String),
+    ProjectExpanded(String, bool),
+    ReadProjectGroup(String),
     ToggleEarlier,
     RefreshProjects,
     Projects(Vec<String>, Result<ProjectsData, String>),
@@ -293,6 +304,9 @@ pub enum Message {
     Today,
     RefreshCalendar,
     Open(String),
+    OpenCheckout(String),
+    ResumeCheckout(String),
+    ResumeWithEditor(String),
     AgendaLink(Widget, String),
     Settings,
     WeatherSettings,
@@ -488,7 +502,8 @@ pub struct Cards {
     next_projects: Instant,
     peek: Option<peek::Peek>,
     reading_window: Option<(window::Id, Widget)>,
-    expanded_projects: std::collections::BTreeSet<String>,
+    resume_picker: Option<projects::ResumePicker>,
+    project_disclosures: std::collections::BTreeMap<String, bool>,
     config: Config,
     /// The system's “enable animations” (Accessibility › Reduce motion off).
     /// While it is off, the loaded config is read with every motion
@@ -553,6 +568,7 @@ pub struct Cards {
     notice: Option<Notice>,
     /// The open widget menu: its popup and the widget it's for.
     menu: Option<(window::Id, Widget)>,
+    finish_menu: finish_menu::State,
     interacting_tool: Option<Widget>,
     recovery_details: bool,
     /// Restarting into an update once the desktop is left alone.
@@ -633,7 +649,8 @@ impl cosmic::Application for Cards {
             next_projects: Instant::now(),
             peek: None,
             reading_window: None,
-            expanded_projects: Default::default(),
+            resume_picker: None,
+            project_disclosures: Default::default(),
             config,
             sampler: Sampler::default(),
             metrics: Metrics::default(),
@@ -685,6 +702,7 @@ impl cosmic::Application for Cards {
             edge: Default::default(),
             notice: None,
             menu: None,
+            finish_menu: Default::default(),
             interacting_tool: None,
             recovery_details: false,
             restart: Default::default(),
@@ -1988,6 +2006,14 @@ impl Cards {
                     };
                 }
                 if self.menu.is_some_and(|(menu, _)| menu == id) {
+                    if self.finish_menu.open && key == cosmic::iced::keyboard::Key::Named(cosmic::iced::keyboard::key::Named::Tab) {
+                        use cosmic::iced::advanced::widget::operation::{focusable, scoped};
+                        return if modifiers.shift() {
+                            cosmic::iced::runtime::task::widget(scoped("music-finish-controls".into(), focusable::focus_previous()))
+                        } else {
+                            cosmic::iced::runtime::task::widget(scoped("music-finish-controls".into(), focusable::focus_next()))
+                        };
+                    }
                     if matches!(
                         key,
                         cosmic::iced::keyboard::Key::Named(
@@ -2021,6 +2047,7 @@ impl Cards {
             Message::Unfocused(_) => self.note_focus_lost(),
             Message::PointerLeft(_) => self.note_pointer_left(),
             Message::ReadingDetails(widget) => {
+                self.resume_picker = None;
                 self.calendar_details = None;
                 let read = if widget == Widget::Folder {
                     self.tools.folder_reading = None;
@@ -2031,6 +2058,7 @@ impl Cards {
                 Task::batch([self.open_reading(widget), read])
             }
             Message::CloseReading => {
+                self.resume_picker = None;
                 self.calendar_details = None;
                 self.reading_window.take().map_or_else(Task::none, |(id, _)| window::close(id))
             }
@@ -2043,10 +2071,12 @@ impl Cards {
                     .is_some_and(|(reading, _)| reading == id)
                 {
                     self.reading_window = None;
+                    self.resume_picker = None;
                     self.calendar_details = None;
                 }
                 if self.menu.is_some_and(|(menu, _)| menu == id) {
                     self.menu = None;
+                    self.finish_menu.close();
                 }
                 Task::none()
             }
@@ -2102,15 +2132,24 @@ impl Cards {
                     Task::none()
                 }
             }
-            Message::ToggleProject(id) => {
+            Message::ReadProjectGroup(id) => {
                 if self
                     .projects
                     .as_ref()
                     .is_some_and(|data| projects::has_group(&data.projects, &id))
                 {
-                    if !self.expanded_projects.remove(&id) {
-                        self.expanded_projects.insert(id);
-                    }
+                    self.project_disclosures.insert(id, true);
+                    return self.open_reading(Widget::Projects);
+                }
+                Task::none()
+            }
+            Message::ProjectExpanded(id, expanded) => {
+                if self
+                    .projects
+                    .as_ref()
+                    .is_some_and(|data| projects::has_group(&data.projects, &id))
+                {
+                    self.project_disclosures.insert(id, expanded);
                 }
                 self.sync_widget_surfaces()
             }
@@ -2130,8 +2169,8 @@ impl Cards {
                 }
                 self.projects_error = result.is_err();
                 if let Ok(projects) = result {
-                    self.expanded_projects
-                        .retain(|id| projects::has_group(&projects.projects, id));
+                    self.project_disclosures
+                        .retain(|id, _| projects::has_group(&projects.projects, id));
                     self.projects = Some(projects);
                     self.remember_projects_height();
                 }
@@ -2290,6 +2329,22 @@ impl Cards {
                 crate::paths::CONTROLLER,
                 vec!["settings".into(), "--page".into(), "projects".into()],
             ),
+            Message::ResumeCheckout(path) => self.resume_checkout(path),
+            Message::ResumeWithEditor(command) => self.resume_with_editor(command),
+            Message::OpenCheckout(path) => {
+                let template = self.config.project_open_command.trim();
+                if template.is_empty() {
+                    return self.launch("xdg-open", vec![path]);
+                }
+                let opened = Opened {
+                    name: "the project".into(),
+                    hint: "Check Open with in Projects settings.",
+                };
+                match crate::project_command::arguments(template, &path) {
+                    Ok((program, args)) => Self::run_opened(program.into(), args, opened, Some(path)),
+                    Err(error) => self.update(Message::ControlFinished(opened, Err(error))),
+                }
+            }
             Message::Open(url) if url.starts_with("halcyon-event:") => {
                 let widget = self.reading_window
                     .map(|(_, widget)| widget)
@@ -2822,6 +2877,24 @@ fn card_frame_width<'a>(
     height: Length,
     width: Length,
 ) -> Element<'a, Message> {
+    padded_card_frame(
+        content,
+        p,
+        appearance,
+        height,
+        width,
+        crate::widget_style::PADDING,
+    )
+}
+
+fn padded_card_frame<'a>(
+    content: Element<'a, Message>,
+    p: Palette,
+    appearance: Appearance,
+    height: Length,
+    width: Length,
+    padding: u16,
+) -> Element<'a, Message> {
     // The pinned keyed column diffs card roots directly. Keep their root types
     // identical so switching between an agenda and a scroller reconciles state
     // through Tree::diff instead of reusing a different widget's state.
@@ -2842,7 +2915,7 @@ fn card_frame_width<'a>(
             }),
     )
     .height(height)
-    .padding(crate::widget_style::PADDING)
+    .padding(padding)
     .width(width)
     .class(cosmic::theme::Container::custom(move |_| {
         cosmic::iced::widget::container::Style {
@@ -3064,6 +3137,11 @@ impl Cards {
         } else {
             std::path::PathBuf::from("/usr/bin/xdg-open")
         };
+        Self::run_opened(command, args, opened, None)
+    }
+
+    fn run_opened(command: std::path::PathBuf, args: Vec<String>, opened: Opened, checkout: Option<String>) -> Task<Message> {
+        let app = checkout.is_none() && command == std::path::Path::new("gtk-launch");
         cosmic::task::future(async move {
             let result = tokio::task::spawn_blocking(move || {
                 // Without gtk-launch, GLib's gio opens the same entry by its
@@ -3083,9 +3161,11 @@ impl Cards {
                 // Outside the service's control group, so restarting the
                 // widgets (after an upgrade) leaves what they opened running.
                 let in_service = crate::settings_lifecycle::in_widget_service_now();
-                let status =
-                    crate::settings_lifecycle::independent_command(&command, &args, in_service)
-                        .status()
+                let mut process = crate::settings_lifecycle::independent_command(&command, &args, in_service);
+                if let Some(path) = checkout {
+                    process.current_dir(path);
+                }
+                let status = process.status()
                         .map_err(|e| format!("{}: {e}", command.display()))?;
                 if status.success() {
                     Ok(())
@@ -4000,12 +4080,12 @@ mod tests {
         );
         cards.projects = Some(ProjectsData::default());
         cards.projects_error = true;
-        cards.expanded_projects.insert("old-project".into());
+        cards.project_disclosures.insert("old-project".into(), true);
         let mut config = cards.config.clone();
         config.project_roots = vec!["/new/project".into()];
         let _ = cards.apply_config(config);
         assert!(cards.projects.is_none());
-        assert!(!cards.projects_error && cards.expanded_projects.is_empty());
+        assert!(!cards.projects_error && cards.project_disclosures.is_empty());
         let _ = cards.update(Message::Projects(
             vec!["/old/project".into()],
             Ok(ProjectsData::default()),

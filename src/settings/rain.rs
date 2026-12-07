@@ -80,6 +80,7 @@ impl State {
 }
 #[derive(Debug, Clone)]
 pub enum Edit {
+    OpenGlass,
     GlassTab(GlassTab),
     Library,
     OpenWidgetFinish(crate::drawer::Widget),

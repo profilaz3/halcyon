@@ -11,7 +11,8 @@ const FRESH_MS: i64 = 20_000;
 const SEEN: usize = 32;
 /// A banner retracts after this long unless the pointer holds it.
 const SHOWN: Duration = Duration::from_secs(4);
-const ROW: f32 = 34.;
+const ROW: f32 = 36.;
+const VISIBLE_ROWS: usize = 7;
 const ROW_GAP: f32 = 2.;
 const BACK_GAP: f32 = 8.;
 const BACK_HEIGHT: f32 = 32.;
@@ -325,7 +326,7 @@ impl Applet {
         let list = if self.snapshot.devices.is_empty() {
             ROOM
         } else {
-            self.snapshot.devices.len() as f32 * (ROW + ROW_GAP) - ROW_GAP
+            self.snapshot.devices.len().min(VISIBLE_ROWS) as f32 * (ROW + ROW_GAP) - ROW_GAP
         };
         (list + BACK_GAP + BACK_HEIGHT - ROOM).max(0.)
     }
@@ -361,11 +362,7 @@ impl Applet {
                 self.label_button(
                     palette,
                     "activity-system-settings",
-                    if self.frame().attached {
-                        "Settings"
-                    } else {
-                        "Bluetooth settings"
-                    },
+                    "Bluetooth settings",
                     accent,
                     reveal,
                     Role::Quiet,
@@ -428,7 +425,15 @@ impl Applet {
                     .padding([6, 10]),
             );
         }
-        list.width(Length::Fill).into()
+        if self.snapshot.devices.len() > VISIBLE_ROWS {
+            widget::scrollable(list)
+                .id("activity-device-list")
+                .height(VISIBLE_ROWS as f32 * (ROW + ROW_GAP) - ROW_GAP)
+                .width(Length::Fill)
+                .into()
+        } else {
+            list.width(Length::Fill).into()
+        }
     }
     /// The Idle card's way to the devices, while any is connected.
     pub(super) fn devices_button<'a>(
@@ -995,6 +1000,36 @@ mod tests {
     }
 
     #[test]
+    fn long_device_list_scrolls_without_moving_the_footer_or_replacing_the_popup() {
+        use cosmic::iced::Size;
+        for attached in [false, true] {
+            let mut app = live();
+            app.supported = true;
+            app.panel_frame.attached = attached;
+            app.snapshot.reduced_motion = true;
+            app.snapshot.devices = (0..16).map(|i| device(&format!("headset-{i}"), 42, false)).collect();
+            let _ = app.update(Message::Devices(Msg::Open));
+            let original = app.popup.unwrap();
+            let size = Size::new(app.popup_width(), app.popup_height());
+            let mut ui = crate::native_test::Native::new(size);
+            let scrollables = ui.scrollables(app.capsule(true));
+            assert_eq!(scrollables.len(), 1);
+            let (viewport, content) = scrollables[0];
+            assert!(content.height > viewport.height);
+            let footer = ui.bounds(app.capsule(true), "activity-devices-back");
+            assert!(viewport.y + viewport.height <= footer.y && footer.y + footer.height <= size.height);
+            ui.scroll(app.capsule(true), "activity-device-list", 1000.);
+            let last = ui.bounds(app.capsule(true), "activity-device-headset-15");
+            assert!(last.y >= viewport.y && last.y + last.height <= footer.y);
+            assert_eq!(ui.bounds(app.capsule(true), "activity-devices-back"), footer);
+            app.snapshot.devices.truncate(2);
+            let _ = app.resize_popup();
+            assert_eq!(app.popup, Some(original));
+            assert!(app.popup_height() < size.height && app.promote_popup.is_none());
+        }
+    }
+
+    #[test]
     fn all_devices_opens_the_list_from_bluetooth_and_idle() {
         use cosmic::iced::Size;
         let mut app = live();
@@ -1022,10 +1057,8 @@ mod tests {
         assert_eq!(app.live_heading(1.).as_deref(), Some("Devices"));
         assert!(app.live_extra() > 0., "three rows need more room");
         assert!(app.eligible_kinds().contains(&Kind::Devices));
-        // The taller list reopens the popup and keeps showing.
-        let grown = app.promote_popup.expect("the popup grows for the list");
-        let _ = app.update(Message::PopupGone(grown));
-        assert!(app.devices.card && app.kind == Kind::Devices);
+        assert!(app.promote_popup.is_none());
+        assert_eq!(app.popup_extra, app.devices_extra());
         // Closing forgets the list.
         let id = app.popup.unwrap_or_else(window::Id::unique);
         app.popup = Some(id);

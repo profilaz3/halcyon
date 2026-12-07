@@ -115,9 +115,10 @@ pub(in crate::app) fn sample(
     recipe: &Recipe,
     missing: bool,
     size: [f32; 2],
+    now: chrono::DateTime<Local>,
 ) -> Element<'static, Message> {
-    let now = Local::now();
-    let data = (!missing).then(super::super::settings_preview::SettingsSamples::calendar);
+    let data =
+        (!missing).then(|| super::super::settings_preview::SettingsSamples::calendar_at(now));
     let reading = reading(
         config,
         data.as_ref(),

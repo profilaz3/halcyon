@@ -1072,7 +1072,7 @@ impl Settings {
     pub(super) fn wizard_wallpaper(&self, wizard: &Wizard) -> Option<Handle> {
         wizard
             .look
-            .and_then(|id| super::profiles::look_image(id, true))
+            .and_then(|id| super::profiles::look_image(id))
             .or_else(|| self.profiles.home_image().cloned())
             .or_else(|| backdrop(false))
     }

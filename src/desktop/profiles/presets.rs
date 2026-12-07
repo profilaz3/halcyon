@@ -709,32 +709,42 @@ const CLEAN_RECORD: &str = r##"{
                      "focus": { "enabled": false } }
 }"##;
 
+/// Home's wallpaper and widget pairings, in display order.
+pub const STARTER_THEMES: [&str; 3] = ["racing-orange", "tidal-jade", "dune-paper"];
+
 /// The built-in presets in display order: the starter looks, then the
 /// quick switch. Pure data: no files are read.
 pub fn presets() -> Vec<Preset> {
-    LOOKS
-        .iter()
-        .map(|look| {
-            let mut profile =
-                import(record(look).to_string().as_bytes()).expect("built-in presets are valid");
-            if with_activity(look.id)
-                && let Some(panel) = profile.panel.as_mut()
-            {
-                panel.include_applets = vec![crate::activity_island::APPLET_ID];
-            }
-            finish_profile(look.id, &mut profile);
-            Preset {
-                id: look.id,
-                description: look.description,
-                profile,
-            }
-        })
-        .chain(std::iter::once(Preset {
-            id: CLEAN,
-            description: "Hide all widgets and let the dock hide. Handy for screen sharing.",
-            profile: import(CLEAN_RECORD.as_bytes()).expect("built-in presets are valid"),
-        }))
-        .collect()
+    starter_presets().to_vec()
+}
+
+fn starter_presets() -> &'static [Preset] {
+    static PRESETS: std::sync::OnceLock<Vec<Preset>> = std::sync::OnceLock::new();
+    PRESETS.get_or_init(|| {
+        LOOKS
+            .iter()
+            .map(|look| {
+                let mut profile = import(record(look).to_string().as_bytes())
+                    .expect("built-in presets are valid");
+                if with_activity(look.id)
+                    && let Some(panel) = profile.panel.as_mut()
+                {
+                    panel.include_applets = vec![crate::activity_island::APPLET_ID];
+                }
+                finish_profile(look.id, &mut profile);
+                Preset {
+                    id: look.id,
+                    description: look.description,
+                    profile,
+                }
+            })
+            .chain(std::iter::once(Preset {
+                id: CLEAN,
+                description: "Hide all widgets and let the dock hide. Handy for screen sharing.",
+                profile: import(CLEAN_RECORD.as_bytes()).expect("built-in presets are valid"),
+            }))
+            .collect()
+    })
 }
 
 /// Additional studio layouts do not change the first-run wizard's choices.
@@ -921,7 +931,10 @@ pub fn preset(id: &str) -> Option<Preset> {
         .iter()
         .find(|(old, _)| *old == id)
         .map_or(id, |(_, new)| new);
-    presets().into_iter().find(|preset| preset.id == id)
+    starter_presets()
+        .iter()
+        .find(|preset| preset.id == id)
+        .cloned()
 }
 
 /// The bundled wallpaper a look shows, by palette name.
@@ -1014,7 +1027,56 @@ fn follow_atmosphere(preset: &mut Preset, config: &crate::config::Config) {
         None => return,
     };
     style["rain"] = serde_json::to_value(rain).expect("rain serializes");
-    preset.profile.version = preset.profile.version.max(super::format::VERSION_19);
+    preset.profile.version = preset.profile.version.max(preset.profile.written_version());
+}
+
+/// A starter shares the optical layer with wallpaper weather. Apply its finish
+/// only when that layer is free or already showing widget glass. Keep local
+/// finishes, quality and power preferences across both Apply and Undo.
+fn fit_starter_glass(preset: &mut Preset, config: &crate::config::Config) {
+    let Some(style) = preset.profile.widget_style.as_mut() else {
+        return;
+    };
+    let lens = style.as_object_mut().and_then(|style| style.remove("rain"));
+    if config.rain.weather
+        || (config.rain.enabled && config.rain.effect != crate::rain::Effect::Lens)
+    {
+        return;
+    }
+    let mut prefs = config.rain.clone();
+    if let Some(lens) = lens {
+        let lens: crate::rain::Preferences =
+            serde_json::from_value(lens).expect("validated starter glass preferences");
+        prefs.enabled = lens.enabled;
+        prefs.effect = lens.effect;
+        prefs.glass = lens.glass;
+    } else {
+        // Release the previous starter's shared pane when switching to paper
+        // or another material. Leave a personally adjusted finish in place.
+        let Some(glass) = prefs.active_glass() else {
+            return;
+        };
+        let from_starter = built_in_looks()
+            .iter()
+            .filter(|look| STARTER_THEMES.contains(&look.id))
+            .any(|look| {
+                let profile = &look.profile;
+                let optics = profile
+                    .widget_style
+                    .as_ref()
+                    .and_then(|style| style.pointer("/rain/glass"));
+                themes::family(profile) == config.appearance.family
+                    && themes::LookColor::of(profile)
+                        == Some(themes::LookColor::applied(&config.appearance))
+                    && optics.and_then(|v| serde_json::from_value(v.clone()).ok()) == Some(glass)
+            });
+        if !from_starter {
+            return;
+        }
+        prefs.enabled = false;
+    }
+    style["rain"] = json!(prefs);
+    preset.profile.version = preset.profile.version.max(preset.profile.written_version());
 }
 
 /// `preset` adapted to this person: Projects joins only when there are
@@ -1037,11 +1099,15 @@ pub fn fitted(
     {
         widgets.retain(|widget| widget != "projects");
     }
-    if preset.id != CLEAN {
-        keep_widget_content(&mut preset, config);
-        complete_clock(&mut preset);
+    if STARTER_THEMES.contains(&preset.id) {
+        fit_starter_glass(&mut preset, config);
+    } else {
+        if preset.id != CLEAN {
+            keep_widget_content(&mut preset, config);
+            complete_clock(&mut preset);
+        }
+        follow_atmosphere(&mut preset, config);
     }
-    follow_atmosphere(&mut preset, config);
     if !installed(&preset, bundled_dir) {
         preset.profile.wallpaper = None;
         if let Some(style) = preset.profile.widget_style.as_mut() {
@@ -1454,6 +1520,10 @@ mod tests {
                 .cloned()
                 .unwrap_or_default();
             let clock = apply_look(look.id);
+            if STARTER_THEMES.contains(&look.id) {
+                assert_eq!(clock, ridge, "{} should keep the existing clock", look.id);
+                continue;
+            }
             let want = |key: &str, default: Value| stated.get(key).cloned().unwrap_or(default);
             let id = look.id;
             assert_eq!(
@@ -2412,6 +2482,123 @@ mod tests {
                 .keys()
                 .all(|k| !k.key().starts_with("plugins_"))
         );
+    }
+
+    #[test]
+    fn starter_themes_apply_and_undo_their_appearance_without_replacing_layout_or_weather() {
+        let (_fixture, store) = desk("starter-theme-roundtrip");
+        let installed = Installed::discover(&store);
+        let dir = crate::desktop::wallpaper::bundled_dir(&store);
+        let path = store.app_config().unwrap();
+        let mut original: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        original["rain"] = json!({"enabled": true});
+        original["clock"] = json!({"scale": 125});
+        std::fs::write(path, original.to_string()).unwrap();
+        let config = crate::config::Config::from_bytes(&std::fs::read(path).unwrap()).unwrap();
+        for id in STARTER_THEMES {
+            let profile = fitted(preset(id).unwrap(), &config, &dir, true).profile;
+            let selected: BTreeSet<_> = profile.domains().into_iter().collect();
+            let mut expected = BTreeSet::from([Domain::Wallpaper, Domain::WidgetStyle]);
+            if id == "racing-orange" {
+                expected.extend([Domain::Appearance, Domain::Dock, Domain::Panel]);
+                for bar in [profile.dock.as_ref(), profile.panel.as_ref()] {
+                    assert!(bar.unwrap().colors_only());
+                }
+            }
+            assert_eq!(selected, expected, "{id}");
+            let plan = plan(&store, &installed, &profile, &selected);
+            assert!(plan.can_apply(), "{id}: {:?}", plan.blocking_reasons());
+            let change = apply(&store, &plan).unwrap();
+            let applied: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+            let style = profile.widget_style.as_ref().unwrap();
+            assert_eq!(applied["appearance"]["accent"], style["appearance"]["accent"]);
+            assert_eq!(applied["appearance"]["family"], style["appearance"]["family"]);
+            for key in ["rain", "clock", "glance", "enabled_widgets", "location", "project_roots"] {
+                assert_eq!(applied[key], original[key], "{id} changed {key}");
+            }
+            store.undo_latest(&change.id).unwrap();
+            let restored: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+            assert_eq!(restored, original, "{id}");
+        }
+    }
+
+    #[test]
+    fn racing_orange_can_style_the_dock_alone_and_skip_an_absent_panel() {
+        let (fixture, store) = desk("starter-bar-colors");
+        let profile = preset("racing-orange").unwrap().profile;
+        std::fs::remove_dir_all(fixture.0.join("system/cosmic").join(PANEL)).unwrap();
+        fixture.system("com.system76.CosmicPanel", "entries", r#"["Dock"]"#);
+        fixture.user(DOCK, "opacity", "0.91");
+        let installed = Installed::discover(&store);
+        let plan = plan(&store, &installed, &profile, &[Domain::Dock, Domain::Panel].into());
+        assert!(plan.can_apply(), "{:?}", plan.blocking_reasons());
+        let change = apply(&store, &plan).unwrap();
+        let root = fixture.0.join("config/cosmic");
+        let dock = root.join(DOCK).join("v1");
+        assert_eq!(std::fs::read_to_string(dock.join("opacity")).unwrap(), "0.7");
+        assert_eq!(std::fs::read_to_string(dock.join("background")).unwrap(), "Dark");
+        assert_eq!(std::fs::read_dir(&dock).unwrap().count(), 2);
+        assert!(!root.join(PANEL).exists());
+        store.undo_latest(&change.id).unwrap();
+        assert_eq!(std::fs::read_to_string(dock.join("opacity")).unwrap(), "0.91");
+        assert!(!dock.join("background").exists());
+    }
+
+    #[test]
+    fn racing_orange_frosts_widget_panes_and_preserves_personal_effect_settings() {
+        use crate::rain::{Effect, GlassMode, Quality};
+
+        let (_fixture, store) = desk("racing-glass");
+        let installed = Installed::discover(&store);
+        let dir = crate::desktop::wallpaper::bundled_dir(&store);
+        let path = store.app_config().unwrap();
+        let mut raw: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        raw["rain"] = json!({
+            "quality": "eco", "wind": 21, "pause_on_battery": false,
+            "finishes": {"local": {"music": "crystal"}}
+        });
+        std::fs::write(path, raw.to_string()).unwrap();
+        let mut config = crate::config::Config::from_bytes(&std::fs::read(path).unwrap()).unwrap();
+        let fit = |cfg: &crate::config::Config| {
+            fitted(preset("racing-orange").unwrap(), cfg, &dir, true).profile
+        };
+        let look = fit(&config);
+        // Apply the widget finish with COSMIC colors deselected.
+        let plan = plan(&store, &installed, &look, &[Domain::WidgetStyle].into());
+        assert!(plan.can_apply(), "{:?}", plan.blocking_reasons());
+        let change = apply(&store, &plan).unwrap();
+        let applied = crate::config::Config::from_bytes(&std::fs::read(path).unwrap()).unwrap();
+        let glass = applied.rain.active_glass().unwrap();
+        assert_eq!(glass.mode, GlassMode::Smoked);
+        assert_eq!(glass.blur, 9);
+        assert_eq!(glass.opacity, applied.appearance.opacity);
+        assert!(applied.rain.confined_to_widgets());
+        assert!(!applied.rain.animates());
+        assert!(!applied.rain.reflects_pointer());
+        assert_eq!(applied.rain.quality, Quality::Eco);
+        assert_eq!(applied.rain.wind, 21);
+        assert!(!applied.rain.pause_on_battery);
+        assert_eq!(applied.rain.finishes, config.rain.finishes);
+        let paper = |cfg: &crate::config::Config| {
+            fitted(preset("dune-paper").unwrap(), cfg, &dir, true).profile
+        };
+        assert_eq!(
+            paper(&applied).widget_style.unwrap()["rain"]["enabled"],
+            false
+        );
+        let mut personal = applied.clone();
+        personal.rain.glass.as_mut().unwrap().blur = 15;
+        assert!(paper(&personal).widget_style.unwrap().get("rain").is_none());
+        store.undo_latest(&change.id).unwrap();
+        let restored: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        assert_eq!(restored, raw);
+
+        for (enabled, weather, effect) in [(false, true, Effect::Rain), (true, false, Effect::Snow)] {
+            config.rain.enabled = enabled;
+            config.rain.weather = weather;
+            config.rain.effect = effect;
+            assert!(fit(&config).widget_style.unwrap().get("rain").is_none());
+        }
     }
 
     #[test]

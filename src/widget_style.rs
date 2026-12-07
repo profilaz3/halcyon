@@ -110,6 +110,9 @@ pub fn selected_glass(config: &crate::config::Config) -> Option<crate::rain::Gla
         None => None,
     };
     let p = &config.rain;
+    if let Some(mode) = widget.and_then(|w| p.finishes.local.get(&w)) {
+        return Some(crate::rain::Glass::default().preset(*mode));
+    }
     if !p.enabled || p.effect != crate::rain::Effect::Lens {
         return None;
     }

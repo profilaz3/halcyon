@@ -42,13 +42,19 @@ impl Settings {
         if offered {
             // Islands is a shape; the Activity island is an item on the
             // panel, whatever its shape. Both are on this page.
-            shape.push(label(
-                "Islands splits the panel into floating pieces. It is not the Activity island, which is an item you add to the panel.",
-                12.,
-                MUTED,
-            ));
+            shape.push(label("Islands groups applets into floating sections.", 12., MUTED));
+            if draft.kind() == PanelKind::Panel {
+                shape.push(button::text("Activity island settings")
+                    .on_press(Message::Page(Page::ActivityIsland))
+                    .into());
+            }
         }
-        match shape.len() {
+        if !offered && draft.islands().known().is_some() {
+            shape.push(button::text("Set up floating groups")
+                .on_press(Message::SearchResult(crate::settings::navigation::ISLANDS_PANEL))
+                .into());
+        }
+        let controls = match shape.len() {
             1 => field("Shape", shape.remove(0)),
             _ => field(
                 "Shape",
@@ -56,6 +62,7 @@ impl Settings {
                     .spacing(6)
                     .into(),
             ),
-        }
+        };
+        self.search_target("bar-shape", controls)
     }
 }

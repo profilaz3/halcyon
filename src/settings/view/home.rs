@@ -44,32 +44,34 @@ impl Settings {
         }
         // Arranging happens on the desktop itself; the same editor in this
         // window stays one click away, and each button says where it opens.
-        let header = split(
-            heading(
-                "Widgets",
-                "Click a widget in the picture to change it. \
-                 Arrange widgets adds, removes and moves them on your desktop; \
-                 Arrange in this window moves them here.",
-            ),
-            row::with_children(vec![
-                button::text("Arrange in this window")
-                    .id(cosmic::widget::Id::new("canvas-start"))
-                    .on_press(Message::Canvas(crate::settings::canvas::Message::Start))
-                    .into(),
-                button::suggested("Arrange widgets")
-                    .leading_icon(icon::from_name("view-grid-symbolic").size(16))
-                    .id(cosmic::widget::Id::new("arrange-widgets"))
-                    .on_press_maybe((!self.busy).then_some(Message::ArrangeWidgets))
-                    .into(),
-            ])
+        let mut arrange = row::with_children([])
             .spacing(8)
             .align_y(Alignment::Center)
-            .into(),
+            .push(
+                button::text("Arrange in this window")
+                    .id(cosmic::widget::Id::new("canvas-start"))
+                    .on_press(Message::Canvas(crate::settings::canvas::Message::Start)),
+            );
+        if !self.widgets_stopped() {
+            arrange = arrange.push(
+                button::suggested("Arrange on desktop")
+                    .leading_icon(icon::from_name("view-grid-symbolic").size(16))
+                    .id(cosmic::widget::Id::new("arrange-widgets"))
+                    .on_press_maybe((!self.busy).then_some(Message::ArrangeWidgets)),
+            );
+        }
+        let header = split(
+            heading("Widgets", "Select a widget in the preview to edit it."),
+            arrange.into(),
         );
         // Your real wallpaper, bars and widgets; every object opens its editor.
-        let height = (self.content_width() * 0.4)
-            .clamp(200., 340.)
-            .min(self.preview_cap());
+        let height = if self.content_width() >= 820. {
+            (self.stage_width() * 0.625).clamp(220., self.window.height.max(520.) * 0.52)
+        } else {
+            (self.content_width() * 0.4)
+                .clamp(200., 340.)
+                .min(self.preview_cap() - 2. * super::gallery::PREVIEW_INSET)
+        };
         let scene = match self.profiles.preview() {
             Some(preview) => self.profile_scene(preview.clone(), height, true, true),
             None => self.placement_picture(height, false),
@@ -79,27 +81,40 @@ impl Settings {
         if setup {
             parts.push(self.setup_card());
         }
-        parts.extend(self.updated_card());
-        parts.extend(self.widgets_stopped_banner(!setup));
+        // Give starting widgets priority. Unread release notes return once
+        // the desktop is running and remain accessible in Updates.
+        if !self.widgets_stopped() {
+            parts.extend(self.updated_card());
+        }
+        if !setup {
+            parts.extend(self.widgets_stopped_banner(true));
+        }
         if self.displays.outputs().len() > 1 {
             parts.push(self.monitor_overview());
         }
-        parts.push(
-            column::with_children(vec![
-                container(scene)
-                    .id(cosmic::widget::Id::new("desktop-scene"))
-                    .width(Length::Fill)
-                    .into(),
-                // The places are yours; the words in the widgets are made up.
-                self.sample_note(
-                    "home-sample-note",
-                    Some("the widgets in this picture show example text."),
-                ),
-            ])
-            .spacing(6)
+        let preview = column::with_children(vec![
+            container(super::gallery::preview_mount(
+                scene,
+                self.settings_accent(),
+                self.placement.screen(),
+                height,
+            ))
+            .id(cosmic::widget::Id::new("desktop-scene"))
+            .width(Length::Fill)
             .into(),
-        );
-        parts.push(self.widgets_page());
+            self.sample_note(
+                "home-sample-note",
+                Some("the widgets in this picture show example text."),
+            ),
+        ])
+        .spacing(8)
+        .into();
+        parts.push(super::adaptive::page(
+            preview,
+            self.widgets_page(),
+            [416., 388.],
+            super::adaptive::Pattern::Scene,
+        ));
         column::with_children(parts).spacing(20).into()
     }
 

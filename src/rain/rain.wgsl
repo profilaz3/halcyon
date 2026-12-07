@@ -50,7 +50,7 @@ struct Composition {
     @location(2) @interpolate(flat) index: u32,
 }
 @vertex fn composite_vertex(@builtin(vertex_index) index:u32, @builtin(instance_index) pane:u32) -> Composition {
-    if p.pane.x == 0. {
+    if p.pane.x == 0. || pane >= 16u {
         let v = triangle(index);
         return Composition(v.position, p.crop.xy + v.uv * p.crop.zw, vec4(0.), 0u);
     }
@@ -581,9 +581,10 @@ fn hourly_blend() -> f32 { return smoothstep(PERIOD-BLEND,PERIOD,p.frame.y); }
 }
 @fragment fn composite(v:Composition)->@location(0) vec4<f32> {
     var pane_bend = vec2(0.);
-    if p.pane.x > 0. {
+    if v.rect.z > 0. {
         let saved = p.surfaces[v.index];
-        let linked = saved.shape.x > 0. && p.style.x == 5.;
+        let local = saved.shape.w > 0.;
+        let linked = saved.shape.x > 0. && (local || p.style.x == 5.);
         let optics = select(p.atmosphere, saved.optics, linked);
         let tint = select(p.tint.rgb, saved.tint.rgb, linked);
         let bend = select(p.motion.w, saved.shape.z, linked);
@@ -602,7 +603,7 @@ fn hourly_blend() -> f32 { return smoothstep(PERIOD-BLEND,PERIOD,p.frame.y); }
         let bevel = min(0.18 * min(half_size.x,half_size.y), 14. * p.tint.w);
         let shoulder = smoothstep(-bevel, 0., distance);
         pane_bend = -normal / aspect * bevel * shoulder * bend;
-        if p.style.x > 4.5 {
+        if local || p.style.x > 4.5 {
             if optics.x > 0. {
                 let px = p.tint.w;
                 let depth = -distance / px;
@@ -622,7 +623,7 @@ fn hourly_blend() -> f32 { return smoothstep(PERIOD-BLEND,PERIOD,p.frame.y); }
                     }
                 }
                 if optics.x == 4. {
-                    let logical_px = px * p.frame.w;
+                    let logical_px = px * select(p.frame.w, saved.tint.w, local);
                     let width = min(0.26 * min(half_size.x, half_size.y), 12. * logical_px + 0.42 * radius);
                     if -distance < width {
                         // Refract a view ray through a rounded glass shoulder (index 1.5)

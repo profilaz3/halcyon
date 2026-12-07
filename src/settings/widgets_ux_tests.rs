@@ -96,6 +96,19 @@ fn wid07_the_widgets_page_links_to_how_widgets_look() {
         return;
     }
     let (mut app, mut native) = open(Page::Overview);
+    app.page_scroll.insert(Page::Themes.key().into(), 800.);
+    click(&mut app, &mut native, "widgets-choose-style");
+    assert_eq!(app.page, Page::Themes);
+    assert!(app.search_selected.is_none());
+    assert!(!app.page_scroll.contains_key(Page::Themes.key()));
+    native.bounds(app.settings_view(), "preset-theme-soft");
+    capture(&app, &mut native, "shared-widget-style");
+    for (id, page) in [("style-dock-layout", Page::DesktopDock), ("style-panel-layout", Page::DesktopPanel)] {
+        click(&mut app, &mut native, id);
+        assert_eq!(app.page, page);
+        super::tests::send_settings(&mut app, Message::Page(Page::Themes));
+    }
+    super::tests::send_settings(&mut app, Message::Page(Page::Overview));
     let glass = match app
         .config
         .materials

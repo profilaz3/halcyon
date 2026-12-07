@@ -22,6 +22,7 @@ pub(super) struct State {
     /// pause removes them at once.
     shown: Option<(Preferences, Option<weather::Level>)>,
     retiring: Option<u64>,
+    local_lenses_only: bool,
     /// The clock behind the glass and the output it stands on.
     behind: Option<(crate::displays::WlOutput, Arc<gpu::Behind>)>,
     /// What hides the desktop: covering windows, an idle session, an
@@ -613,7 +614,7 @@ impl Cards {
     }
     /// Place the water under the same card interiors as the desktop renderer.
     fn sync_rain_panes(&mut self) {
-        if !self.rain.widget_glass() {
+        if !self.rain.widget_glass() && self.config.rain.finishes.local.is_empty() {
             return;
         }
         self.rain.pane_windows.clear();
@@ -623,6 +624,7 @@ impl Cards {
             .iter()
             .filter_map(|s| Some((s.id, s.output.handle.clone(), s.image.clone()?)))
             .collect();
+        let only_local = self.rain.local_lenses_only || !self.rain.widget_glass();
         let theme_accent = self.config.widget_theme_accent();
         for (rain_id, output, scene) in scenes {
             let mut panes = gpu::Panes {
@@ -630,7 +632,8 @@ impl Cards {
                 ..Default::default()
             };
             for widget in Widget::ALL {
-                if !self.output_known
+                if (only_local && !self.config.rain.finishes.local.contains_key(&widget))
+                    || !self.output_known
                     || !self.tool_shown(widget)
                     || self
                         .widget_output(widget)
@@ -702,16 +705,17 @@ impl Cards {
                         full,
                     ));
                 }
-                panes
-                    .finishes
-                    .push(self.config.rain.finishes.linked(widget).map(|finish| {
-                        let _card = crate::widget_style::for_card(widget);
-                        (
-                            finish.glass,
-                            finish.refraction,
-                            crate::widget_style::corner_radius(&self.config) / full[1],
-                        )
-                    }));
+                let prefs = &self.config.rain;
+                let optics = if let Some(mode) = prefs.finishes.local.get(&widget) {
+                    panes.local_mask |= 1 << panes.rects.len();
+                    Some((Some(crate::rain::Glass::default().preset(*mode)), prefs.refraction))
+                } else {
+                    prefs.finishes.linked(widget).map(|f| (f.glass, f.refraction))
+                };
+                panes.finishes.push(optics.map(|(glass, bend)| {
+                    let _card = crate::widget_style::for_card(widget);
+                    (glass, bend, crate::widget_style::corner_radius(&self.config) / full[1])
+                }));
                 panes.rects.push([
                     (at[0] + inset[0]) / full[0],
                     (at[1] + inset[1]) / full[1],
@@ -744,13 +748,20 @@ impl Cards {
         }
         let scene = self.effect_scene();
         let level = scene.level();
-        let p = scene.preferences;
+        let mut p = scene.preferences;
+        self.rain.local_lenses_only = (!p.enabled || !p.has_visible_effect()
+            || (!self.config.material_motion && p.effect != crate::rain::Effect::Lens))
+            && p.finishes.local.keys().any(|w| self.tool_shown(*w));
+        if self.rain.local_lenses_only {
+            p.enabled = true;
+            p.effect = crate::rain::Effect::Lens;
+        }
         let paused =
             self.layout_editor.active || p.paused(self.config.material_motion, self.rain.lifecycle);
         if paused || !p.enabled || !p.has_visible_effect() {
             let drawn =
                 self.rain.shown.is_some() && self.rain.surfaces.iter().any(|s| s.image.is_some());
-            if paused || !drawn {
+            if paused || !drawn || self.rain.shown.as_ref().is_some_and(|(old, _)| old.effect == crate::rain::Effect::Lens) {
                 return self.rain.invalidate();
             }
             if self.rain.retiring.is_some() {
@@ -787,6 +798,16 @@ impl Cards {
             self.rain.native_state = Some((path.clone(), crate::watch::file_stamp(&path)));
             self.rain.native_seen = Some((media::read_state(&path), media::cosmic_bg_process()));
         }
+        // A private lens needs a wallpaper texture only on the displays it touches.
+        let local_outputs = self.rain.local_lenses_only.then(|| {
+            self.config.rain.finishes.local.keys().copied()
+                .filter(|w| self.tool_shown(*w))
+                .filter_map(|w| self.widget_output(w).map(|o| o.handle.clone()))
+                .collect::<Vec<_>>()
+        });
+        let needed = |o: &crate::displays::Output| {
+            local_outputs.as_ref().is_none_or(|outputs| outputs.contains(&o.handle))
+        };
         let mut tasks = Vec::new();
         let mut kept = Vec::new();
         for surface in self.rain.surfaces.drain(..) {
@@ -794,7 +815,7 @@ impl Cards {
                 .displays
                 .outputs()
                 .iter()
-                .any(|o| o.same_geometry(&surface.output))
+                .any(|o| needed(o) && o.same_geometry(&surface.output))
             {
                 kept.push(surface);
             } else {
@@ -802,7 +823,7 @@ impl Cards {
             }
         }
         self.rain.surfaces = kept;
-        for output in self.displays.outputs().iter().take(8) {
+        for output in self.displays.outputs().iter().take(8).filter(|o| needed(o)) {
             if self
                 .rain
                 .surfaces
@@ -902,6 +923,52 @@ mod tests {
             rgba: vec![1, 2, 3, 255],
         })
     }
+    #[test]
+    fn local_finish_uses_one_output_and_disappears_with_the_widget() {
+        use crate::displays::{OutputEvent, test_support::{Wire, info, isolated}};
+        if isolated("app::rain::tests::local_finish_uses_one_output_and_disappears_with_the_widget") {
+            return;
+        }
+        let mut config = Config::default();
+        config.messages.enabled = true;
+        config.rain.finishes.local.insert(Widget::Messages, crate::rain::GlassMode::Frosted);
+        let (mut cards, _) = Cards::init(Core::default(), config);
+        let wire = Wire::new();
+        for (index, name) in [(1, "DP-1"), (2, "DP-2")] {
+            cards.displays.update(OutputEvent::Created(Some(info(Some(name), (1920, 1080)))),wire.output(index));
+        }
+        let _ = cards.reconcile_output();
+        let _ = cards.update(Message::RainLifecycle(lifecycle::State { ready: true, ..Default::default() }));
+        assert_eq!(cards.rain.surfaces.len(), 1);
+        cards.rain.ready_for_test();
+        cards.output_known = true;
+        cards.sync_rain_panes();
+        let surface = &cards.rain.surfaces[0];
+        assert!(surface.image.as_ref().unwrap().has_panes());
+        assert!(!cards.rain.animating());
+        cards.config.messages.enabled = false;
+        let _ = cards.rain_sync(false);
+        assert!(cards.rain.surfaces.is_empty());
+
+        // The default text-only clock normally goes behind rain. An explicit
+        // finish makes it a pane, and removing that finish restores the clock.
+        cards.config.glance.enabled = false;
+        cards.config.enabled_widgets = vec!["clock".into()];
+        cards.config.clock.depth = true;
+        assert!(crate::depth::eligible(&cards.config));
+        cards.config.rain.finishes.local.insert(Widget::Clock, crate::rain::GlassMode::Frosted);
+        assert!(!crate::depth::behind_glass(&cards.config));
+        assert!(!crate::depth::eligible(&cards.config));
+        let _ = cards.rain_sync(false);
+        cards.rain.ready_for_test();
+        cards.sync_rain_panes();
+        assert!(cards.rain.surfaces[0].image.as_ref().unwrap().has_panes());
+        cards.config.rain.finishes.local.remove(&Widget::Clock);
+        let _ = cards.rain_sync(false);
+        assert!(cards.rain.surfaces.is_empty());
+        assert!(crate::depth::eligible(&cards.config));
+    }
+
     #[test]
     fn widget_glass_sleeps_when_the_widgets_are_hidden() {
         use crate::displays::{

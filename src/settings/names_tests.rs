@@ -38,12 +38,14 @@ fn back_goes_where_alt_left_goes_and_links_open_their_setting() {
     assert_eq!(app.page, Page::Overview);
 
     // From the sidebar: no Back link on the sidebar page itself.
-    send_settings(&mut app, Message::OpenRoot(Page::DesktopMotion));
+    send_settings(&mut app, Message::OpenRoot(Page::DesktopMenu));
     assert_eq!(back_link(&app), None);
+    send_settings(&mut app, Message::Page(Page::DesktopMotion));
+    assert_eq!(back_link(&app).as_deref(), Some("Desktop"));
     // A subpage opened from there names Accessibility, not its parent,
     // and Back and Alt+← both return there.
     send_settings(&mut app, Message::Page(Page::Appearance));
-    assert_eq!(Page::Appearance.parent(), Some(Page::Themes));
+    assert_eq!(Page::Appearance.parent(), Some(Page::AppearanceMenu));
     assert_eq!(back_link(&app).as_deref(), Some("Accessibility"));
     assert_eq!(app.back_title(), back_link(&app));
     let mut native = crate::native_test::Native::new(size);
@@ -332,8 +334,10 @@ fn activity_island_has_one_name_apart_from_the_islands_shape() {
     native_reveal(&app, &mut native, "native-islands-style");
     native.text_bounds(
         app.settings_view(),
-        "Islands splits the panel into floating pieces. It is not the Activity island, which is an item you add to the panel.",
+        "Islands groups applets into floating sections.",
     );
+    native_click_text(&mut app, &mut native, "Activity island settings");
+    assert_eq!(app.page, Page::ActivityIsland);
 }
 
 /// At 820 × 600 every picture leaves the page's first controls in view:

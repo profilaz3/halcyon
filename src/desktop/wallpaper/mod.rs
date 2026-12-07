@@ -43,7 +43,7 @@ pub const MAX_OUTPUTS: usize = 16;
 
 /// The built-in wallpapers (file stem, title): the Halcyon scenes the
 /// starter looks use, then one per widget palette.
-pub const BUNDLED: [(&str, &str); 17] = [
+pub const BUNDLED: [(&str, &str); 18] = [
     ("halcyon-ridge", "Ridge"),
     ("halcyon-night", "Halcyon night"),
     ("halcyon-calm", "Calm"),
@@ -57,6 +57,7 @@ pub const BUNDLED: [(&str, &str); 17] = [
     ("halcyon-fog", "Morning fog"),
     ("lavender", "Lavender"),
     ("amber", "Amber"),
+    ("racing-orange", "Racing Orange"),
     ("teal", "Teal"),
     ("ocean", "Ocean blue"),
     ("rose", "Rose"),

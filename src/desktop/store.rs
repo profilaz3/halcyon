@@ -1875,7 +1875,7 @@ impl DesktopStore {
             pointer.starts_with("/recipes/") && entry.desired.as_ref().is_some_and(|v| !v.is_null())
         }) {
             return Err(invalid(
-                "Get your widgets ready first: “Get ready…” in Halcyon › Updates.".into(),
+                "Get your widgets ready first: “Get ready…” in App settings › Updates.".into(),
             ));
         }
         let before = config::read_raw_config_text(path).map_err(invalid)?;

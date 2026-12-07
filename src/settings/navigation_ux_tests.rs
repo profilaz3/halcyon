@@ -494,17 +494,17 @@ fn live_state_lines_stay_visible_without_explanations() {
 }
 
 #[test]
-fn structure_accessibility_root_halcyon_and_one_owner_each() {
+fn structure_accessibility_and_app_settings_routes() {
     if isolated(
-        "settings::navigation::ux_regressions::structure_accessibility_root_halcyon_and_one_owner_each",
+        "settings::navigation::ux_regressions::structure_accessibility_and_app_settings_routes",
     ) {
         return;
     }
     use crate::settings::view::AppSettingsPage;
-    // Accessibility is a root of its own; General is named Halcyon.
+    // Accessibility lives under Desktop. Older app settings links still work.
     assert_eq!(Page::DesktopMotion.sidebar(), Page::DesktopMotion);
-    assert_eq!(Page::DesktopMotion.parent(), None);
-    assert_eq!(Page::General.nav_title(), "Halcyon");
+    assert_eq!(Page::DesktopMotion.parent(), Some(Page::DesktopMenu));
+    assert_eq!(Page::General.nav_title(), "App settings");
     assert_eq!(Page::parse("accessibility"), Page::DesktopMotion);
     assert_eq!(Page::parse("halcyon"), Page::General);
     assert_eq!(Page::parse("general"), Page::General);
@@ -513,7 +513,8 @@ fn structure_accessibility_root_halcyon_and_one_owner_each() {
         let size = Size::new(width, 800.);
         send_settings(&mut app, Message::Resized(size));
         let mut native = Native::new(size);
-        click(&mut app, &mut native, "nav-desktop-motion");
+        click(&mut app, &mut native, "nav-desktop-controls");
+        click(&mut app, &mut native, "desktop-motion");
         assert_eq!(app.page, Page::DesktopMotion);
         assert!(native.duplicate_ids(app.settings_view()).is_empty());
         for (theme, name) in [

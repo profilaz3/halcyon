@@ -1,19 +1,19 @@
-//! Home: the whole desktop in one picture. Each part is a sidebar page.
+//! Home shows the desktop in one picture. Each part opens its editor.
 //! Picking a part lights it, names it and says how it is set; picking it
-//! again, or Open, goes to its page. A tile below the picture opens its
-//! page at once, since the picture may be scrolled away. The picture draws
+//! again, or Open, goes to its page. Starter looks open a review. The picture draws
 //! cached images only and has nothing that moves. Only Home's picture leads
 //! anywhere: the small copy on a part's own page lights that part and takes
 //! no input.
 use super::activate::{activate, quiet};
 use super::profiles::{card, scene_geometry, schematic_window};
 use super::*;
-use crate::desktop::panels::{Anchor, PanelDraft, PanelKind, PanelSize};
+use crate::desktop::panels::{Anchor, PanelDraft, PanelKind};
 use cosmic::iced::widget::{pin, stack};
 use cosmic::iced::{Point, Rectangle};
 use cosmic::widget::{canvas, responsive};
 
-/// The parts of Home's picture: every sidebar root after Home, in order.
+/// The desktop parts described on Home.
+#[cfg(test)]
 pub(in crate::settings) const PARTS: [Page; 11] = [
     Page::DesktopWallpaper,
     Page::WeatherEffects,
@@ -36,71 +36,9 @@ pub(super) enum Picks {
     Glance,
 }
 
-/// Home's tiles: every part, with Looks after Appearance. Looks has no
-/// sidebar entry of its own, so its tile is the quickest way to a whole
-/// new desktop.
-pub(in crate::settings) const TILES: [Page; 12] = [
-    Page::DesktopWallpaper,
-    Page::WeatherEffects,
-    Page::Overview,
-    Page::DesktopPanel,
-    Page::DesktopDock,
-    Page::ActivityIsland,
-    Page::Themes,
-    Page::DesktopProfiles,
-    Page::DesktopAppearance,
-    Page::DesktopWindows,
-    Page::DesktopMotion,
-    Page::General,
-];
-
 pub(in crate::settings) fn part_id(page: Page) -> String {
     format!("home-part-{}", page.key())
 }
-pub(in crate::settings) fn tile_id(page: Page) -> String {
-    format!("home-tile-{}", page.key())
-}
-
-/// A bar's box on the miniature: its edge, thickness and gap as the bar
-/// preview draws them. Used to place the island and the name label.
-fn bar_rect(draft: &PanelDraft, screen: [f32; 2], scale: f32) -> (Anchor, Rectangle) {
-    let anchor = draft.anchor().known().copied().unwrap_or(Anchor::Bottom);
-    let size = draft.size().known().cloned().unwrap_or(PanelSize::M);
-    let padding = draft.padding().known().copied().unwrap_or(4) as f32;
-    let zoom = (scale * 1.5).max(0.2);
-    let thickness = ((size.thickness() as f32 + padding * 2.) * zoom).clamp(10., 36.);
-    let margin = if draft.floating().known().copied().unwrap_or(false) {
-        (f32::from(draft.margin().known().copied().unwrap_or(4)) * zoom).max(3.)
-    } else {
-        0.
-    };
-    let extend = draft.extend().known().copied().unwrap_or(true);
-    let full = if anchor.horizontal() {
-        screen[0]
-    } else {
-        screen[1]
-    } - margin * 2.;
-    let length = if extend { full } else { full * 0.5 };
-    let along = if extend {
-        margin
-    } else {
-        (full + margin * 2. - length) / 2.
-    };
-    let rect = match anchor {
-        Anchor::Top => Rectangle::new(Point::new(along, margin), [length, thickness].into()),
-        Anchor::Bottom => Rectangle::new(
-            Point::new(along, screen[1] - thickness - margin),
-            [length, thickness].into(),
-        ),
-        Anchor::Left => Rectangle::new(Point::new(margin, along), [thickness, length].into()),
-        Anchor::Right => Rectangle::new(
-            Point::new(screen[0] - thickness - margin, along),
-            [thickness, length].into(),
-        ),
-    };
-    (anchor, rect)
-}
-
 pub(super) fn has_island(draft: &PanelDraft) -> bool {
     draft.applets().known().is_some_and(|regions| {
         crate::desktop::panels::Region::ALL.iter().any(|r| {
@@ -355,7 +293,7 @@ fn tag<'a>(
 }
 
 /// A card for one tile or the chosen part's row.
-fn surface<'a>(selected: bool, accent: Color) -> cosmic::theme::Button {
+pub(super) fn surface<'a>(selected: bool, accent: Color) -> cosmic::theme::Button {
     let style = move |theme: &cosmic::Theme, hovered: bool, focused: bool| {
         let container = theme.current_container();
         cosmic::widget::button::Style {
@@ -391,33 +329,70 @@ impl Settings {
         let height = (width * 9. / 16.)
             .min((self.window.height - 395.).max(165.))
             .max(160.);
-        let picture = container(self.home_scene(height, selected, Picks::Select))
+        let side = width >= 860.;
+        let height = if side {
+            height.min(width * 0.66 * 9. / 16.)
+        } else {
+            height
+        };
+        let picture = super::gallery::preview_mount(
+            self.home_scene(height, selected, Picks::Select),
+            self.settings_accent(),
+            self.placement.screen(),
+            height,
+        );
+        let picture = container(picture)
             .id(cosmic::widget::Id::new("home-picture"))
             .width(Length::Fill);
         let header = if self.widgets_stopped() {
             split(
-                heading("Home", "Your desktop widgets are stopped."),
+                heading("Home", "Widgets are stopped. Select a part of the preview to edit it."),
                 self.start_widgets_button(),
             )
         } else {
-            heading("Home", "Pick a part of the desktop to change it.")
+            heading("Home", "Select a part of the preview to edit it.")
         };
+        let mut preview = column::with_children(vec![picture.into()]).spacing(8);
+        if let Some(page) = selected {
+            preview = preview.push(self.home_detail(page));
+        }
         let mut parts = vec![header];
-        // Settings opens here, so first-run setup and what's new wait here.
-        if !self.config.islands_offer_dismissed || self.panel_host() != Host::Switch {
+        // Keep an offered or unfinished setup reachable after a reinstall. Routine
+        // running status and an absent optional component belong in the island editor.
+        let show_setup = match self.panel_host() {
+            Host::Switch => !self.config.islands_offer_dismissed,
+            Host::Switching | Host::SignIn | Host::Failed(_) => true,
+            Host::Unavailable(_) => matches!(
+                self.desktop.islands.installation,
+                crate::desktop::islands::Installation::Installed { enabled: true, .. }
+            ),
+            Host::Running | Host::Checking => false,
+        };
+        if show_setup {
             parts.push(self.islands_activation_card());
+        }
+        if side {
+            parts.push(
+                row::with_children(vec![
+                    container(preview).width(Length::FillPortion(2)).into(),
+                    container(self.starter_themes(true))
+                        .width(Length::FillPortion(1))
+                        .into(),
+                ])
+                .spacing(14)
+                .align_y(Alignment::Start)
+                .into(),
+            );
+        } else {
+            parts.push(preview.into());
+            parts.push(self.starter_themes(false));
         }
         if self.offers_setup() {
             parts.push(self.setup_card());
         }
         parts.extend(self.updated_card());
         parts.extend(self.ignored_settings_banner());
-        parts.push(picture.into());
-        if let Some(page) = selected {
-            parts.push(self.home_detail(page));
-        }
-        parts.push(self.home_tiles(selected));
-        let body = column::with_children(parts).spacing(12);
+        let body = column::with_children(parts.into_iter().map(slot)).spacing(12);
         container(activate(body.into()))
             .id(cosmic::widget::Id::new("home"))
             .width(Length::Fill)
@@ -459,7 +434,10 @@ impl Settings {
             .find(|draft| draft.kind() == PanelKind::Panel && draft.listed())
             .filter(|draft| has_island(draft))
             .copied();
-        let effect = self.effects_on().map(|effect| effect.effect);
+        // A dry widget lens is already visible on the cards. Only atmospheric
+        // effects get the weather overlay and its clickable cloud badge.
+        let effect = self.effects_on().map(|effect| effect.effect)
+            .filter(|effect| *effect != crate::rain::Effect::Lens);
         let window = self
             .system_appearance
             .draft()
@@ -496,7 +474,11 @@ impl Settings {
                     .id(cosmic::widget::Id::new(id))
                     .name(name)
                     .selected(lit == Some(page))
-                    .on_press(Message::HomePart(page))
+                    .on_press(if crate::settings::navigation::widget_of(page).is_some() {
+                        Message::Page(page)
+                    } else {
+                        Message::HomePart(page)
+                    })
                     .into()
             };
             let mut layers: Vec<Element<'_, Message>> = vec![
@@ -523,6 +505,19 @@ impl Settings {
                         .into()
                 });
             }
+            let weather = |strength: f32| -> Option<Element<'static, Message>> {
+                effect.map(|effect| {
+                    quiet(
+                        canvas::Canvas::new(Weather { effect, strength })
+                            .width(screen[0])
+                            .height(screen[1]),
+                    )
+                })
+            };
+            layers.extend(weather(0.55));
+            layers.extend(super::profiles::glass_layer(
+                self.profiles.home_image(), config, &layout, screen,
+            ));
             // Widgets where they sit on the desktop.
             let mut cards = Vec::new();
             for geometry in &layout.widgets {
@@ -553,9 +548,9 @@ impl Settings {
                 layers.push(
                     pin(hotspot(
                         draw_card(*widget, size),
-                        Page::Overview,
+                        crate::settings::navigation::widget_page(*widget),
                         format!("home-part-widget-{}", widget.key()),
-                        format!("Widgets: {}", widget.title()),
+                        format!("Edit {}", widget.title()),
                         6.,
                         size,
                     ))
@@ -592,6 +587,16 @@ impl Settings {
             // The bars at their real edges.
             let output = self.placement.display.as_deref().unwrap_or("");
             let installed = self.desktop.islands.installation.installed();
+            let bounds = super::desktop::preview::bar_bands(
+                installed, &self.desktop.catalog, &bars, screen, scale,
+            );
+            let bar_rect = |draft: &PanelDraft| {
+                let (_, at, size) = bounds.iter()
+                    .find(|(kind, _, _)| *kind == draft.kind())
+                    .expect("listed bar has bounds");
+                let anchor = draft.anchor().known().copied().unwrap_or(Anchor::Bottom);
+                (anchor, Rectangle::new(*at, (*size).into()))
+            };
             layers.extend(super::desktop::preview::bars_on_output(
                 installed,
                 bars.clone(),
@@ -606,7 +611,7 @@ impl Settings {
             // Each bar picks its own page, under a named, focusable spot.
             for draft in bars.iter().filter(|draft| draft.listed()) {
                 let page = Page::of_bar(draft.kind());
-                let rect = bar_rect(draft, screen, scale).1;
+                let rect = bar_rect(draft).1;
                 let size = [rect.width.max(8.), rect.height.max(8.)];
                 layers.push(
                     pin(hotspot(
@@ -623,7 +628,7 @@ impl Settings {
             }
             // The island over the panel's middle.
             let island_rect = island.map(|panel| {
-                let (anchor, rect) = bar_rect(panel, screen, scale);
+                let (anchor, rect) = bar_rect(panel);
                 if anchor.horizontal() {
                     let h = rect.height * 0.78;
                     let w = (h * 3.4).max(36.);
@@ -659,7 +664,7 @@ impl Settings {
             let top_inset = bars
                 .iter()
                 .filter(|draft| draft.listed())
-                .map(|draft| bar_rect(draft, screen, scale))
+                .map(|draft| bar_rect(draft))
                 .filter(|(anchor, _)| *anchor == Anchor::Top)
                 .map(|(_, rect)| rect.y + rect.height)
                 .fold(0., f32::max);
@@ -671,15 +676,6 @@ impl Settings {
                 ),
                 [badge, badge].into(),
             );
-            let weather = |strength: f32| -> Option<Element<'static, Message>> {
-                effect.map(|effect| {
-                    quiet(
-                        canvas::Canvas::new(Weather { effect, strength })
-                            .width(screen[0])
-                            .height(screen[1]),
-                    )
-                })
-            };
             let draw_badge = || -> Element<'static, Message> {
                 container(
                     icon::from_name(Page::WeatherEffects.nav_icon())
@@ -706,8 +702,7 @@ impl Settings {
                 }))
                 .into()
             };
-            if let Some(overlay) = weather(0.55) {
-                layers.push(overlay);
+            if effect.is_some() {
                 layers.push(
                     pin(hotspot(
                         draw_badge(),
@@ -748,7 +743,7 @@ impl Settings {
                     })
                     .unwrap_or_default()
             };
-            let bar_box = |kind: PanelKind| bar_of(kind).map(|d| bar_rect(d, screen, scale).1);
+            let bar_box = |kind: PanelKind| bar_of(kind).map(|d| bar_rect(d).1);
             let lit_card = |widget: Widget, rect: Rectangle| -> Element<'static, Message> {
                 pin(quiet(draw_card(widget, [rect.width, rect.height])))
                     .position(rect.position())
@@ -925,56 +920,6 @@ impl Settings {
         .align_y(Alignment::Center)
         .class(cosmic::theme::Container::Card)
         .into()
-    }
-
-    /// One tile per sidebar part: name and a short state. A tile opens its
-    /// page on one press; the picture and its card may be out of view.
-    fn home_tiles(&self, selected: Option<Page>) -> Element<'_, Message> {
-        let accent = self.settings_accent();
-        let columns = ((self.content_width() + 8.) / 158.).floor().clamp(2., 5.) as usize;
-        let tiles: Vec<Element<'_, Message>> = TILES
-            .iter()
-            .map(|page| {
-                let page = *page;
-                let chosen = selected == Some(page);
-                button::custom(
-                    column::with_children(vec![
-                        label(page.nav_title(), 13., FG),
-                        cosmic::widget::text::caption(self.part_state(page))
-                            .class(text_style(MUTED))
-                            .wrapping(cosmic::iced::widget::text::Wrapping::None)
-                            .into(),
-                    ])
-                    .spacing(2),
-                )
-                .id(cosmic::widget::Id::new(tile_id(page)))
-                .name(page.nav_title())
-                .selected(chosen)
-                .class(surface(chosen, accent))
-                .padding([9, 12])
-                .width(Length::Fill)
-                .on_press(Message::Page(page))
-                .into()
-            })
-            .collect();
-        let mut rows = Vec::new();
-        let mut tiles = tiles.into_iter().peekable();
-        while tiles.peek().is_some() {
-            let mut line: Vec<Element<'_, Message>> = tiles.by_ref().take(columns).collect();
-            while line.len() < columns {
-                line.push(cosmic::widget::space().width(Length::Fill).into());
-            }
-            rows.push(
-                cosmic::widget::row::with_children(line)
-                    .spacing(8)
-                    .width(Length::Fill)
-                    .into(),
-            );
-        }
-        container(column::with_children(rows).spacing(8))
-            .id(cosmic::widget::Id::new("home-tiles"))
-            .width(Length::Fill)
-            .into()
     }
 
     /// How a part is set now, in a few words.

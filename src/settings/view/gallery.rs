@@ -1,0 +1,409 @@
+//! Visual entry points for desktop settings. The samples have no input or timers.
+use super::*;
+use cosmic::iced::{ContentFit, Point, Rectangle, Size};
+use cosmic::widget::{canvas, image::Handle};
+use std::sync::OnceLock;
+
+fn gradient(left: Color, right: Color) -> Background {
+    Background::Gradient(cosmic::iced::Gradient::Linear(
+        cosmic::iced::gradient::Linear::new(cosmic::iced::Radians(std::f32::consts::FRAC_PI_2))
+            .add_stop(0., left)
+            .add_stop(1., right),
+    ))
+}
+
+pub(super) const PREVIEW_INSET: f32 = 10.;
+
+pub(super) fn preview_mount(
+    content: Element<'_, Message>,
+    accent: Color,
+    screen: [f32; 2],
+    height: f32,
+) -> Element<'_, Message> {
+    let width = height * screen[0].max(1.) / screen[1].max(1.);
+    let mount = container(content)
+        .width(Length::Fill)
+        .max_width(width + 2. * PREVIEW_INSET)
+        .padding(PREVIEW_INSET)
+        .class(cosmic::theme::Container::custom(move |theme| {
+            let base: Color = theme.current_container().component.base.into();
+            let tinted = Color {
+                r: base.r * 0.90 + accent.r * 0.10,
+                g: base.g * 0.90 + accent.g * 0.10,
+                b: base.b * 0.90 + accent.b * 0.10,
+                ..base
+            };
+            cosmic::iced::widget::container::Style {
+                background: Some(Background::Gradient(cosmic::iced::Gradient::Linear(
+                    cosmic::iced::gradient::Linear::new(cosmic::iced::Radians(0.65))
+                        .add_stop(0., tinted)
+                        .add_stop(1., base),
+                ))),
+                border: Border {
+                    radius: 14.into(),
+                    color: Color { a: 0.20, ..accent },
+                    width: 1.,
+                },
+                ..Default::default()
+            }
+        }));
+    container(mount).center_x(Length::Fill).into()
+}
+
+fn photo(page: Page) -> Option<Handle> {
+    static LOOK: OnceLock<Handle> = OnceLock::new();
+    static WALL: OnceLock<Handle> = OnceLock::new();
+    static RAIN: OnceLock<Handle> = OnceLock::new();
+    let (cache, png): (_, &'static [u8]) = match page {
+        Page::DesktopProfiles => (
+            &LOOK,
+            include_bytes!("../../../assets/previews/halcyon-rose-thumb.png"),
+        ),
+        Page::DesktopWallpaper => (
+            &WALL,
+            include_bytes!("../../../assets/previews/halcyon-evening-thumb.png"),
+        ),
+        Page::WeatherEffects => (
+            &RAIN,
+            include_bytes!("../../../assets/previews/halcyon-rain-thumb.png"),
+        ),
+        _ => return None,
+    };
+    Some(cache.get_or_init(|| Handle::from_bytes(png)).clone())
+}
+
+// Give cover photos their own render layer. The software renderer can otherwise
+// paint the cropped edges over neighboring cards.
+fn cover<'a>(handle: Handle, width: Length, height: f32, radius: f32) -> Element<'a, Message> {
+    let art = cosmic::widget::image(handle)
+        .width(Length::Fill)
+        .height(height)
+        .content_fit(ContentFit::Cover)
+        .border_radius(radius);
+    cosmic::iced::widget::stack([
+        cosmic::widget::space().width(Length::Fill).height(height).into(),
+        art.into(),
+    ])
+    .width(width)
+    .height(height)
+    .clip(true)
+    .into()
+}
+
+/// An illustration on a colored field, separate from the native label and focus ring.
+pub(super) fn specimen<'a>(page: Page, width: impl Into<Length>, h: f32) -> Element<'a, Message> {
+    let w = width.into();
+    if let Some(handle) = photo(page) {
+        return cover(handle, w, h, 9.);
+    }
+    let (left, right) = match page {
+        Page::Appearance => ([45, 53, 99], [129, 106, 167]),
+        Page::DesktopAppearance => ([67, 46, 44], [134, 84, 70]),
+        Page::DesktopPanel | Page::DesktopWindows => ([35, 53, 75], [64, 99, 133]),
+        Page::ActivityIsland | Page::DesktopMotion => ([59, 48, 84], [97, 81, 131]),
+        _ => ([34, 65, 65], [56, 104, 98]),
+    };
+    let rgb = |[r, g, b]: [u8; 3]| Color::from_rgb8(r, g, b);
+    let visual: Element<_> = match page {
+        Page::DesktopAppearance => text::body("Aa")
+            .size(h * 0.58)
+            .class(cosmic::theme::Text::Color(Color::WHITE))
+            .into(),
+        Page::DesktopMotion => icon::from_name("preferences-desktop-accessibility-symbolic")
+            .size((h * 0.48) as u16)
+            .icon()
+            .into(),
+        _ => canvas(Diagram(page)).width(w).height(h).into(),
+    };
+    container(visual)
+        .width(w)
+        .height(h)
+        .center_x(w)
+        .center_y(h)
+        .class(cosmic::theme::Container::custom(move |_| {
+            cosmic::iced::widget::container::Style {
+                icon_color: Some(Color::WHITE),
+                background: Some(gradient(rgb(left), rgb(right))),
+                border: Border {
+                    radius: 9.into(),
+                    ..Default::default()
+                },
+                ..Default::default()
+            }
+        }))
+        .into()
+}
+
+struct Diagram(Page);
+#[derive(Default)]
+struct DiagramState {
+    page: std::cell::Cell<Option<Page>>,
+    geometry: canvas::Cache,
+}
+
+impl canvas::Program<Message, cosmic::Theme> for Diagram {
+    type State = DiagramState;
+    fn draw(
+        &self,
+        state: &DiagramState,
+        renderer: &cosmic::Renderer,
+        _: &cosmic::Theme,
+        bounds: Rectangle,
+        _: cosmic::iced::mouse::Cursor,
+    ) -> Vec<canvas::Geometry> {
+        if state.page.replace(Some(self.0)) != Some(self.0) {
+            state.geometry.clear();
+        }
+        vec![state.geometry.draw(renderer, bounds.size(), |frame| {
+            self.paint(frame, bounds.size())
+        })]
+    }
+}
+impl Diagram {
+    fn paint(&self, frame: &mut canvas::Frame, bounds: Size) {
+        let scale = (bounds.width / 98.).min(bounds.height / 62.);
+        frame.translate(cosmic::iced::Vector::new(
+            (bounds.width - 98. * scale) / 2.,
+            (bounds.height - 62. * scale) / 2.,
+        ));
+        frame.scale(scale);
+        let ink = Color::from_rgba(0.04, 0.06, 0.10, 0.88);
+        let white = Color::from_rgba(0.94, 0.96, 1., 0.88);
+        let glass = Color::from_rgba(0.86, 0.90, 1., 0.25);
+        let mut rect = |x, y, w, h, r: f32, c| {
+            let shape =
+                canvas::Path::rounded_rectangle(Point::new(x, y), Size::new(w, h), r.into());
+            frame.fill(&shape, c);
+        };
+        match self.0 {
+            Page::Appearance => {
+                rect(16., 9., 37., 35., 7., Color::from_rgb8(127, 198, 222));
+                rect(44., 24., 36., 30., 7., Color::from_rgb8(201, 154, 194));
+                let lens = canvas::Path::rounded_rectangle(
+                    Point::new(26., 15.),
+                    Size::new(45., 32.),
+                    7.into(),
+                );
+                frame.fill(&lens, Color::from_rgba(0.87, 0.93, 1., 0.27));
+                frame.stroke(
+                    &lens,
+                    canvas::Stroke::default().with_width(1.2).with_color(white),
+                );
+            }
+            Page::DesktopPanel => {
+                rect(10., 12., 78., 40., 5., glass);
+                rect(10., 12., 78., 10., 4., ink);
+                rect(15., 16., 12., 2., 1., white);
+                for x in [65., 72., 79.] {
+                    rect(x, 15., 4., 4., 2., white);
+                }
+            }
+            Page::DesktopDock => {
+                rect(13., 9., 72., 40., 5., glass);
+                rect(16., 35., 66., 17., 7., ink);
+                for (i, c) in [
+                    Color::from_rgb8(116, 192, 224),
+                    Color::from_rgb8(228, 169, 130),
+                    Color::from_rgb8(168, 158, 232),
+                    Color::from_rgb8(123, 194, 164),
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    rect(22. + 14. * i as f32, 39., 10., 9., 2.5, c);
+                }
+            }
+            Page::ActivityIsland => {
+                rect(10., 18., 78., 26., 13., ink);
+                rect(16., 24., 14., 14., 4., Color::from_rgb8(203, 151, 199));
+                rect(36., 27., 15., 2.5, 1., white);
+                rect(36., 33., 10., 2., 1., glass);
+                for (i, h) in [5., 11., 15., 8.].into_iter().enumerate() {
+                    rect(62. + 4. * i as f32, 31. - h / 2., 2.5, h, 1.25, white);
+                }
+            }
+            Page::EdgeMenu => {
+                rect(12., 8., 74., 46., 5., glass);
+                rect(54., 11., 30., 40., 4., ink);
+                for y in [17., 27., 37.] {
+                    rect(58., y, 5., 5., 2., white);
+                    rect(66., y + 1., 12., 2., 1., white);
+                }
+            }
+            Page::DesktopWindows => {
+                rect(13., 12., 47., 30., 4., glass);
+                rect(33., 20., 50., 32., 4., ink);
+                rect(38., 25., 21., 2., 1., white);
+                rect(38., 32., 15., 15., 2., glass);
+                rect(56., 32., 22., 15., 2., glass);
+            }
+            Page::DesktopIcons => {
+                for (x, y) in [(17., 13.), (52., 29.)] {
+                    rect(x, y, 13., 7., 2., white);
+                    rect(x, y + 4., 28., 16., 3., Color::from_rgb8(164, 215, 201));
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+impl Settings {
+    fn featured_looks(&self) -> Element<'_, Message> {
+        let height = if self.rail() { 132. } else { 170. };
+        // A cropped copy of the welcome artwork keeps the landing page's texture below 1.2 MiB.
+        static ART: OnceLock<Handle> = OnceLock::new();
+        let handle = ART.get_or_init(|| {
+            Handle::from_bytes(
+                include_bytes!("../../../assets/previews/appearance-banner.jpg").as_slice(),
+            )
+        });
+        let art = cover(handle.clone(), Length::FillPortion(3), height, 12.);
+        let mut layers = vec![
+            row::with_children(vec![
+                cosmic::widget::space().width(Length::FillPortion(2)).into(),
+                art,
+            ])
+            .into(),
+        ];
+        let navy = Color::from_rgb8(18, 25, 47);
+        let title = row::with_children(vec![
+            text::body(Page::Themes.nav_title())
+                .size(if self.rail() { 24 } else { 30 })
+                .font(cosmic::font::semibold())
+                .class(cosmic::theme::Text::Color(Color::WHITE))
+                .into(),
+            container(icon::from_name("go-next-symbolic").size(16).icon())
+                .class(cosmic::theme::Container::custom(|_| {
+                    cosmic::iced::widget::container::Style {
+                        icon_color: Some(Color::WHITE),
+                        ..Default::default()
+                    }
+                }))
+                .into(),
+        ])
+        .align_y(Alignment::Center)
+        .spacing(8);
+        let words = column::with_children(vec![
+            title.into(),
+            text::body("Colors, finishes and complete desktop setups")
+                .size(14)
+                .class(cosmic::theme::Text::Color(Color::from_rgb8(211, 219, 239)))
+                .into(),
+        ])
+        .spacing(5)
+        .width(Length::FillPortion(3));
+        layers.push(
+            container(row::with_children(vec![
+                words.into(),
+                cosmic::widget::space().width(Length::FillPortion(2)).into(),
+            ]))
+            .width(Length::Fill)
+            .center_y(height)
+            .padding([0, 24])
+            .class(cosmic::theme::Container::custom(move |_| {
+                cosmic::iced::widget::container::Style {
+                    background: Some(Background::Gradient(cosmic::iced::Gradient::Linear(
+                        cosmic::iced::gradient::Linear::new(cosmic::iced::Radians(
+                            std::f32::consts::FRAC_PI_2,
+                        ))
+                        .add_stop(0., navy)
+                        .add_stop(0.40, navy)
+                        .add_stop(0.76, Color { a: 0., ..navy }),
+                    ))),
+                    border: Border {
+                        radius: 12.into(),
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                }
+            }))
+            .into(),
+        );
+        button::custom(
+            cosmic::iced::widget::stack(layers)
+                .width(Length::Fill)
+                .height(height),
+        )
+        .id(cosmic::widget::Id::new(Page::Themes.key()))
+        .name(Page::Themes.nav_title())
+        .padding(3)
+        .width(Length::Fill)
+        .class(super::home_picture::surface(false, self.settings_accent()))
+        .on_press(Message::Page(Page::Themes))
+        .into()
+    }
+
+    pub(super) fn settings_directory(&self) -> Element<'_, Message> {
+        let appearance = self.page == Page::AppearanceMenu;
+        let groups: &[(&str, &[(Page, &str)])] = if appearance {
+            &[("", crate::settings::navigation::APPEARANCE_PAGES)]
+        } else {
+            crate::settings::navigation::DESKTOP_GROUPS
+        };
+        let wide = self.content_width() >= 790.;
+        let mut sections = vec![text::title1(self.page.title()).into()];
+        if appearance {
+            sections.push(self.featured_looks());
+        }
+        for &(heading, pages) in groups {
+            if !heading.is_empty() {
+                sections.push(text::heading(heading).into());
+            }
+            let cols = if !appearance && self.content_width() >= 960. && pages.len() == 4 {
+                4
+            } else if wide && pages.len() == 3 {
+                3
+            } else if self.content_width() >= 610. {
+                2
+            } else {
+                1
+            };
+            for pair in pages.chunks(cols) {
+                let cards = pair.iter().map(|&(page, caption)| -> Element<'_, Message> {
+                    let title = page.nav_title();
+                    let body: Element<_> = if cols >= 3 {
+                        column::with_children(vec![
+                            specimen(page, Length::Fill, 82.),
+                            row::with_children(vec![
+                                detail_state(title, caption),
+                                icon::from_name("go-next-symbolic").size(14).icon().into(),
+                            ])
+                            .align_y(Alignment::Center)
+                            .into(),
+                        ])
+                        .spacing(12)
+                        .into()
+                    } else {
+                        row::with_children(vec![
+                            specimen(
+                                page,
+                                if self.rail() { 68. } else { 96. },
+                                if self.rail() { 54. } else { 66. },
+                            ),
+                            detail_state(title, caption),
+                            icon::from_name("go-next-symbolic").size(14).icon().into(),
+                        ])
+                        .spacing(12)
+                        .align_y(Alignment::Center)
+                        .into()
+                    };
+                    button::custom(body)
+                        .padding(12)
+                        .width(Length::Fill)
+                        .id(cosmic::widget::Id::new(page.key()))
+                        .name(title)
+                        .class(super::home_picture::surface(false, self.settings_accent()))
+                        .on_press(Message::Page(page))
+                        .into()
+                });
+                sections.push(
+                    row::with_children(cards.collect::<Vec<_>>())
+                        .spacing(12)
+                        .into(),
+                );
+            }
+        }
+        column::with_children(sections).spacing(12).into()
+    }
+}

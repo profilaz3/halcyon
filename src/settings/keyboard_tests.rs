@@ -585,7 +585,7 @@ fn ax07_at_150_percent_the_selected_page_stays_in_view_in_the_sidebar() {
         let id = if page.sidebar() == Page::PINNED {
             "nav-changes".to_owned()
         } else {
-            format!("nav-{}", page.sidebar().key())
+            format!("nav-{}", page.menu().key())
         };
         let entry = native.bounds(app.settings_view(), &id);
         assert!(
@@ -647,8 +647,7 @@ fn ax07_arrange_buttons_keep_their_words_on_one_line() {
     }
 }
 
-// Home: Tab reaches the tiles, and Space or Enter on one opens its page;
-// every part and tile has a name.
+// Browse all looks has an accessible name and opens with Space or Enter.
 #[test]
 fn home_tiles_take_tab_space_and_enter() {
     if child("home_tiles_take_tab_space_and_enter") {
@@ -660,28 +659,21 @@ fn home_tiles_take_tab_space_and_enter() {
     send_settings(&mut app, Message::Resized(SIZE));
     let mut native = Native::new(SIZE);
     let nodes = native.a11y(app.settings_view());
-    for page in crate::settings::view::home_picture::TILES {
-        assert!(
-            nodes
-                .iter()
-                .any(|(role, name, _)| *role == Role::Button
-                    && name.as_deref() == Some(page.nav_title())),
-            "{page:?}: {nodes:?}"
-        );
-    }
+    assert!(nodes.iter().any(|(role, name, _)| *role == Role::Button
+        && name.as_deref() == Some("Browse all looks")));
     let reached = (0..120).any(|_| {
         tab(&mut native, || app.settings_view());
-        let tile = native.bounds(app.settings_view(), "home-tile-desktop-motion");
+        let tile = native.bounds(app.settings_view(), "home-looks");
         native
             .focused(app.settings_view())
             .is_some_and(|focus| tile.intersects(&focus))
     });
-    assert!(reached, "Tab reaches the Accessibility tile");
+    assert!(reached, "Tab reaches the Looks gallery");
     // Space opens the tile's page, as a press does.
     let (messages, status) = key_on(&app, &mut native, space());
     assert_eq!(status, Status::Captured);
     assert!(
-        matches!(&messages[..], [Message::Page(Page::DesktopMotion)]),
+        matches!(&messages[..], [Message::Page(Page::DesktopProfiles)]),
         "{messages:?}"
     );
     // So does Enter.
@@ -691,11 +683,11 @@ fn home_tiles_take_tab_space_and_enter() {
         named(key::Named::Enter, key::Code::Enter),
     );
     assert!(
-        matches!(&messages[..], [Message::Page(Page::DesktopMotion)]),
+        matches!(&messages[..], [Message::Page(Page::DesktopProfiles)]),
         "{messages:?}"
     );
     for message in messages {
         send_settings(&mut app, message);
     }
-    assert_eq!(app.page, Page::DesktopMotion);
+    assert_eq!(app.page, Page::DesktopProfiles);
 }

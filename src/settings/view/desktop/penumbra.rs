@@ -69,9 +69,10 @@ impl Settings {
                 ));
             }
         }
-        container(column::with_children(controls).spacing(10))
-            .id(cosmic::widget::Id::new("penumbra-controls"))
-            .into()
+        self.search_target(
+            "penumbra-controls",
+            column::with_children(controls).spacing(10).into(),
+        )
     }
 
     /// Why blending isn't available yet. The Islands panel provides it; when
@@ -94,7 +95,12 @@ impl Settings {
             );
         }
         if islands {
-            return note("Comes with the Islands panel. See Shape above.");
+            return split(
+                note("Wallpaper blending uses the Islands panel."),
+                button::text("Open panel setup")
+                    .on_press(Message::SearchResult(crate::settings::navigation::ISLANDS_PANEL))
+                    .into(),
+            );
         }
         let Some(step) = self.host_step("This uses") else {
             return if titled {

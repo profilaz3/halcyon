@@ -322,13 +322,26 @@ fn expanding_projects_does_not_open_folders_and_each_branch_targets_its_checkout
     assert!(focus.iter().any(|r| r.contains(port.center())));
     let theme = cosmic::Theme::dark();
     for width in [300., 360.] {
-        cards.expanded_projects.clear();
+        cards.project_disclosures.clear();
         cards
             .config
             .widget_sizes
             .insert("projects".into(), [width, 400.]);
         let height = cards.projects_natural_height();
         let mut native = Native::new(Size::new(width, 400.));
+        native.bounds(cards.projects_card(), "project-checkout:/projects/atlas");
+        let disclosure = native.bounds(cards.projects_card(), "project-branches:repository:atlas");
+        let close = click(&mut native, &cards, Widget::Projects, disclosure.center());
+        assert!(matches!(
+            close.as_slice(),
+            [Message::ProjectExpanded(_, false)]
+        ));
+        let _ = cards.update(close[0].clone());
+        assert!(
+            native
+                .try_bounds(cards.projects_card(), "project-checkout:/projects/atlas")
+                .is_none()
+        );
         native.capture(
             cards.projects_card(),
             &theme,
@@ -337,7 +350,7 @@ fn expanding_projects_does_not_open_folders_and_each_branch_targets_its_checkout
         let bounds = native.bounds(cards.projects_card(), "project-branches:repository:atlas");
         let messages = click(&mut native, &cards, Widget::Projects, bounds.center());
         assert!(
-            matches!(messages.as_slice(), [Message::ToggleProject(_)]),
+            matches!(messages.as_slice(), [Message::ProjectExpanded(_, true)]),
             "{messages:?}"
         );
         let _ = cards.update(messages[0].clone());
@@ -357,7 +370,7 @@ fn expanding_projects_does_not_open_folders_and_each_branch_targets_its_checkout
             let bounds = native.bounds(cards.projects_card(), &format!("project-checkout:{path}"));
             let messages = click(&mut native, &cards, Widget::Projects, bounds.center());
             assert!(
-                matches!(messages.as_slice(), [Message::Open(target)] if target == path),
+                matches!(messages.as_slice(), [Message::OpenCheckout(target)] if target == path),
                 "{messages:?}"
             );
         }
@@ -365,13 +378,30 @@ fn expanding_projects_does_not_open_folders_and_each_branch_targets_its_checkout
             cards.config.project_roots.clone(),
             Ok(cards.projects.clone().unwrap()),
         ));
-        assert!(cards.expanded_projects.contains("repository:atlas"));
+        assert_eq!(
+            cards.project_disclosures.get("repository:atlas"),
+            Some(&true)
+        );
     }
+    // A short card opens the selected repository in the reader and keeps its own summary.
+    cards.project_disclosures.clear();
+    cards
+        .config
+        .widget_sizes
+        .insert("projects".into(), [360., 178.]);
+    let mut compact = Native::new(Size::new(360., 178.));
+    let branches = compact.bounds(cards.projects_card(), "project-branches:repository:atlas");
+    let actions = click(&mut compact, &cards, Widget::Projects, branches.center());
+    assert!(matches!(actions.as_slice(), [Message::ReadProjectGroup(_)]));
+    let _ = cards.update(actions[0].clone());
+    assert!(cards.reading_window.is_some_and(|(_, widget)| widget == Widget::Projects));
+    compact.bounds(cards.projects_card(), "project-branches:repository:atlas");
+    reader.bounds(cards.full_projects(), "project-checkout:/worktrees/atlas-layout");
     let _ = cards.update(Message::Projects(
         cards.config.project_roots.clone(),
         Ok(ProjectsData::default()),
     ));
-    assert!(cards.expanded_projects.is_empty());
+    assert!(cards.project_disclosures.is_empty());
 }
 
 #[test]
@@ -757,4 +787,150 @@ fn times_follow_the_clocks_24_hour_switch() {
         read.push(crate::config::format_24h_at(Some(&path)));
     }
     assert_eq!(read, [true, false, true, true]);
+}
+
+#[tokio::test]
+async fn project_command_launches_with_checkout_path_and_working_directory() {
+    use cosmic::iced::futures::StreamExt;
+    let checkout = std::env::temp_dir().join(format!("halcyon checkout $; {}", std::process::id()));
+    std::fs::create_dir(&checkout).unwrap();
+    let (mut cards, _) = Cards::init(Core::default(), Config {
+        enabled_widgets: vec![],
+        project_open_command: "/usr/bin/ln -s {path} opened".into(),
+        ..Default::default()
+    });
+    let task = cards.update(Message::OpenCheckout(checkout.to_str().unwrap().into()));
+    let mut stream = cosmic::iced::runtime::task::into_stream(task).unwrap();
+    let mut completed = false;
+    while let Some(action) = stream.next().await {
+        if let cosmic::iced::runtime::Action::Output(cosmic::Action::App(Message::ControlFinished(_, result))) = action {
+            result.unwrap();
+            completed = true;
+        }
+    }
+    assert!(completed);
+    assert_eq!(std::fs::read_link(checkout.join("opened")).unwrap(), checkout);
+    std::fs::remove_dir_all(checkout).unwrap();
+}
+
+#[test]
+fn resume_work_button_targets_the_branch_and_respects_the_switch() {
+    let (mut cards, _) = Cards::init(
+        Core::default(),
+        Config {
+            enabled_widgets: vec![],
+            ..Default::default()
+        },
+    );
+    cards.projects = Some(ProjectsData {
+        updated_at: Local::now().to_rfc3339(),
+        projects: vec![
+            checkout("/repo/main", "main", 0),
+            checkout("/repo/worktree", "dev", 2),
+        ],
+    });
+    cards
+        .project_disclosures
+        .insert("repository:atlas".into(), true);
+    let mut native = Native::new(Size::new(520., 480.));
+    assert!(
+        native
+            .try_bounds(cards.full_projects(), "resume-checkout:/repo/main")
+            .is_none()
+    );
+    cards.config.project_resume_enabled = true;
+    assert!(native.duplicate_ids(cards.full_projects()).is_empty());
+    for path in ["/repo/main", "/repo/worktree"] {
+        let button = native.bounds(cards.full_projects(), &format!("resume-checkout:{path}"));
+        assert!(native.focus_stops(cards.full_projects()).contains(&button));
+        let mut messages = Vec::new();
+        for event in [
+            mouse::Event::ButtonPressed(mouse::Button::Left),
+            mouse::Event::ButtonReleased(mouse::Button::Left),
+        ] {
+            messages.extend(
+                native
+                    .event(cards.full_projects(), Event::Mouse(event), button.center())
+                    .0,
+            );
+        }
+        assert!(
+            matches!(&messages[..], [Message::ResumeCheckout(p)] if p == path),
+            "{messages:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn resume_work_opens_editor_and_terminal_in_the_selected_checkout() {
+    use cosmic::iced::futures::StreamExt;
+    use std::os::unix::fs::PermissionsExt;
+    // Give just the child process the mock launchers, and isolate its preferences.
+    const CHILD: &str = "HALCYON_RESUME_TEST_DIR";
+    let Some(dir) = std::env::var_os(CHILD).map(std::path::PathBuf::from) else {
+        let dir = crate::test_env::TempPath::new("resume-work");
+        let bin = dir.join("bin");
+        std::fs::create_dir(&bin).unwrap();
+        for name in ["cosmic-term", "code"] {
+            let program = bin.join(name);
+            std::fs::write(
+                &program,
+                format!("#!/bin/sh\nprintf '%s\\n' \"$PWD\" \"$@\" > {name}.args\n"),
+            )
+            .unwrap();
+            std::fs::set_permissions(program, std::fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "app::utility_tests::resume_work_opens_editor_and_terminal_in_the_selected_checkout"])
+            .env(CHILD, dir.root()).env("HOME",dir.root()).env("XDG_STATE_HOME",dir.join("state"))
+            .env("XDG_CONFIG_HOME",dir.join("config")).env("DESKTOP_CARDS_CONFIG",dir.join("prefs.json"))
+            .env("PATH",bin).status().unwrap();
+        assert!(status.success());
+        return;
+    };
+    let checkout = dir.join("a checkout $; test");
+    std::fs::create_dir(&checkout).unwrap();
+    let path = checkout.to_string_lossy().into_owned();
+    let (mut cards, _) = Cards::init(
+        Core::default(),
+        Config {
+            enabled_widgets: vec![],
+            ..Default::default()
+        },
+    );
+    let disabled = cards.resume_checkout(path.clone());
+    assert!(cosmic::iced::runtime::task::into_stream(disabled).is_none());
+    cards.config = Config::save_changes(serde_json::json!({"project_resume_enabled": true})).unwrap();
+    let _ = cards.update(Message::ResumeCheckout(path.clone()));
+    assert!(cards.resume_picker.is_some());
+    assert!(!checkout.join("code.args").exists());
+    let task = cards.update(Message::ResumeWithEditor("code {path}".into()));
+    let mut stream = cosmic::iced::runtime::task::into_stream(task).unwrap();
+    let mut launched = 0;
+    while let Some(action) = stream.next().await {
+        if let cosmic::iced::runtime::Action::Output(cosmic::Action::App(msg)) = action {
+            match msg {
+                Message::ControlFinished(_, result) => {
+                    result.unwrap();
+                    launched += 1;
+                }
+                Message::ConfigSaved(saved) => {
+                    saved.result.unwrap();
+                }
+                _ => {}
+            }
+        }
+    }
+    assert_eq!(launched, 2);
+    assert_eq!(
+        std::fs::read_to_string(checkout.join("code.args")).unwrap(),
+        format!("{path}\n{path}\n")
+    );
+    assert_eq!(
+        std::fs::read_to_string(checkout.join("cosmic-term.args")).unwrap(),
+        format!("{path}\n--working-directory\n{path}\n")
+    );
+    let prefs = Config::load();
+    assert_eq!(prefs.project_resume_editor, "code {path}");
+    assert!(prefs.project_open_command.is_empty());
 }

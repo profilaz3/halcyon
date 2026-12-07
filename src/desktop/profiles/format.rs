@@ -312,6 +312,16 @@ pub struct PanelLook {
 }
 
 impl PanelLook {
+    /// A color-only change can be skipped if this desktop has no such bar.
+    pub(crate) fn colors_only(&self) -> bool {
+        (self.background.is_some() || self.opacity.is_some())
+            && self == &Self {
+                background: self.background.clone(),
+                opacity: self.opacity,
+                ..Self::default()
+            }
+    }
+
     /// `(panel key, encoded value)` for every present member except applets.
     pub(crate) fn values(&self) -> Result<Vec<(&'static str, RawValue)>, String> {
         let mut values = Vec::new();

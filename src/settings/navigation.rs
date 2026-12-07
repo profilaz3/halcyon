@@ -9,42 +9,6 @@ use cosmic::app::Task;
 #[path = "navigation_ux_tests.rs"]
 mod ux_regressions;
 
-/// What a page changes, used by navigation and search-result context.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Area {
-    Home,
-    Appearance,
-    Fonts,
-    Wallpaper,
-    Effects,
-    Widgets,
-    Panel,
-    Dock,
-    Island,
-    Windows,
-    Accessibility,
-    App,
-}
-
-impl Area {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Home => "Home",
-            Self::Appearance => "Appearance",
-            Self::Fonts => "Fonts and icons",
-            Self::Wallpaper => "Wallpaper",
-            Self::Effects => "Weather effects",
-            Self::Widgets => "Widgets",
-            Self::Panel => "Panel",
-            Self::Dock => "Dock",
-            Self::Island => "Activity island",
-            Self::Windows => "Windows",
-            Self::Accessibility => "Accessibility",
-            Self::App => "Halcyon",
-        }
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(super) enum SearchOpen {
     WidgetGlass,
@@ -149,16 +113,17 @@ impl SearchHit {
     /// Where the result is, as the sidebar, tab and section name it. A
     /// step that repeats the one before it is left out.
     pub(super) fn crumb(self) -> String {
+        let owner = self.page.navigation_owner(self.open == SearchOpen::WidgetGlass);
         let page = if self.page == Page::General {
             self.destination.tab_title()
-        } else if let Some(bar) = self.bar {
+        } else if let Some(bar) = self.bar.filter(|_| self.page.bar().is_some()) {
             bar.title()
         } else {
-            self.page.nav_title()
+            owner.nav_title()
         };
         let section = self.section.filter(|_| self.advanced);
         let mut steps: Vec<&str> = Vec::new();
-        for step in [Some(self.page.area().label()), Some(page), section]
+        for step in [Some(self.page.menu().nav_title()), Some(page), section]
             .into_iter()
             .flatten()
         {
@@ -183,6 +148,7 @@ pub fn reveal(target: &'static str) -> Task<Message> {
     use cosmic::iced::runtime::{Action, task};
     task::effect(Action::widget(Reveal {
         target: Some(cosmic::widget::Id::new(target)),
+        show_context: true,
         ..Default::default()
     }))
 }
@@ -193,7 +159,7 @@ pub(super) const SIDEBAR: &str = "settings-sidebar";
 /// Scrolls the sidebar until the entry for `page` is in view.
 pub(super) fn reveal_in_sidebar(page: Page) -> Task<Message> {
     use cosmic::iced::runtime::{Action, task};
-    let root = page.sidebar();
+    let root = page.menu();
     let id = if root == Page::PINNED {
         "nav-changes".to_owned()
     } else {
@@ -209,6 +175,7 @@ pub(super) fn reveal_in_sidebar(page: Page) -> Task<Message> {
 /// The same operation handles keyboard focus; resizing does not reset offsets.
 #[derive(Default)]
 pub(super) struct Reveal {
+    show_context: bool,
     target: Option<cosmic::widget::Id>,
     offset: cosmic::iced::Vector,
     scopes: Vec<(cosmic::widget::Id, cosmic::iced::Rectangle, f32, f32)>,
@@ -232,10 +199,15 @@ impl Reveal {
         let mut top = bounds.y - self.offset.y;
         for (id, view, scroll, maximum) in self.scopes.iter().rev() {
             let height = bounds.height.min((view.height - 12.).max(1.));
-            let delta = if top < view.y + 6. {
-                top - view.y - 6.
-            } else if top + height > view.y + view.height - 6. {
-                top + height - view.y - view.height + 6.
+            let margin = if self.show_context {
+                ((view.height - height) * 0.25).clamp(6., 120.)
+            } else {
+                6.
+            };
+            let delta = if top < view.y + margin {
+                top - view.y - margin
+            } else if top + height > view.y + view.height - margin {
+                top + height - view.y - view.height + margin
             } else {
                 0.
             };
@@ -382,6 +354,56 @@ pub(super) const STARTUP: SearchHit = hit(
     false,
 )
 .names_page();
+/// The featured style gallery leads these same destinations in the Appearance directory.
+pub(super) const APPEARANCE_PAGES: &[(Page, &str)] = &[
+    (Page::DesktopWallpaper, "Pictures, colors and slideshows"),
+    (Page::WeatherEffects, "Rain, snow, fog and cloud shadows"),
+    (
+        Page::Appearance,
+        "Glass finishes for widgets, dock and panel",
+    ),
+    (Page::DesktopAppearance, "Typefaces and app icon themes"),
+];
+
+/// The Desktop submenu follows the same order as its directory.
+pub(super) const DESKTOP_GROUPS: &[(&str, &[(Page, &str)])] = &[
+    (
+        "Bars and menus",
+        &[
+            (Page::DesktopDock, "Position and icon magnification"),
+            (Page::DesktopPanel, "Applets and panel layout"),
+            (Page::ActivityIsland, "Music, timers and devices"),
+            (Page::EdgeMenu, "App and folder shortcuts"),
+        ],
+    ),
+    (
+        "Workspace",
+        &[
+            (Page::DesktopWindows, "Workspaces, tiling and shortcuts"),
+            (Page::DesktopIcons, "Files, folders and drives"),
+            (Page::DesktopMotion, "Motion and readability"),
+        ],
+    ),
+];
+
+pub(super) const fn bar_shape(bar: PanelKind) -> SearchHit {
+    let page = Page::of_bar(bar);
+    hit(page, "Shape", "floating groups islands split bar segments", false)
+        .at("bar-shape")
+        .bar(bar)
+}
+
+pub(super) const fn wallpaper_blend(bar: PanelKind) -> SearchHit {
+    let page = Page::of_bar(bar);
+    hit(
+        page,
+        "Blend into wallpaper",
+        "penumbra fade gradient wallpaper blend",
+        false,
+    )
+    .at("penumbra-controls")
+    .bar(bar)
+}
 pub(super) const ISLANDS_PANEL: SearchHit = hit(
     Page::ActivityIsland,
     "Islands panel",
@@ -389,6 +411,8 @@ pub(super) const ISLANDS_PANEL: SearchHit = hit(
     false,
 )
 .at("islands-activation");
+pub(super) const RESUME_WORK: SearchHit =
+    hit(Page::Projects, "Resume work", "editor terminal workspace checkout", false).at("project-resume");
 pub(super) const ACTIVITY_ISLAND: SearchHit = hit(
     Page::ActivityIsland,
     "Activity island",
@@ -397,6 +421,13 @@ pub(super) const ACTIVITY_ISLAND: SearchHit = hit(
 )
 .names_page()
 .at("activity-island");
+pub(super) const WIDGET_STYLE: SearchHit = hit(
+    Page::Themes,
+    "Widget style",
+    "widget cards card styles shape corners borders type soft outline paper bare glass dark glass shader grain sheen tinted frosted midnight terminal neon editorial retro pastel bauhaus",
+    false,
+)
+.at("widget-style-picker");
 pub(super) const SEE_THROUGH: SearchHit = hit(
     Page::Appearance,
     "Glass and transparency",
@@ -587,12 +618,7 @@ const SEARCH: &[SearchHit] = &[
         "ready-made colors colours deep purple rainy lake theme",
         false,
     ),
-    hit(
-        Page::Themes,
-        "Style",
-        "widget cards card styles shape corners borders type soft outline paper bare glass dark glass shader grain sheen tinted frosted midnight terminal neon editorial retro pastel bauhaus",
-        false,
-    ),
+    WIDGET_STYLE,
     hit(Page::Themes, "Mica Slate", "windows 11 fluent blue graphite style", false)
         .open(SearchOpen::Styles).at("preset-theme-mica-slate"),
     hit(Page::Themes, "Tape Deck", "hifi stereo amber charcoal instruments style", false)
@@ -736,8 +762,8 @@ const SEARCH: &[SearchHit] = &[
     .at("widget-corners"),
     hit(
         Page::Overview,
-        "Arrange widgets",
-        "layout drag drop move resize size width height placement position grid snap guides arrange",
+        "Arrange on desktop",
+        "arrange widgets layout drag drop move resize size width height placement position grid snap guides arrange",
         false,
     )
     .at("arrange-widgets")
@@ -867,7 +893,6 @@ const SEARCH: &[SearchHit] = &[
     hit(Page::Tiles, "Unit", "data tile unit percent suffix", false).at("tiles-add"),
     hit(Page::Tiles, "Read every", "data tile refresh interval how often", false)
         .at("tiles-add"),
-    hit(Page::Appearance, "Widget glass", "crystal shared finish", false),
     hit(Page::WeatherEffects, "Rain on widget glass", "raindrops wallpaper widgets only", false),
     finish_hit(Page::Calendar),
     finish_hit(Page::Clock),
@@ -1020,8 +1045,8 @@ const SEARCH: &[SearchHit] = &[
     .names_page(),
     hit(
         Page::DesktopIcons,
-        "Icons on the desktop",
-        "desktop files icons trash home mounted drives size spacing",
+        "Desktop icons",
+        "icons on the desktop files folders trash home mounted drives size spacing",
         false,
     )
     .names_page(),
@@ -1140,40 +1165,52 @@ const SEARCH: &[SearchHit] = &[
 /// names. `search_finds_every_title_the_pages_draw` fails when a page draws
 /// a title that neither this table nor the results above hold.
 const ROWS: &[SearchHit] = &[
-    hit(Page::ActivityIsland, "Battery", "", false).bar(PanelKind::Panel),
-    hit(Page::ActivityIsland, "Bluetooth devices", "", false).bar(PanelKind::Panel),
-    hit(Page::ActivityIsland, "Brief automatic reveals", "", false).bar(PanelKind::Panel),
-    hit(Page::ActivityIsland, "Camera in use", "", false).bar(PanelKind::Panel),
-    hit(Page::ActivityIsland, "Device connected", "", false).bar(PanelKind::Panel),
-    hit(Page::ActivityIsland, "File shelf", "", false).bar(PanelKind::Panel),
-    hit(Page::ActivityIsland, "Island style", "", false).bar(PanelKind::Panel),
-    hit(Page::ActivityIsland, "Low battery", "", false).bar(PanelKind::Panel),
-    hit(Page::ActivityIsland, "Meeting reminder", "", false).bar(PanelKind::Panel),
-    hit(Page::ActivityIsland, "Microphone in use", "", false).bar(PanelKind::Panel),
-    hit(Page::ActivityIsland, "Network", "", false).bar(PanelKind::Panel),
-    hit(Page::ActivityIsland, "Notifications", "", false).bar(PanelKind::Panel),
-    hit(Page::ActivityIsland, "Open on hover", "island pointer pointing click", false).bar(PanelKind::Panel),
-    hit(Page::ActivityIsland, "Playing media", "", false).bar(PanelKind::Panel),
-    hit(Page::ActivityIsland, "Phone messages", "kde connect sms unread conversations", false).bar(PanelKind::Panel),
-    hit(Page::ActivityIsland, "Show message text", "", false).bar(PanelKind::Panel),
-    hit(Page::ActivityIsland, "Software updates", "", false).bar(PanelKind::Panel),
-    hit(Page::ActivityIsland, "Sound output", "", false).bar(PanelKind::Panel),
-    hit(Page::ActivityIsland, "System activities", "", false).bar(PanelKind::Panel),
-    hit(Page::ActivityIsland, "Upcoming meetings", "", false).bar(PanelKind::Panel),
+    hit(Page::ActivityIsland, "Battery", "", false).at("island-row-battery"),
+    hit(Page::ActivityIsland, "Bluetooth devices", "", false).at("island-row-bluetooth"),
+    hit(Page::ActivityIsland, "Brief automatic reveals", "", false).at("island-row-reveals"),
+    hit(Page::ActivityIsland, "Camera in use", "", false).at("island-row-camera"),
+    hit(Page::ActivityIsland, "Device connected", "", false).at("island-row-device_banners"),
+    hit(Page::ActivityIsland, "File shelf", "", false).at("island-row-shelf"),
+    hit(Page::ActivityIsland, "Island style", "", false).at("island-row-style"),
+    hit(Page::ActivityIsland, "Low battery", "", false).at("island-row-low_battery"),
+    hit(Page::ActivityIsland, "Meeting reminder", "", false).at("island-row-reminder"),
+    hit(Page::ActivityIsland, "Microphone in use", "", false).at("island-row-microphone"),
+    hit(Page::ActivityIsland, "Network", "", false).at("island-row-network"),
+    hit(Page::ActivityIsland, "Notifications", "", false).at("island-row-notifications"),
+    hit(
+        Page::ActivityIsland,
+        "Open on hover",
+        "island pointer pointing click",
+        false,
+    )
+    .at("island-row-open_on_hover"),
+    hit(Page::ActivityIsland, "Playing media", "", false).at("island-row-media"),
+    hit(
+        Page::ActivityIsland,
+        "Phone messages",
+        "kde connect sms unread conversations",
+        false,
+    )
+    .at("island-row-messages"),
+    hit(Page::ActivityIsland, "Show message text", "", false).at("island-row-notification_text"),
+    hit(Page::ActivityIsland, "Software updates", "", false).at("island-row-updates"),
+    hit(Page::ActivityIsland, "Sound output", "", false).at("island-row-sound"),
+    hit(Page::ActivityIsland, "System activities", "", false).at("island-row-system"),
+    hit(Page::ActivityIsland, "Upcoming meetings", "", false).at("island-row-calendar"),
     hit(
         Page::ActivityIsland,
         "Use the island instead of popups",
         "",
         false,
     )
-    .bar(PanelKind::Panel),
+    .at("island-row-replace_popups"),
     hit(
         Page::ActivityIsland,
         "Using the island",
         "gestures click right-click middle-click swipe touchpad esc play pause",
         false,
     )
-    .bar(PanelKind::Panel),
+    .at("activity-gestures"),
     hit(Page::Appearance, "Clear glass", "", false),
     hit(Page::Appearance, "Frosted", "", false),
     hit(Page::Appearance, "Liquid", "", false),
@@ -1202,7 +1239,7 @@ const ROWS: &[SearchHit] = &[
     hit(Page::Calendar, "Show event location", "place", false),
     hit(Page::Calendar, "Sync and sign-in setup", "", false),
     hit(Page::Calendar, "Tomorrow", "", false),
-    hit(Page::Clock, "24-hour time", "", false),
+    hit(Page::Clock, "24-hour time", "clock format 12-hour", false).at("clock-time-format"),
     hit(Page::Clock, "Alignment", "", false),
     hit(Page::Clock, "Font", "typeface clock font", false),
     SCENE_COVERS_CLOCK,
@@ -1244,7 +1281,7 @@ const ROWS: &[SearchHit] = &[
         .at("dock-advanced")
         .bar(PanelKind::Dock)
         .section(BAR_ADVANCED),
-    hit(Page::DesktopDock, "Blend into wallpaper", "", false).bar(PanelKind::Dock),
+    wallpaper_blend(PanelKind::Dock),
     hit(Page::DesktopDock, BAR_ADVANCED, "", true)
         .at("dock-advanced")
         .bar(PanelKind::Dock)
@@ -1269,7 +1306,7 @@ const ROWS: &[SearchHit] = &[
         .section(BAR_ADVANCED),
     hit(Page::DesktopDock, "Screen edge", "", false).bar(PanelKind::Dock),
     hit(Page::DesktopDock, "See-through", "", false).bar(PanelKind::Dock),
-    hit(Page::DesktopDock, "Shape", "", false).bar(PanelKind::Dock),
+    bar_shape(PanelKind::Dock),
     hit(Page::DesktopDock, "Show after", "", true)
         .at("dock-timing")
         .bar(PanelKind::Dock)
@@ -1284,7 +1321,7 @@ const ROWS: &[SearchHit] = &[
         .at("dock-advanced")
         .bar(PanelKind::Panel)
         .section(BAR_ADVANCED),
-    hit(Page::DesktopPanel, "Blend into wallpaper", "", false).bar(PanelKind::Panel),
+    wallpaper_blend(PanelKind::Panel),
     hit(Page::DesktopPanel, BAR_ADVANCED, "", true)
         .at("dock-advanced")
         .bar(PanelKind::Panel)
@@ -1309,7 +1346,7 @@ const ROWS: &[SearchHit] = &[
         .section(BAR_ADVANCED),
     hit(Page::DesktopPanel, "Screen edge", "", false).bar(PanelKind::Panel),
     hit(Page::DesktopPanel, "See-through", "", false).bar(PanelKind::Panel),
-    hit(Page::DesktopPanel, "Shape", "", false).bar(PanelKind::Panel),
+    bar_shape(PanelKind::Panel),
     hit(Page::DesktopPanel, "Show after", "", true)
         .at("dock-timing")
         .bar(PanelKind::Panel)
@@ -1425,8 +1462,12 @@ const ROWS: &[SearchHit] = &[
     hit(Page::Overview, "Set up your desktop", "", false),
     hit(Page::Overview, "Show widgets", "", false),
     hit(Page::PendingChanges, "Unfinished changes", "", false).names_page(),
+    RESUME_WORK,
+    hit(Page::Projects, "Open with", "project checkout launcher editor VS Code VSCodium Zed Cursor Sublime COSMIC Text Editor Neovim Lazygit terminal custom command file manager", false).at("project-open-with"),
     hit(Page::Projects, "Add a folder", "", false),
     hit(Page::Projects, "How often it updates", "", false),
+    hit(Page::Themes, "Dock layout", "dock size position behavior", false).at("style-dock-layout"),
+    hit(Page::Themes, "Panel layout", "panel position spacing applets", false).at("style-panel-layout"),
     hit(Page::Themes, "Color", "", false),
     hit(Page::Themes, "Surfaces", "", false),
     hit(Page::Themes, "Apps", "", false),
@@ -1434,7 +1475,7 @@ const ROWS: &[SearchHit] = &[
     hit(Page::Widgets, "How widgets behave", "", false).at("widgets-behave"),
     hit(
         Page::Widgets,
-        "Look",
+        "Widget details",
         "widgets look glass transparency font day night styles",
         false,
     )
@@ -1499,6 +1540,12 @@ pub(super) fn probe(
 /// Row titles that are not settings, and why search leaves them out.
 #[cfg(test)]
 pub(super) const NOT_INDEXED: &[(&str, &str)] = &[
+    ("Choose widget style", "cross-page shortcut to the indexed Widget style picker"),
+    ("Bars and menus", "desktop directory heading"),
+    ("Halcyon", "service name shown while Running and startup checks its state"),
+    ("Workspace", "directory heading for windows, desktop icons and accessibility"),
+    ("Style", "directory heading for styles, glass, fonts and icons"),
+    ("Background", "directory heading for Wallpaper and Weather effects"),
     ("Desktop", "a heading on Wallpaper over Icons on the desktop, which has its own result"),
     ("Clock type", "a part of the day’s own value; search opens the Clock setting"),
     ("Clock weight", "a part of the day’s own value; search opens the Clock setting"),
@@ -1679,9 +1726,10 @@ pub fn find(query: &str) -> Matches {
     let mut some = Vec::new();
     for (index, entry) in index().iter().copied().enumerate() {
         let label = search_words(entry.label);
-        let page = search_words(entry.page.title());
+        let owner = entry.page.navigation_owner(entry.open == SearchOpen::WidgetGlass);
+        let page = search_words(owner.title());
         let terms = search_words(entry.terms);
-        let parent = search_words(entry.page.nav().title());
+        let parent = search_words(owner.nav().title());
         let fields = [(&label, 12), (&page, 8), (&terms, 6), (&parent, 2)];
         let mut corrections = 0;
         let mut aliases = 0;
@@ -1915,53 +1963,44 @@ pub fn search_id() -> cosmic::widget::Id {
 }
 
 impl Page {
-    /// Breadcrumb ownership also defines Alt+Left and search-result context.
-    /// Only the few detailed editors that open from a menu page go Back;
-    /// every other page is in the menu itself.
+    /// Widget finishes share the wallpaper renderer but are edited under Appearance.
+    pub(super) fn navigation_owner(self, editing_glass: bool) -> Self {
+        if self == Self::WeatherEffects && editing_glass {
+            Self::Appearance
+        } else {
+            self
+        }
+    }
+
+    /// The parent used for a direct link when Back has no visit to return to.
     pub(super) fn parent(self) -> Option<Self> {
         match self.canonical() {
-            // Flat tabs and root landings have no parent.
             Self::Home
             | Self::Overview
-            | Self::Themes
-            | Self::DesktopWallpaper
-            | Self::WeatherEffects
-            | Self::DesktopPanel
-            | Self::DesktopDock
-            | Self::ActivityIsland
-            | Self::DesktopAppearance
-            | Self::DesktopWindows
-            | Self::DesktopMotion
+            | Self::AppearanceMenu
+            | Self::DesktopMenu
             | Self::General
             | Self::Changes => None,
-            // Detail editors that open from rows on Appearance.
-            // Looks and Time of day left the sidebar; Appearance leads to them.
-            Self::Appearance | Self::DesktopProfiles | Self::DesktopAutomation => {
+            Self::Themes
+            | Self::Appearance
+            | Self::DesktopWallpaper
+            | Self::WeatherEffects
+            | Self::DesktopAppearance => Some(Self::AppearanceMenu),
+            Self::DesktopPanel
+            | Self::DesktopDock
+            | Self::ActivityIsland
+            | Self::DesktopWindows
+            | Self::DesktopMotion
+            | Self::DesktopIcons
+            | Self::EdgeMenu => Some(Self::DesktopMenu),
+            // The style gallery links to these editors.
+            Self::DesktopProfiles | Self::DesktopAutomation => {
                 Some(Self::Themes)
             }
             Self::AdaptiveLooks => Some(Self::DesktopAutomation),
             Self::PendingChanges => Some(Self::Changes),
             Self::DesktopWindowRules | Self::DesktopShortcuts => Some(Self::DesktopWindows),
-            Self::DesktopIcons => Some(Self::DesktopWallpaper),
             _ => Some(Self::Overview),
-        }
-    }
-    /// The sidebar group a page belongs to, which also says what it changes.
-    pub(super) fn area(self) -> Area {
-        // The menu group a page sits in.
-        match self.sidebar() {
-            Self::Home => Area::Home,
-            Self::Themes => Area::Appearance,
-            Self::DesktopAppearance => Area::Fonts,
-            Self::DesktopWallpaper => Area::Wallpaper,
-            Self::WeatherEffects => Area::Effects,
-            Self::DesktopPanel => Area::Panel,
-            Self::DesktopDock => Area::Dock,
-            Self::ActivityIsland => Area::Island,
-            Self::DesktopWindows => Area::Windows,
-            Self::DesktopMotion => Area::Accessibility,
-            Self::General | Self::Changes => Area::App,
-            _ => Area::Widgets,
         }
     }
     pub(super) fn save_hint(self) -> &'static str {
@@ -2159,6 +2198,20 @@ mod tests {
     use super::*;
     use cosmic::Application;
     #[test]
+    fn wallpaper_fade_searches_reach_the_control_for_each_bar() {
+        for (query, kind) in [
+            ("dock penumbra", PanelKind::Dock),
+            ("panel fade", PanelKind::Panel),
+        ] {
+            assert_eq!(search(query)[0], wallpaper_blend(kind), "{query}");
+        }
+        let hits = search("penumbra");
+        for kind in PanelKind::ALL {
+            assert!(hits.contains(&wallpaper_blend(kind)));
+        }
+    }
+
+    #[test]
     fn weather_effects_are_found_on_their_own_page_by_old_and_new_names() {
         for query in [
             "weather effects",
@@ -2197,7 +2250,7 @@ mod tests {
         // Wallpaper itself stays where it was.
         assert_eq!(search("wallpaper")[0].page, Page::DesktopWallpaper);
         // A root of its own, counted where effects always were.
-        assert_eq!(Page::WeatherEffects.parent(), None);
+        assert_eq!(Page::WeatherEffects.parent(), Some(Page::AppearanceMenu));
         assert_eq!(Page::WeatherEffects.sidebar(), Page::WeatherEffects);
         assert_eq!(Page::WeatherEffects.usage_key(), "desktop-wallpaper");
         assert_eq!(Page::WeatherEffects.nav_title(), "Weather effects");
@@ -2251,7 +2304,7 @@ mod tests {
         for page in Page::ALL {
             // Every page lights exactly one menu entry.
             assert!(
-                entries.contains(&page.sidebar()) || page.sidebar() == Page::PINNED,
+                entries.contains(&page.menu()) || page.menu() == Page::PINNED,
                 "{page:?}"
             );
             let destination = match page {
@@ -2264,7 +2317,7 @@ mod tests {
             assert_eq!(Page::parse(page.key()), destination);
             // Back never leaves a page's own sidebar entry for another group.
             if let Some(parent) = page.parent() {
-                assert_eq!(parent.area(), page.area(), "{page:?}");
+                assert_eq!(parent.menu(), page.menu(), "{page:?}");
             }
         }
         assert_eq!(Page::parse("layout"), Page::Overview);
@@ -2285,7 +2338,7 @@ mod tests {
         assert_eq!(Page::parse("settings"), Page::General);
         assert_eq!(Page::parse("adaptive"), Page::DesktopAutomation);
         assert_eq!(Page::Calendar.parent(), Some(Page::Overview));
-        assert_eq!(Page::DesktopDock.parent(), None);
+        assert_eq!(Page::DesktopDock.parent(), Some(Page::DesktopMenu));
         assert_eq!(Page::DesktopWorkspaces.sidebar(), Page::DesktopWindows);
         // Looks and Time of day left the sidebar; Appearance leads to them.
         assert_eq!(Page::Moments.sidebar(), Page::Themes);
@@ -2297,16 +2350,9 @@ mod tests {
             entries,
             [
                 Page::Home,
-                Page::DesktopWallpaper,
-                Page::WeatherEffects,
                 Page::Overview,
-                Page::DesktopPanel,
-                Page::DesktopDock,
-                Page::ActivityIsland,
-                Page::Themes,
-                Page::DesktopAppearance,
-                Page::DesktopWindows,
-                Page::DesktopMotion,
+                Page::AppearanceMenu,
+                Page::DesktopMenu,
                 Page::General
             ]
         );
@@ -2316,9 +2362,9 @@ mod tests {
             assert_eq!(page.parent(), None, "{page:?}");
         }
         // Roots have no parent; detailed editors go Back to their root.
-        assert_eq!(Page::DesktopAppearance.parent(), None);
+        assert_eq!(Page::DesktopAppearance.parent(), Some(Page::AppearanceMenu));
         assert_eq!(Page::Moments.parent(), Some(Page::Themes));
-        assert_eq!(Page::DesktopMotion.parent(), None);
+        assert_eq!(Page::DesktopMotion.parent(), Some(Page::DesktopMenu));
         assert_eq!(
             Page::DesktopWindowRules.parent(),
             Some(Page::DesktopWindows)
@@ -2612,7 +2658,7 @@ pub(super) fn model(page: Page) -> cosmic::widget::nav_bar::Model {
 pub(super) fn select(model: &mut cosmic::widget::nav_bar::Model, page: Page) {
     let id = model
         .iter()
-        .find(|&id| model.data::<Page>(id) == Some(&page.sidebar()));
+        .find(|&id| model.data::<Page>(id) == Some(&page.menu()));
     if let Some(id) = id {
         model.activate(id);
     }
@@ -2693,6 +2739,7 @@ pub(super) struct Route {
     display: Option<String>,
     bar: crate::desktop::panels::PanelKind,
     arranging: bool,
+    glass_editor: bool,
     saved_collection: bool,
     setup_review: Option<super::profiles::Selection>,
     report: Option<String>,
@@ -2801,6 +2848,7 @@ impl Settings {
             display: self.placement.display.clone(),
             bar: self.desktop.selected,
             arranging: self.arranging,
+            glass_editor: self.rain.glass_editor,
             saved_collection: self.profiles.saved_collection,
             setup_review: (self.page == Page::DesktopProfiles && self.profiles.review_open())
                 .then(|| self.profiles.selection().clone()),
@@ -2894,11 +2942,9 @@ impl Settings {
     }
     fn route_title(&self, route: &Route) -> String {
         match route.page {
+            Page::WeatherEffects if route.glass_editor => "Widget glass".into(),
             Page::General if route.report.is_some() => "Support report".into(),
-            Page::General => match route.app {
-                AppSettingsPage::Home => "Halcyon".into(),
-                page => page.tab_title().into(),
-            },
+            Page::General => route.app.tab_title().into(),
             Page::DesktopDock => match route.bar {
                 crate::desktop::panels::PanelKind::Dock => "Dock".into(),
                 crate::desktop::panels::PanelKind::Panel => "Panel".into(),
@@ -2941,6 +2987,7 @@ impl Settings {
         self.quiet_navigation = true;
         let task = self.handle(Message::Page(route.page));
         self.quiet_navigation = false;
+        self.rain.glass_editor = route.glass_editor;
         self.app_settings_page = route.app;
         self.object_tab = route.tab;
         self.from_sidebar = route.from_sidebar;
@@ -2984,6 +3031,22 @@ impl Settings {
             ),
         ])
     }
+    pub(super) fn focus_sidebar_item(id: impl Into<cosmic::widget::Id>) -> Task<Message> {
+        cosmic::widget::button::focus(id.into()).chain(cosmic::iced::runtime::task::effect(
+            cosmic::iced::runtime::Action::widget(FocusReveal::default()),
+        ))
+    }
+
+    pub(super) fn open_sidebar_item(&mut self, message: Message, key: &str) -> Task<Message> {
+        let parent = self.sidebar_menu;
+        let task = self.handle(message);
+        let id = match parent {
+            Some(root) if self.rail() => format!("nav-{}", root.key()),
+            _ => format!("submenu-{key}"),
+        };
+        task.chain(Self::focus_sidebar_item(id))
+    }
+
     /// A root click always opens that root's stable landing, from the top.
     pub(super) fn open_root(&mut self, root: Page) -> Task<Message> {
         let same = self.page == root && !self.arranging;

@@ -304,7 +304,8 @@ impl Editor {
                 let path = Config::path().ok_or("No settings directory")?;
                 if !crate::design::storage::managed(&path) {
                     return Err(
-                        "Get your widgets ready first: “Get ready…” in Halcyon › Updates.".into(),
+                        "Get your widgets ready first: “Get ready…” in App settings › Updates."
+                            .into(),
                     );
                 }
                 let value = if matches!(edit, Message::Apply) {

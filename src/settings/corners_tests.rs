@@ -357,13 +357,19 @@ fn corners_pages_and_searches_render_at_both_sizes() {
         let hit = navigation::search(query)[0];
         (hit.label, hit.crumb())
     };
-    assert_eq!(first("dark"), ("Mode", "Appearance".into()));
-    assert_eq!(first("corners"), ("Corners", "Appearance".into()));
+    assert_eq!(
+        first("dark"),
+        ("Mode", "Appearance › Styles and Looks".into())
+    );
+    assert_eq!(
+        first("corners"),
+        ("Corners", "Appearance › Styles and Looks".into())
+    );
     assert_eq!(
         first("spacing"),
         (
             "Spacing",
-            "Dock › Corners, spacing and timing".into()
+            "Desktop › Dock › Corners, spacing and timing".into()
         )
     );
 }

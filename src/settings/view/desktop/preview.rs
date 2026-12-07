@@ -61,6 +61,8 @@ pub(in crate::settings::view) fn edge_insets(drafts: &[&PanelDraft], scale: f32)
 /// miniature, as `(kind, position, size)`, stacked like [`bars_on_output`]
 /// draws them. Used to ring a bar the parts list points at.
 pub(in crate::settings::view) fn bar_bands(
+    installed_islands: bool,
+    catalog: &AppletCatalog,
     drafts: &[&PanelDraft],
     screen: [f32; 2],
     scale: f32,
@@ -76,6 +78,13 @@ pub(in crate::settings::view) fn bar_bands(
             .filter(|(edge, _, _)| *edge == anchor)
             .map(|(_, thickness, margin)| thickness + margin)
             .sum();
+        if !installed_islands || !draft.islands().known().is_some_and(|s| s.enabled) {
+            let icons = preview_icons(draft, catalog);
+            let (_, at, size) =
+                strip_geometry(draft, icons.each_ref().map(Vec::len), screen, scale, offset);
+            bands.push((draft.kind(), at, size));
+            continue;
+        }
         let depth = thickness + 2. * margin;
         let (position, size) = match anchor {
             Anchor::Top => (Point::new(0., offset), [screen[0], depth]),
@@ -120,6 +129,126 @@ pub(super) fn bar_priority(draft: &PanelDraft) -> u32 {
     priority
 }
 
+/// Sizes and positions in the long axis of an ordinary preview bar.
+struct Strip {
+    length: f32,
+    starts: [f32; 3],
+    shown: [usize; 3],
+    icon: u16,
+    spacing: u16,
+}
+
+impl Strip {
+    fn new(counts: [usize; 3], thickness: f32, available: f32, spacing: u16, extend: bool) -> Self {
+        let available = available.max(1.);
+        let icon = (thickness * 0.6).clamp(7., 22.).min(available) as u16;
+        let pad = (thickness * 0.25)
+            .clamp(2., 8.)
+            .min((available - f32::from(icon)) / 2.);
+        let gap = (thickness * 0.3).clamp(3., 8.);
+        let widths = |shown: [usize; 3]| {
+            shown.map(|n| {
+                n as f32 * f32::from(icon) + n.saturating_sub(1) as f32 * f32::from(spacing)
+            })
+        };
+        let natural = |shown: [usize; 3]| {
+            widths(shown).iter().sum::<f32>()
+                + shown.iter().filter(|n| **n > 0).count().saturating_sub(1) as f32 * gap
+                + 2. * pad
+        };
+        let mut shown = counts;
+        while natural(shown) > available {
+            let Some(n) = shown.iter_mut().filter(|n| **n > 0).max()
+            else {
+                break;
+            };
+            *n -= 1;
+        }
+        let length = if extend {
+            available
+        } else {
+            natural(shown).max(thickness).min(available)
+        };
+        let [left, middle, right] = widths(shown);
+        let starts = if extend {
+            let lo = pad + left + if left > 0. { gap } else { 0. };
+            let hi = length - pad - right - middle - if right > 0. { gap } else { 0. };
+            [
+                pad,
+                ((length - middle) / 2.).clamp(lo, hi.max(lo)),
+                length - pad - right,
+            ]
+        } else {
+            let mut at = (length - natural(shown)) / 2. + pad;
+            widths(shown).map(|w| {
+                let start = at;
+                if w > 0. {
+                    at += w + gap;
+                }
+                start
+            })
+        };
+        Self {
+            length,
+            starts,
+            shown,
+            icon,
+            spacing,
+        }
+    }
+}
+
+fn preview_icons(draft: &PanelDraft, catalog: &AppletCatalog) -> [Vec<String>; 3] {
+    Region::ALL.map(|region| {
+        draft
+            .applets()
+            .known()
+            .into_iter()
+            .flat_map(|regions| regions.list(region).iter())
+            .flat_map(|id| catalog.icons(id))
+            .collect()
+    })
+}
+
+fn strip_geometry(
+    draft: &PanelDraft,
+    counts: [usize; 3],
+    screen: [f32; 2],
+    scale: f32,
+    offset: f32,
+) -> (Strip, Point, [f32; 2]) {
+    let (anchor, thickness, margin) = bar_metrics(draft, scale);
+    let major = if anchor.horizontal() {
+        screen[0]
+    } else {
+        screen[1]
+    };
+    let zoom = (scale * 1.5).max(0.2);
+    let spacing =
+        (draft.spacing().known().copied().unwrap_or(0) as f32 * zoom + 2.).min(10.) as u16;
+    let strip = Strip::new(
+        counts,
+        thickness,
+        major - 2. * margin,
+        spacing,
+        draft.extend().known().copied().unwrap_or(true),
+    );
+    let along = (major - strip.length) / 2.;
+    let inset = margin + offset;
+    let at = match anchor {
+        Anchor::Top => Point::new(along, inset),
+        Anchor::Bottom => Point::new(along, screen[1] - thickness - inset),
+        Anchor::Left => Point::new(inset, along),
+        Anchor::Right => Point::new(screen[0] - thickness - inset, along),
+    };
+    let size = if anchor.horizontal() {
+        [strip.length, thickness]
+    } else {
+        [thickness, strip.length]
+    };
+    (strip, at, size)
+}
+
 /// One bar drawn to scale on the miniature screen, `offset` pixels in from
 /// its edge when another bar shares that edge.
 fn preview_bar<'a>(
@@ -139,101 +268,60 @@ fn preview_bar<'a>(
             draft, catalog, screen, scale, offset, accent, on_press, None, None, output, false,
         );
     }
-    let (anchor, thickness, margin) = bar_metrics(draft, scale);
+    let (anchor, thickness, _) = bar_metrics(draft, scale);
     let horizontal = anchor.horizontal();
-    // Slightly thicker than true scale so bars read, without covering
-    // widgets placed just below them.
     let zoom = (scale * 1.5).max(0.2);
-    let extend = draft.extend().known().copied().unwrap_or(true);
-    let hides = draft.autohide().known().copied();
     let opacity = draft.opacity().known().copied().unwrap_or(1.)
-        * if hides == Some(AutoHide::Always) {
+        * if draft.autohide().known() == Some(&AutoHide::Always) {
             0.45
         } else {
             1.
         };
     let radius = (draft.radius().known().copied().unwrap_or(0) as f32 * zoom).min(thickness / 2.);
-    let spacing = (draft.spacing().known().copied().unwrap_or(0) as f32 * zoom + 2.).min(10.);
-    let icon_size = (thickness * 0.6).clamp(7., 22.);
     let background = bar_color(draft.background().known());
-    let regions = draft.applets().known().cloned().unwrap_or_default();
-    let group = |region: Region| -> Vec<Element<'a, Message>> {
-        regions
-            .list(region)
-            .iter()
-            .flat_map(|id| catalog.icons(id))
-            .map(|name| icon::from_name(name).size(icon_size as u16).icon().into())
-            .collect()
-    };
-    let count: usize = [&regions.start, &regions.center, &regions.end]
-        .into_iter()
-        .flatten()
-        .map(|id| catalog.icons(id).len())
-        .sum();
-    let natural = count as f32 * (icon_size + spacing) + thickness + 24.;
-    let length_limit = if horizontal { screen[0] } else { screen[1] } - margin * 2.;
-    let length = if extend {
-        length_limit
-    } else {
-        natural.clamp(thickness * 2., length_limit)
-    };
-    let groups = [Region::Start, Region::Center, Region::End];
-    let content: Element<'a, Message> = if horizontal {
-        let mut parts: Vec<Element<'a, Message>> = Vec::new();
-        for (index, region) in groups.into_iter().enumerate() {
-            if index > 0 {
-                parts.push(
-                    container(text::body(""))
-                        .width(if extend {
-                            Length::Fill
-                        } else {
-                            Length::Fixed(8.)
-                        })
-                        .into(),
-                );
-            }
-            parts.push(
-                row::with_children(group(region))
-                    .spacing(spacing as u16)
-                    .align_y(Alignment::Center)
-                    .into(),
-            );
+    let groups = preview_icons(draft, catalog);
+    let (strip, position, [width, height]) = strip_geometry(
+        draft,
+        groups.each_ref().map(Vec::len),
+        screen,
+        scale,
+        offset,
+    );
+    let mut runs = vec![cosmic::widget::space().width(width).height(height).into()];
+    for (i, names) in groups.into_iter().enumerate() {
+        let count = strip.shown[i];
+        if count == 0 {
+            continue;
         }
-        row::with_children(parts)
-            .align_y(Alignment::Center)
-            .width(Length::Fill)
-            .into()
-    } else {
-        let mut parts: Vec<Element<'a, Message>> = Vec::new();
-        for (index, region) in groups.into_iter().enumerate() {
-            if index > 0 {
-                parts.push(
-                    container(text::body(""))
-                        .height(if extend {
-                            Length::Fill
-                        } else {
-                            Length::Fixed(8.)
-                        })
-                        .into(),
-                );
-            }
-            parts.push(
-                column::with_children(group(region))
-                    .spacing(spacing as u16)
-                    .align_x(Alignment::Center)
-                    .into(),
-            );
-        }
-        column::with_children(parts)
-            .align_x(Alignment::Center)
-            .height(Length::Fill)
-            .into()
-    };
-    let (width, height) = if horizontal {
-        (length, thickness)
-    } else {
-        (thickness, length)
-    };
+        let overflow = names.len() > count;
+        let icons: Vec<Element<'a, Message>> = names
+            .into_iter()
+            .take(count)
+            .enumerate()
+            .map(|(k, name)| {
+                let name = if overflow && k + 1 == count {
+                    "view-more-symbolic".into()
+                } else {
+                    name
+                };
+                icon::from_name(name).size(strip.icon).icon().into()
+            })
+            .collect();
+        let cross = (thickness - f32::from(strip.icon)) / 2.;
+        let (run, at): (Element<'a, Message>, Point) = if horizontal {
+            (
+                row::with_children(icons).spacing(strip.spacing).into(),
+                Point::new(strip.starts[i], cross),
+            )
+        } else {
+            (
+                column::with_children(icons).spacing(strip.spacing).into(),
+                Point::new(cross, strip.starts[i]),
+            )
+        };
+        runs.push(pin(run).position(at).into());
+    }
+    let content = stack(runs).width(width).height(height);
     let border = if selected {
         Color { a: 0.95, ..accent }
     } else {
@@ -242,7 +330,6 @@ fn preview_bar<'a>(
     let bar = container(content)
         .width(width)
         .height(height)
-        .padding(if horizontal { [0, 8] } else { [8, 0] })
         .align_x(Alignment::Center)
         .align_y(Alignment::Center)
         .clip(true)
@@ -262,20 +349,6 @@ fn preview_bar<'a>(
                 ..Default::default()
             }
         }));
-    let centered = |total: f32, length: f32| {
-        if extend {
-            margin
-        } else {
-            ((total - length) / 2.).max(0.)
-        }
-    };
-    let inset = margin + offset;
-    let position = match anchor {
-        Anchor::Top => Point::new(centered(screen[0], width), inset),
-        Anchor::Bottom => Point::new(centered(screen[0], width), screen[1] - height - inset),
-        Anchor::Left => Point::new(inset, centered(screen[1], height)),
-        Anchor::Right => Point::new(screen[0] - width - inset, centered(screen[1], height)),
-    };
     match on_press {
         Some(message) => pin(cosmic::widget::tooltip(
             button::custom(bar)
@@ -533,4 +606,26 @@ pub(in crate::settings::view) fn bars_on_output<'a>(
             )
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Strip;
+
+    #[test]
+    fn compact_preview_fits_icons_with_equal_end_padding() {
+        for counts in [[0, 9, 0], [3, 0, 4], [2, 5, 1], [0, 0, 1], [0, 200, 0]] {
+            let strip = Strip::new(counts, 24., 240., 2, false);
+            let mut occupied = (0..3).filter(|i| strip.shown[*i] > 0);
+            let first = occupied.next().unwrap();
+            let last = occupied.last().unwrap_or(first);
+            let end = strip.starts[last]
+                + (strip.shown[last] * strip.icon as usize
+                    + (strip.shown[last] - 1) * strip.spacing as usize) as f32;
+            assert!((strip.starts[first] - (strip.length - end)).abs() < 0.01);
+            assert!(strip.length <= 240.);
+        }
+        let panel = Strip::new([2, 1, 6], 24., 480., 2, true);
+        assert_eq!(panel.starts[1] + f32::from(panel.icon) / 2., 240.);
+    }
 }

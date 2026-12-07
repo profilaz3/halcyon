@@ -8,6 +8,10 @@ pub(super) struct EffectDraft {
     value: crate::rain::Preferences,
 }
 impl EffectDraft {
+    pub(super) fn is_glass_edit(&self) -> bool {
+        self.initial.glass_edit_to(&self.value)
+    }
+
     pub(super) fn validate(&self) -> Result<(), String> {
         self.initial.validate()?;
         self.value.validate()?;

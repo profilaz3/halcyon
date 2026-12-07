@@ -8,6 +8,7 @@ fn main() {
         profile.join("halcyon").display()
     );
     println!("cargo:rerun-if-changed=build.rs");
+    gallery(&out);
     embed(&out, "resources/looks", "built_in_looks.rs", "");
     embed(&out, "resources/themes", "built_in_themes.rs", "theme-");
 }
@@ -61,4 +62,51 @@ fn embed(out: &std::path::Path, folder: &str, file: &str, prefix: &str) {
     }
     code.push_str("];\n");
     std::fs::write(out.join(file), code).unwrap();
+}
+
+/// Resize the curated Settings gallery once per build. Referencing the static
+/// byte slices lets the OS page each preview in when a widget first shows it.
+fn gallery(out: &std::path::Path) {
+    use std::{fmt::Write, fs, path::Path};
+    let mut files = Vec::new();
+    for folder in ["assets/looks", "assets/previews"] {
+        println!("cargo:rerun-if-changed={folder}");
+        for entry in fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.file_name().unwrap().to_str().unwrap();
+            let spec = if folder == "assets/looks" {
+                name.strip_suffix("-wallpaper.jpg")
+                    .map(|id| ("wallpaper", id, (640, 360)))
+            } else {
+                name.strip_suffix("-thumb.png")
+                    .map(|id| ("bundled", id, (320, 180)))
+            };
+            if let Some((kind, id, bounds)) = spec {
+                files.push((kind, id.to_owned(), bounds, path));
+            }
+        }
+    }
+    let ridge = Path::new("assets/wallpapers/halcyon-ridge.png");
+    println!("cargo:rerun-if-changed={}", ridge.display());
+    files.push(("bundled", "halcyon-ridge".into(), (320, 180), ridge.into()));
+    files.sort();
+    let mut code =
+        String::from("fn compiled(kind: &str, id: &str) -> Option<Handle> { match (kind, id) {\n");
+    let mut total = 0;
+    for (kind, id, (w, h), path) in files {
+        let image = image::open(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        let pixels = if image.width() > w || image.height() > h {
+            image.thumbnail(w, h).to_rgba8()
+        } else {
+            image.to_rgba8()
+        };
+        total += pixels.len();
+        assert!(total <= 16 * 1024 * 1024, "compiled gallery exceeds 16 MiB");
+        let (width, height) = pixels.dimensions();
+        let filename = format!("{kind}-{id}.rgba");
+        fs::write(out.join(&filename), pixels.as_raw()).unwrap();
+        writeln!(code, "({kind:?}, {id:?}) => {{ static IMAGE: OnceLock<Handle> = OnceLock::new(); Some(IMAGE.get_or_init(|| Handle::from_rgba({width}, {height}, &include_bytes!({filename:?})[..])).clone()) }},").unwrap();
+    }
+    code.push_str("_ => None, } }");
+    fs::write(out.join("gallery.rs"), code).unwrap();
 }

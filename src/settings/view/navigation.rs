@@ -5,6 +5,67 @@ use cosmic::Apply;
 const SEARCH_TINT: f32 = 0.1;
 
 impl Settings {
+    pub(super) fn sidebar_links(
+        &self,
+        root: Page,
+    ) -> Vec<(&'static str, &'static str, bool, Message)> {
+        if root == Page::General {
+            return AppSettingsPage::ALL
+                .into_iter()
+                .map(|section| {
+                    (
+                        section.key(),
+                        section.title(),
+                        self.page == root && self.app_settings_page == section,
+                        Message::SidebarSection(section),
+                    )
+                })
+                .collect();
+        }
+        let pages: Vec<_> = if root == Page::DesktopMenu {
+            crate::settings::navigation::DESKTOP_GROUPS
+                .iter()
+                .flat_map(|(_, pages)| pages.iter())
+                .map(|&(page, _)| page)
+                .collect()
+        } else if root == Page::AppearanceMenu {
+            std::iter::once(Page::Themes)
+                .chain(
+                    crate::settings::navigation::APPEARANCE_PAGES
+                        .iter()
+                        .map(|&(page, _)| page),
+                )
+                .collect()
+        } else {
+            let mut pages: Vec<_> = Page::ALL
+                .into_iter()
+                .filter(|page| *page != root && page.canonical() == *page && page.menu() == root)
+                .collect();
+            pages.sort_by_key(|page| page.nav_title());
+            pages
+        };
+        // A nested editor highlights the nearest destination the submenu offers.
+        let mut active = self
+            .page
+            .canonical()
+            .navigation_owner(self.rain.glass_editor);
+        while !pages.contains(&active) {
+            let Some(parent) = active.parent() else { break };
+            active = parent;
+        }
+        pages
+            .into_iter()
+            .map(|page| {
+                (
+                    page.key(),
+                    page.nav_title(),
+                    active == page,
+                    Message::SidebarPage(page),
+                )
+            })
+            .collect()
+    }
+
     pub(super) fn search_target<'a>(
         &'a self,
         id: &str,
@@ -321,7 +382,7 @@ impl Settings {
             rows.push(
                 button::custom(split(
                     row::with_children(vec![
-                        dot(area_tint(hit.page.area(), self.settings_accent()), 8.),
+                        dot(self.settings_accent(), 8.),
                         detail_state(hit.label, hit.crumb()),
                     ])
                     .spacing(12)

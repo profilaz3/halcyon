@@ -77,18 +77,18 @@ pub struct Saved {
     sequence: u64,
     pub result: Result<Box<Config>, String>,
     pub failure: Failure,
-    /// Runs on the UI thread before a failure is shown, to undo a change the
-    /// desktop already showed.
-    pub revert: Option<Revert>,
+    /// UI state to reconcile when the write is acknowledged.
+    pub after_write: Option<AfterWrite>,
     /// It failed because the settings file is damaged, so trying again
     /// can't work until Settings repairs it.
     pub damaged: bool,
 }
 
-/// A change the desktop showed ahead of its write, put back on failure.
+/// An optimistic reorder rolls back on failure. Finish undo becomes available on success.
 #[derive(Debug, Clone)]
-pub enum Revert {
+pub enum AfterWrite {
     WidgetOrder(Vec<String>),
+    Finish(super::finish_menu::Change, bool),
 }
 
 impl Cards {
@@ -99,7 +99,7 @@ impl Cards {
         &mut self,
         label: &'static str,
         failure: Failure,
-        revert: Option<Revert>,
+        after_write: Option<AfterWrite>,
         write: impl FnOnce() -> Result<Config, String> + Send + 'static,
     ) -> Task<Message> {
         self.config_writes.submitted += 1;
@@ -143,7 +143,7 @@ impl Cards {
                 sequence,
                 result: result.map(Box::new),
                 failure,
-                revert,
+                after_write,
                 damaged,
             }))
         })
@@ -152,6 +152,11 @@ impl Cards {
     pub(super) fn config_saved(&mut self, saved: Saved) -> Task<Message> {
         self.config_writes.pending -= 1;
         let superseded = saved.sequence < self.config_writes.confirmed;
+        // An unrelated later write can deliver its acknowledgment first. The finish
+        // still landed, and its field checks decide whether Undo remains available.
+        if saved.result.is_ok() && let Some(AfterWrite::Finish(change, undo)) = &saved.after_write {
+            self.finish_menu.undo = (!*undo).then(|| change.clone());
+        }
         match saved.result {
             Ok(_) if superseded => Task::none(),
             Ok(config) => {
@@ -159,8 +164,8 @@ impl Cards {
                 self.apply_config(*config)
             }
             Err(error) => {
-                match saved.revert {
-                    Some(Revert::WidgetOrder(order)) if !superseded => {
+                match saved.after_write {
+                    Some(AfterWrite::WidgetOrder(order)) if !superseded => {
                         self.config.widget_order = order;
                     }
                     _ => {}

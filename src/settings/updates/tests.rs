@@ -965,7 +965,11 @@ fn native_updates_clicks_renders_failure_unknown_and_absence() {
                 &format!("islands-pending-{}-{suffix}", page.key()),
             );
             app.desktop.islands.compatible = true;
-            native.text_bounds(app.settings_view(), "Active");
+            if page == Page::Home {
+                assert!(native.try_bounds(app.settings_view(), "islands-activation").is_none());
+            } else {
+                native.text_bounds(app.settings_view(), "Active");
+            }
             assert!(
                 native
                     .try_bounds(app.settings_view(), "sign-out-islands")

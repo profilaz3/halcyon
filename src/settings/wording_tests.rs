@@ -4,7 +4,6 @@ use std::path::Path;
 
 /// Page names Settings no longer has, and what replaced them.
 const RETIRED: &[(&str, &str)] = &[
-    ("App settings", "Halcyon"),
     ("Theme and colors", "Appearance › Accent color"),
     ("Layout and displays", "Widgets › Arrange widgets"),
     ("Presets & schedules", "Looks"),

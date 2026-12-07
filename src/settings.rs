@@ -75,8 +75,10 @@ const FONT_PAGE_SIZE: usize = 12;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
     /// The page Settings opens on: the whole desktop in one picture, with
-    /// a tile for every part.
+    /// starter looks and direct access to visible parts.
     Home,
+    AppearanceMenu,
+    DesktopMenu,
     Overview,
     WidgetLayout,
     PendingChanges,
@@ -138,35 +140,29 @@ pub enum Page {
     Builder,
     /// Every recorded change, pinned at the bottom of the sidebar.
     Changes,
-    /// The edge menu's strip and items, a subpage of Widgets.
+    /// The edge menu's strip and items, also reachable from Widgets.
     EdgeMenu,
 }
 impl Page {
-    /// Home, then one root per part of the desktop, each named for what it
-    /// changes; leaf routes keep their existing command keys.
+    /// Settings destinations shown in both the sidebar and compact rail.
     const SIDEBAR: [(Option<&'static str>, &'static [Self]); 2] = [
         (None, &[Self::Home]),
         (
             None,
             &[
-                Self::DesktopWallpaper,
-                Self::WeatherEffects,
                 Self::Overview,
-                Self::DesktopPanel,
-                Self::DesktopDock,
-                Self::ActivityIsland,
-                Self::Themes,
-                Self::DesktopAppearance,
-                Self::DesktopWindows,
-                Self::DesktopMotion,
+                Self::AppearanceMenu,
+                Self::DesktopMenu,
                 Self::General,
             ],
         ),
     ];
     /// Pinned below the roots, at the bottom of the sidebar.
     const PINNED: Self = Self::Changes;
-    const ALL: [Self; 42] = [
+    const ALL: [Self; 44] = [
         Self::Home,
+        Self::AppearanceMenu,
+        Self::DesktopMenu,
         Self::Overview,
         Self::WidgetLayout,
         Self::PendingChanges,
@@ -228,9 +224,19 @@ impl Page {
             page => page,
         }
     }
-    /// The sidebar root a page belongs to.
+    /// The navigation destination highlighted while an editor is open.
+    fn menu(self) -> Self {
+        let mut page = self.canonical();
+        while let Some(parent) = page.parent() {
+            page = parent;
+        }
+        page
+    }
+    /// The editing area. Preview ownership and Undo stay scoped to a part
+    /// of the desktop even when several parts share a menu.
     fn sidebar(self) -> Self {
         match self.canonical() {
+            Self::AppearanceMenu | Self::DesktopMenu => self,
             Self::Home => Self::Home,
             // Looks left the sidebar. Their pages stay, under Appearance,
             // which links to Time of day.
@@ -286,6 +292,10 @@ impl Page {
             _ => &[],
         }
     }
+    fn has_submenu(self) -> bool {
+        matches!(self, Self::Overview | Self::AppearanceMenu | Self::DesktopMenu | Self::General)
+    }
+
     /// The short sidebar name.
     fn nav_title(self) -> &'static str {
         match self {
@@ -297,18 +307,19 @@ impl Page {
             Self::DesktopAppearance => "Fonts and icons",
             Self::DesktopWallpaper => "Wallpaper",
             Self::WeatherEffects => "Weather effects",
-            Self::Themes => "Appearance",
+            Self::Themes => "Styles and Looks",
             Self::DesktopProfiles => "Looks",
             Self::DesktopWindows => "Windows",
             Self::DesktopIcons => "Desktop icons",
             Self::DesktopMotion => "Accessibility",
-            Self::General => "Halcyon",
+            Self::General => "App settings",
             page => page.title(),
         }
     }
     /// The name in the narrow rail, short enough for one line.
     fn rail_title(self) -> &'static str {
         match self.sidebar() {
+            Self::General => "Settings",
             Self::ActivityIsland => "Island",
             Self::DesktopAppearance => "Fonts",
             Self::WeatherEffects => "Effects",
@@ -318,6 +329,8 @@ impl Page {
     fn nav_icon(self) -> &'static str {
         match self {
             Self::Home => "go-home-symbolic",
+            Self::AppearanceMenu => "preferences-color-symbolic",
+            Self::DesktopMenu => "preferences-desktop-display-symbolic",
             Self::Overview => "view-grid-symbolic",
             Self::Widgets => "view-grid-symbolic",
             Self::Appearance => "applications-graphics-symbolic",
@@ -357,6 +370,8 @@ impl Page {
     fn key(self) -> &'static str {
         match self {
             Self::Home => "home",
+            Self::AppearanceMenu => "appearance-menu",
+            Self::DesktopMenu => "desktop-controls",
             Self::Overview => "overview",
             Self::WidgetLayout => "layout",
             Self::PendingChanges => "pending",
@@ -403,6 +418,8 @@ impl Page {
     fn title(self) -> &'static str {
         match self {
             Self::Home => "Home",
+            Self::AppearanceMenu => "Appearance",
+            Self::DesktopMenu => "Desktop",
             Self::Overview => "Widgets",
             Self::WidgetLayout => "Arrange widgets",
             Self::PendingChanges => "Recover unfinished work",
@@ -422,7 +439,7 @@ impl Page {
             Self::Markets => "Markets",
             Self::Folder => "Folder",
             Self::Tiles => "Data tiles",
-            Self::General => "Halcyon",
+            Self::General => "App settings",
             Self::Desktop => "Desktop",
             Self::DesktopDock => "Dock",
             Self::DesktopPanel => "Panel",
@@ -430,9 +447,9 @@ impl Page {
             Self::DesktopAppearance => "Fonts and icons",
             Self::DesktopWallpaper => "Wallpaper",
             Self::WeatherEffects => "Weather effects",
-            Self::DesktopIcons => "Icons on the desktop",
+            Self::DesktopIcons => "Desktop icons",
             Self::DesktopProfiles => "Looks",
-            Self::Themes => "Appearance",
+            Self::Themes => "Styles and Looks",
             Self::DesktopWindows => "Windows",
             Self::DesktopWorkspaces => "Workspaces",
             Self::DesktopMotion => "Accessibility",
@@ -503,7 +520,7 @@ impl Page {
             Self::WeatherEffects => Self::DesktopWallpaper.key(),
             Self::Home => Self::Desktop.key(),
             Self::DesktopPanel | Self::ActivityIsland => Self::DesktopDock.key(),
-            // Counted with the Widgets page it opens from.
+            // Preserve the historical usage key for the edge menu.
             Self::EdgeMenu => Self::Widgets.key(),
             page => page.key(),
         }
@@ -522,7 +539,7 @@ impl Page {
         }
     }
     /// The page that edits `kind`.
-    pub(super) fn of_bar(kind: crate::desktop::panels::PanelKind) -> Self {
+    pub(super) const fn of_bar(kind: crate::desktop::panels::PanelKind) -> Self {
         match kind {
             crate::desktop::panels::PanelKind::Dock => Self::DesktopDock,
             crate::desktop::panels::PanelKind::Panel => Self::DesktopPanel,
@@ -538,6 +555,8 @@ impl Page {
     fn icon(self) -> &'static str {
         match self {
             Self::Home => "go-home-symbolic",
+            Self::AppearanceMenu => "preferences-color-symbolic",
+            Self::DesktopMenu => "preferences-desktop-display-symbolic",
             Self::Overview => "preferences-desktop-display-symbolic",
             Self::WidgetLayout => "object-move-symbolic",
             Self::PendingChanges => "document-save-symbolic",
@@ -691,11 +710,13 @@ impl WeatherOutlookPart {
 #[derive(Debug, Clone)]
 pub enum Message {
     AppSettingsPage(AppSettingsPage),
+    OpenWidgetStyle,
     ToggleScene,
     ToggleSceneObjects,
     /// Home: pick a part of the picture; a second pick opens its page.
     HomePart(Page),
     ContentScrolled(f32),
+    GalleryVisible(&'static str),
     Updates(updates::Message),
     Support(support::Message),
     KeyboardFocus(bool),
@@ -721,7 +742,6 @@ pub enum Message {
     FontSearch(String),
     FontPage(usize),
     FontCatalogReady(crate::desktop::appearance::catalog::FontCatalog),
-    LookImagesReady,
     /// A widget font family; `None` returns to the default.
     WidgetFont(FontTarget, Option<String>),
     /// At a glance uses the widget style's surface again.
@@ -750,8 +770,13 @@ pub enum Message {
     /// Reveals the unresolved values inside the page's preview review.
     ReviewPreviewConflicts,
     NavSelected(cosmic::widget::nav_bar::Id),
-    /// Open a sidebar root that isn't in the nav model (the pinned Changes).
+    /// Open a root landing without expanding its submenu.
     OpenRoot(Page),
+    ExpandSidebarMenu(Page),
+    CloseSidebarMenu,
+    FocusSidebarItem(cosmic::widget::Id),
+    SidebarPage(Page),
+    SidebarSection(AppSettingsPage),
     SearchSettings(String),
     SearchFirst,
     SearchResult(navigation::SearchHit),
@@ -968,6 +993,12 @@ pub enum Message {
     ScheduleCities(u64, Result<Vec<City>, String>),
     ChooseScheduleCity(usize),
     FolderInput(String),
+    ProjectCommandInput(String),
+    ChooseProjectLauncher(Option<crate::project_command::Launcher>),
+    CancelProjectCommand,
+    SaveProjectCommand,
+    ProjectResumeEnabled(bool),
+    ProjectResumeEditor(String),
     AddFolder,
     BrowseFolder,
     FolderChosen(Result<Option<PathBuf>, String>),
@@ -1029,6 +1060,10 @@ pub enum Message {
 }
 
 pub struct Settings {
+    /// Built-in specimens that have approached the Appearance viewport.
+    gallery_visible: std::collections::BTreeSet<&'static str>,
+    /// A scroll moves the existing specimen trees without rebuilding them.
+    gallery_revision: u64,
     depth_preview: depth::Cache,
     clock_stage: clock_stage::Stage,
     scenes: depth::Scenes,
@@ -1094,6 +1129,7 @@ pub struct Settings {
     explained: Option<(Page, u64)>,
     advanced_pages: Vec<Page>,
     help_open: Option<&'static str>,
+    sidebar_menu: Option<Page>,
     open_sections: std::collections::BTreeSet<&'static str>,
     last_desktop_change: Option<(crate::desktop::Owner, String, String)>,
     /// `last_desktop_change` as Changes lists it: its page and its words.
@@ -1199,6 +1235,8 @@ pub struct Settings {
     automation: automation::AutomationEditor,
     calendar: calendar::Editor,
     folder_input: String,
+    project_command_input: Option<String>,
+    project_launchers: std::cell::OnceCell<Vec<crate::project_command::Launcher>>,
     folder_pending: bool,
     /// The folder chooser failed, so a typed path is offered instead.
     folder_typing: bool,
@@ -1412,6 +1450,7 @@ impl cosmic::Application for Settings {
             explained: None,
             advanced_pages: Vec::new(),
             help_open: None,
+            sidebar_menu: None,
             // `--settings styles` opens Appearance with every style shown.
             open_sections: if page == Page::Themes
                 && OPEN_STYLES.swap(false, std::sync::atomic::Ordering::Relaxed)
@@ -1478,6 +1517,8 @@ impl cosmic::Application for Settings {
             notes_seen: release_notes::seen(),
             notes_recorded: release_notes::seen(),
             collapsed_scenes: Vec::new(),
+            gallery_visible: Default::default(),
+            gallery_revision: 0,
             scene_objects_open: false,
             home_part: None,
             page_scroll: Default::default(),
@@ -1525,6 +1566,8 @@ impl cosmic::Application for Settings {
             devbox_details: Vec::new(),
             calendar: calendar::Editor::default(),
             folder_input: String::new(),
+            project_command_input: None,
+            project_launchers: Default::default(),
             folder_pending: false,
             folder_typing: false,
             service: ServiceState::default(),
@@ -1641,16 +1684,6 @@ impl cosmic::Application for Settings {
         } else {
             Task::none()
         };
-        #[cfg(test)]
-        view::profiles::prepare_look_images();
-        let gallery = if view::profiles::look_images_ready() {
-            Task::none()
-        } else {
-            cosmic::task::future(async {
-                view::profiles::load_look_images().await;
-                Message::LookImagesReady
-            })
-        };
         let tools = page
             .tool()
             .map(|tool| app.tools.open(tool, &app.config))
@@ -1673,7 +1706,6 @@ impl cosmic::Application for Settings {
                 page_editor,
                 media,
                 icons,
-                gallery,
                 tools,
                 calendar,
                 motion,
@@ -2196,6 +2228,13 @@ impl cosmic::Application for Settings {
         Some(Message::FlushEdits)
     }
     fn update(&mut self, message: Message) -> Task<Message> {
+        if let Message::GalleryVisible(id) = message {
+            self.gallery_visible.insert(id);
+            return Task::none();
+        }
+        if self.page == Page::Themes && !matches!(message, Message::ContentScrolled(_)) {
+            self.gallery_revision = self.gallery_revision.wrapping_add(1);
+        }
         if self
             .wizard
             .as_ref()
@@ -2244,6 +2283,11 @@ impl cosmic::Application for Settings {
                 // own settings, keep working.
                 | Message::Page(_)
                 | Message::FlatPage(_)
+                | Message::CloseSidebarMenu
+                | Message::FocusSidebarItem(_)
+                | Message::SidebarPage(_)
+                | Message::SidebarSection(_)
+                | Message::ExpandSidebarMenu(_)
                 | Message::OpenRoot(_)
                 | Message::NavSelected(_)
                 | Message::Back
@@ -2871,6 +2915,27 @@ impl Settings {
                 }
                 if hit.page == Page::WeatherEffects {
                     self.rain.glass_editor = hit.open == navigation::SearchOpen::WidgetGlass;
+                    if self.rain.glass_editor {
+                        self.rain.current_finish = None;
+                        self.rain.finish_widget = None;
+                        self.rain.library_open = false;
+                        self.rain.confirm_remove = false;
+                        self.rain.finish_name.clear();
+                    }
+                }
+                if matches!(
+                    hit.anchor(),
+                    "island-row-battery"
+                        | "island-row-bluetooth"
+                        | "island-row-camera"
+                        | "island-row-device_banners"
+                        | "island-row-low_battery"
+                        | "island-row-microphone"
+                        | "island-row-network"
+                        | "island-row-updates"
+                        | "island-row-sound"
+                ) {
+                    self.open_sections.insert("island-system-sources");
                 }
                 if hit.open == navigation::SearchOpen::City {
                     self.city_editing = true;
@@ -2948,8 +3013,28 @@ impl Settings {
             }
             Message::NavSelected(id) => {
                 if let Some(page) = self.nav_model.data::<Page>(id).copied() {
-                    return self.open_root(page);
+                    if self.sidebar_menu == Some(page) {
+                        return self.handle(Message::CloseSidebarMenu);
+                    }
+                    let task = self.open_root(page);
+                    self.sidebar_menu = page.has_submenu().then_some(page);
+                    return task.chain(Self::focus_sidebar_item(format!("nav-{}", page.key())));
                 }
+            }
+            Message::ExpandSidebarMenu(page) => {
+                if page.has_submenu() { self.sidebar_menu = Some(page); }
+            }
+            Message::CloseSidebarMenu => {
+                if let Some(page) = self.sidebar_menu.take() {
+                    return Self::focus_sidebar_item(format!("nav-{}", page.key()));
+                }
+            }
+            Message::FocusSidebarItem(id) => return Self::focus_sidebar_item(id),
+            Message::SidebarPage(page) => {
+                return self.open_sidebar_item(Message::Page(page), page.key());
+            }
+            Message::SidebarSection(section) => {
+                return self.open_sidebar_item(Message::AppSettingsPage(section), section.key());
             }
             Message::OpenRoot(page) => return self.open_root(page),
             Message::Back => {
@@ -3326,7 +3411,6 @@ impl Settings {
                 self.font_catalog = Some(catalog);
                 self.font_page = 0;
             }
-            Message::LookImagesReady => {}
             Message::Window(control) => return native_jobs::window_action(control),
             Message::WidgetFont(target, family)
                 if self.canvas.is_some()
@@ -3399,6 +3483,7 @@ impl Settings {
             }
             Message::Automation(message) => return self.update_automation(message),
             Message::AppSettingsPage(page) => {
+                if self.rail() { self.sidebar_menu = None; }
                 if self.app_settings_page != page {
                     self.explained = None;
                 }
@@ -3451,6 +3536,7 @@ impl Settings {
                 }
                 self.home_part = Some(part);
             }
+            Message::GalleryVisible(_) => return Task::none(),
             Message::ContentScrolled(y) => {
                 if self.search_query.is_empty() {
                     self.page_scroll.insert(self.page.key().into(), y);
@@ -3927,8 +4013,13 @@ impl Settings {
                 }
                 return Task::batch(tasks);
             }
+            Message::OpenWidgetStyle => {
+                // A shared-style shortcut opens the picker even after a previous
+                // visit to the font or color controls farther down the page.
+                self.page_scroll.remove(Page::Themes.key());
+                return self.handle(Message::Page(Page::Themes));
+            }
             Message::Page(page) => {
-                self.rain.glass_editor = false;
                 let reveal_widgets = page == Page::Widgets;
                 // The old Day and night style page opens Time of day ready
                 // for widget styles.
@@ -3937,6 +4028,9 @@ impl Settings {
                 }
                 let legacy_layout = page == Page::WidgetLayout;
                 let page = page.canonical();
+                if self.sidebar_menu != Some(page.menu()) || self.rail() {
+                    self.sidebar_menu = None;
+                }
                 let from = self.page;
                 // Held Dock or Panel item edits apply before the page goes.
                 let held = if self.page != page {
@@ -3961,6 +4055,7 @@ impl Settings {
                     // Home opens with nothing picked.
                     self.home_part = None;
                 }
+                self.rain.glass_editor = false;
                 if self.page != page && self.page.edits_wallpaper() {
                     // Keep values and transaction baselines; only stop rendering.
                     self.rain.preview = false;
@@ -3978,6 +4073,9 @@ impl Settings {
                 self.placement.leave();
                 self.placement.refresh(&self.config);
                 self.refresh_canvas();
+                if page == Page::Projects {
+                    self.project_launchers.take();
+                }
                 self.page = page;
                 if page.edits_wallpaper() {
                     self.rain.refresh_weather(&self.config);
@@ -4438,7 +4536,7 @@ impl Settings {
                 if self.busy || self.canvas.is_some() {
                     return Task::none();
                 }
-                if !desktop_arrange_available(&self.config) {
+                if self.widgets_stopped() || !desktop_arrange_available(&self.config) {
                     return self.update(Message::Canvas(canvas::Message::Start));
                 }
                 self.working("Opening desktop arrangement…");
@@ -4462,7 +4560,10 @@ impl Settings {
                     widget
                 };
                 // Only a widget the desktop shows can be picked there.
-                if !desktop_arrange_available(&self.config) || !self.config.widget_visible(picked) {
+                if self.widgets_stopped()
+                    || !desktop_arrange_available(&self.config)
+                    || !self.config.widget_visible(picked)
+                {
                     return self.update(Message::EditWidgetLayout(widget));
                 }
                 self.working("Opening desktop arrangement…");
@@ -4662,6 +4763,11 @@ impl Settings {
                 }
             }
             Message::Rain(edit) => match edit {
+                rain::Edit::OpenGlass => {
+                    let task = self.handle(Message::SearchResult(navigation::WIDGET_GLASS));
+                    self.search_selected = None;
+                    return task;
+                }
                 rain::Edit::Library => {
                     self.rain.library_open = !self.rain.library_open;
                     self.rain.confirm_remove = false;
@@ -4736,6 +4842,7 @@ impl Settings {
                 }
                 rain::Edit::LinkFinish(w, id) => {
                     let mut p = self.wallpaper.effect().unwrap_or(&self.config.rain).clone();
+                    p.finishes.local.remove(&w);
                     match id {
                         Some(id) if p.finishes.entries.contains_key(&id) => {
                             p.finishes.links.insert(w, id);
@@ -5052,6 +5159,38 @@ impl Settings {
                         self.city_search.select(name);
                         self.cities.clear();
                         self.city_editing = false;
+                    }
+                }
+            }
+            Message::ChooseProjectLauncher(Some(launcher)) => {
+                if self.config.project_open_command != launcher.command {
+                    self.save(json!({"project_open_command": launcher.command}));
+                }
+                if self.config.project_open_command == launcher.command {
+                    self.project_command_input = None;
+                }
+            }
+            Message::ChooseProjectLauncher(None) => {
+                self.project_command_input.get_or_insert_with(|| self.config.project_open_command.clone());
+                return cosmic::widget::text_input::focus(cosmic::widget::Id::new("project-open-command"));
+            }
+            Message::CancelProjectCommand => {
+                self.project_command_input = None;
+                return cosmic::widget::button::focus(cosmic::widget::Id::new("project-choice-Custom command"));
+            }
+            Message::ProjectCommandInput(value) => self.project_command_input = Some(value),
+            Message::ProjectResumeEnabled(enabled) => self.save(json!({"project_resume_enabled": enabled})),
+            Message::ProjectResumeEditor(editor) => self.save(json!({"project_resume_editor": editor})),
+            Message::SaveProjectCommand => {
+                if let Some(draft) = &self.project_command_input {
+                    let value = draft.trim().to_owned();
+                    if !value.is_empty() && crate::project_command::arguments(&value, "{path}").is_ok() {
+                        if self.config.project_open_command != value {
+                            self.save(json!({"project_open_command": value}));
+                        }
+                        if self.config.project_open_command == value {
+                            self.project_command_input = None;
+                        }
                     }
                 }
             }
@@ -10062,6 +10201,28 @@ mod tests {
     }
 
     #[test]
+    fn clean_note_is_read_on_first_visit_and_restored_drafts_are_available_on_home() {
+        let name = "clean_note_is_read_on_first_visit_and_restored_drafts_are_available_on_home";
+        if devbox_test_child(name) {
+            return;
+        }
+        use crate::tools::notes;
+        notes::save("", "a saved note").unwrap();
+        let (mut app, _) = Settings::init(Core::default(), Page::Home);
+        assert_eq!(app.tools.content.text().trim_end(), "");
+        send_settings(&mut app, Message::Page(Page::Notes));
+        assert_eq!(app.tools.content.text().trim_end(), "a saved note");
+        notes::keep_draft(Some(&notes::Draft {
+            text: "unsaved text".into(),
+            base: "a saved note".into(),
+        }))
+        .unwrap();
+        let (app, _) = Settings::init(Core::default(), Page::Home);
+        assert!(app.tools.dirty());
+        assert_eq!(app.tools.content.text().trim_end(), "unsaved text");
+    }
+
+    #[test]
     fn an_unsaved_note_outlives_the_window_and_never_overwrites_a_newer_one() {
         if devbox_test_child("an_unsaved_note_outlives_the_window_and_never_overwrites_a_newer_one")
         {
@@ -11848,6 +12009,17 @@ mod tests {
         native_click(&mut app, &mut native, "widget-glass-frosted");
         drive_wallpaper(&mut app);
         let saved = Config::load().rain;
+        let recent = crate::desktop::DesktopStore::from_env()
+            .unwrap()
+            .recent_changes()
+            .unwrap();
+        let entry = recent
+            .entries
+            .iter()
+            .find(|entry| Some(&entry.id) == recent.undo_id.as_ref())
+            .unwrap();
+        assert!(entry.is_widget_glass(), "{entry:?}");
+        assert_eq!(support::change_page(entry), Page::WeatherEffects);
         let glass = saved.active_glass().expect("picked Frosted");
         assert_eq!(glass.mode, GlassMode::Frosted);
         assert!(glass.color.is_none() && glass.tint > 0);
@@ -11858,6 +12030,7 @@ mod tests {
             &controls_theme(&app.config),
             "widget-glass-editor",
         );
+        native_click(&mut app, &mut native, "customize-widget-glass");
         native_click(&mut app, &mut native, "widget-glass-tab-tint");
         native_click(&mut app, &mut native, "glass-tint-color");
         send_settings(
@@ -12159,11 +12332,10 @@ mod tests {
             );
             native_click(&mut app, &mut native, "wallpaper-open-weather");
             assert_eq!(app.page, Page::WeatherEffects);
-            // Weather is a root of its own, right after Wallpaper.
-            let wallpaper = native.bounds(app.settings_view(), "nav-desktop-wallpaper");
-            let weather = native.bounds(app.settings_view(), "nav-weather-effects");
-            let widgets = native.bounds(app.settings_view(), "nav-overview");
-            assert!(wallpaper.y < weather.y && weather.y < widgets.y);
+            assert_eq!(
+                app.nav_model.active_data::<Page>(),
+                Some(&Page::AppearanceMenu)
+            );
             native_reveal(&app, &mut native, "rain-controls");
             native.capture(
                 app.settings_view(),
@@ -13934,7 +14106,8 @@ mod tests {
         native: &mut crate::native_test::Native,
         id: &str,
     ) -> cosmic::iced::Rectangle {
-        let fixed = id.starts_with("nav-")
+        let sidebar_entry = id.starts_with("nav-");
+        let fixed = sidebar_entry
             || id.starts_with("rail-")
             || id.starts_with("canvas-")
             || matches!(
@@ -13969,7 +14142,7 @@ mod tests {
         } else {
             native.bounds(app.settings_view(), "settings-viewport")
         };
-        if !fixed {
+        if sidebar_entry || !fixed {
             native.operate(
                 app.settings_view(),
                 Box::new(navigation::Reveal::target(id)),
