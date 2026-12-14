@@ -227,6 +227,41 @@ pub(in crate::settings) fn owner_page(
         Some(Owner::Recovery) | None => Page::Changes,
     }
 }
+fn named_choice(label: &str) -> Option<String> {
+    // A name in quotes, then how it was applied, if not by hand:
+    // "Profile “Calm”", "Look “Calm” (automatic)", "Look “Calm” (edge menu)".
+    let quoted = |prefix: &str| {
+        let (name, how) = label.strip_prefix(prefix)?.rsplit_once('”')?;
+        matches!(how, "" | " (automatic)" | " (edge menu)").then_some((name, how))
+    };
+    if let Some((name, how)) = quoted("Profile “").or_else(|| quoted("Look “")) {
+        return Some(format!("look “{name}”{how}"));
+    }
+    if let Some((name, how)) = quoted("Style “") {
+        return Some(format!("style “{name}”{how}"));
+    }
+    None
+}
+
+/// Use the same local name as Undo only for that exact record. The
+/// content-free history stays generic when the Undo label is unavailable.
+pub(in crate::settings) fn change_headline(
+    entry: &crate::desktop::store::activity::Summary,
+    latest: Option<&(crate::desktop::Owner, String, String)>,
+) -> String {
+    use crate::desktop::store::activity::{Action, Applied};
+    if entry.action == Action::Changed
+        && let Some((crate::desktop::Owner::Profile, label, id)) = latest
+        && id == &entry.id
+        && entry.applied.is_some()
+        && entry.applied == Applied::of_label(label)
+        && let Some(name) = named_choice(label)
+    {
+        return format!("Applied {name}");
+    }
+    entry.headline()
+}
+
 /// What a recorded change is called beside its Undo, in the middle of a
 /// sentence: the Changes page's own words when they name one setting or
 /// widget, a look or style by its name, else the record's label.
@@ -235,17 +270,8 @@ pub(in crate::settings) fn change_name(
     label: &str,
 ) -> String {
     use crate::desktop::store::activity::Summary;
-    // A name in quotes, then how it was applied, if not by hand:
-    // "Profile “Calm”", "Look “Calm” (automatic)", "Look “Calm” (edge menu)".
-    let quoted = |prefix: &str| {
-        let (name, how) = label.strip_prefix(prefix)?.rsplit_once('”')?;
-        matches!(how, "" | " (automatic)" | " (edge menu)").then_some((name, how))
-    };
-    if let Some((name, how)) = quoted("Profile “").or_else(|| quoted("Look “")) {
-        return format!("look “{name}”{how}");
-    }
-    if let Some((name, how)) = quoted("Style “") {
-        return format!("style “{name}”{how}");
+    if let Some(name) = named_choice(label) {
+        return name;
     }
     if label == "Style changes" {
         return "style changes".into();

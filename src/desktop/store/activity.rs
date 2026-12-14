@@ -312,6 +312,15 @@ const SETTINGS: &[&str] = &[
 ];
 impl Summary {
     pub fn title(&self) -> String {
+        self.describe(true)
+    }
+
+    /// Changes shows the affected areas beside the time and cause.
+    pub fn headline(&self) -> String {
+        self.describe(false)
+    }
+
+    fn describe(&self, include_areas: bool) -> String {
         if self.action == Action::Undone {
             if let ([one], Some(Owner::Preferences)) =
                 (self.widgets.as_slice(), Owner::parse(&self.owner))
@@ -356,7 +365,7 @@ impl Summary {
             Some(Owner::DesktopIcons) => "Changed desktop icons",
             _ => "Changed widget settings",
         };
-        if matches!(owner, Some(Owner::Profile | Owner::Recovery)) {
+        if include_areas && matches!(owner, Some(Owner::Profile | Owner::Recovery)) {
             let areas = self
                 .areas
                 .iter()

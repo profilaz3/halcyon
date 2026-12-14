@@ -473,7 +473,7 @@ impl Settings {
             );
         }
         let mut rows = vec![group_row_state(
-            entry.title(),
+            crate::settings::support::change_headline(entry, self.last_desktop_change.as_ref()),
             meta,
             row::with_children(actions).spacing(8).wrap().into(),
         )];

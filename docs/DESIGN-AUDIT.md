@@ -143,3 +143,7 @@ I visited startup, interface, privacy, updates, release notes and Help. The seve
 The numbers on the map, in Identify and in the widget default buttons now agree. Mirrored, unnamed or ambiguous outputs keep their place in the count. Halcyon only assigns a display it can distinguish. The selected screen shows its name and connector, and a second press of Identify leaves the badges in place.
 
 I switched the preview on the second Wayland output and checked the badge on the first. The native display tests also cover three ambiguous outputs before one selectable screen. Previewing it leaves the saved configuration unchanged.
+
+### A more recognizable Changes entry
+
+The area list used to appear in both the heading and the timestamp line. It now appears once. For the exact look or style Undo targets, the heading uses the same name as the footer. Older entries keep their generic title when the local name is unavailable. This needs no new data in the journal. I checked the saved setup, named row, unrelated record and missing-name fallback in a 37-test pass.

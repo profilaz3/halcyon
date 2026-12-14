@@ -667,6 +667,20 @@ fn finishing_keeps_the_look_and_skip_leaves_the_desktop_alone() {
     // Finished setup isn't offered again, even after undoing the look.
     assert!(!app.needs_setup());
     assert!(config.onboarded);
+    super::tests::send_settings(&mut app, Message::Page(Page::Changes));
+    native.text_bounds(app.settings_view(), "Applied look “Deep work”");
+    let summary = &app.support.local.recent.entries[0];
+    assert!(summary.title().starts_with("Applied a look · "));
+    assert_eq!(support::change_headline(summary, None), "Applied a look");
+    let other = (
+        crate::desktop::Owner::Profile,
+        "Look “Other”".into(),
+        "different".into(),
+    );
+    assert_eq!(
+        support::change_headline(summary, Some(&other)),
+        "Applied a look"
+    );
     store.undo_latest(&setup.id).unwrap();
     let restored = Config::load();
     assert_eq!(restored.appearance.family, None);
