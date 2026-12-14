@@ -1978,7 +1978,7 @@ fn music_finishes_are_scoped_shared_and_undoable_in_place() {
         config_writes::update_saved(app, Message::WidgetMenuPick(layout::MenuPick::Finish(edit)))
     };
     send(&mut app, Edit::Open);
-    let mut view = Native::new(Size::new(278., 244.));
+    let mut view = Native::new(Size::new(super::finish_menu::WIDTH as f32, super::finish_menu::HEIGHT as f32));
     let preset = view
         .bounds(app.view_window(id), "music-finish-frosted")
         .center();
@@ -2010,7 +2010,7 @@ fn music_finishes_are_scoped_shared_and_undoable_in_place() {
         let _scope = crate::widget_style::for_card(Widget::Clock);
         assert_eq!(crate::widget_style::selected_glass(&saved), None);
     }
-    assert!(view.text_bounds(app.view_window(id), "Undo").y < 224.);
+    assert!(view.text_bounds(app.view_window(id), "Undo").y < view.size.height - 20.);
     view.capture(
         app.view_window(id),
         &cosmic::Theme::dark(),
@@ -2047,4 +2047,68 @@ fn music_finishes_are_scoped_shared_and_undoable_in_place() {
     Config::save_rain(&before, &outside).unwrap();
     assert!(previous.save(true).is_err());
     assert_eq!(Config::load().rain, outside);
+}
+
+#[test]
+fn quick_editor_works_for_every_widget_and_preserves_linked_finishes() {
+    if isolated("quick_editor_works_for_every_widget_and_preserves_linked_finishes") {
+        return;
+    }
+    use super::finish_menu::{Edit, Tab, HEIGHT, WIDTH};
+    use crate::rain::{Glass, GlassMode};
+    let old = Config::load().rain;
+    let mut shared = old.clone();
+    shared.enabled = true;
+    shared.effect = crate::rain::Effect::Lens;
+    let linked = Glass::default().preset(GlassMode::Frosted);
+    let named = shared.finishes.insert("Studio", Some(linked), 30).unwrap();
+    shared.finishes.links.insert(Widget::Weather, named);
+    Config::save_rain(&old, &shared).unwrap();
+    let mut app = cards();
+    let send = |app: &mut Cards, edit| {
+        config_writes::update_saved(app, Message::WidgetMenuPick(layout::MenuPick::Finish(edit)))
+    };
+    for widget in Widget::ALL {
+        let _ = app.update(Message::WidgetMenu(widget));
+        let id = app.menu.unwrap().0;
+        let mut native = Native::new(Size::new(WIDTH as f32, HEIGHT as f32));
+        assert!(native.bounds(app.view_window(id), "widget-menu-edit").height > 0.);
+        send(&mut app, Edit::Open);
+        for tab in [Tab::Content, Tab::Layout, Tab::Tune] {
+            send(&mut app, Edit::Tab(tab));
+            let height = app.edit_height(widget) as f32;
+            let mut native = Native::new(Size::new(WIDTH as f32, height));
+            let done = native.bounds(app.view_window(id), "quick-done");
+            assert!(done.y + done.height <= height, "{widget:?} {tab:?}");
+            if matches!(widget, Widget::Weather | Widget::Calendar | Widget::Projects) {
+                let theme = if widget == Widget::Calendar { cosmic::Theme::light() } else { cosmic::Theme::dark() };
+                native.capture(app.view_window(id), &theme,
+                    &format!("edit-{}-{}", widget.key(), format!("{tab:?}").to_lowercase()));
+            }
+        }
+        if widget == Widget::Weather {
+            send(&mut app, Edit::Tab(Tab::Content));
+            let key = "fahrenheit";
+            let before = Config::load().weather.fahrenheit;
+            send(&mut app, Edit::Toggle(key));
+            assert_ne!(Config::load().weather.fahrenheit, before);
+            let previous = app.finish_menu.undo.clone().unwrap();
+            send(&mut app, Edit::Undo);
+            assert_eq!(Config::load().weather.fahrenheit, before);
+            assert!(previous.save(true).is_err());
+        }
+        let glass = Glass { tint: 25, opacity: 45, radius: Some(16), blur: 12,
+            ..Glass::default().preset(GlassMode::Crystal) };
+        send(&mut app, Edit::Tune(glass));
+        assert_eq!(Config::load().rain.finishes.individual(widget), Some(glass), "{widget:?}");
+        send(&mut app, Edit::Undo);
+        let restored = Config::load();
+        assert_eq!(restored.rain.finishes.individual(widget), None);
+        assert_eq!(restored.rain.finishes.links.get(&Widget::Weather), Some(&named));
+        if widget == Widget::Weather {
+            let _scope = crate::widget_style::for_card(widget);
+            assert_eq!(crate::widget_style::selected_glass(&restored), Some(linked));
+        }
+        send(&mut app, Edit::Done);
+    }
 }

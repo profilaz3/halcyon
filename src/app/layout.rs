@@ -1093,8 +1093,32 @@ impl Cards {
         self.replace_arrange_surface()
     }
 
-    /// Picks the widget a widget page's Move or resize asked for, once the
-    /// editor is open. One that isn't being arranged is left unpicked.
+    /// Use the same widget and display limits as a manual resize.
+    pub(super) fn quick_size(&self, widget: Widget, preset: super::finish_menu::Size) -> Option<[f32; 2]> {
+        use super::finish_menu::Size;
+        let minimum = crate::layout::minimum_size(widget);
+        let size = match preset {
+            Size::Small => minimum,
+            Size::Medium => [minimum[0] + 76., minimum[1] + 66.],
+            Size::Large => [minimum[0] + 196., minimum[1] + 166.],
+            _ => return None,
+        };
+        Some(crate::layout::fitted_size(widget, size, self.widget_screen(widget),
+            self.config.markets.height_limit()))
+    }
+    pub(super) fn arrange_from_menu(&mut self, widget: Widget, preset: super::finish_menu::Size) -> Task<Message> {
+        let display = self.widget_output(widget)
+            .filter(|output| Some(&output.handle) != self.selected_output.as_ref().map(|o| &o.handle))
+            .and_then(|output| self.displays.key(output));
+        self.pending_pin = None;
+        self.arrange_pick = Some((widget, preset));
+        match display {
+            Some(display) => self.arrange_on_display(display),
+            None => self.arrange(),
+        }
+    }
+
+    /// Apply the requested move or size only after the correct output is ready.
     pub(super) fn apply_arrange_pick(&mut self) {
         if !self.layout_editor.active {
             return;
@@ -1115,11 +1139,26 @@ impl Cards {
                 ),
             ));
         }
-        if let Some(widget) = self.arrange_pick.take()
+        if let Some((widget, preset)) = self.arrange_pick.take()
             && self.arranging_widget(widget)
         {
+            use super::finish_menu::Size;
             self.layout_editor.adding = false;
             self.layout_editor.selected = Some(widget);
+            self.layout_editor.resize_mode = preset != Size::Move;
+            if preset == Size::Auto {
+                self.layout_automatic();
+                self.commit_arrange();
+            } else if let Some(size) = self.quick_size(widget, preset) {
+                let before = self.layout_editor.state();
+                let at = self.position_from(widget, &self.layout_editor.draft);
+                let point = crate::layout::clamp(at, size, self.screen_size);
+                self.layout_editor.sizes.insert(widget.key().into(), size);
+                self.layout_editor.draft.insert(widget.key().into(),
+                    crate::layout_state::encode_position(widget, point, size, self.screen_size));
+                self.layout_editor.remember(before);
+                self.commit_arrange();
+            }
         }
     }
 
@@ -2208,8 +2247,8 @@ impl Cards {
             offset: (0, 0),
             reactive: true,
         };
-        if widget == Widget::Music && parent == fallback {
-            // Keep the player visible while choosing a finish. Resizing the existing
+        if parent == fallback && (widget.floating() || self.custom_layout()) {
+            // Keep the widget visible while editing. Resizing the existing
             // popup then preserves its anchor, keyboard focus and pointer grab.
             let [w, h] = self.widget_size(widget);
             let (margin, _) = self.shadow_px();
@@ -2298,7 +2337,7 @@ impl Cards {
             return Task::none();
         };
         if let MenuPick::Finish(edit) = pick {
-            return self.edit_music_finish(widget, edit);
+            return self.edit_widget(widget, edit);
         }
         let checkout = self.menu_checkout.take();
         let close = self.close_widget_menu();
@@ -2342,8 +2381,8 @@ impl Cards {
         Task::batch([close, next])
     }
     pub(super) fn widget_menu_view(&self, widget: Widget) -> Element<'_, Message> {
-        if self.finish_menu.open && widget == Widget::Music {
-            return self.music_finish_view();
+        if self.finish_menu.open {
+            return self.widget_edit_view(widget);
         }
         let item = |label: String, id: &'static str, pick: MenuPick| -> Element<'_, Message> {
             cosmic::widget::button::custom(
@@ -2406,13 +2445,11 @@ impl Cards {
             };
             choices.push((label.into(), "widget-menu-interact", MenuPick::Interact));
         }
-        if widget == Widget::Music {
-            choices.push((
-                "Edit finish…".into(),
-                "widget-menu-finish",
-                MenuPick::Finish(super::finish_menu::Edit::Open),
-            ));
-        }
+        choices.push((
+            "Edit widget…".into(),
+            "widget-menu-edit",
+            MenuPick::Finish(super::finish_menu::Edit::Open),
+        ));
         if self.can_refresh(widget) {
             choices.push((
                 "Refresh now".into(),

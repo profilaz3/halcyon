@@ -28,6 +28,7 @@ const MAX_TEXT: usize = 80;
 #[serde(default)]
 pub struct Preferences {
     pub enabled: bool,
+    pub show_updated: bool,
     #[serde(deserialize_with = "checked")]
     pub tiles: Vec<Tile>,
 }

@@ -288,7 +288,7 @@ pub(crate) fn grid(list: &[Device], width: f32, height: f32) -> Grid {
         })
 }
 
-fn tile<'a, M: 'a>(device: &Device, p: Palette, g: Grid) -> Element<'a, M> {
+fn tile<'a, M: 'a>(device: &Device, p: Palette, g: Grid, hide_names: bool) -> Element<'a, M> {
     // Through the style's semantic roles, so amber and red stay readable on
     // light cards as the other cards' warnings do.
     let tone = crate::widget_style::semantic(tone(device, p.accent, super::WARN));
@@ -337,6 +337,13 @@ fn tile<'a, M: 'a>(device: &Device, p: Palette, g: Grid) -> Element<'a, M> {
             );
         }
     }
+    let body = column::with_children(vec![
+        cosmic::iced::widget::stack![Element::from(ring), glyph].into(),
+        row::with_children(reading).spacing(2).align_y(Alignment::Center).into(),
+    ]).spacing(STACK).width(Length::Fixed(g.tile)).align_x(Alignment::Center);
+    if hide_names {
+        return body.into();
+    }
     use cosmic::iced::advanced::text as t;
     // Whole when it fits, on lines broken here, so the renderer never
     // trims a name it does not need to; cut short only past two lines.
@@ -363,22 +370,11 @@ fn tile<'a, M: 'a>(device: &Device, p: Palette, g: Grid) -> Element<'a, M> {
         .class(cosmic::theme::Text::Color(crate::widget_style::semantic(
             p.muted,
         )));
-    column::with_children(vec![
-        cosmic::iced::widget::stack![Element::from(ring), glyph].into(),
-        row::with_children(reading)
-            .spacing(2)
-            .align_y(Alignment::Center)
-            .into(),
-        container(name)
-            .width(Length::Fixed(g.tile))
-            .height(Length::Fixed(f32::from(g.lines) * g.name * LINE))
-            .align_x(Alignment::Center)
-            .into(),
-    ])
-    .spacing(STACK)
-    .width(Length::Fixed(g.tile))
-    .align_x(Alignment::Center)
-    .into()
+    body.push(container(name)
+        .width(Length::Fixed(g.tile))
+        .height(Length::Fixed(f32::from(g.lines) * g.name * LINE))
+        .align_x(Alignment::Center))
+        .into()
 }
 
 /// The Devices card. Rings grow with the card and the tiles sit centred in
@@ -481,7 +477,7 @@ pub(crate) fn designed<'a, M: Clone + 'a>(
         let rows = list[..shown]
             .chunks(g.columns)
             .map(|chunk| {
-                row::with_children(chunk.iter().map(|d| tile(d, p, g)).collect::<Vec<_>>())
+                row::with_children(chunk.iter().map(|d| tile(d, p, g, config.devices.hide_names)).collect::<Vec<_>>())
                     .spacing(COLUMN)
                     .into()
             })

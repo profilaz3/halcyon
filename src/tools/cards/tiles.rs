@@ -208,6 +208,7 @@ fn tile_view<'a, M: 'a>(
     reading: Option<&'a Reading>,
     p: Palette,
     now: SystemTime,
+    show_updated: bool,
 ) -> Element<'a, M> {
     let mut top = vec![
         container(line(tile.label.clone(), 13., p.muted))
@@ -216,6 +217,9 @@ fn tile_view<'a, M: 'a>(
     ];
     if let Some((words, warn)) = status(tile, reading, now) {
         top.push(line(words, 12., if warn { WARN } else { p.muted }));
+    } else if show_updated && let Some(at) = reading.and_then(|r| r.read_at) {
+        let age = age(now.duration_since(at).unwrap_or_default());
+        top.push(line(format!("{age} ago"), 12., p.muted));
     }
     let top = row::with_children(top)
         .spacing(6)
@@ -307,7 +311,7 @@ pub fn tiles<'a, M: Clone + 'static>(
     let list: Vec<Element<'a, M>> = tiles
         .iter()
         .enumerate()
-        .map(|(i, tile)| tile_view(tile, current.then(|| state.reading(i)).flatten(), p, now))
+        .map(|(i, tile)| tile_view(tile, current.then(|| state.reading(i)).flatten(), p, now, config.tiles.show_updated))
         .collect();
     body.push(column::with_children(list).spacing(TILE_GAP).into());
     frame(

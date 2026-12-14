@@ -1,0 +1,62 @@
+# Halcyon desktop experience
+
+Work started 14 December 2026. Each step gets a native interaction check and an improvement pass before the next one starts. The scores below are engineering and design self-reviews. They do not represent a user study.
+
+| Step | What a person should be able to do | Progress | Review |
+| --- | --- | --- | --- |
+| 1. [Edit widgets in place](#1-edit-widgets-in-place) | Change a widget’s appearance, content, size or position from the desktop and undo a mistake. | Reviewed | 9/10 |
+| 2. [Appearance](#2-appearance) | Find themes, materials, colors and typography. Tell which widgets inherit a change before applying it. | In progress | Pending |
+| 3. [Interactive Home](#3-interactive-home) | Edit in one click, preview a look on the current arrangement, compare and move widgets without losing work. | Planned | Pending |
+| 4. [Activity island](#4-activity-island) | Choose Essential, Balanced or Everything and try music, a meeting, a notification and a file transfer safely. | Planned | Pending |
+| 5. [Find my widget](#5-find-my-widget) | See why a widget is missing, find its display or take the right recovery action. | Planned | Pending |
+| 6. [Visual feedback](#6-visual-feedback) | See smooth resizing, changing finishes, coordinated theme transitions, wallpaper accents and subtle pointer feedback. | Planned | Pending |
+
+## How to review
+
+Score each dimension from 0 to 2. Give 2 for a convincing result with evidence, 1 for a working result with a specific limitation, 0 for a missing or unreliable outcome.
+
+- **Clarity** — A person can find the action and predict its effect.
+- **Interaction** — The action works in context, including the relevant keyboard or pointer paths.
+- **Visual quality** — Inspect native renders for contrast, hierarchy, fit and clipping at compact and larger sizes.
+- **Recovery** — Preserve existing preferences and provide an appropriate way back, including cancellation or Undo.
+- **Efficiency and access** — Avoid unnecessary background work and respect reduced motion, focus and existing desktop conventions.
+
+The acceptance threshold is 9/10 with no broken primary path. Record the weakness found, the change it led to, the verification and any remaining limitations. Recheck earlier steps when later work touches them.
+
+## 1. Edit widgets in place
+
+Baseline — Music has a finish editor. Most other widget menus send the user to Settings. Preserve the existing Projects checkout actions, Music sharing, menu positioning and arrangement controls.
+
+**9/10** — Clarity 2, interaction 2, visual quality 2, recovery 2, efficiency and access 1.
+
+Right-click any desktop widget and choose **Edit widget…**. Appearance changes only the selected widget until you copy the finish. Content exposes the relevant switches. Size & move starts Arrange on the widget’s display for a preset, a custom size or a move. The normal Done, Undo and cancellation paths apply.
+
+The first review found low-contrast text in the dark popup, a scrollbar over Calendar switches, too much empty space on simple widgets and a focus scope specific to Music. The revised popup uses theme ink, whole labeled toggles, a shorter Content pane for short lists and a shared focus scope. A private override keeps its named finish underneath. A conflicting external edit blocks a stale Undo.
+
+77 focused tests passed, including all 14 widget menus and their configuration keys, named finish recovery, size presets, keyboard cancellation and display arrangement. Native light and dark captures are below. Keyboard and popup placement still merit a hands-on check with several physical monitors and a screen reader.
+
+[Appearance](screenshots/desktop-experience/music-finish-on-desktop.png) · [Fine-tune](screenshots/desktop-experience/edit-weather-tune.png) · [Calendar content](screenshots/desktop-experience/edit-calendar-content.png) · [Projects content](screenshots/desktop-experience/edit-projects-content.png) · [Size & move](screenshots/desktop-experience/edit-weather-layout.png)
+
+## 2. Appearance
+
+Baseline — “Glass and transparency”, “Widget glass” and “Glass finish” take different routes. Keep existing settings and links working while bringing related decisions together.
+
+## 3. Interactive Home
+
+Baseline — A widget opens on the first click, but a panel or dock needs another click. Keep wallpaper and layout edits reversible. Preserve keyboard access to small targets.
+
+## 4. Activity island
+
+Baseline — A long list of switches and a static picture make it hard to predict the result. Examples must stay local and must never trigger real notifications, calls, meetings or file transfers.
+
+## 5. Find my widget
+
+Baseline — “Show widgets” can be on while widgets are stopped. Distinguish the service, visibility, missing data, grouped widgets and display placement.
+
+## 6. Visual feedback
+
+Baseline — Keep static surfaces at rest. Check the reduced-motion path, interruption, preview cancellation, contrast and frame scheduling.
+
+## Integration check
+
+Pending. Review the complete journey, run the cross-feature regression suite and record the results here.

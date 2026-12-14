@@ -4852,7 +4852,7 @@ impl Settings {
                 }
                 rain::Edit::LinkFinish(w, id) => {
                     let mut p = self.wallpaper.effect().unwrap_or(&self.config.rain).clone();
-                    p.finishes.local.remove(&w);
+                    p.finishes.set_individual(w, None);
                     match id {
                         Some(id) if p.finishes.entries.contains_key(&id) => {
                             p.finishes.links.insert(w, id);

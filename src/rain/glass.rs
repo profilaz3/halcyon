@@ -130,6 +130,9 @@ pub struct FinishLibrary {
     /// Independent quick finishes. The shared finish and named links survive an override.
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub local: std::collections::BTreeMap<crate::drawer::Widget, GlassMode>,
+    /// Only non-preset edits live here. Older local mode names still round-trip.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub tuning: std::collections::BTreeMap<crate::drawer::Widget, Glass>,
     pub entries: std::collections::BTreeMap<u32, NamedFinish>,
     pub links: std::collections::BTreeMap<crate::drawer::Widget, u32>,
 }
@@ -144,7 +147,25 @@ pub struct NamedFinish {
 
 impl FinishLibrary {
     pub fn is_empty(&self) -> bool {
-        self.entries.is_empty() && self.links.is_empty() && self.local.is_empty()
+        self.entries.is_empty() && self.links.is_empty() && self.local.is_empty() && self.tuning.is_empty()
+    }
+
+    pub fn individual(&self, widget: crate::drawer::Widget) -> Option<Glass> {
+        let mode = *self.local.get(&widget)?;
+        Some(self.tuning.get(&widget).copied().filter(|g| g.mode == mode)
+            .unwrap_or_else(|| Glass::default().preset(mode)))
+    }
+
+    pub fn set_individual(&mut self, widget: crate::drawer::Widget, glass: Option<Glass>) {
+        self.tuning.remove(&widget);
+        if let Some(glass) = glass {
+            self.local.insert(widget, glass.mode);
+            if glass != Glass::default().preset(glass.mode) {
+                self.tuning.insert(widget, glass);
+            }
+        } else {
+            self.local.remove(&widget);
+        }
     }
 
     pub fn valid_name(&self, name: &str, excluding: Option<u32>) -> bool {
@@ -213,6 +234,9 @@ impl FinishLibrary {
     pub fn validate(&self) -> Result<(), String> {
         if self.entries.len() > 32 || self.links.values().any(|id| !self.entries.contains_key(id)) {
             return Err("Invalid glass finish library or widget assignment".into());
+        }
+        for glass in self.tuning.values() {
+            glass.validate()?;
         }
         for (&id, finish) in &self.entries {
             if id == 0 || !self.valid_name(&finish.name, Some(id)) || finish.refraction > 100 {

@@ -464,7 +464,7 @@ pub struct Cards {
     arrange_display: Option<String>,
     pending_arrange: Option<crate::displays::WlOutput>,
     /// The widget the next Arrange opens with picked.
-    arrange_pick: Option<Widget>,
+    arrange_pick: Option<(Widget, finish_menu::Size)>,
     pending_pin: Option<Widget>,
     pin_highlight: Option<(Widget, Instant)>,
     widget_outputs: Vec<Option<crate::displays::Output>>,
@@ -1764,7 +1764,7 @@ impl Cards {
             }
             Message::ArrangePick(display, widget) => {
                 self.pending_pin = None;
-                self.arrange_pick = Some(widget);
+                self.arrange_pick = Some((widget, finish_menu::Size::Move));
                 let task = match display {
                     Some(display) => self.arrange_on_display(display),
                     None => self.arrange(),
@@ -2012,9 +2012,9 @@ impl Cards {
                     if self.finish_menu.open && key == cosmic::iced::keyboard::Key::Named(cosmic::iced::keyboard::key::Named::Tab) {
                         use cosmic::iced::advanced::widget::operation::{focusable, scoped};
                         return if modifiers.shift() {
-                            cosmic::iced::runtime::task::widget(scoped("music-finish-controls".into(), focusable::focus_previous()))
+                            cosmic::iced::runtime::task::widget(scoped(finish_menu::SCOPE.into(), focusable::focus_previous()))
                         } else {
-                            cosmic::iced::runtime::task::widget(scoped("music-finish-controls".into(), focusable::focus_next()))
+                            cosmic::iced::runtime::task::widget(scoped(finish_menu::SCOPE.into(), focusable::focus_next()))
                         };
                     }
                     if matches!(

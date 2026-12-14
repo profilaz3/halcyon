@@ -706,9 +706,9 @@ impl Cards {
                     ));
                 }
                 let prefs = &self.config.rain;
-                let optics = if let Some(mode) = prefs.finishes.local.get(&widget) {
+                let optics = if let Some(glass) = prefs.finishes.individual(widget) {
                     panes.local_mask |= 1 << panes.rects.len();
-                    Some((Some(crate::rain::Glass::default().preset(*mode)), prefs.refraction))
+                    Some((Some(glass), prefs.refraction))
                 } else {
                     prefs.finishes.linked(widget).map(|f| (f.glass, f.refraction))
                 };

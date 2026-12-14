@@ -1876,6 +1876,7 @@ pub struct NotesPreferences {
 #[serde(default)]
 pub struct DevicesPreferences {
     pub enabled: bool,
+    pub hide_names: bool,
 }
 /// The Messages widget: the phone's newest conversations through KDE
 /// Connect. Off until chosen.
