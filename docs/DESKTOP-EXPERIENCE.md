@@ -1,6 +1,6 @@
 # Halcyon desktop experience
 
-Work started 14 December 2026. Each step gets a native interaction check and an improvement pass before the next one starts. The scores below are engineering and design self-reviews. They do not represent a user study.
+Reviewed 14 December 2026. All six changes received a native interaction check and a second design pass. The scores are engineering and design self-reviews. There has been no user study.
 
 | Step | What a person should be able to do | Progress | Review |
 | --- | --- | --- | --- |
@@ -10,6 +10,19 @@ Work started 14 December 2026. Each step gets a native interaction check and an 
 | 4. [Activity island](#4-activity-island) | Choose Essential, Balanced or Everything and try music, a meeting, a notification and a file transfer safely. | Reviewed | 9/10 |
 | 5. [Find my widget](#5-find-my-widget) | See why a widget is missing, find its display or take the right recovery action. | Reviewed | 9/10 |
 | 6. [Visual feedback](#6-visual-feedback) | See smooth resizing, changing finishes, coordinated theme transitions, wallpaper accents and subtle pointer feedback. | Reviewed | 9/10 |
+
+## Try the changes
+
+Start with a visible Clock. If it is missing, use the action beside it in **Widgets**.
+
+1. **Edit in place.** Right-click the time and choose **Edit widget…**. Pick **Polished**, then **Undo**. Under **Content**, toggle **Date** and choose **Undo content**.
+2. **Check who shares a finish.** Open **Appearance → Materials**. Check which widgets follow the shared finish. Open Weather’s own glass controls to see the difference in scope.
+3. **Try a theme.** On **Home**, drag Clock and undo the move. Select **Racing Orange**, use **Hold to compare**, then cancel. Neither preview should change your saved theme.
+4. **Try the island.** In **Activity island**, pause the sample song or join the sample meeting. Both are local. Choosing a different preset saves it immediately. Use **Undo** to restore your sources.
+5. **Find a widget.** In **Widgets**, choose **Locate** next to Clock. The clock should appear briefly over Settings, then return to its original layer. If Weather needs a city, choose **Set up** and start typing.
+6. **Check motion and colors.** On a widget, open **Edit widget… → Size & move**, try a size and undo it in Arrange. With reduced motion the size should change immediately. In **Colors & typography**, open **Accent color** to follow the wallpaper or keep one of its colors.
+
+The captures use Halcyon’s own renderer with sample data. The COSMIC captures use an isolated desktop and temporary preferences. The app windows, widgets and controls in those images are running instances.
 
 ## How to review
 
@@ -37,6 +50,10 @@ The first review found low-contrast text in the dark popup, a scrollbar over Cal
 
 A compositor test found a crash on older Wayland servers when the editor resized a popup. The menu and editor now share a fixed surface and the visible panel adapts within it. Arrow keys and Enter reach the editor. The time on a bare clock is a right-click target and its unused margins pass clicks through. To restore full click-through for clock faces, use **Clock → Pass clicks through clock faces**. The seven faces, keyboard operation, dismissal, connected display labels and the saved preference have regression coverage.
 
+The Widgets page now explains both ways to edit. When widgets are hidden or stopped the hint points to the preview alone. The compact and wide tests check that it fits and that the desktop shortcut disappears in both unavailable states.
+
+[Clock menu in COSMIC](screenshots/desktop-experience/wayland-cc-keyboard-menu.png) · [Keyboard selection](screenshots/desktop-experience/wayland-cc-keyboard-edit.png)
+
 [Appearance](screenshots/desktop-experience/music-finish-on-desktop.png) · [Fine-tune](screenshots/desktop-experience/edit-weather-tune.png) · [Calendar content](screenshots/desktop-experience/edit-calendar-content.png) · [Projects content](screenshots/desktop-experience/edit-projects-content.png) · [Size & move](screenshots/desktop-experience/edit-weather-layout.png)
 
 ## 2. Appearance
@@ -53,7 +70,11 @@ The inherited finish summary follows saved visibility, so a widget hidden tempor
 
 Following a desktop edit into Settings exposed a scope mismatch. Opening Glass finish from a widget now edits just that widget. **Follow** restores its linked or shared finish. Saved finishes and shared glass remain separate choices. The Weather test changes a tint, confirms Clock still uses Studio, restores the link, undoes that change and saves a copy. It also undoes the copy with the editor open. The editor offers a way back without silently switching to the shared target. Local edits leave snow and other wallpaper effects alone.
 
-[Weather only](screenshots/desktop-experience/finish-scope-weather.png) · [Compact Appearance](screenshots/desktop-experience/appearance-directory-compact.png) · [Finish ownership](screenshots/desktop-experience/appearance-inheritance.png) · [Colors & typography](screenshots/desktop-experience/appearance-type.png)
+In COSMIC, a first visit to Materials from Clock could show gray samples until the pointer moved. Settings now fits the cached scene into 960 × 540, below the renderer’s asynchronous upload threshold. This uses 44% less pixel memory than 1280 × 720. Clock preserves other display shapes within the same budget. The desktop wallpaper, source decode and exports keep their existing resolution. The GPU regression check requires the scene on the first frame. The worker output and 500 screen shapes have automated checks.
+
+The optimized build also passed the original Clock → Appearance → Materials sequence in COSMIC. The picture was visible with the pointer left still over the page. Four sampled points that all showed the same gray before the fix now showed different wallpaper colors immediately.
+
+[First visit to Materials](screenshots/desktop-experience/wayland-cc-cold-release.png) · [Weather only](screenshots/desktop-experience/finish-scope-weather.png) · [Compact Appearance](screenshots/desktop-experience/appearance-directory-compact.png) · [Finish ownership](screenshots/desktop-experience/appearance-inheritance.png) · [Colors & typography](screenshots/desktop-experience/appearance-type.png)
 
 ## 3. Interactive Home
 
@@ -69,6 +90,8 @@ The first screenshots showed clipped starter choices in the compact window and a
 
 In a compact COSMIC window, the sample Files window covered the center of the clock. Home now gives more space to the desktop and finds a clear spot for the sample. It stays still during a drag and yields to real widgets if there is no free space. The same clock can be grabbed by its center and dropped on the other side of the preview. In the live session, Undo restored both coordinates exactly. Holding Compare and canceling Racing Orange preserved the settings file byte for byte.
 
+[Home in COSMIC](screenshots/desktop-experience/wayland-prod-home-wide.png) · [Hover over Clock](screenshots/desktop-experience/wayland-cc-home-discover.png) · [Drop and undo](screenshots/desktop-experience/wayland-cc-home-dropped.png) · [Preview Racing Orange](screenshots/desktop-experience/wayland-cc-home-racing.png) · [See the original](screenshots/desktop-experience/wayland-cc-home-compare.png)
+
 [Panel target](screenshots/desktop-experience/home-820x600-dark-desktop-panel.png) · [Theme preview](screenshots/desktop-experience/home-preview-racing-orange.png) · [Hold to compare](screenshots/desktop-experience/home-compare-current.png) · [Compact Home](screenshots/desktop-experience/home-preview-compact.png)
 
 ## 4. Activity island
@@ -77,11 +100,13 @@ Baseline — A long list of switches and a static picture make it hard to predic
 
 **9/10** — Clarity 2, interaction 1, visual quality 2, recovery 2, efficiency and access 2.
 
-Essential keeps music, timers and battery and privacy indicators. Balanced adds the shelf, meetings, notifications, devices and updates. Everything adds the remaining system sources. The individual controls stay available in four groups. All presets leave phone access, reminder time, style, per-app rules, popup preferences and notification text alone. A change to the sources can show Custom. Each preset has a single Undo.
+Essential keeps music, timers and battery and privacy indicators. Balanced adds the shelf, meetings, notifications, devices and updates. Everything adds the remaining system sources. The individual controls stay available in four groups. All presets leave phone access, reminder time, style, per-app rules, popup preferences and notification text alone. A change to the sources can show **Custom sources**. Each preset has a single Undo.
 
 The first review caught a crowded compact preview, outside clicks that could dismiss the example and a warning about an optional panel on an otherwise working standard panel. The revised layout puts the four samples beside the actual Activity island renderer, shows a way to turn on a missing source and distinguishes the optional panel from applet placement.
 
 110 tests passed. Native clicks covered transport, meeting time and Join, hidden notification text, dismiss and replay, transfer progress, source recovery and Undo. Playing with examples left the settings file byte-for-byte unchanged. The preview starts with the selected card open for inspection. It simulates controls locally, describes automatic reveals and explains external actions such as Join. It has no running service, file shelf, subscriptions or live popup timing.
+
+A second pass with a real pointer in COSMIC checked all four samples and the Essential preset. The meeting’s **Join** button explained its effect locally. Samples left the settings file unchanged. Selecting Essential changed eight source flags in the test configuration. Undo restored the original values. The preset heading now says **Saves immediately**. When a source is off, the sample explains that enabling it changes saved settings.
 
 [Compact player](screenshots/desktop-experience/island-preview-compact.png) · [15-minute reminder](screenshots/desktop-experience/island-preview-meeting.png) · [Private notification](screenshots/desktop-experience/island-notification-private.png) · [Source switched off](screenshots/desktop-experience/island-preview-off.png)
 
@@ -98,6 +123,14 @@ The first review found uneven action columns, a clipped recovery label, repeated
 44 focused checks passed, including search, toggling, recovery and Undo with simulated display removal, a city search, grouped cards, and a desktop render with timed highlight removal. Locate requests a highlight without writing settings or starting a stopped service. Testing under nested COSMIC confirmed the real card comes forward over Settings and then returns to the desktop. Switching a virtual output off and on restored the assigned widget with no change to the settings file. No physical monitor was disconnected.
 
 Settings also checks the existing widgets lock when the user service is off. A manually launched copy now offers Locate. A stale lock file no longer counts as a running process. Eight additional integration checks covered these cases and Home.
+
+Weather now centers one **Choose your city** action on the empty card. Short cards omit the cloud to keep the action readable. The preview uses the same layout and leaves clicks to its host. The clock also strengthens its date and AM/PM text as its glass becomes more transparent. Twenty checks covered the revised widgets, including empty Weather cards from 360 × 96 to 610 × 310.
+
+Clicking **Choose your city** used to open a sample above an offscreen search field. An automatic scroll passed the native test but a new COSMIC window could reset the scroll before the first keystroke. When the city is missing, Location now appears before the sample. Focus waits for the first frame. Opening an existing window reuses the city search action. The usual layout returns after setup. Ten checks passed, including an explicit scroll reset. In the optimized desktop build, typing went into the visible field on both a cold and a warm launch. Back returned to Home and the test left the settings file unchanged.
+
+[City field at compact size](screenshots/desktop-experience/widget-weather-city.png) · [Weather from Home](screenshots/desktop-experience/wayland-prod-weather-wide.png)
+
+[Locate Clock in COSMIC](screenshots/desktop-experience/wayland-cosmic-locate-click.png) · [Weather setup](screenshots/desktop-experience/weather-setup-220.png) · [Weather on glass](screenshots/desktop-experience/wayland-prod-card-weather.png) · [Clock on glass](screenshots/desktop-experience/wayland-prod-card-clock.png)
 
 [Status and actions](screenshots/desktop-experience/widget-recovery-compact.png) · [Disconnected display](screenshots/desktop-experience/widget-recovery-disconnected.png) · [Grouped Clock](screenshots/desktop-experience/widget-recovery-on-page.png) · [Locate Projects](screenshots/desktop-experience/widget-locate-in-column.png)
 
@@ -121,4 +154,39 @@ The final keyboard and search review exposed missing focus stops for Home and wi
 
 ## Integration check
 
-Pending. Review the complete journey, run the cross-feature regression suite and record the results here.
+The integration pass used an isolated home directory, a private session bus, two virtual Wayland outputs and a nested COSMIC session. It exercised an older Wayland popup protocol as well as the COSMIC desktop. All settings and display changes were confined to that environment.
+
+An integration run exposed a regression in the image worker. Settings needs 960 × 540 previews but sharing still sends 1280 × 720 images. The worker now validates each against its own dimensions. The seven follow-up checks passed, including a full-size PNG round trip, cancellation and a confined save that left the desktop intact.
+
+The optimized application built successfully with compiler warnings. The final serial run passed **2,500 app tests with zero failures** in 675 seconds. It ignored 39 tests. The focused checks listed above overlap the full suite and are not added to its total.
+
+The supporting suites passed 620 checks across the dock core (12), JavaScript services (97) and Python tooling (511). The Python suites skipped another 18. Desktop entry and AppStream validation passed, with one pedantic AppStream note.
+
+The 23 capture and shader checks passed on the final build. Four of the ignored renderer and responsiveness diagnostics also passed when selected separately. Mesa Lavapipe handled Vulkan. Screen-reader behavior, physical display hot-plugging and frame pacing on discrete GPUs remain unverified.
+
+With Clock and unconfigured Weather visible and Materials idle, the widgets process used 0.01 CPU seconds in 19.53 seconds. Settings used less than one measurable 0.01-second tick. No configuration write occurred. This short check for a runaway animation loop excludes the compositor and other processes.
+
+### Checks for the next release
+
+- [ ] On a physical two-display setup, open the editor near a screen edge. Check focus and dismissal, unplug the assigned display, recover the widget and reconnect the display.
+- [ ] With a screen reader, verify that keyboard focus announces each widget’s name, setting state and recovery action.
+- [ ] On a hardware GPU, interrupt a theme change and resize a widget. Check frame pacing, reduced motion and that idle rendering stops.
+- [ ] When this ships, update the released instructions in README section 7 to point to **Appearance → Materials** and **Edit widget…** on any widget.
+
+### Reproduce the main checks
+
+Run the optimized suite serially. Some checks put a real time limit on isolated wallpaper workers. On Linux with Mesa Lavapipe installed, the optional GPU checks also work without a physical GPU.
+
+~~~sh
+cargo +1.93.0 build --release --offline --locked
+HALCYON_RAIN_GPU_TEST=1 WGPU_BACKEND=vulkan cargo +1.93.0 test --release --offline --locked -- --test-threads=1
+cargo +1.93.0 test --offline --locked --manifest-path companion/dock-islands-core/Cargo.toml
+~~~
+
+For the native layout screenshots, set `DESKTOP_CARDS_LAYOUT_EVIDENCE` to an empty output directory before the test run. The separately captured COSMIC windows came from the interactive checks above.
+
+The main suite skips opt-in diagnostics and private worker entry points. Select the four noninteractive diagnostics separately with the same Vulkan backend.
+
+~~~sh
+WGPU_BACKEND=vulkan cargo +1.93.0 test --release --offline --locked -- --ignored --test-threads=1 --nocapture measure_island_renderers responsiveness_probe rendering_probe gpu_images_draw_on_a_fresh_renderer
+~~~
