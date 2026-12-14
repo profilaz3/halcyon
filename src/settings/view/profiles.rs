@@ -479,14 +479,21 @@ pub(super) fn schematic_window_with<'a>(
     size: [f32; 2],
     buttons: usize,
 ) -> Element<'a, Message> {
-    window_sample(preview, size, [buttons >= 3, buttons >= 2], false)
+    window_sample(preview, size, [buttons >= 3, buttons >= 2], SampleApp::Files)
 }
 
-fn window_sample<'a>(
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum SampleApp {
+    Files,
+    Notes,
+    Photos,
+}
+
+pub(super) fn window_sample<'a>(
     preview: Preview,
     [width, height]: [f32; 2],
     title_controls: [bool; 2],
-    document: bool,
+    app: SampleApp,
 ) -> Element<'a, Message> {
     let pad = (width * 0.04).clamp(2., 8.);
     let ink = color(preview.on_background);
@@ -499,17 +506,14 @@ fn window_sample<'a>(
             })).into()
     };
     let icon_size = (height * 0.12).clamp(6., 14.) as u16;
-    let mut header = vec![glyph(
-        if document {
-            "text-x-generic-symbolic"
-        } else {
-            "folder-symbolic"
-        },
-        icon_size,
-        title_ink,
-    )];
+    let (name, symbol) = match app {
+        SampleApp::Files => ("Files", "folder-symbolic"),
+        SampleApp::Notes => ("Notes", "text-x-generic-symbolic"),
+        SampleApp::Photos => ("Photos", "image-x-generic-symbolic"),
+    };
+    let mut header = vec![glyph(symbol, icon_size, title_ink)];
     if width >= 86. {
-        header.push(line(if document { "Notes" } else { "Files" }, 10., title_ink));
+        header.push(line(name, 10., title_ink));
     }
     header.push(cosmic::widget::space().width(Length::Fill).into());
     if width >= 105. {
@@ -533,8 +537,16 @@ fn window_sample<'a>(
         .padding([2., pad])
         .width(Length::Fill);
     let mut body = Vec::new();
-    if document {
-        for (fraction, tone) in [(0.52, accent), (0.83, ink), (0.70, ink), (0.42, ink)] {
+    if app == SampleApp::Photos {
+        let h = (height - 22. - 1.3 * pad).clamp(10., 75.);
+        let thumbs = ["halcyon-calm", "halcyon-paper", "halcyon-evening"]
+            .into_iter().filter_map(bundled_handle).map(|image| {
+                super::gallery::cover(image, Length::FillPortion(1), h, 4.)
+            });
+        body.push(row::with_children(thumbs).spacing(5).width(Length::Fill).into());
+    } else if app == SampleApp::Notes {
+        for (fraction, tone) in [(0.52, accent), (0.83, ink), (0.70, ink), (0.42, ink)]
+            .into_iter().take(if height < 54. { 2 } else { 4 }) {
             let tone = Color {
                 a: tone.a * 0.55,
                 ..tone
@@ -600,7 +612,7 @@ fn window_sample<'a>(
             .into(),
     ]);
     container(content)
-        .padding((preview.outline_width as f32).clamp(0., 1.))
+        .padding((preview.outline_width as f32).clamp(0., 3.))
         .width(width.max(1.))
         .height(height.max(1.))
         .clip(true)
@@ -610,7 +622,7 @@ fn window_sample<'a>(
                 icon_color: Some(ink),
                 border: Border {
                     color: color(preview.outline),
-                    width: (preview.outline_width as f32).clamp(0., 1.),
+                    width: (preview.outline_width as f32).clamp(0., 3.),
                     radius: radius.into(),
                 },
                 ..Default::default()

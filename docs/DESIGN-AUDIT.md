@@ -35,3 +35,13 @@ The second pass caught a bird cropped too close to the right edge and the last l
 Home sizes its interactive desktop to the selected display. Wallpaper strips lead to a provisional preview with comparison, review and cancel. The applied style, widget finish and accent are visible when editing the current desktop. Each opens its own controls. A second pass removed a duplicate style button and replaced vague defaults with the applied style name, transparency and color value. Setup and release prompts wait while someone compares looks.
 
 The desktop previews now agree on the installed applet catalog. Both regular and magnifying docks show the person's pins. With no pins, a launcher glyph and a note explain where apps appear. Unrecognized third-party applets keep the generic fallback. The public cover generator and sharing views remain separate. Five focused tests passed for applets, Home, comparison, page boundaries and bar navigation, followed by three checks of the refined Home.
+
+### Navigation, displays and everyday editing
+
+The sidebar uses the local Halcyon icon and retains its text labels, keyboard navigation and arrowless submenus. Settings groups and navigation take their tint from COSMIC. In high contrast the fill stays solid and the outline carries the selection. A Back row or tabs provide the opaque area needed above text fields. This recovers 30 logical pixels where the old spacer duplicated it.
+
+At 820 pixels wide, Widgets now keeps the first switches next to the picture and places the display selector below the picture. There is one service start action in the overview. Individual editors and recovery actions remain available. Two outputs at the same coordinates used to cover one another. The map now falls back to separate buttons when rectangles overlap or a screen would become too small to select. Physical layouts, including negative coordinates, are kept when usable.
+
+Desktop uses local wallpaper and icon illustrations for each destination. Appearance links directly to saving and browsing looks. Windows uses the selected color variant and title controls on recognizable sample windows. The empty shortcuts tab has a single Add button. A second pass fixed text wrapping beside widget switches, gave the tiny display map a fallback, and corrected the light-mode ink on dark illustrations.
+
+The targeted navigation and monitor pass covered 13 tests, including 150% text scale, duplicate monitor positions, setup, search and widget recovery. Two further five-test runs checked window controls, narrow layouts, real route changes and gallery clipping.

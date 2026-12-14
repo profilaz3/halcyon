@@ -47,6 +47,7 @@ mod shortcuts;
 mod sidebar;
 pub(super) mod slider_completion;
 mod support;
+mod surfaces;
 mod system_appearance;
 mod themes;
 mod tiles;
@@ -284,7 +285,9 @@ pub(super) fn group<'a>(
     title: Option<&'a str>,
     rows: Vec<Element<'a, Message>>,
 ) -> Element<'a, Message> {
-    let mut section = cosmic::widget::settings::section();
+    let mut section = cosmic::widget::settings::section::with_column(
+        cosmic::widget::list_column().style(surfaces::list()).divider_padding(14),
+    );
     if let Some(title) = title {
         #[cfg(test)]
         drawn::note(title);
@@ -479,22 +482,17 @@ pub(super) fn nav_style(selected: bool, _accent: Color) -> cosmic::theme::Button
     tactile_button(move |theme, focused| {
         let component = &theme.current_container().component;
         cosmic::widget::button::Style {
-            background: Some(Background::Color(if selected {
-                let base: Color = component.base.into();
-                let accent: Color = theme.cosmic().accent.base.into();
-                let strength = if theme.theme_type.is_high_contrast() {
-                    0.35
-                } else {
-                    0.16
-                };
-                Color::from_rgb(
-                    base.r + (accent.r - base.r) * strength,
-                    base.g + (accent.g - base.g) * strength,
-                    base.b + (accent.b - base.b) * strength,
-                )
+            background: Some(if selected {
+                surfaces::selected(theme)
             } else {
-                Color::TRANSPARENT
-            })),
+                Background::Color(Color::TRANSPARENT)
+            }),
+            border_width: if selected { 1. } else { 0. },
+            border_color: if theme.theme_type.is_high_contrast() {
+                component.on.into()
+            } else {
+                Color { a: 0.20, ..theme.cosmic().accent.base.into() }
+            },
             border_radius: theme.cosmic().corner_radii.radius_s.into(),
             outline_width: if focused { 2. } else { 0. },
             outline_color: theme.cosmic().accent.base.into(),
@@ -790,14 +788,17 @@ impl Settings {
             page
         };
         let pinned = !searching && self.page == Page::DesktopAppearance && self.appearance_pinned();
-        // Unpinned, System appearance keeps a fixed strip above its scroll
-        // area instead of the top padding: a hex field scrolled across the
-        // top edge would otherwise paint into the window header bar.
-        // Profiles has a name field in its scrolling content too.
-        // Every other page scrolls below a fixed strip, so titles start at
-        // the same height everywhere and a scrolled text field's escaped text
-        // stays covered.
+        // Text fields in the pinned libcosmic can paint beyond the top of
+        // the scrolling layer. Back and tabs already contribute an opaque
+        // header, so only reserve the full guard on pages without either.
         let strip = !searching && !pinned;
+        let guard = if self.up_link().is_some() || !self.page.destinations().is_empty() {
+            6
+        } else if matches!(self.page, Page::Home | Page::AppearanceMenu | Page::DesktopMenu) {
+            14
+        } else {
+            36
+        };
         let mut page_parts = Vec::new();
         if design_problem && Self::design_safe(self.page) {
             page_parts.push(self.design_banner());
@@ -881,8 +882,7 @@ impl Settings {
         } else if strip {
             layered::layered(
                 vec![
-                    // Taller than a text field, so its escaped text is covered.
-                    layered::opaque(cosmic::iced::widget::space().height(36)),
+                    layered::opaque(cosmic::iced::widget::space().height(guard)),
                     scrolling.into(),
                 ],
                 1,
@@ -1086,10 +1086,7 @@ impl Settings {
                 search = search.on_clear(Message::SearchSettings(String::new()));
             }
             vec![
-                // The app's own root is called Halcyon; this is its settings.
-                container(text::title3("Settings").size(22))
-                    .padding([14, 12, 6, 12])
-                    .into(),
+                surfaces::sidebar_title(),
                 container(search).padding([0, 2, 12, 2]).into(),
             ]
         };
@@ -1209,7 +1206,7 @@ impl Settings {
         )
         .width(self.sidebar_width())
         .height(Length::Fill)
-        .class(cosmic::theme::Container::Primary)
+        .class(surfaces::sidebar())
         .into();
         let mut entries: Vec<_> = self
             .nav_model

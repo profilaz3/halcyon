@@ -2788,14 +2788,13 @@ fn ux_three_screens_keep_primary_actions_reachable_and_state_local() {
         }
         let scene = native.bounds(app.settings_view(), "desktop-scene");
         let widgets = native.bounds(app.settings_view(), "desktop-widgets");
-        if app.rail() {
-            assert!(scene.width >= (size.width - app.sidebar_width()) * 0.8);
-            assert!(scene.y + scene.height <= widgets.y, "{scene:?} {widgets:?}");
-        } else {
-            assert!(scene.width >= (size.width - app.sidebar_width()) * 0.5);
-            assert!(scene.x + scene.width <= widgets.x, "{scene:?} {widgets:?}");
-            assert!((scene.y - widgets.y).abs() <= 1., "{scene:?} {widgets:?}");
-        }
+        // Compact windows keep the preview beside the list too. Verify that
+        // this gives the user an immediately reachable first widget.
+        assert!(scene.width >= if app.rail() { 250. } else { (size.width - app.sidebar_width()) * 0.5 });
+        assert!(scene.x + scene.width <= widgets.x, "{scene:?} {widgets:?}");
+        assert!((scene.y - widgets.y).abs() <= 1., "{scene:?} {widgets:?}");
+        let first = native.bounds(app.settings_view(), "widget-open-clock");
+        assert!(first.width >= 170. && first.y + first.height <= size.height, "{first:?}");
         native_click(&mut app, &mut native, "widget-open-clock");
         assert_eq!(app.page, Page::Clock);
         native_click(&mut app, &mut native, "settings-back");

@@ -180,6 +180,11 @@ fn home_picture_picks_parts_and_opens_their_pages() {
     for size in HOME_SIZES {
         send_settings(&mut app, Message::Resized(size));
         let mut native = crate::native_test::Native::new(size);
+        send_settings(&mut app, Message::Page(Page::AppearanceMenu));
+        native_click(&mut app, &mut native, "appearance-looks");
+        assert_eq!(app.page, Page::DesktopProfiles);
+        send_settings(&mut app, Message::Back);
+        assert_eq!(app.page, Page::AppearanceMenu);
         for (root, page) in [
             (Page::DesktopMenu, Page::DesktopMotion),
             (Page::DesktopMenu, Page::EdgeMenu),

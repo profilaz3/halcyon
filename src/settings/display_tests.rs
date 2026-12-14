@@ -119,6 +119,12 @@ fn monitor_pinning_native_selector_and_ambiguous_names() {
         app.config.setup_dismissed = true;
         let _ = app.update(Message::Resized(cosmic::iced::Size::new(width, height)));
         let mut full = crate::native_test::Native::new(cosmic::iced::Size::new(width, height));
+        let first = full.bounds(app.settings_view(), "monitor-preview-DP-1");
+        let second = full.bounds(app.settings_view(), "monitor-preview-DP-2");
+        assert!(!first.intersects(&second), "{first:?} {second:?}");
+        for target in [first, second] {
+            assert!(target.width > 40. && target.height >= 36. && target.x + target.width <= width);
+        }
         let button = full.bounds(app.settings_view(), "widget-display-DP-2");
         assert!(
             button.x >= 0.

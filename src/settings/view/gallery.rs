@@ -4,6 +4,8 @@ use cosmic::iced::{ContentFit, Point, Rectangle, Size};
 use cosmic::widget::{canvas, image::Handle};
 use std::sync::OnceLock;
 
+mod scenes;
+
 fn gradient(left: Color, right: Color) -> Background {
     Background::Gradient(cosmic::iced::Gradient::Linear(
         cosmic::iced::gradient::Linear::new(cosmic::iced::Radians(std::f32::consts::FRAC_PI_2))
@@ -95,6 +97,9 @@ pub(super) fn specimen<'a>(page: Page, width: impl Into<Length>, h: f32) -> Elem
     let w = width.into();
     if let Some(handle) = photo(page) {
         return cover(handle, w, h, 9.);
+    }
+    if let Some(scene) = scenes::scene(page, w, h) {
+        return scene;
     }
     let (left, right) = match page {
         Page::Appearance => ([45, 53, 99], [129, 106, 167]),
@@ -286,7 +291,7 @@ impl Settings {
         .spacing(8);
         let words = column::with_children(vec![
             title.into(),
-            text::body("Match widgets, dock and panel in one step")
+            text::body("Give widgets, dock and panel a shared style")
                 .size(14)
                 .class(cosmic::theme::Text::Color(Color::from_rgb8(211, 219, 239)))
                 .into(),
@@ -342,7 +347,18 @@ impl Settings {
             crate::settings::navigation::DESKTOP_GROUPS
         };
         let wide = self.content_width() >= 790.;
-        let mut sections = vec![text::title1(self.page.title()).into()];
+        let title = if appearance {
+            split(
+                heading("Appearance", "Choose a theme or fine-tune one part of your desktop."),
+                button::standard("Browse & save looks")
+                    .leading_icon(icon::from_name("image-x-generic-symbolic").size(16))
+                    .id("appearance-looks".into())
+                    .on_press(Message::Page(Page::DesktopProfiles)).into(),
+            )
+        } else {
+            heading("Desktop", "Choose a part to change how it works.")
+        };
+        let mut sections = vec![title];
         if appearance {
             sections.push(self.featured_looks());
         }
@@ -364,7 +380,7 @@ impl Settings {
                     let title = if page == Page::DesktopAppearance { page.title() } else { page.nav_title() };
                     let body: Element<_> = if cols >= 3 {
                         column::with_children(vec![
-                            specimen(page, Length::Fill, 82.),
+                            specimen(page, Length::Fill, 108.),
                             row::with_children(vec![
                                 detail_state(title, caption),
                                 icon::from_name("go-next-symbolic").size(14).icon().into(),
@@ -378,8 +394,8 @@ impl Settings {
                         row::with_children(vec![
                             specimen(
                                 page,
-                                if self.rail() { 54. } else { 88. },
-                                if self.rail() { 54. } else { 66. },
+                                if self.rail() { 76. } else { 110. },
+                                if self.rail() { 58. } else { 70. },
                             ),
                             detail_state(title, caption),
                             icon::from_name("go-next-symbolic").size(14).icon().into(),

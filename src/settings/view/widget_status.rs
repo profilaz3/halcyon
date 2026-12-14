@@ -84,6 +84,11 @@ impl Settings {
             };
         }
         if self.widgets_stopped() {
+            // Overview already has one action for the common service.
+            // Individual editors still need a way to start it directly.
+            if self.page == Page::Overview {
+                return Status::new("Ready to show");
+            }
             return Status::new("Widgets stopped").action(
                 "start",
                 "Start",

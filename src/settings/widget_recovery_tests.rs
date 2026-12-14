@@ -128,12 +128,19 @@ fn widget_recovery_tracks_runtime_and_recovers_on_a_second_display() {
     send_settings(&mut app, Message::UndoDesktop);
     assert!(Config::load().widget_monitors["clock"].hide_disconnected);
     running(&mut app, false);
-    native.bounds(app.settings_view(), "widget-start-devbox");
+    native.bounds(app.settings_view(), "widgets-start");
+    assert!(native.try_bounds(app.settings_view(), "widget-start-devbox").is_none());
+    assert_eq!(native.text_all(app.settings_view(), "Start widgets").len(), 1);
     assert!(
         native
             .try_bounds(app.settings_view(), "widget-locate-devbox")
             .is_none()
     );
+    send_settings(&mut app, Message::Page(Page::Devbox));
+    running(&mut app, false);
+    native.bounds(app.settings_view(), "widget-start-devbox");
+    send_settings(&mut app, Message::Page(Page::Overview));
+    running(&mut app, false);
     send_settings(&mut app, Message::Desktop(false));
     native_click(&mut app, &mut native, "widget-show-all-for-weather");
     assert!(Config::load().widgets_visible);

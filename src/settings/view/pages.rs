@@ -131,16 +131,15 @@ impl Settings {
     /// owns its three section toggles; standalone widgets keep their own settings.
     pub(super) fn widgets_page(&self) -> Element<'_, Message> {
         let group = |title: &'static str, widgets: &[Widget]| -> Element<'_, Message> {
-            cosmic::widget::settings::section()
-                .title(title)
-                .extend(widgets.iter().map(|&widget| self.widget_list_row(widget)))
-                .into()
+            super::group(Some(title), widgets.iter().map(|&widget| self.widget_list_row(widget)).collect())
         };
         // With Daily overview on, the trio sits indented under it as its
         // parts; otherwise they are ordinary rows like every other widget.
         let trio = [Widget::Clock, Widget::Weather, Widget::Calendar];
         let daily = if self.config.glance.enabled {
-            cosmic::widget::settings::section()
+            cosmic::widget::settings::section::with_column(
+                cosmic::widget::list_column().style(super::surfaces::list()).divider_padding(14),
+            )
                 .title("Daily overview")
                 .add(self.widget_list_row(Widget::Glance))
                 .add(
@@ -245,18 +244,18 @@ impl Settings {
         let id = cosmic::widget::Id::new(format!("widget-toggle-{}", widget.key()));
         let controls: Element<'_, Message> = if on {
             row::with_children(vec![
-                container(status.button(widget, self.busy)).center_x(112.).into(),
+                container(status.button(widget, self.busy)).center_x(94.).into(),
                 container(focus::control(
                     Some(format!("Show {}", widget.title())),
                     Some(on),
                     toggle.width(Length::Shrink).into(),
                 )).id(id).into(),
-            ]).spacing(16).align_y(Alignment::Center).into()
+            ]).spacing(8).align_y(Alignment::Center).into()
         } else {
             container(focus::control(
                 Some(format!("Show {}", widget.title())),
                 Some(on),
-                toggle.label("Show").width(176.).into(),
+                toggle.label("Show").width(150.).into(),
             )).id(id).into()
         };
         row::with_children(vec![
@@ -266,7 +265,7 @@ impl Settings {
                     detail_state(widget.title(), status.text.clone()),
                     icon::from_name("go-next-symbolic").size(16).icon().into(),
                 ])
-                .spacing(14)
+                .spacing(9)
                 .align_y(Alignment::Center),
             )
             .id(cosmic::widget::Id::new(format!(
@@ -278,9 +277,9 @@ impl Settings {
             .width(Length::Fill)
             .on_press(Message::Page(crate::settings::navigation::widget_page(widget)))
             .into(),
-            container(slot(controls)).align_right(176.).into(),
+            container(slot(controls)).align_right(150.).into(),
         ])
-        .spacing(18)
+        .spacing(10)
         .align_y(Alignment::Center)
         .into()
     }

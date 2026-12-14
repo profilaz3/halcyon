@@ -490,7 +490,7 @@ pub(super) fn window_pair<'a>(
         colors.clone(),
         [first - 2. * ring, size[1] - 2. * ring],
         title_controls,
-        false,
+        super::SampleApp::Files,
     ))
     .padding(ring)
     .class(cosmic::theme::Container::custom(move |_| {
@@ -503,7 +503,7 @@ pub(super) fn window_pair<'a>(
             ..Default::default()
         }
     }));
-    let other = super::window_sample(colors, [second, size[1]], title_controls, true);
+    let other = super::window_sample(colors, [second, size[1]], title_controls, super::SampleApp::Notes);
     let mut pair = container(
         row::with_children(vec![focused.into(), other])
             .spacing(gap)

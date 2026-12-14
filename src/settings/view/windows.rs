@@ -1,6 +1,7 @@
 //! Native inspector with direct completed controls and local form validation.
 use super::desktop::{ERROR, WARN, banner, conflict_banner, kept};
-use super::system_appearance::fill;
+use super::profiles::{SampleApp, window_sample};
+use crate::desktop::appearance::{AppearanceDraft, Preview};
 use super::*;
 use crate::desktop::DesktopStore;
 use crate::desktop::panels::Setting;
@@ -220,8 +221,13 @@ impl Settings {
     /// A small picture of tiling, gaps and the active outline; it follows
     /// the draft as you change it.
     fn windows_header(&self, draft: &WindowsDraft) -> Element<'_, Message> {
-        let accent = self.windows_accent();
         let variant = self.windows.variant;
+        let preview = self.system_appearance.draft()
+            .or_else(|| self.profiles.preview()?.appearance.as_ref())
+            .map_or_else(
+                || AppearanceDraft::from_snapshot(Default::default()).preview(variant),
+                |appearance| appearance.preview(variant),
+            );
         let tiled = draft.flag(Behavior::Autotile).known() == Some(&true);
         let (outer, inner) = draft.gaps(variant).known().copied().unwrap_or((8, 8));
         let hint = draft.flag(Behavior::ActiveHint).known() != Some(&false);
@@ -234,7 +240,7 @@ impl Settings {
             draft.flag(Behavior::ShowMaximize).known() != Some(&false),
         );
         container(self.preview_stage_padded(
-            tiling_schematic(tiled, outer, inner, hint, outline, accent, height, buttons),
+            tiling_schematic(tiled, outer, inner, hint, outline, preview, height, buttons),
             0,
         ))
         .id(cosmic::widget::Id::new("desktop-scene"))
@@ -461,59 +467,23 @@ fn tiling_schematic<'a>(
     inner: u32,
     hint: bool,
     outline: u32,
-    accent: Color,
+    preview: Preview,
     height: f32,
     buttons: (bool, bool),
 ) -> Element<'a, Message> {
     let scale = |px: u32| (px as f32 * 0.5).clamp(0., 12.);
-    let window = move |active: bool| -> Element<'a, Message> {
-        let border = if active && hint {
-            (accent, (outline as f32).clamp(1., 3.))
+    let window = move |app: SampleApp| -> Element<'a, Message> {
+        let mut colors = preview;
+        colors.outline_width = if app == SampleApp::Files && hint {
+            outline.clamp(1, 3)
         } else {
-            (Color { a: 0.25, ..FG }, 1.)
+            0
         };
-        // Title bar buttons appear and disappear with their switches.
-        let dot = |shown: bool| -> Element<'a, Message> {
-            if shown {
-                fill(
-                    cosmic::iced::widget::space().width(7).height(7).into(),
-                    Color { a: 0.45, ..FG },
-                    Color::TRANSPARENT,
-                    0.,
-                    4.,
-                )
-                .into()
-            } else {
-                cosmic::iced::widget::space().width(0).into()
-            }
-        };
-        let title = row::with_children(vec![
-            fill(
-                cosmic::iced::widget::space().width(Length::Fill).height(5).into(),
-                Color { a: 0.18, ..FG },
-                Color::TRANSPARENT,
-                0.,
-                2.,
-            )
-            .width(Length::FillPortion(2))
-            .into(),
-            cosmic::iced::widget::space().width(Length::FillPortion(3)).into(),
-            dot(buttons.0),
-            dot(buttons.1),
-            dot(true),
-        ])
-        .spacing(5)
-        .align_y(Alignment::Center);
-        fill(
-            column::with_children(vec![title.into()]).padding([5, 7]).into(),
-            Color { a: 0.92, ..SURFACE },
-            border.0,
-            border.1,
-            6.,
-        )
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .into()
+        // Use the same native window controls and palette as the desktop
+        // composition. Only the focused Files window gets the active outline.
+        cosmic::widget::responsive(move |size| {
+            window_sample(colors, [size.width, size.height], [buttons.0, buttons.1], app)
+        }).width(Length::Fill).height(Length::Fill).into()
     };
     // Windows sit straight on the same desktop backdrop as every other
     // preview, filling the width like a real screen.
@@ -523,11 +493,11 @@ fn tiling_schematic<'a>(
             let gap = scale(inner);
             container(
                 row::with_children(vec![
-                    container(window(true))
+                    container(window(SampleApp::Files))
                         .width(Length::FillPortion(3))
                         .height(Length::Fill)
                         .into(),
-                    column::with_children(vec![window(false), window(false)])
+                    column::with_children(vec![window(SampleApp::Notes), window(SampleApp::Photos)])
                         .spacing(gap)
                         .width(Length::FillPortion(2))
                         .height(Length::Fill)
@@ -540,7 +510,7 @@ fn tiling_schematic<'a>(
             .into()
         } else {
             cosmic::iced::widget::stack(vec![
-                container(window(false))
+                container(window(SampleApp::Notes))
                     .padding(cosmic::iced::Padding {
                         top: height * 0.10,
                         left: width * 0.16,
@@ -548,7 +518,7 @@ fn tiling_schematic<'a>(
                         bottom: height * 0.30,
                     })
                     .into(),
-                container(window(true))
+                container(window(SampleApp::Files))
                     .padding(cosmic::iced::Padding {
                         top: height * 0.30,
                         left: width * 0.40,

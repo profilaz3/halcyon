@@ -199,6 +199,7 @@ fn bar04_shortcuts_say_whats_yours_open_apps_and_move_builtin_keys() {
     // The note first, with Add; the built-in ones under their heading.
     let note = native.bounds(app.settings_view(), "shortcuts-empty");
     native.text_bounds(app.settings_view(), "No shortcuts of your own yet");
+    assert_eq!(native.text_all(app.settings_view(), "Add shortcut").len(), 1);
     let add = native.bounds(app.settings_view(), "shortcuts-add-first");
     assert!(note.contains(add.center()));
     let heading = native.bounds(app.settings_view(), "shortcuts-builtin-heading");

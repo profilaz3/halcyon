@@ -63,29 +63,37 @@ impl Settings {
                     .on_press_maybe((!self.busy).then_some(Message::ArrangeWidgets)),
             );
         }
-        let hint = if self.widgets_stopped() || !self.config.widgets_visible {
+        let setup = self.offers_setup();
+        let stopped = self.widgets_stopped() && !setup;
+        if stopped {
+            arrange = arrange.push(self.start_widgets_button());
+        }
+        let hint = if !self.config.widgets_visible || self.widgets_stopped() {
             "Select a widget in the preview to edit it."
         } else {
             "Click a widget here or right-click it on the desktop."
         };
         let header = split(heading("Widgets", hint), arrange.into());
         // Your real wallpaper, bars and widgets; every object opens its editor.
-        // Give the widget list room for a status, a recovery action and
-        // a switch. At smaller widths let both halves use the full page.
-        let minimum = [416., 460.];
-        let height = if self.content_width() >= minimum[0] + minimum[1] + 16. {
-            ((self.content_width() - minimum[1] - 16.) * 0.625).clamp(220., self.window.height.max(520.) * 0.52)
+        // Keep the preview and monitor controls together. Even a compact
+        // window has room to show the first switches alongside the desktop.
+        let minimum = [254., 414.];
+        let width = self.content_width();
+        let inset = 2. * super::gallery::PREVIEW_INSET;
+        let [sw, sh] = self.placement.screen();
+        let height = if width >= minimum[0] + minimum[1] + 16. {
+            let side = (width * 0.4).clamp(minimum[1], 420.);
+            let reserve = if self.displays.outputs().len() > 1 { 350. } else { 220. };
+            ((width - side - 16. - inset) * sh.max(1.) / sw.max(1.))
+                .clamp(128., (self.window.height - reserve).max(165.).min(440.))
         } else {
-            (self.content_width() * 0.4)
-                .clamp(200., 340.)
-                .min(self.preview_cap() - 2. * super::gallery::PREVIEW_INSET)
+            (width * 0.4).clamp(165., self.preview_cap().max(185.) - inset)
         };
         let scene = match self.profiles.preview() {
             Some(preview) => self.profile_scene(preview.clone(), height, true, true),
             None => self.placement_picture(height, false),
         };
         let mut parts = vec![header];
-        let setup = self.offers_setup();
         if setup {
             parts.push(self.setup_card());
         }
@@ -94,13 +102,7 @@ impl Settings {
         if !self.widgets_stopped() {
             parts.extend(self.updated_card());
         }
-        if !setup {
-            parts.extend(self.widgets_stopped_banner(true));
-        }
-        if self.displays.outputs().len() > 1 {
-            parts.push(self.monitor_overview());
-        }
-        let preview = column::with_children(vec![
+        let mut preview = column::with_children(vec![
             container(super::gallery::preview_mount(
                 scene,
                 self.settings_accent(),
@@ -112,13 +114,21 @@ impl Settings {
             .into(),
             self.sample_note(
                 "home-sample-note",
-                Some("the widgets in this picture show example text."),
+                Some("example widget content"),
             ),
-        ])
-        .spacing(8)
-        .into();
+        ]).spacing(8);
+        if self.displays.outputs().len() > 1 {
+            preview = preview.push(self.monitor_overview());
+        }
+        if stopped {
+            preview = preview.push(
+                button::text("Open guided setup")
+                    .id(cosmic::widget::Id::new("widgets-setup"))
+                    .on_press(Message::OpenWizard),
+            );
+        }
         parts.push(super::adaptive::page(
-            preview,
+            preview.into(),
             self.widgets_page(),
             minimum,
             super::adaptive::Pattern::Scene,
