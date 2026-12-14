@@ -28,6 +28,7 @@ pub mod packages;
 mod plan;
 pub(crate) use plan::active_constellation;
 mod presets;
+pub(crate) use presets::fit_starter_glass;
 pub mod themes;
 
 pub use capture::{Capture, capture, icon_style, resolve_icon_theme, resolve_icon_theme_in};

@@ -62,7 +62,7 @@ pub(super) fn tile_style(selected: bool, _accent: Color) -> cosmic::theme::Butto
 }
 
 /// The bundled wallpaper a starter look shows, by palette name.
-fn bundled_name(profile: &crate::desktop::profiles::Profile) -> Option<&str> {
+pub(in crate::settings) fn bundled_name(profile: &crate::desktop::profiles::Profile) -> Option<&str> {
     match profile
         .wallpaper
         .as_ref()?
@@ -81,12 +81,12 @@ pub(in crate::settings) const PICTURE_MISSING: &str = "Picture not installed";
 pub(super) fn look_image(id: &str) -> Option<cosmic::widget::image::Handle> {
     images::look(id)
 }
-fn bundled_handle(name: &str) -> Option<cosmic::widget::image::Handle> {
+pub(in crate::settings) fn bundled_handle(name: &str) -> Option<cosmic::widget::image::Handle> {
     images::bundled(name)
 }
 
 /// Pure preset projection for the chooser. Sparse records retain unmentioned settings.
-fn preset_config(config: &Config, preset: &Preset) -> Config {
+pub(in crate::settings) fn preset_config(config: &Config, preset: &Preset) -> Config {
     fn merge(base: &mut serde_json::Value, patch: &serde_json::Value) {
         if let (Some(base), Some(patch)) = (base.as_object_mut(), patch.as_object()) {
             for (key, value) in patch {

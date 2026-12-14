@@ -1,9 +1,8 @@
 //! Home shows the desktop in one picture. Each part opens its editor.
-//! Picking a part lights it, names it and says how it is set; picking it
-//! again, or Open, goes to its page. Starter looks open a review. The picture draws
-//! cached images only and has nothing that moves. Only Home's picture leads
-//! anywhere: the small copy on a part's own page lights that part and takes
-//! no input.
+//! Hover names the part. A click opens it, and dragging a widget moves it.
+//! Starter themes are projected on the current layout until the person reviews
+//! the changes. The small copy on an editor page takes no input.
+use crate::settings::home_edit::{Input, Map};
 use super::activate::{activate, quiet};
 use super::profiles::{card, scene_geometry, schematic_window};
 use super::*;
@@ -28,10 +27,11 @@ pub(in crate::settings) const PARTS: [Page; 11] = [
     Page::General,
 ];
 
-/// What a click on a part does: select it (Home), or nothing (the small
-/// picture on a part's own page, which is not a way to other menus).
+/// Only the ordinary Home scene edits items. Comparisons and the
+/// thumbnail on a part's own page are deliberately read-only.
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Picks {
+    Preview,
     Select,
     Glance,
 }
@@ -324,19 +324,20 @@ impl Settings {
     /// The page Settings opens on.
     pub(super) fn home_page(&self) -> Element<'_, Message> {
         let selected = self.home_part;
+        let candidate = self.home_edit.look.as_ref();
         let width = self.content_width();
-        // 16:9, and short enough that the chosen part's row stays in view.
+        // Keep the current arrangement and controls together at compact heights.
         let height = (width * 9. / 16.)
-            .min((self.window.height - 395.).max(165.))
+            .min((self.window.height - 338.).max(180.))
             .max(160.);
-        let side = width >= 860.;
+        let side = width >= 650.;
         let height = if side {
-            height.min(width * 0.66 * 9. / 16.)
+            height.min((width * 0.66 - 20.) * 9. / 16.)
         } else {
             height
         };
         let picture = super::gallery::preview_mount(
-            self.home_scene(height, selected, Picks::Select),
+            self.home_scene(height, selected, if candidate.is_some() { Picks::Preview } else { Picks::Select }),
             self.settings_accent(),
             self.placement.screen(),
             height,
@@ -344,17 +345,22 @@ impl Settings {
         let picture = container(picture)
             .id(cosmic::widget::Id::new("home-picture"))
             .width(Length::Fill);
-        let header = if self.widgets_stopped() {
+        let header = if let Some(look) = candidate {
+            let caption = if self.home_edit.comparing {
+                "Your current desktop"
+            } else { &look.name };
+            heading("Home", &format!("Preview · {caption}"))
+        } else if self.widgets_stopped() {
             split(
-                heading("Home", "Widgets are stopped. Select a part of the preview to edit it."),
+                heading("Home", "Widgets are stopped. You can still edit this layout."),
                 self.start_widgets_button(),
             )
         } else {
-            heading("Home", "Select a part of the preview to edit it.")
+            heading("Home", "Click a part to edit it. Drag a widget to move it.")
         };
         let mut preview = column::with_children(vec![picture.into()]).spacing(8);
-        if let Some(page) = selected {
-            preview = preview.push(self.home_detail(page));
+        if let Some(look) = candidate {
+            preview = preview.push(self.home_compare(look.id));
         }
         let mut parts = vec![header];
         // Keep an offered or unfinished setup reachable after a reinstall. Routine
@@ -424,11 +430,19 @@ impl Settings {
     }
 
     fn home_scene(&self, height: f32, lit: Option<Page>, picks: Picks) -> Element<'_, Message> {
-        let accent = self.settings_accent();
-        let config = &self.config;
-        let layout = scene_geometry(self.placement.preview_snapshot().clone(), config);
+        let candidate = self.home_edit.shown().filter(|_| picks == Picks::Preview);
+        let config = candidate.map_or(&self.config, |look| &look.config);
+        let accent = if candidate.is_some() { config.palette().accent } else { self.settings_accent() };
+        let wallpaper = candidate.and_then(|look| look.image.as_ref()).or_else(|| self.profiles.home_image());
+        let mut layout = scene_geometry(self.placement.preview_snapshot().clone(), config);
         let screen_size = layout.screen;
-        let bars = self.home_bars();
+        if picks != Picks::Glance {
+            for g in &mut layout.widgets {
+                if let Some(at) = self.placement.widget_position(&g.key) { g.position = at; }
+                if let Some(size) = self.placement.display_size(&g.key) { g.size = size; }
+            }
+        }
+        let bars = candidate.map_or_else(|| self.home_bars(), |look| look.bars.iter().collect());
         let island = bars
             .iter()
             .find(|draft| draft.kind() == PanelKind::Panel && draft.listed())
@@ -438,10 +452,8 @@ impl Settings {
         // effects get the weather overlay and its clickable cloud badge.
         let effect = self.effects_on().map(|effect| effect.effect)
             .filter(|effect| *effect != crate::rain::Effect::Lens);
-        let window = self
-            .system_appearance
-            .draft()
-            .map(|draft| draft.preview(draft.active_variant()));
+        let window = candidate.and_then(|look| look.window).or_else(||
+            self.system_appearance.draft().map(|draft| draft.preview(draft.active_variant())));
         // Only parts drawn in the picture light up in it.
         let lit = lit.filter(|page| match page {
             Page::ActivityIsland => island.is_some(),
@@ -456,16 +468,19 @@ impl Settings {
             let scale = (available.width.max(1.) / screen_size[0].max(1.))
                 .min(available.height.max(1.) / screen_size[1].max(1.));
             let screen = [screen_size[0] * scale, screen_size[1] * scale];
-            let hotspot = |content: Element<'static, Message>,
+            let mut regions = vec![(Page::DesktopWallpaper, Rectangle::new(Point::ORIGIN, screen.into()))];
+            let mut hotspot = |content: Element<'static, Message>,
                            page: Page,
                            id: String,
                            name: String,
                            radius: f32,
-                           size: [f32; 2]|
+                           size: [f32; 2],
+                           position: Point|
              -> Element<'static, Message> {
-                if picks == Picks::Glance {
+                if picks != Picks::Select {
                     return quiet(container(content).width(size[0]).height(size[1]));
                 }
+                regions.push((page, Rectangle::new(position, size.into())));
                 button::custom(content)
                     .class(super::home::hotspot(accent, radius))
                     .padding(0)
@@ -474,11 +489,7 @@ impl Settings {
                     .id(cosmic::widget::Id::new(id))
                     .name(name)
                     .selected(lit == Some(page))
-                    .on_press(if crate::settings::navigation::widget_of(page).is_some() {
-                        Message::Page(page)
-                    } else {
-                        Message::HomePart(page)
-                    })
+                    .on_press(Message::HomePart(page))
                     .into()
             };
             let mut layers: Vec<Element<'_, Message>> = vec![
@@ -488,9 +499,12 @@ impl Settings {
                     .into(),
             ];
             // Wallpaper: the whole picture; on Home, empty space picks it.
-            let backdrop = self.home_backdrop(screen).into_iter().next();
+            let backdrop = candidate.and_then(|look| look.image.as_ref()).map(|image| {
+                cosmic::widget::image(image.clone()).width(screen[0]).height(screen[1])
+                    .content_fit(cosmic::iced::ContentFit::Cover).border_radius(10.).into()
+            }).or_else(|| self.home_backdrop(screen).into_iter().next());
             if let Some(backdrop) = backdrop {
-                layers.push(if picks == Picks::Glance {
+                layers.push(if picks != Picks::Select {
                     quiet(backdrop)
                 } else {
                     button::custom(backdrop)
@@ -515,9 +529,11 @@ impl Settings {
                 })
             };
             layers.extend(weather(0.55));
-            layers.extend(super::profiles::glass_layer(
-                self.profiles.home_image(), config, &layout, screen,
-            ));
+            // The wallpaper shader caches a scene for each arrangement. Do
+            // not create another texture on every pixel of a live drag.
+            if !self.placement.dragging() {
+                layers.extend(super::profiles::glass_layer(wallpaper, config, &layout, screen));
+            }
             // Widgets where they sit on the desktop.
             let mut cards = Vec::new();
             for geometry in &layout.widgets {
@@ -532,7 +548,7 @@ impl Settings {
                 cards.push((widget, Rectangle::new(at, size.into())));
             }
             let draw_card = |widget: Widget, size: [f32; 2]| -> Element<'static, Message> {
-                if widget == Widget::Clock
+                if widget == Widget::Clock && candidate.is_none()
                     && let Some(handle) = self.depth_preview.image(true)
                 {
                     return cosmic::widget::image(handle.clone())
@@ -553,6 +569,7 @@ impl Settings {
                         format!("Edit {}", widget.title()),
                         6.,
                         size,
+                        rect.position(),
                     ))
                     .position(rect.position())
                     .into(),
@@ -579,6 +596,7 @@ impl Settings {
                         "Windows".into(),
                         6.,
                         window_size,
+                        window_rect.position(),
                     ))
                     .position(window_rect.position())
                     .into(),
@@ -621,6 +639,7 @@ impl Settings {
                         page.nav_title().into(),
                         rect.height.min(rect.width) / 2.,
                         size,
+                        rect.position(),
                     ))
                     .position(rect.position())
                     .into(),
@@ -655,6 +674,7 @@ impl Settings {
                         "Activity island".into(),
                         rect.height.min(rect.width) / 2.,
                         size,
+                        rect.position(),
                     ))
                     .position(rect.position())
                     .into(),
@@ -711,6 +731,7 @@ impl Settings {
                         "Weather effects".into(),
                         badge / 2.,
                         [badge, badge],
+                        badge_rect.position(),
                     ))
                     .position(badge_rect.position())
                     .into(),
@@ -767,6 +788,15 @@ impl Settings {
             };
             let shade = |alpha: f32| veil(screen, Color::from_rgba(0., 0., 0., alpha));
             match lit {
+                Some(page) if picks == Picks::Select => {
+                    if let Some((_, rect)) = regions.iter().rev().find(|(target, _)| *target == page) {
+                        let target = if page == Page::DesktopWallpaper {
+                            Rectangle::new(Point::new(screen[0] * 0.5, screen[1] - 24.), [0., 0.].into())
+                        } else { *rect };
+                        if self.home_edit.grab.is_some() { layers.extend(ring(target, accent, 6.)); }
+                        layers.push(tag(page.nav_title(), target, screen, accent));
+                    }
+                }
                 Some(Page::DesktopWallpaper) => {
                     // The picture itself comes forward, the parts stay hinted.
                     if let Some(handle) = self.profiles.home_image() {
@@ -862,7 +892,12 @@ impl Settings {
                 }
                 _ => {}
             }
-            container(stack(layers).width(screen[0]).height(screen[1]).clip(true))
+            let scene = stack(layers).width(screen[0]).height(screen[1]).clip(true).into();
+            let scene = if picks == Picks::Select {
+                super::activate::interactive(scene, Map { regions, scale, hover: self.home_part,
+                    grabbed: self.home_edit.grab.is_some() })
+            } else { scene };
+            container(scene)
                 .width(Length::Fill)
                 .height(Length::Fill)
                 .align_x(Alignment::Center)
@@ -874,52 +909,23 @@ impl Settings {
         .into()
     }
 
-    /// Under the picture: the chosen part's icon, name, how it is set now,
-    /// and Open.
-    fn home_detail(&self, page: Page) -> Element<'_, Message> {
-        let accent = self.settings_accent();
-        let badge = container(icon::from_name(page.nav_icon()).size(18).icon())
-            .width(34)
-            .height(34)
-            .align_x(Alignment::Center)
-            .align_y(Alignment::Center)
-            .class(cosmic::theme::Container::custom(move |_| {
-                cosmic::iced::widget::container::Style {
-                    icon_color: Some(accent),
-                    background: Some(Background::Color(Color { a: 0.16, ..accent })),
-                    border: Border {
-                        radius: 9.into(),
-                        ..Default::default()
-                    },
-                    ..Default::default()
-                }
-            }));
-        container(
-            row::with_children(vec![
-                badge.into(),
-                column::with_children(vec![
-                    label(page.nav_title(), 14., FG),
-                    label(self.part_state(page), CAPTION, MUTED),
-                ])
-                .spacing(1)
-                .width(Length::Fill)
-                .into(),
-                button::suggested("Open")
-                    .id(cosmic::widget::Id::new("home-open"))
-                    .name(format!("Open {}", page.nav_title()))
-                    .on_press(Message::Page(page))
-                    .into(),
-            ])
-            .spacing(12)
-            .align_y(Alignment::Center),
-        )
-        .id(cosmic::widget::Id::new("home-detail"))
-        .padding([12, 14])
-        .height(60)
-        .width(Length::Fill)
-        .align_y(Alignment::Center)
-        .class(cosmic::theme::Container::Card)
-        .into()
+    fn home_compare(&self, id: &'static str) -> Element<'_, Message> {
+        let before = self.home_edit.comparing;
+        let hold = cosmic::widget::mouse_area(
+            container(text::body(if before { "Current" } else { "Hold to compare" }).size(14))
+                .id("home-compare-target").center_x(142.).center_y(34.))
+            .on_press(Message::HomeEdit(Input::Hold(true)))
+            .on_release(Message::HomeEdit(Input::Hold(false)))
+            .on_exit(Message::HomeEdit(Input::Hold(false)));
+        let compare = button::custom(hold).padding(0).name("Compare with current desktop")
+            .id("home-compare".into()).class(cosmic::theme::Button::Standard)
+            .on_press(Message::HomeEdit(Input::Hold(!before)));
+        let controls = row::with_children(vec![
+            button::text("Cancel").id("home-cancel".into()).on_press(Message::HomeEdit(Input::Close)).into(),
+            compare.into(),
+            button::suggested("Review changes").id("home-review".into()).on_press(Message::TryPreset(id)).into(),
+        ]).spacing(8).align_y(Alignment::Center).wrap().vertical_spacing(6);
+        container(controls).center_x(Length::Fill).into()
     }
 
     /// How a part is set now, in a few words.

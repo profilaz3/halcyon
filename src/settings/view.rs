@@ -239,7 +239,7 @@ fn switch<'a>(
 }
 /// A page's title and its one-line intro, which is always shown: it says
 /// what the page is for before anything on it is explained.
-fn heading<'a>(title: &'static str, description: &'static str) -> Element<'a, Message> {
+fn heading<'a>(title: &'static str, description: &str) -> Element<'a, Message> {
     #[cfg(test)]
     drawn::note(title);
     let mut lines = vec![text::title3(title).size(28).into()];

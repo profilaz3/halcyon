@@ -30,6 +30,7 @@ mod display_tests;
 mod drafts;
 mod edge_menu;
 mod escape;
+mod home_edit;
 mod legacy;
 mod icon_packs;
 mod moments;
@@ -716,6 +717,7 @@ pub enum Message {
     ToggleSceneObjects,
     /// Home: pick a part of the picture; a second pick opens its page.
     HomePart(Page),
+    HomeEdit(home_edit::Input),
     ContentScrolled(f32),
     GalleryVisible(&'static str),
     Updates(updates::Message),
@@ -1127,6 +1129,7 @@ pub struct Settings {
     scene_objects_open: bool,
     /// The part chosen on Home, if any.
     home_part: Option<Page>,
+    home_edit: home_edit::State,
     page_scroll: std::collections::BTreeMap<String, f32>,
     /// First-run setup, shown instead of the pages while it runs.
     wizard: Option<wizard::Wizard>,
@@ -1529,6 +1532,7 @@ impl cosmic::Application for Settings {
             gallery_revision: 0,
             scene_objects_open: false,
             home_part: None,
+            home_edit: home_edit::State::default(),
             page_scroll: Default::default(),
             nav_model: navigation::model(page),
             appearance_editing: false,
@@ -1916,6 +1920,19 @@ impl cosmic::Application for Settings {
                 },
             ));
         }
+        if self.home_edit.grab.is_some() || self.home_edit.comparing {
+            subscriptions.push(cosmic::iced::event::listen_with(|event, status, _| {
+                use cosmic::iced::{Event, mouse};
+                match event {
+                    Event::Mouse(mouse::Event::CursorLeft) | Event::Window(window::Event::Unfocused) =>
+                        Some(Message::HomeEdit(home_edit::Input::Cancel)),
+                    Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))
+                        if status == cosmic::iced::event::Status::Ignored =>
+                        Some(Message::HomeEdit(home_edit::Input::Cancel)),
+                    _ => None,
+                }
+            }));
+        }
         if self.placement_active() {
             subscriptions.push(cosmic::iced::event::listen_with(|event, status, _| {
                 placement::input(event, status).map(Message::Placement)
@@ -2237,6 +2254,10 @@ impl cosmic::Application for Settings {
         Some(Message::FlushEdits)
     }
     fn update(&mut self, message: Message) -> Task<Message> {
+        if let Message::HomeEdit(input @ (home_edit::Input::Motion(_) | home_edit::Input::Hover(_) |
+            home_edit::Input::Hold(_) | home_edit::Input::Cancel)) = message {
+            return self.update_home(input);
+        }
         if let Message::GalleryVisible(id) = message {
             self.gallery_visible.insert(id);
             return Task::none();
@@ -2504,6 +2525,7 @@ impl cosmic::Application for Settings {
         let starts_gesture = matches!(
             &message,
             Message::Rain(rain::Edit::Draft(_))
+                | Message::HomeEdit(home_edit::Input::Grab(..))
                 | Message::AppearanceValue(..)
                 | Message::Notice(_)
                 | Message::Placement(
@@ -2523,6 +2545,7 @@ impl cosmic::Application for Settings {
                 | Message::SaveNotice
                 | Message::FlushEdits
                 | Message::Page(_)
+                | Message::HomeEdit(home_edit::Input::Release(_))
                 | Message::Placement(placement::Message::Release | placement::Message::Save)
                 | Message::ClockStage(
                     clock_stage::Edit::Release
@@ -3540,11 +3563,11 @@ impl Settings {
                 self.scene_objects_open = !self.scene_objects_open;
             }
             Message::HomePart(part) => {
-                if self.home_part == Some(part) {
+                if self.page == Page::Home && self.home_edit.look.is_none() {
                     return self.handle(Message::Page(part));
                 }
-                self.home_part = Some(part);
             }
+            Message::HomeEdit(input) => return self.update_home(input),
             Message::GalleryVisible(_) => return Task::none(),
             Message::ContentScrolled(y) => {
                 if self.search_query.is_empty() {
@@ -3553,6 +3576,7 @@ impl Settings {
                 return Task::none();
             }
             Message::Resized(size) => {
+                self.cancel_home_grab();
                 let was_rail = self.rail();
                 self.window = size;
                 let rail = self.rail();
@@ -4061,8 +4085,8 @@ impl Settings {
                     self.object_tab = Default::default();
                     self.arranging = false;
                     self.note_leaving(page);
-                    // Home opens with nothing picked.
-                    self.home_part = None;
+                    self.cancel_home_grab();
+                    self.home_edit.look = None;
                 }
                 self.rain.glass_editor = false;
                 if self.page != page && self.page.edits_wallpaper() {
@@ -5769,6 +5793,7 @@ fn checkpoint_message(message: &Message) -> bool {
             | Message::ToggleHelp(..)
             | Message::ToggleSection(..)
             | Message::ToggleSceneObjects
+            | Message::HomeEdit(..)
             | Message::HomePart(..)
             | Message::Profiles(
                 profiles::Message::Collection(..)

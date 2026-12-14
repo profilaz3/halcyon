@@ -39,9 +39,7 @@ fn home_click_at(app: &mut Settings, native: &mut crate::native_test::Native, at
     }
 }
 
-// Home: the picture shows every part where it is, a click picks one and a
-// second click opens its page. Starter looks stay within reach. Captured in
-// light and dark at both sizes.
+// Hover names each part. A single click opens it at either size.
 #[test]
 fn home_picture_picks_parts_and_opens_their_pages() {
     use crate::desktop::panels::PanelKind;
@@ -114,20 +112,15 @@ fn home_picture_picks_parts_and_opens_their_pages() {
                 &format!("home-{tag}-{theme_name}-none"),
             );
         }
-        for part in [
-            Page::DesktopPanel,
-            Page::DesktopDock,
-            Page::Overview,
-            Page::WeatherEffects,
-            Page::Themes,
-        ] {
-            send_settings(&mut app, Message::HomePart(part));
-            assert_eq!(app.page, Page::Home, "picking a part stays on Home");
-            assert_eq!(app.home_part, Some(part));
-            // The row says what it is and how it is set now.
-            let text = native.all_text(app.settings_view());
-            assert!(text.iter().any(|t| t == part.nav_title()), "{part:?}: {text:?}");
-            assert!(text.iter().any(|t| *t == app.part_state(part)), "{part:?}: {text:?}");
+        for part in [Page::DesktopPanel, Page::DesktopDock, Page::WeatherEffects, Page::ActivityIsland] {
+            let bounds = native.bounds(app.settings_view(), &format!("home-part-{}", part.key()));
+            let mut position = bounds.center();
+            if part == Page::DesktopPanel { position.x = bounds.x + bounds.width * 0.12; }
+            let (sent, _) = native.event(app.settings_view(), cosmic::iced::Event::Mouse(
+                cosmic::iced::mouse::Event::CursorMoved { position }), position);
+            for message in sent { send_settings(&mut app, message); }
+            assert_eq!(app.home_part, Some(part), "{part:?} at {position:?}");
+            assert_eq!(app.page, Page::Home);
             for (theme_name, theme) in home_themes() {
                 native.capture(
                     app.settings_view(),
@@ -142,12 +135,10 @@ fn home_picture_picks_parts_and_opens_their_pages() {
     let size = Size::new(1280., 800.);
     send_settings(&mut app, Message::Resized(size));
     let mut native = crate::native_test::Native::new(size);
-    // A click picks the panel; a second click opens its page. Its middle
+    // One click opens the panel. Its middle
     // holds the island, so the click lands near its start.
     let panel = native_reveal(&app, &mut native, "home-part-desktop-panel");
     let start = cosmic::iced::Point::new(panel.x + panel.width * 0.1, panel.center_y());
-    home_click_at(&mut app, &mut native, start);
-    assert_eq!((app.page, app.home_part), (Page::Home, Some(Page::DesktopPanel)));
     home_click_at(&mut app, &mut native, start);
     assert_eq!(app.page, Page::DesktopPanel);
     assert_eq!(app.desktop.selected, PanelKind::Panel);
@@ -177,9 +168,6 @@ fn home_picture_picks_parts_and_opens_their_pages() {
             picture.y + picture.height * 0.8,
         ),
     );
-    assert_eq!(app.home_part, Some(Page::DesktopWallpaper));
-    // Open goes to the picked part's page.
-    native_click(&mut app, &mut native, "home-open");
     assert_eq!(app.page, Page::DesktopWallpaper);
     // Specialized settings live in their respective directories.
     for size in HOME_SIZES {
@@ -550,9 +538,9 @@ fn previews_only_act_on_their_own_page() {
     ] {
         assert!(!picks(part).is_empty(), "Home picks {part:?}");
     }
-    // A press on the wallpaper picks it; a second one opens its page.
+    // A press on the wallpaper opens its page directly.
     let wallpaper = picks(Page::DesktopWallpaper)[0];
-    for _ in 0..2 {
+    {
         for event in [
             mouse::Event::CursorMoved {
                 position: wallpaper,
@@ -1106,4 +1094,100 @@ fn sidebar_submenus_open_real_destinations_and_fit_compact_settings() {
         native_send(&mut app, &mut native, Message::Back);
         assert_eq!(app.app_settings_page, AppSettingsPage::Home);
     }
+}
+
+#[test]
+fn home_drag_and_hold_to_compare_use_the_actual_arrangement() {
+    use cosmic::iced::{Event, Point, mouse};
+    if desktop_test_child(
+        "home_drag_and_hold_to_compare_use_the_actual_arrangement",
+        DesktopEnv { app_config: true, fixture: true, ..Default::default() },
+    ) { return; }
+    let root = isolated_root();
+    seed_island(&root);
+    let store = crate::desktop::DesktopStore::from_env().unwrap();
+    let pictures = crate::desktop::wallpaper::bundled_dir(&store);
+    assert!(pictures.starts_with(&root));
+    std::fs::create_dir_all(&pictures).unwrap();
+    for file in ["racing-orange.jpg", "halcyon-calm.jpg", "halcyon-paper.jpg"] {
+        let asset = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/wallpapers").join(file);
+        std::fs::copy(asset, pictures.join(file)).unwrap();
+    }
+    let (mut app, initial) = Settings::init(Core::default(), Page::Home);
+    settle_settings(&mut app, initial);
+    let size = Size::new(1280., 800.);
+    send_settings(&mut app, Message::Resized(size));
+    let mut native = crate::native_test::Native::new(size);
+    let point = |app: &mut Settings, native: &mut crate::native_test::Native, at: Point, event| {
+        for message in native.event(app.settings_view(), Event::Mouse(event), at).0 {
+            send_settings(app, message);
+        }
+    };
+    let left = mouse::Button::Left;
+    let clock = native.bounds(app.settings_view(), "home-part-widget-clock");
+    let screen = native.bounds(app.settings_view(), "home-part-desktop-wallpaper");
+    let start = Point::new(clock.x + 7., clock.y + 7.);
+    let end = Point::new(screen.x + 0.64 * screen.width, screen.y + 0.68 * screen.height);
+    let before = Config::load().widget_positions.clone();
+    for cancel in [1, 2, 0] {
+        point(&mut app, &mut native, start, mouse::Event::CursorMoved { position: start });
+        point(&mut app, &mut native, start, mouse::Event::ButtonPressed(left));
+        assert!(app.home_edit.grab.is_some(), "{start:?}");
+        point(&mut app, &mut native, end, mouse::Event::CursorMoved { position: end });
+        assert!(app.placement.dragging());
+        let moved = native.bounds(app.settings_view(), "home-part-widget-clock");
+        assert!(moved.position().distance(clock.position()) > 8., "{clock:?} {moved:?}");
+        assert_eq!(Config::load().widget_positions, before, "motion is transient");
+        if cancel == 1 {
+            send_settings(&mut app, Message::Escape);
+        } else {
+            let drop_at = if cancel == 2 { Point::new(1., 1.) } else { end };
+            point(&mut app, &mut native, drop_at, mouse::Event::ButtonReleased(left));
+        }
+        assert_eq!(app.page, Page::Home);
+        assert!(!app.placement.dragging() && app.home_edit.grab.is_none());
+        if cancel > 0 { assert_eq!(Config::load().widget_positions, before); }
+    }
+    let after = Config::load().widget_positions;
+    assert_ne!(before, after, "{}", app.status);
+    let original = std::fs::read(Config::path().unwrap()).unwrap();
+    for id in crate::desktop::profiles::STARTER_THEMES {
+        native_click(&mut app, &mut native, &format!("appearance-look-{id}"));
+        assert_eq!(app.page, Page::Home);
+        let look = app.home_edit.shown().unwrap();
+        assert_eq!(look.id, id);
+        assert!(look.image.is_some(), "no preview wallpaper for {id}");
+        assert_eq!(look.config.widget_positions, after);
+        if id == "racing-orange" {
+            let color = look.window.unwrap().accent;
+            assert!(color.red > color.blue, "native window must inherit Racing Orange");
+        }
+        native.capture(app.settings_view(), &cosmic::Theme::dark(), &format!("home-preview-{id}"));
+        let press = native.bounds(app.settings_view(), "home-compare-target").center();
+        point(&mut app, &mut native, press, mouse::Event::CursorMoved { position: press });
+        point(&mut app, &mut native, press, mouse::Event::ButtonPressed(left));
+        assert!(app.home_edit.comparing && app.home_edit.shown().is_none());
+        native.capture(app.settings_view(), &cosmic::Theme::dark(), "home-compare-current");
+        point(&mut app, &mut native, press, mouse::Event::ButtonReleased(left));
+        assert_eq!(app.home_edit.shown().unwrap().id, id);
+        native_click(&mut app, &mut native, "home-cancel");
+        assert!(app.home_edit.look.is_none());
+        assert_eq!(std::fs::read(Config::path().unwrap()).unwrap(), original);
+    }
+    send_settings(&mut app, Message::UndoDesktop);
+    assert_eq!(Config::load().widget_positions, before, "Undo affects just the drop");
+    send_settings(&mut app, Message::Resized(Size::new(820., 600.)));
+    let mut compact = crate::native_test::Native::new(Size::new(820., 552.));
+    native_click(&mut app, &mut compact, "appearance-look-racing-orange");
+    let review = compact.bounds(app.settings_view(), "home-review");
+    assert!(review.y + review.height <= 552.);
+    compact.capture(app.settings_view(), &cosmic::Theme::light(), "home-preview-compact");
+    send_settings(&mut app, Message::Escape);
+    assert!(app.home_edit.look.is_none());
+    send_settings(&mut app, Message::Resized(size));
+    native_click(&mut app, &mut native, "appearance-look-racing-orange");
+    native_click(&mut app, &mut native, "home-review");
+    assert_eq!(app.page, Page::DesktopProfiles);
+    assert_eq!(*app.profiles.selection(), profiles::Selection::Preset("racing-orange"));
+    assert!(app.home_edit.look.is_none());
 }

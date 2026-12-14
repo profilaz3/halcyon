@@ -293,6 +293,14 @@ impl Settings {
 
     /// A look as a small picture and its name; choosing it opens it in
     /// Looks, where it is reviewed before it applies.
+    fn look_action(&self, id: &'static str) -> Message {
+        if self.page == Page::Home && crate::desktop::profiles::STARTER_THEMES.contains(&id) {
+            Message::HomeEdit(crate::settings::home_edit::Input::Theme(id))
+        } else {
+            Message::TryPreset(id)
+        }
+    }
+
     fn look_tile<'a>(
         &'a self,
         preset: &'a crate::desktop::profiles::Preset,
@@ -311,10 +319,10 @@ impl Settings {
         container(
             button::custom(column::with_children(parts).spacing(6))
                 .name(format!("Preview {}", preset.profile.name))
-                .class(tile_style(false, self.settings_accent()))
+                .class(tile_style(self.home_edit.look.as_ref().is_some_and(|look| look.id == preset.id), self.settings_accent()))
                 .padding(8)
                 .width(Length::Fill)
-                .on_press(Message::TryPreset(preset.id)),
+                .on_press(self.look_action(preset.id)),
         )
         .id(cosmic::widget::Id::new(format!(
             "appearance-look-{}",
@@ -328,38 +336,35 @@ impl Settings {
         use crate::desktop::profiles::{STARTER_THEMES, built_in_looks};
 
         let width = ((self.content_width() - 24.) / 3.).floor();
+        let compact = beside_preview && self.content_width() < 860.;
         let tiles = STARTER_THEMES.into_iter().filter_map(|id| {
             let preset = built_in_looks().iter().find(|preset| preset.id == id)?;
             if !beside_preview {
                 return Some(self.look_tile(preset, width));
             }
-            let picture = self.gallery_tile(id, 92., 54., || self.preset_thumbnail(preset, 54.));
-            let caption = column::with_children(vec![
-                label(preset.profile.name.clone(), 15., FG),
-                label(
-                    if self.profiles.picture_missing(id) {
-                        super::profiles::PICTURE_MISSING
-                    } else {
-                        preset.description
-                    },
-                    CAPTION,
-                    MUTED,
-                ),
-            ])
-            .width(Length::Fill)
-            .spacing(3);
+            let w = if compact { 70. } else { 92. };
+            let picture = self.gallery_tile(id, w, 54., || self.preset_thumbnail(preset, 54.));
+            let mut caption = column::with_capacity(2)
+                .push(label(preset.profile.name.clone(), if compact { 14. } else { 15. }, FG))
+                .width(Length::Fill)
+                .spacing(3);
+            if self.profiles.picture_missing(id) {
+                caption = caption.push(label(super::profiles::PICTURE_MISSING, CAPTION, MUTED));
+            } else if !compact {
+                caption = caption.push(label(preset.description, CAPTION, MUTED));
+            }
             Some(
                 button::custom(
                     row::with_children(vec![picture, caption.into()])
                         .spacing(10)
                         .align_y(Alignment::Center),
                 )
-                .class(tile_style(false, self.settings_accent()))
+                .class(tile_style(self.home_edit.look.as_ref().is_some_and(|look| look.id == id), self.settings_accent()))
                 .id(cosmic::widget::Id::new(format!("appearance-look-{id}")))
                 .name(format!("Preview {}", preset.profile.name))
                 .width(Length::Fill)
                 .padding(8)
-                .on_press(Message::TryPreset(id))
+                .on_press(self.look_action(id))
                 .into(),
             )
         });
@@ -370,8 +375,9 @@ impl Settings {
         };
         column::with_children(vec![
             split(
-                section_title("Starter looks", "Preview a wallpaper and matching style."),
-                button::text("Browse all looks")
+                if compact { label("Starter looks", 15., FG) }
+                else { section_title("Starter looks", "Preview a wallpaper and matching style.") },
+                button::text(if compact { "All looks" } else { "Browse all looks" })
                     .id("home-looks".into())
                     .on_press(Message::Page(Page::DesktopProfiles))
                     .into(),

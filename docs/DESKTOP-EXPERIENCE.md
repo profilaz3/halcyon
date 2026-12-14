@@ -6,8 +6,8 @@ Work started 14 December 2026. Each step gets a native interaction check and an 
 | --- | --- | --- | --- |
 | 1. [Edit widgets in place](#1-edit-widgets-in-place) | Change a widget’s appearance, content, size or position from the desktop and undo a mistake. | Reviewed | 9/10 |
 | 2. [Appearance](#2-appearance) | Find themes, materials, colors and typography. Tell which widgets inherit a change before applying it. | Reviewed | 9/10 |
-| 3. [Interactive Home](#3-interactive-home) | Edit in one click, preview a look on the current arrangement, compare and move widgets without losing work. | In progress | Pending |
-| 4. [Activity island](#4-activity-island) | Choose Essential, Balanced or Everything and try music, a meeting, a notification and a file transfer safely. | Planned | Pending |
+| 3. [Interactive Home](#3-interactive-home) | Edit in one click, preview a look on the current arrangement, compare and move widgets without losing work. | Reviewed | 9/10 |
+| 4. [Activity island](#4-activity-island) | Choose Essential, Balanced or Everything and try music, a meeting, a notification and a file transfer safely. | In progress | Pending |
 | 5. [Find my widget](#5-find-my-widget) | See why a widget is missing, find its display or take the right recovery action. | Planned | Pending |
 | 6. [Visual feedback](#6-visual-feedback) | See smooth resizing, changing finishes, coordinated theme transitions, wallpaper accents and subtle pointer feedback. | Planned | Pending |
 
@@ -54,6 +54,16 @@ The inherited finish summary follows saved visibility, so a widget hidden tempor
 ## 3. Interactive Home
 
 Baseline — A widget opens on the first click, but a panel or dock needs another click. Keep wallpaper and layout edits reversible. Preserve keyboard access to small targets.
+
+**9/10** — Clarity 2, interaction 2, visual quality 1, recovery 2, efficiency and access 2.
+
+Click a panel, dock, widget or empty wallpaper to open its editor. Pointer hover names the target. Drag a widget to place it, press Escape or release outside to cancel, or Undo after the drop. Buttons still accept keyboard activation. The three starter looks use the current layout, pane links and eligible theme fields. Hold to compare temporarily brings the original back. Review changes leads to the normal theme review.
+
+The first screenshots showed clipped starter choices in the compact window and a cyan sample window on Racing Orange. The compact choices now sit beside the desktop, and the window projects the matching COSMIC colors. The miniature still illustrates applets, time and widget content with sample data. It does not capture open applications.
+
+11 focused tests passed. Native input checked one-click navigation, a move with Undo, canceled gestures, three looks, compare and review. Reading the settings file before and after the previews confirmed no saved changes.
+
+[Panel target](screenshots/desktop-experience/home-820x600-dark-desktop-panel.png) · [Theme preview](screenshots/desktop-experience/home-preview-racing-orange.png) · [Hold to compare](screenshots/desktop-experience/home-compare-current.png) · [Compact Home](screenshots/desktop-experience/home-preview-compact.png)
 
 ## 4. Activity island
 

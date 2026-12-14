@@ -162,6 +162,7 @@ pub(super) fn completion(message: &Message) -> Option<Message> {
 }
 pub(super) fn label(message: &Message) -> String {
     match message {
+        Message::HomeEdit(super::home_edit::Input::Release(_)) => "Move widget",
         Message::Rain(_) => "Wallpaper effect",
         Message::EdgeMenu(_) => "Edge menu",
         Message::Moment(_) => "Time of day",

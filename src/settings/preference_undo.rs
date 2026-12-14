@@ -184,7 +184,8 @@ impl Settings {
                 fields.push(pointer(&["edge_menu", "items"]));
             }
         }
-        if matches!(message, Message::Placement(super::placement::Message::Save)) {
+        if matches!(message, Message::Placement(super::placement::Message::Save)
+            | Message::HomeEdit(super::home_edit::Input::Release(Some(_)))) {
             fields.extend(self.placement.changed_fields());
         }
         if matches!(message, Message::DragDrop) {

@@ -1033,7 +1033,7 @@ fn follow_atmosphere(preset: &mut Preset, config: &crate::config::Config) {
 /// A starter shares the optical layer with wallpaper weather. Apply its finish
 /// only when that layer is free or already showing widget glass. Keep local
 /// finishes, quality and power preferences across both Apply and Undo.
-fn fit_starter_glass(preset: &mut Preset, config: &crate::config::Config) {
+pub(crate) fn fit_starter_glass(preset: &mut Preset, config: &crate::config::Config) {
     let Some(style) = preset.profile.widget_style.as_mut() else {
         return;
     };

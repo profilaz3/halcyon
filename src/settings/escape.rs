@@ -16,6 +16,7 @@ pub(super) enum Closes {
     Sidebar,
     ProjectCommand,
     ProjectApps,
+    HomeEdit,
 }
 
 impl Settings {
@@ -41,6 +42,8 @@ impl Settings {
             Some(Closes::Explanation)
         } else if self.search_open || !self.search_query.is_empty() {
             Some(Closes::Search)
+        } else if self.home_edit.grab.is_some() || self.home_edit.look.is_some() {
+            Some(Closes::HomeEdit)
         } else if self.sidebar_menu.is_some() {
             Some(Closes::Sidebar)
         } else if self.page == super::Page::Projects && self.project_command_input.is_some() {
@@ -66,6 +69,7 @@ impl Settings {
                 self.search_open = false;
                 self.handle(Message::SearchSettings(String::new()))
             }
+            Some(Closes::HomeEdit) => self.update_home(super::home_edit::Input::Close),
             Some(Closes::Sidebar) => self.handle(Message::CloseSidebarMenu),
             Some(Closes::ProjectCommand) => self.handle(Message::CancelProjectCommand),
             Some(Closes::ProjectApps) => self.handle(Message::ProjectAppsBack),

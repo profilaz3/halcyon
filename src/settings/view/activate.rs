@@ -15,6 +15,7 @@ pub(super) fn activate<'a>(content: Element<'a, Message>) -> Element<'a, Message
     Element::new(Keys {
         content,
         quiet: false,
+        scene: None,
     })
 }
 
@@ -23,12 +24,18 @@ pub(super) fn quiet<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a,
     Element::new(Keys {
         content: content.into(),
         quiet: true,
+        scene: None,
     })
+}
+
+pub(super) fn interactive<'a>(content: Element<'a, Message>, scene: crate::settings::home_edit::Map) -> Element<'a, Message> {
+    Element::new(Keys { content, quiet: false, scene: Some(scene) })
 }
 
 struct Keys<'a> {
     content: Element<'a, Message>,
     quiet: bool,
+    scene: Option<crate::settings::home_edit::Map>,
 }
 
 impl Widget<Message, Theme, Renderer> for Keys<'_> {
@@ -94,6 +101,15 @@ impl Widget<Message, Theme, Renderer> for Keys<'_> {
         if self.quiet {
             return;
         }
+        if let Some(scene) = &self.scene
+            && let Some((event, captured)) = scene.event(event, cursor, layout.bounds(), *viewport)
+        {
+            shell.publish(Message::HomeEdit(event));
+            if captured {
+                shell.capture_event();
+                return;
+            }
+        }
         let mut space = None;
         if let Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) = event
             && *key == keyboard::Key::Character(" ".into())
@@ -153,6 +169,9 @@ impl Widget<Message, Theme, Renderer> for Keys<'_> {
     ) -> mouse::Interaction {
         if self.quiet {
             return mouse::Interaction::None;
+        }
+        if self.scene.as_ref().is_some_and(|map| map.grabbed) {
+            return mouse::Interaction::Grabbing;
         }
         self.content.as_widget().mouse_interaction(
             &tree.children[0],

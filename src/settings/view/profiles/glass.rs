@@ -16,7 +16,8 @@ pub(in crate::settings::view) fn glass_layer(
     screen: [f32; 2],
 ) -> Option<Element<'static, Message>> {
     let prefs = &config.rain;
-    if !config.widgets_visible || !prefs.enabled || prefs.effect != Effect::Lens {
+    let shared = prefs.enabled && prefs.effect == Effect::Lens;
+    if !config.widgets_visible || (!shared && prefs.finishes.local.is_empty()) {
         return None;
     }
     let handle = handle?;
@@ -43,7 +44,7 @@ pub(in crate::settings::view) fn glass_layer(
         let Some(widget) = Widget::parse(&geometry.key) else {
             continue;
         };
-        if !config.widget_visible(widget)
+        if !config.widget_visible(widget) || (!shared && !prefs.finishes.local.contains_key(&widget))
             || (widget == Widget::Clock && crate::depth::behind_glass(config))
         {
             continue;
