@@ -164,6 +164,35 @@ fn monitor_pinning_native_selector_and_ambiguous_names() {
     ));
     assert!(app.displays.status(None).contains("cannot be pinned"));
     native.capture(app.display_selector(), &theme, "monitor-selector-ambiguous");
+    // Identify counts ambiguous connectors and unnamed outputs. The next
+    // display must have the same number on the map, the switch and the label.
+    let _ = app.update(Message::DisplayOutput(
+        OutputEvent::Created(Some(info(Some("DP-4"), (1600, 900)))),
+        wire.output(4),
+    ));
+    let saved = std::fs::read(Config::path().unwrap()).unwrap();
+    let _ = app.update(Message::MonitorPreview("DP-4".into()));
+    assert_eq!(std::fs::read(Config::path().unwrap()).unwrap(), saved);
+    let mut map = crate::native_test::Native::new(cosmic::iced::Size::new(372., 500.));
+    let target = map.bounds(app.monitor_overview(), "monitor-preview-DP-4");
+    let pin = map.bounds(app.monitor_overview(), "widget-display-DP-4");
+    for i in 0..3 {
+        let id = format!("monitor-unavailable-{i}");
+        let disabled = map.bounds(app.monitor_overview(), &id);
+        assert!(!target.intersects(&disabled));
+    }
+    for expected in [target, pin] {
+        assert!(
+            map.text_all(app.monitor_overview(), "4")
+                .iter()
+                .any(|b| expected.contains(b.center()))
+        );
+    }
+    map.capture(app.monitor_overview(), &theme, "monitor-numbering");
+    let _ = app.update(Message::IdentifyDisplays);
+    assert!(app.identified_displays[3].1.starts_with("4 · "));
+    let _ = app.update(Message::IdentifyDisplays);
+    assert_eq!(app.identified_displays.len(), 4);
     let _ = app.update(Message::WidgetDisplay(Some("DP-1".into())));
     assert!(app.error);
 }

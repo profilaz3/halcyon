@@ -63,12 +63,15 @@ impl Settings {
         if self.displays.outputs().len() < 2 {
             return self.display_selector();
         }
+        // Keep every output in Identify order, including ones that cannot
+        // be pinned. Removing one here would renumber all the others.
         let outputs: Vec<_> = self
             .displays
             .outputs()
             .iter()
-            .filter_map(|o| Some((o, self.displays.key(o)?)))
+            .map(|o| (o, self.displays.key(o)))
             .collect();
+        let ambiguous = outputs.iter().any(|(_, key)| key.is_none());
         let selected = self
             .placement
             .preview_snapshot()
@@ -81,6 +84,11 @@ impl Settings {
         } else {
             86.
         };
+        let current = selected.and_then(|selected| {
+            outputs.iter().enumerate().find_map(|(i, (output, key))| {
+                (key.as_ref() == Some(selected)).then(|| format!("{} · {}", i + 1, output.title()))
+            })
+        });
         let map = responsive(move |available| {
             let bounds: Vec<_> = outputs
                 .iter()
@@ -108,20 +116,28 @@ impl Settings {
                 }
                 button::custom(container(label).center(Length::Fill))
                     .class(monitor_style(
-                        self.config.palette().accent,
-                        selected == Some(key),
+                        self.settings_accent(),
+                        key.is_some() && selected == key.as_ref(),
                     ))
                     .name(format!("Preview display {}. {name}", i + 1))
                     .padding(4)
                     .width(width)
                     .height(height)
-                    .on_press(Message::MonitorPreview(key.clone()))
-                    .id(cosmic::widget::Id::new(format!("monitor-preview-{key}")))
+                    .on_press_maybe(key.clone().map(Message::MonitorPreview))
+                    .id(cosmic::widget::Id::new(match key {
+                        Some(key) => format!("monitor-preview-{key}"),
+                        None => format!("monitor-unavailable-{i}"),
+                    }))
             };
             if let Some(tiles) = display_map(&bounds, available.width, map_height) {
+                let span = tiles
+                    .iter()
+                    .map(|rect| rect.x + rect.width)
+                    .fold(0., f32::max);
+                let inset = (available.width - span).max(0.) * 0.5;
                 let screens = tiles.iter().enumerate().map(|(i, rect)| {
                     pin(button(i, rect.width, rect.height))
-                        .position(Point::new(rect.x, rect.y))
+                        .position(Point::new(inset + rect.x, rect.y))
                         .into()
                 });
                 stack(screens).width(Length::Fill).height(map_height).into()
@@ -147,7 +163,12 @@ impl Settings {
             .into(),
             cosmic::widget::space().width(Length::Fill).into(),
             button::text("Identify")
-                .on_press(Message::IdentifyDisplays)
+                .id(cosmic::widget::Id::new("monitor-identify"))
+                .on_press_maybe(
+                    self.identified_displays
+                        .is_empty()
+                        .then_some(Message::IdentifyDisplays),
+                )
                 .into(),
         ])
         .spacing(8)
@@ -157,37 +178,61 @@ impl Settings {
                 .push(button::text("Panel").on_press(Message::Page(Page::DesktopPanel)))
                 .push(button::text("Dock").on_press(Message::Page(Page::DesktopDock)));
         }
-        column::with_children(vec![
-            header.into(),
-            map.into(),
-            self.compact_default_display(),
-        ])
-        .spacing(6)
-        .into()
+        let mut rows = vec![header.into(), map.into()];
+        if let Some(current) = current {
+            rows.push(
+                container(text::caption(current))
+                    .center_x(Length::Fill)
+                    .into(),
+            );
+        }
+        rows.push(self.compact_default_display());
+        if ambiguous {
+            rows.push(
+                text::caption("Screens without a unique connection name can’t be selected.").into(),
+            );
+        }
+        column::with_children(rows).spacing(5).into()
     }
+
     fn compact_default_display(&self) -> Element<'_, Message> {
-        let mut controls: Vec<Element<'_, Message>> = vec![text::caption("Default").into()];
-        for (title, value) in self.displays.choices(self.config.widget_display.as_deref()) {
-            let title = value
-                .as_deref()
-                .and_then(|v| self.displays.unique(v))
-                .and_then(|o| o.name())
-                .map(str::to_owned)
-                .unwrap_or(title);
-            let b = if self
-                .displays
-                .same_choice(value.as_deref(), self.config.widget_display.as_deref())
-            {
-                button::suggested(title)
+        let preferred = self.config.widget_display.as_deref();
+        let mut choices = self
+            .displays
+            .choices(preferred)
+            .into_iter()
+            .map(|(title, value)| {
+                let number = value
+                    .as_deref()
+                    .and_then(|key| self.displays.unique(key))
+                    .and_then(|display| {
+                        self.displays
+                            .outputs()
+                            .iter()
+                            .position(|output| output.handle == display.handle)
+                    })
+                    .map(|index| index + 1);
+                (number, title, value)
+            })
+            .collect::<Vec<_>>();
+        // Automatic first, then the map's numbers, then a missing preference.
+        choices.sort_by_key(|(number, _, value)| {
+            number.unwrap_or(if value.is_none() { 0 } else { usize::MAX })
+        });
+        let mut controls: Vec<Element<'_, Message>> = vec![text::caption("Widget default").into()];
+        for (number, title, value) in choices {
+            let name = number.map_or_else(|| title.clone(), |n| n.to_string());
+            let chosen = self.displays.same_choice(value.as_deref(), preferred);
+            let b = if chosen {
+                button::suggested(name)
             } else {
-                button::standard(title)
+                button::standard(name)
             };
-            let enabled = value
-                .as_deref()
-                .is_none_or(|v| self.displays.unique(v).is_some());
+            let enabled = value.is_none() || number.is_some();
             let id = format!("widget-display-{}", value.as_deref().unwrap_or("auto"));
             controls.push(
                 b.padding([6, 9])
+                    .name(format!("Default widget display. {title}"))
                     .id(cosmic::widget::Id::new(id))
                     .on_press_maybe(enabled.then_some(Message::WidgetDisplay(value)))
                     .into(),
@@ -262,6 +307,9 @@ impl Settings {
             IcedOutput, SctkLayerSurfaceSettings,
         };
         use cosmic::iced::platform_specific::shell::commands::layer_surface::*;
+        if !self.identified_displays.is_empty() {
+            return Task::none();
+        }
         let mut tasks = Vec::new();
         for (i, o) in self.displays.outputs().iter().enumerate() {
             let id = window::Id::unique();
@@ -308,7 +356,11 @@ fn monitor_style(accent: cosmic::iced::Color, selected: bool) -> cosmic::theme::
         active: Box::new(move |focus, _| style(focus, false)),
         hovered: Box::new(move |focus, _| style(focus, true)),
         pressed: Box::new(move |focus, _| style(focus, true)),
-        disabled: Box::new(move |_| style(false, false)),
+        disabled: Box::new(move |_| cosmic::widget::button::Style {
+            background: None,
+            border_color: cosmic::iced::Color { a: 0.18, ..accent },
+            ..style(false, false)
+        }),
     }
 }
 

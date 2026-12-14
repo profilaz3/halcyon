@@ -137,3 +137,9 @@ Testing a location in a different time zone also exposed a misleading combinatio
 The five rows now show useful state even with explanations off. Privacy reports whether usage reporting is on. It no longer implies that optional services such as Weather never contact a provider. The running version is visible without opening Updates. Starter themes in What’s new opens Home and Back returns to the notes.
 
 I visited startup, interface, privacy, updates, release notes and Help. The seven-check run covered all settings in light, dark and high contrast, the compact landing, stopped services and every destination in the current release notes.
+
+### Choosing a display
+
+The numbers on the map, in Identify and in the widget default buttons now agree. Mirrored, unnamed or ambiguous outputs keep their place in the count. Halcyon only assigns a display it can distinguish. The selected screen shows its name and connector, and a second press of Identify leaves the badges in place.
+
+I switched the preview on the second Wayland output and checked the badge on the first. The native display tests also cover three ambiguous outputs before one selectable screen. Previewing it leaves the saved configuration unchanged.
