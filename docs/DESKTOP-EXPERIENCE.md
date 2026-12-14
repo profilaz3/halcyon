@@ -105,7 +105,9 @@ Review caught an abrupt change of glass mode, a tight accent row at compact widt
 
 66 focused checks passed, including native resizing, color suggestions, neutral and single-color wallpapers, Undo, keyboard use, interrupted edits, contrast and reduced motion. Five additional checks ran the shader on Mesa’s software Vulkan driver. The examples below use a test wallpaper and sample messages. Timing on physical GPUs and across separately managed COSMIC surfaces such as the wallpaper and panel still needs a hardware check.
 
-[Color entry](screenshots/desktop-experience/wallpaper-colors-entry.png) · [Keep or follow a color](screenshots/desktop-experience/wallpaper-accents-4.png) · [Smoked](screenshots/desktop-experience/glass-transition-smoked.png) · [Halfway](screenshots/desktop-experience/glass-transition-half.png) · [Polished](screenshots/desktop-experience/glass-transition-polished.png)
+A second review at 820 × 600 found a gap under the desktop preview. The color palettes now sit level with that preview. Dock layout and Panel layout share a row below them. Ten follow-up checks passed, including measured alignment in compact and wide windows.
+
+[Compact Themes](screenshots/desktop-experience/theme-palette-layout-1.png) · [Color entry](screenshots/desktop-experience/wallpaper-colors-entry.png) · [Keep or follow a color](screenshots/desktop-experience/wallpaper-accents-4.png) · [Smoked](screenshots/desktop-experience/glass-transition-smoked.png) · [Halfway](screenshots/desktop-experience/glass-transition-half.png) · [Polished](screenshots/desktop-experience/glass-transition-polished.png)
 
 ## Integration check
 

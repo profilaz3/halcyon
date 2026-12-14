@@ -183,32 +183,49 @@ impl Settings {
         ));
         rows.push(self.appearance_styles(&look));
         let scene = self.theme_stage(&look);
+        let wide = self.content_width() >= 660.;
+        // The palette specimens and the live desktop have a similar aspect
+        // ratio. Keep them beside each other. A layout or recovery control
+        // should never stretch just one of these columns.
+        if wide && !themes::named().is_empty() {
+            let palettes = self.appearance_themes((self.content_width() - 16.) / 2.);
+            rows.push(
+                row::with_children(vec![
+                    container(scene).width(Length::FillPortion(1)).into(),
+                    container(palettes).width(Length::FillPortion(1)).into(),
+                ])
+                .spacing(16)
+                .align_y(Alignment::Center)
+                .into(),
+            );
+        } else {
+            rows.push(scene);
+            if !themes::named().is_empty() {
+                rows.push(self.appearance_themes(self.content_width()));
+            }
+        }
+
         let mut bars = vec![
-            self.subpage_row("Dock layout", "Size, position and behavior", Page::DesktopDock, "style-dock-layout"),
-            self.subpage_row("Panel layout", "Position, spacing and applets", Page::DesktopPanel, "style-panel-layout"),
+            self.subpage_row(
+                "Dock layout",
+                "Size, position and behavior",
+                Page::DesktopDock,
+                "style-dock-layout",
+            ),
+            self.subpage_row(
+                "Panel layout",
+                "Position, spacing and applets",
+                Page::DesktopPanel,
+                "style-panel-layout",
+            ),
         ];
+        if wide {
+            bars = vec![row::with_children(bars).spacing(32).into()];
+        }
         if let Some(row) = self.style_bars_row() {
             bars.insert(0, row);
         }
-        let wide = self.content_width() >= 660.;
-        let mut choices = vec![group(Some("Dock and panel"), bars)];
-        if !themes::named().is_empty() {
-            let width = if wide { (self.content_width() - 16.) / 2. } else { self.content_width() };
-            choices.push(self.appearance_themes(width));
-        }
-        let choices = column::with_children(choices).spacing(16);
-        rows.push(if wide {
-            row::with_children(vec![
-                container(scene).width(Length::FillPortion(1)).into(),
-                container(choices).width(Length::FillPortion(1)).into(),
-            ])
-            .spacing(16)
-            .into()
-        } else {
-            column::with_children(vec![scene, choices.into()])
-                .spacing(12)
-                .into()
-        });
+        rows.push(group(Some("Dock and panel"), bars));
         rows.push(self.appearance_color(&look));
         rows.push(self.appearance_surfaces());
         rows.push(self.appearance_windows());
