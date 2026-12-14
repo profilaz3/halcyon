@@ -3,7 +3,7 @@ use super::*;
 use crate::rain::{Effect, Glass, GlassMode, Preferences};
 use crate::settings::{
     color_well,
-    rain::{Edit, GlassTab},
+    rain::{Edit, FinishTarget, GlassTab},
 };
 use cosmic::iced::widget::Stack;
 use cosmic::widget::image::Handle;
@@ -15,20 +15,50 @@ fn set(p: Preferences) -> Message {
 impl Settings {
     pub(super) fn widget_glass_editor(&self) -> Element<'_, Message> {
         let base = self.wallpaper.effect().unwrap_or(&self.config.rain);
-        let id = self
-            .rain
-            .current_finish
-            .filter(|id| base.finishes.entries.contains_key(id));
-        let p = base.edit_finish(id);
-        let set = |next| set(base.store_finish(next, id));
+        let target = self.rain.current_finish;
+        let id = target.saved();
+        let widget = target.individual();
+        // Undo or another window may remove the finish being edited. Do
+        // not retarget the next tint or slider change to shared glass.
+        if id.is_some_and(|id| !base.finishes.entries.contains_key(&id)) {
+            let (label, back) = self.rain.finish_widget.map_or_else(
+                || ("Edit shared finish".to_owned(), FinishTarget::Shared),
+                |w| {
+                    (
+                        format!("Edit {} only", w.title()),
+                        FinishTarget::Individual(w),
+                    )
+                },
+            );
+            return column::with_children(vec![
+                heading("Widget glass", "This saved finish is no longer available."),
+                button::standard(label)
+                    .id(cosmic::widget::Id::new("glass-missing-back"))
+                    .on_press(Message::Rain(Edit::SelectFinish(back)))
+                    .into(),
+            ])
+            .spacing(12)
+            .into();
+        }
+        let p = target.read(base);
+        let set = |next| set(target.store(base, next));
         let enabled = p.enabled && p.effect == Effect::Lens;
         let mut lens = p.clone();
         lens.enabled = true;
         lens.effect = Effect::Lens;
-        let mut rows = vec![heading(
-            "Widget glass",
-            "Choose a finish for your desktop widgets.",
-        )];
+        let scope = match widget {
+            Some(w) => {
+                let source = base
+                    .finishes
+                    .linked(w)
+                    .filter(|_| base.enabled && base.effect == Effect::Lens)
+                    .map_or("the shared finish", |f| f.name.as_str());
+                format!("Only {} changes. Choose Follow to use {source}.", w.title())
+            }
+            None if id.is_some() => "Changes apply to widgets using this saved finish.".into(),
+            None => "Changes apply to widgets that follow the shared finish.".into(),
+        };
+        let mut rows = vec![heading("Widget glass", &scope)];
         if let Some(error) = self.wallpaper.unavailable() {
             rows.push(desktop::banner(error.to_owned(), desktop::WARN, vec![]));
             return column::with_children(rows).spacing(12).into();
@@ -53,13 +83,25 @@ impl Settings {
                     }
                 });
                 (
-                    mode.map_or("Classic", GlassMode::title).into(),
-                    enabled && p.glass.map(|g| g.mode) == mode,
+                    mode.map_or(
+                        if widget.is_some() {
+                            "Follow"
+                        } else {
+                            "Classic"
+                        },
+                        GlassMode::title,
+                    )
+                    .into(),
+                    if let Some(w) = widget {
+                        base.finishes.individual(w).map(|g| g.mode) == mode
+                    } else {
+                        enabled && p.glass.map(|g| g.mode) == mode
+                    },
                     Some(set(next)),
                 )
             })
             .collect();
-        if id.is_none() {
+        if target == FinishTarget::Shared {
             let mut off = base.clone();
             off.enabled = false;
             choices.insert(
@@ -92,7 +134,7 @@ impl Settings {
             Some("widget-glass"),
         )];
         let customize = self.open_sections.contains("customize-widget-glass");
-        if p.weather {
+        if p.weather && widget.is_none() {
             editor.push(label(
                 "Match the weather can replace this finish while a weather effect is playing.",
                 12.,
@@ -125,7 +167,7 @@ impl Settings {
                     if let Some(glass) = &mut next.glass {
                         change(glass, value);
                     }
-                    Message::Rain(Edit::Draft(base.store_finish(next, id)))
+                    Message::Rain(Edit::Draft(target.store(base, next)))
                 })
             };
             match self.rain.glass_tab {
@@ -192,30 +234,35 @@ impl Settings {
             }
         }
         if customize
+            && widget.is_none()
             && enabled
             && (p.glass.is_none()
                 || (matches!(glass.mode, GlassMode::Polished | GlassMode::Crystal)
                     && self.rain.glass_tab == GlassTab::Surface))
         {
             let next = lens.clone();
-            controls.push(
-                self.glass_slider("Edge refraction", "%", 100, p.refraction, move |value| {
+            controls.push(self.glass_slider(
+                "Edge refraction",
+                "%",
+                100,
+                p.refraction,
+                move |value| {
                     let mut next = next.clone();
                     next.refraction = value;
-                    Message::Rain(Edit::Draft(base.store_finish(next, id)))
-                }),
-            );
+                    Message::Rain(Edit::Draft(target.store(base, next)))
+                },
+            ));
         }
-        if enabled {
+        if enabled && (widget.is_none() || p.glass.is_some()) {
             editor.push(
                 button::text(if customize {
                     "Hide adjustments"
                 } else {
                     "Customize finish…"
                 })
-                    .id("customize-widget-glass".into())
-                    .on_press(Message::ToggleSection("customize-widget-glass"))
-                    .into(),
+                .id("customize-widget-glass".into())
+                .on_press(Message::ToggleSection("customize-widget-glass"))
+                .into(),
             );
         }
         editor.extend(controls);
@@ -269,14 +316,24 @@ impl Settings {
         let action = |v| Message::Rain(v);
         let mut rows = Vec::new();
         let widget = self.rain.finish_widget;
-        if let Some((w, mode)) = widget.and_then(|w| lib.local.get(&w).map(|mode| (w, mode))) {
-            rows.push(label(format!("{} uses {} from the desktop finish menu.", w.title(), mode.title()), 13., MUTED));
+        if let Some(w) = widget {
+            let target = FinishTarget::Individual(w);
+            let selected = self.rain.current_finish == target;
+            rows.push(group_row_state(
+                format!("{} only", w.title()),
+                self.inherited_finish(w),
+                button::text(if selected { "Editing" } else { "Edit" })
+                    .id(cosmic::widget::Id::new("glass-edit-individual"))
+                    .on_press_maybe((!selected).then_some(action(Edit::SelectFinish(target))))
+                    .into(),
+            ));
         }
         let mut choose = |key: Option<u32>, title: String| {
-            let selected = key == id;
+            let target = key.map_or(FinishTarget::Shared, FinishTarget::Saved);
+            let selected = self.rain.current_finish == target;
             let mut buttons = vec![
                 button::text(if selected { "Editing" } else { "Edit" })
-                    .on_press_maybe((!selected).then_some(action(Edit::SelectFinish(key))))
+                    .on_press_maybe((!selected).then_some(action(Edit::SelectFinish(target))))
                     .into(),
             ];
             if let Some(w) = widget {
@@ -339,7 +396,11 @@ impl Settings {
                 .into(),
             );
             if self.rain.confirm_remove {
-                let n = lib.links.values().filter(|v| **v == key).count();
+                let n = lib
+                    .links
+                    .iter()
+                    .filter(|(w, v)| **v == key && !lib.local.contains_key(w))
+                    .count();
                 rows.push(label(
                     format!(
                         "{n} linked widgets will use the shared finish. You can undo this change."
@@ -508,10 +569,8 @@ impl Settings {
                 cards::messages::<Message>(&crate::messages::sample(), &cfg, None, size)
             }
             Widget::Tiles => {
-                static SAMPLE: std::sync::OnceLock<(
-                    Vec<crate::tiles::Tile>,
-                    crate::tiles::State,
-                )> = std::sync::OnceLock::new();
+                static SAMPLE: std::sync::OnceLock<(Vec<crate::tiles::Tile>, crate::tiles::State)> =
+                    std::sync::OnceLock::new();
                 let (tiles, state) = SAMPLE.get_or_init(crate::tiles::sample);
                 cards::tiles(state, tiles, &cfg, size, None)
             }

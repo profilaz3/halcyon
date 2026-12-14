@@ -36,10 +36,11 @@ impl Settings {
         }
         parts.extend(sections);
         let finish_name = self.inherited_finish(widget);
-        let finish = group_row(
+        let finish = group_row_state(
             "Glass finish",
             finish_name,
             button::text("Choose…")
+                .id(cosmic::widget::Id::new("choose-widget-finish"))
                 .on_press(Message::Rain(
                     crate::settings::rain::Edit::OpenWidgetFinish(widget),
                 ))

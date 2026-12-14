@@ -2977,7 +2977,7 @@ impl Settings {
                 if hit.page == Page::WeatherEffects {
                     self.rain.glass_editor = hit.open == navigation::SearchOpen::WidgetGlass;
                     if self.rain.glass_editor {
-                        self.rain.current_finish = None;
+                        self.rain.current_finish = rain::FinishTarget::Shared;
                         self.rain.finish_widget = None;
                         self.rain.library_open = false;
                         self.rain.confirm_remove = false;
@@ -4850,24 +4850,22 @@ impl Settings {
                 }
                 rain::Edit::OpenWidgetFinish(widget) => {
                     let task = self.update(Message::SearchResult(navigation::WIDGET_GLASS));
+                    self.search_selected = None;
                     self.rain.library_open = true;
                     self.rain.finish_widget = Some(widget);
-                    self.rain.current_finish =
-                        self.config.rain.finishes.links.get(&widget).copied();
-                    self.rain.finish_name = self
-                        .config
-                        .rain
-                        .finishes
-                        .linked(widget)
-                        .map(|f| f.name.clone())
-                        .unwrap_or_default();
+                    self.rain.current_finish = rain::FinishTarget::Individual(widget);
+                    self.rain.finish_name.clear();
                     return task;
                 }
-                rain::Edit::SelectFinish(id) => {
+                rain::Edit::SelectFinish(target) => {
                     let base = self.wallpaper.effect().unwrap_or(&self.config.rain);
-                    self.rain.current_finish =
-                        id.filter(|id| base.finishes.entries.contains_key(id));
-                    self.rain.finish_name = id
+                    if target.saved().is_some_and(|id| !base.finishes.entries.contains_key(&id))
+                        || target.individual().is_some_and(|w| Some(w) != self.rain.finish_widget)
+                    {
+                        return Task::none();
+                    }
+                    self.rain.current_finish = target;
+                    self.rain.finish_name = target.saved()
                         .and_then(|id| base.finishes.entries.get(&id))
                         .map(|f| f.name.clone())
                         .unwrap_or_default();
@@ -4880,10 +4878,10 @@ impl Settings {
                 }
                 rain::Edit::StoreFinish { copy } => {
                     let mut p = self.wallpaper.effect().unwrap_or(&self.config.rain).clone();
-                    let id = self.rain.current_finish;
+                    let id = self.rain.current_finish.saved();
                     let name = self.rain.finish_name.trim();
                     if copy {
-                        let from = p.edit_finish(id);
+                        let from = self.rain.current_finish.read(&p);
                         let suggested = id
                             .filter(|id| p.finishes.entries.get(id).is_some_and(|f| f.name == name))
                             .and_then(|id| p.finishes.copy_name(id));
@@ -4892,7 +4890,7 @@ impl Settings {
                             return Task::none();
                         };
                         self.rain.finish_name = title.to_owned();
-                        self.rain.current_finish = Some(id);
+                        self.rain.current_finish = rain::FinishTarget::Saved(id);
                     } else if let Some(id) = id
                         && p.finishes.valid_name(name, Some(id))
                         && let Some(f) = p.finishes.entries.get_mut(&id)
@@ -4906,8 +4904,10 @@ impl Settings {
                 }
                 rain::Edit::RemoveFinish => {
                     if self.rain.confirm_remove
-                        && let Some(id) = self.rain.current_finish.take()
+                        && let Some(id) = self.rain.current_finish.saved()
                     {
+                        self.rain.current_finish = self.rain.finish_widget
+                            .map_or(rain::FinishTarget::Shared, rain::FinishTarget::Individual);
                         let mut p = self.wallpaper.effect().unwrap_or(&self.config.rain).clone();
                         p.finishes.remove(id);
                         self.rain.finish_name.clear();
@@ -6273,15 +6273,15 @@ impl Settings {
         let messages = match target {
             Target::GlassTint => {
                 let base = self.wallpaper.effect().unwrap_or(&self.config.rain);
-                let id = self.rain.current_finish;
-                let mut p = base.edit_finish(id);
+                let target = self.rain.current_finish;
+                let mut p = target.read(base);
                 if let Some(g) = &mut p.glass {
                     g.color = Some(rgb.map(|c| (c * 255.).round() as u8));
                     if g.tint == 0 {
                         g.tint = 20;
                     }
                 }
-                vec![Message::Rain(rain::Edit::Set(base.store_finish(p, id)))]
+                vec![Message::Rain(rain::Edit::Set(target.store(base, p)))]
             }
             Target::Accent => vec![
                 Message::Wallpaper(wallpaper::Message::AccentText(text)),
@@ -8244,6 +8244,7 @@ mod tests {
     include!("settings/redesign_tests.rs");
     include!("settings/home_tests.rs");
     include!("settings/widget_recovery_tests.rs");
+    include!("settings/finish_scope_tests.rs");
     include!("settings/wallpaper_accent_tests.rs");
     include!("settings/product_tests.rs");
     include!("settings/solar_tests.rs");

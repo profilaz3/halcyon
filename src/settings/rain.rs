@@ -1,4 +1,5 @@
-use crate::rain::{Preferences, gpu};
+use crate::drawer::Widget;
+use crate::rain::{Effect, Preferences, gpu};
 use cosmic::widget::image::Handle;
 use std::{cell::RefCell, sync::Arc};
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -9,12 +10,80 @@ pub enum GlassTab {
     Shape,
 }
 
+/// The card in the preview can stay the same when the user explicitly
+/// switches between that card, a saved finish and the shared appearance.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FinishTarget {
+    #[default]
+    Shared,
+    Saved(u32),
+    Individual(Widget),
+}
+
+impl FinishTarget {
+    pub(super) fn saved(self) -> Option<u32> {
+        match self {
+            Self::Saved(id) => Some(id),
+            _ => None,
+        }
+    }
+
+    pub(super) fn individual(self) -> Option<Widget> {
+        match self {
+            Self::Individual(widget) => Some(widget),
+            _ => None,
+        }
+    }
+
+    pub(super) fn read(self, base: &Preferences) -> Preferences {
+        let Some(widget) = self.individual() else {
+            let mut sample = base.edit_finish(self.saved());
+            if self.saved().is_some() {
+                sample.enabled = true;
+                sample.effect = Effect::Lens;
+            }
+            return sample;
+        };
+        if let Some(glass) = base.finishes.individual(widget) {
+            let mut sample = base.clone();
+            sample.glass = Some(glass);
+            sample.enabled = true;
+            sample.effect = Effect::Lens;
+            sample
+        } else {
+            base.edit_finish(base.finishes.links.get(&widget).copied())
+        }
+    }
+
+    pub(super) fn store(self, base: &Preferences, draft: Preferences) -> Preferences {
+        match self {
+            Self::Individual(widget) => {
+                // The editor may show an enabled lens while the user's global
+                // effect is rain, snow or off. Only commit the local finish.
+                let mut next = base.clone();
+                next.finishes.set_individual(widget, draft.glass);
+                next
+            }
+            Self::Saved(id) => {
+                if !base.finishes.entries.contains_key(&id) {
+                    return base.clone();
+                }
+                let mut next = base.store_finish(draft, Some(id));
+                next.enabled = base.enabled;
+                next.effect = base.effect;
+                next
+            }
+            Self::Shared => draft,
+        }
+    }
+}
+
 #[derive(Default)]
 pub(super) struct State {
     pub preview: bool,
     pub glass_editor: bool,
     pub library_open: bool,
-    pub current_finish: Option<u32>,
+    pub current_finish: FinishTarget,
     pub finish_name: String,
     pub confirm_remove: bool,
     pub finish_widget: Option<crate::drawer::Widget>,
@@ -69,7 +138,7 @@ impl State {
         self.preview = false;
         self.glass_editor = false;
         self.library_open = false;
-        self.current_finish = None;
+        self.current_finish = FinishTarget::Shared;
         self.finish_name.clear();
         self.confirm_remove = false;
         self.finish_widget = None;
@@ -84,7 +153,7 @@ pub enum Edit {
     GlassTab(GlassTab),
     Library,
     OpenWidgetFinish(crate::drawer::Widget),
-    SelectFinish(Option<u32>),
+    SelectFinish(FinishTarget),
     FinishName(String),
     StoreFinish {
         copy: bool,

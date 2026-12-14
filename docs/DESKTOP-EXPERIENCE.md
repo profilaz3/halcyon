@@ -49,7 +49,9 @@ The first pass exposed search regressions for “icons” and “widget colors�
 
 The inherited finish summary follows saved visibility, so a widget hidden temporarily by another window can still be in the list. The shared accent picker stays in Themes to keep a single draft across widgets and COSMIC. 25 focused navigation and appearance tests passed, along with the two screen-wide search index checks.
 
-[Compact Appearance](screenshots/desktop-experience/appearance-directory-compact.png) · [Finish ownership](screenshots/desktop-experience/appearance-inheritance.png) · [Colors & typography](screenshots/desktop-experience/appearance-type.png)
+Following a desktop edit into Settings exposed a scope mismatch. Opening Glass finish from a widget now edits just that widget. **Follow** restores its linked or shared finish. Saved finishes and shared glass remain separate choices. The Weather test changes a tint, confirms Clock still uses Studio, restores the link, undoes that change and saves a copy. It also undoes the copy with the editor open. The editor offers a way back without silently switching to the shared target. Local edits leave snow and other wallpaper effects alone.
+
+[Weather only](screenshots/desktop-experience/finish-scope-weather.png) · [Compact Appearance](screenshots/desktop-experience/appearance-directory-compact.png) · [Finish ownership](screenshots/desktop-experience/appearance-inheritance.png) · [Colors & typography](screenshots/desktop-experience/appearance-type.png)
 
 ## 3. Interactive Home
 

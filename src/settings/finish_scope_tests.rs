@@ -1,0 +1,144 @@
+#[test]
+fn desktop_finish_opens_in_settings_without_changing_other_widgets() {
+    use crate::rain::{Effect, Glass, GlassMode};
+    use crate::settings::rain::{Edit, FinishTarget};
+    if desktop_test_child(
+        "desktop_finish_opens_in_settings_without_changing_other_widgets",
+        DesktopEnv {
+            app_config: true,
+            fixture: true,
+            ..Default::default()
+        },
+    ) {
+        return;
+    }
+    let old = Config::load().rain;
+    let mut shared = old.clone();
+    shared.enabled = true;
+    shared.effect = Effect::Lens;
+    let mut local = Glass::default().preset(GlassMode::Smoked);
+    local.tint = 40;
+    local.opacity = 45;
+    local.radius = Some(16);
+    let linked = Glass::default().preset(GlassMode::Crystal);
+    let studio = shared.finishes.insert("Studio", Some(linked), 30).unwrap();
+    let w = Widget::Weather;
+    for card in [w, Widget::Clock] {
+        shared.finishes.links.insert(card, studio);
+    }
+    let mut start = shared.clone();
+    start.finishes.set_individual(w, Some(local));
+    Config::save_rain(&old, &start).unwrap();
+    let (mut app, initial) = Settings::init(Core::default(), Page::Weather);
+    settle_settings(&mut app, initial);
+    let size = Size::new(1000., 830.);
+    send_settings(&mut app, Message::Resized(size));
+    let mut native = if std::env::var_os("HALCYON_RAIN_GPU_TEST").is_some() {
+        crate::native_test::Native::with_backend(size, "wgpu")
+    } else {
+        crate::native_test::Native::new(size)
+    };
+    let status = native_reveal(&app, &mut native, "choose-widget-finish");
+    let name = native.text_bounds(app.settings_view(), "Smoked · This widget only");
+    assert!(name.y < status.y + status.height + 10.);
+    native_click(&mut app, &mut native, "choose-widget-finish");
+    drive_wallpaper(&mut app);
+    assert_eq!(app.rain.current_finish, FinishTarget::Individual(w));
+    assert_eq!(app.rain.current_finish.read(&start).glass, Some(local));
+    assert_eq!(Config::load().rain, start);
+    native_click(&mut app, &mut native, "widget-glass-frosted");
+    drive_wallpaper(&mut app);
+    let saved = Config::load().rain;
+    assert_eq!(
+        saved.finishes.individual(w).unwrap().mode,
+        GlassMode::Frosted
+    );
+    let mut untouched = saved.clone();
+    untouched.finishes.set_individual(w, None);
+    assert_eq!(untouched, shared);
+    native_click(&mut app, &mut native, "customize-widget-glass");
+    native_click(&mut app, &mut native, "widget-glass-tab-tint");
+    native_click(&mut app, &mut native, "glass-tint-color");
+    send_settings(
+        &mut app,
+        Message::ColorWell(color_well::Message::Pick([0.8, 0.2, 0.6])),
+    );
+    drive_wallpaper(&mut app);
+    let dyed = Config::load().rain;
+    assert_eq!(
+        dyed.finishes.individual(w).unwrap().color,
+        Some([204, 51, 153])
+    );
+    assert_eq!(
+        dyed.finishes.linked(Widget::Clock).unwrap().glass,
+        Some(linked)
+    );
+    native.scroll(app.settings_view(), "settings-content", -10000.);
+    native.capture(
+        app.settings_view(),
+        &controls_theme(&app.config),
+        "finish-scope-weather",
+    );
+    native_click(&mut app, &mut native, "widget-glass-follow");
+    drive_wallpaper(&mut app);
+    assert_eq!(Config::load().rain, shared);
+    assert_eq!(app.rain.current_finish.read(&shared).glass, Some(linked));
+    send_settings(&mut app, Message::UndoDesktop);
+    drive_wallpaper(&mut app);
+    assert_eq!(Config::load().rain, dyed);
+
+    // Saving a copy must use the visible tint and preserve both links.
+    send_settings(&mut app, Message::Rain(Edit::FinishName("Berry".into())));
+    send_settings(&mut app, Message::Rain(Edit::StoreFinish { copy: true }));
+    drive_wallpaper(&mut app);
+    let library = Config::load().rain.finishes;
+    let id = app.rain.current_finish.saved().unwrap();
+    assert_eq!(library.entries[&id].glass, dyed.finishes.individual(w));
+    assert_eq!(library.links, shared.finishes.links);
+    native_click(&mut app, &mut native, "glass-edit-individual");
+    assert_eq!(app.rain.current_finish, FinishTarget::Individual(w));
+
+    // The library can lose the active entry when Undo removes the copy.
+    send_settings(
+        &mut app,
+        Message::Rain(Edit::SelectFinish(FinishTarget::Saved(id))),
+    );
+    send_settings(&mut app, Message::UndoDesktop);
+    drive_wallpaper(&mut app);
+    assert_eq!(Config::load().rain, dyed);
+    native_click(&mut app, &mut native, "glass-missing-back");
+    assert_eq!(app.rain.current_finish, FinishTarget::Individual(w));
+    assert_eq!(Config::load().rain, dyed);
+}
+
+#[test]
+fn finish_editor_does_not_turn_on_global_glass_or_replace_weather() {
+    use crate::rain::{Effect, Glass, GlassMode, Preferences};
+    use crate::settings::rain::FinishTarget;
+    for (enabled, effect) in [(false, Effect::Lens), (true, Effect::Snow)] {
+        let mut base = Preferences {
+            enabled,
+            effect,
+            ..Default::default()
+        };
+        let original = Glass::default().preset(GlassMode::Smoked);
+        let updated = Glass::default().preset(GlassMode::Crystal);
+        let saved = base.finishes.insert("Cloud", Some(original), 20).unwrap();
+        let w = Widget::Weather;
+        base.finishes.set_individual(w, Some(original));
+        for target in [FinishTarget::Saved(saved), FinishTarget::Individual(w)] {
+            let mut sample = target.read(&base);
+            assert_eq!(sample.active_glass(), Some(original));
+            sample.glass = Some(updated);
+            let next = target.store(&base, sample);
+            let mut expected = base.clone();
+            match target {
+                FinishTarget::Saved(_) => {
+                    expected.finishes.entries.get_mut(&saved).unwrap().glass = Some(updated)
+                }
+                _ => expected.finishes.set_individual(w, Some(updated)),
+            }
+            assert_eq!(next, expected);
+        }
+    }
+}
