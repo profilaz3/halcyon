@@ -6154,11 +6154,10 @@ impl Settings {
             wizard::Outcome::None => Task::none(),
             wizard::Outcome::Changed => self.after_desktop_change(),
             wizard::Outcome::Left => {
-                // Kept for later: nothing is written and it resumes from Recovery.
+                // The draft resumes from Recovery. Leave the desktop alone.
                 self.wizard = None;
                 self.setup_kept = true;
-                self.save(json!({"onboarded": true}));
-                self.record_notes_seen();
+                self.acknowledge_setup();
                 self.kept_note = Some((
                     "Setup choices kept. Your desktop stays as it is.".into(),
                     navigation::KeptTarget::SetupChoices,
@@ -6229,7 +6228,17 @@ impl Settings {
         if let Ok(store) = crate::desktop::DesktopStore::from_env() {
             wizard::Wizard::forget(&store);
         }
-        self.save(json!({"onboarded": true}));
+        self.acknowledge_setup();
+    }
+    fn acknowledge_setup(&mut self) {
+        match crate::desktop::actions::history_store()
+            .map_err(|error| error.to_string())
+            .and_then(|store| store.acknowledge_setup())
+            .and_then(|()| Config::try_load())
+        {
+            Ok(config) => self.config = config,
+            Err(error) => self.failed(error),
+        }
         self.record_notes_seen();
     }
     /// Closing the window on setup's ending is the same as Done: Apply

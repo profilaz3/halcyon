@@ -640,9 +640,12 @@ fn finishing_keeps_the_look_and_skip_leaves_the_desktop_alone() {
     assert_eq!(step(&app), wizard::Step::Ready);
     click(&mut app, &mut native, "wizard-apply");
     assert_eq!(step(&app), wizard::Step::Done);
+    let store = crate::desktop::actions::history_store().unwrap();
+    let setup = store.latest_change().unwrap().unwrap();
     click(&mut app, &mut native, "wizard-finish");
     assert!(app.wizard.is_none());
     assert_eq!(app.page, Page::Overview);
+    assert_eq!(store.latest_change().unwrap().unwrap().id, setup.id);
     assert!(
         matches!(
             app.profiles.home_entry().map(|entry| &entry.source),
@@ -661,8 +664,14 @@ fn finishing_keeps_the_look_and_skip_leaves_the_desktop_alone() {
     assert!(config.widget_visible(crate::drawer::Widget::Clock));
     assert!(!config.widget_visible(crate::drawer::Widget::Devbox));
     assert!(!config.glance.enabled && !config.glance.show_calendar);
-    // Finished setup isn't offered again on Home.
+    // Finished setup isn't offered again, even after undoing the look.
     assert!(!app.needs_setup());
+    assert!(config.onboarded);
+    store.undo_latest(&setup.id).unwrap();
+    let restored = Config::load();
+    assert_eq!(restored.appearance.family, None);
+    assert!(restored.onboarded);
+    assert_eq!(user(DOCK, "border_radius"), None);
 }
 
 #[test]
@@ -2246,16 +2255,16 @@ fn on04_done_points_to_changes(size: Size) {
     native.text_bounds(app.settings_view(), "Changed your mind later?");
     native.text_bounds(
         app.settings_view(),
-        "Undo this setup from Changes. You can also go back to your desktop from before Halcyon there.",
+        "Use Changes to undo setup or restore your desktop from before Halcyon.",
     );
     // Done has Finish where the other steps have Next.
     native.scroll(app.settings_view(), "wizard-body", 0.);
     let footer = native.bounds(app.settings_view(), "wizard-finish");
     let bounds = native.bounds(app.settings_view(), "wizard-done-changes");
-    let overflow = bounds.y + bounds.height - (footer.y - 60.);
-    if overflow > 0. {
-        native.scroll(app.settings_view(), "wizard-body", overflow);
-    }
+    assert!(
+        bounds.y + bounds.height < footer.y,
+        "recovery is visible: {bounds:?} vs {footer:?}"
+    );
     for (theme, name) in &themes {
         native.capture(
             app.settings_view(),
@@ -2563,6 +2572,12 @@ fn edge_handle_is_a_previewed_first_run_choice_and_can_be_left_alone() {
     click(&mut app, &mut native, "wizard-next");
     click(&mut app, &mut native, "wizard-next");
     assert_eq!(step(&app), wizard::Step::Ready);
+    assert!(
+        native
+            .try_bounds(app.settings_view(), "wizard-followups")
+            .is_none(),
+        "the weather city is already named in the editable summary"
+    );
     let handle = native.bounds(app.settings_view(), "preview-edge-handle");
     assert!(handle.width >= 2. && handle.height > 36., "{handle:?}");
     let toggle = native.bounds(app.settings_view(), "wizard-edge-handle");

@@ -982,6 +982,29 @@ impl DesktopStore {
         self.transact(patch, None, Operation::Apply, Record::Keep)
             .map(|committed| committed.change)
     }
+    /// Acknowledging first run is bookkeeping. Journal the single flag like
+    /// any other config write, but leave the user's last Undo intact.
+    pub(crate) fn acknowledge_setup(&self) -> Result<(), String> {
+        let path = self
+            .app_config()
+            .ok_or("Configuration directory unavailable")?;
+        let value = config::parse_config_text(config::read_config_text(path)?.as_deref())?;
+        let before = widget::get(&value, "/onboarded");
+        let seen = Some(serde_json::Value::Bool(true));
+        if before != seen {
+            let mut changed = WidgetPatch::new();
+            changed.set("/onboarded", before, seen)?;
+            self.transact(
+                &DesktopPatch::new(),
+                Some(&changed),
+                Operation::Apply,
+                Record::Keep,
+            )
+            .map_err(|error| error.to_string())?;
+        }
+        Ok(())
+    }
+
     /// Restores the values from before `change`, unless a touched key has
     /// changed since; then nothing is written. (In-memory Undo; the pages
     /// use the persistent `undo_latest`.)

@@ -450,7 +450,16 @@ impl Settings {
                 SOFT,
             ),
             cosmic::iced::widget::space().height(6.).into(),
-            scrollable(container(body).width(Length::Fill).padding([0, 18, 12, 0]))
+            scrollable(container(body).width(Length::Fill).padding([
+                0,
+                18,
+                if matches!(step, Screen::Ready | Screen::Bars | Screen::Done) {
+                    0
+                } else {
+                    12
+                },
+                0,
+            ]))
                 .id(cosmic::widget::Id::new("wizard-body"))
                 .height(Length::Fill)
                 .into(),
@@ -1104,14 +1113,21 @@ impl Settings {
         if applied.is_some() && wizard.bars.islands && !wizard.undone {
             parts.push(self.islands_activation_card());
         }
+        let mut preview = vec![
+            self.wizard_widget_preview(
+                wizard,
+                self.wizard_preview_height()
+                    .min((self.window.height - 366.).max(152.)),
+            ),
+            words("Your desktop now", 12., SOFT),
+        ];
         if applied.is_some_and(|applied| applied.changed) {
-            // Undo setup on this screen goes away when it closes; say where
-            // the way back lives afterwards.
-            parts.push(group(
+            // Keep the way back in view even after a long list of changes.
+            preview.push(group(
                 None,
                 vec![group_row(
                     "Changed your mind later?",
-                    "Undo this setup from Changes. You can also go back to your desktop from before Halcyon there.",
+                    "Use Changes to undo setup or restore your desktop from before Halcyon.",
                     button::standard("Show Changes")
                         .id("wizard-done-changes".into())
                         .on_press_maybe(
@@ -1144,10 +1160,7 @@ impl Settings {
             parts.push(group(Some("Later, if you like"), pending));
         }
         super::adaptive::columns(
-            column::with_children(vec![
-                self.wizard_widget_preview(wizard, self.wizard_preview_height()),
-                words("Your desktop now", 12., SOFT),
-            ])
+            column::with_children(preview)
             .spacing(8)
             .align_x(Alignment::Center)
             .into(),
@@ -1258,7 +1271,11 @@ impl Settings {
         let projected = wizard.widgets.config(&self.config);
         let pending = crate::settings::wizard::follow_up::Task::ALL
             .into_iter()
-            .filter(|task| task.needed(&projected, self.calendar.connection.connected()))
+            // The editable city row already explains missing weather.
+            .filter(|task| {
+                *task != crate::settings::wizard::follow_up::Task::Weather
+                    && task.needed(&projected, self.calendar.connection.connected())
+            })
             .map(|task| task.title())
             .collect::<Vec<_>>();
         if !pending.is_empty() {
