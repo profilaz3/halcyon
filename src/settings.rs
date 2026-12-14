@@ -1703,23 +1703,7 @@ impl cosmic::Application for Settings {
         app.arranging = app.canvas.is_some() && page == Page::Overview;
         let page_editor = app.open_page_editor(page);
         app.sync_activity_demo();
-        if matches!(
-            page,
-            Page::Home
-                | Page::Overview
-                | Page::DesktopProfiles
-                | Page::Themes
-                | Page::Appearance
-                | Page::DesktopDock
-                | Page::DesktopPanel
-                | Page::ActivityIsland
-                | Page::DesktopIcons
-                | Page::DesktopWindows
-                | Page::DesktopAppearance
-        ) || navigation::widget_of(page).is_some()
-        {
-            app.profiles.open_home();
-        }
+        app.sync_home_picture(page, true);
         let media = app.media_tasks();
         let icons = if page == Page::DesktopAppearance {
             app.open_icon_packs()
@@ -2622,6 +2606,13 @@ impl cosmic::Application for Settings {
             })
         });
         self.after_placement_change(placement);
+        // Choosing a monitor, unplugging it or returning from setup can
+        // change which output the canvas represents without a page change.
+        let task = if self.sync_home_picture(self.page, false) {
+            Task::batch([task, self.media_tasks()])
+        } else {
+            task
+        };
         if property != 0 {
             let failed = !native_writable
                 || self.error
@@ -4233,25 +4224,7 @@ impl Settings {
                         self.theme_instant = true;
                     }
                 }
-                if matches!(
-                    page,
-                    Page::Home
-                        | Page::Overview
-                        | Page::DesktopProfiles
-                        | Page::Themes
-                        | Page::Appearance
-                        | Page::DesktopDock
-                        | Page::DesktopPanel
-                        | Page::ActivityIsland
-                        | Page::DesktopIcons
-                        | Page::DesktopWindows
-                        | Page::DesktopAppearance
-                        | Page::DesktopWallpaper
-                        | Page::WeatherEffects
-                ) || navigation::widget_of(page).is_some()
-                {
-                    self.profiles.open_home();
-                }
+                self.sync_home_picture(page, true);
                 if matches!(
                     page,
                     Page::DesktopAutomation
@@ -6304,6 +6277,7 @@ impl Settings {
             self.desktop_icons.refresh();
         }
         self.profiles.refresh();
+        self.sync_home_picture(self.page, true);
         self.media_tasks()
     }
     /// A chosen color reaches its editor as the text its field received.
@@ -6346,6 +6320,47 @@ impl Settings {
                 .map(|message| cosmic::Application::update(self, message)),
         )
     }
+    /// Setup, Home and the individual editors all use this wallpaper.
+    /// Current data is read after an apply or Undo, even on the same page.
+    fn sync_home_picture(&mut self, page: Page, reload: bool) -> bool {
+        if self.wizard.is_none()
+            && !matches!(
+                page,
+                Page::Home
+                    | Page::Overview
+                    | Page::DesktopProfiles
+                    | Page::Themes
+                    | Page::AdaptiveLooks
+                    | Page::Appearance
+                    | Page::DesktopDock
+                    | Page::DesktopPanel
+                    | Page::ActivityIsland
+                    | Page::DesktopIcons
+                    | Page::DesktopWindows
+                    | Page::DesktopAppearance
+                    | Page::DesktopWallpaper
+                    | Page::WeatherEffects
+            )
+            && navigation::widget_of(page).is_none()
+        {
+            return false;
+        }
+        let output = self
+            .wizard
+            .as_ref()
+            .map(|wizard| wizard.widgets.target.as_str())
+            .filter(|output| !output.is_empty())
+            .or_else(|| {
+                self.placement
+                    .preview_snapshot()
+                    .display
+                    .as_ref()?
+                    .output
+                    .as_deref()
+            });
+        self.profiles.show_home_output(output, reload)
+    }
+
     fn open_page_editor(&mut self, page: Page) -> Task<Message> {
         if page == Page::Appearance && !self.native_worker_needed() {
             self.material_native = crate::desktop::actions::history_store()
@@ -6358,6 +6373,10 @@ impl Settings {
                 self.windows.open();
                 self.motion.open();
                 self.desktop.open();
+            }
+            // Going directly to a look should use the same local pins as Home.
+            Page::DesktopProfiles | Page::Themes | Page::AdaptiveLooks => {
+                self.desktop.read_for_preview();
             }
             // Each bar page shows its own bar; the island lives on the panel.
             Page::DesktopDock | Page::DesktopPanel | Page::ActivityIsland => {

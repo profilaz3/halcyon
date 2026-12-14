@@ -736,6 +736,42 @@ fn recovered_preset_selection_requires_review_and_preserves_included_parts() {
 }
 
 #[test]
+fn home_picture_tracks_the_preview_display_and_reuses_decoded_wallpapers() {
+    use crate::desktop::wallpaper::{self, BgColor, BgEntry, BgSource};
+    let desk = Desk::new("preview-on-secondary");
+    fs::write(desk.fixture.0.join("outputs"), "eDP-1\nDP-1\n").unwrap();
+    desk.fixture
+        .user(wallpaper::NAMESPACE, "same-on-all", "false");
+    desk.fixture
+        .user(wallpaper::NAMESPACE, "backgrounds", r#"["DP-1"]"#);
+    for (output, key, rgb) in [
+        ("all", "all", [0.1, 0.2, 0.3]),
+        ("DP-1", "output.DP-1", [0.8, 0.3, 0.2]),
+    ] {
+        let entry = BgEntry::new(output, BgSource::Color(BgColor::Single(rgb)));
+        desk.fixture
+            .user(wallpaper::NAMESPACE, key, &ron::to_string(&entry).unwrap());
+    }
+    let mut editor = desk.editor();
+    let original = desk.desktop();
+    assert!(editor.show_home_output(Some("DP-1"), false));
+    assert_eq!(editor.home_entry().unwrap().output, "DP-1");
+    let job = editor.take_jobs().pop().unwrap();
+    editor.update(job.run());
+    let external = editor.home_image().unwrap().clone();
+    assert!(!editor.show_home_output(Some("DP-1"), false));
+    assert!(editor.show_home_output(Some("eDP-1"), false));
+    assert_eq!(editor.home_entry().unwrap().output, "all");
+    let job = editor.take_jobs().pop().unwrap();
+    editor.update(job.run());
+    assert_ne!(editor.home_image(), Some(&external));
+    assert!(editor.show_home_output(Some("DP-1"), false));
+    assert_eq!(editor.home_image(), Some(&external));
+    assert!(editor.take_jobs().is_empty());
+    assert_eq!(original, desk.desktop());
+}
+
+#[test]
 fn home_snapshot_and_late_wallpaper_leave_preset_plan_and_desktop_untouched() {
     let desk = Desk::new("home-snapshot");
     let background = |color: &str| {

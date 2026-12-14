@@ -79,3 +79,9 @@ The [cover](../assets/previews/violet-hour-cover.jpg) is a capture of the native
 The original first screen showed a large preview and hid the controls for building a look. The new one keeps Wallpaper, Glass & weather, Dock and Panel next to the preview, with the name and optional description below it. Glass samples use the widget renderer. The picker makes it clear that changing glass replaces the shared weather effect and personal finishes still have priority.
 
 A blank look previously started from Clean desktop, a preset that hides widgets. It now starts empty. I also found two different choices highlighted for the same result and an inactive Undo beside the draft controls. Equivalent choices now share a selection. Undo, Redo and their keyboard shortcuts work on the draft while the editor is open. The combined studio run passed 15 checks, including keeping the desktop file untouched.
+
+### Display accuracy
+
+After finishing setup in the running app, Home still showed the previous wallpaper until I opened Wallpaper. The COSMIC file already held the right choice. The shared picture now refreshes on apply and Undo, and reads the effective background for the output being previewed. A new check switches between an external monitor with a private background and a laptop using the shared one. It verifies that returning to the external display reuses its image and makes no writes. Late results do not replace the current one.
+
+The setup preview now finds the bundled wallpaper for all four starter looks and respects a missing picture. Opening a theme or look directly also loads the local bar catalog. Six focused checks passed. I then resized all 36 destinations through five sizes in one Wayland session without another crash.

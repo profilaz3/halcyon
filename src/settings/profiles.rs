@@ -653,7 +653,8 @@ pub struct ProfilesEditor {
     backdrops: Vec<(BackdropKey, Option<Handle>)>,
     backdrop_pending: Option<(u64, BackdropKey)>,
     jobs: Vec<BackdropJob>,
-    /// The applied shared background used by Home's placement canvas.
+    /// The applied wallpaper for the display in the current preview.
+    home_output: Option<String>,
     home_background: Option<BackdropKey>,
     home_pending: Option<(u64, BackdropKey)>,
     backdrop_cancel: Option<tokio::sync::watch::Sender<bool>>,
@@ -908,6 +909,19 @@ impl ProfilesEditor {
         Ok(())
     }
 
+    /// Keep one display in memory. Repeated display events for the same
+    /// output must not trigger another disk read or decode.
+    pub(super) fn show_home_output(&mut self, output: Option<&str>, reload: bool) -> bool {
+        let changed = self.home_output.as_deref() != output;
+        if changed {
+            self.home_output = output.map(str::to_owned);
+        }
+        if changed || reload {
+            self.open_home();
+        }
+        changed || reload
+    }
+
     /// Home only needs the applied wallpaper. Avoid loading the theme, bars
     /// and a second widget config for this canvas. The preset plan is untouched.
     pub fn open_home(&mut self) {
@@ -918,9 +932,13 @@ impl ProfilesEditor {
             self.home_background = None;
             return;
         };
+        let target = self
+            .home_output
+            .clone()
+            .map_or(wallpaper::Target::Shared, wallpaper::Target::Output);
         let background = wallpaper::WallpaperDraft::load(store)
             .ok()
-            .and_then(|draft| match draft.effective(&wallpaper::Target::Shared) {
+            .and_then(|draft| match draft.effective(&target) {
                 crate::desktop::panels::Setting::Known(entry) => {
                     Some(BackdropKey::unanalysed(entry))
                 }
@@ -952,8 +970,7 @@ impl ProfilesEditor {
         });
         self.retire_backdrop_jobs();
     }
-    /// The current shared background's picture, when it has one.
-    /// The wallpaper the Home picture shows, drawn or not yet.
+    /// The current preview display's wallpaper, drawn or not yet.
     pub fn home_entry(&self) -> Option<&BgEntry> {
         Some(&self.home_background.as_ref()?.entry)
     }

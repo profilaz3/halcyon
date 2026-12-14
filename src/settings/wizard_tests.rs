@@ -643,6 +643,15 @@ fn finishing_keeps_the_look_and_skip_leaves_the_desktop_alone() {
     click(&mut app, &mut native, "wizard-finish");
     assert!(app.wizard.is_none());
     assert_eq!(app.page, Page::Overview);
+    assert!(
+        matches!(
+            app.profiles.home_entry().map(|entry| &entry.source),
+            Some(crate::desktop::wallpaper::BgSource::Path(path))
+                if path.file_stem().is_some_and(|stem| stem == "halcyon-focus")
+        ),
+        "Home must show the wallpaper just applied, got {:?}",
+        app.profiles.home_entry()
+    );
     let config = Config::load();
     assert_eq!(
         config.appearance.family,
@@ -2507,7 +2516,21 @@ fn switching_looks_replaces_only_automatic_widget_choices() {
     assert!(!widgets(&app).pending);
 
     choose(&mut app, "calm");
-    choose(&mut app, "violet-hour");
+    for (id, wallpaper) in [
+        ("racing-orange", "racing-orange"),
+        ("tidal-jade", "halcyon-calm"),
+        ("dune-paper", "halcyon-paper"),
+        ("violet-hour", "halcyon-evening"),
+    ] {
+        choose(&mut app, id);
+        let shown = app.wizard_wallpaper(app.wizard.as_ref().unwrap()).unwrap();
+        assert_eq!(
+            shown.id(),
+            view::profiles::bundled_handle(wallpaper).unwrap().id(),
+            "{id}"
+        );
+        assert!(!widgets(&app).pending, "{id}");
+    }
     assert_eq!(widgets(&app).active(), original.active());
     assert!(
         !widgets(&app).pending,

@@ -974,10 +974,17 @@ impl Settings {
     }
 
     /// The wallpaper setup shows: the chosen look's, else the desktop's.
-    pub(super) fn wizard_wallpaper(&self, wizard: &Wizard) -> Option<Handle> {
+    pub(in crate::settings) fn wizard_wallpaper(&self, wizard: &Wizard) -> Option<Handle> {
         wizard
             .look
-            .and_then(|id| super::profiles::look_image(id))
+            .filter(|id| !self.profiles.picture_missing(id))
+            .and_then(|id| {
+                super::profiles::look_image(id).or_else(|| {
+                    let preset = self.profiles.presets().iter().find(|p| p.id == id)?;
+                    super::profiles::bundled_name(&preset.profile)
+                        .and_then(super::profiles::bundled_handle)
+                })
+            })
             .or_else(|| self.profiles.home_image().cloned())
             .or_else(|| backdrop(false))
     }
