@@ -1361,6 +1361,8 @@ impl WeatherPreferences {
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct ClockPreferences {
+    /// Let the desktop receive clicks even over the time. Explicit buttons still work.
+    pub click_through: bool,
     pub format_24h: bool,
     pub show_date: bool,
     pub alignment: ClockAlignment,
@@ -1378,6 +1380,7 @@ pub struct ClockPreferences {
 impl Default for ClockPreferences {
     fn default() -> Self {
         Self {
+            click_through: false,
             format_24h: true,
             show_date: true,
             alignment: ClockAlignment::Left,

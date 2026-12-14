@@ -395,7 +395,10 @@ impl Settings {
             split(
                 if compact { label("Starter looks", 15., FG) }
                 else { section_title("Starter looks", "Preview a wallpaper and matching style.") },
-                button::text(if compact { "All looks" } else { "Browse all looks" })
+                button::custom(text::body(if compact { "All looks" } else { "Browse all looks" }))
+                    .name("Browse all looks")
+                    .class(cosmic::theme::Button::Text)
+                    .padding([6, 8])
                     .id("home-looks".into())
                     .on_press(Message::Page(Page::DesktopProfiles))
                     .into(),
@@ -1560,10 +1563,27 @@ impl Settings {
                     cosmic::widget::tooltip::Position::Top,
                 ).into()
             });
-            rows.push(split(
-                detail_state("Keep a wallpaper color", "Stays the same if you change the picture"),
-                row::with_children(swatches.collect::<Vec<_>>())
-                    .spacing(6).wrap().vertical_spacing(6).into(),
+            rows.push(self.search_target(
+                "appearance-wallpaper-color",
+                split(
+                    detail_state("Keep a wallpaper color", "Stays the same if you change the picture"),
+                    row::with_children(swatches.collect::<Vec<_>>())
+                        .spacing(6).wrap().vertical_spacing(6).into(),
+                ),
+            ));
+        } else if self.search_selected == Some(crate::settings::navigation::KEEP_WALLPAPER_COLOR) {
+            // The source can be neutral or still loading. Search should
+            // land on an explanation even when there are no swatches.
+            rows.push(self.search_target(
+                "appearance-wallpaper-color",
+                detail_state(
+                    "Keep a wallpaper color",
+                    if neutral {
+                        "This picture has no strong colors. Choose Custom above to set your own."
+                    } else {
+                        "No suggestions available yet. Choose Custom above to set your own color."
+                    },
+                ),
             ));
         }
         if let Some(text) = &self.profiles.custom {

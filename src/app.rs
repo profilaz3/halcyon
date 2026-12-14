@@ -2025,23 +2025,21 @@ impl Cards {
                     };
                 }
                 if self.menu.is_some_and(|(menu, _)| menu == id) {
-                    if self.finish_menu.open && key == cosmic::iced::keyboard::Key::Named(cosmic::iced::keyboard::key::Named::Tab) {
-                        use cosmic::iced::advanced::widget::operation::{focusable, scoped};
-                        return if modifiers.shift() {
-                            cosmic::iced::runtime::task::widget(scoped(finish_menu::SCOPE.into(), focusable::focus_previous()))
-                        } else {
-                            cosmic::iced::runtime::task::widget(scoped(finish_menu::SCOPE.into(), focusable::focus_next()))
-                        };
-                    }
-                    if matches!(
-                        key,
-                        cosmic::iced::keyboard::Key::Named(
-                            cosmic::iced::keyboard::key::Named::Escape
-                        )
-                    ) {
-                        return self.close_widget_menu();
-                    }
-                    return Task::none();
+                    use cosmic::iced::advanced::widget::operation::{focusable, scoped};
+                    use cosmic::iced::keyboard::{Key, key::Named};
+                    let back = match key {
+                        Key::Named(Named::Escape) => return self.close_widget_menu(),
+                        Key::Named(Named::Tab) => modifiers.shift(),
+                        Key::Named(Named::ArrowUp) if !self.finish_menu.open => true,
+                        Key::Named(Named::ArrowDown) if !self.finish_menu.open => false,
+                        _ => return Task::none(),
+                    };
+                    let scope = finish_menu::SCOPE.into();
+                    return if back {
+                        cosmic::iced::runtime::task::widget(scoped(scope, focusable::focus_previous()))
+                    } else {
+                        cosmic::iced::runtime::task::widget(scoped(scope, focusable::focus_next()))
+                    };
                 }
                 match drawer::DrawerKey::from_key(&key, modifiers) {
                     Some(key) if id == self.ids[2] => self.drawer_key(key),
@@ -2537,12 +2535,21 @@ impl Cards {
                 } else {
                     Task::none()
                 };
+                // The move buttons use compact row indices. Retire the menu
+                // if a monitor change would give an index a different meaning.
+                let targets = self.menu.map(|(_, widget)| (widget, self.menu_displays(widget)));
                 self.displays.update(event, output);
+                let close_menu = if targets.is_some_and(|(w, old)| old != self.menu_displays(w)) {
+                    self.close_widget_menu()
+                } else {
+                    Task::none()
+                };
                 let (count, largest) = self.displays.summary();
                 crate::usage::system::displays(count, largest);
                 let migration = self.reconcile_output();
                 Task::batch([
                     migration,
+                    close_menu,
                     close_peek,
                     self.automation_displays(),
                     self.identity_scan(),

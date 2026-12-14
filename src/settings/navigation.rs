@@ -425,6 +425,13 @@ pub(super) const ACCENT_COLOR: SearchHit = hit(
     false,
 )
 .at("appearance-accent");
+pub(super) const KEEP_WALLPAPER_COLOR: SearchHit = hit(
+    Page::Themes,
+    "Keep a wallpaper color",
+    "fixed accent swatches suggestions pick picture colour",
+    false,
+)
+.at("appearance-wallpaper-color");
 pub(super) const WIDGET_STYLE: SearchHit = hit(
     Page::Themes,
     "Widget style",
@@ -633,6 +640,7 @@ const SEARCH: &[SearchHit] = &[
     hit(Page::Themes, "Blueprint", "drafting cyan square ink blue style", false)
         .open(SearchOpen::Styles).at("preset-theme-blueprint"),
     ACCENT_COLOR,
+    KEEP_WALLPAPER_COLOR,
     hit(
         Page::Themes,
         "Use these colors in apps",
@@ -863,6 +871,8 @@ const SEARCH: &[SearchHit] = &[
     )
     .names_page(),
     DEVICES,
+    hit(Page::Devices, "Hide device names", "battery bluetooth privacy", false)
+        .at("devices-hide-names"),
     MESSAGES,
     MESSAGES_TEXT,
     hit(
@@ -875,6 +885,8 @@ const SEARCH: &[SearchHit] = &[
     LOCAL_FOLDER,
     hit(Page::Folder, "Show hidden files", "dotfiles folder visibility", false),
     DATA_TILES,
+    hit(Page::Tiles, "Show last update", "data tiles last updated timestamp age", false)
+        .at("tiles-show-updated"),
     hit(Page::Tiles, "Your tiles", "data tiles list remove", false).at("tiles-list"),
     hit(Page::Tiles, "Add a tile", "data tile json file field template gauge progress graph", false)
         .at("tiles-add"),
@@ -1241,6 +1253,8 @@ const ROWS: &[SearchHit] = &[
     hit(Page::Calendar, "Sync and sign-in setup", "", false),
     hit(Page::Calendar, "Tomorrow", "", false),
     hit(Page::Clock, "24-hour time", "clock format 12-hour", false).at("clock-time-format"),
+    hit(Page::Clock, "Pass clicks through clock faces", "click-through right click edit menu pointer mouse glance", false)
+        .at("clock-click-through"),
     hit(Page::Clock, "Alignment", "", false),
     hit(Page::Clock, "Font", "typeface clock font", false),
     SCENE_COVERS_CLOCK,

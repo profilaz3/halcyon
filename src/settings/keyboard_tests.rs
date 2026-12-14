@@ -691,3 +691,75 @@ fn home_tiles_take_tab_space_and_enter() {
     }
     assert_eq!(app.page, Page::DesktopProfiles);
 }
+
+#[test]
+fn desktop_content_switches_are_named_and_undoable_from_settings() {
+    use crate::settings::tests::{send_settings, settle_settings};
+    if child("desktop_content_switches_are_named_and_undoable_from_settings") {
+        return;
+    }
+    let (mut app, initial) = Settings::init(Core::default(), Page::Overview);
+    settle_settings(&mut app, initial);
+    send_settings(&mut app, Message::Resized(SIZE));
+    let mut native = Native::new(SIZE);
+    for (page, title, widget, key) in [
+        (
+            Page::Clock,
+            "Pass clicks through clock faces",
+            Widget::Clock,
+            "click_through",
+        ),
+        (
+            Page::Devices,
+            "Hide device names",
+            Widget::Devices,
+            "hide_names",
+        ),
+        (
+            Page::Tiles,
+            "Show last update",
+            Widget::Tiles,
+            "show_updated",
+        ),
+    ] {
+        send_settings(&mut app, Message::Page(page));
+        assert!(
+            native
+                .a11y(app.settings_view())
+                .iter()
+                .any(|(role, label, _)| *role == Role::Switch && label.as_deref() == Some(title))
+        );
+        let read = || {
+            let cfg = Config::load();
+            match widget {
+                Widget::Clock => cfg.clock.click_through,
+                Widget::Devices => cfg.devices.hide_names,
+                _ => cfg.tiles.show_updated,
+            }
+        };
+        assert!(!read());
+        tab_to(&app, &mut native, title);
+        let (messages, status) = key_on(&app, &mut native, space());
+        assert_eq!(status, Status::Captured);
+        assert!(
+            matches!(&messages[..],
+                [Message::Tools(tools::Message::Option(w, name, value))]
+                    if *w == widget && *name == key && value.as_bool() == Some(true)
+            ) || (widget == Widget::Clock && matches!(&messages[..], [Message::ClockClickThrough(true)])),
+            "{messages:?}"
+        );
+        for message in messages {
+            send_settings(&mut app, message);
+        }
+        assert!(read(), "{key} must survive reload");
+        if widget == Widget::Devices {
+            let text = native.all_text(app.settings_view());
+            assert!(!text.iter().any(|line| line.contains("Pixel 8")));
+        }
+        send_settings(&mut app, Message::UndoDesktop);
+        assert!(
+            !read(),
+            "{key} should be undoable without enabling the widget"
+        );
+    }
+}

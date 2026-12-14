@@ -632,23 +632,27 @@ impl Cards {
                 if !self.config.widget_visible(widget) || !self.widget_available(widget) {
                     return Vec::new();
                 }
-                self.config
-                    .recipes
-                    .clock
-                    .as_ref()
-                    .and_then(|r| {
-                        let r = super::recipe::shown(r, &self.config);
-                        super::recipe::action_rect(&r, self.widget_size(widget))
-                    })
-                    .map(|r| [r[0] + m.round() as u32, r[1] + m.round() as u32, r[2], r[3]])
-                    .into_iter()
-                    .collect()
+                let size = self.widget_size(widget);
+                let mut zones = Vec::new();
+                if let Some(recipe) = &self.config.recipes.clock {
+                    let shown = super::recipe::shown(recipe, &self.config);
+                    if self.config.clock.click_through {
+                        zones.extend(super::recipe::action_rect(&shown, size));
+                    } else {
+                        zones.extend(crate::widget_presentation::input_rect([0., 0.], size, size));
+                    }
+                } else if !self.config.clock.click_through {
+                    let frame = super::clock::Presentation::new(&self.config)
+                        .frame(self.clock_at.naive_local(), size);
+                    zones.extend(frame.menu_zone());
+                }
+                zones.into_iter().map(|[x, y, w, h]| [x + mi, y + mi, w, h]).collect()
             }
-            Widget::Glance => self
-                .glance_input_rects()
-                .into_iter()
-                .map(|r| [r[0] + m.round() as u32, r[1] + m.round() as u32, r[2], r[3]])
-                .collect(),
+            Widget::Glance => {
+                let mut zones = self.glance_input_rects();
+                zones.extend(self.glance_clock_menu_zone());
+                zones.into_iter().map(|[x, y, w, h]| [x + mi, y + mi, w, h]).collect()
+            }
             _ if self.custom_layout() => {
                 if self.config.widget_visible(widget) && self.widget_available(widget) {
                     let size = self.widget_size(widget);
@@ -2276,7 +2280,7 @@ impl Cards {
         let fallback = self.surface_of(widget);
         let reader = self.reading_window.filter(|(_, w)| *w == widget && path.is_some());
         let (parent, at) = match POINTER.lock().ok().and_then(|pointer| *pointer) {
-            Some((id, at)) if self.ids.contains(&id) || reader == Some((id, widget)) => (id, at),
+            Some((id, at)) if id == fallback || reader == Some((id, widget)) => (id, at),
             _ => (fallback, Point::new(16., 16.)),
         };
         self.menu_checkout = path.map(|path| MenuCheckout {
@@ -2288,11 +2292,15 @@ impl Cards {
         let id = window::Id::unique();
         self.menu = Some((id, widget));
         let rows = self.widget_menu_items(widget).len() as u32;
-        let height = MENU_ROW * rows + MENU_PADDING * 2;
+        // Keep one grabbed surface. Changing the protocol size requires
+        // xdg_popup.reposition (v3) and disconnects a client on v1/v2.
+        // Only the visible menu receives input inside this footprint.
+        let height = (MENU_ROW * rows + MENU_PADDING * 2).max(finish_menu::HEIGHT);
+        let width = finish_menu::WIDTH.max(MENU_WIDTH);
         let mut positioner = SctkPositioner {
-            size: Some((MENU_WIDTH, height)),
+            size: Some((width, height)),
             size_limits: cosmic::iced::Limits::NONE
-                .width(MENU_WIDTH as f32)
+                .width(width as f32)
                 .height(height as f32),
             anchor_rect: cosmic::iced::Rectangle {
                 x: at.x as i32,
@@ -2305,19 +2313,41 @@ impl Cards {
             // Slide, then flip, to stay on screen near the pointer.
             constraint_adjustment: 15,
             offset: (0, 0),
-            reactive: true,
+            reactive: false,
         };
-        if parent == fallback && (widget.floating() || self.custom_layout()) {
-            // Keep the widget visible while editing. Resizing the existing
-            // popup then preserves its anchor, keyboard focus and pointer grab.
+        if parent == fallback {
+            // Choose the side with enough space for the editor, so its compact
+            // menu stays adjacent even when the widget is on the right.
             let [w, h] = self.widget_size(widget);
             let (margin, _) = self.shadow_px();
-            positioner.anchor_rect = cosmic::iced::Rectangle {
-                x: margin, y: margin, width: w as i32, height: h as i32,
+            let beside = widget == Widget::Clock || widget.floating() || self.custom_layout();
+            let (y, height) = if beside {
+                (margin, h as i32)
+            } else {
+                // For a column, stay level with the card that was clicked.
+                (at.y as i32, 1)
             };
-            positioner.anchor = PopupAnchor::Right;
-            positioner.gravity = Gravity::Right;
-            positioner.offset = (5, 0);
+            positioner.anchor_rect = cosmic::iced::Rectangle {
+                x: margin, y, width: w as i32, height,
+            };
+            let left = if beside {
+                let [x, _] = self.placed_position(widget);
+                let room = self.widget_screen(widget)[0] - x - w;
+                room < width as f32 + 8. && x > room
+            } else {
+                widget != Widget::Calendar
+            };
+            if left {
+                positioner.anchor = PopupAnchor::Left;
+                positioner.gravity = Gravity::Left;
+                positioner.offset = (-8, 0);
+                self.finish_menu.align = Some(Alignment::End);
+            } else {
+                positioner.anchor = PopupAnchor::Right;
+                positioner.gravity = Gravity::Right;
+                positioner.offset = (8, 0);
+                self.finish_menu.align = Some(Alignment::Start);
+            }
             positioner.constraint_adjustment = 7;
         }
         let popup = get_popup(SctkPopupSettings {
@@ -2378,8 +2408,20 @@ impl Cards {
             .iter()
             .filter_map(|output| {
                 let name = output.name()?;
-                (Some(name) != here && self.displays.unique(name).is_some())
-                    .then(|| (name.to_string(), output.display_name()))
+                if Some(name) == here || self.displays.unique(name).is_none() {
+                    return None;
+                }
+                let title = output.display_name();
+                // Two monitors may report the same model. The connector is
+                // shorter and unambiguous in the compact menu in that case.
+                let label = if title.chars().count() > 16
+                    || outputs.iter().any(|o| o.name() != Some(name) && o.display_name() == title)
+                {
+                    name.to_owned()
+                } else {
+                    title
+                };
+                Some((name.to_owned(), label))
             })
             .take(3)
             .collect()
@@ -2441,16 +2483,37 @@ impl Cards {
         Task::batch([close, next])
     }
     pub(super) fn widget_menu_view(&self, widget: Widget) -> Element<'_, Message> {
-        if self.finish_menu.open {
-            return self.widget_edit_view(widget);
-        }
+        // The transparent margin acts like a click outside the popup.
+        // A press on blank space within the panel must keep editing open.
+        let close = Message::WidgetMenuPick(MenuPick::Finish(finish_menu::Edit::Done));
+        let dismiss = mouse_area(cosmic::widget::space().width(Length::Fill).height(Length::Fill))
+            .on_press(close.clone())
+            .on_right_press(close);
+        let panel = if self.finish_menu.open {
+            container(self.widget_edit_view(widget))
+                .width(finish_menu::WIDTH as f32)
+                .height(self.edit_height(widget) as f32)
+        } else {
+            container(self.widget_menu_choices(widget))
+                .width(MENU_WIDTH as f32)
+        };
+        let anchored = self.finish_menu.align.is_some() && !self.finish_menu.open;
+        let visible = container(opaque(panel))
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .align_x(self.finish_menu.align.unwrap_or(Alignment::Start))
+            .align_y(if anchored { Alignment::Center } else { Alignment::Start });
+        stack([dismiss.into(), visible.into()]).into()
+    }
+    fn widget_menu_choices(&self, widget: Widget) -> Element<'_, Message> {
         let item = |label: String, id: &'static str, pick: MenuPick| -> Element<'_, Message> {
             cosmic::widget::button::custom(
-                container(text::body(label))
+                container(text::body(label.clone()))
                     .height(Length::Fill)
                     .align_y(Alignment::Center),
             )
             .id(id.into())
+            .name(label)
             .class(cosmic::theme::Button::MenuItem)
             .padding([0, 12])
             .width(Length::Fill)
@@ -2463,9 +2526,10 @@ impl Cards {
             .into_iter()
             .map(|(name, id, pick)| item(name, id, pick));
         container(column::with_children(choices))
+            .id(finish_menu::SCOPE)
             .padding(MENU_PADDING as u16)
             .width(Length::Fill)
-            .height(Length::Fill)
+            .height(Length::Shrink)
             .class(cosmic::theme::Container::Dropdown)
             .into()
     }
@@ -3535,6 +3599,8 @@ mod tests {
         let rects = cards.card_input_rects(Widget::Weather);
         assert_eq!(rects, vec![[mi.max(0) as u32, mi.max(0) as u32, 480, 320]]);
         assert!(rects[0][2] < 480 + mu || mu == 0);
+        assert!(!cards.card_input_rects(Widget::Clock).is_empty());
+        cards.config.clock.click_through = true;
         assert!(cards.card_input_rects(Widget::Clock).is_empty());
         // The default right column: only the band its cards fill, so the
         // rest of the full-height surface passes clicks to the tools.

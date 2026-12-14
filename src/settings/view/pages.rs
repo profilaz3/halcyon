@@ -103,16 +103,23 @@ impl Settings {
         } else {
             blurb.to_owned()
         };
+        let visibility = if self.config.widget_host(widget) != widget {
+            "Show in Daily overview"
+        } else {
+            "Show on desktop"
+        };
         split(
             heading(title, &caption),
             row::with_children(vec![
                 status.button(widget, self.busy),
-                label(if self.config.widget_host(widget) != widget {
-                    "Show in Daily overview"
-                } else { "Show on desktop" }, 12., MUTED),
-                toggler(selected)
-                    .on_toggle(move |visible| Message::Widget(widget, visible))
-                    .into(),
+                label(visibility, 12., MUTED),
+                focus::control(
+                    Some(format!("{title} · {visibility}")),
+                    Some(selected),
+                    toggler(selected)
+                        .on_toggle(move |visible| Message::Widget(widget, visible))
+                        .into(),
+                ),
             ])
             .spacing(8)
             .align_y(Alignment::Center)
@@ -239,10 +246,18 @@ impl Settings {
         let controls: Element<'_, Message> = if on {
             row::with_children(vec![
                 container(status.button(widget, self.busy)).center_x(112.).into(),
-                container(toggle.width(Length::Shrink)).id(id).into(),
+                container(focus::control(
+                    Some(format!("Show {}", widget.title())),
+                    Some(on),
+                    toggle.width(Length::Shrink).into(),
+                )).id(id).into(),
             ]).spacing(16).align_y(Alignment::Center).into()
         } else {
-            container(toggle.label("Show").width(176.)).id(id).into()
+            container(focus::control(
+                Some(format!("Show {}", widget.title())),
+                Some(on),
+                toggle.label("Show").width(176.).into(),
+            )).id(id).into()
         };
         row::with_children(vec![
             button::custom(
@@ -1789,6 +1804,15 @@ impl Settings {
                 ),
             ),
             switch("Show the date", "", clock.show_date, Message::ClockDate),
+            self.search_target(
+                "clock-click-through",
+                switch(
+                    "Pass clicks through clock faces",
+                    "Send clicks to the desktop. You can still edit the clock from Home.",
+                    clock.click_through,
+                    Message::ClockClickThrough,
+                ),
+            ),
         ];
         let scene_row = clock.depth || self.picture_wallpaper();
         let mut face_rows: Vec<Element<'_, Message>> = Vec::new();

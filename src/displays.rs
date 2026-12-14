@@ -20,7 +20,7 @@ pub fn built_in(connector: &str) -> bool {
 pub fn display_name(connector: &str, model: Option<&str>) -> String {
     let model = model
         .map(str::trim)
-        .filter(|m| !m.is_empty() && *m != connector);
+        .filter(|m| valid_name(m) && *m != connector && !m.eq_ignore_ascii_case("unknown"));
     match model {
         _ if built_in(connector) => "Built-in display".into(),
         Some(model) => model.into(),
@@ -299,6 +299,8 @@ mod tests {
         assert_eq!(display_name("eDP-1", Some("0x0A2B")), "Built-in display");
         assert_eq!(display_title("eDP-1", None), "Built-in display · eDP-1");
         assert_eq!(display_name("DP-2", Some(" Dell U2723QE ")), "Dell U2723QE");
+        assert_eq!(display_name("DP-2", Some(" Unknown ")), "DP-2");
+        assert_eq!(display_title("HDMI-A-1", Some("unknown")), "HDMI-A-1");
         assert_eq!(
             display_title("DP-2", Some("Dell U2723QE")),
             "Dell U2723QE · DP-2"

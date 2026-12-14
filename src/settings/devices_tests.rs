@@ -119,11 +119,11 @@ fn devices_widget_is_off_until_chosen_and_renders_full_and_empty() {
         {
             let _style = crate::widget_style::scope(&styled(true));
             for list in [&full, &four] {
-                let grid = crate::tools::cards::devices_grid(list, dims[0], dims[1]);
+                let grid = crate::tools::cards::devices_grid(list, dims[0], dims[1], false);
                 assert_eq!(grid.shown, list.len(), "{label} {grid:?}");
                 assert!(grid.tile_height() <= dims[1], "{label} {grid:?}");
             }
-            ring[i] = crate::tools::cards::devices_grid(&full, dims[0], dims[1]).ring;
+            ring[i] = crate::tools::cards::devices_grid(&full, dims[0], dims[1], false).ring;
         }
         for (theme, shade) in [
             (cosmic::Theme::light(), "light"),
@@ -153,7 +153,7 @@ fn devices_widget_is_off_until_chosen_and_renders_full_and_empty() {
                 // measured in the card's own fonts, as the card measures.
                 let shown: Vec<String> = {
                     let _style = crate::widget_style::scope(&config);
-                    let grid = crate::tools::cards::devices_grid(list, dims[0], dims[1]);
+                    let grid = crate::tools::cards::devices_grid(list, dims[0], dims[1], false);
                     list.iter()
                         .map(|device| {
                             crate::tools::cards::devices_fitted(

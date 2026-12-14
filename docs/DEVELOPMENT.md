@@ -9,7 +9,7 @@
 
 How Halcyon (formerly Desktop Cards; the code and paths still use that name until the rename) is built and how its parts work. For what it is and how to install it, see the [README](../README.md). It ships thirteen wallpapers: seven Halcyon scenes and six procedural palette gradients (see [ASSETS.md](../ASSETS.md)).
 
-The clock and selected cards stay above the wallpaper and below application windows. The default layout places Clock in the upper-left corner; it lets pointer input pass through. Calendar has its own interactive surface, vertically centered on the left in the default layout. Weather, Devbox and Projects form an independently centered right column by default. All five widgets can also be positioned freely in the desktop arrangement editor. Only the control sidebar slides in, over the cards and application windows; revealing it does not move any widget. Normal desktop surfaces never take keyboard focus or reserve screen space. The arrangement editor temporarily takes focus until Save or Cancel.
+The clock and selected cards stay above the wallpaper and below application windows. The default layout places Clock in the upper-left corner. Right-click the clock face to edit it. The unused margins of a bare clock let clicks pass through. Turn on **Pass clicks through clock faces** in Clock settings to extend this to the face itself. Calendar has its own interactive surface, vertically centered on the left in the default layout. Weather, Devbox and Projects form an independently centered right column by default. All five widgets can also be positioned freely in the desktop arrangement editor. Only the control sidebar slides in, over the cards and application windows; revealing it does not move any widget. Normal desktop surfaces never take keyboard focus or reserve screen space. The arrangement editor temporarily takes focus until Save or Cancel.
 
 Each widget has its own refresh interval in Settings. Defaults are three seconds for Devbox, thirty seconds for Projects, five minutes for Calendar, fifteen minutes for Weather, and one minute for Clock. Clock updates align to the wall-clock minute; Calendar highlights and midnight changes continue locally even with a long Google refresh interval. Failed updates retain the last successful data. Calendar and Projects show the stale state; Weather keeps its last reading without saved-data labels or timestamps. Weather uses Open-Meteo, Celsius and km/h, and the city chosen in Settings.
 
@@ -304,7 +304,7 @@ Weather also keeps an atomic, location-checked cache in `~/.cache/cosmic-desktop
 so the last successful forecast survives an app restart. Weather attribution remains available in Settings. Saved forecasts use their actual dates instead of relabeling stale
 forecast days as Today/Tomorrow. The native Clock surface is created after Calendar in the
 bottom layer, preventing Calendar's full-height COSMIC backdrop from covering the clock.
-Clock remains click-through and all cards remain below application windows.
+Clock and all other cards stay below application windows. In Arrange, the editor owns the pointer regions and the desktop cards release them.
 Desktop surfaces disable automatic compositor blur so transparent clock areas and rounded card corners do not produce rectangular backdrops.
 
 Generate wallpapers with `scripts/wallpapers.py`, using Python with numpy and Pillow. The supplied wallpapers were generated from the source; they contain no baked-in widgets or text.

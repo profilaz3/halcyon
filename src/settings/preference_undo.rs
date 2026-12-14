@@ -110,6 +110,7 @@ fn message_scope(config: &Config, message: &Message) -> Vec<String> {
         }
         Message::ClockFormat(_) => add(&["clock", "format_24h"]),
         Message::ClockDate(_) => add(&["clock", "show_date"]),
+        Message::ClockClickThrough(_) => add(&["clock", "click_through"]),
         Message::WeatherLayout(_) => add(&["weather", "layout"]),
         Message::WeatherOutlookPart(part, _) => add(&["weather", part.key()]),
         Message::WeatherDewPoint(_) => add(&["weather", "show_dew_point"]),

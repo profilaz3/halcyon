@@ -35,6 +35,8 @@ The first review found low-contrast text in the dark popup, a scrollbar over Cal
 
 77 focused tests passed, including all 14 widget menus and their configuration keys, named finish recovery, size presets, keyboard cancellation and display arrangement. Native light and dark captures are below. Keyboard and popup placement still merit a hands-on check with several physical monitors and a screen reader.
 
+A compositor test found a crash on older Wayland servers when the editor resized a popup. The menu and editor now share a fixed surface and the visible panel adapts within it. Arrow keys and Enter reach the editor. The time on a bare clock is a right-click target and its unused margins pass clicks through. To restore full click-through for clock faces, use **Clock → Pass clicks through clock faces**. The seven faces, keyboard operation, dismissal, connected display labels and the saved preference have regression coverage.
+
 [Appearance](screenshots/desktop-experience/music-finish-on-desktop.png) · [Fine-tune](screenshots/desktop-experience/edit-weather-tune.png) · [Calendar content](screenshots/desktop-experience/edit-calendar-content.png) · [Projects content](screenshots/desktop-experience/edit-projects-content.png) · [Size & move](screenshots/desktop-experience/edit-weather-layout.png)
 
 ## 2. Appearance
@@ -108,6 +110,8 @@ Review caught an abrupt change of glass mode, a tight accent row at compact widt
 66 focused checks passed, including native resizing, color suggestions, neutral and single-color wallpapers, Undo, keyboard use, interrupted edits, contrast and reduced motion. Five additional checks ran the shader on Mesa’s software Vulkan driver. The examples below use a test wallpaper and sample messages. Timing on physical GPUs and across separately managed COSMIC surfaces such as the wallpaper and panel still needs a hardware check.
 
 A second review at 820 × 600 found a gap under the desktop preview. The color palettes now sit level with that preview. Dock layout and Panel layout share a row below them. Ten follow-up checks passed, including measured alignment in compact and wide windows.
+
+The final keyboard and search review exposed missing focus stops for Home and widget recovery actions, two content preferences without an Undo owner and no search target for fixed wallpaper colors. The new controls have names, keyboard actions and search targets. Hiding device names also gives the rings more space.
 
 [Compact Themes](screenshots/desktop-experience/theme-palette-layout-1.png) · [Color entry](screenshots/desktop-experience/wallpaper-colors-entry.png) · [Keep or follow a color](screenshots/desktop-experience/wallpaper-accents-4.png) · [Smoked](screenshots/desktop-experience/glass-transition-smoked.png) · [Halfway](screenshots/desktop-experience/glass-transition-half.png) · [Polished](screenshots/desktop-experience/glass-transition-polished.png)
 

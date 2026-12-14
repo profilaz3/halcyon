@@ -948,6 +948,7 @@ pub enum Message {
     MatchCosmicColors(bool),
     ClockFormat(bool),
     ClockDate(bool),
+    ClockClickThrough(bool),
     ClockAlignment(ClockAlignment),
     ClockScale(u16),
     /// The size drag or arrow keys ended: save the size once.
@@ -5042,6 +5043,7 @@ impl Settings {
             }
             Message::ClockFormat(value) => self.save_clock(json!({"format_24h": value})),
             Message::ClockDate(value) => self.save_clock(json!({"show_date": value})),
+            Message::ClockClickThrough(value) => self.save_clock(json!({"click_through": value})),
             Message::ClockAlignment(value) => self.save_clock(json!({"alignment": value})),
             Message::ClockScale(value) => self.clock_scale_step(value),
             Message::ClockScaleCommit => return self.clock_scale_commit(),

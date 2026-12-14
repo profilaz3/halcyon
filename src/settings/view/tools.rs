@@ -857,7 +857,16 @@ impl Settings {
             Some(self.tool_preview_size(Widget::Devices)),
         );
         let note = self.sample_note("devices-sample-note", Some(DEVICES_SAMPLE));
-        self.widget_template(Widget::Devices, "Devices", Some(preview), vec![note])
+        let privacy = self.search_target(
+            "devices-hide-names",
+            group(None, vec![switch(
+                "Hide device names",
+                "Keep the icons and battery readings on the widget",
+                self.config.devices.hide_names,
+                |value| option(Widget::Devices, "hide_names", value),
+            )]),
+        );
+        self.widget_template(Widget::Devices, "Devices", Some(preview), vec![note, privacy])
     }
 
     /// Messages: the card with example conversations, whether it shows

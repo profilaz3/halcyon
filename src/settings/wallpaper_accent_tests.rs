@@ -58,6 +58,20 @@ fn wallpaper_suggestions_distinguish_following_from_a_fixed_color() {
                     .try_bounds(app.settings_view(), "theme-color-hue-0")
                     .is_none()
             );
+            let hit = navigation::search("keep a wallpaper color")
+                .into_iter()
+                .next()
+                .unwrap();
+            assert_eq!(hit, navigation::KEEP_WALLPAPER_COLOR);
+            send_settings(&mut app, Message::SearchResult(hit));
+            let _ = native_reveal(&app, &mut native, hit.anchor());
+            native.text_bounds(app.settings_view(), "Keep a wallpaper color");
+            assert!(
+                native
+                    .try_bounds(app.settings_view(), "theme-color-hue-0")
+                    .is_none()
+            );
+            assert_eq!(raw_preferences(), original);
             continue;
         }
         let id = "theme-color-hue-0";

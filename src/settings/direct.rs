@@ -219,6 +219,7 @@ pub(super) fn label(message: &Message) -> String {
         | Message::ClockAlignment(_)
         | Message::ClockFormat(_)
         | Message::ClockDate(_)
+        | Message::ClockClickThrough(_)
         | Message::ClockVertical(_)
         | Message::ClockDepth(_)
         | Message::ClockLighting(_)

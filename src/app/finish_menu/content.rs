@@ -136,7 +136,12 @@ fn quick_editor_content_updates_the_actual_config_key_for_each_widget() {
         assert!(!switches.is_empty(), "{widget:?}");
         for field in switches.into_iter().filter(|f| f.available) {
             let mut value = serde_json::json!({"future": {"unrelated": true}});
+            let before = value.clone();
             field.write(&mut value, widget, !field.value);
+            crate::desktop::actions::preference_patch(&before, &value)
+                .unwrap_or_else(|e| panic!("{widget:?} {} cannot be saved: {e}", field.key));
+            crate::desktop::actions::preference_patch(&value, &before)
+                .unwrap_or_else(|e| panic!("{widget:?} {} cannot be undone: {e}", field.key));
             let edited = Config::from_saved_value(value.clone()).unwrap();
             assert_eq!(
                 fields(&edited, widget)

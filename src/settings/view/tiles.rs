@@ -104,6 +104,15 @@ impl Settings {
         if list.is_empty() {
             list.push(label("No tiles yet. Add one below.", 13., MUTED));
         }
+        list.push(self.search_target(
+            "tiles-show-updated",
+            switch(
+                "Show last update",
+                "Show how long ago each tile was read. Warnings always appear.",
+                self.config.tiles.show_updated,
+                |value| Message::Tools(Edit::Option(Widget::Tiles, "show_updated", value.into())),
+            ),
+        ));
         sections.push(self.search_target("tiles-list", group(Some("Your tiles"), list)));
 
         let draft = &editor.draft;

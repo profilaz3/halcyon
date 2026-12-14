@@ -2,7 +2,6 @@
 //! Changes share the desktop's ordered writer and only own the fields they touch.
 use super::*;
 use crate::rain::{Glass, GlassMode};
-use cosmic::iced::platform_specific::shell::commands::popup::set_size;
 use std::collections::BTreeSet;
 
 mod content;
@@ -131,6 +130,8 @@ impl Change {
 #[derive(Default)]
 pub(super) struct State {
     pub(super) open: bool,
+    /// Align the narrower menu to the edge of the popup nearest its owner.
+    pub(super) align: Option<Alignment>,
     tab: Tab,
     targets: BTreeSet<Widget>,
     pub(super) undo: Option<Change>,
@@ -139,6 +140,7 @@ pub(super) struct State {
 impl State {
     pub(super) fn close(&mut self) {
         self.open = false;
+        self.align = None;
         self.tab = Tab::Appearance;
         self.targets.clear();
     }
@@ -158,10 +160,10 @@ impl Cards {
     }
 
     pub(super) fn edit_widget(&mut self, widget: Widget, edit: Edit) -> Task<Message> {
-        let Some((popup, owner)) = self.menu else {
+        let Some((_, owner)) = self.menu else {
             return Task::none();
         };
-        if owner != widget || (!self.finish_menu.open && edit != Edit::Open) {
+        if owner != widget || (!self.finish_menu.open && !matches!(edit, Edit::Open | Edit::Done)) {
             return Task::none();
         }
         let library = &self.config.rain.finishes;
@@ -182,14 +184,13 @@ impl Cards {
             Edit::Open => {
                 self.finish_menu.open = true;
                 self.finish_menu.tab = Tab::Appearance;
-                return set_size(popup, WIDTH, HEIGHT);
+                return Task::none();
             }
             Edit::Done => return self.close_widget_menu(),
             Edit::Tab(tab) => {
                 self.finish_menu.tab = tab;
                 self.finish_menu.targets.clear();
-                let height = self.edit_height(widget);
-                return set_size(popup, WIDTH, height);
+                return Task::none();
             }
             Edit::Share if glass.is_some() => {
                 return self.edit_widget(widget, Edit::Tab(Tab::Share));
