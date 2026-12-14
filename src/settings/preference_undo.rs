@@ -139,6 +139,13 @@ fn message_scope(config: &Config, message: &Message) -> Vec<String> {
             add(&["project_roots"]);
         }
         Message::SidebarSlide(_) => add(&["sidebar_slide"]),
+        Message::ActivityProfile(profile) => {
+            for (key, was, to) in profile.fields(&config.activity_island) {
+                if was != to {
+                    add(&["activity_island", key]);
+                }
+            }
+        }
         Message::ActivityPreference(key, _) => add(&["activity_island", key]),
         Message::ActivityAppRule(..) => add(&["activity_island", "app_rules"]),
         Message::ActivityLead(_) => add(&["activity_island", "lead_minutes"]),

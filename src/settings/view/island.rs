@@ -1,42 +1,249 @@
 //! The Activity island's own page: the pill on the panel and what it shows.
 use super::home_picture::has_island;
 use super::*;
+use crate::activity_island::playground::{Demo, Input, Profile, Sample};
 use crate::desktop::panels::{Anchor, PanelKind};
 use crate::settings::desktop::Message as Edit;
 
 impl Settings {
+    pub(in crate::settings) fn sync_activity_demo(&mut self) {
+        if self.page != Page::ActivityIsland {
+            self.activity_demo = None;
+            return;
+        }
+        let attached = !self
+            .desktop
+            .draft(PanelKind::Panel)
+            .is_some_and(|panel| panel.islands().known().is_some_and(|i| i.enabled));
+        if let Some(demo) = &mut self.activity_demo {
+            demo.sync(&self.config, attached);
+        } else {
+            self.activity_demo = Some(Demo::new(&self.config, attached));
+        }
+    }
+
     pub(super) fn activity_island_page(&self) -> Element<'_, Message> {
+        let panel = self.desktop.draft(PanelKind::Panel);
+        let on_panel = panel.is_some_and(|draft| {
+            draft.listed() && draft.anchor().known() == Some(&Anchor::Top) && has_island(draft)
+        });
         let mut parts = vec![heading(
             "Activity island",
-            "Music, meetings and alerts in the middle of your top panel.",
+            if on_panel {
+                "On your top panel · Choose what appears, then try a sample."
+            } else {
+                "These choices apply once the island is on your top panel."
+            },
         )];
-        let panel = self.desktop.draft(PanelKind::Panel);
-        if panel.is_some_and(|draft| {
-            draft.listed() && draft.anchor().known() == Some(&Anchor::Top) && has_island(draft)
-        }) {
-            parts.push(group(
-                None,
-                vec![detail_state(
-                    "On your panel",
-                    "Open Activity island on your top panel.",
-                )],
-            ));
-        } else {
+        if !on_panel {
             parts.push(group(None, vec![self.island_way_on()]));
-            parts.push(label(
-                "These choices apply once the island is on your panel.",
-                12.,
-                MUTED,
-            ));
+        }
+        parts.push(self.island_profiles());
+        if let Some(demo) = self.activity_demo.as_deref() {
+            parts.push(self.island_playground(demo));
         }
         parts.push(self.islands_activation_card());
-        parts.push(self.home_glance(Page::ActivityIsland));
         parts.push(self.activity_preferences());
         parts.push(self.activity_gestures());
-        container(column::with_children(parts).spacing(20))
+        container(column::with_children(parts).spacing(16))
             .id(cosmic::widget::Id::new("activity-island"))
             .width(Length::Fill)
             .into()
+    }
+
+    fn island_profiles(&self) -> Element<'_, Message> {
+        let p = &self.config.activity_island;
+        let current = Profile::ALL.into_iter().find(|profile| profile.matches(p));
+        let accent = self.settings_accent();
+        let cards: Vec<Element<'_, Message>> = Profile::ALL
+            .into_iter()
+            .map(|profile| {
+                let description = match profile {
+                    Profile::Essential => "Music, timers, battery and privacy alerts",
+                    Profile::Balanced => "Add meetings, notifications and devices",
+                    Profile::Everything => "Include sound, network and device banners",
+                };
+                let active = Some(profile) == current;
+                let contents = column::with_children(vec![
+                    split(
+                        label(profile.name(), 15., FG),
+                        label(if active { "✓" } else { "" }, 15., accent),
+                    ),
+                    label(description, 12., MUTED),
+                ])
+                .spacing(4);
+                button::custom(contents)
+                    .id(cosmic::widget::Id::new(format!(
+                        "island-profile-{}",
+                        profile.name()
+                    )))
+                    .name(profile.name())
+                    .padding([9, 11])
+                    .width(Length::Fill)
+                    .class(profiles::tile_style(active, accent))
+                    .selected(active)
+                    .on_press_maybe(
+                        (!active && !self.busy).then_some(Message::ActivityProfile(profile)),
+                    )
+                    .into()
+            })
+            .collect();
+        let tiles: Element<'_, Message> = if self.content_width() >= 510. {
+            row::with_children(cards).spacing(8).into()
+        } else {
+            column::with_children(cards).spacing(6).into()
+        };
+        let header = split(
+            row::with_children(vec![
+                label("Activity presets", 16., FG),
+                pill("Beta", MUTED),
+            ])
+            .align_y(Alignment::Center)
+            .spacing(8)
+            .into(),
+            label(
+                if current.is_none() {
+                    "Custom sources"
+                } else {
+                    "Applies immediately"
+                },
+                12.,
+                MUTED,
+            ),
+        );
+        self.search_target(
+            "island-profiles",
+            column::with_children(vec![
+                header,
+                tiles,
+                label(
+                    "Presets keep your phone access, privacy settings and app rules.",
+                    12.,
+                    MUTED,
+                ),
+            ])
+            .spacing(7)
+            .into(),
+        )
+    }
+
+    fn island_playground<'a>(&'a self, demo: &'a Demo) -> Element<'a, Message> {
+        let p = &self.config.activity_island;
+        let accent = self.settings_accent();
+        let side = self.content_width() >= 632.;
+        let tabs: Vec<Element<'_, Message>> = Sample::ALL
+            .into_iter()
+            .map(|sample| {
+                let active = demo.sample == sample;
+                let name = match sample {
+                    Sample::Music => "audio-x-generic-symbolic",
+                    Sample::Meeting => "x-office-calendar-symbolic",
+                    Sample::Notification => "preferences-system-notifications-symbolic",
+                    Sample::Transfer => "folder-download-symbolic",
+                };
+                let content = row::with_children(vec![
+                    icon::from_name(name).symbolic(true).size(16).into(),
+                    label(sample.name(), 13., if active { accent } else { FG }),
+                ])
+                .align_y(Alignment::Center)
+                .spacing(9);
+                button::custom(content)
+                    .name(sample.name())
+                    .selected(active)
+                    .width(if side { Length::Fill } else { Length::Shrink })
+                    .padding([8, 10])
+                    .id(cosmic::widget::Id::new(format!(
+                        "island-sample-{}",
+                        sample.name()
+                    )))
+                    .class(nav_style(active, accent))
+                    .on_press(Message::ActivitySample(Input::Try(sample)))
+                    .into()
+            })
+            .collect();
+        let tabs: Element<'_, Message> = if side {
+            column::with_children(tabs).width(174.).spacing(5).into()
+        } else {
+            row::with_children(tabs)
+                .spacing(4)
+                .wrap()
+                .vertical_spacing(4)
+                .into()
+        };
+        let stage: Element<'_, Message> = if let Some((key, name)) = demo.sample.disabled(p) {
+            column::with_children(vec![
+                label(format!("{name} · Off"), 15., FG),
+                button::standard(format!("Turn on {}", name.to_lowercase()))
+                    .id("island-enable-source".into())
+                    .on_press_maybe((!self.busy).then_some(Message::ActivityPreference(key, true)))
+                    .into(),
+            ])
+            .spacing(8)
+            .align_x(Alignment::Center)
+            .into()
+        } else if demo.muted() {
+            label("Muted in App rules", 15., FG)
+        } else {
+            if demo.dismissed {
+                button::standard(format!("Replay {}", demo.sample.name().to_lowercase()))
+                    .id("island-replay".into())
+                    .on_press(Message::ActivitySample(Input::Try(demo.sample)))
+                    .into()
+            } else {
+                demo.view().map(Message::ActivitySample)
+            }
+        };
+        let preview = container(stage)
+            .center_x(Length::Fill)
+            .center_y(176.)
+            .id("home-glance-activity-island")
+            .into();
+        let caption = if demo.sample.disabled(p).is_some() {
+            "This sample is hidden by your current sources."
+        } else {
+            demo.description()
+        };
+        let mut top = row::with_children(vec![
+            label("Try the island", 16., FG),
+            pill("Sample data", MUTED),
+            cosmic::widget::space().width(Length::Fill).into(),
+        ])
+        .align_y(Alignment::Center)
+        .spacing(10);
+        if demo.sample.disabled(p).is_none() && !demo.muted() && !demo.dismissed {
+            top = top.push(
+                button::text(if demo.open { "Collapse" } else { "Expand" })
+                    .id("island-sample-toggle".into())
+                    .on_press(Message::ActivitySample(Input::Open(!demo.open))),
+            );
+        }
+        let stage = column::with_children(vec![
+            preview,
+            container(label(caption, 12., MUTED))
+                .center_x(Length::Fill)
+                .into(),
+        ])
+        .spacing(7)
+        .width(Length::Fill);
+        let center: Element<'_, Message> = if side {
+            row::with_children(vec![tabs, stage.into()])
+                .align_y(Alignment::Center)
+                .spacing(10)
+                .into()
+        } else {
+            column::with_children(vec![tabs, stage.into()])
+                .spacing(10)
+                .into()
+        };
+        let body = column::with_children(vec![top.into(), center]).spacing(7);
+        self.search_target(
+            "island-playground",
+            container(body)
+                .width(Length::Fill)
+                .class(cosmic::theme::Container::Card)
+                .padding([10, 14])
+                .into(),
+        )
     }
 
     /// The island isn't on the panel: the reason in plain words and what

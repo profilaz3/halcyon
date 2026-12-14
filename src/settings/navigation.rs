@@ -1164,6 +1164,8 @@ const SEARCH: &[SearchHit] = &[
 /// names. `search_finds_every_title_the_pages_draw` fails when a page draws
 /// a title that neither this table nor the results above hold.
 const ROWS: &[SearchHit] = &[
+    hit(Page::ActivityIsland, "Activity presets", "Essential Balanced Everything sources", false).at("island-profiles"),
+    hit(Page::ActivityIsland, "Try the island", "playground demo preview music meeting notification file transfer", false).at("island-playground"),
     hit(Page::ActivityIsland, "Battery", "", false).at("island-row-battery"),
     hit(Page::ActivityIsland, "Bluetooth devices", "", false).at("island-row-bluetooth"),
     hit(Page::ActivityIsland, "Brief automatic reveals", "", false).at("island-row-reveals"),

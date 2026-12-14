@@ -137,6 +137,7 @@ impl Settings {
             Host::SignIn => ("Sign-in needed", self.settings_accent()),
             Host::Checking => ("Checking", MUTED),
             Host::Switching => ("Preparing", MUTED),
+            Host::Unavailable(_) if self.page == Page::ActivityIsland => ("Optional", MUTED),
             Host::Failed(_) | Host::Unavailable(_) => ("Needs attention", WARN),
         };
         // Echo the floating panel groups using the user's accent in either theme.
@@ -287,6 +288,10 @@ impl Settings {
                     ],
                 )]
             }
+            Host::Unavailable(_) if self.page == Page::ActivityIsland => vec![split(
+                label("Activity island works on the standard top panel. Floating groups need the Islands panel.", 12., MUTED),
+                help(),
+            )],
             Host::Unavailable(reason) => vec![label(reason, 12., MUTED), actions(vec![help()])],
         };
         Some(

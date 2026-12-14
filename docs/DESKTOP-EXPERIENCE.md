@@ -7,8 +7,8 @@ Work started 14 December 2026. Each step gets a native interaction check and an 
 | 1. [Edit widgets in place](#1-edit-widgets-in-place) | Change a widget’s appearance, content, size or position from the desktop and undo a mistake. | Reviewed | 9/10 |
 | 2. [Appearance](#2-appearance) | Find themes, materials, colors and typography. Tell which widgets inherit a change before applying it. | Reviewed | 9/10 |
 | 3. [Interactive Home](#3-interactive-home) | Edit in one click, preview a look on the current arrangement, compare and move widgets without losing work. | Reviewed | 9/10 |
-| 4. [Activity island](#4-activity-island) | Choose Essential, Balanced or Everything and try music, a meeting, a notification and a file transfer safely. | In progress | Pending |
-| 5. [Find my widget](#5-find-my-widget) | See why a widget is missing, find its display or take the right recovery action. | Planned | Pending |
+| 4. [Activity island](#4-activity-island) | Choose Essential, Balanced or Everything and try music, a meeting, a notification and a file transfer safely. | Reviewed | 9/10 |
+| 5. [Find my widget](#5-find-my-widget) | See why a widget is missing, find its display or take the right recovery action. | In progress | Pending |
 | 6. [Visual feedback](#6-visual-feedback) | See smooth resizing, changing finishes, coordinated theme transitions, wallpaper accents and subtle pointer feedback. | Planned | Pending |
 
 ## How to review
@@ -68,6 +68,16 @@ The first screenshots showed clipped starter choices in the compact window and a
 ## 4. Activity island
 
 Baseline — A long list of switches and a static picture make it hard to predict the result. Examples must stay local and must never trigger real notifications, calls, meetings or file transfers.
+
+**9/10** — Clarity 2, interaction 1, visual quality 2, recovery 2, efficiency and access 2.
+
+Essential keeps music, timers and battery and privacy indicators. Balanced adds the shelf, meetings, notifications, devices and updates. Everything adds the remaining system sources. The individual controls stay available in four groups. All presets leave phone access, reminder time, style, per-app rules, popup preferences and notification text alone. A change to the sources can show Custom. Each preset has a single Undo.
+
+The first review caught a crowded compact preview, outside clicks that could dismiss the example and a warning about an optional panel on an otherwise working standard panel. The revised layout puts the four samples beside the actual Activity island renderer, shows a way to turn on a missing source and distinguishes the optional panel from applet placement.
+
+110 tests passed. Native clicks covered transport, meeting time and Join, hidden notification text, dismiss and replay, transfer progress, source recovery and Undo. Playing with examples left the settings file byte-for-byte unchanged. The preview starts with the selected card open for inspection. It simulates controls locally, describes automatic reveals and explains external actions such as Join. It has no running service, file shelf, subscriptions or live popup timing.
+
+[Compact player](screenshots/desktop-experience/island-preview-compact.png) · [15-minute reminder](screenshots/desktop-experience/island-preview-meeting.png) · [Private notification](screenshots/desktop-experience/island-notification-private.png) · [Source switched off](screenshots/desktop-experience/island-preview-off.png)
 
 ## 5. Find my widget
 

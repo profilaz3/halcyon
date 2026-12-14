@@ -70,6 +70,9 @@ const SWIPE: f32 = 40.;
 /// A pause this long starts a new gesture.
 const SWIPE_GAP: std::time::Duration = std::time::Duration::from_millis(250);
 pub(super) struct Surface<'a> {
+    /// A Settings specimen shares its window with other controls. Its host
+    /// bar is drawn here, and clicks or scrolls elsewhere belong to the page.
+    pub embedded: bool,
     pub palette: Palette,
     pub frame: super::host::Frame,
     pub show_content: bool,
@@ -448,7 +451,7 @@ impl Widget<Message, Theme, Renderer> for Surface<'_> {
                     self.popup
                 );
             }
-            let entered = matches!(event, Event::Mouse(mouse::Event::CursorEntered));
+            let entered = !self.embedded && matches!(event, Event::Mouse(mouse::Event::CursorEntered));
             let left = matches!(event, Event::Mouse(mouse::Event::CursorLeft));
             let inside = entered || (!left && self.contains(l.bounds(), cursor));
             if inside != state.hovered || entered || left {
@@ -502,7 +505,8 @@ impl Widget<Message, Theme, Renderer> for Surface<'_> {
         if matches!(
             event,
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
-        ) && !self.contains(l.bounds(), cursor)
+        ) && !self.embedded
+            && !self.contains(l.bounds(), cursor)
             && self.popup
         {
             shell.publish(Message::Close);
@@ -532,7 +536,7 @@ impl Widget<Message, Theme, Renderer> for Surface<'_> {
             // Natural scrolling flips the sign, so either way is a swipe.
             Event::Mouse(mouse::Event::WheelScrolled {
                 delta: mouse::ScrollDelta::Pixels { y, .. },
-            }) if !shell.is_event_captured() && self.contains(l.bounds(), cursor) => {
+            }) if !self.embedded && !shell.is_event_captured() && self.contains(l.bounds(), cursor) => {
                 let now = std::time::Instant::now();
                 if state
                     .swipe_at
@@ -627,6 +631,21 @@ impl Widget<Message, Theme, Renderer> for Surface<'_> {
             cursor
         };
         if self.frame.attached && self.popup {
+            if self.embedded {
+                if let Some(clip) = l.bounds().intersection(v) {
+                    r.with_layer(clip, |r| {
+                        if self.joined {
+                            r.fill_quad(renderer::Quad {
+                                bounds: Rectangle { height: self.frame.bar(), ..l.bounds() },
+                                border: Border { radius: 8.into(), ..Default::default() },
+                                ..Default::default()
+                            }, self.palette.surface);
+                        }
+                        self.draw_attached(t, r, theme, style, l, cursor, &clip);
+                    });
+                }
+                return;
+            }
             return self.draw_attached(t, r, theme, style, l, cursor, v);
         }
         let rect = self.shape(l.bounds());
@@ -655,7 +674,7 @@ impl Widget<Message, Theme, Renderer> for Surface<'_> {
         // Resting content belongs to the panel under "Follow the theme": the
         // surface and its outline only appear as the popup grows. The Dark
         // style paints its own pill at rest and open.
-        let shown = if own { 1. } else { p };
+        let shown = if own || self.embedded { 1. } else { p };
         r.fill_quad(
             renderer::Quad {
                 bounds: rect,

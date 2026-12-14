@@ -27,13 +27,11 @@ pub(in crate::settings) const PARTS: [Page; 11] = [
     Page::General,
 ];
 
-/// Only the ordinary Home scene edits items. Comparisons and the
-/// thumbnail on a part's own page are deliberately read-only.
+/// Home edits items directly. Theme comparisons are read-only.
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Picks {
     Preview,
     Select,
-    Glance,
 }
 
 pub(in crate::settings) fn part_id(page: Page) -> String {
@@ -405,18 +403,6 @@ impl Settings {
             .into()
     }
 
-    /// The same picture, small, at the top of a part's own page with that
-    /// part lit. It is drawn only: no part opens another page from here.
-    pub(super) fn home_glance(&self, part: Page) -> Element<'_, Message> {
-        let height = (self.content_width() * 9. / 16.)
-            .clamp(150., 220.)
-            .min(self.preview_cap());
-        container(self.home_scene(height, Some(part), Picks::Glance))
-            .id(cosmic::widget::Id::new(format!("home-glance-{}", part.key())))
-            .width(Length::Fill)
-            .into()
-    }
-
     /// The bars as Home draws them: the live editor drafts.
     fn home_bars(&self) -> Vec<&PanelDraft> {
         PanelKind::ALL
@@ -436,11 +422,9 @@ impl Settings {
         let wallpaper = candidate.and_then(|look| look.image.as_ref()).or_else(|| self.profiles.home_image());
         let mut layout = scene_geometry(self.placement.preview_snapshot().clone(), config);
         let screen_size = layout.screen;
-        if picks != Picks::Glance {
-            for g in &mut layout.widgets {
-                if let Some(at) = self.placement.widget_position(&g.key) { g.position = at; }
-                if let Some(size) = self.placement.display_size(&g.key) { g.size = size; }
-            }
+        for g in &mut layout.widgets {
+            if let Some(at) = self.placement.widget_position(&g.key) { g.position = at; }
+            if let Some(size) = self.placement.display_size(&g.key) { g.size = size; }
         }
         let bars = candidate.map_or_else(|| self.home_bars(), |look| look.bars.iter().collect());
         let island = bars

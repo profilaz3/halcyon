@@ -398,9 +398,8 @@ fn previews_only_act_on_their_own_page() {
     let mut native = crate::native_test::Native::new(size);
     let theme = cosmic::Theme::dark();
 
-    // Activity island: the small Home picture lights the page's part and
-    // nothing in it can be pressed, hovered or focused. Windows has its own
-    // picture of windows, so no second one above it.
+    // The playground's local controls can be focused. It must never
+    // navigate to other desktop pages or dispatch live applet actions.
     send_settings(&mut app, Message::Page(Page::DesktopWindows));
     assert!(
         native
@@ -415,8 +414,8 @@ fn previews_only_act_on_their_own_page() {
             "{page:?}: the glance leads nowhere: {own:?}"
         );
         assert!(
-            picture_stops(&app, &mut native, &id).is_empty(),
-            "{page:?}: nothing in the glance takes focus"
+            !picture_stops(&app, &mut native, &id).is_empty(),
+            "{page:?}: the sample transport takes keyboard focus"
         );
         for part in super::view::home_picture::PARTS {
             assert!(
@@ -429,7 +428,7 @@ fn previews_only_act_on_their_own_page() {
                 "{page:?}: {part:?} is not a focus stop"
             );
         }
-        // Hovering the wallpaper shows nothing.
+        // Blank space beside the sample is not a control.
         let glance = native.bounds(app.settings_view(), &id);
         let at = Point::new(glance.x + glance.width * 0.12, glance.center_y());
         assert_eq!(
@@ -440,7 +439,7 @@ fn previews_only_act_on_their_own_page() {
             app.settings_view(),
             &theme,
             at,
-            &format!("preview-scope-{}-hover-wallpaper", page.key()),
+            &format!("preview-scope-{}-hover-space", page.key()),
         );
     }
 
@@ -1190,4 +1189,89 @@ fn home_drag_and_hold_to_compare_use_the_actual_arrangement() {
     assert_eq!(app.page, Page::DesktopProfiles);
     assert_eq!(*app.profiles.selection(), profiles::Selection::Preset("racing-orange"));
     assert!(app.home_edit.look.is_none());
+}
+
+#[test]
+fn island_playground_uses_local_actions_and_scoped_profiles() {
+    use crate::activity_island::playground::{Profile,Sample};
+    if desktop_test_child(
+        "island_playground_uses_local_actions_and_scoped_profiles",
+        DesktopEnv { app_config: true, fixture: true, ..Default::default() },
+    ) { return; }
+    let root=isolated_root();
+    seed_island(&root);
+    let p=Config::save_activity_preferences(serde_json::json!({
+        "notification_text":false,"open_on_hover":false,"lead_minutes":15,
+        "replace_popups":true,"messages":false,"style":"dark",
+        "app_rules":[{"app":"Mail","rule":"mute"}]
+    })).unwrap().activity_island;
+    let (mut app, initial)=Settings::init(Core::default(),Page::ActivityIsland);
+    settle_settings(&mut app, initial);
+    send_settings(&mut app,Message::Resized(Size::new(820.,600.)));
+    let mut native=crate::native_test::Native::new(Size::new(820.,552.));
+    let saved=std::fs::read(Config::path().unwrap()).unwrap();
+    native.bounds(app.settings_view(),"island-playground");
+    native.capture(app.settings_view(),&cosmic::Theme::dark(),"island-preview-compact");
+    native_click(&mut app,&mut native,"activity-pause");
+    native.bounds(app.settings_view(),"activity-play");
+    native_click(&mut app,&mut native,"activity-next");
+    // With an attached panel the title is also repeated beside the artwork.
+    assert!(native.all_text(app.settings_view()).iter().any(|s| s=="Afterglow"));
+    native_click(&mut app,&mut native,"activity-collapse");
+    assert!(!app.activity_demo.as_ref().unwrap().open);
+    native_click(&mut app,&mut native,"island-sample-toggle");
+    assert!(app.activity_demo.as_ref().unwrap().open);
+    send_settings(&mut app,Message::Resized(Size::new(1280.,800.)));
+    let mut native=crate::native_test::Native::new(Size::new(1280.,800.));
+    for sample in Sample::ALL {
+        native_click(&mut app,&mut native,&format!("island-sample-{}",sample.name()));
+        assert_eq!(app.activity_demo.as_ref().unwrap().sample,sample);
+        assert!(native.duplicate_ids(app.settings_view()).is_empty());
+        let text=native.all_text(app.settings_view());
+        match sample {
+            Sample::Notification=>{
+                assert!(!text.concat().contains("designs are ready"));
+                assert!(text.concat().contains("Sam Rivera"));
+                native.capture(app.settings_view(),&cosmic::Theme::dark(),"island-notification-private");
+                native_click(&mut app,&mut native,"activity-note-dismiss");
+                assert!(app.activity_demo.as_ref().unwrap().dismissed);
+                native_click(&mut app,&mut native,"island-replay");
+                assert!(!app.activity_demo.as_ref().unwrap().dismissed);
+            }
+            Sample::Meeting=>{
+                assert!(text.concat().contains("In 15 min"),"{text:?}");
+                native.capture(app.settings_view(),&cosmic::Theme::light(),"island-preview-meeting");
+                native_click(&mut app,&mut native,"activity-open-calendar");
+                assert!(app.activity_demo.as_ref().unwrap().hint.is_some());
+            }
+            Sample::Music=>native.capture(app.settings_view(),&cosmic::Theme::dark(),"island-preview-music"),
+            Sample::Transfer=>assert!(text.concat().contains("64%"),"{text:?}"),
+        }
+    }
+    assert_eq!(std::fs::read(Config::path().unwrap()).unwrap(),saved);
+    for profile in [Profile::Essential,Profile::Balanced,Profile::Everything] {
+        native_click(&mut app,&mut native,&format!("island-profile-{}",profile.name()));
+        let now=Config::load().activity_island;
+        assert!(profile.matches(&now),"{profile:?} {now:?}");
+        assert_eq!(now.app_rules,p.app_rules);
+        assert_eq!(now.style,p.style);
+        assert!(now.replace_popups && !now.messages && !now.notification_text && !now.open_on_hover);
+        assert_eq!(now.lead_minutes,15);
+        if profile==Profile::Essential {
+            native_click(&mut app,&mut native,"island-sample-Meeting");
+            native.bounds(app.settings_view(),"island-enable-source");
+            native.capture(app.settings_view(),&cosmic::Theme::dark(),"island-preview-off");
+            native_click(&mut app,&mut native,"island-enable-source");
+            assert!(Config::load().activity_island.calendar);
+            native.text_bounds(app.settings_view(),"Custom sources");
+            send_settings(&mut app,Message::UndoDesktop);
+            assert!(profile.matches(&Config::load().activity_island));
+        }
+    }
+    send_settings(&mut app,Message::UndoDesktop);
+    assert!(Profile::Balanced.matches(&Config::load().activity_island));
+    native_reveal(&app,&mut native,"activity-app-rules");
+    native.capture(app.settings_view(),&cosmic::Theme::dark(),"island-source-controls");
+    send_settings(&mut app,Message::Page(Page::Home));
+    assert!(app.activity_demo.is_none());
 }

@@ -715,7 +715,7 @@ pub enum Message {
     OpenWidgetStyle,
     ToggleScene,
     ToggleSceneObjects,
-    /// Home: pick a part of the picture; a second pick opens its page.
+    /// Open the editor for the selected part of the Home picture.
     HomePart(Page),
     HomeEdit(home_edit::Input),
     ContentScrolled(f32),
@@ -834,6 +834,8 @@ pub enum Message {
     /// Shows or hides one explanation under its title.
     Explain(u64),
     ActivityPreference(&'static str, bool),
+    ActivityProfile(crate::activity_island::playground::Profile),
+    ActivitySample(crate::activity_island::playground::Input),
     ActivityLead(usize),
     /// The island's look: follow the theme, or always dark.
     ActivityStyle(usize),
@@ -1130,6 +1132,7 @@ pub struct Settings {
     /// The part chosen on Home, if any.
     home_part: Option<Page>,
     home_edit: home_edit::State,
+    activity_demo: Option<Box<crate::activity_island::playground::Demo>>,
     page_scroll: std::collections::BTreeMap<String, f32>,
     /// First-run setup, shown instead of the pages while it runs.
     wizard: Option<wizard::Wizard>,
@@ -1533,6 +1536,7 @@ impl cosmic::Application for Settings {
             scene_objects_open: false,
             home_part: None,
             home_edit: home_edit::State::default(),
+            activity_demo: None,
             page_scroll: Default::default(),
             nav_model: navigation::model(page),
             appearance_editing: false,
@@ -1674,6 +1678,7 @@ impl cosmic::Application for Settings {
         }
         app.arranging = app.canvas.is_some() && page == Page::Overview;
         let page_editor = app.open_page_editor(page);
+        app.sync_activity_demo();
         if matches!(
             page,
             Page::Home
@@ -2254,6 +2259,12 @@ impl cosmic::Application for Settings {
         Some(Message::FlushEdits)
     }
     fn update(&mut self, message: Message) -> Task<Message> {
+        if let Message::ActivitySample(input) = message {
+            if let Some(demo) = &mut self.activity_demo {
+                demo.update(input);
+            }
+            return Task::none();
+        }
         if let Message::HomeEdit(input @ (home_edit::Input::Motion(_) | home_edit::Input::Hover(_) |
             home_edit::Input::Hold(_) | home_edit::Input::Cancel)) = message {
             return self.update_home(input);
@@ -2603,6 +2614,7 @@ impl cosmic::Application for Settings {
         if matches!(self.page, Page::Calendar | Page::Projects | Page::Glance) {
             self.samples.update(&self.config);
         }
+        self.sync_activity_demo();
         let edge_scan = if self.page == Page::EdgeMenu {
             let scan = self.edge_menu.refresh(&self.config);
             self.samples.update_edge(
@@ -3331,6 +3343,13 @@ impl Settings {
             }
             Message::Motion(message) => return self.update_motion(message),
             Message::SidebarSlide(on) => self.save(json!({"sidebar_slide": on})),
+            Message::ActivitySample(_) => {} // Handled before entering a settings action.
+            Message::ActivityProfile(profile) => {
+                let p = &self.config.activity_island;
+                if !profile.matches(p) {
+                    self.save_activity(profile.changes(p));
+                }
+            }
             Message::ActivityPreference(key, on) => self.save_activity(json!({key:on})),
             Message::ActivityLead(index) => {
                 self.save_activity(json!({"lead_minutes":([5,10,15][index.min(2)])}))
