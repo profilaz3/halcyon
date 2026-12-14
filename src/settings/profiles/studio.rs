@@ -10,6 +10,7 @@ use crate::desktop::profiles::{AppearanceLook, Corners, ModeName, VariantLook};
 use cosmic::cosmic_theme::Roundness;
 use serde_json::{Value as Json, json};
 
+mod bars;
 #[cfg(test)]
 mod tests;
 
@@ -390,6 +391,10 @@ pub enum Edit {
     /// Opens a part's picker, or closes it with `None`.
     Open(Option<Element>),
     Pick(Element, Pick),
+    /// Copy the widget tint and opacity to the existing bars in one edit.
+    MatchBars,
+    /// Use the installed panel's grouping without changing its applets.
+    PanelIslands(bool),
     Query(String),
     Name(String),
     Description(String),
@@ -537,6 +542,11 @@ impl ProfilesEditor {
         if self.studio.is_none() {
             return Outcome::None;
         }
+        if matches!(edit, Edit::Open(_) | Edit::Review(_) | Edit::Close) {
+            // Opening a picker removes the hovered tile before mouse exit
+            // can clear its outline on the desktop preview.
+            self.highlight = None;
+        }
         if !matches!(edit, Edit::Name(_) | Edit::Description(_)) {
             self.studio.as_mut().unwrap().typing = None;
         }
@@ -559,6 +569,8 @@ impl ProfilesEditor {
                 self.studio_cache();
             }
             Edit::Pick(element, pick) => self.studio_pick(element, pick),
+            Edit::MatchBars => self.studio_match_bars(),
+            Edit::PanelIslands(on) => self.studio_group_panel(on),
             Edit::Name(name) => {
                 let name: String = name.chars().filter(|c| !c.is_control()).take(80).collect();
                 let mut profile = self.studio.as_ref().unwrap().profile.clone();

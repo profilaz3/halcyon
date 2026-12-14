@@ -531,6 +531,21 @@ impl Settings {
                         .unwrap_or_default()
                 }
             }
+            Part::Panel
+                if profile
+                    .panel
+                    .as_ref()
+                    .and_then(|bar| bar.islands.as_ref())
+                    .is_some_and(|s| s.enabled) =>
+            {
+                "Islands".into()
+            }
+            Part::Panel if profile.panel.as_ref().is_some_and(|bar| bar.colors_only()) => {
+                "Custom tint".into()
+            }
+            Part::Dock if profile.dock.as_ref().is_some_and(|bar| bar.colors_only()) => {
+                "Custom tint".into()
+            }
             Part::Panel => note(Domain::Panel),
             Part::Dock => note(Domain::Dock),
             Part::WidgetStyle => note(Domain::WidgetStyle),
@@ -716,7 +731,24 @@ impl Settings {
             } else {
                 items.extend([identity.into(), choices]);
             }
-            items.push(text::heading("Widgets, colors and desktop").size(16).into());
+            let title = text::heading("Widgets, colors and desktop").size(16);
+            if let Some((caption, available)) = editor.studio_bar_action() {
+                let apply = button::standard(caption)
+                    .id("studio-match-bars".into())
+                    .on_press_maybe(
+                        (available && !editor.busy() && !self.native_busy)
+                            .then_some(studio(Studio::MatchBars)),
+                    );
+                items.push(split(
+                    title.into(),
+                    super::super::tip::tip(
+                        apply,
+                        "Copy this widget tint to the bars. Keep the applets and layout.",
+                    ),
+                ));
+            } else {
+                items.push(title.into());
+            }
             let width = self.studio_tile_width();
             items.push(self.studio_tiles(
                 Part::ALL.into_iter().filter(|part| !primary.contains(part)),
@@ -905,6 +937,17 @@ impl Settings {
         )];
         if part == Part::Weather {
             controls.push(label("Use one effect at a time. Glass follows your accent. Personal widget finishes take priority.", 13., MUTED));
+        }
+        if part == Part::Panel
+            && let Some(grouped) = self.profiles.studio_panel_grouped()
+        {
+            controls.push(group_row(
+                "Use Islands",
+                "Group the existing panel applets",
+                container(toggler(grouped).on_toggle(|on| studio(Studio::PanelIslands(on))))
+                    .id(cosmic::widget::Id::new("studio-panel-islands"))
+                    .into(),
+            ));
         }
         if matches!(part, Part::Font | Part::Icons) {
             controls.push(

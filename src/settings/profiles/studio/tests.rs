@@ -297,6 +297,144 @@ fn from_my_desktop_takes_the_current_value() {
 }
 
 #[test]
+fn matching_widgets_changes_only_the_color_of_each_existing_bar_in_one_step() {
+    let desk = Desk::new("match-bars");
+    let mut editor = desk.editor();
+    let before = desk.desktop();
+    studio(&mut editor, Edit::Start(Start::Plain));
+    assert_eq!(
+        editor.studio_bar_action(),
+        Some(("Match bars to widgets", true))
+    );
+    studio(&mut editor, Edit::MatchBars);
+    let matched = draft(&editor).profile.clone();
+    let dock = matched.dock.as_ref().unwrap();
+    let panel = matched.panel.as_ref().unwrap();
+    assert!(dock.colors_only() && panel.colors_only());
+    assert_eq!(dock.background, panel.background);
+    assert!(panel.opacity >= dock.opacity);
+    assert_eq!(matched.domains(), [Domain::Dock, Domain::Panel]);
+    assert_eq!(
+        editor.studio_bar_action(),
+        Some(("Bar colors matched", false))
+    );
+    studio(&mut editor, Edit::MatchBars);
+    studio(&mut editor, Edit::Undo);
+    assert!(draft(&editor).profile.domains().is_empty());
+    studio(&mut editor, Edit::Redo);
+    assert_eq!(draft(&editor).profile, matched);
+    assert_eq!(desk.desktop(), before);
+
+    studio(&mut editor, Edit::Pick(Element::Dock, Pick::Desktop));
+    let original = draft(&editor).profile.dock.clone().unwrap();
+    studio(&mut editor, Edit::MatchBars);
+    let mut expected = original;
+    expected.background = dock.background.clone();
+    expected.opacity = dock.opacity;
+    assert_eq!(draft(&editor).profile.dock.as_ref(), Some(&expected));
+    assert_eq!(desk.desktop(), before);
+
+    // Undo the second match and the explicit layout, leaving only the
+    // original color match. Applying it must leave applets and sizes alone.
+    studio(&mut editor, Edit::Undo);
+    studio(&mut editor, Edit::Undo);
+    assert_eq!(draft(&editor).profile, matched);
+    studio(&mut editor, Edit::Review(true));
+    finish_theme(&mut editor);
+    assert!(editor.can_apply());
+    assert_eq!(editor.update(Message::Apply), Outcome::Changed);
+    let mut reopened = desk.editor();
+    let entries = reopened.latest().unwrap().change.entries();
+    assert_eq!(entries.len(), 4, "{entries:?}");
+    let keys = [DOCK, "com.system76.CosmicPanel.Panel"]
+        .into_iter()
+        .flat_map(|bar| ["background", "opacity"].map(move |key| (bar, key)));
+    for (bar, key) in keys {
+        assert!(
+            entries
+                .iter()
+                .any(|entry| { entry.key.namespace() == bar && entry.key.key() == key })
+        );
+    }
+    assert_eq!(reopened.update(Message::Undo), Outcome::Changed);
+    assert!(reopened.latest().is_none());
+    let cosmic = desk.fixture.0.join("config/cosmic");
+    assert!(
+        desk.desktop()
+            .keys()
+            .all(|path| { !path.starts_with(&cosmic) || before.contains_key(path) })
+    );
+    for (path, bytes) in before {
+        assert_eq!(fs::read(path).unwrap(), bytes);
+    }
+}
+
+#[test]
+fn matching_and_islands_preserve_local_arrangements_and_respect_missing_bars() {
+    use crate::desktop::panels::PanelKind;
+    let desk = Desk::new("island-choices");
+    desk.fixture
+        .system("com.system76.CosmicPanel", "entries", r#"["Panel"]"#);
+    let mut absent = desk.editor();
+    studio(&mut absent, Edit::Start(Start::Plain));
+    assert_eq!(absent.studio_panel_grouped(), None);
+    studio(&mut absent, Edit::PanelIslands(true));
+    assert!(draft(&absent).profile.panel.is_none());
+    studio(&mut absent, Edit::MatchBars);
+    assert!(draft(&absent).profile.dock.is_none());
+
+    crate::desktop::islands::fixture_installed(&desk.fixture.0);
+    let key = crate::desktop::islands::key(PanelKind::Panel);
+    let mut current = dock_islands_core::Settings {
+        gap: 26,
+        ..Default::default()
+    };
+    current.default_layout.together.position = 3200;
+    current
+        .outputs
+        .insert("DP-1".into(), current.default_layout.clone());
+    desk.fixture.user(
+        key.namespace(),
+        key.key(),
+        &ron::to_string(&current).unwrap(),
+    );
+    let mut editor = desk.editor();
+    let original = desk.desktop();
+    studio(&mut editor, Edit::Start(Start::Plain));
+    assert_eq!(editor.studio_panel_grouped(), Some(false));
+    studio(&mut editor, Edit::PanelIslands(true));
+    assert_eq!(editor.studio_panel_grouped(), Some(true));
+    studio(&mut editor, Edit::MatchBars);
+    let bar = draft(&editor).profile.panel.as_ref().unwrap();
+    let islands = bar.islands.as_ref().unwrap();
+    assert!(islands.enabled && islands.outputs.is_empty());
+    assert!(bar.background.is_some());
+    assert_eq!(islands.gap, 26);
+    let planned = editor
+        .preview()
+        .unwrap()
+        .bars
+        .iter()
+        .find(|b| b.kind() == PanelKind::Panel)
+        .unwrap()
+        .islands();
+    let planned = planned.known().unwrap();
+    assert_eq!(planned.outputs, current.outputs);
+    assert_eq!(planned.default_layout, current.default_layout);
+    assert_eq!(desk.desktop(), original);
+    studio(&mut editor, Edit::Undo);
+    assert_eq!(editor.studio_panel_grouped(), Some(true));
+    studio(&mut editor, Edit::Undo);
+    assert_eq!(editor.studio_panel_grouped(), Some(false));
+
+    desk.fixture
+        .system("com.system76.CosmicPanel.Panel", "anchor", "Left");
+    let mut vertical = desk.editor();
+    studio(&mut vertical, Edit::Start(Start::Plain));
+    assert_eq!(vertical.studio_panel_grouped(), None);
+}
+
+#[test]
 fn text_history_groups_keystrokes_and_rejects_stale_redo() {
     let desk = Desk::new("text-history");
     let mut editor = desk.editor();

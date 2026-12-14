@@ -285,6 +285,75 @@ fn comfort_ink_contrast(pixels: &[u8], width: f32, area: cosmic::iced::Rectangle
 }
 
 #[test]
+fn studio_matches_a_glass_look_and_groups_the_panel_without_moving_applets() {
+    use profiles::studio::{Edit as Studio, Start};
+    if desktop_test_child(
+        "studio_matches_a_glass_look_and_groups_the_panel_without_moving_applets",
+        DesktopEnv {
+            app_config: true,
+            fixture: true,
+            ..Default::default()
+        },
+    ) {
+        return;
+    }
+    let root = isolated_root();
+    let mut app = looks_desktop(&root);
+    let original = fixture_files(&root.join("cosmic-root"));
+    let file = std::fs::read(Config::path().unwrap()).unwrap();
+    looks_select(&mut app, "violet-hour");
+    studio_send(&mut app, Studio::Start(Start::Selected));
+    let profile = app.profiles.studio.as_ref().unwrap().profile.clone();
+    let size = Size::new(820., 552.);
+    send_settings(&mut app, Message::Resized(Size::new(820., 600.)));
+    let mut native = crate::native_test::Native::with_backend(
+        size,
+        if std::env::var_os("HALCYON_RAIN_GPU_TEST").is_some() {
+            "wgpu"
+        } else {
+            "tiny-skia"
+        },
+    );
+    let action = native.bounds(app.settings_view(), "studio-match-bars");
+    assert!(action.y + action.height < size.height - 36., "{action:?}");
+    native_click(&mut app, &mut native, "studio-match-bars");
+    let edited = &app.profiles.studio.as_ref().unwrap().profile;
+    assert_ne!(edited.dock, profile.dock);
+    assert_ne!(edited.panel, profile.panel);
+    assert_eq!(edited.widget_layout, profile.widget_layout);
+    assert_eq!(edited.widget_style, profile.widget_style);
+    assert!(!app.profiles.studio_bar_action().unwrap().1);
+    native_click(&mut app, &mut native, "preview-undo");
+    assert_eq!(app.profiles.studio.as_ref().unwrap().profile, profile);
+    native_click(&mut app, &mut native, "studio-redo");
+    native_click(&mut app, &mut native, "studio-tile-panel");
+    assert_eq!(app.profiles.highlight, None);
+    assert_eq!(app.profiles.studio_panel_grouped(), Some(false));
+    native_click(&mut app, &mut native, "studio-panel-islands");
+    assert_eq!(app.profiles.studio_panel_grouped(), Some(true));
+    native.capture(
+        app.settings_view(),
+        &cosmic::Theme::dark(),
+        "studio-grouped",
+    );
+    native_click(&mut app, &mut native, "studio-picker-done");
+    native.capture(
+        app.settings_view(),
+        &cosmic::Theme::dark(),
+        "studio-matched",
+    );
+    native_click(&mut app, &mut native, "studio-review");
+    assert!(app.profiles.studio.as_ref().unwrap().reviewing);
+    native.capture(
+        app.settings_view(),
+        &cosmic::Theme::light(),
+        "studio-matched-review",
+    );
+    assert_eq!(std::fs::read(Config::path().unwrap()).unwrap(), file);
+    assert_eq!(fixture_files(&root.join("cosmic-root")), original);
+}
+
+#[test]
 fn themes_opens_studio_and_resumes_the_same_unsaved_look() {
     use profiles::studio::Edit as Studio;
     if desktop_test_child(

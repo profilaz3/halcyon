@@ -95,3 +95,9 @@ Review now offers a switch for the new right-edge handle. It appears only for an
 Themes now opens Look studio directly from the current desktop. A waiting look changes that action to Resume look. In Looks, the first row identifies presets that keep the layout, followed by a separate section for desktop setups that can move things. Both kinds open a review.
 
 I opened every starter and curated setup, compared it with the current desktop, then returned to the gallery. Leaving a named studio draft and opening it again kept the name but originally lost the ability to undo that edit. Name and description edits now group consecutive keystrokes as separate field changes. The revised 15-check run included Undo, Redo and resume in a differently sized window.
+
+### Coordinate a desktop in Look studio
+
+Match bars to widgets takes the current preview tint and opacity as a starting point for the dock and panel. It leaves positions, applets and sizes alone. The action names just one bar if there is only one. When an installed Islands host can group a horizontal panel, a separate switch previews that layout. It never switches the session host. Local display arrangements stay local.
+
+I tested the action through a real review and Apply, reopened the editor and undid it. The only four native keys that changed were the two backgrounds and opacities. The pass also caught a stale focus outline after leaving the panel picker. The tests exercise a missing bar, a vertical panel, parked edits, grouped overrides and narrow layouts.
