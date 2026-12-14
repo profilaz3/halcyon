@@ -61,7 +61,7 @@ fn home_picture_picks_parts_and_opens_their_pages() {
     let pictures = crate::desktop::wallpaper::bundled_dir(&store);
     assert!(pictures.starts_with(&root));
     std::fs::create_dir_all(&pictures).unwrap();
-    for file in ["racing-orange.jpg", "halcyon-calm.jpg", "halcyon-paper.jpg"] {
+    for file in ["racing-orange.jpg", "halcyon-calm.jpg", "halcyon-paper.jpg", "halcyon-evening.jpg"] {
         let asset = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/wallpapers").join(file);
         std::fs::copy(asset, pictures.join(file)).unwrap();
     }
@@ -1126,7 +1126,7 @@ fn home_drag_and_hold_to_compare_use_the_actual_arrangement() {
     let pictures = crate::desktop::wallpaper::bundled_dir(&store);
     assert!(pictures.starts_with(&root));
     std::fs::create_dir_all(&pictures).unwrap();
-    for file in ["racing-orange.jpg", "halcyon-calm.jpg", "halcyon-paper.jpg"] {
+    for file in ["racing-orange.jpg", "halcyon-calm.jpg", "halcyon-paper.jpg", "halcyon-evening.jpg"] {
         let asset = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("assets/wallpapers")
             .join(file);
@@ -1212,6 +1212,17 @@ fn home_drag_and_hold_to_compare_use_the_actual_arrangement() {
         assert_eq!(look.id, id);
         assert!(look.image.is_some(), "no preview wallpaper for {id}");
         assert_eq!(look.config.widget_positions, after);
+        if id == "violet-hour" {
+            assert_eq!(look.config.rain.active_glass().unwrap().mode, crate::rain::GlassMode::Prism);
+            let color = look.window.unwrap().accent;
+            assert!(color.blue > color.red && color.red > color.green);
+            for draft in &look.bars {
+                let Some(crate::desktop::panels::Background::Color([red, green, blue])) = draft.background().known().cloned() else {
+                    panic!("Violet Hour should preview the planned bar color")
+                };
+                assert!(blue > red && red > green);
+            }
+        }
         if id == "racing-orange" {
             let color = look.window.unwrap().accent;
             assert!(

@@ -1,0 +1,57 @@
+{
+  "format": "desktop-cards-profile",
+  "version": 26,
+  "name": "Violet Hour",
+  "description": "Prism glass over a violet lake, with plum bars and lilac accents.",
+  "dock": {
+    "background": { "Color": [0.095, 0.075, 0.168] },
+    "opacity": 0.72
+  },
+  "panel": {
+    "background": { "Color": [0.078, 0.063, 0.135] },
+    "opacity": 0.82
+  },
+  "wallpaper": {
+    "background": {
+      "source": { "bundled": "halcyon-evening" },
+      "fit": "fill"
+    }
+  },
+  "widget_style": {
+    "theme": "lavender",
+    "appearance": {
+      "family": "dark_glass",
+      "accent": [204, 176, 255],
+      "color_source": "custom",
+      "color_policy": "custom",
+      "wallpaper_colors": false,
+      "wallpaper_light": false,
+      "surface": "panel",
+      "opacity": 32,
+      "corner_radius": 20,
+      "border_opacity": 9
+    },
+    "rain": {
+      "enabled": true,
+      "effect": "lens",
+      "glass": {
+        "mode": "prism",
+        "blur": 3,
+        "frost": 1,
+        "tint": 5,
+        "color": null,
+        "opacity": 32
+      }
+    }
+  },
+  "appearance": {
+    "dark": {
+      "accent": "#CCB0FF",
+      "outline": "#9777CD"
+    },
+    "light": {
+      "accent": "#693FA6",
+      "outline": "#825CAF"
+    }
+  }
+}

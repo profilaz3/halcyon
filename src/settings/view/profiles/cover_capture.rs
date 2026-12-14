@@ -1,4 +1,4 @@
-//! Capture the native UI for the three shipped starter theme covers. Run the ignored test with
+//! Capture the native UI for the shipped starter theme covers. Run the ignored test with
 //! HALCYON_COVER_DIR pointing at a scratch directory, then copy the reviewed JPEGs.
 use super::*;
 use crate::{
@@ -23,6 +23,7 @@ fn composition(id: &str) -> Element<'static, Message> {
         "racing-orange" => (Widget::Weather, [309., 85.], [287., 177.]),
         "tidal-jade" => (Widget::Clock, [352., 136.], [225., 110.]),
         "dune-paper" => (Widget::Calendar, [335., 99.], [252., 143.]),
+        "violet-hour" => (Widget::Music, [274., 101.], [334., 124.]),
         _ => panic!("missing starter cover composition for {id}"),
     };
     config.glance.enabled = false;
@@ -30,6 +31,13 @@ fn composition(id: &str) -> Element<'static, Message> {
     config.clock.surface = Some(crate::widget_style::resolver::ClockSurface::Panel);
     config.clock.alignment = crate::config::ClockAlignment::Center;
     config.clock.center_vertically = true;
+    if widget == Widget::Music {
+        use crate::recipes::{Kind, Recipe};
+        config.music.enabled = true;
+        config
+            .recipes
+            .set(Kind::Music, Some(Recipe::starter(Kind::Music)));
+    }
     if widget == Widget::Calendar {
         use crate::recipes::{Kind, Part, Recipe};
         let mut calendar = Recipe::starter(Kind::Calendar);
@@ -62,8 +70,11 @@ fn composition(id: &str) -> Element<'static, Message> {
             .content_fit(cosmic::iced::ContentFit::Cover)
             .into(),
     ];
+    // The widget and its optical pane must use the same logical scale
+    // or the glass mask has a different radius from the card.
+    let scale = if widget == Widget::Music { 0.68 } else { 1. };
     let layout = Snapshot {
-        screen: SCREEN,
+        screen: SCREEN.map(|n| n / scale),
         monitors: Default::default(),
         widget_displays: Default::default(),
         display: None,
@@ -71,8 +82,8 @@ fn composition(id: &str) -> Element<'static, Message> {
         widgets: vec![WidgetGeometry {
             presence: None,
             key: widget.key().into(),
-            position,
-            size,
+            position: position.map(|n| n / scale),
+            size: size.map(|n| n / scale),
             natural_height: None,
             natural_size: None,
         }],
@@ -85,7 +96,7 @@ fn composition(id: &str) -> Element<'static, Message> {
         .earliest()
         .unwrap();
     layers.push(
-        pin(card_at(widget, size, &config, 1., Some(now)))
+        pin(card_at(widget, size, &config, scale, Some(now)))
             .position(Point::new(position[0], position[1]))
             .into(),
     );
@@ -110,9 +121,28 @@ fn composition(id: &str) -> Element<'static, Message> {
         .map(str::to_owned)
         .to_vec(),
     );
+    let panel = preset
+        .profile
+        .panel
+        .as_ref()
+        .filter(|_| id == "violet-hour")
+        .map(|look| {
+            let mut look = look.clone();
+            look.size = Some(crate::desktop::panels::PanelSize::XS);
+            look.padding = Some(1);
+            look.applets = Some(Applets {
+                start: vec!["com.system76.CosmicPanelWorkspacesButton".into()],
+                center: vec!["com.system76.CosmicAppletTime".into()],
+                end: vec![
+                    "com.system76.CosmicAppletNetwork".into(),
+                    "com.system76.CosmicAppletAudio".into(),
+                ],
+            });
+            super::super::sharing::bar(PanelKind::Panel, &look, config.palette().background)
+        });
     layers.extend(super::super::desktop::preview::bars(
         super::super::desktop::paint::Bars::new(&config, false),
-        vec![&dock],
+        std::iter::once(&dock).chain(panel.iter()).collect(),
         &catalog,
         None,
         SCREEN,

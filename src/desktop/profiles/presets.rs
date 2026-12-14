@@ -710,7 +710,7 @@ const CLEAN_RECORD: &str = r##"{
 }"##;
 
 /// Home's wallpaper and widget pairings, in display order.
-pub const STARTER_THEMES: [&str; 3] = ["racing-orange", "tidal-jade", "dune-paper"];
+pub const STARTER_THEMES: [&str; 4] = ["racing-orange", "tidal-jade", "dune-paper", "violet-hour"];
 
 /// The built-in presets in display order: the starter looks, then the
 /// quick switch. Pure data: no files are read.
@@ -2499,7 +2499,7 @@ mod tests {
             let profile = fitted(preset(id).unwrap(), &config, &dir, true).profile;
             let selected: BTreeSet<_> = profile.domains().into_iter().collect();
             let mut expected = BTreeSet::from([Domain::Wallpaper, Domain::WidgetStyle]);
-            if id == "racing-orange" {
+            if matches!(id, "racing-orange" | "violet-hour") {
                 expected.extend([Domain::Appearance, Domain::Dock, Domain::Panel]);
                 for bar in [profile.dock.as_ref(), profile.panel.as_ref()] {
                     assert!(bar.unwrap().colors_only());
@@ -2520,6 +2520,51 @@ mod tests {
             let restored: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
             assert_eq!(restored, original, "{id}");
         }
+    }
+
+    #[test]
+    fn violet_hour_applies_prism_with_the_current_bar_layout_and_personal_finishes() {
+        use crate::rain::{Glass, GlassMode};
+        let (fixture, store) = desk("violet-hour");
+        let installed = Installed::discover(&store);
+        let dir = crate::desktop::wallpaper::bundled_dir(&store);
+        let path = store.app_config().unwrap();
+        let mut raw: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        raw["rain"] = json!({
+            "quality":"eco", "refraction":57, "finishes":{"local":{"music":"crystal"}}
+        });
+        raw["activity_island"] = json!({"style":"dark"});
+        raw["widget_positions"] = json!({"clock":[0.2,0.65]});
+        std::fs::write(&path, raw.to_string()).unwrap();
+        let read = || crate::config::Config::from_bytes(&std::fs::read(&path).unwrap()).unwrap();
+        let config = read();
+        let profile = fitted(preset("violet-hour").unwrap(), &config, &dir, true).profile;
+        for bar in [profile.panel.as_ref().unwrap(), profile.dock.as_ref().unwrap()] {
+            assert!(bar.colors_only() && bar.islands.is_none());
+            assert!(bar.applets.is_none() && bar.include_applets.is_empty());
+        }
+        // Undo retains its history. Compare the underlying COSMIC settings
+        // separately from the application data and history directory.
+        let cosmic = || fixture.tree().into_iter()
+            .filter(|(path, data)| data.is_some() && path.starts_with(fixture.0.join("config/cosmic")))
+            .collect::<Vec<_>>();
+        let before = cosmic();
+        let plan = plan(&store, &installed, &profile, &profile.domains().into_iter().collect());
+        assert!(plan.can_apply(), "{:?}", plan.blocking_reasons());
+        let change = apply(&store, &plan).unwrap();
+        let applied = read();
+        assert_ne!(cosmic(), before);
+        assert_eq!(applied.rain.active_glass(), Some(Glass::default().preset(GlassMode::Prism)));
+        assert_eq!(applied.rain.quality, config.rain.quality);
+        assert_eq!(applied.rain.refraction, 57);
+        assert_eq!(applied.rain.finishes, config.rain.finishes);
+        assert_eq!(applied.widget_positions, config.widget_positions);
+        assert_eq!(applied.activity_island.style, crate::activity_island::preferences::IslandStyle::Dark);
+        let paper = fitted(preset("dune-paper").unwrap(), &applied, &dir, true);
+        assert_eq!(paper.profile.widget_style.unwrap()["rain"]["enabled"], false);
+        store.undo_latest(&change.id).unwrap();
+        assert_eq!(serde_json::from_slice::<Value>(&std::fs::read(path).unwrap()).unwrap(), raw);
+        assert_eq!(cosmic(), before);
     }
 
     #[test]

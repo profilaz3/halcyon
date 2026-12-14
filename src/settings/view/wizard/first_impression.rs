@@ -44,6 +44,10 @@ pub(super) fn caption(id: &str) -> &'static str {
         "rain" => "Rain on glass and music",
         "snow" => "Snowfall and weather",
         "fog" => "Mist, weather and notes",
+        "racing-orange" => "Graphite bars and orange accents",
+        "tidal-jade" => "Frosted sea glass",
+        "dune-paper" => "Light surfaces and copper",
+        "violet-hour" => "Prism glass and plum bars",
         other => crate::desktop::profiles::occasion(other),
     }
 }

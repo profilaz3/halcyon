@@ -383,6 +383,7 @@ impl Settings {
                     "racing-orange" => "Graphite & orange",
                     "tidal-jade" => "Frosted sea glass",
                     "dune-paper" => "Paper & copper",
+                    "violet-hour" => "Prism & lilac",
                     _ => "",
                 }
             };
