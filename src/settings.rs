@@ -5682,6 +5682,9 @@ impl Settings {
                 }
                 let _native = crate::desktop::islands::Installation::native_view(state.clone());
                 self.desktop.islands.installation = state;
+                if self.page == Page::Appearance && self.desktop.islands.installation.installed() {
+                    self.desktop.read_for_preview();
+                }
                 self.desktop.check_islands();
                 self.profiles.refresh();
                 if !self.desktop.islands.installation.installed()
@@ -6383,8 +6386,12 @@ impl Settings {
             }
             Page::DesktopShortcuts => self.shortcuts.open(),
             // Clock reads it too: the hills and its stage need the picture.
-            Page::DesktopWallpaper | Page::WeatherEffects | Page::Appearance => {
-                self.wallpaper.open()
+            Page::DesktopWallpaper | Page::WeatherEffects => self.wallpaper.open(),
+            Page::Appearance => {
+                self.wallpaper.open();
+                if self.desktop.islands.installation.installed() {
+                    self.desktop.read_for_preview();
+                }
             }
             Page::Clock => {
                 self.wallpaper.open();

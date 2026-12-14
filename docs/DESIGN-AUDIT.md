@@ -57,3 +57,9 @@ I reviewed Music, Focus and Messages on desert, ocean and evening backgrounds. T
 The desktop miniatures and close-ups share the material calculation. An installed Islands host gets its native tint, highlight gradient, style floor and underlying bar opacity. A stock COSMIC bar keeps its own background. These are the normal, unmaximized bar colors. Refraction belongs to the widget layer and requires wallpaper pixels.
 
 An early check compared an opaque bar to one without any material. The host keeps the tint and highlights even on opaque styles. The revised check varies opacity with tint held constant, then tests the tint separately. It verifies the opaque floor on Midnight, Terminal and Bauhaus, and transmission on Glass. A second pass fixed previews in setup that were drawing the current widget colors instead of the chosen look. The final eleven focused checks passed, including the wizard's live placement, cancel and apply paths.
+
+### Materials
+
+Five copies of the same weather reading hid most differences on a dark desktop. A single widget and, when available, close-ups of the real bars now preview the draft on the current wallpaper. The five choices below use a common band of light so you can judge transmission against the same dark and bright areas. Percentages describe the surface shown. The bar sliders stop at the host and style limits. The widget editor explains when a lens overrides the base opacity. Dock, Panel and Windows link to their own native controls. A missing host retains its stored choices and offers setup.
+
+The first revision passed its interaction checks but dark specimens were still hard to tell apart. The second added the light band, made the panel and dock independent navigation targets and hid inapplicable controls. A combined pass with active-glass overrides, native scope changes, reset, Undo, clipping, light and dark themes and the new starter look passed 19 checks.

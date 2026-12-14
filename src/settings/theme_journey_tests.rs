@@ -407,7 +407,11 @@ fn material_native_chooser_adjust_reset_and_undo() {
             &cosmic::Theme::dark(),
             &format!("materials-before-{}", size.width),
         );
-        // Compare the four finish specimens directly, without a second scene.
+        for id in ["material-widget-preview", "material-bars-preview"] {
+            let b = native.bounds(app.settings_view(), id);
+            assert!(b.width > 240. && b.height >= 120., "{id} {b:?}");
+        }
+        // The comparison stays on the page, without a separate scene toggle.
         assert!(
             native
                 .try_bounds(app.settings_view(), "scene-toggle")
@@ -534,6 +538,9 @@ fn material_native_chooser_adjust_reset_and_undo() {
         }
         click(&mut native, &mut app, "material-smoked");
         assert_eq!(Config::load().materials.dock.unwrap().kind, Kind::Smoked);
+        assert!(native.try_bounds(app.settings_view(), "material-widget-preview").is_none());
+        super::tests::native_reveal(&app, &mut native, "material-bars-preview");
+        native.capture(app.settings_view(), &cosmic::Theme::dark(), &format!("materials-dock-{}", size.width));
         click(&mut native, &mut app, "material-reset");
         assert!(Config::load().materials.dock.is_none());
     }

@@ -457,6 +457,14 @@ pub(super) const DOCK_SEE_THROUGH: SearchHit = hit(
 )
 .at("native-bar-opacity")
 .bar(crate::desktop::panels::PanelKind::Dock);
+pub(super) const PANEL_SEE_THROUGH: SearchHit = hit(
+    Page::DesktopPanel,
+    "See-through",
+    "panel transparent transparency opacity glass see through",
+    false,
+)
+.at("native-bar-opacity")
+.bar(crate::desktop::panels::PanelKind::Panel);
 /// Blur behind frosted windows, which Materials links to.
 pub(super) const WINDOW_BLUR: SearchHit = hit(
     Page::DesktopWindows,
@@ -931,14 +939,7 @@ const SEARCH: &[SearchHit] = &[
     MARKETS_WATCHLIST,
     hit(Page::Markets, "Twelve Data", "provider api key connection", false),
     DOCK_SEE_THROUGH,
-    hit(
-        Page::DesktopPanel,
-        "See-through",
-        "panel transparent transparency opacity glass see through",
-        false,
-    )
-    .at("native-bar-opacity")
-    .bar(PanelKind::Panel),
+    PANEL_SEE_THROUGH,
     hit(
         Page::DesktopAppearance,
         "Text size",

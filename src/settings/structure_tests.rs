@@ -108,6 +108,7 @@ fn ia06_glass_lists_every_surface_and_opens_its_control() {
         for text in [
             "Other surfaces",
             "Dock › See-through",
+            "Panel › See-through",
             "Windows › Frosted surfaces and blur",
         ] {
             assert_eq!(
@@ -124,6 +125,11 @@ fn ia06_glass_lists_every_surface_and_opens_its_control() {
         assert_eq!(app.search_selected, Some(navigation::DOCK_SEE_THROUGH));
 
         send_settings(&mut app, Message::Page(Page::Appearance));
+        native_click(&mut app, &mut native, "material-open-panel");
+        assert_eq!(app.page, Page::DesktopPanel);
+        assert_eq!(app.search_selected, Some(navigation::PANEL_SEE_THROUGH));
+
+        send_settings(&mut app, Message::Page(Page::Appearance));
         native_click(&mut app, &mut native, "material-open-windows");
         assert_eq!(app.page, Page::DesktopWindows);
         assert_eq!(app.search_selected, Some(navigation::WINDOW_BLUR));
@@ -132,13 +138,12 @@ fn ia06_glass_lists_every_surface_and_opens_its_control() {
             "the blur control is unfolded"
         );
     }
-    for query in ["dock transparency", "window blur"] {
-        let hit = navigation::search(query)[0];
-        assert!(
-            [navigation::DOCK_SEE_THROUGH, navigation::WINDOW_BLUR].contains(&hit),
-            "{query}: {}",
-            hit.label
-        );
+    for (query, expected) in [
+        ("dock transparency", navigation::DOCK_SEE_THROUGH),
+        ("panel transparency", navigation::PANEL_SEE_THROUGH),
+        ("window blur", navigation::WINDOW_BLUR),
+    ] {
+        assert_eq!(navigation::search(query)[0], expected, "{query}");
     }
 }
 

@@ -31,6 +31,15 @@ fn desktop_finish_opens_in_settings_without_changing_other_widgets() {
     Config::save_rain(&old, &start).unwrap();
     let (mut app, initial) = Settings::init(Core::default(), Page::Weather);
     settle_settings(&mut app, initial);
+    // An active lens must not make the two base materials look identical.
+    {
+        use crate::materials::{Finish, Kind};
+        let previous = app.config.rain.glass.replace(Glass::default().preset(GlassMode::Prism));
+        assert_eq!(app.config.rain.active_glass().unwrap().mode, GlassMode::Prism);
+        assert_eq!(app.finish_summary(Some(Finish::new(Kind::Clear))), "Clear glass, 38% see-through");
+        assert_eq!(app.finish_summary(Some(Finish::new(Kind::Smoked))), "Smoked glass, 6% see-through");
+        app.config.rain.glass = previous;
+    }
     let size = Size::new(1000., 830.);
     send_settings(&mut app, Message::Resized(size));
     let mut native = if std::env::var_os("HALCYON_RAIN_GPU_TEST").is_some() {
