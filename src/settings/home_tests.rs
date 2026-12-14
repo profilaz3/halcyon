@@ -77,7 +77,7 @@ fn home_picture_picks_parts_and_opens_their_pages() {
     send_settings(&mut app, Message::Page(Page::Home));
     assert_eq!(app.page, Page::Home);
     for size in HOME_SIZES {
-        send_settings(&mut app, Message::Service(Ok(ServiceState { running: false, startup: false })));
+        send_settings(&mut app, Message::Service(Ok(ServiceState::default())));
         send_settings(&mut app, Message::Resized(size));
         let mut native = crate::native_test::Native::new(size);
         let tag = size_name(size);
@@ -149,12 +149,8 @@ fn home_picture_picks_parts_and_opens_their_pages() {
     assert_eq!(app.page, Page::DesktopProfiles);
     send_settings(&mut app, Message::Page(Page::Home));
     let clock = native.bounds(app.settings_view(), "home-part-widget-clock");
-    // The middle of this translucent card can be under the sample window.
-    home_click_at(
-        &mut app,
-        &mut native,
-        cosmic::iced::Point::new(clock.x + 7., clock.y + 7.),
-    );
+    // The sample window must leave the widget itself reachable.
+    home_click_at(&mut app, &mut native, clock.center());
     assert_eq!(app.page, Page::Clock);
     send_settings(&mut app, Message::Back);
     assert_eq!(app.page, Page::Home);
@@ -1125,7 +1121,9 @@ fn home_drag_and_hold_to_compare_use_the_actual_arrangement() {
     let left = mouse::Button::Left;
     let clock = native.bounds(app.settings_view(), "home-part-widget-clock");
     let screen = native.bounds(app.settings_view(), "home-part-desktop-wallpaper");
-    let start = Point::new(clock.x + 7., clock.y + 7.);
+    let start = clock.center();
+    let example = native.bounds(app.settings_view(), "home-part-desktop-windows");
+    assert!(!example.contains(start));
     let end = Point::new(screen.x + 0.64 * screen.width, screen.y + 0.68 * screen.height);
     let before = Config::load().widget_positions.clone();
     for cancel in [1, 2, 0] {

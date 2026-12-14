@@ -136,6 +136,24 @@ pub fn acquire_at(path: &Path) -> Lock {
         Lock::Unavailable(error.to_string())
     }
 }
+/// An app started outside the user service still owns the widgets. Inspect
+/// the existing session lock without creating a runtime folder or mailbox.
+fn held_at(path: &Path) -> bool {
+    let Ok(file) = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)
+    else {
+        return false;
+    };
+    file.metadata().is_ok_and(|meta| meta.is_file())
+        && matches!(file.try_lock_shared(), Err(std::fs::TryLockError::WouldBlock))
+}
+
+pub fn widgets_running() -> bool {
+    lock_path().is_some_and(|path| held_at(&path))
+}
+
 pub fn acquire() -> Lock {
     match lock_path() {
         Some(path) => acquire_at(&path),
@@ -254,12 +272,16 @@ mod tests {
     fn dt01_second_lock_is_busy_and_a_stale_file_never_blocks() {
         let dir = folder("lock");
         let path = dir.join("halcyon/widgets.lock");
+        assert!(!held_at(&path));
+        assert!(!path.exists());
         let first = acquire_at(&path);
         assert!(matches!(first, Lock::Held(_)));
+        assert!(held_at(&path));
         assert!(matches!(acquire_at(&path), Lock::Busy));
         // The process ends: the file stays, the lock goes.
         drop(first);
         assert!(path.exists());
+        assert!(!held_at(&path));
         assert!(matches!(acquire_at(&path), Lock::Held(_)));
         std::fs::remove_dir_all(dir).unwrap();
     }

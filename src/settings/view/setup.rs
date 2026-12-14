@@ -137,7 +137,7 @@ impl Settings {
 
     /// Whether the widgets service is known to be stopped.
     pub(in crate::settings) fn widgets_stopped(&self) -> bool {
-        self.service_known && !self.service.running
+        self.service_known && !self.service.running && !self.service.standalone
     }
 
     pub(super) fn start_widgets_button(&self) -> Element<'static, Message> {

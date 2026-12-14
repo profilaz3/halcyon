@@ -11,6 +11,74 @@ use cosmic::iced::widget::{pin, stack};
 use cosmic::iced::{Point, Rectangle};
 use cosmic::widget::{canvas, responsive};
 
+/// Prefer the middle of the picture, then the nearest clear gap beside
+/// the real widgets and bars. If the desktop is full, the sample is behind
+/// the widgets so that every visible widget still takes its own clicks.
+fn sample_window(screen: [f32; 2], occupied: &[Rectangle]) -> Rectangle {
+    let [w, h] = screen;
+    let mut best = (f32::INFINITY, Rectangle::default());
+    let gap = (h * 0.025).clamp(3., 8.);
+    for factor in [1., 0.8, 0.6] {
+        let width = (w * 0.36 * factor).max(52.).min(w);
+        let height = (h * 0.34 * factor).max(42.).min(h);
+        let right = (w - width - gap).max(0.);
+        let bottom = (h - height - gap).max(0.);
+        let middle = Point::new((w - width) * 0.5, (h - height) * 0.42);
+        let mut clear = None;
+        let mut distance = f32::INFINITY;
+        let xs = [middle.x, gap, right].into_iter().chain(
+            occupied.iter().flat_map(|r| [r.x - width - gap, r.x + r.width + gap]),
+        );
+        for x in xs {
+            if x < gap || x > right { continue; }
+            let ys = [middle.y, gap, bottom].into_iter().chain(
+                occupied.iter().flat_map(|r| [r.y - height - gap, r.y + r.height + gap]),
+            );
+            for y in ys {
+                if y < gap || y > bottom { continue; }
+                let offset = (x - middle.x).powi(2) + (y - middle.y).powi(2);
+                if offset >= distance { continue; }
+                let rect = Rectangle { x, y, width, height };
+                let room = rect.expand(gap - 0.1);
+                let overlap: f32 = occupied.iter().filter_map(|r| r.intersection(&room))
+                    .map(|i| i.width * i.height).sum();
+                if overlap == 0. {
+                    if offset == 0. { return rect; }
+                    distance = offset;
+                    clear = Some(rect);
+                } else {
+                    let score = overlap / (width * height) + offset / (w * w + h * h) * 0.02;
+                    if score < best.0 { best = (score, rect); }
+                }
+            }
+        }
+        if let Some(rect) = clear { return rect; }
+    }
+    if best.0.is_finite() { best.1 } else { Rectangle::new(Point::ORIGIN, screen.into()) }
+}
+
+#[cfg(test)]
+#[test]
+fn sample_window_keeps_the_desktop_workable() {
+    let screen = [310., 194.];
+    let clock = Rectangle { x: 159., y: 68., width: 123., height: 48. };
+    let top = Rectangle { x: 0., y: 0., width: 310., height: 23. };
+    let bottom = Rectangle { x: 0., y: 171., width: 310., height: 23. };
+    let current = sample_window(screen, &[top, bottom]);
+    assert!(current.intersection(&clock).is_some());
+    for card in [clock, Rectangle { x: 32., ..clock }] {
+        let rect = sample_window(screen, &[card, top, bottom]);
+        for blocked in [card, top, bottom] {
+            assert!(blocked.intersection(&rect).is_none(), "{rect:?} {blocked:?}");
+        }
+        assert!(rect.width > 100.);
+    }
+    let desktop = Rectangle::new(Point::ORIGIN, screen.into());
+    let crowded = sample_window(screen, &[desktop]);
+    assert!(crowded.width > 0. && crowded.height > 0.);
+    assert!(desktop.contains(crowded.center()));
+}
+
 /// The desktop parts described on Home.
 #[cfg(test)]
 pub(in crate::settings) const PARTS: [Page; 11] = [
@@ -326,7 +394,7 @@ impl Settings {
         let width = self.content_width();
         // Keep the current arrangement and controls together at compact heights.
         let height = (width * 9. / 16.)
-            .min((self.window.height - 338.).max(180.))
+            .min((self.window.height - 290.).max(180.))
             .max(160.);
         let side = width >= 650.;
         let height = if side {
@@ -543,31 +611,26 @@ impl Settings {
                 }
                 card(widget, size, config, scale)
             };
-            for (widget, rect) in &cards {
-                let size = [rect.width, rect.height];
-                layers.push(
-                    pin(hotspot(
-                        draw_card(*widget, size),
-                        crate::settings::navigation::widget_page(*widget),
-                        format!("home-part-widget-{}", widget.key()),
-                        format!("Edit {}", widget.title()),
-                        6.,
-                        size,
-                        rect.position(),
-                    ))
-                    .position(rect.position())
-                    .into(),
-                );
-            }
-            // An app window, in the planned window colors.
-            let window_size = [screen[0] * 0.36, (screen[1] * 0.34).max(48.)];
-            let window_rect = Rectangle::new(
-                Point::new(
-                    (screen[0] - window_size[0]) / 2.,
-                    (screen[1] - window_size[1]) * 0.42,
-                ),
-                window_size.into(),
+            // The bars at their real edges.
+            let output = self.placement.display.as_deref().unwrap_or("");
+            let installed = self.desktop.islands.installation.installed();
+            let bounds = super::desktop::preview::bar_bands(
+                installed, &self.desktop.catalog, &bars, screen, scale,
             );
+            // The sample stays put as the pointer moves. Only the completed
+            // drop can change which part of the layout has room for it.
+            let mut occupied = Vec::with_capacity(cards.len() + bounds.len());
+            occupied.extend(bounds.iter().map(|(_, at, size)| Rectangle::new(*at, (*size).into())));
+            for (widget, rect) in &cards {
+                let mut saved = *rect;
+                if let Some(start) = self.home_edit.grab.filter(|g| g.widget == *widget).and_then(|g| g.start) {
+                    saved.x = start[0] * scale;
+                    saved.y = start[1] * scale;
+                }
+                occupied.push(saved);
+            }
+            let window_rect = sample_window(screen, &occupied);
+            let window_size = [window_rect.width, window_rect.height];
             let draw_window = || -> Option<Element<'static, Message>> {
                 window.map(|preview| schematic_window(preview, window_size))
             };
@@ -586,12 +649,22 @@ impl Settings {
                     .into(),
                 );
             }
-            // The bars at their real edges.
-            let output = self.placement.display.as_deref().unwrap_or("");
-            let installed = self.desktop.islands.installation.installed();
-            let bounds = super::desktop::preview::bar_bands(
-                installed, &self.desktop.catalog, &bars, screen, scale,
-            );
+            for (widget, rect) in &cards {
+                let size = [rect.width, rect.height];
+                layers.push(
+                    pin(hotspot(
+                        draw_card(*widget, size),
+                        crate::settings::navigation::widget_page(*widget),
+                        format!("home-part-widget-{}", widget.key()),
+                        format!("Edit {}", widget.title()),
+                        6.,
+                        size,
+                        rect.position(),
+                    ))
+                    .position(rect.position())
+                    .into(),
+                );
+            }
             let bar_rect = |draft: &PanelDraft| {
                 let (_, at, size) = bounds.iter()
                     .find(|(kind, _, _)| *kind == draft.kind())

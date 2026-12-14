@@ -358,6 +358,8 @@ impl Settings {
         let mut components = vec![];
         let (state, health) = if !self.service_known {
             ("Not checked", Unknown)
+        } else if self.service.standalone {
+            ("Running outside the service", Healthy)
         } else if self.service.running {
             ("On", Healthy)
         } else if self.service.startup {

@@ -67,6 +67,8 @@ The first screenshots showed clipped starter choices in the compact window and a
 
 11 focused tests passed. Native input checked one-click navigation, a move with Undo, canceled gestures, three looks, compare and review. Reading the settings file before and after the previews confirmed no saved changes.
 
+In a compact COSMIC window, the sample Files window covered the center of the clock. Home now gives more space to the desktop and finds a clear spot for the sample. It stays still during a drag and yields to real widgets if there is no free space. The same clock can be grabbed by its center and dropped on the other side of the preview. In the live session, Undo restored both coordinates exactly. Holding Compare and canceling Racing Orange preserved the settings file byte for byte.
+
 [Panel target](screenshots/desktop-experience/home-820x600-dark-desktop-panel.png) · [Theme preview](screenshots/desktop-experience/home-preview-racing-orange.png) · [Hold to compare](screenshots/desktop-experience/home-compare-current.png) · [Compact Home](screenshots/desktop-experience/home-preview-compact.png)
 
 ## 4. Activity island
@@ -93,7 +95,9 @@ The Widgets list and each detail page explain what is running and where. Locate 
 
 The first review found uneven action columns, a clipped recovery label, repeated group names and a highlight that needed to work for individual cards in a shared column. The revised view keeps switches aligned and makes space for the recovery action. Updates use the existing layout snapshot. Provider readiness is published only on change and carries no message text, account or file details.
 
-44 focused checks passed, including search, toggling, recovery and Undo with simulated display removal, a city search, grouped cards, and a desktop render with timed highlight removal. Locate requests a highlight without writing settings or starting a stopped service. A desktop covered by other windows may need to be revealed to see it. No physical monitor was disconnected.
+44 focused checks passed, including search, toggling, recovery and Undo with simulated display removal, a city search, grouped cards, and a desktop render with timed highlight removal. Locate requests a highlight without writing settings or starting a stopped service. Testing under nested COSMIC confirmed the real card comes forward over Settings and then returns to the desktop. Switching a virtual output off and on restored the assigned widget with no change to the settings file. No physical monitor was disconnected.
+
+Settings also checks the existing widgets lock when the user service is off. A manually launched copy now offers Locate. A stale lock file no longer counts as a running process. Eight additional integration checks covered these cases and Home.
 
 [Status and actions](screenshots/desktop-experience/widget-recovery-compact.png) · [Disconnected display](screenshots/desktop-experience/widget-recovery-disconnected.png) · [Grouped Clock](screenshots/desktop-experience/widget-recovery-on-page.png) · [Locate Projects](screenshots/desktop-experience/widget-locate-in-column.png)
 

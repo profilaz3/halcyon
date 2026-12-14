@@ -667,6 +667,18 @@ fn removal_command(channel: Option<updates::UpdateChannel>) -> &'static str {
 pub struct ServiceState {
     running: bool,
     startup: bool,
+    /// A manually launched desktop can accept commands while the unit is off.
+    standalone: bool,
+}
+
+impl ServiceState {
+    fn observed(running: bool, startup: bool) -> Self {
+        Self {
+            running,
+            startup,
+            standalone: !running && crate::instance::widgets_running(),
+        }
+    }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AppearanceControl {
@@ -7996,7 +8008,7 @@ fn desktop_request(
     let isolated = preview();
     cosmic::task::future(async move {
         let result = tokio::task::spawn_blocking(move || {
-            if !isolated {
+            if !isolated && !crate::instance::widgets_running() {
                 let output = std::process::Command::new("/usr/bin/systemctl")
                     .args([
                         "--user",
@@ -8209,10 +8221,7 @@ fn service_task() -> Task<Message> {
                     .map(|out| out.status.success())
                     .map_err(|e| e.to_string())
             };
-            Ok(ServiceState {
-                running: check("is-active")?,
-                startup: check("is-enabled")?,
-            })
+            Ok(ServiceState::observed(check("is-active")?, check("is-enabled")?))
         })
         .await
         .unwrap_or_else(|error| Err(error.to_string()));

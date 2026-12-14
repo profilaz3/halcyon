@@ -108,6 +108,7 @@ fn fresh_user_home_offers_setup_once_and_says_when_widgets_are_stopped() {
         app.calendar.connection = crate::calendar::Connection::default();
         app.calendar.client_ready = false;
         let _ = app.update(Message::Service(Ok(ServiceState {
+            standalone: false,
             running: true,
             startup: false,
         })));
@@ -146,6 +147,7 @@ fn fresh_user_home_offers_setup_once_and_says_when_widgets_are_stopped() {
 
         // The setup card offers both actions together when widgets are stopped.
         let _ = app.update(Message::Service(Ok(ServiceState {
+            standalone: false,
             running: false,
             startup: false,
         })));
@@ -191,6 +193,7 @@ fn fresh_user_home_offers_setup_once_and_says_when_widgets_are_stopped() {
         assert!(!Config::load().onboarded);
         assert!(app.needs_setup());
         let _ = app.update(Message::Service(Ok(ServiceState {
+            standalone: false,
             running: true,
             startup: false,
         })));
@@ -300,6 +303,7 @@ fn starting_widgets_reads_the_service_again_and_clears_the_banner() {
         let (mut app, _) = Settings::init(Core::default(), page);
         let _ = app.update(Message::Resized(size));
         let _ = app.update(Message::Service(Ok(ServiceState {
+            standalone: false,
             running: false,
             startup: false,
         })));
@@ -321,6 +325,7 @@ fn starting_widgets_reads_the_service_again_and_clears_the_banner() {
             .collect();
         assert_eq!(read.len(), 1, "{page:?}");
         let _ = app.update(Message::Service(Ok(ServiceState {
+            standalone: false,
             running: true,
             startup: false,
         })));
@@ -473,6 +478,7 @@ fn upgrade_home_names_whats_new_since_the_last_version_seen() {
         let (mut app, _) = Settings::init(Core::default(), Page::Overview);
         app.calendar.connection = crate::calendar::Connection::default();
         let _ = app.update(Message::Service(Ok(ServiceState {
+            standalone: false,
             running: true,
             startup: false,
         })));
@@ -485,6 +491,7 @@ fn upgrade_home_names_whats_new_since_the_last_version_seen() {
         let mut native = Native::new(size);
         for running in [false, true] {
             let _ = app.update(Message::Service(Ok(ServiceState {
+                standalone: false,
                 running,
                 startup: false,
             })));
@@ -691,6 +698,7 @@ fn arrange_widgets_opens_the_desktop_editor_and_falls_back_to_settings() {
         let (mut app, _) = Settings::init(Core::default(), Page::Overview);
         let _ = app.update(Message::Resized(size));
         let _ = app.update(Message::Service(Ok(ServiceState {
+            standalone: false,
             running: true,
             startup: false,
         })));
@@ -721,6 +729,7 @@ fn arrange_widgets_opens_the_desktop_editor_and_falls_back_to_settings() {
         click(&mut app, &mut native, "canvas-cancel");
         // With widgets stopped, search opens the working editor immediately.
         let _ = app.update(Message::Service(Ok(ServiceState {
+            standalone: false,
             running: false,
             startup: false,
         })));
@@ -728,6 +737,7 @@ fn arrange_widgets_opens_the_desktop_editor_and_falls_back_to_settings() {
         assert!(app.canvas.is_some() && !app.busy);
         let _ = app.update(Message::Canvas(canvas::Message::Cancel));
         let _ = app.update(Message::Service(Ok(ServiceState {
+            standalone: false,
             running: true,
             startup: false,
         })));

@@ -2435,6 +2435,7 @@ fn h6_apply_starts_the_widgets_and_closing_the_ending_finishes_setup() {
     let apply = |app: &mut Settings, native: &mut Native, look: &str| {
         app.service_known = true;
         app.service = ServiceState {
+            standalone: false,
             running: false,
             startup: false,
         };

@@ -37,6 +37,7 @@ pub(super) struct State {
 #[derive(Clone, Copy)]
 pub(super) struct Grab {
     pub widget: Widget,
+    pub start: Option<[f32; 2]>,
     at: Point,
     scale: f32,
     moved: bool,
@@ -205,6 +206,7 @@ impl Settings {
                 self.home_part = Some(super::navigation::widget_page(widget));
                 self.home_edit.grab = Some(Grab {
                     widget,
+                    start: self.placement.widget_position(widget.key()),
                     at,
                     scale,
                     moved: false,

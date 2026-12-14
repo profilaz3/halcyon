@@ -33,6 +33,7 @@ fn search_results_use_the_words_on_their_screens() {
             // page with the service running, before the desktop editor opens.
             send_settings(&mut app, Message::Page(hit.page));
             send_settings(&mut app, Message::Service(Ok(ServiceState {
+                standalone: false,
                 running: true,
                 startup: false,
             })));

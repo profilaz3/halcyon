@@ -1983,7 +1983,7 @@ impl Settings {
         };
         // One list, no group heading; Accessibility has its own entry.
         // A stopped Halcyon is a state, so it shows like Starts at sign-in.
-        let stopped = self.service_known && !self.service.running && !preview();
+        let stopped = self.widgets_stopped() && !preview();
         let halcyon = cosmic::widget::settings::section()
             .add(row(
                 "system-log-out-symbolic",
@@ -2081,7 +2081,13 @@ impl Settings {
             .id(cosmic::widget::Id::new("service-running"))
             .on_press_maybe(ready.then_some(Message::Background(!running)))
             .into();
-        let state = if preview() {
+        let state = if self.service_known && self.service.standalone {
+            group_row_state(
+                "Halcyon is running",
+                "Started outside the service. Close it where you launched it.",
+                cosmic::widget::space().width(0.).height(0.).into(),
+            )
+        } else if preview() {
             group_row_state("Halcyon", "Not available in this preview", action)
         } else if !self.service_known {
             group_row_state("Halcyon", "Checking…", action)

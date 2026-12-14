@@ -52,6 +52,7 @@ fn widget_recovery_tracks_runtime_and_recovers_on_a_second_display() {
         send_settings(
             app,
             Message::Service(Ok(ServiceState {
+                standalone: false,
                 running: on,
                 startup: false,
             })),
@@ -84,12 +85,23 @@ fn widget_recovery_tracks_runtime_and_recovers_on_a_second_display() {
             .all(|r| (r.x + r.width - cols[0].x - cols[0].width).abs() < 1.),
         "{cols:?}"
     );
+    // A process launched by hand also accepts Locate, even when the
+    // systemd unit is off. Its stale lock file cannot keep it "running".
+    let lock = crate::instance::acquire();
+    assert!(matches!(lock, crate::instance::Lock::Held(_)));
+    let manual = ServiceState::observed(false, false);
+    assert!(manual.standalone && !manual.running);
+    send_settings(&mut app, Message::Service(Ok(manual)));
+    assert!(!app.widgets_stopped());
     let before = std::fs::read(Config::path().unwrap()).unwrap();
     native_click(&mut app, &mut native, "widget-locate-clock");
     let command: serde_json::Value =
         serde_json::from_slice(&std::fs::read(desktop_command_path().unwrap()).unwrap()).unwrap();
     assert_eq!(command["action"], "locate");
     assert_eq!(command["widget"], "clock");
+    drop(lock);
+    send_settings(&mut app, Message::Service(Ok(ServiceState::observed(false, false))));
+    assert!(app.widgets_stopped());
     assert_eq!(std::fs::read(Config::path().unwrap()).unwrap(), before);
     running(&mut app, true);
     let _ = app.update(Message::DisplayOutput(OutputEvent::Removed, external));
