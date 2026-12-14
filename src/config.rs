@@ -378,6 +378,9 @@ impl Config {
             }
             p
         };
+        if let Some(frame) = crate::widget_style::transition::current(|look| look.card) {
+            return glass_palette(frame);
+        }
         if let Some(roles) = self.theme_roles() {
             return glass_palette(roles.card);
         }

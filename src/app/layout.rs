@@ -373,6 +373,9 @@ impl Cards {
         )
     }
     pub(super) fn explicit_size(&self, widget: Widget) -> Option<[f32; 2]> {
+        if let Some(size) = motion::size(widget) {
+            return Some(size);
+        }
         let sizes = if self.layout_editor.active {
             &self.layout_editor.sizes
         } else {
@@ -1188,6 +1191,7 @@ impl Cards {
             && self.arranging_widget(widget)
         {
             use super::finish_menu::Size;
+            let placement = self.moves_allowed().then(|| self.arrange_boxes());
             self.layout_editor.adding = false;
             self.layout_editor.selected = Some(widget);
             self.layout_editor.resize_mode = preset != Size::Move;
@@ -1204,6 +1208,7 @@ impl Cards {
                 self.layout_editor.remember(before);
                 self.commit_arrange();
             }
+            self.after_layout_change(placement);
         }
     }
 
@@ -2572,6 +2577,58 @@ impl Cards {
             card
         }
     }
+    fn arrange_box(&self, widget: Widget) -> motion::BoxOnScreen {
+        motion::BoxOnScreen {
+            size: self.widget_size(widget),
+            at: self.arrange_origin(widget, self.position_from(widget, &self.layout_editor.draft)),
+        }
+    }
+
+    fn arrange_boxes(&self) -> motion::Positions {
+        let mut boxes = [None; Widget::ALL.len()];
+        for w in Widget::ALL {
+            if self.arranging_widget(w) {
+                boxes[w as usize] = Some(self.arrange_box(w));
+            }
+        }
+        boxes
+    }
+
+    fn moves_allowed(&self) -> bool {
+        self.layout_editor.active && self.system_animations && self.config.settings_animations
+            && !self.layout_editor.aside && self.layout_editor.pinning.is_none()
+    }
+
+    pub(super) fn before_layout_change(&self, message: &Message) -> Option<motion::Positions> {
+        if !self.moves_allowed() {
+            return None;
+        }
+        let message = match message {
+            Message::SurfaceMessage(epoch, msg) if *epoch == self.display_generation => &**msg,
+            Message::SurfaceInput(id, msg) if self.ids.contains(id) => &**msg,
+            msg => msg,
+        };
+        let changed = matches!(message, Message::LayoutResize(_) | Message::LayoutAutomatic
+            | Message::LayoutUndo | Message::LayoutKey(..) | Message::LayoutDefaults
+            | Message::LayoutCancelDrag | Message::LayoutShow(..))
+            || (self.layout_editor.drag.is_some() && matches!(message,
+                Message::Pointer(_, mouse::Event::ButtonReleased(_) | mouse::Event::CursorLeft)));
+        changed.then(|| self.arrange_boxes())
+    }
+
+    pub(super) fn after_layout_change(&mut self, before: Option<motion::Positions>) {
+        // Dragging follows the pointer directly. Only discrete changes,
+        // including collision corrections on drop, should ease into place.
+        if before.is_none() && !self.motion.placement.active() {
+            return;
+        }
+        if !self.moves_allowed() || self.layout_editor.drag.is_some() {
+            self.motion.placement.stop_moving();
+        } else if let Some(before) = before {
+            self.motion.placement.move_cards(before, self.arrange_boxes(), Instant::now());
+        }
+    }
+
     pub(super) fn layout_view(&self) -> Element<'_, Message> {
         if !self.layout_editor.active {
             return empty_surface();
@@ -2631,11 +2688,8 @@ impl Cards {
             if !self.arranging_widget(widget) {
                 continue;
             }
-            let size = self.widget_size(widget);
-            let at = self.arrange_origin(
-                widget,
-                self.position_from(widget, &self.layout_editor.draft),
-            );
+            let target = self.arrange_box(widget);
+            let motion::BoxOnScreen { at, size } = self.motion.placement.shown(widget).unwrap_or(target);
             let selected = self.layout_editor.selected == Some(widget);
             // Everything for one card shares a box that reaches past the
             // card on every side, so the editing chrome can sit on its edges
@@ -2652,7 +2706,8 @@ impl Cards {
                 }
                 _ => height,
             };
-            let card = container(self.individual_widget(widget))
+            let face = motion::draw_at(widget, (size != target.size).then_some(size), || self.individual_widget(widget));
+            let card = container(face)
                 .width(width.ceil() + mu as f32)
                 .height(room.ceil() + mu as f32);
             let mut card_layers = vec![

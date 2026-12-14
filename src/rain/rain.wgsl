@@ -15,7 +15,10 @@
 // - full-resolution composition: the beads the condensation allows under
 //   this frame's drops, sharp wallpaper refracted through each drop, fogged
 //   glass between them, rim shading and highlights.
-struct Pane { rect: vec4<f32>, optics: vec4<f32>, tint: vec4<f32>, shape: vec4<f32> };
+struct Pane {
+    rect: vec4<f32>, optics: vec4<f32>, tint: vec4<f32>, shape: vec4<f32>,
+    weights: vec4<f32>, // smoked, polished, crystal, transition active
+};
 struct Params {
     frame: vec4<f32>, // aspect, time, intensity, particle size (display scale for dry lenses)
     motion: vec4<f32>, // speed, wind, mist, refraction
@@ -612,9 +615,15 @@ fn hourly_blend() -> f32 { return smoothstep(PERIOD-BLEND,PERIOD,p.frame.y); }
                 var reflection = 0.;
                 var rim = vec3(0.);
                 var transmission = 1.;
-                if optics.x == 2. {
+                // Blend the physical contributions, not integer mode ids.
+                // The single scene sample path and cached blur levels are shared.
+                let changing = linked && saved.weights.w > 0.;
+                let smoked = select(select(0., 1., optics.x == 1.), saved.weights.x, changing);
+                let polished = select(select(0., 1., optics.x == 2.), saved.weights.y, changing);
+                let crystal = select(select(0., 1., optics.x == 4.), saved.weights.z, changing);
+                if polished > 0. {
                     let lip = 1. - smoothstep(0., 12., depth);
-                    uv = clamp(uv - normal / aspect * px * lip * 21. * bend, vec2(0.), vec2(1.));
+                    uv = clamp(uv - normal / aspect * px * lip * 21. * bend * polished, vec2(0.), vec2(1.));
                     let key = max(dot(normal, normalize(vec2(-0.7, -0.5))), 0.);
                     reflection = exp(-pow((depth - 1.15) / 0.8, 2.)) * key * key;
                     if all(p.pane.zw >= v.rect.xy) && all(p.pane.zw <= v.rect.xy + v.rect.zw) {
@@ -622,7 +631,7 @@ fn hourly_blend() -> f32 { return smoothstep(PERIOD-BLEND,PERIOD,p.frame.y); }
                         reflection += lip * 0.22 * exp(-dot(delta, delta) * 3.);
                     }
                 }
-                if optics.x == 4. {
+                if crystal > 0. {
                     let logical_px = px * select(p.frame.w, saved.tint.w, local);
                     let width = min(0.26 * min(half_size.x, half_size.y), 12. * logical_px + 0.42 * radius);
                     if -distance < width {
@@ -631,7 +640,7 @@ fn hourly_blend() -> f32 { return smoothstep(PERIOD-BLEND,PERIOD,p.frame.y); }
                         let slope = 1. + distance / width;
                         let cosine = sqrt(max(0., 1. - slope * slope));
                         let ray = refract(vec3(0., 0., -1.), vec3(normal * slope, cosine), 1. / 1.5);
-                        uv = clamp(uv + (ray.xy / -ray.z) / aspect * (1.55 * width * bend), vec2(0.), vec2(1.));
+                        uv = clamp(uv + (ray.xy / -ray.z) / aspect * (1.55 * width * bend * crystal), vec2(0.), vec2(1.));
 
                         // The bevel reflects scenery across its nearest edge. A tight
                         // catchlight and a softer reflection both take their hue from it.
@@ -676,14 +685,14 @@ fn hourly_blend() -> f32 { return smoothstep(PERIOD-BLEND,PERIOD,p.frame.y); }
                 let luminance = dot(color, vec3(0.213, 0.715, 0.072));
                 color = mix(color, vec3(luminance * 0.6 + 0.25), optics.y);
                 color = mix(color, tint, optics.w);
-                if optics.x == 1. { color *= 0.75; }
-                if optics.x == 4. {
+                color *= 1. - 0.25 * smoked;
+                if crystal > 0. {
                     // Neutral-density glass keeps the texture of bright scenery visible
                     // behind pale type. Reflected light uses the remaining headroom.
-                    color *= transmission * 0.68 / (1. + 0.16 * luminance);
-                    color += (1. - color) * rim;
+                    let glass = color * transmission * 0.68 / (1. + 0.16 * luminance);
+                    color = mix(color, glass + (1. - glass) * rim, crystal);
                 }
-                color += color * (1. - color) * reflection;
+                color += color * (1. - color) * reflection * polished;
                 return vec4(mix(clean, color, smoothstep(0., 1., depth)), 1.);
             }
             // A clear core and a thicker curved shoulder. The two reflections

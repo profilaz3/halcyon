@@ -26,8 +26,14 @@ pub struct Panes {
     pub pointer: Option<[f32; 2]>,
     pub radius: f32,
     pub theme_accent: [u8; 3],
+    /// Only desktop panes have a widget and a logical output height.
+    /// Reuse measured rectangles while animating optics.
+    pub owners: Vec<(crate::drawer::Widget, f32)>,
+    pub transition: Option<Box<crate::widget_style::transition::Look>>,
 }
 const MAX_PANES: usize = 16;
+// rect, optics, tint, shape, mode contributions (see Pane in rain.wgsl).
+const PANE_FLOATS: usize = 5 * 4;
 pub struct Scene {
     pub pixels: Pixels,
     resources: Mutex<Option<Resources>>,
@@ -69,6 +75,16 @@ impl Scene {
     }
     pub fn set_panes(&self, panes: Panes) {
         *self.panes.lock().unwrap() = panes;
+    }
+    pub fn set_transition(&self, frame: Option<&crate::widget_style::transition::Look>) {
+        let mut panes = self.panes.lock().unwrap();
+        if panes.owners.is_empty() {
+            return;
+        }
+        match frame {
+            Some(look) => **panes.transition.get_or_insert_with(|| Box::new(*look)) = *look,
+            None => panes.transition = None,
+        }
     }
     pub fn set_pointer(&self, at: Option<[f32; 2]>) {
         self.panes.lock().unwrap().pointer = at;
@@ -789,7 +805,7 @@ impl Resources {
         let view = background.create_view(&Default::default());
         let uniform = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("Rain uniforms"),
-            size: (UNIFORM + 16 + 64 * MAX_PANES) as u64,
+            size: (UNIFORM + 16 + size_of::<f32>() * PANE_FLOATS * MAX_PANES) as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -1293,14 +1309,27 @@ impl shader::Primitive for Primitive {
                 r.panes = Some(panes.clone());
                 let [x, y] = panes.pointer.unwrap_or([-1.; 2]);
                 let header = [1., panes.radius, x, y];
-                let mut data = Vec::with_capacity(4 + count * 16);
+                let mut data = Vec::with_capacity(4 + count * PANE_FLOATS);
                 data.extend(header);
                 for (i, rect) in panes.rects.iter().take(count).enumerate() {
                     data.extend(rect);
-                    if let Some((glass, bend, radius)) = panes.finishes.get(i).copied().flatten() {
+                    let mut finish = panes.finishes.get(i).copied().flatten();
+                    let mut weights = [0.; 4];
+                    if let Some(frame) = &panes.transition
+                        && let Some(&(widget, height)) = panes.owners.get(i)
+                    {
+                        let pane = frame.for_widget(widget);
+                        if let Some(glass) = pane.glass {
+                            let radius = glass.radius.map_or(frame.radius, f32::from) / height;
+                            finish = Some((Some(glass), pane.bend, radius));
+                            weights[..3].copy_from_slice(&pane.weights);
+                            weights[3] = 1.;
+                        }
+                    }
+                    if let Some((glass, bend, radius)) = finish {
                         let (optics, tint) = glass_optics(
                             glass,
-                            panes.theme_accent,
+                            panes.transition.as_ref().map_or(panes.theme_accent, |frame| frame.accent),
                             scale,
                             pipeline.background_format.is_srgb(),
                         );
@@ -1311,6 +1340,7 @@ impl shader::Primitive for Primitive {
                     } else {
                         data.extend([0.; 12]);
                     }
+                    data.extend(weights);
                 }
                 let bytes = floats(data.into_iter());
                 queue.write_buffer(&r.uniform, UNIFORM as u64, &bytes);

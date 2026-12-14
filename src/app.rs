@@ -26,6 +26,7 @@ mod edge;
 mod edge_compact;
 mod glance;
 mod monitors;
+mod motion;
 mod recipe;
 mod restart;
 #[cfg(test)]
@@ -372,7 +373,7 @@ pub enum Message {
     PeekPage(usize),
     PeekInside,
     PeekEscape(window::Id),
-    PeekFrame,
+    TransitionFrame,
     /// A click on an edge strip: the menu opens at once, on its display.
     EdgeClick(window::Id),
     /// The pointer onto or off an edge strip.
@@ -468,6 +469,7 @@ pub struct Cards {
     arrange_pick: Option<(Widget, finish_menu::Size)>,
     pending_pin: Option<Widget>,
     pin_highlight: Option<(Widget, Instant)>,
+    motion: motion::Motion,
     widget_outputs: Vec<Option<crate::displays::Output>>,
     extra_probes: Vec<monitors::Probe>,
     display_positions: std::collections::BTreeMap<String, [f32; 2]>,
@@ -627,6 +629,7 @@ impl cosmic::Application for Cards {
             arrange_pick: None,
             pending_pin: None,
             pin_highlight: None,
+            motion: Default::default(),
             widget_outputs: Vec::new(),
             extra_probes: Vec::new(),
             display_positions: Default::default(),
@@ -745,9 +748,9 @@ impl cosmic::Application for Cards {
         if self.config.rain.wanted() || self.peek.is_some() {
             subscriptions.push(crate::rain::lifecycle::watch().map(Message::RainLifecycle));
         }
-        if self.peek.as_ref().is_some_and(|p| p.entering) {
+        if self.motion.active() || self.peek.as_ref().is_some_and(|p| p.entering) {
             subscriptions.push(
-                cosmic::iced::time::every(Duration::from_millis(16)).map(|_| Message::PeekFrame),
+                cosmic::iced::time::every(Duration::from_millis(16)).map(|_| Message::TransitionFrame),
             );
         }
         if self.config.rain.wanted() {
@@ -1013,6 +1016,7 @@ impl cosmic::Application for Cards {
         text::body("").into()
     }
     fn view_window(&self, id: window::Id) -> Element<'_, Message> {
+        let _frame = self.transition_scope();
         if let Some(peek) = &self.peek
             && peek.id == id
         {
@@ -1040,6 +1044,11 @@ impl cosmic::Application for Cards {
     }
 
     fn update(&mut self, msg: Message) -> Task<Message> {
+        // Presentation frames cannot perform IO, rebuild a surface, or
+        // wake providers. The short frame subscription ends at the target.
+        if matches!(msg, Message::TransitionFrame) {
+            return self.handle_update(msg);
+        }
         // Card surfaces are rebuilt at most once per update, for its final
         // geometry: two rebuilds at once race, and the second creation is
         // refused, leaving a surface with a stale size and input region.
@@ -1077,6 +1086,7 @@ impl cosmic::Application for Cards {
         let previous_pins = pinned(&self.config);
         let outer = !self.updating;
         let input = restart::input(&msg);
+        let placement = outer.then(|| self.before_layout_change(&msg)).flatten();
         self.updating = true;
         // Include watcher/timer/command dispatches: any synchronous writer
         // reached while Arrange owns input must refuse contended locks.
@@ -1089,6 +1099,7 @@ impl cosmic::Application for Cards {
             return task;
         }
         self.updating = false;
+        self.after_layout_change(placement);
         if input {
             self.restart.at = None;
         }
@@ -1555,8 +1566,11 @@ impl Cards {
                 self.apply_config(config)
             }
             Message::DesktopPaletteChanged => {
+                let before = crate::widget_style::transition::Look::read(&self.config);
                 if let Err(error) = self.config.refresh_desktop_palette() {
                     eprintln!("Keeping last valid desktop colors: {error}");
+                } else if self.system_animations {
+                    self.motion.to_look(before, &self.config, Instant::now());
                 }
                 self.capture_if_changed()
             }
@@ -1896,11 +1910,8 @@ impl Cards {
                     Task::none()
                 }
             }
-            Message::PeekFrame => {
-                if let Some(p) = &mut self.peek {
-                    p.entering = self.config.settings_animations
-                        && p.started.elapsed() < Duration::from_millis(116);
-                }
+            Message::TransitionFrame => {
+                self.transition_frame(Instant::now());
                 Task::none()
             }
             Message::DrawerToggle => self.drawer_toggle(),

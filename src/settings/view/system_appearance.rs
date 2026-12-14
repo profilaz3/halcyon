@@ -196,19 +196,28 @@ impl Settings {
         let reaches = if self.config.appearance.sync_colors {
             "Widgets, dock, panel and apps"
         } else { "Widgets, dock and panel" };
-        let swatch = container(cosmic::widget::space())
+        let current = container(cosmic::widget::space())
             .width(26).height(26)
             .class(cosmic::theme::Container::custom(move |_| cosmic::iced::widget::container::Style {
                 background: Some(palette.accent.into()),
                 border: Border { radius: 13.into(), ..Default::default() },
                 ..Default::default()
             }));
-        let accent = row::with_children(vec![
-            swatch.into(),
-            self.link_row_state("Accent color", reaches,
-                Message::SearchResult(crate::settings::navigation::ACCENT_COLOR), "colors-accent".into()),
-        ]).spacing(12).align_y(Alignment::Center);
-        items.push(group(None, vec![accent.into()]));
+        let mut accents = vec![current.into(), detail_state("Accent color", reaches)];
+        let hues = self.profiles.wallpaper_accents();
+        if !hues.is_empty() {
+            accents.push(label("From wallpaper", 12., MUTED));
+            accents.push(row::with_children(hues.iter().map(|&rgb| {
+                swatch(crate::desktop_theme::tone::color(rgb), 16)
+            }).collect::<Vec<_>>()).spacing(5).into());
+        }
+        let accent = self.link(
+            row::with_children(accents).spacing(12).align_y(Alignment::Center)
+                .width(Length::Fill).into(),
+            Message::SearchResult(crate::settings::navigation::ACCENT_COLOR),
+            "colors-accent".into(),
+        );
+        items.push(group(None, vec![accent]));
         if editor.advanced_colors || self.color_well.is_some() {
             items.push(self.search_target("appearance-colors", self.appearance_colors(draft)));
         }

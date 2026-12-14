@@ -421,7 +421,7 @@ pub(super) const ACTIVITY_ISLAND: SearchHit = hit(
 pub(super) const ACCENT_COLOR: SearchHit = hit(
     Page::Themes,
     "Accent color",
-    "accent colour colors highlight buttons wallpaper custom",
+    "accent colour colors highlight buttons wallpaper custom keep fixed suggestions",
     false,
 )
 .at("appearance-accent");

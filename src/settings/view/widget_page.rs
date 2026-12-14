@@ -97,7 +97,7 @@ impl Settings {
         self.link(detail_state(title, state), message, id)
     }
 
-    fn link<'a>(
+    pub(super) fn link<'a>(
         &self,
         text: Element<'a, Message>,
         message: Message,

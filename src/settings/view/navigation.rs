@@ -73,8 +73,10 @@ impl Settings {
     ) -> Element<'a, Message> {
         let selected = self.search_selected.is_some_and(|hit| hit.anchor() == id);
         let accent = self.settings_accent();
-        // The found row stands out: a 2 px accent ring on a light accent tint.
+        // Leave enough room between the highlight and the first glyph,
+        // and between its rounded corners and the last control.
         container(content)
+            .padding(if selected { [6, 10] } else { [0, 0] })
             .id(cosmic::widget::Id::new(id.to_owned()))
             .width(Length::Fill)
             .class(cosmic::theme::Container::custom(move |_| {

@@ -816,6 +816,7 @@ pub enum Message {
     RecoveryText(usize, usize, String),
     UndoPreferences,
     Placement(placement::Message),
+    PlacementFrame,
     Canvas(canvas::Message),
     EditWidgetLayout(Widget),
     DesktopEditor(desktop::Message),
@@ -1227,6 +1228,7 @@ pub struct Settings {
     watch_error: Option<String>,
     devbox_details: Vec<DevboxSection>,
     placement: placement::PlacementEditor,
+    placement_motion: crate::transition::Movement,
     canvas: Option<canvas::Draft>,
     desktop: desktop::DesktopEditor,
     system_appearance: system_appearance::AppearanceEditor,
@@ -1553,6 +1555,7 @@ impl cosmic::Application for Settings {
             schedule_cities: Vec::new(),
             city_editing: false,
             placement: placement::PlacementEditor::new(&config),
+            placement_motion: Default::default(),
             canvas: None,
             desktop: desktop::DesktopEditor::default(),
             system_appearance: system_appearance::AppearanceEditor::default(),
@@ -2164,6 +2167,10 @@ impl cosmic::Application for Settings {
                 },
             ));
         }
+        if self.placement_motion.active() {
+            subscriptions.push(cosmic::iced::time::every(Duration::from_millis(16))
+                .map(|_| Message::PlacementFrame));
+        }
         Subscription::batch(subscriptions)
     }
     fn view_window(&self, id: window::Id) -> Element<'_, Message> {
@@ -2263,6 +2270,10 @@ impl cosmic::Application for Settings {
         Some(Message::FlushEdits)
     }
     fn update(&mut self, message: Message) -> Task<Message> {
+        if matches!(message, Message::PlacementFrame) {
+            self.placement_motion.advance(Instant::now());
+            return Task::none();
+        }
         if let Message::ActivitySample(input) = message {
             if let Some(demo) = &mut self.activity_demo {
                 demo.update(input);
@@ -2573,6 +2584,7 @@ impl cosmic::Application for Settings {
         let baseline = finishes_gesture
             .then(|| self.gesture_config.clone())
             .flatten();
+        let placement = self.before_placement_change(&message);
         let task = crate::desktop::actions::in_action(&label, || {
             crate::desktop::actions::property(property, || {
                 crate::desktop::actions::guarded(baseline.as_ref(), || {
@@ -2582,6 +2594,7 @@ impl cosmic::Application for Settings {
                 })
             })
         });
+        self.after_placement_change(placement);
         if property != 0 {
             let failed = !native_writable
                 || self.error
@@ -3156,6 +3169,7 @@ impl Settings {
             Message::UndoDesktop if self.canvas_visible() => {
                 return self.update_canvas(canvas::Message::Undo);
             }
+            Message::PlacementFrame => return Task::none(),
             Message::Canvas(event) => return self.update_canvas(event),
             Message::UndoDesktop => {
                 let id = self
@@ -8230,6 +8244,7 @@ mod tests {
     include!("settings/redesign_tests.rs");
     include!("settings/home_tests.rs");
     include!("settings/widget_recovery_tests.rs");
+    include!("settings/wallpaper_accent_tests.rs");
     include!("settings/product_tests.rs");
     include!("settings/solar_tests.rs");
     include!("settings/adaptive_tests.rs");

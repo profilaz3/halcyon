@@ -74,12 +74,10 @@ impl Settings {
             selected: false,
         }
     }
-    /// The wallpaper's lively hues, besides the one "From wallpaper" uses.
-    fn wallpaper_hues(&self) -> Vec<[u8; 3]> {
-        self.profiles
-            .suggestion()
-            .map(|s| s.accents.iter().skip(1).take(3).copied().collect())
-            .unwrap_or_default()
+    // A fixed copy of the dominant accent is useful even when the
+    // wallpaper only has one hue. “From wallpaper” keeps following it.
+    fn wallpaper_hues(&self) -> &[[u8; 3]] {
+        self.profiles.wallpaper_accents()
     }
     fn choice(&self, look: &Look) -> Choice {
         if look.auto {
@@ -167,7 +165,7 @@ impl Settings {
         let mut rows = vec![split(
             heading(
                 "Themes",
-                "Choose a shared style. Preview it before applying.",
+                "Style and color changes apply right away. Use Undo to go back.",
             ),
             super::windows::store_pill(editor.store(), self.settings_accent()),
         )];
@@ -192,22 +190,25 @@ impl Settings {
         if let Some(row) = self.style_bars_row() {
             bars.insert(0, row);
         }
-        let layouts = group(Some("Dock and panel"), bars);
-        rows.push(if self.content_width() >= 660. {
+        let wide = self.content_width() >= 660.;
+        let mut choices = vec![group(Some("Dock and panel"), bars)];
+        if !themes::named().is_empty() {
+            let width = if wide { (self.content_width() - 16.) / 2. } else { self.content_width() };
+            choices.push(self.appearance_themes(width));
+        }
+        let choices = column::with_children(choices).spacing(16);
+        rows.push(if wide {
             row::with_children(vec![
                 container(scene).width(Length::FillPortion(1)).into(),
-                container(layouts).width(Length::FillPortion(1)).into(),
+                container(choices).width(Length::FillPortion(1)).into(),
             ])
             .spacing(16)
             .into()
         } else {
-            column::with_children(vec![scene, layouts])
+            column::with_children(vec![scene, choices.into()])
                 .spacing(12)
                 .into()
         });
-        if !themes::named().is_empty() {
-            rows.push(self.appearance_themes());
-        }
         rows.push(self.appearance_color(&look));
         rows.push(self.appearance_surfaces());
         rows.push(self.appearance_windows());
@@ -390,8 +391,8 @@ impl Settings {
 
     /// The ready-made themes: a style in its own colors. Choosing one
     /// applies it at once; the dock and panel keep their shape.
-    fn appearance_themes(&self) -> Element<'_, Message> {
-        let (_, tile) = self.tile_grid();
+    fn appearance_themes(&self, width: f32) -> Element<'_, Message> {
+        let tile = ((width - 12.) / 2.).floor().min(288.);
         let tiles: Vec<Element<'_, Message>> = themes::named()
             .iter()
             .map(|preset| self.theme_tile(preset, tile))
@@ -1338,7 +1339,7 @@ impl Settings {
                     .spacing(4)
                     .align_y(Alignment::Center)
                     .into(),
-                    line(preset.description, 12., MUTED),
+                    label(preset.description, 12., MUTED),
                 ])
                 .spacing(6),
             )
@@ -1409,7 +1410,7 @@ impl Settings {
     }
 
     /// One color choice: from the wallpaper (it follows changes), one of
-    /// its other hues, the style's own color, or a custom one; then the
+    /// its fixed hues, the style's own color, or a custom one; then the
     /// optional matching wallpaper.
     fn look_colors(&self, look: &Look) -> Vec<Element<'_, Message>> {
         let family = look.family;
@@ -1451,25 +1452,6 @@ impl Settings {
             edit(Edit::ThemeColors(true)),
             "theme-color-wallpaper".into(),
         )];
-        for (index, hue) in self.wallpaper_hues().into_iter().enumerate() {
-            let [r, g, b] = hue;
-            chips.push(
-                cosmic::widget::tooltip(
-                    chip(
-                        dot(tone::color(hue), 16.),
-                        choice == Choice::Hue(index),
-                        edit(Edit::ThemeAccent(hue)),
-                        format!("theme-color-hue-{index}"),
-                    ),
-                    text::body(format!(
-                        "Another color from your wallpaper · #{r:02X}{g:02X}{b:02X}"
-                    ))
-                    .size(12),
-                    cosmic::widget::tooltip::Position::Top,
-                )
-                .into(),
-            );
-        }
         chips.push(chip(
             named(
                 Some(family.map_or_else(
@@ -1540,6 +1522,33 @@ impl Settings {
                     .into(),
             ),
         )];
+        let hues = self.wallpaper_hues();
+        if !hues.is_empty() {
+            let swatches = hues.iter().enumerate().map(|(index, &hue)| {
+                let [r, g, b] = hue;
+                let title = hue_name(hue);
+                let label = if hues.iter().any(|&h| h != hue && hue_name(h) == title) {
+                    format!("#{r:02X}{g:02X}{b:02X}")
+                } else {
+                    title.to_owned()
+                };
+                cosmic::widget::tooltip(
+                    chip(
+                        named(Some(hue), label),
+                        choice == Choice::Hue(index),
+                        edit(Edit::ThemeAccent(hue)),
+                        format!("theme-color-hue-{index}"),
+                    ),
+                    text::body(format!("Keep {title} · #{r:02X}{g:02X}{b:02X} when the wallpaper changes")).size(12),
+                    cosmic::widget::tooltip::Position::Top,
+                ).into()
+            });
+            rows.push(split(
+                detail_state("Keep a wallpaper color", "Stays the same if you change the picture"),
+                row::with_children(swatches.collect::<Vec<_>>())
+                    .spacing(6).wrap().vertical_spacing(6).into(),
+            ));
+        }
         if let Some(text) = &self.profiles.custom {
             let target = crate::settings::color_well::Target::ThemeCustom;
             rows.push(
@@ -1563,6 +1572,30 @@ impl Settings {
             }
         }
         rows
+    }
+}
+
+/// Short color names help distinguish the swatches without relying on
+/// color vision. Hue is perceptual, using the same OKLCH space as analysis.
+fn hue_name(rgb: [u8; 3]) -> &'static str {
+    let color = tone::lch(rgb);
+    if color.c < tone::NEUTRAL {
+        return "Gray";
+    }
+    match color.h.to_degrees().rem_euclid(360.) as u16 {
+        12..=36 => "Red",
+        37..=64 => "Orange",
+        65..=86 => "Amber",
+        87..=112 => "Yellow",
+        113..=132 => "Lime",
+        133..=161 => "Green",
+        162..=193 => "Teal",
+        194..=219 => "Cyan",
+        220..=244 => "Sky",
+        245..=268 => "Blue",
+        269..=291 => "Violet",
+        292..=323 => "Purple",
+        _ => "Pink",
     }
 }
 

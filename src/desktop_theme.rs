@@ -1263,10 +1263,16 @@ impl Config {
         })
     }
     pub fn wallpaper_palette(&self) -> Palette {
+        if let Some(frame) = crate::widget_style::transition::current(|look| look.wallpaper) {
+            return frame;
+        }
         self.theme_roles()
             .map_or_else(|| self.palette().on_wallpaper(), |r| r.wallpaper)
     }
     pub fn surface_palette(&self) -> Palette {
+        if let Some(frame) = crate::widget_style::transition::current(|look| look.surface) {
+            return frame;
+        }
         self.theme_roles().map_or_else(
             || {
                 let mut p = self.palette();

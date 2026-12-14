@@ -9,7 +9,7 @@ Work started 14 December 2026. Each step gets a native interaction check and an 
 | 3. [Interactive Home](#3-interactive-home) | Edit in one click, preview a look on the current arrangement, compare and move widgets without losing work. | Reviewed | 9/10 |
 | 4. [Activity island](#4-activity-island) | Choose Essential, Balanced or Everything and try music, a meeting, a notification and a file transfer safely. | Reviewed | 9/10 |
 | 5. [Find my widget](#5-find-my-widget) | See why a widget is missing, find its display or take the right recovery action. | Reviewed | 9/10 |
-| 6. [Visual feedback](#6-visual-feedback) | See smooth resizing, changing finishes, coordinated theme transitions, wallpaper accents and subtle pointer feedback. | In progress | Pending |
+| 6. [Visual feedback](#6-visual-feedback) | See smooth resizing, changing finishes, coordinated theme transitions, wallpaper accents and subtle pointer feedback. | Reviewed | 9/10 |
 
 ## How to review
 
@@ -96,6 +96,16 @@ The first review found uneven action columns, a clipped recovery label, repeated
 ## 6. Visual feedback
 
 Baseline — Keep static surfaces at rest. Check the reduced-motion path, interruption, preview cancellation, contrast and frame scheduling.
+
+**9/10** — Clarity 2, interaction 2, visual quality 2, recovery 2, efficiency and access 1.
+
+In Arrange, a direct drag follows the pointer. Keyboard changes, presets and Undo settle in 145 ms. A 210 ms transition coordinates the palette, corners and glass on Halcyon widgets, including widgets with their own finish. Navigation and tiles have distinct hover, press and focus states. In Colors & typography, open Accent color to follow the wallpaper or keep a named color after the picture changes.
+
+Review caught an abrupt change of glass mode, a tight accent row at compact widths and a risk of losing text contrast between light and dark themes. The shader now blends the optical effects. The controls show their actual colors, and the text retains contrast throughout the transition. Reversing an edit starts from the last visible frame. Disabling motion stops ongoing movement. The animation clock stops when the last edit settles. It does not write settings or request a new wallpaper analysis on each frame.
+
+66 focused checks passed, including native resizing, color suggestions, neutral and single-color wallpapers, Undo, keyboard use, interrupted edits, contrast and reduced motion. Five additional checks ran the shader on Mesa’s software Vulkan driver. The examples below use a test wallpaper and sample messages. Timing on physical GPUs and across separately managed COSMIC surfaces such as the wallpaper and panel still needs a hardware check.
+
+[Color entry](screenshots/desktop-experience/wallpaper-colors-entry.png) · [Keep or follow a color](screenshots/desktop-experience/wallpaper-accents-4.png) · [Smoked](screenshots/desktop-experience/glass-transition-smoked.png) · [Halfway](screenshots/desktop-experience/glass-transition-half.png) · [Polished](screenshots/desktop-experience/glass-transition-polished.png)
 
 ## Integration check
 

@@ -4,7 +4,7 @@ use super::*;
 use preferences::{AppRule, Preferences};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Profile {
+pub enum Profile {
     Essential,
     Balanced,
     Everything,
@@ -57,7 +57,7 @@ impl Profile {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Sample {
+pub enum Sample {
     Music,
     Meeting,
     Notification,
@@ -89,7 +89,7 @@ impl Sample {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub(crate) enum Input {
+pub enum Input {
     Try(Sample),
     Open(bool),
     Playback,

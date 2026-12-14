@@ -724,6 +724,17 @@ impl ProfilesEditor {
     pub fn suggestion(&self) -> Option<&wallpaper::palette::Suggestion> {
         self.analysis.as_ref().map(|analysis| &analysis.suggestion)
     }
+    /// Never offer fixed swatches from a previous picture while the
+    /// new wallpaper is being analysed or its source is unavailable.
+    pub fn wallpaper_accents(&self) -> &[[u8; 3]] {
+        if self.stale || self.theme_pending.is_some() || self.theme_error.is_some()
+            || (self.theme_source.is_none()
+                && (self.current_pending.is_some() || self.current_error.is_some()))
+        {
+            return &[];
+        }
+        self.suggestion().map_or(&[], |s| s.accents.as_slice())
+    }
     /// Why the applied wallpaper offers no colors.
     pub fn colors_unavailable(&self) -> Option<&str> {
         self.current_error.as_deref()

@@ -33,14 +33,10 @@ fn edit(message: Edit) -> Message {
 
 /// A selectable tile: a quiet outline, or the accent when selected.
 pub(super) fn tile_style(selected: bool, _accent: Color) -> cosmic::theme::Button {
-    let style = move |theme: &cosmic::Theme, focused: bool, hovered: bool| {
+    tactile_button(move |theme, focused| {
         let component = &theme.current_container().component;
         cosmic::widget::button::Style {
-            background: Some(Background::Color(if hovered {
-                component.hover.into()
-            } else {
-                component.base.into()
-            })),
+            background: Some(Background::Color(component.base.into())),
             border_color: if selected {
                 theme.cosmic().accent.base.into()
             } else {
@@ -52,13 +48,7 @@ pub(super) fn tile_style(selected: bool, _accent: Color) -> cosmic::theme::Butto
             outline_color: theme.cosmic().accent.base.into(),
             ..Default::default()
         }
-    };
-    cosmic::theme::Button::Custom {
-        active: Box::new(move |focused, theme| style(theme, focused, false)),
-        hovered: Box::new(move |focused, theme| style(theme, focused, true)),
-        pressed: Box::new(move |focused, theme| style(theme, focused, true)),
-        disabled: Box::new(move |theme| style(theme, false, false)),
-    }
+    })
 }
 
 /// The bundled wallpaper a starter look shows, by palette name.

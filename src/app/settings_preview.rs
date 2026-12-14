@@ -235,6 +235,7 @@ impl SettingsSamples {
             arrange_pick: None,
             pending_pin: None,
             pin_highlight: None,
+            motion: Default::default(),
             widget_outputs: Vec::new(),
             extra_probes: Vec::new(),
             display_positions: Default::default(),

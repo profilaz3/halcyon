@@ -436,13 +436,50 @@ fn segmented_group<'a>(
 fn chip_style(on: bool, accent: Color) -> cosmic::theme::Button {
     nav_style(on, accent)
 }
+/// Pointer state lights one edge of a tile. Pressing flattens it into
+/// the native pressed color. No timer, pointer tracking or layout shift.
+fn tactile_button(
+    style: impl Fn(&cosmic::Theme, bool) -> cosmic::widget::button::Style + Copy + 'static,
+) -> cosmic::theme::Button {
+    cosmic::theme::Button::Custom {
+        active: Box::new(move |focused, theme| style(theme, focused)),
+        hovered: Box::new(move |focused, theme| {
+            let component = &theme.current_container().component;
+            let base: Color = component.hover.into();
+            let accent: Color = theme.cosmic().accent.base.into();
+            let light = Color {
+                r: base.r + (accent.r - base.r) * 0.13,
+                g: base.g + (accent.g - base.g) * 0.13,
+                b: base.b + (accent.b - base.b) * 0.13,
+                ..base
+            };
+            let background = if theme.theme_type.is_high_contrast() {
+                Background::Color(base)
+            } else {
+                Background::Gradient(cosmic::iced::Gradient::Linear(
+                    cosmic::iced::gradient::Linear::new(1.2)
+                        .add_stop(0., light)
+                        .add_stop(1., base),
+                ))
+            };
+            cosmic::widget::button::Style {
+                background: Some(background),
+                ..style(theme, focused)
+            }
+        }),
+        pressed: Box::new(move |focused, theme| cosmic::widget::button::Style {
+            background: Some(Background::Color(theme.current_container().component.pressed.into())),
+            ..style(theme, focused)
+        }),
+        disabled: Box::new(move |theme| style(theme, false)),
+    }
+}
+
 pub(super) fn nav_style(selected: bool, _accent: Color) -> cosmic::theme::Button {
-    let style = move |theme: &cosmic::Theme, focused: bool, hovered: bool| {
+    tactile_button(move |theme, focused| {
         let component = &theme.current_container().component;
         cosmic::widget::button::Style {
-            background: Some(Background::Color(if hovered {
-                component.hover.into()
-            } else if selected {
+            background: Some(Background::Color(if selected {
                 let base: Color = component.base.into();
                 let accent: Color = theme.cosmic().accent.base.into();
                 let strength = if theme.theme_type.is_high_contrast() {
@@ -463,13 +500,7 @@ pub(super) fn nav_style(selected: bool, _accent: Color) -> cosmic::theme::Button
             outline_color: theme.cosmic().accent.base.into(),
             ..Default::default()
         }
-    };
-    cosmic::theme::Button::Custom {
-        active: Box::new(move |focused, theme| style(theme, focused, false)),
-        hovered: Box::new(move |focused, theme| style(theme, focused, true)),
-        pressed: Box::new(move |focused, theme| style(theme, focused, true)),
-        disabled: Box::new(move |theme| style(theme, false, false)),
-    }
+    })
 }
 
 /// A good status, drawn in the theme's success colour.

@@ -1767,6 +1767,44 @@ fn widget_glass_refracts_only_inside_rounded_panes() {
         &first[pixel(width * 3 / 4)..][..3]
     );
     ui.capture(mixed(false), &theme, "linked-glass-finishes");
+
+    // Smoked and polished share all numeric controls. A change in the
+    // optical model alone must still ease through intermediate pixels.
+    {
+        use crate::widget_style::transition::{Look, enter};
+        let mut cfg = config.clone();
+        cfg.rain.enabled = true;
+        cfg.rain.effect = Effect::Lens;
+        cfg.rain.widget_glass = true;
+        cfg.rain.refraction = 85;
+        cfg.rain.glass = Some(polished.preset(super::GlassMode::Smoked));
+        let smoked = Look::read(&cfg);
+        cfg.rain.glass = Some(polished);
+        let clear = Look::read(&cfg);
+        scene.set_panes(gpu::Panes {
+            owners: vec![(crate::drawer::Widget::Messages, height as f32)],
+            theme_accent: cfg.widget_theme_accent(),
+            ..panes.clone()
+        });
+        let middle = smoked.between(&clear, 0.5);
+        let mut frames = Vec::new();
+        for (frame, name) in [(&smoked, "smoked"), (&middle, "half"), (&clear, "polished")] {
+            scene.set_transition(Some(frame));
+            let _scope = enter(frame);
+            let pixels = ui.render(custom(polished, false), &theme);
+            assert_eq!(&pixels[..4], &dry[..4]);
+            frames.push(pixels);
+            ui.capture(custom(polished, true), &theme, &format!("glass-transition-{name}"));
+        }
+        let moving = frames[0].chunks_exact(4)
+            .zip(frames[1].chunks_exact(4)).zip(frames[2].chunks_exact(4))
+            .filter(|((a, mid), b)| a != mid && mid != b && a != b)
+            .count();
+        assert!(moving > 1_000, "only {moving} pixels changed gradually");
+        scene.set_transition(None);
+        let settled = ui.render(custom(polished, false), &theme);
+        assert!(frames[2] == settled, "final frame must reproduce the normal glass");
+    }
     scene.set_panes(panes.clone());
     let clear = ui.render(custom(polished, false), &theme);
     for variant in [

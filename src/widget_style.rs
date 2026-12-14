@@ -4,6 +4,7 @@ use crate::config::Palette;
 use cosmic::iced::{Color, Font};
 pub mod clock_fonts;
 pub mod resolver;
+pub(crate) mod transition;
 
 pub const PADDING: u16 = 18;
 pub const TITLE: f32 = 18.;
@@ -104,6 +105,7 @@ pub fn for_glass_preview(glass: Option<crate::rain::Glass>) -> CardScope {
     CardScope(CARD.replace(Some(CardFinish::Preview(glass))))
 }
 pub fn selected_glass(config: &crate::config::Config) -> Option<crate::rain::Glass> {
+    if let Some(glass) = transition::glass() { return glass; }
     let widget = match CARD.get() {
         Some(CardFinish::Preview(glass)) => return glass,
         Some(CardFinish::Widget(widget)) => Some(widget),
@@ -789,6 +791,7 @@ pub fn radius(value: u16) -> f32 {
     if let Some(radius) = GLASS.get().and_then(|g| g.radius) {
         return f32::from(radius);
     }
+    if let Some(radius) = transition::current(|look| look.radius) { return radius; }
     let radius = f32::from(value.min(32));
     if MATERIAL
         .get()

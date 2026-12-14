@@ -26,7 +26,10 @@ pub(in crate::settings) fn hotspot(accent: Color, radius: f32) -> cosmic::theme:
     cosmic::theme::Button::Custom {
         active: Box::new(move |focused, _| style(focused, false)),
         hovered: Box::new(move |focused, _| style(focused, true)),
-        pressed: Box::new(move |focused, _| style(focused, true)),
+        pressed: Box::new(move |focused, _| cosmic::widget::button::Style {
+            background: Some(Background::Color(Color { a: 0.14, ..accent })),
+            ..style(focused, true)
+        }),
         disabled: Box::new(move |_| style(false, false)),
     }
 }
