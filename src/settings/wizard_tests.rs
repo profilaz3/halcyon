@@ -401,19 +401,26 @@ fn rendering_probe() {
 #[test]
 #[ignore]
 fn gpu_images_draw_on_a_fresh_renderer() {
+    use crate::desktop::wallpaper::media::SETTINGS_SCENE;
     use cosmic::iced::widget::image as native_image;
-    for (side, rgb) in [(64, [220, 30, 40]), (2048, [30, 160, 60])] {
-        let pixels: Vec<u8> = std::iter::repeat_n([rgb[0], rgb[1], rgb[2], 255], side * side)
-            .flatten()
-            .collect();
-        let handle = native_image::Handle::from_rgba(side as u32, side as u32, pixels);
+    for ((width, height), rgb, attempts) in [
+        ((64, 64), [220, 30, 40], 1),
+        (SETTINGS_SCENE, [74, 120, 185], 1),
+        ((2048, 2048), [30, 160, 60], 50),
+    ] {
+        let pixels: Vec<u8> =
+            std::iter::repeat_n([rgb[0], rgb[1], rgb[2], 255], (width * height) as usize)
+                .flatten()
+                .collect();
+        let handle = native_image::Handle::from_rgba(width, height, pixels);
         let mut native = Native::with_backend(Size::new(128., 128.), "wgpu");
         assert_eq!(native.renderer_name(), "wgpu");
         let theme = cosmic::Theme::dark();
         let drawn = |p: &[u8; 4]| p[..3].iter().zip(rgb).all(|(&a, b)| a.abs_diff(b) <= 2);
         let mut center = [0; 4];
-        // Large images can upload in the background; give them a few frames.
-        for _ in 0..50 {
+        // Settings scenes must draw even when there is no follow-up input.
+        // Only the full atlas layer has to wait for a background upload.
+        for _ in 0..attempts {
             let view: cosmic::Element<'_, Message> =
                 native_image(handle.clone()).width(128.).height(128.).into();
             let frame = native.render(view, &theme);
@@ -426,7 +433,7 @@ fn gpu_images_draw_on_a_fresh_renderer() {
         }
         assert!(
             drawn(&center),
-            "{side}x{side} image drew {center:?}, expected {rgb:?}"
+            "{width}x{height} image drew {center:?}, expected {rgb:?}"
         );
     }
 }

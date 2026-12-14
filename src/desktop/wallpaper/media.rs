@@ -18,8 +18,12 @@ pub(crate) mod worker;
 
 /// Thumbnail bounds (aspect ratio kept).
 pub const THUMB: (u32, u32) = (320, 180);
-/// Large Settings scenes; the gallery keeps its small thumbnails.
+/// Source detail for fitting, sharing and analyzing a wallpaper.
 pub const SCENE: (u32, u32) = (1280, 720);
+/// A fitted wallpaper for Settings. Iced uploads RGBA textures below 2 MiB
+/// in the first frame. Larger ones can leave an idle preview blank until
+/// the next input event. Keep the original decode and exports independent.
+pub const SETTINGS_SCENE: (u32, u32) = (960, 540);
 pub const MAX_FILE_BYTES: u64 = 64 << 20;
 pub const MAX_SIDE: u32 = 16384;
 pub const MAX_ALLOC: u64 = 512 << 20;

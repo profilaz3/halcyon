@@ -1,6 +1,6 @@
 //! Cancellable, bounded scene decoding. The short-lived child starts before
 //! migrations/toolkit initialization and never writes preferences or cache files.
-use super::{Pixels, Preview, SCENE};
+use super::{Pixels, Preview, SETTINGS_SCENE};
 use crate::desktop::wallpaper::{BgEntry, BgSource};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -479,7 +479,7 @@ async fn run_owned(
             let width = stdout.read_u32_le().await.ok()?;
             let height = stdout.read_u32_le().await.ok()?;
             let bounds = match kind {
-                Kind::Scene => SCENE,
+                Kind::Scene => SETTINGS_SCENE,
                 Kind::Thumbnail => super::THUMB,
                 Kind::Wallpaper(size) => (size[0], size[1]),
             };
@@ -525,7 +525,11 @@ async fn run_owned(
 
 pub(crate) fn pixels(entry: &BgEntry) -> Option<Pixels> {
     match &entry.source {
-        BgSource::Color(color) => Some(super::render_color(color, SCENE.0, SCENE.1)),
+        BgSource::Color(color) => Some(super::render_color(
+            color,
+            SETTINGS_SCENE.0,
+            SETTINGS_SCENE.1,
+        )),
         BgSource::Path(path) => {
             let picture = if path.is_dir() {
                 super::scan_folder(path).ok()?.first.into_iter().next()?
@@ -538,8 +542,8 @@ pub(crate) fn pixels(entry: &BgEntry) -> Option<Pixels> {
             Some(super::fit_preview(
                 &pixels,
                 &entry.scaling_mode,
-                SCENE.0,
-                SCENE.1,
+                SETTINGS_SCENE.0,
+                SETTINGS_SCENE.1,
             ))
         }
     }
