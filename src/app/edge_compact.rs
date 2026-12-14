@@ -178,7 +178,7 @@ pub(super) fn remaining(ms: i64) -> String {
 
 /// The strip on the screen edge: clear, or the visible handle rounded on
 /// the side facing the screen.
-pub(super) fn handle<'a>(config: &Config) -> Element<'a, Message> {
+pub(crate) fn handle<'a>(config: &Config) -> Element<'a, Message> {
     let menu = &config.edge_menu;
     let strip = container(cosmic::iced::widget::space())
         .width(Length::Fill)

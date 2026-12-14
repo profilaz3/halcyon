@@ -6,6 +6,52 @@ use cosmic::iced::widget::{pin, stack};
 
 use super::paint::{Bars, Paint};
 
+/// Show the desktop's real handle, respecting its display scope. As
+/// with applets, reserve a few pixels so it remains visible at small sizes.
+pub(in crate::settings::view) fn edge_handle<'a>(
+    config: &crate::config::Config,
+    displays: &crate::displays::Registry,
+    output: Option<&str>,
+    screen: [f32; 2],
+    scale: f32,
+) -> Option<Element<'a, Message>> {
+    use crate::config::edge_menu::Side;
+    let menu = &config.edge_menu;
+    if !menu.enabled || !menu.handle {
+        return None;
+    }
+    let primary = displays.selected(config.widget_display.as_deref());
+    let shown = output.and_then(|name| displays.unique(name));
+    let main = match (primary, shown) {
+        (Some(left), Some(right)) => left.handle == right.handle,
+        _ => {
+            output.is_none()
+                || config
+                    .widget_display
+                    .as_deref()
+                    .is_none_or(|d| Some(d) == output)
+        }
+    };
+    let key = shown.and_then(|display| displays.key(display));
+    if !menu.on_display(main, key.as_deref().or(output)) {
+        return None;
+    }
+    let width = (menu.strip_thickness() as f32 * scale)
+        .max(2.)
+        .min(screen[0]);
+    let [top, bottom] = menu.strip_margins(screen[1]);
+    let x = if menu.side == Side::Left {
+        0.
+    } else {
+        screen[0] - width
+    };
+    let handle = container(crate::app::edge_menu_handle(config).map(|_| Message::Preview))
+        .id("preview-edge-handle")
+        .width(width)
+        .height((screen[1] - (top + bottom) as f32).max(1.));
+    Some(pin(handle).position(Point::new(x, top as f32)).into())
+}
+
 /// Edge, thickness and edge gap of a bar on the miniature. Small bars are
 /// exaggerated so applets remain recognizable.
 fn bar_metrics(draft: &PanelDraft, scale: f32) -> (Anchor, f32, f32) {

@@ -349,6 +349,7 @@ pub enum Message {
     Floating(bool),
     Hides(bool),
     Startup(bool),
+    ShowEdgeHandle(bool),
     Widget(Widget),
     GroupWidgets(bool),
     SelectWidget(String),
@@ -486,6 +487,8 @@ pub struct Wizard {
     pub startup: bool,
     /// The person chose Start at sign-in themselves.
     pub startup_touched: bool,
+    /// Only offered on a new desktop with an untouched edge menu.
+    pub show_edge_handle: bool,
     /// The chosen city waits here until Apply, so leaving leaves it unsaved.
     pub city: Option<crate::config::Location>,
     /// Asking how to leave: keep the choices or forget them.
@@ -541,6 +544,7 @@ impl Wizard {
             error_details: None,
             startup,
             startup_touched: false,
+            show_edge_handle: true,
             city: None,
             leaving: false,
             returning: false,
@@ -600,6 +604,7 @@ impl Wizard {
             .unwrap_or_default();
         wizard.startup = saved["startup"].as_bool().unwrap_or(startup);
         wizard.startup_touched = saved["startup_touched"].as_bool().unwrap_or(false);
+        wizard.show_edge_handle = saved["show_edge_handle"].as_bool().unwrap_or(true);
         wizard.keep_bars = saved["keep_bars"].as_bool().unwrap_or(false);
         wizard.returning = saved["returning"].as_bool().unwrap_or(false);
         wizard.city = serde_json::from_value(saved["city"].clone()).ok();
@@ -659,6 +664,7 @@ impl Wizard {
             "look": self.look, "changes": changes, "widgets": self.widgets,
             "visited": self.visited.iter().map(|s| s.key()).collect::<Vec<_>>(),
             "startup": self.startup, "startup_touched": self.startup_touched,
+            "show_edge_handle": self.show_edge_handle,
             "keep_bars": self.keep_bars, "returning": self.returning,
             "city": self.city,
             "bars": self.bars.saved_value(self.touched),
@@ -1077,6 +1083,11 @@ impl Wizard {
                 }
             }
             Message::MoveWidgetsHere => self.widgets.move_here(),
+            Message::ShowEdgeHandle(on) => {
+                if new_edge_menu(config) {
+                    self.show_edge_handle = on;
+                }
+            }
             Message::Startup(on) => {
                 self.startup = on;
                 self.startup_touched = true;
@@ -1390,7 +1401,7 @@ impl Wizard {
             }
             // A first setup shows where the edge menu is; one Undo takes
             // it back with the rest.
-            if new_edge_menu(config) {
+            if self.show_edge_handle && new_edge_menu(config) {
                 let raw = widgets::raw()?;
                 for (pointer, value) in crate::config::edge_menu::new_install() {
                     widget.set(
@@ -1455,12 +1466,21 @@ impl Wizard {
             lines.push(format!("Look: {}", preset.profile.name));
             lines.extend(profiles::colors_line(preset.id));
         }
-        if self.touched.any() {
+        if self.touched.any() || self.bars != self.applied_bars {
+            let panel = if self.bars.islands {
+                "Islands"
+            } else {
+                "Full width"
+            };
             lines.push(format!(
-                "Panel {} {}, {} dock",
+                "Panel: {panel}, {} corners. Dock: {} corners, {}",
                 self.bars.panel_shape.title().to_lowercase(),
-                if self.bars.islands { "islands" } else { "bar" },
-                self.bars.dock_shape.title().to_lowercase()
+                self.bars.dock_shape.title().to_lowercase(),
+                if self.bars.hides {
+                    "hides if covered"
+                } else {
+                    "always visible"
+                }
             ));
         }
         let projected = self.widgets.config(config);
@@ -1477,8 +1497,8 @@ impl Wizard {
         if let Some(city) = &self.city {
             lines.push(format!("Weather city: {}", city.name));
         }
-        if new_edge_menu(config) {
-            lines.push("Edge menu: a handle in the middle of the screen edge".into());
+        if self.show_edge_handle && new_edge_menu(config) {
+            lines.push("Edge menu: a handle on the right edge".into());
         }
         lines
     }

@@ -1226,6 +1226,17 @@ impl Settings {
                 Screen::Widgets,
             ));
         }
+        if crate::settings::wizard::new_edge_menu(&self.config) {
+            choices.push(group_row(
+                "Show edge menu handle",
+                "On the right edge of your desktop",
+                container(
+                    toggler(wizard.show_edge_handle).on_toggle(|on| go(Step::ShowEdgeHandle(on))),
+                )
+                .id(cosmic::widget::Id::new("wizard-edge-handle"))
+                .into(),
+            ));
+        }
         let mut parts = vec![group(Some("Your choices"), choices)];
         if wizard.bars.islands && wizard.has_bar_choices() {
             parts.push(words(self.wizard_host_summary(), 12., SOFT));
@@ -1244,13 +1255,6 @@ impl Settings {
         // The privacy switch used to sit below the fixed Apply button
         // on a small laptop. Give it a permanent home beneath the preview.
         let privacy = group(Some("Sign-in and privacy"), running);
-        if crate::settings::wizard::new_edge_menu(&self.config) {
-            parts.push(words(
-                "An edge menu handle will appear halfway down the screen edge.",
-                12.,
-                SOFT,
-            ));
-        }
         let projected = wizard.widgets.config(&self.config);
         let pending = crate::settings::wizard::follow_up::Task::ALL
             .into_iter()

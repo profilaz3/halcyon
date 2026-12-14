@@ -331,7 +331,11 @@ impl Settings {
         wizard: &Wizard,
         height: f32,
     ) -> Element<'a, Message> {
-        let config = self.wizard_preview_config(wizard);
+        let mut config = self.wizard_preview_config(wizard);
+        if wizard.show_edge_handle && crate::settings::wizard::new_edge_menu(&self.config) {
+            config.edge_menu.handle = true;
+            config.edge_menu.length = crate::config::edge_menu::NEW_INSTALL_LENGTH;
+        }
         let plan = wizard.widget_plan(&config);
         let wallpaper = self.wizard_wallpaper(wizard);
         let selected = wizard.widgets.focused.clone();
@@ -419,6 +423,16 @@ impl Settings {
                 scale,
                 accent,
                 None,
+            ));
+            layers.extend(super::super::desktop::preview::edge_handle(
+                &plan.config,
+                &self.displays,
+                plan.snapshot
+                    .display
+                    .as_ref()
+                    .and_then(|d| d.output.as_deref()),
+                screen,
+                scale,
             ));
             container(stack(layers).width(screen[0]).height(screen[1]).clip(true))
                 .width(Length::Fill)

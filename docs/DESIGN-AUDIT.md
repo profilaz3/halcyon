@@ -26,7 +26,7 @@ Check first use, repeat use, cancel, Undo, existing preferences and the native s
 
 ### First launch
 
-The welcome card uses the existing illustration at a 2:1 aspect ratio, with high-contrast type beside the bird and both actions visible. Step progress is legible without relying on color. Gallery cards use explicit tracks and tell people what the look contains. A fixed selection label follows the choice. The review now shows the sharing switch, its full disclosure and the startup choice beside the proposed desktop. It also previews the edge menu handle. The default choices and the transaction boundary are unchanged.
+The welcome card uses the existing illustration at a 2:1 aspect ratio, with high-contrast type beside the bird and both actions visible. Step progress is legible without relying on color. Gallery cards use explicit tracks and tell people what the look contains. A fixed selection label follows the choice. The review now shows the sharing switch, its full disclosure and the startup choice beside the proposed desktop. It offers a preview of the edge menu handle. The default choices and the transaction boundary are unchanged.
 
 The second pass caught a bird cropped too close to the right edge and the last line of the disclosure hiding under the footer. A regression test checks 820 × 552, 1024 × 674 and 1280 × 752 content areas. At 820 pixels wide, three looks fit per row. The first focused run after these fixes passed 42 setup and Settings tests.
 
@@ -85,3 +85,7 @@ A blank look previously started from Clean desktop, a preset that hides widgets.
 After finishing setup in the running app, Home still showed the previous wallpaper until I opened Wallpaper. The COSMIC file already held the right choice. The shared picture now refreshes on apply and Undo, and reads the effective background for the output being previewed. A new check switches between an external monitor with a private background and a laptop using the shared one. It verifies that returning to the external display reuses its image and makes no writes. Late results do not replace the current one.
 
 The setup preview now finds the bundled wallpaper for all four starter looks and respects a missing picture. Opening a theme or look directly also loads the local bar catalog. Six focused checks passed. I then resized all 36 destinations through five sizes in one Wayland session without another crash.
+
+### Make incidental changes explicit
+
+Review now offers a switch for the new right-edge handle. It appears only for an untouched menu on first setup. Switching it off keeps the original menu settings. The preview uses the same handle rendering, side, opacity, length and monitor scope as the desktop. Finishing now mentions the bars when a preset changes their shape or behavior, even if no individual control was edited. The setup and Home run passed 72 checks with three opt-in checks skipped.

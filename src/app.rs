@@ -24,6 +24,7 @@ mod devbox;
 mod display_tests;
 mod edge;
 mod edge_compact;
+pub(crate) use edge_compact::handle as edge_menu_handle;
 mod glance;
 mod monitors;
 mod motion;

@@ -760,6 +760,13 @@ impl Settings {
                 &|_| None,
                 output,
             ));
+            layers.extend(super::desktop::preview::edge_handle(
+                config,
+                &self.displays,
+                layout.display.as_ref().and_then(|d| d.output.as_deref()),
+                screen,
+                scale,
+            ));
             // Each bar picks its own page, under a named, focusable spot.
             for draft in bars.iter().filter(|draft| draft.listed()) {
                 let page = Page::of_bar(draft.kind());

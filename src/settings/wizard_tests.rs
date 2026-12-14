@@ -518,7 +518,7 @@ fn every_screen_fits_and_cancel_puts_the_desktop_back() {
         click(&mut app, &mut native, "wizard-next");
         assert_eq!(step(&app), wizard::Step::Ready);
         // WID-04: a first setup shows where the edge menu is, and says so.
-        let edge_line = "Edge menu: a handle in the middle of the screen edge";
+        let edge_line = "Edge menu: a handle on the right edge";
         assert!(
             app.wizard
                 .as_ref()
@@ -2547,6 +2547,47 @@ fn switching_looks_replaces_only_automatic_widget_choices() {
     assert!(!widgets(&app).customized);
     choose(&mut app, "calm");
     assert_eq!(widgets(&app).active(), calm.active());
+}
+
+#[test]
+fn edge_handle_is_a_previewed_first_run_choice_and_can_be_left_alone() {
+    if child("edge_handle_is_a_previewed_first_run_choice_and_can_be_left_alone") {
+        return;
+    }
+    seed_desktop();
+    let (mut app, mut native) = open(Size::new(820., 552.));
+    click(&mut app, &mut native, "wizard-start");
+    click(&mut app, &mut native, "wizard-look-calm");
+    click(&mut app, &mut native, "wizard-next");
+    click(&mut app, &mut native, "wizard-bars-custom");
+    click(&mut app, &mut native, "wizard-next");
+    click(&mut app, &mut native, "wizard-next");
+    assert_eq!(step(&app), wizard::Step::Ready);
+    let handle = native.bounds(app.settings_view(), "preview-edge-handle");
+    assert!(handle.width >= 2. && handle.height > 36., "{handle:?}");
+    let toggle = native.bounds(app.settings_view(), "wizard-edge-handle");
+    let apply = native.bounds(app.settings_view(), "wizard-apply");
+    assert!(
+        toggle.y + toggle.height < apply.y,
+        "{toggle:?} vs {apply:?}"
+    );
+    click(&mut app, &mut native, "wizard-edge-handle");
+    assert!(!app.wizard.as_ref().unwrap().show_edge_handle);
+    assert!(
+        native
+            .try_bounds(app.settings_view(), "preview-edge-handle")
+            .is_none()
+    );
+    let summary = app.wizard.as_ref().unwrap().summary_lines(&app.config);
+    assert!(!summary.iter().any(|s| s.starts_with("Edge menu")));
+    assert!(
+        summary.iter().any(|s| s.starts_with("Panel")),
+        "{summary:?}"
+    );
+    assert!(Config::load().edge_menu.is_default());
+    click(&mut app, &mut native, "wizard-apply");
+    assert_eq!(step(&app), wizard::Step::Done);
+    assert!(Config::load().edge_menu.is_default());
 }
 
 #[test]
