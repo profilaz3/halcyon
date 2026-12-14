@@ -625,12 +625,11 @@ impl Cards {
             .filter_map(|s| Some((s.id, s.output.handle.clone(), s.image.clone()?)))
             .collect();
         let only_local = self.rain.local_lenses_only || !self.rain.widget_glass();
-        let theme_accent = self.config.widget_theme_accent();
+        let surface = gpu::Panes::for_theme(&self.config);
         for (rain_id, output, scene) in scenes {
             let mut panes = gpu::Panes {
-                theme_accent,
                 transition: self.motion.look().copied().map(Box::new),
-                ..Default::default()
+                ..surface.clone()
             };
             for widget in Widget::ALL {
                 if (only_local && !self.config.rain.finishes.local.contains_key(&widget))

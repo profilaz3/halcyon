@@ -8,9 +8,12 @@ pub enum GlassMode {
     Polished,
     Frosted,
     Crystal,
+    Prism,
 }
 impl GlassMode {
-    pub const ALL: [Self; 4] = [Self::Smoked, Self::Polished, Self::Crystal, Self::Frosted];
+    pub const ALL: [Self; 5] = [
+        Self::Smoked, Self::Polished, Self::Crystal, Self::Frosted, Self::Prism,
+    ];
 
     pub fn title(self) -> &'static str {
         match self {
@@ -18,6 +21,7 @@ impl GlassMode {
             Self::Polished => "Polished",
             Self::Frosted => "Frosted",
             Self::Crystal => "Crystal",
+            Self::Prism => "Prism",
         }
     }
 }
@@ -51,6 +55,10 @@ impl Default for Glass {
 }
 impl Glass {
     pub fn preset(self, mode: GlassMode) -> Self {
+        if mode == GlassMode::Prism {
+            // Keep a custom tint and corner choice when changing the optics.
+            return Self { mode, frost: 1, blur: 3, tint: 5, opacity: 32, ..self };
+        }
         if mode == GlassMode::Crystal {
             return Self { mode, frost: 0, blur: 0, tint: 3, opacity: 30, ..self };
         }
@@ -84,6 +92,22 @@ impl Glass {
 mod tests {
     use super::*;
     use crate::rain::Preferences;
+
+    #[test]
+    fn prism_is_opt_in_round_trips_and_sleeps_without_pointer_tracking() {
+        let original = Glass { color: Some([155, 128, 221]), radius: Some(17), ..Glass::default() };
+        let prism = original.preset(GlassMode::Prism);
+        assert_eq!(prism.color, original.color);
+        assert_eq!(prism.radius, original.radius);
+        assert_eq!(Glass::default().preset(GlassMode::Prism).color, None);
+        prism.validate().unwrap();
+        assert_eq!(serde_json::to_value(prism).unwrap()["mode"], "prism");
+        let p = Preferences { enabled: true, effect: crate::rain::Effect::Lens, glass: Some(prism), ..Default::default() };
+        let read: Preferences = serde_json::from_value(serde_json::to_value(p).unwrap()).unwrap();
+        assert_eq!(read.active_glass(), Some(prism));
+        assert!(!read.animates() && !read.reflects_pointer());
+        assert_eq!(Glass::default().mode, GlassMode::Polished);
+    }
 
     #[test]
     fn widget_glass_preferences_read_old_lenses_and_validate_edits() {

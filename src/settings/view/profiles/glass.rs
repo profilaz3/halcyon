@@ -75,13 +75,15 @@ pub(in crate::settings::view) fn glass_layer(
     // Keep a scene per illustration. Comparing two looks must not replace the
     // other picture's panes. A redraw with unchanged inputs reuses the texture.
     let (width, height, pixels) = (*width, *height, pixels.clone());
+    let theme = gpu::Panes::for_theme(config);
     let key = (
         handle.id(),
         screen.map(f32::to_bits),
-        config.widget_theme_accent(),
+        theme.theme_accent,
+        theme.light_face,
         panes,
     );
-    let layer = lazy(key, move |(_, _, accent, panes)| {
+    let layer = lazy(key, move |(_, _, accent, light_face, panes)| {
         // Match the centered Cover fit used by both desktop previews.
         let fit = (width as f32 / screen[0]).min(height as f32 / screen[1]);
         let w = (screen[0] * fit).round().clamp(1., width as f32) as u32;
@@ -97,6 +99,7 @@ pub(in crate::settings::view) fn glass_layer(
         });
         let mut optics = gpu::Panes {
             theme_accent: *accent,
+            light_face: *light_face,
             ..Default::default()
         };
         for &(rect, glass, bend, radius) in panes {

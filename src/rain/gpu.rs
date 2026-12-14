@@ -26,6 +26,8 @@ pub struct Panes {
     pub pointer: Option<[f32; 2]>,
     pub radius: f32,
     pub theme_accent: [u8; 3],
+    /// Dark ink needs a light transmitting face on a dark wallpaper.
+    pub light_face: bool,
     /// Only desktop panes have a widget and a logical output height.
     /// Reuse measured rectangles while animating optics.
     pub owners: Vec<(crate::drawer::Widget, f32)>,
@@ -61,6 +63,16 @@ impl std::fmt::Debug for Scene {
         self.pixels.fmt(f)
     }
 }
+impl Panes {
+    pub fn for_theme(config: &crate::config::Config) -> Self {
+        Self {
+            theme_accent: config.widget_theme_accent(),
+            light_face: crate::widget_style::luminance(config.palette().foreground) < 0.35,
+            ..Self::default()
+        }
+    }
+}
+
 impl Scene {
     pub fn new(pixels: Pixels) -> Arc<Self> {
         Arc::new(Self {
@@ -1308,12 +1320,18 @@ impl shader::Primitive for Primitive {
                 r.pane_scale = scale;
                 r.panes = Some(panes.clone());
                 let [x, y] = panes.pointer.unwrap_or([-1.; 2]);
-                let header = [1., panes.radius, x, y];
+                let light_face = panes.transition.as_ref().map_or(panes.light_face, |frame| {
+                    crate::widget_style::luminance(frame.card.foreground) < 0.35
+                });
+                let header = [if light_face { 2. } else { 1. }, panes.radius, x, y];
                 let mut data = Vec::with_capacity(4 + count * PANE_FLOATS);
                 data.extend(header);
                 for (i, rect) in panes.rects.iter().take(count).enumerate() {
                     data.extend(rect);
                     let mut finish = panes.finishes.get(i).copied().flatten();
+                    // Shape.x is 0 for inherited, 1 for a fixed pane and 2
+                    // for blended optics. Reuse the existing uniform block.
+                    let mut source = 1.;
                     let mut weights = [0.; 4];
                     if let Some(frame) = &panes.transition
                         && let Some(&(widget, height)) = panes.owners.get(i)
@@ -1322,8 +1340,8 @@ impl shader::Primitive for Primitive {
                         if let Some(glass) = pane.glass {
                             let radius = glass.radius.map_or(frame.radius, f32::from) / height;
                             finish = Some((Some(glass), pane.bend, radius));
-                            weights[..3].copy_from_slice(&pane.weights);
-                            weights[3] = 1.;
+                            weights = pane.weights;
+                            source = 2.;
                         }
                     }
                     if let Some((glass, bend, radius)) = finish {
@@ -1336,7 +1354,7 @@ impl shader::Primitive for Primitive {
                         data.extend(optics);
                         data.extend([tint[0], tint[1], tint[2], scale]);
                         let local = (panes.local_mask >> i) & 1;
-                        data.extend([1., radius, f32::from(bend) / 100., local as f32]);
+                        data.extend([source, radius, f32::from(bend) / 100., local as f32]);
                     } else {
                         data.extend([0.; 12]);
                     }
@@ -1509,6 +1527,7 @@ fn glass_optics(
             super::GlassMode::Polished => 2.,
             super::GlassMode::Frosted => 3.,
             super::GlassMode::Crystal => 4.,
+            super::GlassMode::Prism => 5.,
         };
         let [r, g, b] = glass.color.unwrap_or_else(|| accent);
         let color = cosmic::iced::Color::from_rgb8(r, g, b);

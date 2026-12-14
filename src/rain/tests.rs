@@ -1349,6 +1349,15 @@ fn rain_held_still_while_hidden_resumes_where_it_stopped() {
 
 #[test]
 fn crystal_keeps_music_and_focus_aligned_on_light_and_dark_wallpaper() {
+    paired_widget_glass(GlassMode::Crystal);
+}
+
+#[test]
+fn prism_keeps_music_and_focus_aligned_on_light_and_dark_wallpaper() {
+    paired_widget_glass(GlassMode::Prism);
+}
+
+fn paired_widget_glass(mode: GlassMode) {
     if std::env::var_os("HALCYON_RAIN_GPU_TEST").is_none() {
         return;
     }
@@ -1364,7 +1373,7 @@ fn crystal_keeps_music_and_focus_aligned_on_light_and_dark_wallpaper() {
     config.rain.enabled = true;
     config.rain.effect = Effect::Lens;
     config.rain.refraction = 80;
-    config.rain.glass = Some(Glass::default().preset(GlassMode::Crystal));
+    config.rain.glass = Some(Glass::default().preset(mode));
     let now = std::time::Instant::now();
     let (feed, player) = cards::recipe::paused_sample();
     let timer = focus::Session::default();
@@ -1391,7 +1400,8 @@ fn crystal_keeps_music_and_focus_aligned_on_light_and_dark_wallpaper() {
                 cosmic::iced::Point::ORIGIN,
             );
         }
-        single.capture(music([520., 164.]), &theme, "music-with-artwork");
+        let title = if mode == GlassMode::Crystal { "music-with-artwork" } else { "music-with-prism" };
+        single.capture(music([520., 164.]), &theme, title);
     }
     for (name, file) in [
         ("dark", "halcyon-workbench.jpg"),
@@ -1478,7 +1488,7 @@ fn crystal_keeps_music_and_focus_aligned_on_light_and_dark_wallpaper() {
             changed > 75,
             "{name} wallpaper refraction changed {changed} pixels"
         );
-        ui.capture(view(80, true), &theme, &format!("crystal-{name}"));
+        ui.capture(view(80, true), &theme, &format!("{}-{name}", mode.title().to_lowercase()));
     }
 }
 
@@ -1569,6 +1579,81 @@ fn crystal_reflects_and_bends_a_wallpaper_stripe_at_each_display_scale() {
             (shift - shifts[0]).abs() < 1.,
             "inconsistent logical displacements {shifts:?}"
         );
+    }
+}
+
+#[test]
+fn prism_bends_a_neutral_edge_without_a_color_cast_on_the_face() {
+    if std::env::var_os("HALCYON_RAIN_GPU_TEST").is_none() {
+        return;
+    }
+    let (width, height) = (320, 192);
+    let wallpaper = image::RgbaImage::from_fn(width, height, |x, y| {
+        let gray = if y > x + 44 { 206 } else { 36 };
+        image::Rgba([gray, gray, gray, 255])
+    });
+    let scene = gpu::Scene::new(crate::desktop::wallpaper::media::Pixels {
+        width,
+        height,
+        rgba: wallpaper.into_raw(),
+    });
+    let pane = gpu::Panes {
+        rects: vec![[48. / 320., 32. / 192., 224. / 320., 128. / 192.]],
+        radius: 20. / 192.,
+        theme_accent: [146; 3],
+        ..Default::default()
+    };
+    let glass = Glass {
+        tint: 0,
+        blur: 0,
+        frost: 0,
+        ..Glass::default().preset(GlassMode::Prism)
+    };
+    let view = |refraction, time| -> cosmic::Element<'_, ()> {
+        cosmic::iced::widget::Shader::new(gpu::Program {
+            scene: scene.clone(),
+            preferences: Preferences {
+                enabled: true, effect: Effect::Lens, glass: Some(glass),
+                widget_glass: true, refraction, ..Default::default()
+            },
+            fixed_time: Some(time),
+            running: false,
+            fade: Default::default(),
+        }).width(Length::Fill).height(Length::Fill).into()
+    };
+    let mut ui = crate::native_test::Native::with_backend(Size::new(320., 192.), "wgpu");
+    let theme = cosmic::Theme::dark();
+    for scale in [1., 1.5, 2.] {
+        scene.set_panes(pane.clone());
+        let flat = ui.render_scaled(view(0, 0.), &theme, scale);
+        let bent = ui.render_scaled(view(100, 0.), &theme, scale);
+        scene.set_panes(gpu::Panes { pointer: Some([0.32, 0.28]), ..pane.clone() });
+        let idle = ui.render_scaled(view(100, 14.), &theme, scale);
+        assert!(idle == bent, "a settled Prism pane should not react to the clock or pointer");
+        let stride = (320. * scale) as usize;
+        let mut separated = 0;
+        let mut changed = 0;
+        for (i, (a, b)) in flat.chunks_exact(4).zip(bent.chunks_exact(4)).enumerate() {
+            let x = (i % stride) as f64 / scale;
+            let y = (i / stride) as f64 / scale;
+            if x < 47. || y < 31. || x > 273. || y > 161. || (x < 51. && y < 35.) {
+                assert_eq!(a, b, "changed outside the rounded pane at {x}, {y}");
+            }
+            if (80.0..240.).contains(&x) && (65.0..127.).contains(&y) {
+                assert_eq!(a, b, "bent the flat face at {x}, {y}");
+                assert!(b[0].abs_diff(b[2]) <= 1);
+            }
+            if (49.0..65.).contains(&x) && (78.0..135.).contains(&y) {
+                separated += usize::from(b[0].abs_diff(b[2]) > 10);
+                changed += usize::from(b[1].abs_diff(a[1]) > 20);
+            }
+        }
+        assert!(changed > 40 && separated > 5, "at {scale}x: {changed} moved, {separated} split");
+        scene.set_panes(gpu::Panes { light_face: true, ..pane.clone() });
+        let light = ui.render_scaled(view(100, 0.), &theme, scale);
+        let middle = ((96. * scale) as usize * stride + (160. * scale) as usize) * 4;
+        assert!(light[middle] > bent[middle] + 32, "dark type needs a brighter backing");
+        assert_eq!(light[..stride * 4], bent[..stride * 4]);
     }
 }
 
@@ -1804,6 +1889,20 @@ fn widget_glass_refracts_only_inside_rounded_panes() {
         scene.set_transition(None);
         let settled = ui.render(custom(polished, false), &theme);
         assert!(frames[2] == settled, "final frame must reproduce the normal glass");
+        // The fourth channel is a lens weight, including intermediate frames.
+        // Keep all numeric controls fixed to catch a switched integer mode.
+        let prism = Glass { mode: GlassMode::Prism, ..polished };
+        cfg.rain.glass = Some(prism);
+        let end = Look::read(&cfg);
+        let half = clear.between(&end, 0.5);
+        assert_eq!(half.for_widget(crate::drawer::Widget::Messages).weights, [0., 0.5, 0., 0.5]);
+        scene.set_transition(Some(&half));
+        let mixed = ui.render(custom(prism, false), &theme);
+        scene.set_transition(Some(&end));
+        let last = ui.render(custom(prism, false), &theme);
+        scene.set_transition(None);
+        assert!(last == ui.render(custom(prism, false), &theme));
+        assert!(mixed != settled && mixed != last);
     }
     scene.set_panes(panes.clone());
     let clear = ui.render(custom(polished, false), &theme);

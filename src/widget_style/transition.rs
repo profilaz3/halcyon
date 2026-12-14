@@ -12,8 +12,8 @@ use std::cell::RefCell;
 pub(crate) struct Optics {
     pub glass: Option<Glass>,
     pub bend: u8,
-    // Smoked, polished and crystal contributions. Frost is continuous.
-    pub weights: [f32; 3],
+    // Smoked, polished, crystal and prism contributions. Frost is continuous.
+    pub weights: [f32; 4],
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -81,10 +81,11 @@ impl Optics {
             .and_then(|w| p.finishes.linked(w))
             .map_or(p.refraction, |f| f.refraction);
         let weights = match glass.map(|g| g.mode) {
-            Some(GlassMode::Smoked) => [1., 0., 0.],
-            Some(GlassMode::Polished) => [0., 1., 0.],
-            Some(GlassMode::Crystal) => [0., 0., 1.],
-            _ => [0.; 3],
+            Some(GlassMode::Smoked) => [1., 0., 0., 0.],
+            Some(GlassMode::Polished) => [0., 1., 0., 0.],
+            Some(GlassMode::Crystal) => [0., 0., 1., 0.],
+            Some(GlassMode::Prism) => [0., 0., 0., 1.],
+            _ => [0.; 4],
         };
         Self {
             glass,

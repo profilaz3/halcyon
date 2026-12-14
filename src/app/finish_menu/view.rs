@@ -252,8 +252,8 @@ impl Cards {
                 } else {
                     format!("Following {follows}")
                 }));
-                for pair in GlassMode::ALL.chunks(2) {
-                    body = body.push(group(pair.iter().map(|&m| {
+                for modes in GlassMode::ALL.chunks(3) {
+                    body = body.push(group(modes.iter().map(|&m| {
                         select(
                             m.title(),
                             format!("{}-finish-{}", widget.key(), m.title().to_lowercase()),

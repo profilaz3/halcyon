@@ -46,6 +46,13 @@ fn desktop_finish_opens_in_settings_without_changing_other_widgets() {
     assert_eq!(app.rain.current_finish, FinishTarget::Individual(w));
     assert_eq!(app.rain.current_finish.read(&start).glass, Some(local));
     assert_eq!(Config::load().rain, start);
+    native_click(&mut app, &mut native, "widget-glass-prism");
+    drive_wallpaper(&mut app);
+    let prism = Config::load().rain;
+    assert_eq!(prism.finishes.individual(w).unwrap().mode, GlassMode::Prism);
+    assert_eq!(prism.finishes.linked(Widget::Clock).unwrap().glass, Some(linked));
+    assert_eq!(prism.glass, start.glass);
+    native.capture(app.settings_view(), &cosmic::Theme::dark(), "settings-prism-local");
     native_click(&mut app, &mut native, "widget-glass-frosted");
     drive_wallpaper(&mut app);
     let saved = Config::load().rain;

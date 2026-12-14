@@ -71,7 +71,7 @@ impl Settings {
         };
         let preview = self.glass_sample(&p, width);
         let glass = lens.glass.unwrap_or_default();
-        let mut choices: Vec<_> = std::iter::once(None)
+        let choices: Vec<(String, bool, Option<Message>)> = std::iter::once(None)
             .chain(GlassMode::ALL.map(Some))
             .map(|mode| {
                 let mut next = lens.clone();
@@ -101,18 +101,6 @@ impl Settings {
                 )
             })
             .collect();
-        if target == FinishTarget::Shared {
-            let mut off = base.clone();
-            off.enabled = false;
-            choices.insert(
-                0,
-                (
-                    "Off".into(),
-                    !enabled,
-                    enabled.then(|| Message::Rain(Edit::Set(off))),
-                ),
-            );
-        }
         if let Some(f) = id.and_then(|id| base.finishes.entries.get(&id)) {
             rows.push(label(
                 format!(
@@ -128,11 +116,47 @@ impl Settings {
                 MUTED,
             ));
         }
-        let mut editor = vec![segmented_group(
-            choices,
-            self.settings_accent(),
-            Some("widget-glass"),
-        )];
+        let mut editor = Vec::new();
+        let hint = if !enabled {
+            "Choose a finish to turn on widget glass."
+        } else {
+            match p.glass.map(|g| g.mode) {
+                Some(GlassMode::Prism) => "Prism · Soft focus with a trace of color at the edges.",
+                Some(GlassMode::Crystal) => "Crystal · A clear face with a reflective rim.",
+                Some(GlassMode::Smoked) => "Smoked · Darkens the view through the glass.",
+                Some(GlassMode::Polished) => "Polished · Highlights respond to the pointer.",
+                Some(GlassMode::Frosted) => "Frosted · Diffuses the wallpaper behind text.",
+                None => "Classic · A clear center with a curved edge.",
+            }
+        };
+        if target == FinishTarget::Shared && enabled {
+            let mut off = base.clone();
+            off.enabled = false;
+            editor.push(split(
+                label(hint, BODY, FG),
+                button::text("Turn off").name("Turn off shared glass")
+                    .id("widget-glass-off".into())
+                    .on_press(Message::Rain(Edit::Set(off))).into(),
+            ));
+        } else {
+            editor.push(label(hint, BODY, if enabled { FG } else { MUTED }));
+        }
+        // A wrapping segmented row can leave a single button on its own line.
+        for modes in choices.chunks(3) {
+            let buttons = modes.iter().map(|(title, selected, action)| {
+                let name = title.to_lowercase();
+                button::custom(container(label(title, BODY, FG)).center_x(Length::Fill))
+                    .id(cosmic::widget::Id::new(format!("widget-glass-{name}")))
+                    .name(title.clone())
+                    .class(profiles::tile_style(*selected, self.settings_accent()))
+                    .selected(*selected)
+                    .padding([9, 3])
+                    .width(Length::Fill)
+                    .on_press_maybe(action.clone())
+                    .into()
+            });
+            editor.push(row::with_children(buttons).spacing(7).width(Length::Fill).into());
+        }
         let customize = self.open_sections.contains("customize-widget-glass");
         if p.weather && widget.is_none() {
             editor.push(label(
@@ -237,7 +261,7 @@ impl Settings {
             && widget.is_none()
             && enabled
             && (p.glass.is_none()
-                || (matches!(glass.mode, GlassMode::Polished | GlassMode::Crystal)
+                || (matches!(glass.mode, GlassMode::Polished | GlassMode::Crystal | GlassMode::Prism)
                     && self.rain.glass_tab == GlassTab::Surface))
         {
             let next = lens.clone();
@@ -477,8 +501,7 @@ impl Settings {
             scene.set_panes(crate::rain::gpu::Panes {
                 rects: vec![[(w - cw) / (2. * w), (h - ch) / (2. * h), cw / w, ch / h]],
                 radius: crate::widget_style::corner_radius(&cfg) / h,
-                theme_accent: cfg.widget_theme_accent(),
-                ..Default::default()
+                ..crate::rain::gpu::Panes::for_theme(&cfg)
             });
             layers.push(
                 cosmic::iced::widget::Shader::new(crate::rain::gpu::Program {

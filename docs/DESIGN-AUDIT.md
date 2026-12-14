@@ -45,3 +45,9 @@ At 820 pixels wide, Widgets now keeps the first switches next to the picture and
 Desktop uses local wallpaper and icon illustrations for each destination. Appearance links directly to saving and browsing looks. Windows uses the selected color variant and title controls on recognizable sample windows. The empty shortcuts tab has a single Add button. A second pass fixed text wrapping beside widget switches, gave the tiny display map a fallback, and corrected the light-mode ink on dark illustrations.
 
 The targeted navigation and monitor pass covered 13 tests, including 150% text scale, duplicate monitor positions, setup, search and widget recovery. Two further five-test runs checked window controls, narrow layouts, real route changes and gallery clipping.
+
+### Widget optics
+
+Prism bends a thin band near the rounded edge and splits the colors of the scenery slightly there. The center stays aligned with the wallpaper. It uses the existing wallpaper pass and uniform allocation. A settled pane requests no animation and tracks no pointer. The light and dark backings follow the ink. Prism is optional and the old default, personal tints, corner choices and saved links are preserved. In **Appearance → Materials → Widget glass**, the two rows of choices include a one-line description of the selected effect.
+
+I reviewed Music, Focus and Messages on desert, ocean and evening backgrounds. The first pass washed out small text over sand. The revision darkens bright scenery under light text and lightens the backing for dark text. Eleven focused checks passed, followed by a stronger shader check at 100%, 150% and 200%. It compares straight and bent image samples, validates both backings and checks that the untouched wallpaper, flat face and idle frames remain stable.
