@@ -686,6 +686,11 @@ impl Settings {
             // The bars at their real edges.
             let output = self.placement.display.as_deref().unwrap_or("");
             let installed = self.desktop.islands.installation.installed();
+            let bar_style = if candidate.is_some() {
+                super::desktop::paint::Bars::new(config, installed)
+            } else {
+                super::desktop::paint::Bars::current(config, installed)
+            };
             let bounds = super::desktop::preview::bar_bands(
                 installed, &self.desktop.catalog, &bars, screen, scale,
             );
@@ -745,7 +750,7 @@ impl Settings {
                 (anchor, Rectangle::new(*at, (*size).into()))
             };
             layers.extend(super::desktop::preview::bars_on_output(
-                installed,
+                bar_style,
                 bars.clone(),
                 &self.desktop.catalog,
                 None,
@@ -877,7 +882,7 @@ impl Settings {
                 bar_of(kind)
                     .map(|draft| {
                         super::desktop::preview::bars_on_output(
-                            installed,
+                            bar_style,
                             vec![draft],
                             &self.desktop.catalog,
                             Some(kind),

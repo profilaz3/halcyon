@@ -4,18 +4,7 @@ use super::*;
 use cosmic::iced::Point;
 use cosmic::iced::widget::{pin, stack};
 
-fn bar_color(background: Option<&PanelBackground>) -> Color {
-    match background {
-        Some(PanelBackground::Light) => Color::from_rgb(0.90, 0.90, 0.92),
-        Some(PanelBackground::Color([r, g, b])) => Color::from_rgb(*r, *g, *b),
-        Some(PanelBackground::Dark) => Color::from_rgb(0.06, 0.06, 0.08),
-        _ => cosmic::theme::active()
-            .current_container()
-            .component
-            .base
-            .into(),
-    }
-}
+use super::paint::{Bars, Paint};
 
 /// Edge, thickness and edge gap of a bar on the miniature. Small bars are
 /// exaggerated so applets remain recognizable.
@@ -252,7 +241,7 @@ fn strip_geometry(
 /// One bar drawn to scale on the miniature screen, `offset` pixels in from
 /// its edge when another bar shares that edge.
 fn preview_bar<'a>(
-    installed_islands: bool,
+    style: Bars,
     draft: &PanelDraft,
     catalog: &AppletCatalog,
     selected: bool,
@@ -263,22 +252,22 @@ fn preview_bar<'a>(
     on_press: Option<Message>,
     output: &str,
 ) -> Element<'a, Message> {
-    if installed_islands && draft.islands().known().is_some_and(|s| s.enabled) {
+    let paint = style.draft(draft);
+    if style.installed && draft.islands().known().is_some_and(|s| s.enabled) {
         return preview_islands(
-            draft, catalog, screen, scale, offset, accent, on_press, None, None, output, false,
+            paint, draft, catalog, screen, scale, offset, accent, on_press, None, None, output, false,
         );
     }
     let (anchor, thickness, _) = bar_metrics(draft, scale);
     let horizontal = anchor.horizontal();
     let zoom = (scale * 1.5).max(0.2);
-    let opacity = draft.opacity().known().copied().unwrap_or(1.)
-        * if draft.autohide().known() == Some(&AutoHide::Always) {
+    let presence = if draft.autohide().known() == Some(&AutoHide::Always) {
             0.45
         } else {
             1.
         };
     let radius = (draft.radius().known().copied().unwrap_or(0) as f32 * zoom).min(thickness / 2.);
-    let background = bar_color(draft.background().known());
+    let background = paint.color;
     let groups = preview_icons(draft, catalog);
     let (strip, position, [width, height]) = strip_geometry(
         draft,
@@ -337,10 +326,7 @@ fn preview_bar<'a>(
             cosmic::iced::widget::container::Style {
                 icon_color: Some(crate::desktop_theme::ink(Color::WHITE, background)),
                 text_color: Some(crate::desktop_theme::ink(Color::WHITE, background)),
-                background: Some(Background::Color(Color {
-                    a: opacity.clamp(0.08, 1.),
-                    ..background
-                })),
+                background: Some(paint.background(presence)),
                 border: Border {
                     color: border,
                     width: if selected { 1.5 } else { 1. },
@@ -370,6 +356,7 @@ fn preview_bar<'a>(
 }
 
 fn preview_islands<'a>(
+    paint: Paint,
     draft: &PanelDraft,
     catalog: &AppletCatalog,
     screen: [f32; 2],
@@ -429,8 +416,7 @@ fn preview_islands<'a>(
             .fold(thickness, f32::min),
     );
     let regions = draft.applets().known().cloned().unwrap_or_default();
-    let color = bar_color(draft.background().known());
-    let opacity = draft.opacity().known().copied().unwrap_or(0.8);
+    let color = paint.color;
     let mut layers = Vec::new();
     for (i, span) in layout.spans.iter().enumerate() {
         let Some(span) = span else {
@@ -491,10 +477,7 @@ fn preview_islands<'a>(
                 cosmic::iced::widget::container::Style {
                     icon_color: Some(crate::desktop_theme::ink(Color::WHITE, color)),
                     text_color: Some(crate::desktop_theme::ink(Color::WHITE, color)),
-                    background: Some(Background::Color(Color {
-                        a: opacity,
-                        ..color
-                    })),
+                    background: Some(paint.background(1.)),
                     border: Border {
                         color: if is_selected {
                             accent
@@ -540,7 +523,7 @@ fn preview_islands<'a>(
 /// stack outward by priority, like cosmic-panel; `selected` is drawn last,
 /// above the other, and outlined. With `on_press`, each bar is a link.
 pub(in crate::settings::view) fn bars<'a>(
-    installed_islands: bool,
+    style: Bars,
     drafts: Vec<&PanelDraft>,
     catalog: &AppletCatalog,
     selected: Option<PanelKind>,
@@ -550,7 +533,7 @@ pub(in crate::settings::view) fn bars<'a>(
     on_press: Option<fn(PanelKind) -> Message>,
 ) -> Vec<Element<'a, Message>> {
     bars_on_output(
-        installed_islands,
+        style,
         drafts,
         catalog,
         selected,
@@ -565,7 +548,7 @@ pub(in crate::settings::view) fn bars<'a>(
 /// [`bars`] on one output. `on_press` says what a press on each bar sends;
 /// a bar it gives nothing for is drawn only.
 pub(in crate::settings::view) fn bars_on_output<'a>(
-    installed_islands: bool,
+    style: Bars,
     drafts: Vec<&PanelDraft>,
     catalog: &AppletCatalog,
     selected: Option<PanelKind>,
@@ -593,7 +576,7 @@ pub(in crate::settings::view) fn bars_on_output<'a>(
         .into_iter()
         .map(|(draft, offset)| {
             preview_bar(
-                installed_islands,
+                style,
                 draft,
                 catalog,
                 Some(draft.kind()) == selected,

@@ -331,13 +331,14 @@ impl Settings {
         wizard: &Wizard,
         height: f32,
     ) -> Element<'a, Message> {
-        let plan = wizard.widget_plan(&self.config);
+        let config = self.wizard_preview_config(wizard);
+        let plan = wizard.widget_plan(&config);
         let wallpaper = self.wizard_wallpaper(wizard);
         let selected = wizard.widgets.focused.clone();
         let numbered = wizard.step == Screen::Arrange;
         let drafts = self.wizard_bar_drafts(wizard);
         let accent = self.settings_accent();
-        let installed = self.desktop.islands.installation.installed();
+        let style = self.wizard_bar_style(wizard, &plan.config);
         let scene = responsive(move |bounds| {
             let scale =
                 (bounds.width / plan.snapshot.screen[0]).min(height / plan.snapshot.screen[1]);
@@ -360,6 +361,9 @@ impl Settings {
                     .into(),
                 bg,
             ];
+            layers.extend(super::super::profiles::glass_layer(
+                wallpaper.as_ref(), &plan.config, &plan.snapshot, screen,
+            ));
             for (index, w) in plan.visible.iter().enumerate() {
                 let Some(g) = plan.snapshot.widgets.iter().find(|g| g.key == w.key()) else {
                     continue;
@@ -407,7 +411,7 @@ impl Settings {
             }
             // The dock and panel as setup leaves them, to scale.
             layers.extend(super::super::desktop::preview::bars(
-                installed,
+                style,
                 drafts.iter().collect(),
                 &self.desktop.catalog,
                 None,

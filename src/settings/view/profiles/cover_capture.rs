@@ -111,7 +111,7 @@ fn composition(id: &str) -> Element<'static, Message> {
         .to_vec(),
     );
     layers.extend(super::super::desktop::preview::bars(
-        false,
+        super::super::desktop::paint::Bars::new(&config, false),
         vec![&dock],
         &catalog,
         None,

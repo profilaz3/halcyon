@@ -193,9 +193,9 @@ impl Settings {
                 } else {
                     // Larger than to scale, so the bar reads in a thumbnail.
                     layers.extend(super::super::desktop::preview::bars_on_output(
-                        self.desktop.islands.installation.installed(),
+                        super::super::desktop::paint::Bars::new(&config, self.desktop.islands.installation.installed()),
                         bars,
-                        &editor.installed.applets,
+                        &self.desktop.catalog,
                         None,
                         size,
                         scale * 3.,

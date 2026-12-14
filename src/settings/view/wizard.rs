@@ -970,6 +970,18 @@ impl Settings {
             .collect()
     }
 
+    /// Apply stages the fitted style and leaves widget selection and
+    /// placement to the wizard. Keep the same split in its pictures.
+    fn wizard_preview_config(&self, wizard: &Wizard) -> Config {
+        let Some(mut preset) = wizard.look.and_then(|id| {
+            self.profiles.presets().iter().find(|p| p.id == id).cloned()
+        }) else {
+            return self.config.clone();
+        };
+        preset.profile.widget_layout = None;
+        super::profiles::preset_config(&self.config, &preset)
+    }
+
     /// The wallpaper setup shows: the chosen look's, else the desktop's.
     pub(super) fn wizard_wallpaper(&self, wizard: &Wizard) -> Option<Handle> {
         wizard
@@ -979,11 +991,22 @@ impl Settings {
             .or_else(|| backdrop(false))
     }
 
+    fn wizard_bar_style(&self, wizard: &Wizard, config: &Config) -> super::desktop::paint::Bars {
+        let installed = self.desktop.islands.installation.installed();
+        if wizard.keep_bars || wizard.look.is_none() {
+            super::desktop::paint::Bars::current(&self.config, installed)
+        } else {
+            super::desktop::paint::Bars::new(config, installed)
+        }
+    }
+
     /// The dock and panel close up on the chosen look's wallpaper, as they
     /// will look, each named so the picture reads at a glance.
     fn wizard_bars_preview<'a>(&'a self, wizard: &'a Wizard) -> Element<'a, Message> {
-        let picture = self.wizard_bars_closeup(
+        let style = self.wizard_bar_style(wizard, &self.wizard_preview_config(wizard));
+        let picture = self.bars_sample(
             self.wizard_bar_drafts(wizard),
+            style,
             self.wizard_wallpaper(wizard),
             self.wizard_preview_height(),
         );

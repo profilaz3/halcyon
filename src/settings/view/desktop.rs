@@ -16,6 +16,7 @@ pub(in crate::settings) use applets::{GESTURES, POPUPS_NOTE};
 pub(super) mod host;
 mod islands;
 mod panel;
+pub(super) mod paint;
 mod penumbra;
 pub(super) mod preview;
 mod closeup;

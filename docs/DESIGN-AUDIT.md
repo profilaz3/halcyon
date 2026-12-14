@@ -51,3 +51,9 @@ The targeted navigation and monitor pass covered 13 tests, including 150% text s
 Prism bends a thin band near the rounded edge and splits the colors of the scenery slightly there. The center stays aligned with the wallpaper. It uses the existing wallpaper pass and uniform allocation. A settled pane requests no animation and tracks no pointer. The light and dark backings follow the ink. Prism is optional and the old default, personal tints, corner choices and saved links are preserved. In **Appearance → Materials → Widget glass**, the two rows of choices include a one-line description of the selected effect.
 
 I reviewed Music, Focus and Messages on desert, ocean and evening backgrounds. The first pass washed out small text over sand. The revision darkens bright scenery under light text and lightens the backing for dark text. Eleven focused checks passed, followed by a stronger shader check at 100%, 150% and 200%. It compares straight and bent image samples, validates both backings and checks that the untouched wallpaper, flat face and idle frames remain stable.
+
+### Bar previews
+
+The desktop miniatures and close-ups share the material calculation. An installed Islands host gets its native tint, highlight gradient, style floor and underlying bar opacity. A stock COSMIC bar keeps its own background. These are the normal, unmaximized bar colors. Refraction belongs to the widget layer and requires wallpaper pixels.
+
+An early check compared an opaque bar to one without any material. The host keeps the tint and highlights even on opaque styles. The revised check varies opacity with tint held constant, then tests the tint separately. It verifies the opaque floor on Midnight, Terminal and Bauhaus, and transmission on Glass. A second pass fixed previews in setup that were drawing the current widget colors instead of the chosen look. The final eleven focused checks passed, including the wizard's live placement, cancel and apply paths.

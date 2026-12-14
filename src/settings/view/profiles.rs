@@ -990,7 +990,7 @@ impl Settings {
                 window_area = Some(area);
             }
             layers.extend(super::desktop::preview::bars_on_output(
-                self.desktop.islands.installation.installed(),
+                super::desktop::paint::Bars::new(&config, self.desktop.islands.installation.installed()),
                 bars.iter().collect(),
                 &self.desktop.catalog,
                 None,
@@ -1197,7 +1197,7 @@ impl Settings {
                         bar_fill.r, bar_fill.g, bar_fill.b,
                     ]));
                     let rendered = super::desktop::preview::bars(
-                        installed,
+                        super::desktop::paint::Bars::new(&config, installed),
                         vec![&draft],
                         applets,
                         None,

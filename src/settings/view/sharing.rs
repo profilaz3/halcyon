@@ -160,7 +160,7 @@ pub(in crate::settings) fn view<'a>(scene: &Scene, config: &Config) -> Element<'
     let bars = bars(&scene.profile, config.palette().background);
     let catalog = crate::desktop::applets::AppletCatalog::public_sample();
     layers.extend(super::desktop::preview::bars(
-        true,
+        super::desktop::paint::Bars::new(config, true),
         bars.iter().collect(),
         &catalog,
         None,

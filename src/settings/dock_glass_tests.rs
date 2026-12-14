@@ -75,10 +75,10 @@ fn dock_closeup_shows_style_glass_on_ridge() {
     send_settings(&mut app, Message::Resized(size));
     let theme = cosmic::Theme::dark();
     // The page with and without the dock's glass, the scene only.
-    let mut picture = |app: &mut Settings, family: Family, glass: bool, label: &str| {
+    let picture = |app: &mut Settings, family: Family, finish: Option<Finish>, label: &str| {
         app.config.appearance.family = Some(family);
-        app.config.materials.dock = glass.then_some(rain);
-        app.config.materials.panel = glass.then_some(rain);
+        app.config.materials.dock = finish;
+        app.config.materials.panel = finish;
         let mut native = crate::native_test::Native::new(size);
         let scene = native.bounds(app.settings_view(), "desktop-scene");
         let _ = native.render(app.settings_view(), &theme);
@@ -92,17 +92,19 @@ fn dock_closeup_shows_style_glass_on_ridge() {
         }
         rows
     };
+    // Compare alpha with tint and highlights held constant. The native
+    // host still paints both at a style's 100% opacity floor.
+    let opaque = Some(Finish { opacity: Some(100), ..rain });
     for family in [Family::Midnight, Family::Terminal, Family::Bauhaus] {
         let id = family.id();
-        let plain = picture(&mut app, family, false, &format!("{id}-no-glass"));
-        let rainy = picture(&mut app, family, true, &format!("{id}-rain-glass"));
-        assert!(
-            plain == rainy,
-            "{id}: Rainy evening's glass leaves the solid dock unchanged"
-        );
+        let plain = picture(&mut app, family, None, &format!("{id}-no-glass"));
+        let solid = picture(&mut app, family, opaque, &format!("{id}-solid"));
+        let rainy = picture(&mut app, family, Some(rain), &format!("{id}-rain-glass"));
+        assert!(solid == rainy, "{id}: a solid style must keep the dock opaque");
+        assert!(plain != rainy, "{id}: native tint and highlights are still visible");
     }
-    let plain = picture(&mut app, Family::Glass, false, "glass-no-glass");
-    let rainy = picture(&mut app, Family::Glass, true, "glass-rain-glass");
+    let plain = picture(&mut app, Family::Glass, opaque, "glass-opaque");
+    let rainy = picture(&mut app, Family::Glass, Some(rain), "glass-rain-glass");
     let changed = plain.iter().zip(&rainy).filter(|(a, b)| a != b).count();
     assert!(
         changed > 10,

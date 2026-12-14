@@ -3,7 +3,7 @@
 //! applets read; whole-desktop miniatures stay in `preview`. The setup
 //! wizard draws every bar this way, each with its name.
 use super::*;
-use crate::desktop::panels::Background as PanelBackground;
+use super::paint::{self, Bars, Paint};
 use cosmic::iced::Point;
 use cosmic::iced::widget::{pin, stack};
 use cosmic::widget::responsive;
@@ -36,8 +36,7 @@ struct Look {
     spacing: f32,
     padding: f32,
     extend: bool,
-    opacity: f32,
-    color: Color,
+    paint: Paint,
 }
 
 impl Look {
@@ -63,7 +62,7 @@ impl Look {
         } else {
             0.
         };
-        let color = bar_color(draft.background().known());
+        let color = paint::base_color(draft.background().known());
         Self {
             anchor: draft.anchor().known().copied().unwrap_or(Anchor::Bottom),
             zoom,
@@ -77,8 +76,10 @@ impl Look {
             spacing: draft.spacing().known().copied().unwrap_or(0) as f32 * zoom,
             padding,
             extend: draft.extend().known().copied().unwrap_or(true),
-            opacity: draft.opacity().known().copied().unwrap_or(1.),
-            color,
+            paint: Paint {
+                color: Color { a: draft.opacity().known().copied().unwrap_or(1.), ..color },
+                finish: None,
+            },
         }
     }
 
@@ -106,19 +107,6 @@ impl Look {
             padding: (self.padding * factor).round(),
             ..self
         }
-    }
-}
-
-fn bar_color(background: Option<&PanelBackground>) -> Color {
-    match background {
-        Some(PanelBackground::Light) => Color::from_rgb(0.90, 0.90, 0.92),
-        Some(PanelBackground::Color([r, g, b])) => Color::from_rgb(*r, *g, *b),
-        Some(PanelBackground::Dark) => Color::from_rgb(0.06, 0.06, 0.08),
-        _ => cosmic::theme::active()
-            .current_container()
-            .component
-            .base
-            .into(),
     }
 }
 
@@ -271,10 +259,9 @@ fn surface<'a>(
     alpha: f32,
     outline: Option<Color>,
 ) -> Element<'a, Message> {
-    let color = look.color;
-    let fill = (look.opacity * alpha).clamp(0.06, 1.);
+    let paint = look.paint;
     let radius = look.radius;
-    let ink = crate::desktop_theme::ink(Color::WHITE, color);
+    let ink = look.ink;
     container(content)
         .width(size[0])
         .height(size[1])
@@ -285,7 +272,7 @@ fn surface<'a>(
             cosmic::iced::widget::container::Style {
                 icon_color: Some(Color { a: alpha, ..ink }),
                 text_color: Some(Color { a: alpha, ..ink }),
-                background: Some(Background::Color(Color { a: fill, ..color })),
+                background: Some(paint.background(alpha)),
                 border: Border {
                     color: outline.unwrap_or(Color::from_rgba(1., 1., 1., 0.14 * alpha.min(1.))),
                     width: if outline.is_some() { 2. } else { 1. },
@@ -340,12 +327,13 @@ fn whole_bar<'a>(
     frame: [f32; 2],
     inset: f32,
     alpha: f32,
-    glass: f32,
+    paint: Paint,
     accent: Color,
     on_press: Option<Message>,
 ) -> Element<'a, Message> {
     let mut look = Look::of(draft);
-    look.opacity *= glass;
+    look.paint = paint;
+    look.ink = crate::desktop_theme::ink(Color::WHITE, paint.color);
     let horizontal = look.horizontal();
     let major = if horizontal { frame[0] } else { frame[1] };
     // A faint bar is only a shape; icons can't fade with it.
@@ -451,7 +439,7 @@ fn islands<'a>(
     frame: [f32; 2],
     inset: f32,
     alpha: f32,
-    glass: f32,
+    paint: Paint,
     accent: Color,
     measured: Option<&dock_islands_core::Layout>,
     selected: Option<Section>,
@@ -460,7 +448,8 @@ fn islands<'a>(
     selectable: bool,
 ) -> Vec<Element<'a, Message>> {
     let mut look = Look::of(draft);
-    look.opacity *= glass;
+    look.paint = paint;
+    look.ink = crate::desktop_theme::ink(Color::WHITE, paint.color);
     let horizontal = look.horizontal();
     let major = if horizontal { frame[0] } else { frame[1] };
     // Live measurements belong to the applied applets and size. Once those
@@ -587,25 +576,8 @@ fn wallpaper_band(
 }
 
 impl Settings {
-    /// How much of a bar's fill its glass material leaves, as the installed
-    /// panel draws it: the bar record's opacity under the current style.
-    /// 1 without a material or without the Islands panel.
-    fn bar_glass(&self, kind: PanelKind) -> f32 {
-        let target = match kind {
-            PanelKind::Dock => crate::materials::Target::Dock,
-            PanelKind::Panel => crate::materials::Target::Panel,
-        };
-        if !self.desktop.islands.installation.installed() {
-            return 1.;
-        }
-        self.config
-            .materials
-            .effective(target)
-            .map_or(1., |finish| {
-                let bar =
-                    crate::desktop::materials::bar_record(finish, self.config.appearance.family);
-                f32::from(bar.finish.opacity()) / 100.
-            })
+    fn bar_paint(&self, draft: &PanelDraft) -> Paint {
+        Bars::current(&self.config, self.desktop.islands.installation.installed()).draft(draft)
     }
 
     /// The picture's height: a band a little deeper than the bars on a top
@@ -698,7 +670,7 @@ impl Settings {
                         frame,
                         inset,
                         alpha,
-                        self.bar_glass(draft.kind()),
+                        self.bar_paint(draft),
                         accent,
                         subject
                             .then_some(editor.islands.geometry.as_ref())
@@ -715,7 +687,7 @@ impl Settings {
                         frame,
                         inset,
                         alpha,
-                        self.bar_glass(draft.kind()),
+                        self.bar_paint(draft),
                         accent,
                         on_press,
                     ));
@@ -802,19 +774,19 @@ fn named(draft: &PanelDraft) -> String {
 }
 
 impl Settings {
-    /// The setup wizard's picture: every bar close up on `wallpaper`, as the
-    /// wizard's choices would leave it, each named beside it. Nothing in it
-    /// can be pressed.
-    pub(in crate::settings::view) fn wizard_bars_closeup<'a>(
+    /// Named, read-only close-ups of the chosen bars on this wallpaper.
+    /// Both Setup and Materials show the draft before it is saved.
+    pub(in crate::settings::view) fn bars_sample<'a>(
         &'a self,
         drafts: Vec<PanelDraft>,
+        style: Bars,
         wallpaper: Option<cosmic::widget::image::Handle>,
         height: f32,
     ) -> Element<'a, Message> {
         let accent = self.settings_accent();
         let screen = self.placement.screen();
         let editor = &self.desktop;
-        let installed = editor.islands.installation.installed();
+        let installed = style.installed;
         responsive(move |available| {
             let frame = [available.width.max(1.), height];
             let mut layers: Vec<Element<'_, Message>> = vec![
@@ -857,7 +829,7 @@ impl Settings {
                         frame,
                         inset,
                         alpha,
-                        self.bar_glass(draft.kind()),
+                        style.draft(draft),
                         accent,
                         None,
                         None,
@@ -872,7 +844,7 @@ impl Settings {
                         frame,
                         inset,
                         alpha,
-                        self.bar_glass(draft.kind()),
+                        style.draft(draft),
                         accent,
                         None,
                     ));
