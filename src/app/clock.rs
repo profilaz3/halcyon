@@ -84,6 +84,13 @@ impl Presentation {
             // text-only clock the same translucent backing as the other cards.
             style.surface.value = Surface::Solid(backing);
             style.padding.value = 16;
+            // Small date and period labels can disappear into a bright
+            // wallpaper. Give them more of the time's ink as the pane clears.
+            style.muted.value = crate::widget_style::tint(
+                style.ink.value,
+                style.muted.value,
+                (1. - backing.a).clamp(0., 1.),
+            );
         }
         if grouped {
             // The group owns its surface and ink; Clock owns face and type.

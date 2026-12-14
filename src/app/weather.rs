@@ -348,6 +348,55 @@ impl Presentation {
             )))
             .into()
     }
+    /// An unconfigured card can be anywhere from a short row to a full
+    /// forecast. Keep the single setup action central and easy to hit.
+    fn location_prompt(&self, context: Context, size: [f32; 2]) -> Element<'static, Message> {
+        let p = self.palette;
+        let compact = size[1] < 126. || size[0] < 220.;
+        let roomy = !compact && size[1] >= 185.;
+        let ink = crate::desktop_theme::ink(p.background, p.accent);
+        let prompt =
+            container(self.label("Choose your city →", if compact { 12. } else { 14. }, ink))
+                .padding(if compact { [5, 10] } else { [8, 16] })
+                .class(cosmic::theme::Container::custom(move |_| {
+                    cosmic::iced::widget::container::Style {
+                        background: Some(p.accent.into()),
+                        border: Border {
+                            radius: 20.into(),
+                            ..Default::default()
+                        },
+                        ..Default::default()
+                    }
+                }));
+        let control: Element<'static, Message> = if context == Context::Live {
+            mouse_area(prompt)
+                .on_press(Message::WeatherSettings)
+                .interaction(cosmic::iced::mouse::Interaction::Pointer)
+                .into()
+        } else {
+            prompt.into()
+        };
+        let mut rows = column::with_capacity(3)
+            .align_x(Alignment::Center)
+            .spacing(if compact { 5. } else { 10. });
+        if roomy {
+            rows = rows.push(self.label(data::weather_icon(3, true), 34., p.accent));
+        }
+        rows = rows
+            .push(self.label(self.title.clone(), crate::widget_style::TITLE, p.foreground))
+            .push(container(control).id("weather-location-action"));
+        card_frame_width(
+            container(rows)
+                .center_x(Length::Fill)
+                .center_y(Length::Fill)
+                .into(),
+            p,
+            self.appearance,
+            Length::Fixed(size[1]),
+            Length::Fixed(size[0]),
+        )
+    }
+
     pub fn view(&self, context: Context, size: [f32; 2]) -> Element<'static, Message> {
         let _scope = self.style.enter();
         if let Some(config) = &self.recipe_config {
@@ -580,24 +629,7 @@ impl Presentation {
                     }
                 }
             }
-            Content::ChooseLocation => {
-                let prompt = container(self.label("Choose your city →", 12., p.accent))
-                    .padding([2, 8])
-                    .align_x(Alignment::Center);
-                let prompt: Element<'static, Message> = if context == Context::Live {
-                    mouse_area(prompt)
-                        .on_press(Message::WeatherSettings)
-                        .interaction(cosmic::iced::mouse::Interaction::Pointer)
-                        .into()
-                } else {
-                    prompt.into()
-                };
-                rows.push(
-                    container(prompt)
-                        .id(cosmic::widget::Id::new("weather-location-action"))
-                        .into(),
-                );
-            }
+            Content::ChooseLocation => return self.location_prompt(context, size),
             Content::Loading => rows.push(self.label("Checking the skies…", 14., p.muted)),
             Content::Unavailable => {
                 rows.push(self.label("Weather unavailable — retrying soon", 14., p.muted))

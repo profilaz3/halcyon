@@ -464,3 +464,40 @@ fn weather_uses_selected_city_day_in_both_layouts() {
             .any(|v| v == "Today")
     );
 }
+
+#[test]
+fn weather_setup_uses_the_card_without_moving_or_duplicating_the_action() {
+    let config = Config::default();
+    let p = Presentation::new(
+        &config,
+        Snapshot {
+            weather: None,
+            updated_at: None,
+            failed: false,
+        },
+        now(),
+    );
+    for size in [[360., 96.], [300., 145.], [340., 220.], [610., 310.]] {
+        let mut native = Native::new(Size::new(size[0], size[1]));
+        let view = || p.view(Context::Live, size);
+        let button = native.bounds(view(), "weather-location-action");
+        assert!(button.height >= 24., "{size:?} {button:?}");
+        assert!((button.center_x() - size[0] / 2.).abs() <= 1.);
+        assert!(button.y + button.height < size[1], "{size:?} {button:?}");
+        let title = native.text_bounds(view(), "Weather");
+        assert!(title.y + title.height <= button.y);
+        assert!(title.y >= 0.);
+        assert!(native.duplicate_ids(view()).is_empty());
+        let light = cosmic::Theme::light();
+        let live = native.render(view(), &light);
+        assert_eq!(
+            live,
+            native.render(p.view(Context::LocalPreview, size), &light)
+        );
+        native.capture(
+            view(),
+            &cosmic::Theme::dark(),
+            &format!("weather-setup-{}", size[1]),
+        );
+    }
+}
