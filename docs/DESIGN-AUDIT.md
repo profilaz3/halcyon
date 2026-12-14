@@ -29,3 +29,9 @@ Check first use, repeat use, cancel, Undo, existing preferences and the native s
 The welcome card uses the existing illustration at a 2:1 aspect ratio, with high-contrast type beside the bird and both actions visible. Step progress is legible without relying on color. Gallery cards use explicit tracks and tell people what the look contains. A fixed selection label follows the choice. The review now shows the sharing switch, its full disclosure and the startup choice beside the proposed desktop. It also previews the edge menu handle. The default choices and the transaction boundary are unchanged.
 
 The second pass caught a bird cropped too close to the right edge and the last line of the disclosure hiding under the footer. A regression test checks 820 × 552, 1024 × 674 and 1280 × 752 content areas. At 820 pixels wide, three looks fit per row. The first focused run after these fixes passed 42 setup and Settings tests.
+
+### Home and local previews
+
+Home sizes its interactive desktop to the selected display. Wallpaper strips lead to a provisional preview with comparison, review and cancel. The applied style, widget finish and accent are visible when editing the current desktop. Each opens its own controls. A second pass removed a duplicate style button and replaced vague defaults with the applied style name, transparency and color value. Setup and release prompts wait while someone compares looks.
+
+The desktop previews now agree on the installed applet catalog. Both regular and magnifying docks show the person's pins. With no pins, a launcher glyph and a note explain where apps appear. Unrecognized third-party applets keep the generic fallback. The public cover generator and sharing views remain separate. Five focused tests passed for applets, Home, comparison, page boundaries and bar navigation, followed by three checks of the refined Home.

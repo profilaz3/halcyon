@@ -980,7 +980,7 @@ impl Settings {
             layers.extend(super::desktop::preview::bars_on_output(
                 self.desktop.islands.installation.installed(),
                 bars.iter().collect(),
-                &editor.installed.applets,
+                &self.desktop.catalog,
                 None,
                 screen,
                 scale,

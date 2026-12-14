@@ -222,14 +222,44 @@ impl AppletCatalog {
         self.pinned = pinned;
         self
     }
-    /// The icons a preview draws for one applet: the pinned apps for the
-    /// app list when there are any, otherwise the applet's own icon.
+    /// Local previews keep an empty app list honest. The public covers use a
+    /// separate catalog with explicit sample pins. Never synthesize user pins.
     pub fn icons(&self, id: &str) -> Vec<String> {
-        if id == "com.system76.CosmicAppList" && !self.pinned.is_empty() {
-            return self.pinned.clone();
+        use super::panels::{MAGNIFYING_APP_LIST, STOCK_APP_LIST};
+        if matches!(id, STOCK_APP_LIST | MAGNIFYING_APP_LIST) {
+            return if self.pinned.is_empty() {
+                vec!["view-app-grid-symbolic".into()]
+            } else {
+                self.pinned.clone()
+            };
         }
-        vec![self.icon(id)]
+        let icon = self.icon(id);
+        if icon != FALLBACK_ICON {
+            return vec![icon];
+        }
+        // A freshly installed panel can be previewed before discovery finishes.
+        // This affects drawing only, never the install or admission decisions.
+        vec![match id {
+            "com.system76.CosmicPanelWorkspacesButton" => "view-grid-symbolic",
+            "com.system76.CosmicPanelAppButton" => "view-app-grid-symbolic",
+            "com.system76.CosmicPanelLauncherButton" => "system-search-symbolic",
+            "com.system76.CosmicAppletTime" => "preferences-system-time-symbolic",
+            "com.system76.CosmicAppletNotifications" => "preferences-system-notifications-symbolic",
+            "com.system76.CosmicAppletAudio" => "audio-volume-high-symbolic",
+            "com.system76.CosmicAppletNetwork" => "network-wireless-symbolic",
+            "com.system76.CosmicAppletBluetooth" => "bluetooth-active-symbolic",
+            "com.system76.CosmicAppletBattery" => "battery-good-symbolic",
+            "com.system76.CosmicAppletPower" => "system-shutdown-symbolic",
+            _ => FALLBACK_ICON,
+        }.into()]
     }
+
+    pub fn unpinned_list(&self, regions: &Regions) -> bool {
+        use super::panels::{MAGNIFYING_APP_LIST, STOCK_APP_LIST};
+        self.pinned.is_empty()
+            && (regions.contains(STOCK_APP_LIST) || regions.contains(MAGNIFYING_APP_LIST))
+    }
+
     pub fn icon(&self, id: &str) -> String {
         self.get(id)
             .map(|info| info.icon.clone())
@@ -363,6 +393,26 @@ pub fn fallback_label(id: &str) -> String {
 mod tests {
     use super::*;
     use crate::desktop::store::tests::Fixture;
+
+    #[test]
+    fn preview_icons_follow_both_app_lists_without_changing_discovery() {
+        use crate::desktop::panels::{MAGNIFYING_APP_LIST, STOCK_APP_LIST};
+        let catalog = AppletCatalog::default();
+        for list in [STOCK_APP_LIST, MAGNIFYING_APP_LIST] {
+            let regions = Regions { center: vec![list.into()], ..Regions::default() };
+            assert!(catalog.unpinned_list(&regions));
+            assert_eq!(catalog.icons(list), ["view-app-grid-symbolic"]);
+            let pinned = catalog.clone().with_pinned(vec!["term".into(), "files".into()]);
+            assert!(!pinned.unpinned_list(&regions));
+            assert_eq!(pinned.icons(list), ["term", "files"]);
+        }
+        assert!(!catalog.unpinned_list(&Regions::default()));
+        let clock = "com.system76.CosmicAppletTime";
+        assert!(!catalog.known(clock));
+        assert_eq!(catalog.icons(clock), ["preferences-system-time-symbolic"]);
+        assert_eq!(catalog.icon(clock), FALLBACK_ICON);
+        assert_eq!(catalog.icons("unrecognized"), [FALLBACK_ICON]);
+    }
 
     fn entry(dir: &Path, name: &str, body: &str) {
         std::fs::create_dir_all(dir.join(name).parent().unwrap()).unwrap();

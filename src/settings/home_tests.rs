@@ -105,6 +105,11 @@ fn home_picture_picks_parts_and_opens_their_pages() {
             let b = native.bounds(app.settings_view(), &format!("appearance-look-{id}"));
             assert!(b.width > 40. && b.x + b.width <= size.width, "{tag} {id}: {b:?}");
         }
+        for id in ["home-style", "home-material", "home-accent"] {
+            let b = native.bounds(app.settings_view(), id);
+            assert!(b.height >= 44. && b.x + b.width <= size.width && b.y + b.height <= size.height,
+                "{tag} {id} must be usable without scrolling: {b:?}");
+        }
         for (theme_name, theme) in home_themes() {
             native.capture(
                 app.settings_view(),
@@ -145,6 +150,12 @@ fn home_picture_picks_parts_and_opens_their_pages() {
     // Coming back starts with nothing picked.
     send_settings(&mut app, Message::Page(Page::Home));
     assert_eq!(app.home_part, None);
+    for (id, target) in [("home-style", Page::Themes), ("home-material", Page::Appearance),
+        ("home-accent", Page::Themes)] {
+        native_click(&mut app, &mut native, id);
+        assert_eq!(app.page, target);
+        send_settings(&mut app, Message::Page(Page::Home));
+    }
     native_click(&mut app, &mut native, "home-looks");
     assert_eq!(app.page, Page::DesktopProfiles);
     send_settings(&mut app, Message::Page(Page::Home));
@@ -1191,6 +1202,7 @@ fn home_drag_and_hold_to_compare_use_the_actual_arrangement() {
     for id in crate::desktop::profiles::STARTER_THEMES {
         native_click(&mut app, &mut native, &format!("appearance-look-{id}"));
         assert_eq!(app.page, Page::Home);
+        assert!(native.try_bounds(app.settings_view(), "home-style").is_none());
         let look = app.home_edit.shown().unwrap();
         assert_eq!(look.id, id);
         assert!(look.image.is_some(), "no preview wallpaper for {id}");

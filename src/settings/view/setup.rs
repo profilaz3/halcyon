@@ -71,19 +71,7 @@ impl Settings {
             text,
             row::with_children(actions).spacing(6).align_y(Alignment::Center).into(),
         );
-        let content = if self.page == Page::Home && !self.setup_kept {
-            column::with_children(vec![header, self.widget_style_link("setup-widget-style")])
-                .spacing(8)
-                .into()
-        } else {
-            header
-        };
-        frame(
-            content,
-            SURFACE,
-            LINE,
-            12,
-        )
+        frame(header, SURFACE, LINE, 12)
     }
 
     /// After an update, Home names what is new since the notes last seen,

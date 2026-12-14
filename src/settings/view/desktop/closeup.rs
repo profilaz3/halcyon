@@ -728,7 +728,12 @@ impl Settings {
             // The subject draws above the faint bar it shares an edge with.
             drawn.reverse();
             layers.extend(drawn);
-            if let Some(words) = caption(subject) {
+            let hint = caption(subject).or_else(|| {
+                subject.applets().known()
+                    .is_some_and(|regions| editor.catalog.unpinned_list(regions))
+                    .then_some("Open and pinned apps appear here")
+            });
+            if let Some(words) = hint {
                 layers.push(note(words, &look, frame));
             }
             container(stack(layers).width(frame[0]).height(frame[1]).clip(true))

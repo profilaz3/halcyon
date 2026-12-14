@@ -392,16 +392,15 @@ impl Settings {
         let selected = self.home_part;
         let candidate = self.home_edit.look.as_ref();
         let width = self.content_width();
-        // Keep the current arrangement and controls together at compact heights.
-        let height = (width * 9. / 16.)
-            .min((self.window.height - 290.).max(180.))
-            .max(160.);
+        // Match the real monitor instead of reserving a 16:9 rectangle around
+        // every display. Leave room for the controls at compact heights.
         let side = width >= 650.;
-        let height = if side {
-            height.min((width * 0.66 - 20.) * 9. / 16.)
-        } else {
-            height
-        };
+        let [w, h] = self.placement.screen();
+        let column_width = if side { (width - 14.) * 2. / 3. } else { width };
+        let inset = 2. * super::gallery::PREVIEW_INSET;
+        let height = ((column_width - inset) * h.max(1.) / w.max(1.))
+            .min((self.window.height - 260.).max(180.))
+            .max(150.);
         let picture = super::gallery::preview_mount(
             self.home_scene(height, selected, if candidate.is_some() { Picks::Preview } else { Picks::Select }),
             self.settings_accent(),
@@ -415,7 +414,7 @@ impl Settings {
             let caption = if self.home_edit.comparing {
                 "Your current desktop"
             } else { &look.name };
-            heading("Home", &format!("Preview · {caption}"))
+            heading("Home", &format!("{caption} · Preview only. Your layout stays in place."))
         } else if self.widgets_stopped() {
             split(
                 heading("Home", "Widgets are stopped. You can still edit this layout."),
@@ -447,7 +446,7 @@ impl Settings {
             parts.push(
                 row::with_children(vec![
                     container(preview).width(Length::FillPortion(2)).into(),
-                    container(self.starter_themes(true))
+                    container(self.starter_themes(Some(height + inset)))
                         .width(Length::FillPortion(1))
                         .into(),
                 ])
@@ -457,18 +456,91 @@ impl Settings {
             );
         } else {
             parts.push(preview.into());
-            parts.push(self.starter_themes(false));
+            parts.push(self.starter_themes(None));
         }
-        if self.offers_setup() {
-            parts.push(self.setup_card());
+        if candidate.is_none() {
+            parts.push(self.home_appearance());
+            if self.offers_setup() {
+                parts.push(self.setup_card());
+            }
+            parts.extend(self.updated_card());
         }
-        parts.extend(self.updated_card());
         parts.extend(self.ignored_settings_banner());
         let body = column::with_children(parts.into_iter().map(slot)).spacing(12);
         container(activate(body.into()))
             .id(cosmic::widget::Id::new("home"))
             .width(Length::Fill)
             .into()
+    }
+
+    /// These values describe the applied desktop. Keep them out of temporary
+    /// comparisons, where pressing an editor would silently lose the preview.
+    fn home_appearance(&self) -> Element<'_, Message> {
+        let config = &self.config;
+        let palette = config.palette();
+        let material = if config.rain.enabled && config.rain.effect == crate::rain::Effect::Lens {
+            format!("{} glass", config.rain.glass.map_or("Classic", |g| g.mode.title()))
+        } else if let Some(finish) = config.materials.widgets() {
+            finish.kind.title().to_owned()
+        } else {
+            format!("{}% see-through", 100 - (palette.background.a * 100.).round() as u8)
+        };
+        let [r, g, b] = crate::desktop_theme::bytes(palette.accent);
+        let accent = format!("#{r:02X}{g:02X}{b:02X}");
+        let ink = palette.accent;
+        let glyph = |content: Element<'static, Message>, radius: f32, background: Background| container(content)
+            .center_x(32.).center_y(32.)
+            .class(cosmic::theme::Container::custom(move |theme| {
+                cosmic::iced::widget::container::Style {
+                    background: Some(background),
+                    border: Border {
+                        radius: cosmic::iced::border::Radius::from(radius),
+                        color: if theme.theme_type.is_high_contrast() {
+                            theme.cosmic().on_bg_color().into()
+                        } else { Color { a: 0.52, ..ink } },
+                        width: 1.,
+                    },
+                    ..Default::default()
+                }
+            })).into();
+        let fill = Color { a: 1., ..palette.background };
+        let letters = glyph(text::body("Aa").size(17.).font(crate::widget_style::font())
+            .class(text_style(palette.foreground)).into(), 9., Background::Color(fill));
+        let material_sample = glyph(cosmic::widget::space().into(), 9.,
+            Background::Gradient(cosmic::iced::Gradient::Linear(
+                cosmic::iced::gradient::Linear::new(0.68)
+                    .add_stop(0., ink)
+                    .add_stop(0.45, Color { a: 0.3, ..ink })
+                    .add_stop(0.48, Color { a: 0.55, ..palette.foreground })
+                    .add_stop(1., palette.background),
+            )));
+        let dot = glyph(cosmic::widget::space().into(), 16., Background::Color(ink));
+        let entry = |id: &'static str, title: &str, value: &str, picture: Element<'static, Message>, action| {
+            let copy = column::with_children(vec![
+                label(title, CAPTION, MUTED),
+                label(value, BODY, FG),
+            ]).spacing(2).width(Length::Fill);
+            button::custom(row::with_children(vec![picture, copy.into()])
+                .spacing(12).align_y(Alignment::Center))
+                .class(super::profiles::tile_style(false, self.settings_accent()))
+                .padding([10, 14])
+                .width(Length::Fill)
+                .name(format!("Edit {title}. {value}"))
+                .id(id.into())
+                .on_press(action)
+                .into()
+        };
+        let controls = vec![
+            entry("home-style", "Style", self.shared_style_name(), letters, Message::Page(Page::Themes)),
+            entry("home-material", "Widget finish", &material, material_sample, Message::Page(Page::Appearance)),
+            entry("home-accent", "Accent color", &accent, dot,
+                Message::SearchResult(crate::settings::navigation::ACCENT_COLOR)),
+        ];
+        if self.content_width() < 500. {
+            column::with_children(controls).spacing(8).into()
+        } else {
+            row::with_children(controls).spacing(10).into()
+        }
     }
 
     /// The bars as Home draws them: the live editor drafts.
