@@ -712,26 +712,14 @@ impl Settings {
                 .on_press(go(action))
                 .into()
         };
-        let mut tiles = std::iter::once(tile(None))
-            .chain(looks.into_iter().map(|p| tile(Some(p))))
-            .peekable();
-        let mut rows = Vec::new();
-        while tiles.peek().is_some() {
-            let track = (0..columns).map(|_| {
-                tiles
-                    .next()
-                    .unwrap_or_else(|| cosmic::widget::space().width(Length::Fill).into())
-            });
-            rows.push(
-                row::with_children(track)
-                    .width(Length::Fill)
-                    .spacing(12)
-                    .into(),
-            );
-        }
-        container(column::with_children(rows).width(Length::Fill).spacing(12))
-            .id(cosmic::widget::Id::new(format!("wizard-gallery-{columns}")))
-            .width(Length::Fill)
+        // Keep every button a child of the same grid. Regrouping them
+        // under new rows on a live resize can strand Iced's named state
+        // in the old row and panic the next time the button draws.
+        let tiles = std::iter::once(tile(None)).chain(looks.into_iter().map(|p| tile(Some(p))));
+        cosmic::iced::widget::Grid::with_children(tiles)
+            .columns(columns)
+            .height(Length::Shrink)
+            .spacing(12)
             .into()
     }
 
@@ -973,9 +961,10 @@ impl Settings {
     /// Apply stages the fitted style and leaves widget selection and
     /// placement to the wizard. Keep the same split in its pictures.
     fn wizard_preview_config(&self, wizard: &Wizard) -> Config {
-        let Some(mut preset) = wizard.look.and_then(|id| {
-            self.profiles.presets().iter().find(|p| p.id == id).cloned()
-        }) else {
+        let Some(mut preset) = wizard
+            .look
+            .and_then(|id| self.profiles.presets().iter().find(|p| p.id == id).cloned())
+        else {
             return self.config.clone();
         };
         preset.profile.widget_layout = None;

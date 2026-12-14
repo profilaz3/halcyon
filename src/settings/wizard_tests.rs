@@ -2487,6 +2487,32 @@ fn h6_apply_starts_the_widgets_and_closing_the_ending_finishes_setup() {
 /// A 600px window can have just 552px below the native title bar.
 /// The setup actions and data choice cannot depend on scrolling to the end.
 #[test]
+fn changing_gallery_columns_keeps_buttons_and_the_selected_look() {
+    if child("changing_gallery_columns_keeps_buttons_and_the_selected_look") {
+        return;
+    }
+    seed_desktop();
+    let (mut app, mut native) = open(Size::new(820., 552.));
+    click(&mut app, &mut native, "wizard-start");
+    click(&mut app, &mut native, "wizard-look-calm");
+    // Reuse one widget tree. Bounds alone do not draw a button's saved state.
+    for (w, h) in [
+        (820., 552.),
+        (1280., 752.),
+        (847., 592.),
+        (1024., 652.),
+        (820., 552.),
+    ] {
+        native.size = Size::new(w, h);
+        let _ = app.update(Message::Resized(native.size));
+        let _ = native.render(app.settings_view(), &cosmic::Theme::dark());
+        native.text_bounds(app.settings_view(), "Selected · Slow morning");
+    }
+    click(&mut app, &mut native, "wizard-look-current");
+    assert!(app.wizard.as_ref().unwrap().look.is_none());
+}
+
+#[test]
 fn first_run_uses_the_full_gallery_and_keeps_both_switches_above_apply() {
     if child("first_run_uses_the_full_gallery_and_keeps_both_switches_above_apply") {
         return;

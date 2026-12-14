@@ -30,6 +30,8 @@ The welcome card uses the existing illustration at a 2:1 aspect ratio, with high
 
 The second pass caught a bird cropped too close to the right edge and the last line of the disclosure hiding under the footer. A regression test checks 820 × 552, 1024 × 674 and 1280 × 752 content areas. At 820 pixels wide, three looks fit per row. The first focused run after these fixes passed 42 setup and Settings tests.
 
+Live resizing exposed a crash that fresh windows at fixed sizes missed. Changing the gallery from three to four columns moved the buttons into different rows, losing their state. A single grid now keeps the same children. A new five-size test reused the same window, reproduced the crash on the old layout and passed on the new one, including keeping the selection and switching back to the current desktop.
+
 ### Home and local previews
 
 Home sizes its interactive desktop to the selected display. Wallpaper strips lead to a provisional preview with comparison, review and cancel. The applied style, widget finish and accent are visible when editing the current desktop. Each opens its own controls. A second pass removed a duplicate style button and replaced vague defaults with the applied style name, transparency and color value. Setup and release prompts wait while someone compares looks.
