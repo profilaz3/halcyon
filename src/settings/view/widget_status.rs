@@ -71,7 +71,7 @@ impl Settings {
         let setup = self.widget_readiness(widget);
         if !setup.is_empty() && widget != Widget::Notes {
             let help = Status::new(setup);
-            return if widget == Widget::Weather {
+            return if widget == Widget::Weather && !own {
                 help.action(
                     "setup",
                     "Set up",

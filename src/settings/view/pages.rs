@@ -509,9 +509,20 @@ impl Settings {
             .id(cosmic::widget::Id::new("weather-units"))
             .into(),
         ));
-        let controls = vec![
-            self.weather_layout_controls(),
-            self.search_target("weather-location", group(Some("Location"), location_controls)),
+        let mut place = Some(self.search_target(
+            "weather-location",
+            group(Some("Location"), location_controls),
+        ));
+        // Put a missing location before the sample forecast. After setup
+        // the same section stays in its normal place below Widget layout.
+        let setup = if self.config.location.is_none() {
+            place.take()
+        } else {
+            None
+        };
+        let mut controls = vec![self.weather_layout_controls()];
+        controls.extend(place);
+        controls.push(
             self.page_settings_advanced(
                 Page::Weather,
                 vec![
@@ -533,10 +544,9 @@ impl Settings {
                         .into(),
                 ],
             ),
-        ];
+        );
         // The desktop's latest reading for the city, when there is one;
         // otherwise made-up conditions, which say so and how to see yours.
-        let mut controls = controls;
         let size = self
             .config
             .widget_sizes
@@ -553,7 +563,7 @@ impl Settings {
                     self.sample_note(
                         "weather-preview-note",
                         Some(if self.config.location.is_none() {
-                            "choose your city below to see yours."
+                            "choose a city to see your forecast."
                         } else {
                             "your weather shows here once the desktop has checked it."
                         }),
@@ -562,12 +572,18 @@ impl Settings {
                 crate::app::settings_weather_preview_sized(&self.config, size)
             }
         };
+        let height = if setup.is_some() {
+            // Leave room for Location, including Units, and the sample label.
+            (self.window.height - 410.).clamp(120., 220.)
+        } else {
+            220.
+        };
         let preview = Some(super::sample::fit_sized(
             preview.map(|_| Message::Preview),
             size,
-            220.,
+            height,
         ));
-        self.widget_template(Widget::Weather, "Weather", preview, controls)
+        self.widget_template_with_setup(Widget::Weather, "Weather", setup, preview, controls)
     }
 
     fn weather_layout_controls(&self) -> Element<'_, Message> {

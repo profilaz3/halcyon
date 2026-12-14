@@ -1532,6 +1532,14 @@ const ROWS: &[SearchHit] = &[
 pub(super) fn all_search_hits() -> &'static [SearchHit] {
     index()
 }
+/// Put the real text field in view on a new or already open Weather page.
+pub(super) fn focus_city() -> Task<Message> {
+    Task::batch([
+        reveal("weather-city"),
+        cosmic::widget::text_input::focus(cosmic::widget::Id::new("weather-city")),
+    ])
+}
+
 /// The Weather page's city search, as its search result opens it: the
 /// field shown, scrolled to and focused.
 pub(super) fn city_hit() -> SearchHit {

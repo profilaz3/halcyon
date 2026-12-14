@@ -11,7 +11,21 @@ impl Settings {
         preview: Option<Element<'a, Message>>,
         sections: Vec<Element<'a, Message>>,
     ) -> Element<'a, Message> {
+        self.widget_template_with_setup(widget, title, None, preview, sections)
+    }
+
+    /// A required setup field comes before a sample, so it is reachable
+    /// even before the compositor has settled on the final window size.
+    pub(super) fn widget_template_with_setup<'a>(
+        &'a self,
+        widget: Widget,
+        title: &'static str,
+        setup: Option<Element<'a, Message>>,
+        preview: Option<Element<'a, Message>>,
+        sections: Vec<Element<'a, Message>>,
+    ) -> Element<'a, Message> {
         let mut parts = vec![self.widget_heading(widget, title)];
+        parts.extend(setup);
         if self.canvas_visible() {
             parts.push(self.canvas_body());
         } else if widget == Widget::Clock

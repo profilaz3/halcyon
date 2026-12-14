@@ -100,7 +100,10 @@ fn widget_recovery_tracks_runtime_and_recovers_on_a_second_display() {
     assert_eq!(command["action"], "locate");
     assert_eq!(command["widget"], "clock");
     drop(lock);
-    send_settings(&mut app, Message::Service(Ok(ServiceState::observed(false, false))));
+    send_settings(
+        &mut app,
+        Message::Service(Ok(ServiceState::observed(false, false))),
+    );
     assert!(app.widgets_stopped());
     assert_eq!(std::fs::read(Config::path().unwrap()).unwrap(), before);
     running(&mut app, true);
@@ -166,4 +169,90 @@ fn widget_recovery_tracks_runtime_and_recovers_on_a_second_display() {
         &cosmic::Theme::light(),
         "widget-recovery-on-page",
     );
+}
+
+#[test]
+fn weather_setup_opens_the_city_field_in_new_and_running_settings() {
+    if desktop_test_child(
+        "weather_setup_opens_the_city_field_in_new_and_running_settings",
+        DesktopEnv {
+            app_config: true,
+            fixture: true,
+            ..Default::default()
+        },
+    ) {
+        return;
+    }
+    weather_fixture();
+    Config::save_changes(json!({ "location": null, "onboarded": true })).unwrap();
+    let before = std::fs::read(Config::path().unwrap()).unwrap();
+    let size = Size::new(820., 552.);
+    for entry in [Page::Weather, Page::Home] {
+        let (mut app, initial) = Settings::init(Core::default(), entry);
+        let _ = app.update(Message::Resized(size));
+        let mut native = crate::native_test::Native::new(size);
+        settle_settings(&mut app, initial);
+        if entry == Page::Home {
+            std::fs::write(settings_command_path().unwrap(), r#"{"page":"weather"}"#).unwrap();
+            native_send(&mut app, &mut native, Message::Tick);
+        } else {
+            assert!(app.focus_first_city);
+            native_send(&mut app, &mut native, Message::FocusFirstCity);
+        }
+        assert!(!app.focus_first_city);
+        assert_eq!(app.page, Page::Weather);
+        let field = native.bounds(app.settings_view(), "weather-city");
+        let viewport = native.bounds(app.settings_view(), "settings-viewport");
+        assert!(
+            field.y >= viewport.y && field.y + field.height <= viewport.y + viewport.height,
+            "{entry:?} {field:?} outside {viewport:?}"
+        );
+        assert!(
+            native
+                .focused(app.settings_view())
+                .is_some_and(|b| b.intersects(&field)),
+            "{entry:?} {:?}",
+            native.focused(app.settings_view())
+        );
+        let scene = native.bounds(app.settings_view(), "desktop-scene");
+        assert!(field.y + field.height <= scene.y);
+        assert!(
+            native
+                .try_bounds(app.settings_view(), "widget-setup-weather")
+                .is_none()
+        );
+        // A compositor can reset scroll offsets after the initial focus.
+        // The field must remain visible at the top even then.
+        native.scroll(app.settings_view(), "settings-content", 0.);
+        let reset = native.bounds(app.settings_view(), "weather-city");
+        assert!(reset.y >= viewport.y && reset.y + reset.height <= viewport.y + viewport.height);
+        native.capture(
+            app.settings_view(),
+            &cosmic::Theme::dark(),
+            "widget-weather-city",
+        );
+        if entry == Page::Home {
+            send_settings(&mut app, Message::Back);
+            assert_eq!(app.page, Page::Home);
+        }
+        assert_eq!(std::fs::read(Config::path().unwrap()).unwrap(), before);
+    }
+    // A queued frame must not refocus a page the user already left.
+    let (mut departing, _) = Settings::init(Core::default(), Page::Weather);
+    assert!(departing.focus_first_city);
+    let _ = departing.update(Message::Page(Page::Home));
+    assert!(!departing.focus_first_city);
+    let _ = departing.update(Message::FocusFirstCity);
+    assert_eq!(departing.page, Page::Home);
+    Config::save_changes(json!({ "location": weather_city() })).unwrap();
+    let (mut configured, initial) = Settings::init(Core::default(), Page::Weather);
+    let mut native = crate::native_test::Native::new(size);
+    settle_settings(&mut configured, initial);
+    assert!(!configured.focus_first_city);
+    assert!(
+        native
+            .try_bounds(configured.settings_view(), "weather-city")
+            .is_none()
+    );
+    assert!(!configured.city_editing);
 }

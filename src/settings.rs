@@ -796,6 +796,7 @@ pub enum Message {
     SearchFirst,
     SearchResult(navigation::SearchHit),
     RevealSearch(navigation::SearchHit),
+    FocusFirstCity,
     FocusSearch,
     /// Closes the innermost open panel, list, explanation or search.
     Escape,
@@ -1231,6 +1232,8 @@ pub struct Settings {
     schedule_city_editing: bool,
     schedule_cities: Vec<City>,
     city_editing: bool,
+    // A cold “Choose your city” launch must wait for a mapped viewport.
+    focus_first_city: bool,
     cities: Vec<City>,
     reorder: Reorder<Widget>,
     devbox_reorder: Reorder<DevboxSection>,
@@ -1567,6 +1570,7 @@ impl cosmic::Application for Settings {
             schedule_city_editing: false,
             schedule_cities: Vec::new(),
             city_editing: false,
+            focus_first_city: page == Page::Weather && config.location.is_none(),
             placement: placement::PlacementEditor::new(&config),
             placement_motion: Default::default(),
             canvas: None,
@@ -2183,6 +2187,11 @@ impl cosmic::Application for Settings {
         if self.placement_motion.active() {
             subscriptions.push(cosmic::iced::time::every(Duration::from_millis(16))
                 .map(|_| Message::PlacementFrame));
+        }
+        // On a cold launch a focus operation in init can reach the renderer
+        // before the window exists. Listen only until the first frame.
+        if self.focus_first_city {
+            subscriptions.push(window::frames().map(|_| Message::FocusFirstCity));
         }
         Subscription::batch(subscriptions)
     }
@@ -3064,16 +3073,22 @@ impl Settings {
                     }),
                 ]);
             }
+            Message::FocusFirstCity => {
+                if std::mem::take(&mut self.focus_first_city)
+                    && self.page == Page::Weather
+                    && self.config.location.is_none()
+                    && self.search_query.is_empty()
+                    && !self.search_open
+                    && self.wizard.is_none()
+                {
+                    return navigation::focus_city();
+                }
+            }
             Message::RevealSearch(hit) => {
                 if self.search_selected == Some(hit) && self.search_query.trim().is_empty() {
                     // The city search is typed into at once.
                     if hit.open == navigation::SearchOpen::City && self.page == Page::Weather {
-                        return Task::batch([
-                            navigation::reveal("weather-city"),
-                            cosmic::widget::text_input::focus(cosmic::widget::Id::new(
-                                "weather-city",
-                            )),
-                        ]);
+                        return navigation::focus_city();
                     }
                     return navigation::reveal(hit.anchor());
                 }
@@ -3694,6 +3709,9 @@ impl Settings {
                                     Message::OpenBar(crate::desktop::panels::PanelKind::Panel)
                                 } else if page == HELP_PAGE {
                                     Message::AppSettingsPage(AppSettingsPage::Help)
+                                } else if page == "weather" && self.config.location.is_none() {
+                                    // The same shortcut when Settings is already running.
+                                    Message::SearchResult(navigation::city_hit())
                                 } else {
                                     Message::Page(Page::parse(page))
                                 }));
@@ -4103,6 +4121,7 @@ impl Settings {
                 return self.handle(Message::Page(Page::Themes));
             }
             Message::Page(page) => {
+                self.focus_first_city = false;
                 let reveal_widgets = page == Page::Widgets;
                 // The old Day and night style page opens Time of day ready
                 // for widget styles.
@@ -5889,6 +5908,7 @@ fn checkpoint_message(message: &Message) -> bool {
             | Message::FocusSearch
             | Message::Escape
             | Message::RevealSearch(..)
+            | Message::FocusFirstCity
             | Message::ReviewPreviewConflicts
             | Message::RefreshService
             | Message::Service(..)
