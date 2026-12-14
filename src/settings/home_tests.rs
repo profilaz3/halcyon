@@ -1323,7 +1323,11 @@ fn island_playground_uses_local_actions_and_scoped_profiles() {
     send_settings(&mut app, Message::Resized(Size::new(820., 600.)));
     let mut native = crate::native_test::Native::new(Size::new(820., 552.));
     let saved = std::fs::read(Config::path().unwrap()).unwrap();
-    native.bounds(app.settings_view(), "island-playground");
+    let sample = native.bounds(app.settings_view(), "island-playground");
+    let presets = native.bounds(app.settings_view(), "island-profiles");
+    let viewport = native.bounds(app.settings_view(), "settings-viewport");
+    assert!(sample.y + sample.height <= viewport.y + viewport.height);
+    assert!(sample.y + sample.height <= presets.y);
     native.text_bounds(app.settings_view(), "Saves immediately");
     native.capture(
         app.settings_view(),

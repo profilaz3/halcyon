@@ -344,18 +344,16 @@ impl Settings {
                     .any(|id| id == crate::activity_island::APPLET_ID)
             }))
         .then(|| {
-            split(
-                detail_state(
-                    "Activity island",
-                    "Beta · System, music and meetings in the middle of the panel",
-                ),
-                (if self.page == Page::ActivityIsland { button::suggested("Add Activity island") } else { button::text("Add Activity island") })
-                    .id("panel-add-activity".into())
-                    .on_press_maybe((!self.native_busy && !editor.drag.active()).then_some(edit(
-                        Edit::Add(Region::Center, crate::activity_island::APPLET_ID.into()),
-                    )))
-                    .into(),
-            )
+            (if self.page == Page::ActivityIsland {
+                button::suggested("Add Activity island")
+            } else {
+                button::text("Add Activity island")
+            })
+            .id("panel-add-activity".into())
+            .on_press_maybe((!self.native_busy && !editor.drag.active()).then_some(edit(
+                Edit::Add(Region::Center, crate::activity_island::APPLET_ID.into()),
+            )))
+            .into()
         })
     }
 
@@ -414,7 +412,13 @@ impl Settings {
         };
         let mut blocks: Vec<Element<'_, Message>> = Vec::new();
         if let Some(add) = self.add_activity_island(draft, &regions) {
-            blocks.push(add);
+            blocks.push(split(
+                detail_state(
+                    "Activity island",
+                    "Beta · System, music and meetings in the middle of the panel",
+                ),
+                add,
+            ));
         }
         // Drop targets never appear or disappear when a drag starts, so the
         // layout cannot shift under the pointer: a region's header inserts at

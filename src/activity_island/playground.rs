@@ -187,6 +187,7 @@ impl Demo {
         s.music = None;
         s.music_source = None;
         s.music_tint = None;
+        s.music_art = None;
         s.timing = None;
         s.calendar = None;
         a.notes.clear();
@@ -194,7 +195,18 @@ impl Demo {
         a.kind = match self.sample {
             Sample::Music => {
                 s.music_source = Some("Sample player".into());
-                s.music_tint = Some([179, 153, 248]);
+                // The same local cover as the Music widget preview. Feed the
+                // capsule a real thumbnail without opening a media session.
+                if let widget::image::Handle::Rgba {
+                    width,
+                    height,
+                    pixels,
+                    ..
+                } = crate::tools::cards::recipe::sample_art()
+                {
+                    s.music_tint = tint::dominant(pixels);
+                    s.music_art = tint::thumbnail(pixels, *width, *height);
+                }
                 s.music = Some(bridge::Music {
                     key: "song".into(),
                     title: "Blue Hour".into(),
@@ -260,6 +272,7 @@ impl Demo {
                 Kind::Transfer
             }
         };
+        a.keep_art();
         a.capture_source();
         self.expand(self.open);
     }

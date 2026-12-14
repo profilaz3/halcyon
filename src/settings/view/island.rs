@@ -27,21 +27,28 @@ impl Settings {
         let on_panel = panel.is_some_and(|draft| {
             draft.listed() && draft.anchor().known() == Some(&Anchor::Top) && has_island(draft)
         });
-        let mut parts = vec![heading(
+        let add = panel
+            .filter(|draft| draft.listed())
+            .and_then(|draft| self.add_activity_island(draft, draft.applets().known()?));
+        let title = heading(
             "Activity island",
             if on_panel {
                 "On your top panel · Choose what appears, then try a sample."
+            } else if add.is_some() {
+                "Beta · Preview music, meetings and alerts before adding it to your top panel."
             } else {
                 "These choices apply once the island is on your top panel."
             },
-        )];
-        if !on_panel {
-            parts.push(group(None, vec![self.island_way_on()]));
-        }
-        parts.push(self.island_profiles());
+        );
+        let mut parts = match add {
+            Some(action) => vec![split(title, action)],
+            None if on_panel => vec![title],
+            None => vec![title, group(None, vec![self.island_way_on()])],
+        };
         if let Some(demo) = self.activity_demo.as_deref() {
             parts.push(self.island_playground(demo));
         }
+        parts.push(self.island_profiles());
         parts.push(self.islands_activation_card());
         parts.push(self.activity_preferences());
         parts.push(self.activity_gestures());
@@ -193,11 +200,22 @@ impl Settings {
                 demo.view().map(Message::ActivitySample)
             }
         };
-        let preview = container(stage)
+        // Keep the same footprint while opening, switching or dismissing
+        // examples. Only the real capsule belongs on the wallpaper. Disabled
+        // sources and app rules need the Settings foreground and background.
+        let showing = demo.sample.disabled(p).is_none() && !demo.muted() && !demo.dismissed;
+        let pane = container(stage)
             .center_x(Length::Fill)
-            .center_y(176.)
-            .id("home-glance-activity-island")
+            .center_y(184.)
             .into();
+        let preview = container(if showing {
+            self.preview_stage_padded(pane, 0)
+        } else {
+            pane
+        })
+        .width(Length::Fill)
+        .id("home-glance-activity-island")
+        .into();
         let caption = if demo.sample.disabled(p).is_some() {
             "Turning this on also changes your saved island settings."
         } else {
@@ -210,7 +228,7 @@ impl Settings {
         ])
         .align_y(Alignment::Center)
         .spacing(10);
-        if demo.sample.disabled(p).is_none() && !demo.muted() && !demo.dismissed {
+        if showing {
             top = top.push(
                 button::text(if demo.open { "Collapse" } else { "Expand" })
                     .id("island-sample-toggle".into())
@@ -273,13 +291,6 @@ impl Settings {
                     .on_press(Message::OpenDesktop(PanelKind::Panel.system_page()))
                     .into(),
             );
-        }
-        if let Some(add) = draft
-            .applets()
-            .known()
-            .and_then(|regions| self.add_activity_island(draft, regions))
-        {
-            return add;
         }
         match draft.anchor().known() {
             Some(&edge) if edge != Anchor::Top => split(

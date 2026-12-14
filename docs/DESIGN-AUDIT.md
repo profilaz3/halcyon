@@ -113,3 +113,9 @@ Review now mentions a missing weather city only once. The final compact screen k
 All five material choices fit together at 820 × 600. The first pass wrapped the check mark and made the selected card taller. I now check the height after choosing each finish. A softer band of light runs behind the same real tints. The single-bar preview keeps space for its label and gives vertical bars more room.
 
 Some styles raise widget opacity for text contrast. On Slow morning, a request for 38% transparency could show only 8%. The slider now explains that difference. It also distinguishes the bar’s native opacity from the material, and a style with no card background from one using its full tint. The saved opacity stays as requested.
+
+### Try the Activity island first
+
+Add Activity island now sits beside the page title when available. If the top panel needs attention, its recovery action still comes first. The real interactive capsule sits on the desktop wallpaper. Its music sample uses the bundled cover and the same thumbnail and tint path as the applet. Trying the samples leaves music, meetings, messages and settings untouched. Presets explicitly say when they save. There is a separate, labeled action for turning on a disabled source.
+
+The native tests exercised playback, collapse, notifications, replay, calendar, a transfer, source rules, presets and Undo. The compact preview, tabs and controls fit above the presets. I also checked the disabled state and a light theme.
