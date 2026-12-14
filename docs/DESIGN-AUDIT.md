@@ -107,3 +107,9 @@ I tested the action through a real review and Apply, reopened the editor and und
 Finishing setup created “Changed Settings app” solely for the first-run flag. The Preferences journal confirmed that the only affected field was `/onboarded`. A new test failed on the previous behavior. The flag now uses the same locked, crash-safe store with the existing Undo record preserved. The test applies a setup, finishes, undoes the look, and checks the old desktop returns without reopening setup. The setup and transaction run passed 106 checks with three opt-in checks skipped.
 
 Review now mentions a missing weather city only once. The final compact screen keeps the recovery hint above the buttons.
+
+### Materials at compact width
+
+All five material choices fit together at 820 × 600. The first pass wrapped the check mark and made the selected card taller. I now check the height after choosing each finish. A softer band of light runs behind the same real tints. The single-bar preview keeps space for its label and gives vertical bars more room.
+
+Some styles raise widget opacity for text contrast. On Slow morning, a request for 38% transparency could show only 8%. The slider now explains that difference. It also distinguishes the bar’s native opacity from the material, and a style with no card background from one using its full tint. The saved opacity stays as requested.

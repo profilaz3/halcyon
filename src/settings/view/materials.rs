@@ -109,6 +109,7 @@ impl Settings {
         preview.materials.set(target, own);
         let sample = self.material_sample(&preview, target, installed);
         let mut tiles = vec![];
+        let mut actual = None;
         for choice in std::iter::once(None).chain(Kind::ALL.into_iter().map(Some)) {
             let chosen = choice == own.map(|finish| finish.kind);
             let candidate = choice.map(|kind| {
@@ -125,6 +126,9 @@ impl Settings {
                 });
             preview.materials.set(target, candidate);
             let (plate, through) = self.material_specimen(&mut preview, target, installed);
+            if chosen {
+                actual = Some(through);
+            }
             tiles.push(material_tile(
                 plate,
                 title,
@@ -135,29 +139,20 @@ impl Settings {
                 accent,
             ));
         }
-        // Five across when there is room, otherwise rows of three with
-        // equal widths.
+        // Fit the comparison in one row in the smallest Settings window.
+        // Keep room for the longest label and the selected check mark.
         let per_row = match self.content_width() as u32 {
-            870.. => 5,
-            536.. => 3,
-            332.. => 2,
+            660.. => 5,
+            414.. => 3,
+            270.. => 2,
             _ => 1,
         };
-        let mut lines = Vec::new();
-        let mut tiles = tiles.into_iter().peekable();
-        while tiles.peek().is_some() {
-            let mut line: Vec<Element<'_, Message>> = tiles.by_ref().take(per_row).collect();
-            while line.len() < per_row {
-                line.push(cosmic::iced::widget::space().width(Length::Fill).into());
-            }
-            lines.push(
-                row::with_children(line)
-                    .spacing(12)
-                    .width(Length::Fill)
-                    .into(),
-            );
-        }
-        let chooser = column::with_children(lines).spacing(12);
+        // A flat grid keeps button state and focus when the window crosses
+        // from three columns to five.
+        let chooser = cosmic::iced::widget::Grid::with_children(tiles)
+            .columns(per_row)
+            .height(Length::Shrink)
+            .spacing(8);
         let scopes = segmented(
             Target::ALL
                 .into_iter()
@@ -255,7 +250,17 @@ impl Settings {
                 } else {
                     self.material_slider(
                         "See-through",
-                        format!("{through}%"),
+                        match (target, actual) {
+                            (_, Some(visible)) if through == visible => format!("{through}%"),
+                            (Target::Dock | Target::Panel, Some(visible)) => {
+                                format!("{through}% · {visible}% with bar opacity")
+                            }
+                            (_, Some(100)) => format!("{through}% · No card background"),
+                            (_, Some(visible)) => {
+                                format!("{through}% · {visible}% for text contrast")
+                            }
+                            _ => format!("{through}%"),
+                        },
                         0..=limit,
                         through,
                         true,
@@ -512,12 +517,17 @@ impl Settings {
             );
         }
         if !bars.is_empty() {
+            let height = if !widgets && bars.len() == 1 {
+                self.single_bar_sample_height(&bars[0])
+            } else {
+                HEIGHT
+            };
             parts.push(
                 container(self.bars_sample(
                     bars,
                     Bars::current(config, installed),
                     self.profiles.home_image().cloned(),
-                    HEIGHT,
+                    height,
                 ))
                 .id("material-bars-preview")
                 .width(Length::Fill)
@@ -630,14 +640,17 @@ impl Settings {
             .class(cosmic::theme::Container::custom(move |_| {
                 let ink = Color::from_rgb8(22, 24, 40);
                 let mix = |a, b, fraction| crate::widget_style::tint(b, a, fraction);
-                let gradient = cosmic::iced::gradient::Linear::new(1.02)
-                    .add_stop(0., ink)
-                    .add_stop(0.24, mix(ink, accent, 0.45))
-                    .add_stop(0.48, accent)
-                    .add_stop(0.54, mix(accent, Color::WHITE, 0.86))
-                    .add_stop(0.56, mix(ink, accent, 0.1))
-                    .add_stop(0.86, mix(Color::from_rgb8(93, 66, 161), accent, 0.40))
-                    .add_stop(1., mix(accent, Color::WHITE, 0.35));
+                let violet = Color::from_rgb8(117, 91, 193);
+                let sea = mix(Color::from_rgb8(64, 194, 214), accent, 0.56);
+                let gradient = cosmic::iced::gradient::Linear::new(0.94)
+                    .add_stop(0., mix(ink, violet, 0.62))
+                    .add_stop(0.22, mix(ink, sea, 0.57))
+                    .add_stop(0.40, sea)
+                    .add_stop(0.46, mix(sea, Color::WHITE, 0.50))
+                    .add_stop(0.57, mix(ink, sea, 0.24))
+                    .add_stop(0.71, ink)
+                    .add_stop(0.91, mix(violet, accent, 0.12))
+                    .add_stop(1., mix(violet, Color::WHITE, 0.42));
                 cosmic::iced::widget::container::Style {
                     background: Some(Background::Gradient(gradient.into())),
                     border: Border {
@@ -672,15 +685,18 @@ fn material_tile<'a>(
                 specimen,
                 container(
                     column::with_children(vec![
-                        split(
+                        row::with_children(vec![
                             label(title, 14., FG),
+                            cosmic::widget::space().width(Length::Fill).into(),
                             label(if chosen { "✓" } else { "" }, 14., accent),
-                        ),
+                        ])
+                        .align_y(Alignment::Center)
+                        .into(),
                         label(format!("{through}% see-through"), 12., MUTED),
                     ])
                     .spacing(2),
                 )
-                .padding([2, 5])
+                .padding([2, 3])
                 .into(),
             ])
             .spacing(5),

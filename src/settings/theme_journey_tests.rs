@@ -411,6 +411,11 @@ fn material_native_chooser_adjust_reset_and_undo() {
             let b = native.bounds(app.settings_view(), id);
             assert!(b.width > 240. && b.height >= 120., "{id} {b:?}");
         }
+        let first = native.bounds(app.settings_view(), "material-none");
+        let last = native.bounds(app.settings_view(), "material-liquid");
+        assert_eq!(first.y, last.y, "compare every base finish side by side");
+        assert!(last.x + last.width <= size.width);
+        assert!(first.width >= 124. && first.height <= 140., "{first:?}");
         // The comparison stays on the page, without a separate scene toggle.
         assert!(
             native
@@ -420,6 +425,11 @@ fn material_native_chooser_adjust_reset_and_undo() {
         for kind in Kind::ALL {
             click(&mut native, &mut app, &format!("material-{}", kind.key()));
             assert_eq!(Config::load().materials.shared.unwrap().kind, kind);
+            let tile = native.bounds(app.settings_view(), &format!("material-{}", kind.key()));
+            assert_eq!(
+                tile.height, first.height,
+                "selection moved the {kind:?} card"
+            );
             native.capture(
                 app.settings_view(),
                 &cosmic::Theme::dark(),
@@ -543,6 +553,19 @@ fn material_native_chooser_adjust_reset_and_undo() {
         native.capture(app.settings_view(), &cosmic::Theme::dark(), &format!("materials-dock-{}", size.width));
         click(&mut native, &mut app, "material-reset");
         assert!(Config::load().materials.dock.is_none());
+        // A style may increase opacity for legibility. Keep the requested
+        // amount, but explain why it looks less transparent on this card.
+        app.material_target = Target::Widgets;
+        app.config.appearance.family = Some(crate::desktop_theme::Family::Soft);
+        let mut finish = crate::materials::Finish::new(Kind::Clear);
+        finish.opacity = Some(10);
+        app.config.materials.widgets = Some(finish);
+        let visible = 100 - (app.config.palette().background.a * 100.).round() as u8;
+        assert!(visible < 90);
+        native.text_bounds(
+            app.settings_view(),
+            &format!("90% · {visible}% for text contrast"),
+        );
     }
 }
 

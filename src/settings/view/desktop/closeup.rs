@@ -774,6 +774,17 @@ fn named(draft: &PanelDraft) -> String {
 }
 
 impl Settings {
+    /// A single horizontal bar needs room for its caption and a little
+    /// wallpaper. Keep a longer strip for a side dock or panel.
+    pub(in crate::settings::view) fn single_bar_sample_height(&self, draft: &PanelDraft) -> f32 {
+        let look = Look::of(draft);
+        if look.horizontal() {
+            (look.depth().max(look.thickness) + CHIP_HEIGHT + 24.).max(96.)
+        } else {
+            self.preview_cap().clamp(162., 248.)
+        }
+    }
+
     /// Named, read-only close-ups of the chosen bars on this wallpaper.
     /// Both Setup and Materials show the draft before it is saved.
     pub(in crate::settings::view) fn bars_sample<'a>(
