@@ -105,7 +105,7 @@ impl Settings {
                 if current.is_none() {
                     "Custom sources"
                 } else {
-                    "Applies immediately"
+                    "Saves immediately"
                 },
                 12.,
                 MUTED,
@@ -199,7 +199,7 @@ impl Settings {
             .id("home-glance-activity-island")
             .into();
         let caption = if demo.sample.disabled(p).is_some() {
-            "This sample is hidden by your current sources."
+            "Turning this on also changes your saved island settings."
         } else {
             demo.description()
         };

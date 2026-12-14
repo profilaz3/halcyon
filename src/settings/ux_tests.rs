@@ -2878,14 +2878,15 @@ fn ux_native_overview_leads_with_arrange_widgets() {
     for size in [Size::new(820., 600.), Size::new(1280., 800.)] {
         let (mut app, _) = Settings::init(Core::default(), Page::Overview);
         let _ = app.update(Message::Resized(size));
+        app.config.widgets_visible = true;
+        app.service_known = true;
+        app.service.running = true;
         let mut native = Native::new(size);
         let arrange = native.bounds(app.settings_view(), "arrange-widgets");
         assert!(arrange.width > 0. && arrange.x + arrange.width <= size.width);
-        // The page intro is always shown, and says where each editor opens.
-        let hint = native.text_all(
-            app.settings_view(),
-            "Select a widget in the preview to edit it.",
-        );
+        // Expose the desktop gesture alongside the preview, only when usable.
+        let shortcut = "Click a widget here or right-click it on the desktop.";
+        let hint = native.text_all(app.settings_view(), shortcut);
         assert_eq!(hint.len(), 1, "{:?}", native.all_text(app.settings_view()));
         assert_eq!(native.overflowing_text(app.settings_view()), Vec::new());
         native.capture(
@@ -2893,5 +2894,20 @@ fn ux_native_overview_leads_with_arrange_widgets() {
             &cosmic::Theme::dark(),
             &format!("settings-overview-{}", size.width),
         );
+        for (visible, running) in [(true, false), (false, true)] {
+            app.service.running = running;
+            app.service.standalone = false;
+            app.config.widgets_visible = visible;
+            assert!(native.text_all(app.settings_view(), shortcut).is_empty());
+            assert_eq!(
+                native
+                    .text_all(
+                        app.settings_view(),
+                        "Select a widget in the preview to edit it.",
+                    )
+                    .len(),
+                1
+            );
+        }
     }
 }

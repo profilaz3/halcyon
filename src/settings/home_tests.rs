@@ -1096,8 +1096,14 @@ fn home_drag_and_hold_to_compare_use_the_actual_arrangement() {
     use cosmic::iced::{Event, Point, mouse};
     if desktop_test_child(
         "home_drag_and_hold_to_compare_use_the_actual_arrangement",
-        DesktopEnv { app_config: true, fixture: true, ..Default::default() },
-    ) { return; }
+        DesktopEnv {
+            app_config: true,
+            fixture: true,
+            ..Default::default()
+        },
+    ) {
+        return;
+    }
     let root = isolated_root();
     seed_island(&root);
     let store = crate::desktop::DesktopStore::from_env().unwrap();
@@ -1105,7 +1111,9 @@ fn home_drag_and_hold_to_compare_use_the_actual_arrangement() {
     assert!(pictures.starts_with(&root));
     std::fs::create_dir_all(&pictures).unwrap();
     for file in ["racing-orange.jpg", "halcyon-calm.jpg", "halcyon-paper.jpg"] {
-        let asset = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/wallpapers").join(file);
+        let asset = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("assets/wallpapers")
+            .join(file);
         std::fs::copy(asset, pictures.join(file)).unwrap();
     }
     let (mut app, initial) = Settings::init(Core::default(), Page::Home);
@@ -1124,26 +1132,58 @@ fn home_drag_and_hold_to_compare_use_the_actual_arrangement() {
     let start = clock.center();
     let example = native.bounds(app.settings_view(), "home-part-desktop-windows");
     assert!(!example.contains(start));
-    let end = Point::new(screen.x + 0.64 * screen.width, screen.y + 0.68 * screen.height);
+    let end = Point::new(
+        screen.x + 0.64 * screen.width,
+        screen.y + 0.68 * screen.height,
+    );
     let before = Config::load().widget_positions.clone();
     for cancel in [1, 2, 0] {
-        point(&mut app, &mut native, start, mouse::Event::CursorMoved { position: start });
-        point(&mut app, &mut native, start, mouse::Event::ButtonPressed(left));
+        point(
+            &mut app,
+            &mut native,
+            start,
+            mouse::Event::CursorMoved { position: start },
+        );
+        point(
+            &mut app,
+            &mut native,
+            start,
+            mouse::Event::ButtonPressed(left),
+        );
         assert!(app.home_edit.grab.is_some(), "{start:?}");
-        point(&mut app, &mut native, end, mouse::Event::CursorMoved { position: end });
+        point(
+            &mut app,
+            &mut native,
+            end,
+            mouse::Event::CursorMoved { position: end },
+        );
         assert!(app.placement.dragging());
         let moved = native.bounds(app.settings_view(), "home-part-widget-clock");
-        assert!(moved.position().distance(clock.position()) > 8., "{clock:?} {moved:?}");
-        assert_eq!(Config::load().widget_positions, before, "motion is transient");
+        assert!(
+            moved.position().distance(clock.position()) > 8.,
+            "{clock:?} {moved:?}"
+        );
+        assert_eq!(
+            Config::load().widget_positions,
+            before,
+            "motion is transient"
+        );
         if cancel == 1 {
             send_settings(&mut app, Message::Escape);
         } else {
             let drop_at = if cancel == 2 { Point::new(1., 1.) } else { end };
-            point(&mut app, &mut native, drop_at, mouse::Event::ButtonReleased(left));
+            point(
+                &mut app,
+                &mut native,
+                drop_at,
+                mouse::Event::ButtonReleased(left),
+            );
         }
         assert_eq!(app.page, Page::Home);
         assert!(!app.placement.dragging() && app.home_edit.grab.is_none());
-        if cancel > 0 { assert_eq!(Config::load().widget_positions, before); }
+        if cancel > 0 {
+            assert_eq!(Config::load().widget_positions, before);
+        }
     }
     let after = Config::load().widget_positions;
     assert_ne!(before, after, "{}", app.status);
@@ -1157,119 +1197,211 @@ fn home_drag_and_hold_to_compare_use_the_actual_arrangement() {
         assert_eq!(look.config.widget_positions, after);
         if id == "racing-orange" {
             let color = look.window.unwrap().accent;
-            assert!(color.red > color.blue, "native window must inherit Racing Orange");
+            assert!(
+                color.red > color.blue,
+                "native window must inherit Racing Orange"
+            );
         }
-        native.capture(app.settings_view(), &cosmic::Theme::dark(), &format!("home-preview-{id}"));
-        let press = native.bounds(app.settings_view(), "home-compare-target").center();
-        point(&mut app, &mut native, press, mouse::Event::CursorMoved { position: press });
-        point(&mut app, &mut native, press, mouse::Event::ButtonPressed(left));
+        native.capture(
+            app.settings_view(),
+            &cosmic::Theme::dark(),
+            &format!("home-preview-{id}"),
+        );
+        let press = native
+            .bounds(app.settings_view(), "home-compare-target")
+            .center();
+        point(
+            &mut app,
+            &mut native,
+            press,
+            mouse::Event::CursorMoved { position: press },
+        );
+        point(
+            &mut app,
+            &mut native,
+            press,
+            mouse::Event::ButtonPressed(left),
+        );
         assert!(app.home_edit.comparing && app.home_edit.shown().is_none());
-        native.capture(app.settings_view(), &cosmic::Theme::dark(), "home-compare-current");
-        point(&mut app, &mut native, press, mouse::Event::ButtonReleased(left));
+        native.capture(
+            app.settings_view(),
+            &cosmic::Theme::dark(),
+            "home-compare-current",
+        );
+        point(
+            &mut app,
+            &mut native,
+            press,
+            mouse::Event::ButtonReleased(left),
+        );
         assert_eq!(app.home_edit.shown().unwrap().id, id);
         native_click(&mut app, &mut native, "home-cancel");
         assert!(app.home_edit.look.is_none());
         assert_eq!(std::fs::read(Config::path().unwrap()).unwrap(), original);
     }
     send_settings(&mut app, Message::UndoDesktop);
-    assert_eq!(Config::load().widget_positions, before, "Undo affects just the drop");
+    assert_eq!(
+        Config::load().widget_positions,
+        before,
+        "Undo affects just the drop"
+    );
     send_settings(&mut app, Message::Resized(Size::new(820., 600.)));
     let mut compact = crate::native_test::Native::new(Size::new(820., 552.));
     native_click(&mut app, &mut compact, "appearance-look-racing-orange");
     let review = compact.bounds(app.settings_view(), "home-review");
     assert!(review.y + review.height <= 552.);
-    compact.capture(app.settings_view(), &cosmic::Theme::light(), "home-preview-compact");
+    compact.capture(
+        app.settings_view(),
+        &cosmic::Theme::light(),
+        "home-preview-compact",
+    );
     send_settings(&mut app, Message::Escape);
     assert!(app.home_edit.look.is_none());
     send_settings(&mut app, Message::Resized(size));
     native_click(&mut app, &mut native, "appearance-look-racing-orange");
     native_click(&mut app, &mut native, "home-review");
     assert_eq!(app.page, Page::DesktopProfiles);
-    assert_eq!(*app.profiles.selection(), profiles::Selection::Preset("racing-orange"));
+    assert_eq!(
+        *app.profiles.selection(),
+        profiles::Selection::Preset("racing-orange")
+    );
     assert!(app.home_edit.look.is_none());
 }
 
 #[test]
 fn island_playground_uses_local_actions_and_scoped_profiles() {
-    use crate::activity_island::playground::{Profile,Sample};
+    use crate::activity_island::playground::{Profile, Sample};
     if desktop_test_child(
         "island_playground_uses_local_actions_and_scoped_profiles",
-        DesktopEnv { app_config: true, fixture: true, ..Default::default() },
-    ) { return; }
-    let root=isolated_root();
+        DesktopEnv {
+            app_config: true,
+            fixture: true,
+            ..Default::default()
+        },
+    ) {
+        return;
+    }
+    let root = isolated_root();
     seed_island(&root);
-    let p=Config::save_activity_preferences(serde_json::json!({
+    let p = Config::save_activity_preferences(serde_json::json!({
         "notification_text":false,"open_on_hover":false,"lead_minutes":15,
         "replace_popups":true,"messages":false,"style":"dark",
         "app_rules":[{"app":"Mail","rule":"mute"}]
-    })).unwrap().activity_island;
-    let (mut app, initial)=Settings::init(Core::default(),Page::ActivityIsland);
+    }))
+    .unwrap()
+    .activity_island;
+    let (mut app, initial) = Settings::init(Core::default(), Page::ActivityIsland);
     settle_settings(&mut app, initial);
-    send_settings(&mut app,Message::Resized(Size::new(820.,600.)));
-    let mut native=crate::native_test::Native::new(Size::new(820.,552.));
-    let saved=std::fs::read(Config::path().unwrap()).unwrap();
-    native.bounds(app.settings_view(),"island-playground");
-    native.capture(app.settings_view(),&cosmic::Theme::dark(),"island-preview-compact");
-    native_click(&mut app,&mut native,"activity-pause");
-    native.bounds(app.settings_view(),"activity-play");
-    native_click(&mut app,&mut native,"activity-next");
+    send_settings(&mut app, Message::Resized(Size::new(820., 600.)));
+    let mut native = crate::native_test::Native::new(Size::new(820., 552.));
+    let saved = std::fs::read(Config::path().unwrap()).unwrap();
+    native.bounds(app.settings_view(), "island-playground");
+    native.text_bounds(app.settings_view(), "Saves immediately");
+    native.capture(
+        app.settings_view(),
+        &cosmic::Theme::dark(),
+        "island-preview-compact",
+    );
+    native_click(&mut app, &mut native, "activity-pause");
+    native.bounds(app.settings_view(), "activity-play");
+    native_click(&mut app, &mut native, "activity-next");
     // With an attached panel the title is also repeated beside the artwork.
-    assert!(native.all_text(app.settings_view()).iter().any(|s| s=="Afterglow"));
-    native_click(&mut app,&mut native,"activity-collapse");
+    assert!(
+        native
+            .all_text(app.settings_view())
+            .iter()
+            .any(|s| s == "Afterglow")
+    );
+    native_click(&mut app, &mut native, "activity-collapse");
     assert!(!app.activity_demo.as_ref().unwrap().open);
-    native_click(&mut app,&mut native,"island-sample-toggle");
+    native_click(&mut app, &mut native, "island-sample-toggle");
     assert!(app.activity_demo.as_ref().unwrap().open);
-    send_settings(&mut app,Message::Resized(Size::new(1280.,800.)));
-    let mut native=crate::native_test::Native::new(Size::new(1280.,800.));
+    send_settings(&mut app, Message::Resized(Size::new(1280., 800.)));
+    let mut native = crate::native_test::Native::new(Size::new(1280., 800.));
     for sample in Sample::ALL {
-        native_click(&mut app,&mut native,&format!("island-sample-{}",sample.name()));
-        assert_eq!(app.activity_demo.as_ref().unwrap().sample,sample);
+        native_click(
+            &mut app,
+            &mut native,
+            &format!("island-sample-{}", sample.name()),
+        );
+        assert_eq!(app.activity_demo.as_ref().unwrap().sample, sample);
         assert!(native.duplicate_ids(app.settings_view()).is_empty());
-        let text=native.all_text(app.settings_view());
+        let text = native.all_text(app.settings_view());
         match sample {
-            Sample::Notification=>{
+            Sample::Notification => {
                 assert!(!text.concat().contains("designs are ready"));
                 assert!(text.concat().contains("Sam Rivera"));
-                native.capture(app.settings_view(),&cosmic::Theme::dark(),"island-notification-private");
-                native_click(&mut app,&mut native,"activity-note-dismiss");
+                native.capture(
+                    app.settings_view(),
+                    &cosmic::Theme::dark(),
+                    "island-notification-private",
+                );
+                native_click(&mut app, &mut native, "activity-note-dismiss");
                 assert!(app.activity_demo.as_ref().unwrap().dismissed);
-                native_click(&mut app,&mut native,"island-replay");
+                native_click(&mut app, &mut native, "island-replay");
                 assert!(!app.activity_demo.as_ref().unwrap().dismissed);
             }
-            Sample::Meeting=>{
-                assert!(text.concat().contains("In 15 min"),"{text:?}");
-                native.capture(app.settings_view(),&cosmic::Theme::light(),"island-preview-meeting");
-                native_click(&mut app,&mut native,"activity-open-calendar");
+            Sample::Meeting => {
+                assert!(text.concat().contains("In 15 min"), "{text:?}");
+                native.capture(
+                    app.settings_view(),
+                    &cosmic::Theme::light(),
+                    "island-preview-meeting",
+                );
+                native_click(&mut app, &mut native, "activity-open-calendar");
                 assert!(app.activity_demo.as_ref().unwrap().hint.is_some());
             }
-            Sample::Music=>native.capture(app.settings_view(),&cosmic::Theme::dark(),"island-preview-music"),
-            Sample::Transfer=>assert!(text.concat().contains("64%"),"{text:?}"),
+            Sample::Music => native.capture(
+                app.settings_view(),
+                &cosmic::Theme::dark(),
+                "island-preview-music",
+            ),
+            Sample::Transfer => assert!(text.concat().contains("64%"), "{text:?}"),
         }
     }
-    assert_eq!(std::fs::read(Config::path().unwrap()).unwrap(),saved);
-    for profile in [Profile::Essential,Profile::Balanced,Profile::Everything] {
-        native_click(&mut app,&mut native,&format!("island-profile-{}",profile.name()));
-        let now=Config::load().activity_island;
-        assert!(profile.matches(&now),"{profile:?} {now:?}");
-        assert_eq!(now.app_rules,p.app_rules);
-        assert_eq!(now.style,p.style);
-        assert!(now.replace_popups && !now.messages && !now.notification_text && !now.open_on_hover);
-        assert_eq!(now.lead_minutes,15);
-        if profile==Profile::Essential {
-            native_click(&mut app,&mut native,"island-sample-Meeting");
-            native.bounds(app.settings_view(),"island-enable-source");
-            native.capture(app.settings_view(),&cosmic::Theme::dark(),"island-preview-off");
-            native_click(&mut app,&mut native,"island-enable-source");
+    assert_eq!(std::fs::read(Config::path().unwrap()).unwrap(), saved);
+    for profile in [Profile::Essential, Profile::Balanced, Profile::Everything] {
+        native_click(
+            &mut app,
+            &mut native,
+            &format!("island-profile-{}", profile.name()),
+        );
+        let now = Config::load().activity_island;
+        assert!(profile.matches(&now), "{profile:?} {now:?}");
+        assert_eq!(now.app_rules, p.app_rules);
+        assert_eq!(now.style, p.style);
+        assert!(
+            now.replace_popups && !now.messages && !now.notification_text && !now.open_on_hover
+        );
+        assert_eq!(now.lead_minutes, 15);
+        if profile == Profile::Essential {
+            native_click(&mut app, &mut native, "island-sample-Meeting");
+            native.bounds(app.settings_view(), "island-enable-source");
+            native.text_bounds(
+                app.settings_view(),
+                "Turning this on also changes your saved island settings.",
+            );
+            assert!(!Config::load().activity_island.calendar);
+            native.capture(
+                app.settings_view(),
+                &cosmic::Theme::dark(),
+                "island-preview-off",
+            );
+            native_click(&mut app, &mut native, "island-enable-source");
             assert!(Config::load().activity_island.calendar);
-            native.text_bounds(app.settings_view(),"Custom sources");
-            send_settings(&mut app,Message::UndoDesktop);
+            native.text_bounds(app.settings_view(), "Custom sources");
+            send_settings(&mut app, Message::UndoDesktop);
             assert!(profile.matches(&Config::load().activity_island));
         }
     }
-    send_settings(&mut app,Message::UndoDesktop);
+    send_settings(&mut app, Message::UndoDesktop);
     assert!(Profile::Balanced.matches(&Config::load().activity_island));
-    native_reveal(&app,&mut native,"activity-app-rules");
-    native.capture(app.settings_view(),&cosmic::Theme::dark(),"island-source-controls");
-    send_settings(&mut app,Message::Page(Page::Home));
+    native_reveal(&app, &mut native, "activity-app-rules");
+    native.capture(
+        app.settings_view(),
+        &cosmic::Theme::dark(),
+        "island-source-controls",
+    );
+    send_settings(&mut app, Message::Page(Page::Home));
     assert!(app.activity_demo.is_none());
 }

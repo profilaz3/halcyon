@@ -63,10 +63,12 @@ impl Settings {
                     .on_press_maybe((!self.busy).then_some(Message::ArrangeWidgets)),
             );
         }
-        let header = split(
-            heading("Widgets", "Select a widget in the preview to edit it."),
-            arrange.into(),
-        );
+        let hint = if self.widgets_stopped() || !self.config.widgets_visible {
+            "Select a widget in the preview to edit it."
+        } else {
+            "Click a widget here or right-click it on the desktop."
+        };
+        let header = split(heading("Widgets", hint), arrange.into());
         // Your real wallpaper, bars and widgets; every object opens its editor.
         // Give the widget list room for a status, a recovery action and
         // a switch. At smaller widths let both halves use the full page.
