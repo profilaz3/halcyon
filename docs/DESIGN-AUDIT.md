@@ -119,3 +119,9 @@ Some styles raise widget opacity for text contrast. On Slow morning, a request f
 Add Activity island now sits beside the page title when available. If the top panel needs attention, its recovery action still comes first. The real interactive capsule sits on the desktop wallpaper. Its music sample uses the bundled cover and the same thumbnail and tint path as the applet. Trying the samples leaves music, meetings, messages and settings untouched. Presets explicitly say when they save. There is a separate, labeled action for turning on a disabled source.
 
 The native tests exercised playback, collapse, notifications, replay, calendar, a transfer, source rules, presets and Undo. The compact preview, tabs and controls fit above the presets. I also checked the disabled state and a light theme.
+
+### Edge menu
+
+All three styles fit across the compact page and their diagrams follow the chosen edge. The full menu and handle now sit on wallpaper. When widgets are stopped the primary action starts them. Open now works with a manually started process as well as the background service. Preview mode explains why it cannot open the desktop menu.
+
+The 23 checks covered the three service states, emitted commands, menu behavior and Undo. I reviewed the left-hand grid at four columns and the right-hand list. No test started a live service.

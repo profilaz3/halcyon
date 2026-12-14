@@ -56,7 +56,7 @@ fn icon_button<'a>(
 
 /// A tiny drawing of the menu in `style`, for the style picker: rows of
 /// icon and name, a column of icons, or a grid.
-fn style_sketch<'a>(style: Style) -> Element<'a, Message> {
+fn style_sketch<'a>(style: Style, side: Side) -> Element<'a, Message> {
     fn ink(theme: &cosmic::Theme, a: f32) -> Color {
         Color {
             a,
@@ -121,20 +121,24 @@ fn style_sketch<'a>(style: Style) -> Element<'a, Message> {
         Style::Grid => 6,
         _ => 7,
     };
-    // The panel against the screen's right edge.
+    // The sketches follow the same edge as the full-size menu.
     let panel = container(
         column::with_children(lines)
             .spacing(spacing)
             .align_x(Alignment::Center),
     )
     .padding([8, 8])
-    .class(cosmic::theme::Container::custom(|theme| {
+    .class(cosmic::theme::Container::custom(move |theme| {
         cosmic::iced::widget::container::Style {
             background: Some(Background::Color(surface_color(theme, SURFACE))),
             border: Border {
                 color: surface_color(theme, LINE),
                 width: 1.,
-                radius: [8., 0., 0., 8.].into(),
+                radius: match side {
+                    Side::Left => [0., 8., 8., 0.],
+                    Side::Right => [8., 0., 0., 8.],
+                }
+                .into(),
             },
             ..Default::default()
         }
@@ -142,7 +146,10 @@ fn style_sketch<'a>(style: Style) -> Element<'a, Message> {
     container(panel)
         .width(Length::Fill)
         .height(84.)
-        .align_x(Alignment::End)
+        .align_x(match side {
+            Side::Left => Alignment::Start,
+            Side::Right => Alignment::End,
+        })
         .align_y(Alignment::Center)
         .class(cosmic::theme::Container::custom(|theme| {
             cosmic::iced::widget::container::Style {
@@ -172,22 +179,35 @@ impl Settings {
     pub(super) fn edge_menu_page(&self) -> Element<'_, Message> {
         let menu = &self.config.edge_menu;
         let page = &self.edge_menu;
-        let can_show = self.service_known && self.service.running && !self.busy && !preview();
-        let top = split(
-            heading(
-                "Edge menu",
-                "A menu at the edge of the screen with widget switches, shortcuts and actions.",
-            ),
+        // The controller talks to the running process, including a manual
+        // launch. Never offer to start a second copy in that case.
+        let stopped = self.widgets_stopped() && !preview();
+        let action = if stopped {
+            self.start_widgets_button()
+        } else {
+            let can_show = self.service_known && !self.busy && !preview();
             button::standard("Open now")
                 .id(cosmic::widget::Id::new("edge-menu-open"))
                 .on_press_maybe(can_show.then_some(Message::ShowControls))
-                .into(),
+                .into()
+        };
+        let top = split(
+            heading(
+                "Edge menu",
+                if stopped {
+                    "Start widgets to open this menu. You can still edit and preview it here."
+                } else {
+                    "Widget switches, shortcuts and actions at the edge of your screen."
+                },
+            ),
+            action,
         );
-        // What Open now can do right now is always said, not explained.
-        let state = if self.service_known && !self.service.running {
-            Some("Your widgets aren’t running, so the menu can’t open now.")
+        let state = if stopped {
+            None
         } else if !menu.enabled {
             Some("The edge strip is off. Use Open now, or run halcyon --toggle drawer.")
+        } else if preview() {
+            Some("Opening the desktop menu is unavailable in this preview.")
         } else {
             None
         };
@@ -259,24 +279,21 @@ impl Settings {
         let room = width + 6. + thickness;
         column::with_children(vec![
             label("Preview", CAPTION, MUTED),
-            container(row::with_children(screen).align_y(Alignment::Start))
-                .width(Length::Fixed(room.max(212.) + 24.))
-                .padding([12, 0])
-                .align_x(match menu.side {
-                    Side::Left => Alignment::Start,
-                    Side::Right => Alignment::End,
-                })
-                .class(cosmic::theme::Container::custom(|theme| {
-                    cosmic::iced::widget::container::Style {
-                        background: Some(Background::Color(surface_color(theme, BASE))),
-                        border: Border {
-                            radius: theme.cosmic().corner_radii.radius_m.into(),
-                            ..Default::default()
-                        },
-                        ..Default::default()
-                    }
-                }))
-                .into(),
+            container(
+                self.preview_stage_padded(
+                    container(row::with_children(screen).align_y(Alignment::Start))
+                        .width(Length::Fill)
+                        .padding([12, 0])
+                        .align_x(match menu.side {
+                            Side::Left => Alignment::Start,
+                            Side::Right => Alignment::End,
+                        })
+                        .into(),
+                    0,
+                ),
+            )
+            .width(Length::Fixed(room.max(212.) + 24.))
+            .into(),
         ])
         .spacing(8)
         .align_x(match menu.side {
@@ -295,13 +312,13 @@ impl Settings {
             .map(|style| {
                 let selected = style == current;
                 let description = match style {
-                    Style::List => "Icon and name",
+                    Style::List => "With names",
                     Style::Icons => "Icons only",
-                    Style::Grid => "Icons in columns",
+                    Style::Grid => "In columns",
                 };
                 button::custom(
                     column::with_children(vec![
-                        style_sketch(style),
+                        style_sketch(style, self.config.edge_menu.side),
                         column::with_children(vec![
                             label(style.title(), BODY, FG),
                             label(description, CAPTION, MUTED),
@@ -318,13 +335,16 @@ impl Settings {
                 )))
                 .class(nav_style(selected, accent))
                 .selected(selected)
-                .padding(8)
-                .width(Length::Fixed(148.))
+                .padding(7)
+                .width(Length::Fill)
                 .on_press(edit(Edit::Style(style)))
                 .into()
             })
             .collect();
-        row::with_children(tiles).spacing(8).wrap().into()
+        container(row::with_children(tiles).spacing(6))
+            .width(Length::Fill)
+            .max_width(500.)
+            .into()
     }
 
     fn edge_slider(
@@ -372,7 +392,7 @@ impl Settings {
                 ])
                 .spacing(10),
             )
-            .padding([12, 16])
+            .padding([12, 0])
             .width(Length::Fill)
             .into(),
             group_row(

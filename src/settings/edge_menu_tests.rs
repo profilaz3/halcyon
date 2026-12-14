@@ -440,6 +440,104 @@ fn edge_menu_page_captures() {
     assert!(native.duplicate_ids(app.settings_view()).is_empty());
 }
 
+#[test]
+fn edge_menu_offers_a_direct_way_in_for_stopped_manual_and_managed_widgets() {
+    let name = "edge_menu_offers_a_direct_way_in_for_stopped_manual_and_managed_widgets";
+    if desktop_test_child(
+        name,
+        DesktopEnv {
+            app_config: true,
+            fixture: true,
+            ..Default::default()
+        },
+    ) {
+        return;
+    }
+    use cosmic::iced::{Event, mouse};
+    let _root = isolated_root();
+    let mut app = edge_page();
+    send_settings(&mut app, Message::Resized(Size::new(820., 600.)));
+    let mut native = crate::native_test::Native::new(Size::new(820., 552.));
+    // Inspect emitted commands without executing service or controller jobs.
+    DRAW_REAL_SERVICE.with(|real| real.set(true));
+    app.busy = false;
+    app.service_known = true;
+    for (running, standalone, name) in [
+        (false, false, "stopped"),
+        (false, true, "manual"),
+        (true, false, "running"),
+    ] {
+        app.service = ServiceState {
+            running,
+            standalone,
+            startup: false,
+        };
+        let stopped = !running && !standalone;
+        let (action, hidden) = if stopped {
+            ("widgets-start", "edge-menu-open")
+        } else {
+            ("edge-menu-open", "widgets-start")
+        };
+        let target = native.bounds(app.settings_view(), action);
+        assert!(native.try_bounds(app.settings_view(), hidden).is_none());
+        assert!(target.y + target.height <= native.size.height);
+        let tiles = ["edge-style-list", "edge-style-icons", "edge-style-grid"]
+            .map(|id| native.bounds(app.settings_view(), id));
+        assert!(
+            tiles.iter().all(|t| t.y == tiles[0].y && t.width >= 96.),
+            "{tiles:?}"
+        );
+        native.capture(
+            app.settings_view(),
+            &cosmic::Theme::dark(),
+            &format!("edge-first-{name}"),
+        );
+        let mut emitted = vec![];
+        for event in [
+            mouse::Event::CursorMoved {
+                position: target.center(),
+            },
+            mouse::Event::ButtonPressed(mouse::Button::Left),
+            mouse::Event::ButtonReleased(mouse::Button::Left),
+        ] {
+            emitted.extend(
+                native
+                    .event(app.settings_view(), Event::Mouse(event), target.center())
+                    .0,
+            );
+        }
+        assert_eq!(
+            emitted
+                .iter()
+                .filter(|m| matches!(m, Message::Background(true)))
+                .count(),
+            usize::from(stopped)
+        );
+        assert_eq!(
+            emitted
+                .iter()
+                .filter(|m| matches!(m, Message::ShowControls))
+                .count(),
+            usize::from(!stopped)
+        );
+    }
+    DRAW_REAL_SERVICE.with(|real| real.set(false));
+    edge_send(
+        &mut app,
+        EdgeEdit::Style(crate::config::edge_menu::Style::Grid),
+    );
+    edge_send(
+        &mut app,
+        EdgeEdit::Columns(crate::config::edge_menu::MAX_COLUMNS),
+    );
+    edge_send(&mut app, EdgeEdit::Side(Side::Left));
+    native.capture(
+        app.settings_view(),
+        &cosmic::Theme::dark(),
+        "edge-grid-left-compact",
+    );
+}
+
 /// Style, look, handle and behavior: each saves at once (sliders when let
 /// go), Undo takes the last one back and names it, the page shows the three
 /// groups and the style tiles, and the preview follows every change.

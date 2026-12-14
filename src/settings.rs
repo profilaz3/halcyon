@@ -6366,6 +6366,7 @@ impl Settings {
                     | Page::DesktopDock
                     | Page::DesktopPanel
                     | Page::ActivityIsland
+                    | Page::EdgeMenu
                     | Page::DesktopIcons
                     | Page::DesktopWindows
                     | Page::DesktopAppearance
@@ -6943,10 +6944,14 @@ impl Settings {
     /// How often the widgets service is read again: on General, and soon
     /// while a "Widgets aren't running" banner shows.
     fn service_refresh(&self) -> Option<Duration> {
-        if self.widgets_stopped() && (matches!(self.page, Page::Home | Page::Overview | Page::DesktopProfiles)
-            || navigation::widget_of(self.page).is_some()) {
+        if self.widgets_stopped()
+            && (matches!(
+                self.page,
+                Page::Home | Page::Overview | Page::DesktopProfiles | Page::EdgeMenu
+            ) || navigation::widget_of(self.page).is_some())
+        {
             Some(Duration::from_secs(5))
-        } else if matches!(self.page, Page::Home | Page::General) {
+        } else if matches!(self.page, Page::Home | Page::General | Page::EdgeMenu) {
             Some(Duration::from_secs(30))
         } else {
             None
