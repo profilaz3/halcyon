@@ -359,11 +359,11 @@ fn corners_pages_and_searches_render_at_both_sizes() {
     };
     assert_eq!(
         first("dark"),
-        ("Mode", "Appearance › Styles and Looks".into())
+        ("Mode", "Appearance › Themes".into())
     );
     assert_eq!(
         first("corners"),
-        ("Corners", "Appearance › Styles and Looks".into())
+        ("Corners", "Appearance › Themes".into())
     );
     assert_eq!(
         first("spacing"),

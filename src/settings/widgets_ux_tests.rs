@@ -87,7 +87,7 @@ fn capture(app: &Settings, native: &mut Native, name: &str) {
 }
 
 /// WID-07: the Widgets page has a Look group whose rows say how widgets
-/// look now and open the section that sets each: Glass and transparency
+/// look now and open the section that sets each: Materials
 /// for widgets, the widget font with the other fonts, and the day and night
 /// styles on Time of day. The Clock's Same as widgets opens the font too.
 #[test]
@@ -125,10 +125,9 @@ fn wid07_the_widgets_page_links_to_how_widgets_look() {
     for (id, title, value) in [
         (
             "widgets-look-glass",
-            "Glass and transparency",
+            "Materials",
             glass.as_str(),
         ),
-        ("widgets-look-lens", "Widget glass", "Off"),
         ("widgets-look-font", "Widget font", "Match style"),
         ("widgets-look-styles", "Day and night styles", "Off"),
     ] {
@@ -147,7 +146,7 @@ fn wid07_the_widgets_page_links_to_how_widgets_look() {
     let behave = native.bounds(app.settings_view(), "widgets-behave");
     assert!(look.y + look.height <= behave.y, "{look:?} {behave:?}");
     capture(&app, &mut native, "wid07-widgets-look");
-    // The font opens Fonts and icons at the widget font.
+    // The font opens Colors & typography at the widget font.
     click(&mut app, &mut native, "widgets-look-font");
     assert_eq!(app.page, Page::DesktopAppearance);
     assert_eq!(
@@ -159,9 +158,8 @@ fn wid07_the_widgets_page_links_to_how_widgets_look() {
     click(&mut app, &mut native, "widgets-look-glass");
     assert_eq!(app.page, Page::Appearance);
     assert_eq!(app.material_target, crate::materials::Target::Widgets);
-    // Widget glass opens its own editor, not the effects list.
-    super::tests::send_settings(&mut app, Message::Page(Page::Overview));
-    click(&mut app, &mut native, "widgets-look-lens");
+    // A single Materials row leads to glass without a second competing destination.
+    click(&mut app, &mut native, "material-glass-editor");
     assert_eq!(app.page, Page::WeatherEffects);
     assert!(app.rain.glass_editor);
     // The styles open Time of day ready for widget styles.

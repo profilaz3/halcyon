@@ -5,8 +5,8 @@ Work started 14 December 2026. Each step gets a native interaction check and an 
 | Step | What a person should be able to do | Progress | Review |
 | --- | --- | --- | --- |
 | 1. [Edit widgets in place](#1-edit-widgets-in-place) | Change a widget’s appearance, content, size or position from the desktop and undo a mistake. | Reviewed | 9/10 |
-| 2. [Appearance](#2-appearance) | Find themes, materials, colors and typography. Tell which widgets inherit a change before applying it. | In progress | Pending |
-| 3. [Interactive Home](#3-interactive-home) | Edit in one click, preview a look on the current arrangement, compare and move widgets without losing work. | Planned | Pending |
+| 2. [Appearance](#2-appearance) | Find themes, materials, colors and typography. Tell which widgets inherit a change before applying it. | Reviewed | 9/10 |
+| 3. [Interactive Home](#3-interactive-home) | Edit in one click, preview a look on the current arrangement, compare and move widgets without losing work. | In progress | Pending |
 | 4. [Activity island](#4-activity-island) | Choose Essential, Balanced or Everything and try music, a meeting, a notification and a file transfer safely. | Planned | Pending |
 | 5. [Find my widget](#5-find-my-widget) | See why a widget is missing, find its display or take the right recovery action. | Planned | Pending |
 | 6. [Visual feedback](#6-visual-feedback) | See smooth resizing, changing finishes, coordinated theme transitions, wallpaper accents and subtle pointer feedback. | Planned | Pending |
@@ -40,6 +40,16 @@ The first review found low-contrast text in the dark popup, a scrollbar over Cal
 ## 2. Appearance
 
 Baseline — “Glass and transparency”, “Widget glass” and “Glass finish” take different routes. Keep existing settings and links working while bringing related decisions together.
+
+**9/10** — Clarity 2, interaction 2, visual quality 2, recovery 2, efficiency and access 1.
+
+Appearance starts with Themes, Materials and Colors & typography. On a compact display the four smaller cards fit in two rows. Materials shows its scope, live samples and which visible widgets have a separate glass finish. Each widget page shows its own source. Colors & typography shows the current accent and opens the coordinated palette. Back restores the type page.
+
+The first pass exposed search regressions for “icons” and “widget colors”. The corrected search keeps the former titles as shortcuts, favors matching controls over incidental category matches and still finds “desktop icons” separately. The widgets list now has a single Materials row. “Widget glass” remains a searchable detail of that destination. The existing preview, conflict and Undo behavior is shared by every entry point.
+
+The inherited finish summary follows saved visibility, so a widget hidden temporarily by another window can still be in the list. The shared accent picker stays in Themes to keep a single draft across widgets and COSMIC. 25 focused navigation and appearance tests passed, along with the two screen-wide search index checks.
+
+[Compact Appearance](screenshots/desktop-experience/appearance-directory-compact.png) · [Finish ownership](screenshots/desktop-experience/appearance-inheritance.png) · [Colors & typography](screenshots/desktop-experience/appearance-type.png)
 
 ## 3. Interactive Home
 

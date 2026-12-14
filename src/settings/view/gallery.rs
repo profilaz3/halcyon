@@ -286,7 +286,7 @@ impl Settings {
         .spacing(8);
         let words = column::with_children(vec![
             title.into(),
-            text::body("Colors, finishes and complete desktop setups")
+            text::body("Match widgets, dock and panel in one step")
                 .size(14)
                 .class(cosmic::theme::Text::Color(Color::from_rgb8(211, 219, 239)))
                 .into(),
@@ -354,14 +354,14 @@ impl Settings {
                 4
             } else if wide && pages.len() == 3 {
                 3
-            } else if self.content_width() >= 610. {
+            } else if self.content_width() >= 610. || (appearance && self.content_width() >= 520.) {
                 2
             } else {
                 1
             };
             for pair in pages.chunks(cols) {
                 let cards = pair.iter().map(|&(page, caption)| -> Element<'_, Message> {
-                    let title = page.nav_title();
+                    let title = if page == Page::DesktopAppearance { page.title() } else { page.nav_title() };
                     let body: Element<_> = if cols >= 3 {
                         column::with_children(vec![
                             specimen(page, Length::Fill, 82.),
@@ -378,7 +378,7 @@ impl Settings {
                         row::with_children(vec![
                             specimen(
                                 page,
-                                if self.rail() { 68. } else { 96. },
+                                if self.rail() { 54. } else { 88. },
                                 if self.rail() { 54. } else { 66. },
                             ),
                             detail_state(title, caption),

@@ -22,6 +22,49 @@ impl Settings {
         format!("{name}, {}% see-through", 100 - opacity)
     }
 
+    /// An individual pane takes precedence over a named link. A disabled
+    /// shared lens keeps its assignments for later but does not draw them.
+    pub(super) fn finish_owner(&self, widget: Widget) -> Option<String> {
+        let prefs = &self.config.rain;
+        if let Some(local) = prefs.finishes.individual(widget) {
+            return Some(format!("{} · This widget only", local.mode.title()));
+        }
+        if prefs.enabled && prefs.effect == crate::rain::Effect::Lens {
+            return prefs.finishes.linked(widget).map(|f| format!("Linked to {}", f.name));
+        }
+        None
+    }
+
+    pub(super) fn inherited_finish(&self, widget: Widget) -> String {
+        self.finish_owner(widget).unwrap_or_else(|| {
+            let rain = &self.config.rain;
+            if rain.enabled && rain.effect == crate::rain::Effect::Lens {
+                format!("Follows shared glass · {}", rain.glass.map_or("Classic", |g| g.mode.title()))
+            } else if let Some(finish) = self.config.materials.widgets() {
+                let scope = if self.config.materials.widgets.is_some() { "widget" } else { "shared" };
+                format!("Follows {scope} material · {}", finish.kind.title())
+            } else { "Follows the theme".to_owned() }
+        })
+    }
+
+    fn glass_reach(&self) -> String {
+        let mut separate = Vec::new();
+        let mut shared = Vec::new();
+        for w in Widget::ALL.into_iter().filter(|w| self.config.widget_visible(*w)) {
+            if self.finish_owner(w).is_some() {
+                separate.push(w.title());
+            } else {
+                shared.push(w.title());
+            }
+        }
+        match (shared.is_empty(), separate.is_empty()) {
+            (true, true) => "New widgets follow the shared finish.".to_owned(),
+            (false, true) => "All visible widgets follow the shared finish.".to_owned(),
+            (true, false) => "All visible widgets use their own or a linked finish.".to_owned(),
+            _ => format!("Shared by {}. Separate finishes on {}.", shared.join(", "), separate.join(", ")),
+        }
+    }
+
     pub(super) fn appearance_page(&self) -> Element<'_, Message> {
         let target = self.material_target;
         let selected = self
@@ -93,27 +136,22 @@ impl Settings {
                 .collect(),
             self.settings_accent(),
         );
-        let state = if self.config.materials.get(target).is_some() {
-            if target == Target::Shared {
-                if [
-                    self.config.materials.widgets,
-                    self.config.materials.dock,
-                    self.config.materials.panel,
-                ]
-                .into_iter()
-                .any(|f| f.is_some())
-                {
-                    "Some parts have their own choice"
-                } else {
-                    "Widgets, dock and panel look the same"
-                }
+        let state = if target == Target::Shared {
+            let materials = self.config.materials;
+            let independent = [
+                (materials.widgets, "Widgets"),
+                (materials.dock, "Dock"),
+                (materials.panel, "Panel"),
+            ].into_iter().filter_map(|(finish, name)| finish.map(|_| name)).collect::<Vec<_>>();
+            if independent.is_empty() {
+                "Shared material".to_owned()
             } else {
-                "Has its own choice"
+                format!("Unchanged · {}", independent.join(", "))
             }
-        } else if target == Target::Shared {
-            ""
+        } else if own.is_some() {
+            format!("Independent · {}", self.finish_summary(selected))
         } else {
-            "Same as everything else"
+            format!("Follows shared · {}", self.finish_summary(selected))
         };
         // Without the panel add-on, glass reaches the widgets only, so a
         // choice of where to use it would offer nothing real.
@@ -122,30 +160,7 @@ impl Settings {
             || self.config.materials.dock.is_some()
             || self.config.materials.panel.is_some()
             || self.config.materials.widgets.is_some();
-        let mut rows = vec![group(None, vec![
-            field(
-                Some("Easier to read".into()),
-                Some(self.config.appearance.contrast_assist),
-                detail_state("Easier to read", "Strengthens the background behind widget text."),
-                container(self.search_target(
-                    "contrast-assist",
-                    container(toggler(self.config.appearance.contrast_assist).on_toggle(Message::ContrastAssist))
-                        .id("material-readability").into(),
-                )).width(52).into(),
-            ),
-        ])];
-        if matches!(target, Target::Shared | Target::Widgets) {
-            rows.push(group(
-                None,
-                vec![group_row_state(
-                    "Widget glass",
-                    "Glass finish, backdrop blur, tint and corners",
-                    button::text("Widget glass finishes")
-                        .on_press(Message::Rain(crate::settings::rain::Edit::OpenGlass))
-                        .into(),
-                )],
-            ));
-        }
+        let mut rows = Vec::new();
         if scoped {
             rows.push(
                 container(group(None, vec![group_row_state("Use on", state, scopes)]))
@@ -154,8 +169,17 @@ impl Settings {
                     .into(),
             );
         }
-        // Each choice is one large material sample. No miniature desktop
-        // or separate preview column competes with the comparison.
+        if !scoped {
+            rows.push(container(label(self.finish_summary(selected), 14., MUTED))
+                .id("material-scope").into());
+        }
+        if matches!(target, Target::Shared | Target::Widgets) {
+            rows.push(group(None, vec![
+                self.link_row_state("Widget glass", format!("Blur, tint and reflections · {}", self.glass_reach()),
+                    Message::Rain(crate::settings::rain::Edit::OpenGlass), "material-glass-editor".into()),
+            ]));
+        }
+        // The active specimen uses the live slider draft on this wallpaper.
         rows.push(chooser.into());
         if let Some(finish) = selected {
             rows.push(group(
@@ -209,8 +233,19 @@ impl Settings {
                 ],
             ));
         }
-        // Widget cards' own corners; the older widget finish only matters
-        // until a glass style is chosen.
+        if matches!(target, Target::Shared | Target::Widgets) {
+            rows.push(group(None, vec![field(
+                Some("Easier to read".into()),
+                Some(self.config.appearance.contrast_assist),
+                detail_state("Easier to read", "Strengthens the background behind widget text."),
+                container(self.search_target(
+                    "contrast-assist",
+                    container(toggler(self.config.appearance.contrast_assist).on_toggle(Message::ContrastAssist))
+                        .id("material-readability").into(),
+                )).width(52).into(),
+            )]));
+        }
+        // Keep older style controls and their search targets available.
         let mut advanced = vec![self.widget_corners()];
         if self.config.materials.effective(Target::Widgets).is_none() {
             advanced.push(self.legacy_widget_style());
@@ -247,12 +282,12 @@ impl Settings {
         let controls = column::with_children(rows).spacing(12).into();
         column::with_children(vec![
             heading(
-                "Glass and transparency",
+                "Materials",
                 // Without the panel add-on, glass reaches the widgets only.
                 if self.desktop.islands.installation.installed() {
-                    "How see-through widgets, the dock and the panel are."
+                    "Choose a shared finish or give one part its own."
                 } else {
-                    "How see-through your widgets are."
+                    "Choose a finish for your widgets."
                 },
             ),
             controls,
@@ -332,7 +367,7 @@ impl Settings {
         let (value, subtitle) = match self.appearance_preview {
             Widget::Clock => ("09:41".to_string(), "Wednesday, October 21".to_string()),
             Widget::Devbox => ("26%".to_string(), "Processor · Memory 8.2 / 32 GB".to_string()),
-            _ => (deg(21.), format!("Partly cloudy · High {}", deg(23.))),
+            _ => (deg(21.), "Partly cloudy".to_string()),
         };
         let card = crate::tools::cards::frame(
             column::with_children(vec![

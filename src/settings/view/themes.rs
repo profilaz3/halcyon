@@ -166,8 +166,8 @@ impl Settings {
         let look = self.look();
         let mut rows = vec![split(
             heading(
-                "Styles and Looks",
-                "Choose a widget style, then shape your dock and panel.",
+                "Themes",
+                "Choose a shared style. Preview it before applying.",
             ),
             super::windows::store_pill(editor.store(), self.settings_accent()),
         )];
@@ -391,7 +391,7 @@ impl Settings {
             .map(|preset| self.theme_tile(preset, tile))
             .collect();
         column::with_children(vec![
-            section_title("Themes", "Colors for widgets, windows, the dock and panel"),
+            section_title("Color palettes", "Colors for widgets, windows, the dock and panel"),
             row::with_children(tiles)
                 .spacing(10)
                 .wrap()
@@ -730,7 +730,7 @@ impl Settings {
             .filter(|_| self.material_target == Target::Shared)
             .or(shared);
         let mut rows = vec![self.link_row_state(
-            "Glass and transparency",
+            "Materials",
             self.finish_summary(finish),
             Message::Page(Page::Appearance),
             "appearance-surfaces".into(),
@@ -768,7 +768,7 @@ impl Settings {
         group(Some("Surfaces"), rows)
     }
 
-    /// Density in apps. Fonts and icons have their own sidebar entry.
+    /// Density in apps. Colors & typography have their own sidebar entry.
     fn appearance_windows(&self) -> Element<'_, Message> {
         let accent = self.settings_accent();
         let mut rows = Vec::new();

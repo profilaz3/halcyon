@@ -35,10 +35,7 @@ impl Settings {
             );
         }
         parts.extend(sections);
-        let finishes = &self.config.rain.finishes;
-        let finish_name = finishes.local.get(&widget).map(|mode| mode.title())
-            .or_else(|| finishes.linked(widget).map(|finish| finish.name.as_str()))
-            .unwrap_or("Shared finish");
+        let finish_name = self.inherited_finish(widget);
         let finish = group_row(
             "Glass finish",
             finish_name,

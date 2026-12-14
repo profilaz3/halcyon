@@ -323,7 +323,7 @@ pub(super) const WEATHER_LOCATION: SearchHit = hit(
     false,
 )
 .open(SearchOpen::City);
-/// The folded theme colors on Fonts and icons, where a style's window
+/// The folded theme colors on Colors & typography, where a style's window
 /// background can be set by hand. Appearance's Window tone links here. It
 /// stays out of the search index: its toggle's name carries an arrow.
 pub(super) const ADVANCED_THEME_COLORS: SearchHit =
@@ -356,13 +356,10 @@ pub(super) const STARTUP: SearchHit = hit(
 .names_page();
 /// The featured style gallery leads these same destinations in the Appearance directory.
 pub(super) const APPEARANCE_PAGES: &[(Page, &str)] = &[
-    (Page::DesktopWallpaper, "Pictures, colors and slideshows"),
-    (Page::WeatherEffects, "Rain, snow, fog and cloud shadows"),
-    (
-        Page::Appearance,
-        "Glass finishes for widgets, dock and panel",
-    ),
-    (Page::DesktopAppearance, "Typefaces and app icon themes"),
+    (Page::Appearance, "Glass, tint and corners"),
+    (Page::DesktopAppearance, "Accent, fonts and icons"),
+    (Page::DesktopWallpaper, "Picture, color or slideshow"),
+    (Page::WeatherEffects, "Rain, snow, fog and clouds"),
 ];
 
 /// The Desktop submenu follows the same order as its directory.
@@ -421,6 +418,13 @@ pub(super) const ACTIVITY_ISLAND: SearchHit = hit(
 )
 .names_page()
 .at("activity-island");
+pub(super) const ACCENT_COLOR: SearchHit = hit(
+    Page::Themes,
+    "Accent color",
+    "accent colour colors highlight buttons wallpaper custom",
+    false,
+)
+.at("appearance-accent");
 pub(super) const WIDGET_STYLE: SearchHit = hit(
     Page::Themes,
     "Widget style",
@@ -430,14 +434,14 @@ pub(super) const WIDGET_STYLE: SearchHit = hit(
 .at("widget-style-picker");
 pub(super) const SEE_THROUGH: SearchHit = hit(
     Page::Appearance,
-    "Glass and transparency",
-    "see-through widgets transparent transparency see through opacity clear glass frosted",
+    "Materials",
+    "glass and transparency see-through widgets transparent transparency see through opacity clear glass frosted materials",
     false,
 )
 .names_page()
 .at("material-scope")
 .open(SearchOpen::Transparency);
-/// The dock’s own see-through slider, which Glass and transparency links to.
+/// The dock’s own see-through slider, which Materials links to.
 pub(super) const DOCK_SEE_THROUGH: SearchHit = hit(
     Page::DesktopDock,
     "See-through",
@@ -446,7 +450,7 @@ pub(super) const DOCK_SEE_THROUGH: SearchHit = hit(
 )
 .at("native-bar-opacity")
 .bar(crate::desktop::panels::PanelKind::Dock);
-/// Blur behind frosted windows, which Glass and transparency links to.
+/// Blur behind frosted windows, which Materials links to.
 pub(super) const WINDOW_BLUR: SearchHit = hit(
     Page::DesktopWindows,
     "Frosted surfaces and blur",
@@ -615,10 +619,11 @@ const SEARCH: &[SearchHit] = &[
     hit(
         Page::Themes,
         "Themes",
-        "ready-made colors colours deep purple rainy lake theme",
+        "styles and looks style ready-made colors colours deep purple rainy lake theme",
         false,
-    ),
+    ).names_page(),
     WIDGET_STYLE,
+    hit(Page::Themes, "Color palettes", "ready made palettes", false),
     hit(Page::Themes, "Mica Slate", "windows 11 fluent blue graphite style", false)
         .open(SearchOpen::Styles).at("preset-theme-mica-slate"),
     hit(Page::Themes, "Tape Deck", "hifi stereo amber charcoal instruments style", false)
@@ -627,13 +632,7 @@ const SEARCH: &[SearchHit] = &[
         .open(SearchOpen::Styles).at("preset-theme-porcelain"),
     hit(Page::Themes, "Blueprint", "drafting cyan square ink blue style", false)
         .open(SearchOpen::Styles).at("preset-theme-blueprint"),
-    hit(
-        Page::Themes,
-        "Accent color",
-        "accent colour colors highlight buttons wallpaper custom",
-        false,
-    )
-    .at("appearance-accent"),
+    ACCENT_COLOR,
     hit(
         Page::Themes,
         "Use these colors in apps",
@@ -948,10 +947,10 @@ const SEARCH: &[SearchHit] = &[
     ),
     hit(
         Page::DesktopAppearance,
-        "Fonts and icons",
+        "Colors & typography",
         // No singular "font": typed, it matches this page's own name, so it
         // opens the page before rows that say Font.
-        "desktop fonts typeface typography interface fixed width icons icon theme",
+        "desktop colors colours fonts and icons typeface typography interface fixed width icons icon theme",
         false,
     )
     .names_page()
@@ -1541,6 +1540,7 @@ pub(super) fn probe(
 /// Row titles that are not settings, and why search leaves them out.
 #[cfg(test)]
 pub(super) const NOT_INDEXED: &[(&str, &str)] = &[
+    ("Accent color", "the type page shortcut opens the indexed accent palette on Themes"),
     ("Choose widget style", "cross-page shortcut to the indexed Widget style picker"),
     ("Bars and menus", "desktop directory heading"),
     ("Halcyon", "service name shown while Running and startup checks its state"),
@@ -1552,12 +1552,12 @@ pub(super) const NOT_INDEXED: &[(&str, &str)] = &[
     ("Clock weight", "a part of the day’s own value; search opens the Clock setting"),
     ("Clock italic", "a part of the day’s own value; search opens the Clock setting"),
     ("Clock background", "a part of the day’s own value; search opens the Clock setting"),
-    ("Widget look", "a part of the day’s own value; search opens Glass and transparency"),
+    ("Widget look", "a part of the day’s own value; search opens Materials"),
     ("Style default", "a choice in the glass picker; “glass” finds it"),
     ("Layout", "a section of the widget builder; “layout” opens Arrange widgets"),
     ("Size and place", "on every widget’s Position tab; the widget’s name finds it"),
     ("Move or resize", "on every widget page; the widget’s name finds it"),
-    ("Widget font", "also the Widgets page's link to the row on Fonts and icons, which search opens"),
+    ("Widget font", "also the Widgets page's link to the row on Colors & typography, which search opens"),
     ("Day and night styles", "the Widgets page's link to Time of day, which search finds"),
     ("Widget glass", "the Widgets page's link to the glass editor, which search opens"),
     ("Make your own design", "a link on every widget page; “Widget builder” finds it"),
@@ -1723,6 +1723,14 @@ pub fn find(query: &str) -> Matches {
     let mut seen = std::collections::HashSet::new();
     query.retain(|word| seen.insert(word.clone()));
     let phrase = query.join(" ");
+    // Renaming a destination must not steal common shortcuts. More specific
+    // phrases such as “desktop icons” still go through ordinary ranking.
+    let shortcut = match phrase.as_str() {
+        "font" | "fonts" | "icons" | "fonts icons" | "colors type" => Some(Page::DesktopAppearance),
+        "glass" | "glass transparency" | "transparency" => Some(Page::Appearance),
+        "styles looks" => Some(Page::Themes),
+        _ => None,
+    };
     let mut complete = Vec::new();
     let mut some = Vec::new();
     for (index, entry) in index().iter().copied().enumerate() {
@@ -1785,13 +1793,19 @@ pub fn find(query: &str) -> Matches {
                 relevance += 6;
             }
         }
+        // A word in a category title should not crowd out actual controls.
+        // For example, every font row now also belongs to Colors & typography.
+        let category_only = !named && !entry.names_page && page.len() > 1
+            && !query.iter().any(|word| terms.contains(word));
         let rank = (
             Reverse(found),
+            !(entry.names_page && shortcut == Some(entry.page)),
             // Typing a page's name, not a synonym of it, opens that page.
             !names_page,
             corrections,
             aliases,
             prefixes,
+            category_only,
             Reverse(relevance),
             // On a tie, a hand-written result before a row title.
             index >= SEARCH.len(),
@@ -1854,6 +1868,8 @@ const STOP_WORDS: &[&str] = &[
 
 /// Phrases people type for something the screens name in other words.
 const PHRASES: &[(&str, &str)] = &[
+    ("widget colors", "accent color"),
+    ("widget colours", "accent color"),
     ("time zone", "timezone"),
     ("sign in", "signin"),
     ("log in", "signin"),
@@ -2400,7 +2416,8 @@ mod tests {
         let update = search("calendar update")[0];
         assert_eq!((update.page, update.label), (Page::Calendar, "Update every"));
         let colors = search("colors");
-        assert_eq!(colors[0].label, "Use these colors in apps");
+        assert_eq!(colors[0].page, Page::DesktopAppearance);
+        assert!(colors.iter().any(|hit| hit.label == "Use these colors in apps"));
         assert!(colors.iter().any(|hit| hit.label == "Accent color"));
         assert!(colors.iter().any(|hit| hit.page == Page::DesktopWallpaper));
         assert_eq!(colors, search("colors"));
@@ -2408,6 +2425,15 @@ mod tests {
 
     #[test]
     fn renamed_settings_are_found_by_their_new_and_old_names() {
+        for (query, page) in [
+            ("glass and transparency", Page::Appearance),
+            ("styles and looks", Page::Themes),
+            ("fonts and icons", Page::DesktopAppearance),
+            ("desktop icons", Page::DesktopIcons),
+            ("widget colors", Page::Themes),
+        ] {
+            assert_eq!(search(query)[0].page, page, "{query}");
+        }
         // The shortcuts page comes before the keys listed on Accessibility.
         for query in ["shortcuts", "keyboard shortcuts", "Keyboard Shortcuts"] {
             let hit = search(query)[0];
@@ -3254,7 +3280,7 @@ impl Settings {
         }
         if self.system_appearance.dirty() {
             push(
-                "Fonts and icons",
+                "Colors & typography",
                 Page::Themes,
                 false,
                 KeptTarget::Page(Page::DesktopAppearance),

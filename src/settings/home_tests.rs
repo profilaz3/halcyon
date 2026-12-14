@@ -612,10 +612,11 @@ fn fonts_and_icons_opens_from_appearance_and_search() {
         send_settings(&mut app, Message::Resized(size));
         let mut frame = crate::native_test::Native::new(size);
         let banner = frame.bounds(app.settings_view(), Page::Themes.key());
+        let first = frame.bounds(app.settings_view(), Page::Appearance.key());
         let wallpaper = frame.bounds(app.settings_view(), Page::DesktopWallpaper.key());
-        assert!(wallpaper.y > banner.y + banner.height);
+        assert!(first.y > banner.y + banner.height && wallpaper.y > first.y);
         // The gap under the banner must stay clear even where a cover photo is cropped.
-        let y = ((banner.y + banner.height + wallpaper.y) / 2.) as usize;
+        let y = ((banner.y + banner.height + first.y) / 2.) as usize;
         let pixels = frame.render(app.settings_view(), &theme);
         let pixel = |fraction: f32| {
             let x = (banner.x + fraction * banner.width) as usize;
@@ -628,6 +629,12 @@ fn fonts_and_icons_opens_from_appearance_and_search() {
     }
     native_click(&mut app, &mut native, "desktop-appearance");
     assert_eq!(app.page, Page::DesktopAppearance);
+    native.capture(app.settings_view(), &theme, "appearance-type");
+    native_click(&mut app, &mut native, "colors-accent");
+    assert_eq!(app.page, Page::Themes);
+    assert_eq!(app.search_selected.map(|hit| hit.anchor()), Some("appearance-accent"));
+    send_settings(&mut app, Message::Back);
+    assert_eq!(app.page, Page::DesktopAppearance);
     assert_eq!(
         app.nav_model.active_data::<Page>(),
         Some(&Page::AppearanceMenu)
@@ -638,6 +645,18 @@ fn fonts_and_icons_opens_from_appearance_and_search() {
     // Both the directory and submenu lead to the shared material editor.
     native_click(&mut app, &mut native, Page::Appearance.key());
     assert_eq!(app.page, Page::Appearance);
+    let original = app.config.clone();
+    app.config.enabled_widgets = vec!["weather".into(), "calendar".into(), "clock".into()];
+    app.config.rain.finishes.set_individual(Widget::Weather, Some(crate::rain::Glass::default()));
+    let id = app.config.rain.finishes.insert("Morning", None, 50).unwrap();
+    app.config.rain.finishes.links.insert(Widget::Calendar, id);
+    app.config.rain.enabled = true;
+    app.config.rain.effect = crate::rain::Effect::Lens;
+    let description = native.all_text(app.settings_view()).join(" ");
+    assert!(description.contains("Shared by Clock") && description.contains("Separate finishes on")
+        && description.contains("Weather") && description.contains("Calendar"), "{description}");
+    native.capture(app.settings_view(), &theme, "appearance-inheritance");
+    app.config = original;
     send_settings(&mut app, Message::Page(Page::DesktopProfiles));
     send_settings(&mut app, Message::ExpandSidebarMenu(Page::AppearanceMenu));
     assert!(native.try_bounds(app.settings_view(), "submenu-desktop-profiles").is_none());

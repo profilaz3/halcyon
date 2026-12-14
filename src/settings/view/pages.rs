@@ -218,7 +218,7 @@ impl Settings {
     /// link to the section that sets it.
     fn widget_look_rows(&self) -> Vec<Element<'_, Message>> {
         use crate::settings::navigation::{
-            DAY_AND_NIGHT_STYLES, SEE_THROUGH, WIDGET_FONT, WIDGET_GLASS,
+            DAY_AND_NIGHT_STYLES, SEE_THROUGH, WIDGET_FONT,
         };
         let glass = self.finish_summary(self.config.materials.widgets());
         let font = self
@@ -230,28 +230,12 @@ impl Settings {
             Some(phase) => format!("Showing the {} style", phase.title().to_lowercase()),
             None => "Off".into(),
         };
-        // The wallpaper seen through the widgets: a wallpaper effect, so it
-        // lives with the effects, but it is part of how the widgets look.
-        let rain = &self.config.rain;
-        let lens = if rain.enabled && rain.effect == crate::rain::Effect::Lens {
-            rain.glass
-                .map_or("Classic", |g| g.mode.title())
-                .to_string()
-        } else {
-            "Off".into()
-        };
         vec![
             self.link_row_state(
-                "Glass and transparency",
+                "Materials",
                 glass,
                 Message::SearchResult(SEE_THROUGH),
                 "widgets-look-glass".into(),
-            ),
-            self.link_row_state(
-                "Widget glass",
-                lens,
-                Message::SearchResult(WIDGET_GLASS),
-                "widgets-look-lens".into(),
             ),
             self.link_row_state(
                 "Widget font",

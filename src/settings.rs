@@ -109,7 +109,7 @@ pub enum Page {
     DesktopPanel,
     /// The Activity island's options, from the panel's applet.
     ActivityIsland,
-    /// Fonts and icons: interface and fixed-width fonts and the icon
+    /// Colors & typography: interface and fixed-width fonts and the icon
     /// theme, a root of its own right after Appearance.
     DesktopAppearance,
     /// Backgrounds, slideshows and colors, a subpage of Pop!_OS.
@@ -268,7 +268,7 @@ impl Page {
         self.sidebar() == part.sidebar()
     }
     /// Who undoes whose changes: the root as it was before Looks left
-    /// the sidebar, the bars split and Fonts and icons got its own root,
+    /// the sidebar, the bars split and Colors & typography got its own root,
     /// since one record covers each.
     fn undo_group(self) -> Self {
         match self.canonical() {
@@ -304,11 +304,11 @@ impl Page {
             Self::Overview => "Widgets",
             Self::Widgets => "Widgets",
             Self::WidgetLayout => "Layout",
-            Self::Appearance => "Glass and transparency",
-            Self::DesktopAppearance => "Fonts and icons",
+            Self::Appearance => "Materials",
+            Self::DesktopAppearance => "Colors & type",
             Self::DesktopWallpaper => "Wallpaper",
             Self::WeatherEffects => "Weather effects",
-            Self::Themes => "Styles and Looks",
+            Self::Themes => "Themes",
             Self::DesktopProfiles => "Looks",
             Self::DesktopWindows => "Windows",
             Self::DesktopIcons => "Desktop icons",
@@ -322,7 +322,7 @@ impl Page {
         match self.sidebar() {
             Self::General => "Settings",
             Self::ActivityIsland => "Island",
-            Self::DesktopAppearance => "Fonts",
+            Self::DesktopAppearance => "Colors",
             Self::WeatherEffects => "Effects",
             page => page.nav_title(),
         }
@@ -424,7 +424,7 @@ impl Page {
             Self::Overview => "Widgets",
             Self::WidgetLayout => "Arrange widgets",
             Self::PendingChanges => "Recover unfinished work",
-            Self::Appearance => "Glass and transparency",
+            Self::Appearance => "Materials",
             Self::Widgets => "Widgets",
             Self::Glance => "Daily overview",
             Self::Calendar => "Calendar",
@@ -445,12 +445,12 @@ impl Page {
             Self::DesktopDock => "Dock",
             Self::DesktopPanel => "Panel",
             Self::ActivityIsland => "Activity island",
-            Self::DesktopAppearance => "Fonts and icons",
+            Self::DesktopAppearance => "Colors & typography",
             Self::DesktopWallpaper => "Wallpaper",
             Self::WeatherEffects => "Weather effects",
             Self::DesktopIcons => "Desktop icons",
             Self::DesktopProfiles => "Looks",
-            Self::Themes => "Styles and Looks",
+            Self::Themes => "Themes",
             Self::DesktopWindows => "Windows",
             Self::DesktopWorkspaces => "Workspaces",
             Self::DesktopMotion => "Accessibility",
