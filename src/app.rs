@@ -413,6 +413,7 @@ pub enum Message {
     CloseReading,
     /// Open the widget’s context menu.
     WidgetMenu(Widget),
+    CheckoutMenu(String),
     WidgetMenuPick(layout::MenuPick),
     WidgetSettings(Widget),
     SetWidgetVisible(Widget, bool),
@@ -568,6 +569,7 @@ pub struct Cards {
     notice: Option<Notice>,
     /// The open widget menu: its popup and the widget it's for.
     menu: Option<(window::Id, Widget)>,
+    menu_checkout: Option<layout::MenuCheckout>,
     finish_menu: finish_menu::State,
     interacting_tool: Option<Widget>,
     recovery_details: bool,
@@ -702,6 +704,7 @@ impl cosmic::Application for Cards {
             edge: Default::default(),
             notice: None,
             menu: None,
+            menu_checkout: None,
             finish_menu: Default::default(),
             interacting_tool: None,
             recovery_details: false,
@@ -2076,11 +2079,18 @@ impl Cards {
                 }
                 if self.menu.is_some_and(|(menu, _)| menu == id) {
                     self.menu = None;
+                    self.menu_checkout = None;
                     self.finish_menu.close();
                 }
                 Task::none()
             }
-            Message::WidgetMenu(widget) => self.open_widget_menu(widget),
+            Message::WidgetMenu(widget) => self.open_widget_menu(widget, None),
+            Message::CheckoutMenu(path) => {
+                if self.layout_editor.active {
+                    return Task::none();
+                }
+                self.open_widget_menu(Widget::Projects, Some(path))
+            }
             Message::WidgetMenuPick(pick) => self.widget_menu_pick(pick),
             Message::WidgetSettings(widget) if self.layout_editor.active => {
                 self.layout_settings(widget)
@@ -2332,7 +2342,7 @@ impl Cards {
             Message::ResumeCheckout(path) => self.resume_checkout(path),
             Message::ResumeWithEditor(command) => self.resume_with_editor(command),
             Message::OpenCheckout(path) => {
-                let template = self.config.project_open_command.trim();
+                let template = self.checkout_command(&path).trim();
                 if template.is_empty() {
                     return self.launch("xdg-open", vec![path]);
                 }

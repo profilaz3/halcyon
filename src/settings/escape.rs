@@ -14,6 +14,8 @@ pub(super) enum Closes {
     Explanation,
     Search,
     Sidebar,
+    ProjectCommand,
+    ProjectApps,
 }
 
 impl Settings {
@@ -41,6 +43,10 @@ impl Settings {
             Some(Closes::Search)
         } else if self.sidebar_menu.is_some() {
             Some(Closes::Sidebar)
+        } else if self.page == super::Page::Projects && self.project_command_input.is_some() {
+            Some(Closes::ProjectCommand)
+        } else if self.page == super::Page::Projects && self.project_apps.is_some() {
+            Some(Closes::ProjectApps)
         } else {
             None
         }
@@ -61,6 +67,8 @@ impl Settings {
                 self.handle(Message::SearchSettings(String::new()))
             }
             Some(Closes::Sidebar) => self.handle(Message::CloseSidebarMenu),
+            Some(Closes::ProjectCommand) => self.handle(Message::CancelProjectCommand),
+            Some(Closes::ProjectApps) => self.handle(Message::ProjectAppsBack),
             None => Task::none(),
         }
     }

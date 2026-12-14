@@ -221,6 +221,7 @@ impl SettingsSamples {
             layout_editor: layout::LayoutEditor::default(),
             notice: None,
             menu: None,
+            menu_checkout: None,
             finish_menu: Default::default(),
             recovery_details: false,
             restart: Default::default(),

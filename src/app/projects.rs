@@ -726,30 +726,55 @@ fn checkout_target(path: &str) -> Option<String> {
         .then(|| path.into())
 }
 
+// The desktop surface has no inherited text color. Let COSMIC choose the
+// background and its matching foreground together, including in light mode.
+fn project_hint(
+    content: impl Into<Element<'static, Message>>,
+    hint: impl Into<String>,
+    position: cosmic::widget::tooltip::Position,
+) -> Element<'static, Message> {
+    let hint: String = hint.into();
+    cosmic::widget::tooltip(content, cosmic::widget::text(hint).size(13), position)
+        .class(cosmic::theme::Container::Card)
+        .gap(4)
+        .into()
+}
+
 fn open_checkout(
     content: Element<'static, Message>,
-    path: &str,
+    project: &data::Project,
+    config: &Config,
     resume: bool,
     accent: Color,
 ) -> Element<'static, Message> {
+    use cosmic::widget::tooltip;
+    let path = &project.path;
     let Some(target) = checkout_target(path) else {
         return content;
     };
-    let open: Element<'static, Message> = cosmic::widget::button::custom(content)
-        .name(format!("Open checkout {path}"))
+    let command = config.project_command(project.launcher_key());
+    let hint = format!(
+        "Open with {} · {}\n{path}",
+        crate::project_command::launcher_name(command),
+        branch_label(&project.branch),
+    );
+    let open = cosmic::widget::button::custom(content)
+        .name(hint.clone())
         .class(cosmic::theme::Button::Text)
         .padding(0)
         .width(Length::Fill)
-        .on_press(Message::OpenCheckout(target.clone()))
-        .into();
+        .on_press(Message::OpenCheckout(target.clone()));
+    let open = project_hint(open, hint, tooltip::Position::Top);
+    // Use the desktop popup so the actions can extend beyond a compact card.
+    // MouseArea publishes right-clicks without consuming them. Stop this press
+    // here so the surrounding widget cannot open a second menu.
+    let checkout = cosmic::iced::widget::opaque(
+        mouse_area(open).on_right_press(Message::CheckoutMenu(target.clone())),
+    );
     if !resume {
-        return open;
+        return checkout.into();
     }
-    use cosmic::widget::{context_menu, menu, tooltip};
     let action = Message::ResumeCheckout(target);
-    let item = menu::menu_button(vec![cosmic::widget::text("Resume work").into()])
-        .on_press(action.clone());
-    let checkout = context_menu(open, Some(vec![menu::Tree::new(Element::from(item))]));
     let resume = cosmic::widget::button::custom(
         cosmic::widget::icon::from_name("media-playback-start-symbolic")
             .size(16)
@@ -761,11 +786,7 @@ fn open_checkout(
     .class(cosmic::theme::Button::Text)
     .padding([2, 4])
     .on_press(action);
-    let resume = tooltip(
-        resume,
-        cosmic::widget::text("Resume work"),
-        tooltip::Position::Top,
-    );
+    let resume = project_hint(resume, "Resume work", tooltip::Position::Top);
     row::with_children([checkout.into(), resume.into()])
         .spacing(4)
         .align_y(cosmic::iced::Alignment::Center)
@@ -929,7 +950,7 @@ pub(super) fn has_group(projects: &[data::Project], id: &str) -> bool {
 fn checkout_row(
     project: &data::Project,
     p: Palette,
-    resume: bool,
+    config: &Config,
     width: f32,
 ) -> Element<'static, Message> {
     let status = if project.error {
@@ -968,13 +989,7 @@ fn checkout_row(
         },
     );
     let details: Element<'static, Message> = if width >= 320. {
-        let name = widget_details::summary_line(branch.clone(), 13., p.foreground);
-        let name = cosmic::widget::tooltip(
-            name,
-            cosmic::widget::text(branch),
-            cosmic::widget::tooltip::Position::Top,
-        );
-        spread(name.into(), status)
+        spread(widget_details::summary_line(branch, 13., p.foreground), status)
     } else {
         column::with_children([label(short(&branch, 32), 12., p.foreground), status])
             .width(Length::Fill)
@@ -1004,8 +1019,9 @@ fn checkout_row(
         )))
         .width(Length::Fill)
         .into(),
-        &project.path,
-        resume,
+        project,
+        config,
+        config.project_resume_enabled,
         p.accent,
     )
 }
@@ -1247,12 +1263,11 @@ impl Presentation<'_> {
                         ));
                     }
                 }
-                cosmic::widget::tooltip(
+                project_hint(
                     refresh_button(p.muted),
-                    cosmic::widget::text(hint),
+                    hint,
                     cosmic::widget::tooltip::Position::Bottom,
                 )
-                .into()
             });
             spread(
                 label("Projects", crate::widget_style::TITLE, p.foreground),
@@ -1328,7 +1343,8 @@ impl Presentation<'_> {
                     .align_y(Alignment::Center);
                     entries.push(open_checkout(
                         row.into(),
-                        &group.selected.path,
+                        group.selected,
+                        self.config,
                         self.config.project_resume_enabled,
                         p.accent,
                     ));
@@ -1394,7 +1410,8 @@ impl Presentation<'_> {
                 }
                 let checkout = open_checkout(
                     identity.spacing(2).into(),
-                    &project.path,
+                    project,
+                    self.config,
                     self.config.project_resume_enabled && !expanded,
                     p.accent,
                 );
@@ -1436,7 +1453,7 @@ impl Presentation<'_> {
                 if expanded {
                     lines.push(cosmic::iced::widget::rule::horizontal(1).into());
                     lines.extend(group.checkouts.iter().map(|project| {
-                        checkout_row(project, p, self.config.project_resume_enabled, width)
+                        checkout_row(project, p, self.config, width)
                     }));
                 }
                 for ports in web.chunks(3) {
@@ -1551,6 +1568,14 @@ pub(super) struct ResumePicker {
 }
 
 impl Cards {
+    pub(super) fn checkout_command(&self, path: &str) -> &str {
+        let repository = self
+            .projects
+            .as_ref()
+            .and_then(|data| data.projects.iter().find(|project| project.path == path))
+            .map_or(path, data::Project::launcher_key);
+        self.config.project_command(repository)
+    }
     pub(super) fn resume_checkout(&mut self, path: String) -> Task<Message> {
         if !self.config.project_resume_enabled {
             return Task::none();
@@ -1574,12 +1599,17 @@ impl Cards {
             );
             return Task::none();
         };
+        // An explicit Resume editor wins. In automatic mode, opening a project
+        // in Files or Lazygit should still leave the default editor available.
         let usual = &self.config.project_open_command;
-        if let Some(editor) = crate::project_command::resume_editor(
-            &installed,
-            usual,
-            &self.config.project_resume_editor,
-        ) {
+        let saved = &self.config.project_resume_editor;
+        let editor = if saved.is_empty() {
+            crate::project_command::resume_editor(&installed, self.checkout_command(&path), "")
+                .or_else(|| crate::project_command::resume_editor(&installed, usual, ""))
+        } else {
+            crate::project_command::resume_editor(&installed, usual, saved)
+        };
+        if let Some(editor) = editor {
             return Self::launch_pair(&path, editor, terminal.command);
         }
         self.resume_picker = Some(ResumePicker {

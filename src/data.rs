@@ -1419,12 +1419,45 @@ pub struct Project {
     pub error: bool,
     pub servers: Vec<ProjectServer>,
 }
+impl Project {
+    pub fn launcher_key(&self) -> &str {
+        if self.repository_id.is_empty() {
+            &self.path
+        } else {
+            &self.repository_id
+        }
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct ProjectServer {
     pub port: u16,
     pub web: bool,
 }
+#[derive(Debug, Clone, Deserialize)]
+pub struct ProjectIdentity {
+    pub repository_id: String,
+    pub title: String,
+    pub path: String,
+}
+
+pub async fn project_identities(roots: Vec<String>) -> Result<Vec<ProjectIdentity>, String> {
+    #[derive(Deserialize)]
+    struct Listing {
+        projects: Vec<ProjectIdentity>,
+    }
+    let listing: Listing = project_scan(roots, true).await?;
+    Ok(listing.projects)
+}
+
 pub async fn fetch_projects(roots: Vec<String>) -> Result<ProjectsData, String> {
+    project_scan(roots, false).await
+}
+
+async fn project_scan<T: serde::de::DeserializeOwned + Send + 'static>(
+    roots: Vec<String>,
+    list_only: bool,
+) -> Result<T, String> {
     tokio::task::spawn_blocking(move || {
         use std::io::Write;
         use std::process::Stdio;
@@ -1436,9 +1469,11 @@ pub async fn fetch_projects(roots: Vec<String>) -> Result<ProjectsData, String> 
             crate::paths::helper("project-status.py").ok_or("Project status unavailable")?;
         let config = crate::config::Config::path().ok_or("Project configuration unavailable")?;
         let mut child = std::process::Command::new("/usr/bin/timeout")
-            .args(["25s", "/usr/bin/python3"])
+            .args([if list_only { "10s" } else { "25s" }, "/usr/bin/python3"])
             .arg(helper)
-            .args(["--roots-stdin", "--budget-seconds", "20"])
+            .args(["--roots-stdin", "--budget-seconds"])
+            .arg(if list_only { "7" } else { "20" })
+            .args(list_only.then_some("--list-only"))
             .env("DESKTOP_CARDS_CONFIG", config)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -1458,12 +1493,12 @@ pub async fn fetch_projects(roots: Vec<String>) -> Result<ProjectsData, String> 
             return Err("Project status unavailable".into());
         }
         #[derive(Deserialize)]
-        struct Reply {
+        struct Reply<T> {
             requested_roots: Vec<String>,
             #[serde(flatten)]
-            data: ProjectsData,
+            data: T,
         }
-        let reply: Reply = serde_json::from_slice(&output.stdout)
+        let reply: Reply<T> = serde_json::from_slice(&output.stdout)
             .map_err(|_| "Invalid project status response".to_string())?;
         if reply.requested_roots != roots {
             return Err("Project status belongs to different folders".into());
@@ -1812,6 +1847,12 @@ mod tests {
                 serde_json::json!(["--roots-stdin", "--budget-seconds", "20"])
             );
             assert_eq!(observed["roots"], serde_json::json!(roots));
+            let listing = tokio::runtime::Runtime::new()
+                .unwrap()
+                .block_on(project_identities(roots))
+                .unwrap();
+            assert_eq!(listing.len(), 1);
+            assert_eq!(listing[0].repository_id, "/work/Atlas/.git");
             return;
         }
         struct Fixture(std::path::PathBuf);
@@ -1832,6 +1873,12 @@ mod tests {
             &helper,
             r#"import json, os, sys
 roots = json.load(sys.stdin)
+if '--list-only' in sys.argv:
+    assert sys.argv[1:] == ['--roots-stdin', '--budget-seconds', '7', '--list-only']
+    assert roots == ['requested A']
+    row = dict(path='/work/Atlas', title='Atlas', repository_id='/work/Atlas/.git')
+    print(json.dumps({'projects': [row], 'requested_roots': roots}))
+    sys.exit()
 observed = {'config': os.environ['DESKTOP_CARDS_CONFIG'], 'args': sys.argv[1:], 'roots': roots}
 row = dict(path='fast', name='fast', group='', branch='main', changed=0, untracked=0, conflicts=0, ahead=0, behind=0, upstream=False, error=False, servers=[])
 slow = dict(row, path='slow', name='slow', error=True)

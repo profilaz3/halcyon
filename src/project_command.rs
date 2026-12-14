@@ -101,36 +101,53 @@ pub fn installed_launchers() -> Vec<Launcher> {
     launchers(available, exported)
 }
 
+const EDITORS: &[(&str, &str, &str, &str)] = &[
+    (
+        "VS Code",
+        "code {path}",
+        "com.visualstudio.code",
+        "flatpak run com.visualstudio.code {path}",
+    ),
+    (
+        "VSCodium",
+        "codium {path}",
+        "com.vscodium.codium",
+        "flatpak run com.vscodium.codium {path}",
+    ),
+    (
+        "Zed",
+        "zed {path}",
+        "dev.zed.Zed",
+        "flatpak run dev.zed.Zed {path}",
+    ),
+    ("Cursor", "cursor {path}", "", ""),
+    (
+        "Sublime Text",
+        "subl {path}",
+        "com.sublimetext.three",
+        "flatpak run com.sublimetext.three {path}",
+    ),
+    ("COSMIC Text Editor", "cosmic-edit {path}", "", ""),
+];
+
+// A hover hint must not probe PATH or expose arguments from a custom command.
+pub fn launcher_name(command: &str) -> &'static str {
+    match command {
+        "" => FILES.name,
+        "zeditor {path}" => "Zed",
+        "cosmic-term --working-directory {path}" | "x-terminal-emulator" => "Terminal",
+        "x-terminal-emulator -e nvim ." => "Neovim",
+        "x-terminal-emulator -e lazygit" => "Lazygit",
+        _ => EDITORS
+            .iter()
+            .find(|(_, native, _, packaged)| command == *native || command == *packaged)
+            .map_or("Custom command", |entry| entry.0),
+    }
+}
+
 fn launchers(available: impl Fn(&str) -> bool, exported: impl Fn(&str) -> bool) -> Vec<Launcher> {
     let mut result = vec![FILES];
-    for (name, native, bundle, packaged) in [
-        (
-            "VS Code",
-            "code {path}",
-            "com.visualstudio.code",
-            "flatpak run com.visualstudio.code {path}",
-        ),
-        (
-            "VSCodium",
-            "codium {path}",
-            "com.vscodium.codium",
-            "flatpak run com.vscodium.codium {path}",
-        ),
-        (
-            "Zed",
-            "zed {path}",
-            "dev.zed.Zed",
-            "flatpak run dev.zed.Zed {path}",
-        ),
-        ("Cursor", "cursor {path}", "", ""),
-        (
-            "Sublime Text",
-            "subl {path}",
-            "com.sublimetext.three",
-            "flatpak run com.sublimetext.three {path}",
-        ),
-        ("COSMIC Text Editor", "cosmic-edit {path}", "", ""),
-    ] {
+    for &(name, native, bundle, packaged) in EDITORS {
         let command = if available(native.split_whitespace().next().unwrap()) {
             native
         } else if name == "Zed" && available("zeditor") {
@@ -204,6 +221,10 @@ mod tests {
                 "Neovim"
             ]
         );
+        for choice in &mixed {
+            assert_eq!(launcher_name(choice.command), choice.name);
+        }
+        assert_eq!(launcher_name("my-tool --private-option {path}"), "Custom command");
         for (choice, wanted) in mixed.iter().skip(1).zip([
             "code",
             "flatpak",

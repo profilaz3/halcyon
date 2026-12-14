@@ -69,6 +69,8 @@ pub struct Config {
     pub calendar_show_location: bool,
     pub project_roots: Vec<String>,
     pub project_open_command: String,
+    /// Git common directory to launcher. An empty command explicitly selects Files.
+    pub project_open_commands: std::collections::BTreeMap<String, String>,
     pub project_resume_enabled: bool,
     pub project_resume_editor: String,
     pub refresh_intervals: RefreshIntervals,
@@ -153,6 +155,7 @@ impl Default for Config {
             calendar_show_location: false,
             project_roots: vec![],
             project_open_command: String::new(),
+            project_open_commands: Default::default(),
             project_resume_enabled: false,
             project_resume_editor: String::new(),
             refresh_intervals: RefreshIntervals::default(),
@@ -487,6 +490,32 @@ impl Config {
             }))
             .any(|key| Widget::parse(key).is_none_or(|widget| !widget.floating()))
     }
+    pub fn project_command(&self, repository: &str) -> &str {
+        self.project_open_commands
+            .get(repository)
+            .unwrap_or(&self.project_open_command)
+    }
+
+    pub fn save_project_command(repository: &str, command: Option<&str>) -> Result<Self, String> {
+        let path = Self::path().ok_or("Configuration directory unavailable")?;
+        let value = patch_config(&path, |value| {
+            let commands = value
+                .as_object_mut()
+                .ok_or("Invalid configuration")?
+                .entry("project_open_commands")
+                .or_insert_with(|| serde_json::json!({}))
+                .as_object_mut()
+                .ok_or("Invalid project launchers")?;
+            if let Some(command) = command {
+                commands.insert(repository.to_owned(), command.into());
+            } else {
+                commands.remove(repository);
+            }
+            Ok(())
+        })?;
+        Self::from_saved_value(value)
+    }
+
     pub fn save_changes(changes: serde_json::Value) -> Result<Self, String> {
         let path = Self::path().ok_or("Configuration directory unavailable")?;
         Self::save_changes_at(&path, changes)

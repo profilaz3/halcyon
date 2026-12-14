@@ -1463,6 +1463,7 @@ const ROWS: &[SearchHit] = &[
     hit(Page::Overview, "Show widgets", "", false),
     hit(Page::PendingChanges, "Unfinished changes", "", false).names_page(),
     RESUME_WORK,
+    hit(Page::Projects, "Per-project apps", "project launcher by repository override default app checkout worktree folder command", false).at("project-apps"),
     hit(Page::Projects, "Open with", "project checkout launcher editor VS Code VSCodium Zed Cursor Sublime COSMIC Text Editor Neovim Lazygit terminal custom command file manager", false).at("project-open-with"),
     hit(Page::Projects, "Add a folder", "", false),
     hit(Page::Projects, "How often it updates", "", false),

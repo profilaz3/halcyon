@@ -19,6 +19,9 @@ use std::collections::BTreeMap;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MenuPick {
     Interact,
+    ProjectFiles,
+    ProjectPath,
+    ResumeProject,
     Finish(super::finish_menu::Edit),
     /// Check the widget's source again now.
     Refresh,
@@ -27,6 +30,14 @@ pub enum MenuPick {
     Settings,
     Arrange,
     Hide,
+}
+
+/// Keep both the target and the visible actions stable during a refresh.
+pub(super) struct MenuCheckout {
+    path: String,
+    reader: bool,
+    files: bool,
+    resume: bool,
 }
 
 pub(super) const MENU_WIDTH: u32 = 220;
@@ -2161,19 +2172,23 @@ impl Cards {
             self.ids[1]
         }
     }
-    pub(super) fn open_widget_menu(&mut self, widget: Widget) -> Task<Message> {
+    pub(super) fn open_widget_menu(&mut self, widget: Widget, path: Option<String>) -> Task<Message> {
         let close = self.close_widget_menu();
         let fallback = self.surface_of(widget);
+        let reader = self.reading_window.filter(|(_, w)| *w == widget && path.is_some());
         let (parent, at) = match POINTER.lock().ok().and_then(|pointer| *pointer) {
-            Some((id, at)) if self.ids.contains(&id) => (id, at),
+            Some((id, at)) if self.ids.contains(&id) || reader == Some((id, widget)) => (id, at),
             _ => (fallback, Point::new(16., 16.)),
         };
+        self.menu_checkout = path.map(|path| MenuCheckout {
+            reader: reader == Some((parent, widget)),
+            files: !self.checkout_command(&path).is_empty(),
+            resume: self.config.project_resume_enabled,
+            path,
+        });
         let id = window::Id::unique();
         self.menu = Some((id, widget));
-        let rows = 3 + u32::from(widget == Widget::Music)
-            + u32::from(self.can_interact_with_tool(widget))
-            + u32::from(self.can_refresh(widget))
-            + self.menu_displays(widget).len() as u32;
+        let rows = self.widget_menu_items(widget).len() as u32;
         let height = MENU_ROW * rows + MENU_PADDING * 2;
         let mut positioner = SctkPositioner {
             size: Some((MENU_WIDTH, height)),
@@ -2272,6 +2287,7 @@ impl Cards {
     }
     pub(super) fn close_widget_menu(&mut self) -> Task<Message> {
         self.finish_menu.close();
+        self.menu_checkout = None;
         match self.menu.take() {
             Some((id, _)) => destroy_popup(id),
             None => Task::none(),
@@ -2284,9 +2300,18 @@ impl Cards {
         if let MenuPick::Finish(edit) = pick {
             return self.edit_music_finish(widget, edit);
         }
+        let checkout = self.menu_checkout.take();
         let close = self.close_widget_menu();
         let next = self.update(match pick {
             MenuPick::Finish(_) => unreachable!(),
+            MenuPick::ProjectFiles | MenuPick::ProjectPath | MenuPick::ResumeProject => {
+                let Some(target) = checkout else { return close };
+                match pick {
+                    MenuPick::ProjectFiles => Message::Open(target.path),
+                    MenuPick::ProjectPath => Message::CopyPath(target.path.into()),
+                    _ => Message::ResumeCheckout(target.path),
+                }
+            }
             MenuPick::Interact => return close.chain(self.interact_with_tool(widget)),
             MenuPick::Refresh => {
                 self.refresh_now(widget);
@@ -2334,13 +2359,66 @@ impl Cards {
             .on_press(Message::WidgetMenuPick(pick))
             .into()
         };
+        let choices = self
+            .widget_menu_items(widget)
+            .into_iter()
+            .map(|(name, id, pick)| item(name, id, pick));
+        container(column::with_children(choices))
+            .padding(MENU_PADDING as u16)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .class(cosmic::theme::Container::Dropdown)
+            .into()
+    }
+    fn widget_menu_items(&self, widget: Widget) -> Vec<(String, &'static str, MenuPick)> {
         let (settings, hide) = widget_menu_labels(widget);
         let mut choices = Vec::new();
+        if let Some(checkout) = &self.menu_checkout {
+            if checkout.resume {
+                choices.push((
+                    "Resume work".into(),
+                    "project-menu-resume",
+                    MenuPick::ResumeProject,
+                ));
+            }
+            if checkout.files {
+                choices.push((
+                    "Open in Files".into(),
+                    "project-menu-files",
+                    MenuPick::ProjectFiles,
+                ));
+            }
+            choices.push((
+                "Copy path".into(),
+                "project-menu-path",
+                MenuPick::ProjectPath,
+            ));
+            if checkout.reader {
+                choices.push((settings, "widget-menu-settings", MenuPick::Settings));
+                return choices;
+            }
+        }
+        if self.can_interact_with_tool(widget) {
+            let label = if self.has_reading(widget) {
+                "Open full reading"
+            } else {
+                "Use widget controls"
+            };
+            choices.push((label.into(), "widget-menu-interact", MenuPick::Interact));
+        }
         if widget == Widget::Music {
-            choices.push(item("Edit finish…".into(), "widget-menu-finish", MenuPick::Finish(super::finish_menu::Edit::Open)));
+            choices.push((
+                "Edit finish…".into(),
+                "widget-menu-finish",
+                MenuPick::Finish(super::finish_menu::Edit::Open),
+            ));
         }
         if self.can_refresh(widget) {
-            choices.push(item("Refresh now".into(), "widget-menu-refresh", MenuPick::Refresh));
+            choices.push((
+                "Refresh now".into(),
+                "widget-menu-refresh",
+                MenuPick::Refresh,
+            ));
         }
         for (index, (_, title)) in self.menu_displays(widget).into_iter().enumerate() {
             const IDS: [&str; 3] = [
@@ -2348,31 +2426,22 @@ impl Cards {
                 "widget-menu-display-1",
                 "widget-menu-display-2",
             ];
-            choices.push(item(
+            choices.push((
                 format!("Move to {title}"),
                 IDS[index.min(2)],
                 MenuPick::Display(index),
             ));
         }
         choices.extend([
-            item(settings, "widget-menu-settings", MenuPick::Settings),
-            item(
+            (settings, "widget-menu-settings", MenuPick::Settings),
+            (
                 "Arrange widgets".into(),
                 "widget-menu-arrange",
                 MenuPick::Arrange,
             ),
-            item(hide, "widget-menu-hide", MenuPick::Hide),
+            (hide, "widget-menu-hide", MenuPick::Hide),
         ]);
-        if self.can_interact_with_tool(widget) {
-            let label = if self.has_reading(widget) { "Open full reading" } else { "Use widget controls" };
-            choices.insert(0, item(label.into(), "widget-menu-interact", MenuPick::Interact));
-        }
-        container(column::with_children(choices))
-        .padding(MENU_PADDING as u16)
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .class(cosmic::theme::Container::Dropdown)
-        .into()
+        choices
     }
     pub(super) fn widget_face(&self, widget: Widget) -> Element<'_, Message> {
         match widget {

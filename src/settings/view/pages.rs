@@ -832,13 +832,16 @@ impl Settings {
             if !saved.is_empty() && !editors.iter().any(|(_, command)| command == saved) {
                 editors.push((format!("Unavailable · {saved}"), saved.clone()));
             }
-            let automatic = installed
-                .iter()
-                .find(|app| app.is_editor() && app.command == self.config.project_open_command)
-                .map_or_else(
-                    || "Ask on first use".into(),
-                    |app| format!("Follow Open with · {}", app.name),
-                );
+            let automatic = if self.config.project_open_commands.is_empty() {
+                installed.iter()
+                    .find(|app| app.is_editor() && app.command == self.config.project_open_command)
+                    .map_or_else(
+                        || "Ask on first use".into(),
+                        |app| format!("Follow Open with · {}", app.name),
+                    )
+            } else {
+                "Follow each project’s editor".into()
+            };
             editors.insert(0, (automatic, String::new()));
             rows.push(label("Editor", BODY, FG));
             rows.push(segmented(
@@ -862,10 +865,16 @@ impl Settings {
         let launchers = self
             .project_launchers
             .get_or_init(crate::project_command::installed_launchers);
-        let saved = &self.config.project_open_command;
+        let mut fields = self.project_app_header(launchers);
+        if self.project_apps.is_some() && self.selected_project().is_none() {
+            return self.project_app_group(fields);
+        }
+        let saved = self.selected_project_command();
+        let inherited = self.selected_project()
+            .is_some_and(|key| !self.config.project_open_commands.contains_key(key));
         let editing = self.project_command_input.as_deref();
-        let custom =
-            editing.is_some() || !launchers.iter().any(|launcher| launcher.command == saved);
+        let custom = editing.is_some()
+            || (!inherited && !launchers.iter().any(|launcher| launcher.command == saved));
         let accent = self.settings_accent();
         let choice = |name: &'static str, icon_name, selected, launcher| {
             let mut parts = vec![
@@ -908,7 +917,7 @@ impl Settings {
             buttons.push(choice(
                 launcher.name,
                 launcher.icon,
-                !custom && launcher.command == saved,
+                !custom && !inherited && launcher.command == saved,
                 Some(*launcher),
             ));
         }
@@ -936,13 +945,13 @@ impl Settings {
         let slots = buttons
             .into_iter()
             .map(|button| row::with_children([button]).into());
-        let mut fields = vec![
+        fields.push(
             row::with_children(slots)
                 .spacing(5)
                 .wrap()
                 .vertical_spacing(5)
                 .into(),
-        ];
+        );
         if custom {
             let value = editing.unwrap_or(saved);
             let error = if value.trim().is_empty() {
@@ -950,7 +959,8 @@ impl Settings {
             } else {
                 crate::project_command::arguments(value.trim(), "{path}").err()
             };
-            let can_save = !value.trim().is_empty() && value.trim() != saved && error.is_none();
+            let can_save = !value.trim().is_empty()
+                && (inherited || value.trim() != saved) && error.is_none();
             let input = text_input("code {path}", value)
                 .id(cosmic::widget::Id::new("project-open-command"))
                 .on_input(Message::ProjectCommandInput)
@@ -996,9 +1006,7 @@ impl Settings {
             }
             fields.push(column::with_children(form).spacing(6).into());
         }
-        container(group(Some("Open with"), fields))
-            .id(cosmic::widget::Id::new("project-open-with"))
-            .into()
+        self.project_app_group(fields)
     }
 
     pub(super) fn refresh_control(&self, widget: Widget) -> Element<'_, Message> {

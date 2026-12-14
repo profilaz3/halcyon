@@ -837,6 +837,173 @@ fn project_command_settings_validate_save_and_restore_files() {
 }
 
 #[test]
+fn per_project_apps_keep_independent_choices_and_reset_to_the_current_default() {
+    use crate::data::ProjectIdentity;
+    use crate::project_command::{FILES, Launcher};
+    if desktop_test_child(
+        "per_project_apps_keep_independent_choices_and_reset_to_the_current_default",
+        DesktopEnv {
+            app_config: true,
+            fixture: true,
+            ..Default::default()
+        },
+    ) {
+        return;
+    }
+    let code = Launcher {
+        name: "VS Code",
+        command: "code {path}",
+        icon: "accessories-text-editor-symbolic",
+    };
+    let lazygit = Launcher {
+        name: "Lazygit",
+        command: "x-terminal-emulator -e lazygit",
+        icon: "utilities-terminal-symbolic",
+    };
+    Config::save_changes(serde_json::json!({
+        "project_roots": ["/work"],
+        "enabled_widgets": ["projects"],
+        "project_open_command": code.command,
+        "onboarded": true,
+    }))
+    .unwrap();
+    let (mut app, _) = Settings::init(Core::default(), Page::Projects);
+    app.project_launchers
+        .set(vec![FILES, code, lazygit])
+        .unwrap();
+    let size = Size::new(820., 600.);
+    send_settings(&mut app, Message::Resized(size));
+    let mut native = crate::native_test::Native::new(size);
+    let start = |app: &mut Settings| {
+        let _ = app.update(Message::BrowseProjectApps);
+        app.project_apps.as_ref().unwrap().request
+    };
+    let old = start(&mut app);
+    send_settings(&mut app, Message::ProjectAppsBack);
+    let request = start(&mut app);
+    send_settings(
+        &mut app,
+        Message::ProjectAppsFound(old, Err("stale".into())),
+    );
+    assert!(app.project_apps.as_ref().unwrap().loading);
+    let mut projects: Vec<_> = [
+        "team/Atlas",
+        "personal/Atlas",
+        "Beacon",
+        "Garden",
+        "Orion",
+        "Studio",
+    ]
+    .into_iter()
+    .map(|name| ProjectIdentity {
+        title: name.split('/').next_back().unwrap().into(),
+        repository_id: format!("/work/{name}/.git"),
+        path: format!("/work/{name}"),
+    })
+    .collect();
+    projects.push(ProjectIdentity {
+        path: "/branch".into(),
+        ..projects[0].clone()
+    });
+    native_send(
+        &mut app,
+        &mut native,
+        Message::ProjectAppsFound(request, Ok(projects)),
+    );
+    assert_eq!(app.project_apps.as_ref().unwrap().projects.len(), 6);
+    let search = native.bounds(app.settings_view(), "project-app-filter");
+    assert!(
+        native
+            .focused(app.settings_view())
+            .is_some_and(|rect| rect.intersects(&search))
+    );
+    let team = "/work/team/Atlas/.git";
+    let personal = "/work/personal/Atlas/.git";
+    let first = format!("project-app-{team}");
+    let second = format!("project-app-{personal}");
+    send_settings(&mut app, Message::FilterProjectApps("TEAM".into()));
+    assert!(native.try_bounds(app.settings_view(), &second).is_none());
+    use cosmic::iced::{Event, keyboard};
+    let enter = Event::Keyboard(keyboard::Event::KeyPressed {
+        key: keyboard::Key::Named(keyboard::key::Named::Enter),
+        modified_key: keyboard::Key::Named(keyboard::key::Named::Enter),
+        physical_key: keyboard::key::Physical::Code(keyboard::key::Code::Enter),
+        location: keyboard::Location::Standard,
+        modifiers: keyboard::Modifiers::empty(),
+        text: None,
+        repeat: false,
+    });
+    for message in native.event(app.settings_view(), enter, search.center()).0 {
+        native_send(&mut app, &mut native, message);
+    }
+    assert_eq!(app.selected_project(), Some(team));
+    native_click(&mut app, &mut native, "project-choice-Lazygit");
+    assert_eq!(Config::load().project_command(team), lazygit.command);
+    assert_eq!(Config::load().project_command(personal), code.command);
+    native_reveal(&app, &mut native, "project-open-with");
+    native.capture(
+        app.settings_view(),
+        &cosmic::Theme::dark(),
+        "project-app-choice",
+    );
+    native_click(&mut app, &mut native, "project-list-back");
+    assert_eq!(app.project_apps.as_ref().unwrap().filter, "TEAM");
+    send_settings(&mut app, Message::FilterProjectApps(String::new()));
+    native_click(&mut app, &mut native, &second);
+    native_click(&mut app, &mut native, "project-choice-File manager");
+    assert_eq!(Config::load().project_command(personal), "");
+    send_settings(&mut app, Message::ChooseProjectLauncher(None));
+    send_settings(&mut app, Message::ProjectCommandInput("broken '".into()));
+    send_settings(&mut app, Message::SaveProjectCommand);
+    assert_eq!(Config::load().project_command(personal), "");
+    let _ = app.escape();
+    assert!(app.project_command_input.is_none());
+    assert_eq!(app.selected_project(), Some(personal));
+    native_send(&mut app, &mut native, Message::ProjectAppsBack);
+    native_reveal(&app, &mut native, "project-app-filter");
+    native.capture(
+        app.settings_view(),
+        &cosmic::Theme::dark(),
+        "project-app-list",
+    );
+    native_click(&mut app, &mut native, "project-apps-done");
+    send_settings(&mut app, Message::ChooseProjectLauncher(None));
+    send_settings(
+        &mut app,
+        Message::ProjectCommandInput("my-editor {path}".into()),
+    );
+    send_settings(&mut app, Message::SaveProjectCommand);
+    assert_eq!(Config::load().project_command(personal), "");
+    assert_eq!(Config::load().project_command(team), lazygit.command);
+    // Disconnected projects can still be reset without a successful scan.
+    let request = start(&mut app);
+    send_settings(
+        &mut app,
+        Message::ProjectAppsFound(request, Err("offline".into())),
+    );
+    native_click(&mut app, &mut native, &first);
+    native_click(&mut app, &mut native, "project-use-default");
+    let prefs = Config::load();
+    assert!(!prefs.project_open_commands.contains_key(team));
+    assert_eq!(prefs.project_command(team), "my-editor {path}");
+    assert_eq!(prefs.project_command(personal), "");
+    app.undo_preferences();
+    assert_eq!(Config::load().project_command(team), lazygit.command);
+    send_settings(&mut app, Message::ChooseProjectLauncher(None));
+    send_settings(
+        &mut app,
+        Message::ProjectCommandInput("zed --new {path}".into()),
+    );
+    send_settings(&mut app, Message::SaveProjectCommand);
+    assert_eq!(Config::load().project_command(team), "zed --new {path}");
+    assert_eq!(Config::load().project_open_command, "my-editor {path}");
+    let _ = app.escape();
+    assert!(app.selected_project().is_none());
+    let _ = app.escape();
+    assert!(app.project_apps.is_none());
+}
+
+#[test]
 fn sidebar_submenus_open_real_destinations_and_fit_compact_settings() {
     let name = "sidebar_submenus_open_real_destinations_and_fit_compact_settings";
     if desktop_test_child(

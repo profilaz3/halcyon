@@ -40,6 +40,7 @@ mod navigation;
 mod placement;
 mod preference_undo;
 mod privacy;
+mod project_apps;
 #[cfg(test)]
 mod privacy_tests;
 mod profiles;
@@ -993,6 +994,12 @@ pub enum Message {
     ScheduleCities(u64, Result<Vec<City>, String>),
     ChooseScheduleCity(usize),
     FolderInput(String),
+    BrowseProjectApps,
+    ProjectAppsFound(Instant, Result<Vec<crate::data::ProjectIdentity>, String>),
+    FilterProjectApps(String),
+    EditProjectApp(String),
+    ProjectAppsBack,
+    ResetProjectApp,
     ProjectCommandInput(String),
     ChooseProjectLauncher(Option<crate::project_command::Launcher>),
     CancelProjectCommand,
@@ -1235,6 +1242,7 @@ pub struct Settings {
     automation: automation::AutomationEditor,
     calendar: calendar::Editor,
     folder_input: String,
+    project_apps: Option<project_apps::Browser>,
     project_command_input: Option<String>,
     project_launchers: std::cell::OnceCell<Vec<crate::project_command::Launcher>>,
     folder_pending: bool,
@@ -1566,6 +1574,7 @@ impl cosmic::Application for Settings {
             devbox_details: Vec::new(),
             calendar: calendar::Editor::default(),
             folder_input: String::new(),
+            project_apps: None,
             project_command_input: None,
             project_launchers: Default::default(),
             folder_pending: false,
@@ -4073,6 +4082,7 @@ impl Settings {
                 self.placement.leave();
                 self.placement.refresh(&self.config);
                 self.refresh_canvas();
+                self.close_project_apps();
                 if page == Page::Projects {
                     self.project_launchers.take();
                 }
@@ -5162,16 +5172,37 @@ impl Settings {
                     }
                 }
             }
-            Message::ChooseProjectLauncher(Some(launcher)) => {
-                if self.config.project_open_command != launcher.command {
-                    self.save(json!({"project_open_command": launcher.command}));
-                }
-                if self.config.project_open_command == launcher.command {
-                    self.project_command_input = None;
+            Message::BrowseProjectApps => return self.browse_project_apps(),
+            Message::ProjectAppsFound(request, result) => return self.project_apps_found(request, result),
+            Message::FilterProjectApps(value) => {
+                if let Some(list) = &mut self.project_apps {
+                    list.filter = value;
                 }
             }
+            Message::EditProjectApp(key) => {
+                if let Some(list) = &mut self.project_apps {
+                    list.selected = Some(key);
+                    self.project_command_input = None;
+                    return navigation::reveal("project-open-with");
+                }
+            }
+            Message::ProjectAppsBack => {
+                if let Some(list) = &mut self.project_apps {
+                    if list.selected.take().is_none() {
+                        self.project_apps = None;
+                    }
+                    self.project_command_input = None;
+                    return navigation::reveal("project-open-with");
+                }
+            }
+            Message::ResetProjectApp => self.set_project_command(None),
+            Message::ChooseProjectLauncher(Some(launcher)) => {
+                self.set_project_command(Some(launcher.command));
+            }
             Message::ChooseProjectLauncher(None) => {
-                self.project_command_input.get_or_insert_with(|| self.config.project_open_command.clone());
+                if self.project_command_input.is_none() {
+                    self.project_command_input = Some(self.selected_project_command().to_owned());
+                }
                 return cosmic::widget::text_input::focus(cosmic::widget::Id::new("project-open-command"));
             }
             Message::CancelProjectCommand => {
@@ -5185,17 +5216,12 @@ impl Settings {
                 if let Some(draft) = &self.project_command_input {
                     let value = draft.trim().to_owned();
                     if !value.is_empty() && crate::project_command::arguments(&value, "{path}").is_ok() {
-                        if self.config.project_open_command != value {
-                            self.save(json!({"project_open_command": value}));
-                        }
-                        if self.config.project_open_command == value {
-                            self.project_command_input = None;
-                        }
+                        self.set_project_command(Some(&value));
                     }
                 }
             }
             Message::FolderInput(value) => self.folder_input = value,
-            Message::AddFolder => self.add_folder(self.folder_input.clone()),
+            Message::AddFolder => return self.add_folder(self.folder_input.clone()),
             Message::BrowseFolder => {
                 if self.folder_pending {
                     return Task::none();
@@ -5222,7 +5248,7 @@ impl Settings {
             Message::FolderChosen(result) => {
                 self.folder_pending = false;
                 match result {
-                    Ok(Some(path)) => self.add_folder(path.to_string_lossy().into_owned()),
+                    Ok(Some(path)) => return self.add_folder(path.to_string_lossy().into_owned()),
                     Ok(None) => (),
                     Err(error) => {
                         self.folder_typing = true;
@@ -5231,6 +5257,7 @@ impl Settings {
                 }
             }
             Message::RemoveFolder(path) => {
+                self.close_project_apps();
                 let mut roots = Config::load().project_roots;
                 roots.retain(|root| *root != path);
                 self.save(json!({"project_roots": roots}));
@@ -6763,7 +6790,7 @@ impl Settings {
         self.busy = true;
         self.error = false;
     }
-    fn add_folder(&mut self, input: String) {
+    fn add_folder(&mut self, input: String) -> Task<Message> {
         match normalize_folder(&input) {
             Ok(path) => {
                 let mut roots = Config::load().project_roots;
@@ -6779,10 +6806,14 @@ impl Settings {
                 }
                 if !self.error {
                     self.folder_input.clear();
+                    if self.project_apps.is_some() && self.selected_project().is_none() {
+                        return self.browse_project_apps();
+                    }
                 }
             }
             Err(error) => self.failed(error),
         }
+        Task::none()
     }
 }
 

@@ -162,7 +162,17 @@ impl Settings {
     /// Capture before dispatch: debounce handlers consume their pending list,
     /// and drag handlers clear their source when finishing.
     pub(super) fn preference_scope(&self, message: &Message) -> Vec<String> {
-        let mut fields = message_scope(&self.config, message);
+        let mut fields = if self.selected_project().is_some()
+            && matches!(
+                message,
+                Message::ResetProjectApp | Message::SaveProjectCommand
+                    | Message::ChooseProjectLauncher(Some(_))
+            )
+        {
+            vec![pointer(&["project_open_commands"])]
+        } else {
+            message_scope(&self.config, message)
+        };
         if let Message::EdgeMenu(edit) = message {
             if let Some(key) = super::edge_menu::scope(&self.edge_menu, edit) {
                 fields.push(pointer(&["edge_menu", key]));
