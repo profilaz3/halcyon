@@ -71,3 +71,9 @@ The first revision passed its interaction checks but dark specimens were still h
 The fourth starter pairs the existing evening lake with Prism, a plum dock and panel, and light and dark COSMIC accent colors. The bars change only their native color and opacity. Island groups keep their positions and applets. An Activity Island that follows the panel inherits its colors. The explicit dark variant stays dark. Choosing a look does not turn the Islands host on.
 
 The [cover](../assets/previews/violet-hour-cover.jpg) is a capture of the native renderer using public sample icons, a music fixture and a sample layout. The first pass lost the artwork at compact size. The second rendered the full player and brought the shader mask to the same scale as its card. The interactive Home preview uses the actual layout. Tests cover comparison, widget-only domains, a missing panel, personal finishes, active weather, custom refraction and a full apply and undo with the underlying COSMIC settings compared.
+
+### Look studio
+
+The original first screen showed a large preview and hid the controls for building a look. The new one keeps Wallpaper, Glass & weather, Dock and Panel next to the preview, with the name and optional description below it. Glass samples use the widget renderer. The picker makes it clear that changing glass replaces the shared weather effect and personal finishes still have priority.
+
+A blank look previously started from Clean desktop, a preset that hides widgets. It now starts empty. I also found two different choices highlighted for the same result and an inactive Undo beside the draft controls. Equivalent choices now share a selection. Undo, Redo and their keyboard shortcuts work on the draft while the editor is open. The combined studio run passed 15 checks, including keeping the desktop file untouched.

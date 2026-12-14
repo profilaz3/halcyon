@@ -159,6 +159,63 @@ fn studio_edits_change_only_the_draft_until_apply() {
 }
 
 #[test]
+fn a_blank_look_keeps_the_dock_and_widget_layout_untouched() {
+    let desk = Desk::new("blank-no-hidden-changes");
+    let original = desk.desktop();
+    let mut editor = desk.editor();
+    studio(&mut editor, Edit::Start(Start::Plain));
+    let empty = draft(&editor);
+    assert!(empty.profile.domains().is_empty());
+    assert!(studio_ready(&empty.profile).is_err());
+    assert!(!editor.can_apply());
+    studio(&mut editor, Edit::Pick(Element::Wallpaper, Pick::Wallpaper("halcyon-calm")));
+    let look = &draft(&editor).profile;
+    assert_eq!(look.domains().into_iter().collect::<BTreeSet<_>>(), [Domain::Wallpaper].into());
+    assert!(look.dock.is_none() && look.panel.is_none() && look.widget_layout.is_none());
+    studio(&mut editor, Edit::Undo);
+    assert!(draft(&editor).profile.domains().is_empty());
+    assert_eq!(desk.desktop(), original);
+}
+
+#[test]
+fn glass_picker_stages_one_effect_and_keeps_personal_finishes() {
+    use crate::rain::{GlassMode, Preferences};
+    let desk = Desk::new("studio-lens");
+    let original = desk.desktop();
+    let mut editor = desk.editor();
+    studio(&mut editor, Edit::Start(Start::Plain));
+    editor.studio.as_mut().unwrap().desktop.widget_style = Some(json!({
+        "rain": {"enabled": true, "weather": true, "quality": "eco",
+            "widget_glass": true, "pause_on_battery": false, "refraction": 33,
+            "finishes": {"local": {"music":"crystal"}}}
+    }));
+    studio(&mut editor, Edit::Open(Some(Element::Weather)));
+    let current = |editor: &ProfilesEditor| -> Preferences {
+        serde_json::from_value(member(&draft(editor).profile, "/rain").unwrap()).unwrap()
+    };
+    for mode in GlassMode::ALL {
+        let pick = Pick::Glass(mode);
+        assert!(editor.studio_choices().iter().any(|choice| choice.pick == pick));
+        assert!(editor.picked(Element::Wallpaper, &pick).is_none());
+        studio(&mut editor, Edit::Pick(Element::Weather, pick));
+        let prefs = current(&editor);
+        assert_eq!(prefs.active_glass().unwrap().mode, mode);
+        assert!(!prefs.weather && !prefs.widget_glass && !prefs.pause_on_battery);
+        assert_eq!(prefs.quality, crate::rain::Quality::Eco);
+        assert_eq!(prefs.refraction, 33);
+        assert_eq!(prefs.finishes.individual(crate::drawer::Widget::Music).unwrap().mode, GlassMode::Crystal);
+        assert_eq!(draft(&editor).profile.domains().into_iter().collect::<BTreeSet<_>>(), [Domain::WidgetStyle].into());
+    }
+    let prism = current(&editor);
+    studio(&mut editor, Edit::Pick(Element::Weather, Pick::Weather("snow")));
+    assert_eq!(current(&editor).effect, crate::rain::Effect::Snow);
+    assert_eq!(current(&editor).finishes, prism.finishes);
+    studio(&mut editor, Edit::Undo);
+    assert_eq!(current(&editor), prism);
+    assert_eq!(desk.desktop(), original);
+}
+
+#[test]
 fn each_picker_sets_exactly_its_element() {
     let desk = Desk::new("pickers");
     let mut editor = desk.editor();

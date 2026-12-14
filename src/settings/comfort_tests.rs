@@ -284,7 +284,64 @@ fn comfort_ink_contrast(pixels: &[u8], width: f32, area: cosmic::iced::Rectangle
         .fold(1., f32::max)
 }
 
-/// Look Studio's tile captions read in a light theme, not only a dark one.
+/// Keep the core choices, a live scene and local undo on the first screen.
+#[test]
+fn studio_first_screen_keeps_the_common_parts_and_save_in_reach() {
+    use profiles::studio::{Edit as Studio, Element as Part, Start};
+    if desktop_test_child(
+        "studio_first_screen_keeps_the_common_parts_and_save_in_reach",
+        DesktopEnv { app_config: true, fixture: true, ..Default::default() },
+    ) {
+        return;
+    }
+    let root = isolated_root();
+    let mut app = looks_desktop(&root);
+    looks_send(&mut app, profiles::Message::Select(profiles::Selection::Current));
+    let original = std::fs::read(Config::path().unwrap()).unwrap();
+    studio_send(&mut app, Studio::Start(Start::Plain));
+    for (width, height) in [(820., 600.), (1024., 720.), (1280., 800.)] {
+        send_settings(&mut app, Message::Resized(Size::new(width, height)));
+        let size = Size::new(width, height - 48.);
+        let mut native = crate::native_test::Native::new(size);
+        native.scroll(app.settings_view(), "settings-content", 0.);
+        comfort_tones(&mut native, &app, &format!("studio-first-{width}"));
+        let preview = native.bounds(app.settings_view(), "studio-preview");
+        for id in ["studio-name", "studio-save", "studio-tile-wallpaper", "studio-tile-weather",
+            "studio-tile-dock", "studio-tile-panel"] {
+            let b = native.bounds(app.settings_view(), id);
+            assert!(b.x >= app.sidebar_width() && b.x + b.width <= size.width + 1.
+                && b.y >= 0. && b.y + b.height <= size.height - 40.,
+                "{id} at {size:?}: {b:?}");
+            if id.starts_with("studio-tile") {
+                assert!(b.x >= preview.x + preview.width && b.width >= 142., "{id} {b:?}, {preview:?}");
+            }
+        }
+        assert!(native.duplicate_ids(app.settings_view()).is_empty());
+        native_click(&mut app, &mut native, "studio-tile-weather");
+        assert_eq!(app.profiles.studio.as_ref().unwrap().picking, Some(Part::Weather));
+        native.capture(app.settings_view(), &cosmic::Theme::dark(), &format!("studio-glass-{width}"));
+        let choices = app.profiles.studio_choices();
+        assert_eq!(choices.iter().filter(|c| c.selected).count(), 1);
+        let index = choices.iter().position(|c| c.pick == profiles::studio::Pick::Glass(crate::rain::GlassMode::Prism)).unwrap();
+        let prism = format!("studio-choice-weather-{index}");
+        let b = native.bounds(app.settings_view(), &prism);
+        assert!(b.y >= 0. && b.y + b.height <= size.height - 40., "Prism at {size:?}: {b:?}");
+        native_click(&mut app, &mut native, &prism);
+        let changed = app.profiles.studio.as_ref().unwrap().profile.clone();
+        assert!(!changed.domains().is_empty());
+        assert!(app.profiles.studio.as_ref().unwrap().can_undo());
+        native_click(&mut app, &mut native, "preview-undo");
+        assert!(app.profiles.studio.as_ref().unwrap().profile.domains().is_empty());
+        send_settings(&mut app, Message::KeyboardUndo(true));
+        assert_eq!(app.profiles.studio.as_ref().unwrap().profile, changed);
+        send_settings(&mut app, Message::KeyboardUndo(false));
+        assert!(app.profiles.studio.as_ref().unwrap().profile.domains().is_empty());
+        native_click(&mut app, &mut native, "studio-picker-done");
+        assert!(app.profiles.studio.as_ref().unwrap().picking.is_none());
+    }
+    assert_eq!(std::fs::read(Config::path().unwrap()).unwrap(), original);
+}
+
 #[test]
 fn studio_tile_captions_are_readable_in_light_and_dark() {
     use profiles::studio::{Edit as Studio, Start};

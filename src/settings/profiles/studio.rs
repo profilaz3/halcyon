@@ -61,7 +61,7 @@ impl Element {
     pub const fn title(self) -> &'static str {
         match self {
             Self::Wallpaper => "Wallpaper",
-            Self::Weather => "Weather",
+            Self::Weather => "Glass & weather",
             Self::Panel => "Panel",
             Self::Dock => "Dock",
             Self::Windows => "Windows",
@@ -325,6 +325,7 @@ pub enum Pick {
     Leave,
     Wallpaper(&'static str),
     Weather(&'static str),
+    Glass(crate::rain::GlassMode),
     Accent([u8; 3]),
     /// Colors that follow the wallpaper.
     WallpaperColors,
@@ -656,15 +657,9 @@ impl ProfilesEditor {
                     (profile, None)
                 }
             },
-            Start::Plain => {
-                let mut profile = self
-                    .preset_for(profiles::CLEAN)
-                    .map(|preset| preset.profile.clone())
-                    .unwrap_or_else(blank);
-                profile.name = "New look".into();
-                profile.description = None;
-                (profile, None)
-            }
+            // A new look leaves every domain alone until it is selected.
+            // The Clean desktop preset intentionally hides widgets.
+            Start::Plain => (Profile::new("New look").expect("a valid name"), None),
             Start::Saved(id) => match ProfileLibrary::new(store).load(&id) {
                 Ok(profile) => (profile, Some(id.as_str().to_string())),
                 Err(error) => {
@@ -784,9 +779,29 @@ impl ProfilesEditor {
                 .ok()?;
                 profile.wallpaper = Some(look);
             }
-            Pick::Weather(id) => {
+            Pick::Weather(_) | Pick::Glass(_) => {
+                if element != Element::Weather {
+                    return None;
+                }
+                // Effects share one renderer. A switch is explicit here, but
+                // it must not reset the user's quality, battery or finish library.
+                let mut prefs = member(&profile, "/rain")
+                    .or_else(|| member(&draft.desktop, "/rain"))
+                    .unwrap_or_else(|| json!({}));
+                let patch = match pick {
+                    Pick::Glass(mode) => json!({
+                        "enabled": true, "effect": "lens",
+                        "glass": crate::rain::Glass::default().preset(*mode),
+                    }),
+                    Pick::Weather(id) => weather(id)?,
+                    _ => unreachable!(),
+                };
+                let fields = prefs.as_object_mut()?;
+                fields.remove("weather");
+                fields.remove("widget_glass");
+                fields.extend(patch.as_object()?.clone());
                 let style = profile.widget_style.get_or_insert_with(|| json!({}));
-                widget::put(style, "/rain", Some(weather(id)?)).ok()?;
+                widget::put(style, "/rain", Some(prefs)).ok()?;
             }
             Pick::Accent(rgb) => {
                 let style = profile.widget_style.get_or_insert_with(|| json!({}));
@@ -911,20 +926,31 @@ impl ProfilesEditor {
             return;
         };
         let query = draft.query.trim().to_lowercase();
-        let mut picks: Vec<(Pick, String, &'static str)> =
-            vec![(Pick::Desktop, "From my desktop".into(), "Your desktop")];
-        if element.leavable() {
-            picks.push((Pick::Leave, "Leave as it is".into(), "Not part of the look"));
+        let mut picks: Vec<(Pick, String, &'static str)> = Vec::new();
+        if element.leavable() && element.same(&draft.desktop, &blank()) {
+            // There is no value to capture. Both actions would leave this part
+            // out, so offer a single selection even on a brand-new desktop.
+            picks.push((Pick::Desktop, "Keep current".into(), "Leave unchanged"));
+        } else {
+            picks.push((Pick::Desktop, "From my desktop".into(), "Include in this look"));
+            if element.leavable() {
+                picks.push((Pick::Leave, "Keep current".into(), "Leave unchanged"));
+            }
         }
         match element {
             Element::Wallpaper => picks.extend(crate::desktop::wallpaper::BUNDLED.iter().map(
                 |(name, title)| (Pick::Wallpaper(name), (*title).into(), "Halcyon wallpaper"),
             )),
-            Element::Weather => picks.extend(
-                WEATHER
-                    .iter()
-                    .map(|(id, title)| (Pick::Weather(id), (*title).into(), "Effect")),
-            ),
+            Element::Weather => {
+                // Lead with Prism and Frosted so a compact view shows
+                // visually distinct options before scrolling.
+                picks.extend(crate::rain::GlassMode::ALL.into_iter().rev().map(|mode| {
+                    (Pick::Glass(mode), mode.title().into(), "Widget glass")
+                }));
+                picks.extend(WEATHER.iter().map(|(id, title)| {
+                    (Pick::Weather(id), (*title).into(), "Wallpaper")
+                }));
+            }
             Element::Colors => {
                 picks.push((Pick::WallpaperColors, "From the wallpaper".into(), "Colors"));
                 picks.extend(

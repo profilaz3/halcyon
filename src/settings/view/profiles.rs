@@ -2529,15 +2529,7 @@ impl Settings {
             return self.package_page(package);
         }
         if self.profiles.studio.is_some() && self.page == Page::DesktopProfiles {
-            return column::with_children(vec![
-                heading(
-                    "Look studio",
-                    "Make a look part by part. Your desktop stays as it is until you apply.",
-                ),
-                self.studio_page(),
-            ])
-            .spacing(16)
-            .into();
+            return self.studio_page();
         }
         let editor = &self.profiles;
         let accent = self.settings_accent();

@@ -2435,6 +2435,11 @@ impl cosmic::Application for Settings {
                 (navigation::UndoTarget::Note, false) => {
                     self.update_tools(tools::Message::NoteUndo)
                 }
+                (navigation::UndoTarget::Preview(_), true)
+                    if self.page == Page::DesktopProfiles && self.profiles.studio.is_some() =>
+                {
+                    self.update_profiles(profiles::Message::Studio(profiles::studio::Edit::Redo))
+                }
                 (_, true) => Task::none(),
                 (navigation::UndoTarget::Preview(_), false) => self.undo_preview_step(),
                 // Like the footer's Undo: only the page that made the latest
@@ -6029,6 +6034,7 @@ impl Settings {
                 | Edit::Package(profiles::packages::Edit::Open | profiles::packages::Edit::Close)
                 | Edit::Studio(
                     profiles::studio::Edit::Start(_)
+                        | profiles::studio::Edit::Open(_)
                         | profiles::studio::Edit::Close
                         | profiles::studio::Edit::Review(_)
                         | profiles::studio::Edit::Delete(true)

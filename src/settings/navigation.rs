@@ -3376,6 +3376,9 @@ impl Settings {
         if self.page.edits_wallpaper() && self.wallpaper.preview_open() {
             return UndoTarget::Preview(self.wallpaper.can_undo_step().then_some("wallpaper edit"));
         }
+        if self.page == Page::DesktopProfiles && let Some(draft) = &self.profiles.studio {
+            return UndoTarget::Preview(draft.can_undo().then_some("look edit"));
+        }
         if preview_kind(self.page).is_some() && self.profiles.review_open() {
             return UndoTarget::Preview(self.profiles.step_label());
         }
@@ -3393,6 +3396,11 @@ impl Settings {
         }
     }
     pub(super) fn undo_preview_step(&mut self) -> Task<Message> {
+        if self.page == Page::DesktopProfiles && self.profiles.studio.is_some() {
+            return self.update_profiles(super::profiles::Message::Studio(
+                super::profiles::studio::Edit::Undo,
+            ));
+        }
         if self.page.edits_bars() && self.desktop.items_held() {
             self.desktop.update(super::desktop::Message::Discard);
             self.status = "Undid the item change".into();
