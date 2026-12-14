@@ -74,7 +74,7 @@ fn photo(page: Page) -> Option<Handle> {
 
 // Give cover photos their own render layer. The software renderer can otherwise
 // paint the cropped edges over neighboring cards.
-fn cover<'a>(handle: Handle, width: Length, height: f32, radius: f32) -> Element<'a, Message> {
+pub(super) fn cover<'a>(handle: Handle, width: Length, height: f32, radius: f32) -> Element<'a, Message> {
     let art = cosmic::widget::image(handle)
         .width(Length::Fill)
         .height(height)

@@ -1514,7 +1514,7 @@ impl Wizard {
 /// being recomputed for the wallpaper it just set, as Setups does.
 /// Whether setup gives the edge menu its first-setup handle: on a first
 /// setup, while nobody has changed the menu.
-fn new_edge_menu(config: &crate::config::Config) -> bool {
+pub(super) fn new_edge_menu(config: &crate::config::Config) -> bool {
     !config.onboarded && config.edge_menu.is_default()
 }
 

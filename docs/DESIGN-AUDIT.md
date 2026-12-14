@@ -23,3 +23,9 @@ The starting point was commit `06375b3e8`. The [earlier interaction review](DESK
 ## Verification
 
 Check first use, repeat use, cancel, Undo, existing preferences and the native shell fallback. Compare captures at both window sizes. Exercise the shader in software Vulkan and verify that still glass needs no idle animation.
+
+### First launch
+
+The welcome card uses the existing illustration at a 2:1 aspect ratio, with high-contrast type beside the bird and both actions visible. Step progress is legible without relying on color. Gallery cards use explicit tracks and tell people what the look contains. A fixed selection label follows the choice. The review now shows the sharing switch, its full disclosure and the startup choice beside the proposed desktop. It also previews the edge menu handle. The default choices and the transaction boundary are unchanged.
+
+The second pass caught a bird cropped too close to the right edge and the last line of the disclosure hiding under the footer. A regression test checks 820 × 552, 1024 × 674 and 1280 × 752 content areas. At 820 pixels wide, three looks fit per row. The first focused run after these fixes passed 42 setup and Settings tests.

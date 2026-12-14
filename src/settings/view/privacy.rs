@@ -8,7 +8,7 @@ impl Settings {
     pub(in crate::settings) fn usage_control(&self) -> Element<'_, Message> {
         // What is shared is consent text: always on screen, never behind "?".
         let mut controls = vec![split(
-            detail_state("Share usage data", USAGE_SHARED),
+            label("Share usage data", BODY, FG),
             container(
                 toggler(self.usage_enabled)
                     .on_toggle_maybe((!self.usage_busy).then_some(Message::ShareUsage)),
@@ -16,6 +16,9 @@ impl Settings {
             .id(cosmic::widget::Id::new("share-usage-data"))
             .into(),
         )];
+        // Use the entire width for disclosure, and keep its switch aligned
+        // to the title when the text spans several lines.
+        controls.push(label(USAGE_SHARED, CAPTION, MUTED));
         if self.usage_busy {
             controls.push(label("Saving…", 12., MUTED));
         }

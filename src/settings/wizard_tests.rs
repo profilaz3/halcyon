@@ -2117,7 +2117,7 @@ fn on03_look_names_style_and_accent(size: Size) {
     assert_eq!(step(&app), wizard::Step::Look);
     native.text_bounds(
         app.settings_view(),
-        "A look sets your wallpaper, light or dark mode, COSMIC accent colors, dock and panel shape, and a set of widgets. You can change the dock, panel and widgets next.",
+        "A look pairs your wallpaper and widgets with light or dark mode and a COSMIC accent. Adjust the dock, panel and widgets next.",
     );
     reveal(&mut app, &mut native, "wizard-look-calm");
     click(&mut app, &mut native, "wizard-look-calm");
@@ -2482,4 +2482,76 @@ fn h6_apply_starts_the_widgets_and_closing_the_ending_finishes_setup() {
     assert_eq!(wizard.step, wizard::Step::Done);
     assert!(wizard.undone);
     native.text_bounds(app.settings_view(), "Your desktop is back as it was");
+}
+
+/// A 600px window can have just 552px below the native title bar.
+/// The setup actions and data choice cannot depend on scrolling to the end.
+#[test]
+fn first_run_uses_the_full_gallery_and_keeps_both_switches_above_apply() {
+    if child("first_run_uses_the_full_gallery_and_keeps_both_switches_above_apply") {
+        return;
+    }
+    seed_desktop();
+    for (width, height, cols) in [(820., 552., 3), (1024., 674., 4), (1280., 752., 4)] {
+        let (mut app, mut native) = open(Size::new(width, height));
+        let art = native.bounds(app.settings_view(), "wizard-welcome-art");
+        for id in ["wizard-start", "wizard-leave"] {
+            let b = native.bounds(app.settings_view(), id);
+            assert!(
+                art.contains(b.center()) && b.y + b.height < height,
+                "{id}: {b:?}"
+            );
+        }
+        native.capture(
+            app.settings_view(),
+            &cosmic::Theme::light(),
+            &format!("welcome-light-{width}"),
+        );
+        click(&mut app, &mut native, "wizard-start");
+        let first = native.bounds(app.settings_view(), "wizard-look-current");
+        let last = native.bounds(
+            app.settings_view(),
+            if cols == 3 {
+                "wizard-look-calm"
+            } else {
+                "wizard-look-evening"
+            },
+        );
+        assert_eq!(first.y, last.y, "gallery lost a column at {width}");
+        assert!(
+            last.x + last.width > width - 147.,
+            "gallery left a blank gutter at {width}"
+        );
+        click(&mut app, &mut native, "wizard-look-calm");
+        native.text_bounds(app.settings_view(), "Selected · Slow morning");
+        for _ in 0..3 {
+            click(&mut app, &mut native, "wizard-next");
+        }
+        assert_eq!(step(&app), wizard::Step::Ready);
+        let apply = native.bounds(app.settings_view(), "wizard-apply");
+        for id in ["wizard-startup", "share-usage-data"] {
+            let b = native.bounds(app.settings_view(), id);
+            assert!(
+                b.y > 0. && b.y + b.height < apply.y,
+                "{id}: {b:?} / {apply:?}"
+            );
+        }
+        let disclosure = native.text_bounds(app.settings_view(), view::USAGE_SHARED);
+        assert!(
+            disclosure.y + disclosure.height < apply.y - 12.,
+            "truncated disclosure at {width}: {disclosure:?} / {apply:?}"
+        );
+        native.capture(
+            app.settings_view(),
+            &cosmic::Theme::dark(),
+            &format!("setup-review-{width}"),
+        );
+        native.capture(
+            app.settings_view(),
+            &cosmic::Theme::light(),
+            &format!("setup-review-light-{width}"),
+        );
+        assert!(Config::load().appearance.family.is_none());
+        let _ = app.update(Message::Wizard(wizard::Message::Cancel));
+    }
 }

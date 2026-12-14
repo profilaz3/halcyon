@@ -274,7 +274,11 @@ impl Settings {
             );
         }
         let mut preview = vec![
-            self.wizard_widget_preview(wizard, if compact { 180. } else { self.wizard_preview_height() }),
+            self.wizard_widget_preview(
+                wizard,
+                self.wizard_preview_height()
+                    .min(if compact { 228. } else { 340. }),
+            ),
             container(words(CAPTION, 12., SOFT))
                 .width(Length::Fill)
                 .center_x(Length::Fill)
