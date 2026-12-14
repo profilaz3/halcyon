@@ -283,6 +283,19 @@ impl Draft {
         self.arrange_target();
         self.edit();
     }
+    /// Project a preset, preserving the display the person is previewing.
+    /// A fresh draft already has the layout's order. This is a pending
+    /// placement, not a manual reorder (which would pin it across looks).
+    pub(super) fn use_look(&mut self, current: &Self, includes_layout: bool) {
+        self.display = current.display.clone();
+        self.target = current.target.clone();
+        if includes_layout {
+            self.order = self.active().iter().map(|w| w.key().to_owned()).collect();
+            self.pending = true;
+            self.arrange_target();
+        }
+    }
+
     pub fn reset_order(&mut self, visible: &[Widget]) {
         self.undo = Some((
             self.order.clone(),

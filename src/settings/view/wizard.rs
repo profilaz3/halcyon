@@ -310,9 +310,9 @@ impl Settings {
         let installation = &self.desktop.islands.installation;
         let missing = !installation.installed() && !matches!(installation, Installation::Pending);
         let caption = if installation.installed() {
-            "Available after you sign out and back in."
+            "Islands will be ready at your next sign-in."
         } else if missing {
-            "Needs the Islands panel, which isn’t installed."
+            "The Islands panel isn’t installed."
         } else {
             "Checking for the Islands panel…"
         };
@@ -892,7 +892,9 @@ impl Settings {
             .spacing(8)
             .align_x(Alignment::Center)
             .into(),
-            column::with_children(controls).spacing(12).into(),
+            column::with_children(controls)
+                .spacing(if self.window.height <= 660. { 6 } else { 12 })
+                .into(),
             [300., 340.],
             true,
         )

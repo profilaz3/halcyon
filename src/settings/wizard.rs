@@ -1023,38 +1023,43 @@ impl Wizard {
                 if let Some(preset) = self.look.and_then(profiles::preset) {
                     let result = (|| -> Result<widgets::Draft, String> {
                         let raw = widgets::raw()?;
+                        let preset = if let Some(store) = store {
+                            profiles::fitted(
+                                preset,
+                                config,
+                                &crate::desktop::wallpaper::bundled_dir(store),
+                                self.islands_available,
+                            )
+                        } else {
+                            preset
+                        };
+                        let Some(layout) = preset.profile.widget_layout else {
+                            // Color-only looks don't reveal hidden cards or
+                            // rearrange the current desktop.
+                            let mut draft = widgets::Draft::new(config, &raw, &self.geometry);
+                            draft.use_look(&self.widgets, false);
+                            return Ok(draft);
+                        };
                         let mut projected =
                             serde_json::to_value(config).map_err(|e| e.to_string())?;
-                        if let Some(layout) = preset.profile.widget_layout {
-                            for field in crate::desktop::store::widget::fields(
-                                crate::desktop::store::widget::WidgetGroup::Layout,
-                            ) {
-                                if let Some(value) =
-                                    crate::desktop::store::widget::get(&layout, field.pointer)
-                                {
-                                    crate::desktop::store::widget::put(
-                                        &mut projected,
-                                        field.pointer,
-                                        Some(value),
-                                    )?;
-                                }
+                        for field in crate::desktop::store::widget::fields(
+                            crate::desktop::store::widget::WidgetGroup::Layout,
+                        ) {
+                            if let Some(value) =
+                                crate::desktop::store::widget::get(&layout, field.pointer)
+                            {
+                                crate::desktop::store::widget::put(
+                                    &mut projected,
+                                    field.pointer,
+                                    Some(value),
+                                )?;
                             }
                         }
                         projected["widgets_visible"] = true.into();
                         let projected = crate::config::check_config_value(&projected)?;
                         let geometry = crate::layout_state::read(&projected);
                         let mut draft = widgets::Draft::new(&projected, &raw, &geometry);
-                        draft.display = self.widgets.display.clone();
-                        draft.target = self.widgets.target.clone();
-                        let visible = draft
-                            .plan(
-                                &projected,
-                                self.geometry.clone(),
-                                &self.displays,
-                                self.insets_for(&self.geometry),
-                            )
-                            .visible;
-                        draft.reset_order(&visible);
+                        draft.use_look(&self.widgets, true);
                         Ok(draft)
                     })();
                     match result {

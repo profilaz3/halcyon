@@ -2045,10 +2045,7 @@ fn on07_on08_bars_and_review(size: Size) {
         click(&mut app, &mut native, "wizard-next");
         assert_eq!(step(&app), wizard::Step::Bars);
         let _ = app.update(Message::Wizard(wizard::Message::KeepBars(false)));
-        native.text_bounds(
-            app.settings_view(),
-            "Needs the Islands panel, which isn’t installed.",
-        );
+        native.text_bounds(app.settings_view(), "The Islands panel isn’t installed.");
         let missing = crate::settings::desktop::islands::MISSING;
         assert!(native.text_all(app.settings_view(), missing).is_empty());
         reveal(&mut app, &mut native, "wizard-islands-why");
@@ -2486,6 +2483,72 @@ fn h6_apply_starts_the_widgets_and_closing_the_ending_finishes_setup() {
 
 /// A 600px window can have just 552px below the native title bar.
 /// The setup actions and data choice cannot depend on scrolling to the end.
+#[test]
+fn switching_looks_replaces_only_automatic_widget_choices() {
+    if child("switching_looks_replaces_only_automatic_widget_choices") {
+        return;
+    }
+    seed_desktop();
+    let (mut app, _) = open(Size::new(820., 552.));
+    let widgets = |app: &Settings| app.wizard.as_ref().unwrap().widgets.clone();
+    let choose = |app: &mut Settings, id| {
+        let _ = app.update(Message::Wizard(wizard::Message::Look(id)));
+        assert!(app.wizard.as_ref().unwrap().error.is_none());
+    };
+    let original = widgets(&app);
+    choose(&mut app, "evening");
+    assert!(widgets(&app).selected(Widget::Music));
+    choose(&mut app, "calm");
+    let calm = widgets(&app);
+    assert!(calm.selected(Widget::Notes) && !calm.selected(Widget::Music));
+    assert!(calm.pending && !calm.customized && !calm.can_undo());
+    let _ = app.update(Message::Wizard(wizard::Message::KeepCurrent));
+    assert_eq!(widgets(&app).active(), original.active());
+    assert!(!widgets(&app).pending);
+
+    choose(&mut app, "calm");
+    choose(&mut app, "violet-hour");
+    assert_eq!(widgets(&app).active(), original.active());
+    assert!(
+        !widgets(&app).pending,
+        "a color-only look must not rearrange widgets"
+    );
+
+    choose(&mut app, "calm");
+    let _ = app.update(Message::Wizard(wizard::Message::Widget(Widget::Music)));
+    let mine = widgets(&app);
+    assert!(mine.customized && mine.selected(Widget::Music));
+    choose(&mut app, "evening");
+    assert_eq!(widgets(&app).active(), mine.active());
+    let _ = app.update(Message::Wizard(wizard::Message::UseSetupWidgets));
+    assert!(!widgets(&app).customized);
+    choose(&mut app, "calm");
+    assert_eq!(widgets(&app).active(), calm.active());
+}
+
+#[test]
+fn compact_setup_fits_the_last_dock_choice_and_explains_islands() {
+    if child("compact_setup_fits_the_last_dock_choice_and_explains_islands") {
+        return;
+    }
+    seed_desktop();
+    let size = Size::new(820., 552.);
+    let (mut app, mut native) = open(size);
+    app.desktop.islands.installation = crate::desktop::islands::Installation::Absent;
+    click(&mut app, &mut native, "wizard-start");
+    click(&mut app, &mut native, "wizard-look-calm");
+    click(&mut app, &mut native, "wizard-next");
+    click(&mut app, &mut native, "wizard-bars-custom");
+    let last = native.bounds(app.settings_view(), "wizard-dock-hides");
+    let next = native.bounds(app.settings_view(), "wizard-next");
+    assert!(last.y + last.height + 12. <= next.y, "{last:?} vs {next:?}");
+    click(&mut app, &mut native, "wizard-islands-why");
+    native.text_bounds(
+        app.settings_view(),
+        crate::settings::desktop::islands::MISSING,
+    );
+}
+
 #[test]
 fn changing_gallery_columns_keeps_buttons_and_the_selected_look() {
     if child("changing_gallery_columns_keeps_buttons_and_the_selected_look") {
