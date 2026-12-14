@@ -5,6 +5,7 @@ use cosmic::widget::{canvas, image::Handle};
 use std::sync::OnceLock;
 
 mod scenes;
+pub(super) use scenes::schedule_scene;
 
 fn gradient(left: Color, right: Color) -> Background {
     Background::Gradient(cosmic::iced::Gradient::Linear(

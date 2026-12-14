@@ -125,3 +125,9 @@ The native tests exercised playback, collapse, notifications, replay, calendar, 
 All three styles fit across the compact page and their diagrams follow the chosen edge. The full menu and handle now sit on wallpaper. When widgets are stopped the primary action starts them. Open now works with a manually started process as well as the background service. Preview mode explains why it cannot open the desktop menu.
 
 The 23 checks covered the three service states, emitted commands, menu behavior and Undo. I reviewed the left-hand grid at four columns and the right-hand list. No test started a live service.
+
+### Time of day without a location
+
+The first screen now opens solar, fixed-time and display rules directly. Only sun-based schedules need a city. Opening and cancelling each editor creates no rule. Existing schedules keep their status and priority controls.
+
+Testing a location in a different time zone also exposed a misleading combination of a local clock and a distant city name. The configured view and the next-switch line identify the computer’s time zone. Darker skies sit behind the time labels, with brighter color near the controls. I verified light and dark, both widths, all three draft types, and the widget-only path. Six focused checks passed.

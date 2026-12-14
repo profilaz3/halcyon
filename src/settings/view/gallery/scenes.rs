@@ -40,6 +40,36 @@ fn glyph<'a>(name: &'static str, size: u16) -> Element<'a, Message> {
     }
 }
 
+/// Illustrate the trigger without implying a rule is already enabled.
+pub(in crate::settings::view) fn schedule_scene(
+    kind: crate::settings::automation::Kind,
+    h24: bool,
+) -> Element<'static, Message> {
+    use crate::settings::automation::Kind;
+    let (name, mark) = match kind {
+        Kind::Solar => ("halcyon-rose", glyph("weather-clear-symbolic", 24)),
+        Kind::Schedule => (
+            "halcyon-evening",
+            label(if h24 { "19:00" } else { "7:00 PM" }, 19., Color::WHITE),
+        ),
+        Kind::Display => ("halcyon-focus", glyph("video-display-symbolic", 24)),
+    };
+    let badge = plate(container(mark).padding([7, 11]).into(), 12.);
+    let badge = container(badge).center(Length::Fill);
+    const HEIGHT: f32 = 74.;
+    match super::super::profiles::bundled_handle(name) {
+        Some(art) => stack(vec![
+            super::cover(art, Length::Fill, HEIGHT, 9.),
+            badge.into(),
+        ])
+        .width(Length::Fill)
+        .height(HEIGHT)
+        .clip(true)
+        .into(),
+        None => badge.height(HEIGHT).into(),
+    }
+}
+
 pub(super) fn scene<'a>(page: Page, width: Length, h: f32) -> Option<Element<'a, Message>> {
     let bg = match page {
         Page::DesktopDock => "halcyon-calm",

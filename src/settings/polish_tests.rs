@@ -1529,11 +1529,11 @@ fn time_of_day_without_a_city_asks_for_it_once() {
     let mut app = open_isolated_editor(&root);
     send_settings(&mut app, Message::Page(Page::DesktopAutomation));
     let line =
-        "Choose a city so Halcyon knows when sunrise and sunset are. Until then, nothing switches.";
+        "Choose a city to follow the sun. Fixed times and screen changes work without one.";
     for size in [Size::new(820., 600.), Size::new(1280., 800.)] {
         send_settings(&mut app, Message::Resized(size));
-        let mut native = crate::native_test::Native::new(size);
-        // One first step: the city search and one line.
+        let mut native = crate::native_test::Native::new(Size::new(size.width, size.height - 48.));
+        // One explanation and a direct entry for each supported trigger.
         native.bounds(app.settings_view(), "time-of-day-first-step");
         native.bounds(app.settings_view(), "solar-city-search");
         native.text_bounds(app.settings_view(), line);
@@ -1556,7 +1556,20 @@ fn time_of_day_without_a_city_asks_for_it_once() {
         // Widget styles work without a city, so the choice that leads to
         // them stays.
         native.bounds(app.settings_view(), "time-of-day-mode");
-        // Set times and screens work without a city, so they stay.
+        let viewport = native.bounds(app.settings_view(), "settings-viewport");
+        for action in [
+            "automation-add-solar",
+            "automation-add-time",
+            "automation-add-display",
+            "solar-city-search",
+            "time-of-day-mode",
+        ] {
+            let b = native.bounds(app.settings_view(), action);
+            assert!(
+                b.x + b.width <= size.width && b.y + b.height <= viewport.y + viewport.height,
+                "{action} {b:?} {viewport:?}"
+            );
+        }
         assert!(
             !native
                 .text_all(app.settings_view(), "Set times and screens")
@@ -1567,6 +1580,18 @@ fn time_of_day_without_a_city_asks_for_it_once() {
             &mut native,
             &format!("time-of-day-no-city-{}", size.width),
         );
+    }
+    // Opening an editor is a preview, never a silent first rule or city.
+    let mut native = crate::native_test::Native::new(Size::new(1280., 752.));
+    for (key, kind) in [
+        ("time", automation::Kind::Schedule),
+        ("display", automation::Kind::Display),
+        ("solar", automation::Kind::Solar),
+    ] {
+        native_click(&mut app, &mut native, &format!("automation-add-{key}"));
+        assert_eq!(app.automation.draft.as_ref().unwrap().kind, kind);
+        send_settings(&mut app, Message::Automation(automation::Message::Cancel));
+        assert!(app.automation.settings().unwrap().rules.is_empty());
     }
     // Set times and screens still switch without a city, so the line says
     // that instead when one of them is on.
@@ -1590,7 +1615,7 @@ fn time_of_day_without_a_city_asks_for_it_once() {
     let qualified = "Choose a city so Halcyon knows when sunrise and sunset are. Until then, only set times and screens switch.";
     for size in [Size::new(820., 600.), Size::new(1280., 800.)] {
         send_settings(&mut app, Message::Resized(size));
-        let mut native = crate::native_test::Native::new(size);
+        let mut native = crate::native_test::Native::new(Size::new(size.width, size.height - 48.));
         native.text_bounds(app.settings_view(), qualified);
         assert!(native.text_all(app.settings_view(), line).is_empty());
         capture_both(
@@ -1617,11 +1642,15 @@ fn time_of_day_without_a_city_asks_for_it_once() {
     );
     for size in [Size::new(820., 600.), Size::new(1280., 800.)] {
         send_settings(&mut app, Message::Resized(size));
-        let mut native = crate::native_test::Native::new(size);
+        let mut native = crate::native_test::Native::new(Size::new(size.width, size.height - 48.));
         assert!(
             native
                 .try_bounds(app.settings_view(), "time-of-day-first-step")
                 .is_none()
+        );
+        native.text_bounds(
+            app.settings_view(),
+            "Sydney · Times use this computer’s time zone",
         );
         for id in ["time-of-day-mode", "automation-shades"] {
             native.bounds(app.settings_view(), id);

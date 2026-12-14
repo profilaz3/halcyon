@@ -93,7 +93,7 @@ impl Settings {
         } else {
             heading(
                 "Time of day",
-                "Your look, or just your widgets' style, switches on its own through the day.",
+                "Switch looks or widget styles by time of day or when a screen connects.",
             )
         };
         let mut items = vec![split(title, store_pill(editor.store(), accent))];
@@ -129,12 +129,14 @@ impl Settings {
         // of the day; choosing what a part of the day uses turns it on.
         let widgets = self.time_widget_mode(&settings);
         let source = self.day_source(&settings);
-        if self.automation.solar.city(source).is_err() {
-            // Sun times need a city, so finding it is the one first step.
-            // A switch with nothing to switch would only repeat that. What
-            // works without a city stays: the widget styles (set and shown
-            // by hand) and, below, set times and screens.
-            if !settings.rules.is_empty() {
+        let missing_city = self.automation.solar.city(source).is_err();
+        let new_schedule = missing_city && settings.rules.is_empty();
+        if missing_city {
+            // A city is needed for solar events only. Expose the clock and
+            // display paths before asking for a location on an empty page.
+            if new_schedule {
+                items.push(self.schedule_starters());
+            } else {
                 items.push(self.automation_status(&settings));
             }
             items.push(
@@ -165,11 +167,13 @@ impl Settings {
                 )],
             ));
         }
-        items.push(self.disclosure(
-            "automation-more",
-            "Set times and screens",
-            self.automation_rules(&settings),
-        ));
+        if !new_schedule {
+            items.push(self.disclosure(
+                "automation-more",
+                "Set times and screens",
+                self.automation_rules(&settings),
+            ));
+        }
         if !editor.state.recent.is_empty() {
             items.push(self.disclosure(
                 "automation-recent",
@@ -178,6 +182,59 @@ impl Settings {
             ));
         }
         column::with_children(items).spacing(16).into()
+    }
+
+    fn schedule_starters(&self) -> Element<'static, Message> {
+        let enabled = self.automation.writable() && !self.native_busy;
+        let tiles = [
+            (
+                Kind::Solar,
+                "solar",
+                "At sunrise or sunset",
+                "Uses your city",
+            ),
+            (
+                Kind::Schedule,
+                "time",
+                "At a set time",
+                "Choose days and a time",
+            ),
+            (
+                Kind::Display,
+                "display",
+                "When a display connects",
+                "Choose a screen",
+            ),
+        ]
+        .into_iter()
+        .map(|(kind, key, title, hint)| {
+            button::custom(
+                column::with_children(vec![
+                    gallery::schedule_scene(kind, self.h24()),
+                    container(
+                        column::with_children(vec![label(title, 14., FG), label(hint, 12., MUTED)])
+                            .spacing(2),
+                    )
+                    .padding([3, 5])
+                    .into(),
+                ])
+                .spacing(5),
+            )
+            .name(format!("{title}, {hint}"))
+            .id(cosmic::widget::Id::new(format!("automation-add-{key}")))
+            .class(profiles::tile_style(false, self.settings_accent()))
+            .on_press_maybe(enabled.then_some(edit(Edit::New(kind))))
+            .width(Length::Fill)
+            .padding(7)
+            .into()
+        })
+        .collect::<Vec<_>>();
+        column::with_children(vec![
+            label("Set times and screens", 16., FG),
+            row::with_children(tiles).spacing(10).into(),
+        ])
+        .spacing(8)
+        .into()
     }
 
     /// Widget style only when the daily slots say so; the chosen mode otherwise.
@@ -295,17 +352,19 @@ impl Settings {
                 _ => "Look unavailable",
             })
             .width(Length::Fill);
-            let (top, bottom, ink) = match phase {
-                // Deep enough that white text and the picker stay readable.
-                Phase::Day => ((0.16, 0.45, 0.78), (0.38, 0.66, 0.90), Color::WHITE),
-                Phase::Evening => ((0.45, 0.33, 0.62), (0.96, 0.62, 0.42), Color::WHITE),
-                Phase::Night => ((0.05, 0.07, 0.16), (0.16, 0.18, 0.36), Color::WHITE),
+            // Keep the text against a deep sky, with the light at the
+            // horizon behind the opaque picker.
+            let (top, sky, horizon) = match phase {
+                Phase::Day => ([17, 58, 103], [30, 91, 139], [92, 180, 185]),
+                Phase::Evening => ([51, 35, 86], [113, 64, 104], [222, 124, 78]),
+                Phase::Night => ([13, 20, 44], [29, 40, 82], [78, 76, 142]),
             };
+            let color = |[r, g, b]: [u8; 3]| Color::from_rgb8(r, g, b);
             tiles.push(
                 container(
                     column::with_children(vec![
-                        label(phase.title(), 17., ink),
-                        label(starts, 12., Color { a: 0.8, ..ink }),
+                        label(phase.title(), 17., Color::WHITE),
+                        label(starts, 12., Color::WHITE),
                         cosmic::iced::widget::space().height(Length::Fill).into(),
                         // A theme-coloured plate keeps the picker's text
                         // readable on every sky, in light and dark.
@@ -317,10 +376,7 @@ impl Settings {
                             .class(cosmic::theme::Container::custom(|theme| {
                                 let base: Color = theme.cosmic().background(theme.transparent).base.into();
                                 cosmic::iced::widget::container::Style {
-                                    background: Some(Background::Color(Color {
-                                        a: 0.82,
-                                        ..base
-                                    })),
+                                    background: Some(Background::Color(Color { a: 1., ..base })),
                                     border: Border {
                                         radius: 8.into(),
                                         ..Default::default()
@@ -339,8 +395,9 @@ impl Settings {
                     cosmic::iced::widget::container::Style {
                         background: Some(Background::Gradient(
                             cosmic::iced::gradient::Linear::new(std::f32::consts::PI)
-                                .add_stop(0., Color::from_rgb(top.0, top.1, top.2))
-                                .add_stop(1., Color::from_rgb(bottom.0, bottom.1, bottom.2))
+                                .add_stop(0., color(top))
+                                .add_stop(0.56, color(sky))
+                                .add_stop(1., color(horizon))
                                 .into(),
                         )),
                         border: Border {
@@ -430,7 +487,7 @@ impl Settings {
                 Source::Manual
             };
             let next = if editor.solar.city(source).is_ok() {
-                "Choose what a part of the day uses below to turn this on"
+                "Choose a look or widget style below to turn on automatic switching."
             } else {
                 "Add where you are to begin"
             };
@@ -729,15 +786,14 @@ impl Settings {
         let now = chrono::Utc::now();
         let text = match solar::next(context, source, event, days, now) {
             Some(at) => format!(
-                "{} · {} · {} ({})",
+                "{} in {} · {} on this computer",
                 event.title(),
+                city.name,
                 words::when(
                     at.with_timezone(&Local).naive_local(),
                     now.with_timezone(&Local).naive_local(),
                     self.h24()
-                ),
-                city.name,
-                city.timezone.as_deref().unwrap_or("")
+                )
             ),
             None => format!(
                 "{} · no {} in the next 8 days",
@@ -788,9 +844,18 @@ impl Settings {
         let context = &self.automation.solar;
         let summary = match context.city(source) {
             Ok(city) if source == Source::Weather => {
-                detail_state("Where you are", format!("{}, same as Weather", city.name))
+                detail_state("Where you are", format!("{} from Weather · Times use this computer’s time zone", city.name))
             }
-            Ok(city) => detail_state("Where you are", city.name.clone()),
+            Ok(city) => detail_state("Where you are", format!("{} · Times use this computer’s time zone", city.name)),
+            Err(reason) if reason.starts_with("Choose a city")
+                && self.automation.draft.is_none()
+                && self.automation.settings().is_ok_and(|settings| settings.rules.is_empty()) =>
+            {
+                detail_state(
+                    "Where you are",
+                    "Choose a city to follow the sun. Fixed times and screen changes work without one.",
+                )
+            }
             Err(reason) if reason.starts_with("Choose a city") => detail_state(
                 "Where you are",
                 format!(
