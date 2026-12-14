@@ -479,6 +479,9 @@ async fn run_owned(
             let width = stdout.read_u32_le().await.ok()?;
             let height = stdout.read_u32_le().await.ok()?;
             let bounds = match kind {
+                // The public PNG worker renders the full export. Only the
+                // backdrop used in Settings needs a first-frame GPU upload.
+                Kind::Scene if shared => super::SCENE,
                 Kind::Scene => SETTINGS_SCENE,
                 Kind::Thumbnail => super::THUMB,
                 Kind::Wallpaper(size) => (size[0], size[1]),
