@@ -742,6 +742,7 @@ mod tests {
             widgets: Widget::ALL
                 .into_iter()
                 .map(|w| crate::layout_state::WidgetGeometry {
+                    presence: None,
                     key: w.key().into(),
                     size: [320., 180.],
                     natural_size: Some([320., 180.]),

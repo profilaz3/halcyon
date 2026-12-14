@@ -18,8 +18,22 @@ pub fn next_generation() -> u64 {
     GENERATION.fetch_add(1, Ordering::Relaxed) + 1
 }
 
+/// Published by the desktop alongside geometry. A projection, an older
+/// desktop or a disabled card has no live state. No widget contents travel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Presence {
+    Shown,
+    WaitingForMusic,
+    NeedsSetup,
+    DisplayUnavailable,
+    NoRoom,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WidgetGeometry {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub presence: Option<Presence>,
     pub key: String,
     pub size: [f32; 2],
     #[serde(default)]
@@ -196,6 +210,7 @@ fn fallback(config: &Config) -> Snapshot {
         widgets: Widget::ALL
             .into_iter()
             .map(|widget| WidgetGeometry {
+                presence: None,
                 natural_size: None,
                 key: widget.key().into(),
                 size: match widget {

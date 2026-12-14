@@ -73,33 +73,13 @@ pub(super) fn section<'a>(items: Vec<Element<'a, Message>>) -> Element<'a, Messa
     )
 }
 
-fn widget_page(widget: Widget) -> Page {
-    match widget {
-        Widget::Calendar => Page::Calendar,
-        Widget::Clock => Page::Clock,
-        Widget::Weather => Page::Weather,
-        Widget::Devbox => Page::Devbox,
-        Widget::Projects => Page::Projects,
-        Widget::Glance => Page::Glance,
-        Widget::Music => Page::Music,
-        Widget::Notes => Page::Notes,
-        Widget::Focus => Page::Focus,
-        Widget::Devices => Page::Devices,
-        Widget::Messages => Page::Messages,
-        Widget::Folder => Page::Folder,
-        Widget::Markets => Page::Markets,
-        Widget::Tiles => Page::Tiles,
-    }
-}
-
 impl Settings {
     pub(super) fn widget_heading(
         &self,
         widget: Widget,
         title: &'static str,
     ) -> Element<'_, Message> {
-        let combined = self.config.glance.enabled
-            && matches!(widget, Widget::Clock | Widget::Weather | Widget::Calendar);
+        let status = self.widget_status(widget);
         // Every widget page says in one line what the widget is for.
         let blurb = match widget {
             Widget::Clock => "The time and date on your desktop.",
@@ -117,29 +97,27 @@ impl Settings {
             Widget::Projects => "For people who write code: what changed in each project.",
             Widget::Devbox => "How busy your computer is.",
         };
-        let header = split(
-            heading(title, blurb),
+        let selected = self.config.widget_selected(widget);
+        let caption = if selected && !self.canvas_visible() {
+            format!("{blurb}  ·  {}", status.text)
+        } else {
+            blurb.to_owned()
+        };
+        split(
+            heading(title, &caption),
             row::with_children(vec![
-                label(
-                    if !self.config.widgets_visible {
-                        "All widgets are hidden"
-                    } else if combined {
-                        "Part of Daily overview"
-                    } else {
-                        "Show on desktop"
-                    },
-                    12.,
-                    MUTED,
-                ),
-                toggler(self.config.widget_selected(widget))
+                status.button(widget, self.busy),
+                label(if self.config.widget_host(widget) != widget {
+                    "Show in Daily overview"
+                } else { "Show on desktop" }, 12., MUTED),
+                toggler(selected)
                     .on_toggle(move |visible| Message::Widget(widget, visible))
                     .into(),
             ])
             .spacing(8)
             .align_y(Alignment::Center)
             .into(),
-        );
-        header
+        )
     }
 
     /// Selection is independent of the desktop's global visibility. Daily overview
@@ -251,50 +229,26 @@ impl Settings {
             ),
         ]
     }
-    /// What a widget still needs before it shows your own data, as the
-    /// Widgets list and Daily overview say it; empty when it is ready.
-    fn widget_readiness(&self, widget: Widget) -> &'static str {
-        if widget == Widget::Notes && self.tools.unsaved() {
-            "Unsaved note"
-        } else if widget == Widget::Calendar && !self.calendar.connection.connected() {
-            "Connect your calendar"
-        } else if widget == Widget::Weather && self.config.location.is_none() {
-            "Choose a city"
-        } else if widget == Widget::Projects && self.config.project_roots.is_empty() {
-            "Choose folders"
-        } else {
-            ""
-        }
-    }
     fn widget_list_row(&self, widget: Widget) -> Element<'_, Message> {
         let on = self.config.widget_selected(widget);
-        let inside = self.config.glance.enabled
-            && matches!(widget, Widget::Clock | Widget::Weather | Widget::Calendar);
-        let readiness = self.widget_readiness(widget);
-        let status = if widget == Widget::Glance {
-            if self.config.glance.enabled {
-                "One card instead of separate Clock, Weather and Calendar".to_string()
-            } else {
-                "Put Clock, Weather and Calendar in one card".to_string()
-            }
-        } else if inside {
-            if readiness.is_empty() {
-                "Part of Daily overview".to_string()
-            } else {
-                format!("Part of Daily overview. {readiness}")
-            }
+        let status = self.widget_status(widget);
+        let toggle = toggler(on).on_toggle(move |value| Message::Widget(widget, value));
+        // Keep the action, disclosure and switch columns aligned even
+        // when the switch's own label is the action.
+        let id = cosmic::widget::Id::new(format!("widget-toggle-{}", widget.key()));
+        let controls: Element<'_, Message> = if on {
+            row::with_children(vec![
+                container(status.button(widget, self.busy)).center_x(112.).into(),
+                container(toggle.width(Length::Shrink)).id(id).into(),
+            ]).spacing(16).align_y(Alignment::Center).into()
         } else {
-            readiness.to_string()
+            container(toggle.label("Show").width(176.)).id(id).into()
         };
         row::with_children(vec![
             button::custom(
                 row::with_children(vec![
                     icon::from_name(widget.icon()).size(20).icon().into(),
-                    if widget == Widget::Glance {
-                        detail(widget.title(), status)
-                    } else {
-                        detail_state(widget.title(), status)
-                    },
+                    detail_state(widget.title(), status.text.clone()),
                     icon::from_name("go-next-symbolic").size(16).icon().into(),
                 ])
                 .spacing(14)
@@ -307,14 +261,9 @@ impl Settings {
             .class(nav_style(false, self.settings_accent()))
             .padding([4, 0])
             .width(Length::Fill)
-            .on_press(Message::Page(widget_page(widget)))
+            .on_press(Message::Page(crate::settings::navigation::widget_page(widget)))
             .into(),
-            container(toggler(on).on_toggle(move |value| Message::Widget(widget, value)))
-                .id(cosmic::widget::Id::new(format!(
-                    "widget-toggle-{}",
-                    widget.key()
-                )))
-                .into(),
+            container(slot(controls)).align_right(176.).into(),
         ])
         .spacing(18)
         .align_y(Alignment::Center)

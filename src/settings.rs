@@ -899,6 +899,8 @@ pub enum Message {
     /// A widget page's Move or resize: the editor on the desktop with this
     /// widget picked, or this page's own when the desktop can't open it.
     ArrangeWidget(Widget),
+    /// Highlight only a card the desktop is currently showing.
+    LocateWidget(Widget),
     /// The desktop couldn't open its editor for this widget: move it here.
     ArrangeWidgetHere(Widget, String),
     OpenDesktop(&'static str),
@@ -1256,6 +1258,7 @@ pub struct Settings {
     folder_typing: bool,
     service: ServiceState,
     service_known: bool,
+    service_unavailable: bool,
     busy: bool,
     status: String,
     error: bool,
@@ -1589,6 +1592,7 @@ impl cosmic::Application for Settings {
             folder_typing: false,
             service: ServiceState::default(),
             service_known: false,
+            service_unavailable: false,
             busy: false,
             status: page.save_hint().into(),
             error: false,
@@ -1614,7 +1618,7 @@ impl cosmic::Application for Settings {
             .main_window_id()
             .map(|id| app.set_window_title("Halcyon".into(), id))
             .unwrap_or_else(Task::none);
-        let service = if matches!(page, Page::General | Page::Overview | Page::Home) {
+        let service = if observes_widgets(page) {
             service_task()
         } else {
             Task::none()
@@ -4284,7 +4288,9 @@ impl Settings {
                     reveal,
                     navigation::reveal_in_sidebar(page),
                     changes,
-                    if matches!(page, Page::General | Page::Overview | Page::Home) {
+                    if matches!(page, Page::General | Page::Overview | Page::Home)
+                        || (navigation::widget_of(page).is_some() && !self.service_known)
+                    {
                         service_task()
                     } else {
                         Task::none()
@@ -4600,18 +4606,21 @@ impl Settings {
                     true,
                 );
             }
+            Message::LocateWidget(widget) => {
+                if self.busy || self.canvas.is_some() || self.widgets_stopped()
+                    || !self.config.data_visible(widget)
+                {
+                    return Task::none();
+                }
+                self.working("Finding widget…");
+                return desktop_request("locate", "Highlight requested on the desktop", None, false, Some(widget));
+            }
             Message::ArrangeWidget(widget) => {
                 if self.busy || self.canvas.is_some() {
                     return Task::none();
                 }
                 // Combined widgets move as the Daily overview card.
-                let picked = if self.config.glance.enabled
-                    && matches!(widget, Widget::Clock | Widget::Weather | Widget::Calendar)
-                {
-                    Widget::Glance
-                } else {
-                    widget
-                };
+                let picked = self.config.widget_host(widget);
                 // Only a widget the desktop shows can be picked there.
                 if self.widgets_stopped()
                     || !desktop_arrange_available(&self.config)
@@ -5345,9 +5354,11 @@ impl Settings {
                     }
                     self.service = service;
                     self.service_known = true;
+                    self.service_unavailable = false;
                 }
                 Err(error) => {
                     self.service_known = false;
+                    self.service_unavailable = true;
                     self.failed_with(
                         "Halcyon couldn’t check whether the widgets are running.".into(),
                         error,
@@ -5359,7 +5370,7 @@ impl Settings {
                 self.busy = false;
                 // A start or stop is read back on any page, so the "Widgets
                 // aren't running" banner follows at once.
-                let service = matches!(self.page, Page::General | Page::Overview | Page::Home)
+                let service = observes_widgets(self.page)
                     || status == WIDGETS_STARTED
                     || status == WIDGETS_STOPPED;
                 if let Ok(config) = Config::try_load() {
@@ -6821,7 +6832,8 @@ impl Settings {
     /// How often the widgets service is read again: on General, and soon
     /// while a "Widgets aren't running" banner shows.
     fn service_refresh(&self) -> Option<Duration> {
-        if self.widgets_stopped() && matches!(self.page, Page::Home | Page::Overview | Page::DesktopProfiles) {
+        if self.widgets_stopped() && (matches!(self.page, Page::Home | Page::Overview | Page::DesktopProfiles)
+            || navigation::widget_of(self.page).is_some()) {
             Some(Duration::from_secs(5))
         } else if matches!(self.page, Page::Home | Page::General) {
             Some(Duration::from_secs(30))
@@ -7970,11 +7982,19 @@ fn desktop_request(
         let result = tokio::task::spawn_blocking(move || {
             if !isolated {
                 let output = std::process::Command::new("/usr/bin/systemctl")
-                    .args(["--user", "start", crate::paths::SERVICE])
+                    .args([
+                        "--user",
+                        if action == "locate" { "is-active" } else { "start" },
+                        crate::paths::SERVICE,
+                    ])
                     .output()
                     .map_err(|error| format!("Could not show desktop widgets: {error}"))?;
                 if !output.status.success() {
-                    return Err("Could not show desktop widgets. Check the Halcyon service.".into());
+                    return Err(if action == "locate" {
+                        "Widgets are stopped. Start widgets to locate this card."
+                    } else {
+                        "Could not show desktop widgets. Check the Halcyon service."
+                    }.into());
                 }
             }
             let path = path.ok_or_else(|| "Desktop session unavailable".to_string())?;
@@ -8159,6 +8179,10 @@ fn systemctl_steps(steps: Vec<(Vec<&'static str>, &'static str)>) -> Task<Messag
         .reduce(Task::chain)
         .unwrap_or_else(Task::none)
 }
+fn observes_widgets(page: Page) -> bool {
+    matches!(page, Page::General | Page::Overview | Page::Home) || navigation::widget_of(page).is_some()
+}
+
 fn service_task() -> Task<Message> {
     cosmic::task::future(async {
         let result = tokio::task::spawn_blocking(|| {
@@ -8205,6 +8229,7 @@ mod tests {
     use cosmic::iced::advanced::widget::Tree;
     include!("settings/redesign_tests.rs");
     include!("settings/home_tests.rs");
+    include!("settings/widget_recovery_tests.rs");
     include!("settings/product_tests.rs");
     include!("settings/solar_tests.rs");
     include!("settings/adaptive_tests.rs");

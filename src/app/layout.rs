@@ -847,20 +847,70 @@ impl Cards {
             screen: self.screen_size,
             widgets: Widget::ALL
                 .into_iter()
-                .map(|widget| crate::layout_state::WidgetGeometry {
-                    natural_size: Some(self.automatic_size(widget)),
-                    key: widget.key().into(),
-                    size: self.widget_size(widget),
-                    natural_height: if widget == Widget::Glance {
-                        Some(self.glance_automatic_height())
-                    } else {
-                        self.content_height(widget)
-                    },
-                    position: self.placed_position(widget),
+                .map(|widget| {
+                    let position = self.placed_position(widget);
+                    crate::layout_state::WidgetGeometry {
+                        presence: self.presence(widget, position),
+                        natural_size: Some(self.automatic_size(widget)),
+                        key: widget.key().into(),
+                        size: self.widget_size(widget),
+                        natural_height: if widget == Widget::Glance {
+                            Some(self.glance_automatic_height())
+                        } else {
+                            self.content_height(widget)
+                        },
+                        position,
+                    }
                 })
                 .collect(),
             output: None,
         }
+    }
+    fn presence(&self, widget: Widget, position: [f32; 2]) -> Option<crate::layout_state::Presence> {
+        use crate::layout_state::Presence;
+        if !self.config.widget_visible(widget) {
+            None
+        } else if !self.widget_available(widget) {
+            Some(Presence::DisplayUnavailable)
+        } else if widget == Widget::Music && !self.tool_shown(widget) {
+            Some(Presence::WaitingForMusic)
+        } else if position == OFF_DESKTOP {
+            Some(Presence::NoRoom)
+        } else if self.source_needs_setup(widget) {
+            Some(Presence::NeedsSetup)
+        } else {
+            Some(Presence::Shown)
+        }
+    }
+    pub(super) fn source_needs_setup(&self, widget: Widget) -> bool {
+        use crate::messages::State;
+        match widget {
+            Widget::Messages => matches!(self.tools.messages,
+                State::NoService | State::Stopped | State::NoPhone | State::NoSms { .. }),
+            Widget::Markets => matches!(self.tools.markets.problem, Some(crate::markets::Problem::Setup)),
+            Widget::Folder => self.tools.folder.problem.is_some()
+                && self.config.folder.path.as_ref() == Some(&self.tools.folder.source),
+            _ => false,
+        }
+    }
+    /// Publish a single bit of provider readiness only when it changes.
+    /// Phone identifiers, paths and market symbols stay out of the snapshot.
+    pub(super) fn publish_setup_change(&self, widget: Widget, before: bool) -> Task<Message> {
+        if self.config.widget_visible(widget) && self.source_needs_setup(widget) != before {
+            self.publish_widget_layout()
+        } else {
+            Task::none()
+        }
+    }
+    pub(super) fn publish_widget_layout(&self) -> Task<Message> {
+        if !self.output_known || self.selected_output.is_none() {
+            return Task::none();
+        }
+        let snapshot = self.layout_snapshot();
+        let generation = crate::layout_state::next_generation();
+        cosmic::iced::Task::future(async move {
+            crate::layout_state::publish(&snapshot, generation);
+        }).discard()
     }
     pub(super) fn sync_widget_surfaces(&mut self) -> Task<Message> {
         if !self.output_known || self.selected_output.is_none() {
@@ -869,12 +919,7 @@ impl Cards {
         if let Some(config) = self.seed_glance_position() {
             return self.apply_config(config);
         }
-        let snapshot = self.layout_snapshot();
-        let generation = crate::layout_state::next_generation();
-        let publish = cosmic::iced::Task::future(async move {
-            crate::layout_state::publish(&snapshot, generation);
-        })
-        .discard();
+        let publish = self.publish_widget_layout();
         // The pinned layer-shell Size action corrupts the renderer's height.
         // Keep stable surfaces for ordinary edits; recreate only on real size
         // or layout-mode changes, using the correct initial protocol geometry.
@@ -2020,7 +2065,11 @@ impl Cards {
         let mut surface = SctkLayerSurfaceSettings {
             id,
             output: self.widget_layer_output(widget),
-            layer: Layer::Bottom,
+            layer: if self.pin_highlight.is_some_and(|(w, _)| self.surface_of(w) == id) {
+                Layer::Top
+            } else {
+                Layer::Bottom
+            },
             keyboard_interactivity: KeyboardInteractivity::None,
             anchor: Anchor::TOP | Anchor::LEFT,
             exclusive_zone: 0,
@@ -2197,6 +2246,12 @@ impl Cards {
         if self.layout_editor.active {
             return card;
         }
+        // This boundary is shared by individual surfaces and fixed columns.
+        let card = if self.pin_highlight.is_some_and(|(pinned, _)| pinned == widget) {
+            self.pin_outline(card)
+        } else {
+            card
+        };
         mouse_area(card)
             .on_right_press(Message::WidgetMenu(widget))
             .into()
@@ -2503,14 +2558,6 @@ impl Cards {
             return empty_surface();
         }
         let card = self.widget_face(widget);
-        let card = if self
-            .pin_highlight
-            .is_some_and(|(pinned, _)| pinned == widget)
-        {
-            self.pin_outline(card)
-        } else {
-            card
-        };
         let card = if self.interacting_tool == Some(widget) {
             container(card).id("tool-controls").into()
         } else {

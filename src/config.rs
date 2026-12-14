@@ -412,6 +412,14 @@ impl Config {
                 r.parts.contains(&crate::recipes::Part::Artwork)
             })
     }
+    /// The actual card containing this item, including a grouped section.
+    pub fn widget_host(&self, widget: Widget) -> Widget {
+        if self.glance.enabled && matches!(widget, Widget::Clock | Widget::Weather | Widget::Calendar) {
+            Widget::Glance
+        } else {
+            widget
+        }
+    }
     pub fn widget_visible(&self, widget: Widget) -> bool {
         if !self.widgets_visible {
             return false;

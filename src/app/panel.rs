@@ -615,6 +615,7 @@ impl Cards {
                     },
                 )
             }
+            "locate" => Widget::parse(value["widget"].as_str()?).map(Message::LocateWidget),
             "reset-layout" => Some(Message::ResetLayout),
             // Settings › Calendar reached the calendar again, after an unlock
             // or a new sign-in.

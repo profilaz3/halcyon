@@ -1461,7 +1461,7 @@ const ROWS: &[SearchHit] = &[
     NOTE_PAGES,
     hit(Page::Notes, "Your note", "", false),
     hit(Page::Overview, "Set up your desktop", "", false),
-    hit(Page::Overview, "Show widgets", "", false),
+    hit(Page::Overview, "Show widgets", "find my widget locate missing hidden lost stopped", false).at("widgets-show-all"),
     hit(Page::PendingChanges, "Unfinished changes", "", false).names_page(),
     RESUME_WORK,
     hit(Page::Projects, "Per-project apps", "project launcher by repository override default app checkout worktree folder command", false).at("project-apps"),

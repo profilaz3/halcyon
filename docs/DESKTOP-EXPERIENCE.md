@@ -8,8 +8,8 @@ Work started 14 December 2026. Each step gets a native interaction check and an 
 | 2. [Appearance](#2-appearance) | Find themes, materials, colors and typography. Tell which widgets inherit a change before applying it. | Reviewed | 9/10 |
 | 3. [Interactive Home](#3-interactive-home) | Edit in one click, preview a look on the current arrangement, compare and move widgets without losing work. | Reviewed | 9/10 |
 | 4. [Activity island](#4-activity-island) | Choose Essential, Balanced or Everything and try music, a meeting, a notification and a file transfer safely. | Reviewed | 9/10 |
-| 5. [Find my widget](#5-find-my-widget) | See why a widget is missing, find its display or take the right recovery action. | In progress | Pending |
-| 6. [Visual feedback](#6-visual-feedback) | See smooth resizing, changing finishes, coordinated theme transitions, wallpaper accents and subtle pointer feedback. | Planned | Pending |
+| 5. [Find my widget](#5-find-my-widget) | See why a widget is missing, find its display or take the right recovery action. | Reviewed | 9/10 |
+| 6. [Visual feedback](#6-visual-feedback) | See smooth resizing, changing finishes, coordinated theme transitions, wallpaper accents and subtle pointer feedback. | In progress | Pending |
 
 ## How to review
 
@@ -82,6 +82,16 @@ The first review caught a crowded compact preview, outside clicks that could dis
 ## 5. Find my widget
 
 Baseline — “Show widgets” can be on while widgets are stopped. Distinguish the service, visibility, missing data, grouped widgets and display placement.
+
+**9/10** — Clarity 2, interaction 2, visual quality 2, recovery 2, efficiency and access 1.
+
+The Widgets list and each detail page explain what is running and where. Locate briefly outlines the actual card, including a section’s Daily overview host. When appropriate the action becomes Show, Start, Retry, Set up, Arrange or Recover. Recover uses the available display while remembering the preferred display. Undo restores the original disconnected-display behavior.
+
+The first review found uneven action columns, a clipped recovery label, repeated group names and a highlight that needed to work for individual cards in a shared column. The revised view keeps switches aligned and makes space for the recovery action. Updates use the existing layout snapshot. Provider readiness is published only on change and carries no message text, account or file details.
+
+44 focused checks passed, including search, toggling, recovery and Undo with simulated display removal, a city search, grouped cards, and a desktop render with timed highlight removal. Locate requests a highlight without writing settings or starting a stopped service. A desktop covered by other windows may need to be revealed to see it. No physical monitor was disconnected.
+
+[Status and actions](screenshots/desktop-experience/widget-recovery-compact.png) · [Disconnected display](screenshots/desktop-experience/widget-recovery-disconnected.png) · [Grouped Clock](screenshots/desktop-experience/widget-recovery-on-page.png) · [Locate Projects](screenshots/desktop-experience/widget-locate-in-column.png)
 
 ## 6. Visual feedback
 

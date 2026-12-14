@@ -2196,6 +2196,7 @@ mod tests {
             display: None,
             screen: [1920., 1080.],
             widgets: vec![WidgetGeometry {
+                presence: None,
                 natural_size: None,
                 natural_height: None,
                 key: "weather".into(),
@@ -2248,6 +2249,7 @@ mod tests {
         let mut geometry = weather_geometry();
         geometry.visible = BTreeSet::from(["glance".into()]);
         geometry.snapshot.widgets[0] = WidgetGeometry {
+            presence: None,
             natural_size: None,
             key: "glance".into(),
             size: [360., 252.],
@@ -2277,6 +2279,7 @@ mod tests {
         let mut geometry = weather_geometry();
         geometry.visible = BTreeSet::from(["glance".into()]);
         geometry.snapshot.widgets[0] = WidgetGeometry {
+            presence: None,
             natural_size: None,
             natural_height: None,
             key: "glance".into(),

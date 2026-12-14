@@ -69,6 +69,7 @@ fn composition(id: &str) -> Element<'static, Message> {
         display: None,
         output: None,
         widgets: vec![WidgetGeometry {
+            presence: None,
             key: widget.key().into(),
             position,
             size,

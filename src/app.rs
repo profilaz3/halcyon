@@ -249,6 +249,7 @@ pub enum Message {
     Arrange,
     ResetLayout,
     LayoutPress(Widget),
+    LocateWidget(Widget),
     PinHighlightExpired(Instant),
     LayoutResizePress(Widget),
     LayoutSelect(Widget),
@@ -1412,6 +1413,9 @@ impl Cards {
     }
     fn publish_display_state(&self) -> Task<Message> {
         let mut snapshot = crate::layout_state::read(&self.config);
+        for item in &mut snapshot.widgets {
+            item.presence = None;
+        }
         snapshot.display = Some(crate::layout_state::DisplayState {
             output: self
                 .selected_output
@@ -1774,6 +1778,7 @@ impl Cards {
                 task
             }
             Message::ResetLayout => self.reset_layout(),
+            Message::LocateWidget(widget) => self.locate_widget(widget),
             Message::PinHighlightExpired(deadline) => {
                 if self
                     .pin_highlight
@@ -2439,7 +2444,9 @@ impl Cards {
                     && self.folder_shown().as_ref() == Some(&listing.source)
                     && self.config.folder.show_hidden == listing.show_hidden
                 {
+                    let before = self.source_needs_setup(Widget::Folder);
                     self.tools.folder = listing;
+                    return self.publish_setup_change(Widget::Folder, before);
                 }
                 Task::none()
             }
@@ -2474,8 +2481,9 @@ impl Cards {
                 if self.provider_visible(Widget::Markets)
                     && state.source.as_ref().is_some_and(|p| p.feed_key() == self.config.markets.feed_key())
                 {
+                    let before = self.source_needs_setup(Widget::Markets);
                     self.tools.markets = state;
-                    return self.market_alerts();
+                    return Task::batch([self.market_alerts(), self.publish_setup_change(Widget::Markets, before)]);
                 }
                 return Task::none();
             }
@@ -2487,12 +2495,13 @@ impl Cards {
                 return Task::none();
             }
             Message::Messages(state) => {
+                let before = self.source_needs_setup(Widget::Messages);
                 self.tools.messages = if self.messages_demand() {
                     state
                 } else {
                     crate::messages::State::default()
                 };
-                self.capture_if_changed()
+                Task::batch([self.capture_if_changed(), self.publish_setup_change(Widget::Messages, before)])
             }
             Message::MusicArt(url, result) => {
                 let task = self.music_art(url, result);

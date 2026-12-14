@@ -65,8 +65,11 @@ impl Settings {
             arrange.into(),
         );
         // Your real wallpaper, bars and widgets; every object opens its editor.
-        let height = if self.content_width() >= 820. {
-            (self.stage_width() * 0.625).clamp(220., self.window.height.max(520.) * 0.52)
+        // Give the widget list room for a status, a recovery action and
+        // a switch. At smaller widths let both halves use the full page.
+        let minimum = [416., 460.];
+        let height = if self.content_width() >= minimum[0] + minimum[1] + 16. {
+            ((self.content_width() - minimum[1] - 16.) * 0.625).clamp(220., self.window.height.max(520.) * 0.52)
         } else {
             (self.content_width() * 0.4)
                 .clamp(200., 340.)
@@ -112,7 +115,7 @@ impl Settings {
         parts.push(super::adaptive::page(
             preview,
             self.widgets_page(),
-            [416., 388.],
+            minimum,
             super::adaptive::Pattern::Scene,
         ));
         column::with_children(parts).spacing(20).into()

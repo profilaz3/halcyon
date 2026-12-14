@@ -56,6 +56,7 @@ mod updates;
 mod wallpaper;
 mod widget_glass;
 mod widget_page;
+mod widget_status;
 mod widget_text;
 mod window_rules;
 mod windows;
