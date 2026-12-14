@@ -89,3 +89,9 @@ The setup preview now finds the bundled wallpaper for all four starter looks and
 ### Make incidental changes explicit
 
 Review now offers a switch for the new right-edge handle. It appears only for an untouched menu on first setup. Switching it off keeps the original menu settings. The preview uses the same handle rendering, side, opacity, length and monitor scope as the desktop. Finishing now mentions the bars when a preset changes their shape or behavior, even if no individual control was edited. The setup and Home run passed 72 checks with three opt-in checks skipped.
+
+### Finding the right look
+
+Themes now opens Look studio directly from the current desktop. A waiting look changes that action to Resume look. In Looks, the first row identifies presets that keep the layout, followed by a separate section for desktop setups that can move things. Both kinds open a review.
+
+I opened every starter and curated setup, compared it with the current desktop, then returned to the gallery. Leaving a named studio draft and opening it again kept the name but originally lost the ability to undo that edit. Name and description edits now group consecutive keystrokes as separate field changes. The revised 15-check run included Undo, Redo and resume in a differently sized window.

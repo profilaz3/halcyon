@@ -2552,19 +2552,19 @@ impl Settings {
             vec![split(
                 heading(
                     "Looks",
-                    "A look sets your wallpaper, style, widgets, dock and panel together.",
+                    "Preview a look, then choose which parts to apply.",
                 ),
                 // Two ways to a look of your own: save the desktop as it
                 // is, or make one in the studio. Importing waits behind ⋯.
                 row::with_children(vec![
-                    button::suggested("Save my desktop as a look")
+                    button::standard("Save current desktop…")
                         .id(cosmic::widget::Id::new("setup-save-current"))
                         .on_press_maybe(
                             (editor.writable() && !editor.busy())
                                 .then_some(edit(Edit::Name(Some(NameAction::Capture)))),
                         )
                         .into(),
-                    button::standard("Make a look…")
+                    button::suggested("Create a look…")
                         .id(cosmic::widget::Id::new("looks-make"))
                         .on_press(Message::ToggleHelp("looks-make"))
                         .into(),
@@ -2719,6 +2719,7 @@ impl Settings {
     /// Every built-in look as a picture; choosing one opens its preview.
     fn looks_gallery(&self) -> Element<'_, Message> {
         let editor = &self.profiles;
+        use crate::desktop::profiles::STARTER_THEMES;
         let mut ids: Vec<&str> = crate::desktop::profiles::discovery::CURATED.to_vec();
         for id in ["halcyon", "focus", "paper", "rose", "calm", "evening"] {
             if !ids.contains(&id) {
@@ -2734,14 +2735,26 @@ impl Settings {
                 .collect::<Vec<_>>(),
         );
         ids.push(crate::desktop::profiles::CLEAN);
-        let tiles = ids
-            .into_iter()
-            .filter_map(|id| editor.presets().iter().find(|p| p.id == id))
-            .map(|preset| self.preset_tile(preset))
-            .collect::<Vec<_>>();
+        let gallery = |ids: Vec<&str>| {
+            let tiles = ids
+                .into_iter()
+                .filter_map(|id| editor.presets().iter().find(|p| p.id == id))
+                .map(|preset| self.preset_tile(preset))
+                .collect::<Vec<_>>();
+            row::with_children(tiles).spacing(16).wrap().into()
+        };
+        // Lead with the reversible visual changes. Layout replacements
+        // remain easy to compare, but their scope is explicit before a click.
+        ids.retain(|id| !STARTER_THEMES.contains(id));
+        let section = |title: &'static str, hint: &'static str| {
+            split(text::heading(title).into(), label(hint, 13., MUTED))
+        };
         column::with_children(vec![
-            text::heading("Built-in looks").into(),
-            row::with_children(tiles).spacing(16).wrap().into(),
+            section("Keep your layout", "New wallpaper, colors and finishes"),
+            gallery(STARTER_THEMES.to_vec()),
+            cosmic::widget::space().height(4).into(),
+            section("Desktop setups", "Can rearrange widgets, dock and panel"),
+            gallery(ids),
         ])
         .spacing(8)
         .into()

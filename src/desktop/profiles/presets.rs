@@ -678,6 +678,10 @@ fn accent_name([r, g, b]: [u8; 3]) -> &'static str {
 /// Short, purpose-led labels for the setup browser; stable IDs are internal.
 pub fn occasion(id: &str) -> &'static str {
     match id {
+        "racing-orange" => "Graphite & orange",
+        "tidal-jade" => "Frosted sea glass",
+        "dune-paper" => "Paper & copper",
+        "violet-hour" => "Prism & lilac",
         "tidal" => "Open space",
         "paper-studio" => "A light workspace",
         "rain" => "Stay in while it rains",

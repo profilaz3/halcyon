@@ -297,6 +297,32 @@ fn from_my_desktop_takes_the_current_value() {
 }
 
 #[test]
+fn text_history_groups_keystrokes_and_rejects_stale_redo() {
+    let desk = Desk::new("text-history");
+    let mut editor = desk.editor();
+    studio(&mut editor, Edit::Start(Start::Plain));
+    let initial = draft(&editor).profile.clone();
+    for name in ["", "N", "Ni", "Night"] {
+        studio(&mut editor, Edit::Name(name.into()));
+    }
+    for line in ["By", "By the lake"] {
+        studio(&mut editor, Edit::Description(line.into()));
+    }
+    assert_eq!(draft(&editor).undo.len(), 2);
+    draft(&editor).validate().unwrap();
+    studio(&mut editor, Edit::Undo);
+    assert!(draft(&editor).profile.description.is_none());
+    assert_eq!(draft(&editor).profile.name, "Night");
+    studio(&mut editor, Edit::Undo);
+    assert_eq!(draft(&editor).profile, initial);
+    studio(&mut editor, Edit::Redo);
+    studio(&mut editor, Edit::Name("Afterglow".into()));
+    assert!(!draft(&editor).can_redo());
+    studio(&mut editor, Edit::Undo);
+    assert_eq!(draft(&editor).profile.name, "Night");
+}
+
+#[test]
 fn undo_redo_and_discard_move_only_the_draft() {
     let desk = Desk::new("undo");
     let mut editor = desk.editor();

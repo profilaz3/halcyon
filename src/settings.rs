@@ -5963,6 +5963,28 @@ impl Settings {
                 | Edit::ThemeReady(..)
                 | Edit::ShareReady(..)
         );
+        // Keep a look in its own history. A waiting draft takes precedence
+        // over a stale Create click, including while a dialog is returning.
+        if self.page == Page::Themes
+            && matches!(
+                message,
+                Edit::Studio(profiles::studio::Edit::Start(
+                    profiles::studio::Start::Desktop
+                ))
+            )
+        {
+            let navigate = self.handle(Message::Page(Page::DesktopProfiles));
+            if self.page != Page::DesktopProfiles
+                || self.profiles.review_open()
+                || self.profiles.package.is_some()
+                || self.profiles.name.is_some()
+                || self.profiles.busy()
+                || self.native_busy
+            {
+                return navigate;
+            }
+            return Task::batch([navigate, self.update_profiles(message)]);
+        }
         // Mix is a tab of Setups, wherever in Setups it was chosen.
         if matches!(message, Edit::MixStart) && self.page != Page::DesktopProfiles {
             self.quiet_navigation = true;

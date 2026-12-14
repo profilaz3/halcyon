@@ -430,6 +430,12 @@ impl Edit {
 
 const MAX_UNDO: usize = 64;
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum TextField {
+    Name,
+    Description,
+}
+
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Draft {
     pub profile: Profile,
@@ -443,6 +449,9 @@ pub struct Draft {
     pub query: String,
     undo: Vec<Profile>,
     redo: Vec<Profile>,
+    /// A run of typing is one local change and ends when the editor closes.
+    #[serde(skip)]
+    typing: Option<TextField>,
     pub reviewing: bool,
     pub confirm_delete: bool,
     pub menu: bool,
@@ -450,6 +459,14 @@ pub struct Draft {
 }
 
 impl Draft {
+    fn replace(&mut self, profile: Profile) {
+        if self.undo.len() >= MAX_UNDO {
+            self.undo.remove(0);
+        }
+        self.undo.push(std::mem::replace(&mut self.profile, profile));
+        self.redo.clear();
+    }
+
     pub(super) fn validate(&self) -> Result<(), String> {
         for profile in [&self.profile, &self.base, &self.desktop]
             .into_iter()
@@ -520,6 +537,9 @@ impl ProfilesEditor {
         if self.studio.is_none() {
             return Outcome::None;
         }
+        if !matches!(edit, Edit::Name(_) | Edit::Description(_)) {
+            self.studio.as_mut().unwrap().typing = None;
+        }
         // A finished save or export note gives way to the next action.
         if matches!(self.notice, Some(Notice::Done(_))) {
             self.notice = None;
@@ -543,7 +563,7 @@ impl ProfilesEditor {
                 let name: String = name.chars().filter(|c| !c.is_control()).take(80).collect();
                 let mut profile = self.studio.as_ref().unwrap().profile.clone();
                 profile.name = name;
-                self.studio_text(profile);
+                self.studio_text(TextField::Name, profile);
             }
             Edit::Description(text) => {
                 let text: String = text
@@ -553,7 +573,7 @@ impl ProfilesEditor {
                     .collect();
                 let mut profile = self.studio.as_ref().unwrap().profile.clone();
                 profile.description = (!text.trim().is_empty()).then_some(text);
-                self.studio_text(profile);
+                self.studio_text(TextField::Description, profile);
             }
             Edit::Undo | Edit::Redo => {
                 let draft = self.studio.as_mut().unwrap();
@@ -571,8 +591,7 @@ impl ProfilesEditor {
                 let draft = self.studio.as_mut().unwrap();
                 if draft.dirty() {
                     let base = draft.base.clone();
-                    draft.undo.push(std::mem::replace(&mut draft.profile, base));
-                    draft.redo.clear();
+                    draft.replace(base);
                     self.notice = Some(Notice::Done("Back to the last saved version".into()));
                     self.studio_show();
                 }
@@ -689,6 +708,7 @@ impl ProfilesEditor {
             query: String::new(),
             undo: Vec::new(),
             redo: Vec::new(),
+            typing: None,
             reviewing: false,
             confirm_delete: false,
             menu: false,
@@ -725,25 +745,29 @@ impl ProfilesEditor {
         if draft.profile == profile {
             return;
         }
-        draft
-            .undo
-            .push(std::mem::replace(&mut draft.profile, profile));
-        if draft.undo.len() > MAX_UNDO {
-            draft.undo.remove(0);
-        }
-        draft.redo.clear();
+        draft.replace(profile);
         draft.built = None;
         self.notice = None;
         self.touched = true;
         self.studio_show();
     }
 
-    /// Name and description: no new plan, no undo step per key.
-    fn studio_text(&mut self, profile: Profile) {
+    /// Save the value before typing starts. A cleared name can be
+    /// transiently invalid and must not enter the persisted history.
+    fn studio_text(&mut self, field: TextField, profile: Profile) {
         let Some(draft) = &mut self.studio else {
             return;
         };
-        draft.profile = profile;
+        if profile == draft.profile {
+            return;
+        }
+        if draft.typing != Some(field) && draft.profile.validate().is_ok() {
+            draft.replace(profile);
+        } else {
+            draft.redo.clear();
+            draft.profile = profile;
+        }
+        draft.typing = Some(field);
         draft.built = None;
         self.theme_override = Some(draft.profile.clone());
         self.touched = true;

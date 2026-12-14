@@ -165,12 +165,38 @@ impl Settings {
     pub(super) fn themes_page(&self) -> Element<'_, Message> {
         let editor = &self.profiles;
         let look = self.look();
+        let resume = editor
+            .parked()
+            .iter()
+            .any(|draft| draft.kind == crate::settings::profiles::previews::PreviewKind::Setup);
+        let action = if resume {
+            Message::Page(Page::DesktopProfiles)
+        } else {
+            use crate::settings::profiles::studio::{Edit as Studio, Start};
+            edit(Edit::Studio(Studio::Start(Start::Desktop)))
+        };
+        let create = button::standard(if resume {
+            "Resume look"
+        } else {
+            "Create a look…"
+        })
+        .id("theme-create-look".into())
+        .on_press_maybe(
+            (!editor.busy() && !self.native_busy && (resume || editor.writable()))
+                .then_some(action),
+        );
         let mut rows = vec![split(
             heading(
                 "Themes",
                 "Style and color changes apply right away. Use Undo to go back.",
             ),
-            super::windows::store_pill(editor.store(), self.settings_accent()),
+            row::with_children(vec![
+                super::windows::store_pill(editor.store(), self.settings_accent()),
+                create.into(),
+            ])
+            .align_y(Alignment::Center)
+            .spacing(8)
+            .into(),
         )];
         // Like Looks: say so plainly, keep the raw error under Details in
         // the footer, and offer a way on.
@@ -379,13 +405,7 @@ impl Settings {
             } else if selected {
                 "Previewing"
             } else {
-                match id {
-                    "racing-orange" => "Graphite & orange",
-                    "tidal-jade" => "Frosted sea glass",
-                    "dune-paper" => "Paper & copper",
-                    "violet-hour" => "Prism & lilac",
-                    _ => "",
-                }
+                crate::desktop::profiles::occasion(id)
             };
             let mut copy = column::with_capacity(2)
                 .push(text::heading(preset.profile.name.clone()).size(15).class(text_style(Color::WHITE)))

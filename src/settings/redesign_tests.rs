@@ -855,8 +855,8 @@ fn setups_collection_comparison_and_keyboard_back_are_local_and_reachable() {
             &cosmic::Theme::dark(),
             &format!("setups-explore-{}", size.width),
         );
-        let first = native.bounds(app.settings_view(), "preset-tidal");
-        let second = native.bounds(app.settings_view(), "preset-paper-studio");
+        let first = native.bounds(app.settings_view(), "preset-racing-orange");
+        let second = native.bounds(app.settings_view(), "preset-tidal-jade");
         assert!(
             second.x > first.x + first.width && first.y == second.y,
             "two real cards fit: {first:?}/{second:?}"
@@ -865,8 +865,11 @@ fn setups_collection_comparison_and_keyboard_back_are_local_and_reachable() {
             first.width >= 240. && first.y >= 0. && first.y + first.height <= size.height,
             "the whole first choice fits without scrolling: {first:?}"
         );
-        for id in crate::desktop::profiles::discovery::CURATED
+        assert!(second.y < native.bounds(app.settings_view(), "preset-tidal").y);
+        assert!(native.duplicate_ids(app.settings_view()).is_empty());
+        for id in crate::desktop::profiles::STARTER_THEMES
             .into_iter()
+            .chain(crate::desktop::profiles::discovery::CURATED)
             .chain(["halcyon", "focus", "paper", "rose", "calm", "evening"])
         {
             native_click(&mut app, &mut native, &format!("preset-{id}"));

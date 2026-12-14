@@ -284,6 +284,60 @@ fn comfort_ink_contrast(pixels: &[u8], width: f32, area: cosmic::iced::Rectangle
         .fold(1., f32::max)
 }
 
+#[test]
+fn themes_opens_studio_and_resumes_the_same_unsaved_look() {
+    use profiles::studio::Edit as Studio;
+    if desktop_test_child(
+        "themes_opens_studio_and_resumes_the_same_unsaved_look",
+        DesktopEnv {
+            app_config: true,
+            fixture: true,
+            ..Default::default()
+        },
+    ) {
+        return;
+    }
+    let root = isolated_root();
+    let mut app = looks_desktop(&root);
+    let original = fixture_files(&root.join("cosmic-root"));
+    let file = std::fs::read(Config::path().unwrap()).unwrap();
+    for (width, height) in [(820., 600.), (1280., 800.)] {
+        send_settings(&mut app, Message::Resized(Size::new(width, height)));
+        send_settings(&mut app, Message::Page(Page::Themes));
+        looks_drive(&mut app);
+        let size = Size::new(width, height - 48.);
+        let mut native = crate::native_test::Native::new(size);
+        let b = native.bounds(app.settings_view(), "theme-create-look");
+        assert!(
+            b.x >= app.sidebar_width() && b.x + b.width <= width && b.y < 128.,
+            "{b:?}"
+        );
+        let target = if width == 820. {
+            "Create a look…"
+        } else {
+            "Resume look"
+        };
+        native.text_bounds(app.settings_view(), target);
+        native.capture(
+            app.settings_view(),
+            &cosmic::Theme::dark(),
+            &format!("themes-build-{width}"),
+        );
+        native_click(&mut app, &mut native, "theme-create-look");
+        assert_eq!(app.page, Page::DesktopProfiles);
+        let draft = app.profiles.studio.as_ref().expect("studio should open");
+        if width == 820. {
+            assert_eq!(draft.profile.name, "My look");
+            studio_send(&mut app, Studio::Name("Quiet harbor".into()));
+        } else {
+            assert_eq!(draft.profile.name, "Quiet harbor");
+            assert!(draft.can_undo());
+        }
+    }
+    assert_eq!(std::fs::read(Config::path().unwrap()).unwrap(), file);
+    assert_eq!(fixture_files(&root.join("cosmic-root")), original);
+}
+
 /// Keep the core choices, a live scene and local undo on the first screen.
 #[test]
 fn studio_first_screen_keeps_the_common_parts_and_save_in_reach() {
