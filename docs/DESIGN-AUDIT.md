@@ -1,0 +1,25 @@
+# Halcyon from first launch to a finished desktop
+
+## What I tested
+
+I launched the packaged entry point (`halcyon --settings`) with empty preferences. Halcyon has no account or sign-up step. I chose Slow morning, changed the bars, checked the widget choices, reviewed privacy, applied the setup and went to Home. I also visited 36 destinations at 820 × 600 and 1280 × 800 in isolated Wayland sessions with two virtual displays. The captures use a test desktop and sample data. UI reviews here are design judgments, not results from a user study.
+
+The starting point was commit `06375b3e8`. The [earlier interaction review](DESKTOP-EXPERIENCE.md) tested individual controls. This pass looks at how well the whole journey works together.
+
+## Findings and acceptance checks
+
+| Area | What the walkthrough exposed | A good result |
+| --- | --- | --- |
+| Welcome | An attractive illustration sits beside a list of steps. The controls do little to convey the appearance of the product. | A clear identity and an obvious first choice, including a way out. The whole bird and both actions fit at laptop size. |
+| Pick a look | The compact gallery wraps to two cards in a space for three. There is no sense of the current selection as it scrolls away. | Fill the width, show what is chosen, distinguish the current desktop and keep choices provisional. |
+| Bars and review | The shape caption can describe Islands while Full width is active. Privacy and startup fall below the fold on smaller screens. The desktop preview and final result can disagree. | Show the active shape, its availability and the actual draft. Make both switches visible, retain full consent text and explain when it saves. |
+| Home and navigation | The desktop preview, starter cards and Settings surround have different visual hierarchies. Many pages leave a large blank strip between Back and the title. | Make the current composition the focus, retain drag/compare/Undo, clarify navigation and use consistent spacing at both sizes. |
+| Widgets and displays | A warning, a display map and the default output can push the widgets themselves out of the first screen. Start is repeated on several rows. | Show a useful first screen and give the stopped service a clear way back. Keep display assignment, recovery and keyboard access. |
+| Appearance and Desktop | A user is asked to match disconnected controls called Looks, Themes, Materials and Widget glass. A row of five nearly identical miniatures gives little guidance. | Show the scope of a change. Demonstrate it on a real composition with the selected wallpaper, colors and bars. |
+| Shell and windows | Dock and panel samples vary between a single icon and a generic puzzle piece. Window previews are empty rectangles. | Recognizable, consistent applets and surfaces. Respect the configured layout and preserve actual applet lists. |
+| Glass and themes | The current choices range from a dark wash to a bright rim. Setting widget glass alone does not explain what happens to the dock or Islands. | A distinctive optical finish with restrained edges. A coordinated theme across widgets and supported bars, with an honest fallback and reversible choices. |
+| Everyday settings | The same gray styling hides hierarchy in short and long settings pages. Sparse pages repeat calls to action. | Readable groups and purpose-specific empty states in light, dark and high contrast. Preserve search, focus, motion preferences and saved layouts. |
+
+## Verification
+
+Check first use, repeat use, cancel, Undo, existing preferences and the native shell fallback. Compare captures at both window sizes. Exercise the shader in software Vulkan and verify that still glass needs no idle animation.
