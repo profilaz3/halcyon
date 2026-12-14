@@ -510,9 +510,9 @@ fn structure_accessibility_and_app_settings_routes() {
     assert_eq!(Page::parse("general"), Page::General);
     let mut app = app(Page::Overview);
     for width in [820., 1280.] {
-        let size = Size::new(width, 800.);
+        let size = Size::new(width, if width <= 820. { 600. } else { 800. });
         send_settings(&mut app, Message::Resized(size));
-        let mut native = Native::new(size);
+        let mut native = Native::new(Size::new(width, size.height - 48.));
         click(&mut app, &mut native, "nav-desktop-controls");
         click(&mut app, &mut native, "desktop-motion");
         assert_eq!(app.page, Page::DesktopMotion);
@@ -529,6 +529,23 @@ fn structure_accessibility_and_app_settings_routes() {
         }
         click(&mut app, &mut native, "nav-general");
         assert_eq!(app.page, Page::General);
+        let viewport = native.bounds(app.settings_view(), "settings-viewport");
+        let last = native.bounds(app.settings_view(), "app-settings-help");
+        assert!(last.y + last.height <= viewport.y + viewport.height);
+        native.text_bounds(
+            app.settings_view(),
+            concat!("Halcyon ", env!("CARGO_PKG_VERSION")),
+        );
+        for (enabled, text) in [(false, "Usage reporting off"), (true, "Usage reporting on")] {
+            app.usage_enabled = enabled;
+            native.text_bounds(app.settings_view(), text);
+            assert!(
+                native
+                    .text_all(app.settings_view(), "Nothing is shared")
+                    .is_empty()
+            );
+        }
+        app.usage_enabled = false;
         // The landing no longer repeats Accessibility.
         assert!(
             native

@@ -36,7 +36,7 @@ pub(super) const RELEASES: &[Release] = &[
             Note {
                 title: "Starter desktop themes",
                 body: "Try a wallpaper and matching widget finish from Home. Undo takes you back.",
-                place: None,
+                place: Some(navigation::HOME),
                 link: None,
             },
             Note {

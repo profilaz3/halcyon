@@ -131,3 +131,9 @@ The 23 checks covered the three service states, emitted commands, menu behavior 
 The first screen now opens solar, fixed-time and display rules directly. Only sun-based schedules need a city. Opening and cancelling each editor creates no rule. Existing schedules keep their status and priority controls.
 
 Testing a location in a different time zone also exposed a misleading combination of a local clock and a distant city name. The configured view and the next-switch line identify the computer’s time zone. Darker skies sit behind the time labels, with brighter color near the controls. I verified light and dark, both widths, all three draft types, and the widget-only path. Six focused checks passed.
+
+### App settings and update notes
+
+The five rows now show useful state even with explanations off. Privacy reports whether usage reporting is on. It no longer implies that optional services such as Weather never contact a provider. The running version is visible without opening Updates. Starter themes in What’s new opens Home and Back returns to the notes.
+
+I visited startup, interface, privacy, updates, release notes and Help. The seven-check run covered all settings in light, dark and high contrast, the compact landing, stopped services and every destination in the current release notes.

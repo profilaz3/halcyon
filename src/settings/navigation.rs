@@ -339,6 +339,13 @@ pub(super) const DOCK_HIDE_TIMING: SearchHit = hit(
 .at("dock-timing")
 .bar(PanelKind::Dock)
 .section(BAR_ADVANCED);
+pub(super) const HOME: SearchHit = hit(
+    Page::Home,
+    "Home",
+    "home overview start everything whole desktop picture parts",
+    false,
+)
+.names_page();
 pub(super) const LOOKS: SearchHit = hit(
     Page::DesktopProfiles,
     "Looks",
@@ -1034,13 +1041,7 @@ const SEARCH: &[SearchHit] = &[
     .section(BAR_ADVANCED),
     WEATHER_EFFECTS,
     WIDGET_GLASS,
-    hit(
-        Page::Home,
-        "Home",
-        "home overview start everything whole desktop picture parts",
-        false,
-    )
-    .names_page(),
+    HOME,
     hit(
         Page::WeatherEffects,
         "Moving effect",

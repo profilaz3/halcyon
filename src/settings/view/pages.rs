@@ -1954,96 +1954,104 @@ impl Settings {
         )
     }
 
-    fn settings_row<'a>(
-        &self,
-        symbol: &'static str,
-        title: &'static str,
-        description: String,
-        live: bool,
-        message: Message,
-        id: String,
-    ) -> Element<'a, Message> {
-        button::custom(
-            row::with_children(vec![
-                icon::from_name(symbol).size(20).icon().into(),
-                if live {
-                    detail_state(title, description)
-                } else {
-                    detail(title, description)
-                },
-                icon::from_name("go-next-symbolic").size(16).icon().into(),
-            ])
-            .spacing(14)
-            .align_y(Alignment::Center),
-        )
-        .id(cosmic::widget::Id::new(id))
-        .class(nav_style(false, self.settings_accent()))
-        .padding([6, 4])
-        .width(Length::Fill)
-        .on_press(message)
-        .into()
-    }
-
-    /// The Halcyon landing: one list of how the app itself runs.
+    /// Show current choices without opening each page. These captions are
+    /// state, so the preference for explanatory text cannot hide them.
     fn settings_home(&self) -> Element<'_, Message> {
-        let row = |symbol, page: AppSettingsPage, description: String, live: bool| {
-            self.settings_row(
-                symbol,
-                page.tab_title(),
-                description,
-                live,
-                Message::AppSettingsPage(page),
-                format!("app-settings-{}", page.key()),
+        let accent = self.settings_accent();
+        let entry = |symbol: &'static str, page: AppSettingsPage, description: String| {
+            let mark = container(icon::from_name(symbol).size(19).icon())
+                .center(34.)
+                .class(cosmic::theme::Container::custom(move |theme| {
+                    let ink = surface_color(theme, accent);
+                    cosmic::iced::widget::container::Style {
+                        background: Some(Background::Color(Color { a: 0.12, ..ink })),
+                        icon_color: Some(ink),
+                        border: Border {
+                            radius: 10.into(),
+                            ..Default::default()
+                        },
+                        ..Default::default()
+                    }
+                }));
+            button::custom(
+                row::with_children(vec![
+                    mark.into(),
+                    detail_state(page.tab_title(), description),
+                    icon::from_name("go-next-symbolic").size(16).icon().into(),
+                ])
+                .spacing(14)
+                .align_y(Alignment::Center),
             )
+            .id(cosmic::widget::Id::new(format!(
+                "app-settings-{}",
+                page.key()
+            )))
+            .name(page.title())
+            .class(nav_style(false, accent))
+            .padding([6, 4])
+            .width(Length::Fill)
+            .on_press(Message::AppSettingsPage(page))
         };
-        // One list, no group heading; Accessibility has its own entry.
-        // A stopped Halcyon is a state, so it shows like Starts at sign-in.
-        let stopped = self.widgets_stopped() && !preview();
+        let operation = if self.service_known && self.service.standalone {
+            "Running · Started manually"
+        } else if preview() {
+            "Start, stop or repeat setup"
+        } else if !self.service_known {
+            "Checking…"
+        } else if self.widgets_stopped() {
+            "Stopped"
+        } else if self.service.startup {
+            "Running · Starts at sign-in"
+        } else {
+            "Running · Sign-in startup off"
+        };
+        let motion = if self.config.settings_animations && self.system_animations {
+            "Animations on"
+        } else {
+            "Animations off"
+        };
+        let explanations = if self.config.show_explanations {
+            "Explanations shown"
+        } else {
+            "Explanations on request"
+        };
         let halcyon = cosmic::widget::settings::section()
-            .add(row(
+            .add(entry(
                 "system-log-out-symbolic",
                 AppSettingsPage::Operation,
-                if stopped {
-                    "Stopped".into()
-                } else if self.service.startup {
-                    "Starts at sign-in · Set up again".into()
-                } else {
-                    "Running, sign-in and set up again".into()
-                },
-                stopped || self.service.startup,
+                operation.into(),
             ))
-            .add(row(
+            .add(entry(
                 "view-dual-symbolic",
                 AppSettingsPage::Interface,
-                "This window".into(),
-                false,
+                format!("{motion} · {explanations}"),
             ))
-            .add(row(
+            .add(entry(
                 "software-update-available-symbolic",
                 AppSettingsPage::Updates,
                 self.updates_summary_line(),
-                true,
             ))
-            .add(row(
+            .add(entry(
                 "security-medium-symbolic",
                 AppSettingsPage::Privacy,
                 if self.usage_enabled {
-                    "Sharing usage data".into()
+                    "Usage reporting on".into()
                 } else {
-                    "Nothing is shared".into()
+                    "Usage reporting off".into()
                 },
-                true,
             ))
-            .add(row(
+            .add(entry(
                 "help-browser-symbolic",
                 AppSettingsPage::Help,
-                "Get help or report a problem".into(),
-                false,
+                "Check your setup or report a problem".into(),
             ));
         column::with_children(vec![
-            heading(
-                Page::General.nav_title(),
-                "How Halcyon starts, updates and behaves.",
+            split(
+                heading(
+                    Page::General.nav_title(),
+                    "How Halcyon starts, updates and behaves.",
+                ),
+                pill(concat!("Halcyon ", env!("CARGO_PKG_VERSION")), accent),
             ),
             halcyon.into(),
         ])
