@@ -6,6 +6,7 @@ use crate::materials::{Finish, Target};
 #[derive(Clone, Copy)]
 pub(in crate::settings::view) struct Bars {
     pub installed: bool,
+    colors: crate::settings::desktop::BarColors,
     materials: crate::materials::Materials,
     family: Option<crate::desktop_theme::Family>,
     accent: Color,
@@ -23,23 +24,35 @@ impl Bars {
     pub fn new(config: &Config, installed: bool) -> Self {
         Self {
             installed,
+            colors: Default::default(),
             materials: config.materials,
             family: config.appearance.family,
             accent: config.palette().accent,
         }
     }
 
-    pub fn current(config: &Config, installed: bool) -> Self {
+    pub fn current(
+        config: &Config,
+        installed: bool,
+        colors: crate::settings::desktop::BarColors,
+    ) -> Self {
         Self {
+            colors,
             accent: cosmic::theme::active().cosmic().accent.base.into(),
             ..Self::new(config, installed)
         }
     }
 
     pub fn draft(self, draft: &PanelDraft) -> Paint {
+        let background = draft.background();
+        let base = background
+            .known()
+            .and_then(|bg| self.colors.resolve(bg))
+            .map(|[r, g, b]| Color::from_rgb(r, g, b))
+            .unwrap_or_else(|| base_color(background.known()));
         self.surface(
             draft.kind(),
-            base_color(draft.background().known()),
+            base,
             draft.opacity().known().copied().unwrap_or(1.),
         )
     }

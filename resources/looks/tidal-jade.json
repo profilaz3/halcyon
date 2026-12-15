@@ -1,8 +1,16 @@
 {
   "format": "desktop-cards-profile",
-  "version": 22,
+  "version": 26,
   "name": "Tidal Jade",
-  "description": "A moonlit coast with frosted widgets and sea-glass green accents.",
+  "description": "Frosted glass, deep teal bars and sea-glass green accents.",
+  "dock": {
+    "background": "Dark",
+    "opacity": 0.72
+  },
+  "panel": {
+    "background": "Dark",
+    "opacity": 0.81
+  },
   "wallpaper": {
     "background": {
       "source": {
@@ -15,15 +23,43 @@
     "theme": "teal",
     "appearance": {
       "family": "frosted",
-      "accent": [
-        110,
-        218,
-        190
-      ],
+      "accent": [110, 218, 190],
       "color_source": "custom",
       "color_policy": "custom",
       "wallpaper_colors": false,
-      "wallpaper_light": false
+      "wallpaper_light": false,
+      "surface": "panel",
+      "opacity": 40,
+      "corner_radius": 22,
+      "border_opacity": 10
+    },
+    "rain": {
+      "enabled": true,
+      "effect": "lens",
+      "glass": {
+        "mode": "frosted",
+        "blur": 12,
+        "frost": 24,
+        "tint": 8,
+        "color": null,
+        "opacity": 40
+      }
+    }
+  },
+  "appearance": {
+    "dark": {
+      "accent": "#6EDABE",
+      "background": "#102122",
+      "primary": "#182E2F",
+      "secondary": "#223C3B",
+      "outline": "#58C4A9"
+    },
+    "light": {
+      "accent": "#14685B",
+      "background": "#EFF8F4",
+      "primary": "#DFEFE9",
+      "secondary": "#D0E6DF",
+      "outline": "#237666"
     }
   }
 }

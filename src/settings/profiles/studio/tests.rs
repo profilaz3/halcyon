@@ -348,6 +348,10 @@ fn matching_widgets_changes_only_the_color_of_each_existing_bar_in_one_step() {
     let panel = matched.panel.as_ref().unwrap();
     assert!(dock.colors_only() && panel.colors_only());
     assert_eq!(dock.background, panel.background);
+    assert!(matches!(
+        dock.background,
+        Some(crate::desktop::panels::Background::Dark | crate::desktop::panels::Background::Light)
+    ));
     assert!(panel.opacity >= dock.opacity);
     assert_eq!(matched.domains(), [Domain::Dock, Domain::Panel]);
     assert_eq!(

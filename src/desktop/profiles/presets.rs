@@ -713,7 +713,7 @@ const CLEAN_RECORD: &str = r##"{
                      "focus": { "enabled": false } }
 }"##;
 
-/// Home's wallpaper and widget pairings, in display order.
+/// Coordinated looks on Home, in display order. All keep the existing layout.
 pub const STARTER_THEMES: [&str; 4] = ["racing-orange", "tidal-jade", "dune-paper", "violet-hour"];
 
 /// The built-in presets in display order: the starter looks, then the
@@ -2502,14 +2502,26 @@ mod tests {
         for id in STARTER_THEMES {
             let profile = fitted(preset(id).unwrap(), &config, &dir, true).profile;
             let selected: BTreeSet<_> = profile.domains().into_iter().collect();
-            let mut expected = BTreeSet::from([Domain::Wallpaper, Domain::WidgetStyle]);
-            if matches!(id, "racing-orange" | "violet-hour") {
-                expected.extend([Domain::Appearance, Domain::Dock, Domain::Panel]);
-                for bar in [profile.dock.as_ref(), profile.panel.as_ref()] {
-                    assert!(bar.unwrap().colors_only());
-                }
-            }
+            let expected = BTreeSet::from([
+                Domain::Wallpaper,
+                Domain::WidgetStyle,
+                Domain::Appearance,
+                Domain::Dock,
+                Domain::Panel,
+            ]);
             assert_eq!(selected, expected, "{id}");
+            for bar in [profile.dock.as_ref(), profile.panel.as_ref()] {
+                let bar = bar.unwrap();
+                assert!(bar.colors_only(), "{id}");
+                // A custom RGB background keeps the system foreground, which
+                // may disappear after switching COSMIC between day and night.
+                let expected = if id == "dune-paper" {
+                    crate::desktop::panels::Background::Light
+                } else {
+                    crate::desktop::panels::Background::Dark
+                };
+                assert_eq!(bar.background.as_ref(), Some(&expected), "{id}");
+            }
             let plan = plan(&store, &installed, &profile, &selected);
             assert!(plan.can_apply(), "{id}: {:?}", plan.blocking_reasons());
             let change = apply(&store, &plan).unwrap();
@@ -2523,6 +2535,52 @@ mod tests {
             store.undo_latest(&change.id).unwrap();
             let restored: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
             assert_eq!(restored, original, "{id}");
+        }
+    }
+
+    #[test]
+    fn starter_looks_switch_finishes_cleanly_in_either_direction() {
+        use crate::rain::GlassMode;
+        for from in STARTER_THEMES {
+            let (_fixture, store) = desk(from);
+            let installed = Installed::discover(&store);
+            let dir = crate::desktop::wallpaper::bundled_dir(&store);
+            let path = store.app_config().unwrap();
+            let read = || crate::config::Config::from_bytes(&std::fs::read(path).unwrap()).unwrap();
+            let choose = |id| {
+                let profile = fitted(preset(id).unwrap(), &read(), &dir, true).profile;
+                let selected = profile.domains().into_iter().collect();
+                apply(&store, &plan(&store, &installed, &profile, &selected)).unwrap()
+            };
+            choose(from);
+            let prior = read();
+            for to in STARTER_THEMES.into_iter().filter(|id| *id != from) {
+                let change = choose(to);
+                let applied = read();
+                let a = applied.appearance;
+                let (mode, geometry) = match to {
+                    "tidal-jade" => (Some(GlassMode::Frosted), (40, 22, 10)),
+                    "violet-hour" => (Some(GlassMode::Prism), (32, 20, 9)),
+                    "racing-orange" => (Some(GlassMode::Smoked), (56, 14, 16)),
+                    "dune-paper" => (None, crate::desktop_theme::Family::Paper.geometry()),
+                    _ => unreachable!(),
+                };
+                assert_eq!(
+                    applied.rain.active_glass().map(|g| g.mode),
+                    mode,
+                    "{from} to {to}"
+                );
+                assert_eq!(
+                    (a.opacity, a.corner_radius, a.border_opacity),
+                    geometry,
+                    "{from} to {to}"
+                );
+                assert!(!applied.transparent_widgets(), "{from} to {to}");
+                store.undo_latest(&change.id).unwrap();
+                let restored = read();
+                assert_eq!(restored.appearance, prior.appearance);
+                assert_eq!(restored.rain, prior.rain);
+            }
         }
     }
 

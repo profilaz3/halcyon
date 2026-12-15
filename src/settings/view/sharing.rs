@@ -88,7 +88,11 @@ fn bars(profile: &Profile, background: Color) -> Vec<PanelDraft> {
         (PanelKind::Panel, profile.panel.as_ref()),
     ]
     .into_iter()
-    .filter_map(|(kind, look)| look.map(|look| bar(kind, look, background)))
+    .filter_map(|(kind, look)| {
+        let mut bar = bar(kind, look?, background);
+        super::profiles::preview_bar_color(&mut bar, profile);
+        Some(bar)
+    })
     .filter(|bar| bar.autohide().known() != Some(&crate::desktop::panels::AutoHide::Always))
     .collect()
 }

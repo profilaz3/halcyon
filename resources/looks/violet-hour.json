@@ -4,11 +4,11 @@
   "name": "Violet Hour",
   "description": "Prism glass over a violet lake, with plum bars and lilac window colors.",
   "dock": {
-    "background": { "Color": [0.095, 0.075, 0.168] },
+    "background": "Dark",
     "opacity": 0.72
   },
   "panel": {
-    "background": { "Color": [0.078, 0.063, 0.135] },
+    "background": "Dark",
     "opacity": 0.82
   },
   "wallpaper": {

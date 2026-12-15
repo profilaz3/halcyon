@@ -128,7 +128,7 @@ I opened every starter and curated setup, compared it with the current desktop, 
 
 ### Coordinate a desktop in Look studio
 
-Match bars to widgets takes the current preview tint and opacity as a starting point for the dock and panel. It leaves positions, applets and sizes alone. The action names just one bar if there is only one. When an installed Islands host can group a horizontal panel, a separate switch previews that layout. It never switches the session host. Local display arrangements stay local.
+Match bars to widgets uses the preview’s light or dark tone and opacity as a starting point for the dock and panel. It leaves positions, applets and sizes alone. The action names just one bar if there is only one. When an installed Islands host can group a horizontal panel, a separate switch previews that layout. It never switches the session host. Local display arrangements stay local.
 
 I tested the action through a real review and Apply, reopened the editor and undid it. The only four native keys that changed were the two backgrounds and opacities. The pass also caught a stale focus outline after leaving the panel picker. The tests exercise a missing bar, a vertical panel, parked edits, grouped overrides and narrow layouts.
 
@@ -293,3 +293,17 @@ At 820 × 600, opening Widgets from the sidebar and pressing Ctrl+F could close 
 The sidebar, results pane and keyboard shortcut now agree on which field is visible. I checked focus, query entry, both width transitions, collapsing the menu and opening the guided setup result. All 35 targeted keyboard and search checks passed.
 
 I repeated the search on the running app from Widgets, Appearance, Desktop and App settings. The first fix left the setup link visible but hard to pick out. Search now focuses Open setup, Resume setup or Open guided setup as appropriate. A second Enter activates it. Tests cover all three states and Back to the results.
+
+### Four looks, one layout
+
+Racing Orange and Violet Hour already suggested a coordinated desktop. Tidal Jade and Dune Paper could leave the previous look’s dock, panel and windows in place. All four now offer the same five parts at Review. Clear the parts you want to keep. Applying a starter preserves mode, applets, widget positions and separate pane choices. Old saved copies keep their stored values. The new starter covers are captures of the native preview components.
+
+Testing all twelve switches exposed a second problem. Dune Paper kept the previous glass opacity and corner size. It now uses the Paper family’s own opacity, radius and border. The round-trip test covers every direction, including switching to and from the frosted Tidal Jade finish, with Undo after each switch.
+
+### Applet contrast in daylight and at night
+
+A pale panel could make the clock and status icons disappear when COSMIC was in dark mode. The reverse happened on a plum panel in light mode. A fixed RGB background leaves the applets following the current system mode. The [Dune Paper comparison](screenshots/atelier/README.md#dune-paper) shows what that meant in a running desktop.
+
+The starters now pair the native light or dark bar setting with the appropriate window palette. Match bars to widgets follows the widgets’ light or dark tone and adjusts opacity. The exact colors come from those native palettes. The Settings samples use the desktop’s two stored surfaces, refreshed with the bar settings. Explicit custom colors are still supported.
+
+I applied all four looks on a nested COSMIC desktop and switched modes with the panel running. The applet clock and icons remained visible. Undo restored the previous Halcyon preferences and all 24 tracked files for the dock, panel, pins and Islands after each look. A native test also checks the two surfaces in the Activity island preview before and after a color change.

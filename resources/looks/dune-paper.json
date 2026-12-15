@@ -2,7 +2,15 @@
   "format": "desktop-cards-profile",
   "version": 22,
   "name": "Dune Paper",
-  "description": "Sunlit dunes, paper surfaces and warm copper accents.",
+  "description": "Ivory bars, paper surfaces and warm copper accents.",
+  "dock": {
+    "background": "Light",
+    "opacity": 0.88
+  },
+  "panel": {
+    "background": "Light",
+    "opacity": 0.92
+  },
   "wallpaper": {
     "background": {
       "source": {
@@ -15,15 +23,31 @@
     "theme": "amber",
     "appearance": {
       "family": "paper",
-      "accent": [
-        156,
-        78,
-        36
-      ],
+      "accent": [156, 78, 36],
       "color_source": "custom",
       "color_policy": "custom",
       "wallpaper_colors": false,
-      "wallpaper_light": true
+      "wallpaper_light": true,
+      "surface": "panel",
+      "opacity": 100,
+      "corner_radius": 12,
+      "border_opacity": 28
+    }
+  },
+  "appearance": {
+    "dark": {
+      "accent": "#F3B07A",
+      "background": "#261F1B",
+      "primary": "#332923",
+      "secondary": "#44352B",
+      "outline": "#DA935C"
+    },
+    "light": {
+      "accent": "#92431F",
+      "background": "#FCF5EB",
+      "primary": "#F4E7D6",
+      "secondary": "#E9D9C4",
+      "outline": "#A9552C"
     }
   }
 }

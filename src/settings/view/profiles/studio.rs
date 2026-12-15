@@ -755,7 +755,7 @@ impl Settings {
                     title.into(),
                     super::super::tip::tip(
                         apply,
-                        "Copy this widget tint to the bars. Keep the applets and layout.",
+                        "Match light or dark and adjust transparency. Keep the applets and layout.",
                     ),
                 ));
             } else {

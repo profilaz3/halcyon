@@ -531,7 +531,7 @@ impl Settings {
             parts.push(
                 container(self.bars_sample(
                     bars,
-                    Bars::current(config, installed),
+                    Bars::current(config, installed, self.desktop.bar_colors),
                     self.profiles.home_image().cloned(),
                     height,
                 ))
@@ -604,7 +604,7 @@ impl Settings {
             } else {
                 PanelKind::Panel
             };
-            let bars = Bars::current(config, installed);
+            let bars = Bars::current(config, installed, self.desktop.bar_colors);
             self.desktop.draft(kind).map_or_else(
                 || bars.surface(kind, config.palette().background, 1.),
                 |draft| bars.draft(draft),

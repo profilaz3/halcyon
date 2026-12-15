@@ -109,7 +109,12 @@ fn composition(id: &str) -> Element<'static, Message> {
         center: vec![STOCK_APP_LIST.into()],
         end: vec![],
     });
-    let dock = super::super::sharing::bar(PanelKind::Dock, &look, config.palette().background);
+    let make_bar = |kind, look: &crate::desktop::profiles::PanelLook| {
+        let mut bar = super::super::sharing::bar(kind, look, config.palette().background);
+        preview_bar_color(&mut bar, &preset.profile);
+        bar
+    };
+    let dock = make_bar(PanelKind::Dock, &look);
     let catalog = AppletCatalog::public_sample().with_pinned(
         [
             "com.system76.CosmicFiles",
@@ -125,7 +130,6 @@ fn composition(id: &str) -> Element<'static, Message> {
         .profile
         .panel
         .as_ref()
-        .filter(|_| id == "violet-hour")
         .map(|look| {
             let mut look = look.clone();
             look.size = Some(crate::desktop::panels::PanelSize::XS);
@@ -138,7 +142,7 @@ fn composition(id: &str) -> Element<'static, Message> {
                     "com.system76.CosmicAppletAudio".into(),
                 ],
             });
-            super::super::sharing::bar(PanelKind::Panel, &look, config.palette().background)
+            make_bar(PanelKind::Panel, &look)
         });
     layers.extend(super::super::desktop::preview::bars(
         super::super::desktop::paint::Bars::new(&config, false),

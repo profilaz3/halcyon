@@ -19,8 +19,16 @@ impl Settings {
         // The sample has no panel process to supply its applet context.
         // Take the same color and opacity as the preview on Panel, including edits.
         let background = match panel.and_then(|p| p.background().known().cloned()) {
-            Some(PanelColor::Dark) => Background::Dark,
-            Some(PanelColor::Light) => Background::Light,
+            Some(color @ (PanelColor::Dark | PanelColor::Light)) => self
+                .desktop
+                .bar_colors
+                .resolve(&color)
+                .map(Background::Color)
+                .unwrap_or(if color == PanelColor::Dark {
+                    Background::Dark
+                } else {
+                    Background::Light
+                }),
             Some(PanelColor::Color(rgb)) if rgb.iter().all(|v| (0.0..=1.0).contains(v)) => {
                 Background::Color(rgb)
             }

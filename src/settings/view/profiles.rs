@@ -76,6 +76,31 @@ pub(in crate::settings) fn bundled_handle(name: &str) -> Option<cosmic::widget::
     images::bundled(name)
 }
 
+/// Resolve the native Light or Dark bar variant for a self-contained look
+/// illustration. Keep the saved variant so COSMIC also selects the right
+/// applet foreground, including after a day/night switch.
+pub(in crate::settings) fn preview_bar_color(
+    bar: &mut crate::desktop::panels::PanelDraft,
+    profile: &crate::desktop::profiles::Profile,
+) {
+    use crate::desktop::appearance::{ColorRole, ThemeVariant};
+    use crate::desktop::panels::Background;
+    let variant = match bar.background().known() {
+        Some(Background::Light) => ThemeVariant::Light,
+        Some(Background::Dark) => ThemeVariant::Dark,
+        _ => return,
+    };
+    if let Some(color) = profile
+        .appearance
+        .as_ref()
+        .and_then(|appearance| appearance.variant(variant))
+        .and_then(|values| values.background.as_ref())
+        .and_then(|choice| choice.color(ColorRole::Background).ok().flatten())
+    {
+        bar.set_background(Background::Color([color.red, color.green, color.blue]));
+    }
+}
+
 /// Pure preset projection for the chooser. Sparse records retain unmentioned settings.
 pub(in crate::settings) fn preset_config(config: &Config, preset: &Preset) -> Config {
     fn merge(base: &mut serde_json::Value, patch: &serde_json::Value) {
@@ -694,7 +719,7 @@ impl Settings {
         // planned look should project colors from the proposed window theme.
         let installed = self.desktop.islands.installation.installed();
         let bar_style = if current {
-            super::desktop::paint::Bars::current(&config, installed)
+            super::desktop::paint::Bars::current(&config, installed, self.desktop.bar_colors)
         } else {
             super::desktop::paint::Bars::new(&config, installed)
         };

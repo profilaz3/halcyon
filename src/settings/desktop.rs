@@ -187,8 +187,49 @@ impl Notice {
     }
 }
 
+/// The colors COSMIC pairs with its native light and dark applet ink.
+/// Read them with the panel snapshot, including on external theme changes.
+#[derive(Clone, Copy, Default)]
+pub(super) struct BarColors {
+    dark: Option<[f32; 3]>,
+    light: Option<[f32; 3]>,
+}
+
+impl BarColors {
+    fn keys() -> [ConfigKey; 2] {
+        use crate::desktop::appearance::{ThemeVariant, theme::theme_key};
+        [ThemeVariant::Dark, ThemeVariant::Light].map(|variant| theme_key(variant, "background"))
+    }
+
+    fn load(store: &DesktopStore) -> Self {
+        let keys = Self::keys();
+        let Ok(snapshot) = store.load(&keys) else {
+            return Self::default();
+        };
+        let [dark, light] = keys.map(|key| {
+            let container = snapshot
+                .effective(&key)?
+                .decode::<cosmic::cosmic_theme::Container>()
+                .ok()?;
+            let base = container.base;
+            let rgb = [base.red, base.green, base.blue];
+            rgb.iter().all(|v| (0.0..=1.0).contains(v)).then_some(rgb)
+        });
+        Self { dark, light }
+    }
+
+    pub(super) fn resolve(self, background: &Background) -> Option<[f32; 3]> {
+        match background {
+            Background::Light => self.light,
+            Background::Dark => self.dark,
+            _ => None,
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct DesktopEditor {
+    pub(super) bar_colors: BarColors,
     pub islands: islands::State,
     pub penumbra_supported: bool,
     store: Option<Result<DesktopStore, String>>,
@@ -292,6 +333,7 @@ fn item_edit<'a>(
 impl DesktopEditor {
     pub fn display_snapshot(&self) -> Self {
         Self {
+            bar_colors: self.bar_colors,
             islands: self.islands.display_snapshot(),
             penumbra_supported: self.penumbra_supported,
             store: self.store.clone(),
@@ -580,6 +622,7 @@ impl DesktopEditor {
         PanelKind::ALL
             .into_iter()
             .flat_map(PanelDraft::keys)
+            .chain(BarColors::keys())
             .map(|key| store.user_path(&key))
             .filter(|path| path.parent().is_some_and(std::path::Path::is_dir))
             .collect()
@@ -612,9 +655,8 @@ impl DesktopEditor {
     }
     /// Re-reads both panels. `rebase` drops edits (after Apply/Undo).
     fn reload(&mut self, rebase: bool) {
-        if self.store().is_none() {
-            return;
-        }
+        let Some(store) = self.store() else { return };
+        self.bar_colors = BarColors::load(store);
         self.refresh_recovery();
         for kind in PanelKind::ALL {
             match self.load(kind) {

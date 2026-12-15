@@ -577,7 +577,12 @@ fn wallpaper_band(
 
 impl Settings {
     fn bar_paint(&self, draft: &PanelDraft) -> Paint {
-        Bars::current(&self.config, self.desktop.islands.installation.installed()).draft(draft)
+        Bars::current(
+            &self.config,
+            self.desktop.islands.installation.installed(),
+            self.desktop.bar_colors,
+        )
+        .draft(draft)
     }
 
     /// The picture's height: a band a little deeper than the bars on a top

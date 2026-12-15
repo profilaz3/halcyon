@@ -687,7 +687,7 @@ impl Settings {
             let bar_style = if candidate.is_some() {
                 super::desktop::paint::Bars::new(config, installed)
             } else {
-                super::desktop::paint::Bars::current(config, installed)
+                super::desktop::paint::Bars::current(config, installed, self.desktop.bar_colors)
             };
             // The sample stays put as the pointer moves. Only the completed
             // drop can change which part of the layout has room for it.

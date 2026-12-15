@@ -1001,7 +1001,7 @@ impl Settings {
     fn wizard_bar_style(&self, wizard: &Wizard, config: &Config) -> super::desktop::paint::Bars {
         let installed = self.desktop.islands.installation.installed();
         if wizard.keep_bars || wizard.look.is_none() {
-            super::desktop::paint::Bars::current(&self.config, installed)
+            super::desktop::paint::Bars::current(&self.config, installed, self.desktop.bar_colors)
         } else {
             super::desktop::paint::Bars::new(config, installed)
         }

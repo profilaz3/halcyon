@@ -1296,7 +1296,39 @@ fn home_drag_and_hold_to_compare_use_the_actual_arrangement() {
                 assert!(blue > red && red > green);
             }
         }
-        if id == "racing-orange" {
+        if id == "tidal-jade" {
+            assert_eq!(
+                look.config.rain.active_glass().unwrap().mode,
+                crate::rain::GlassMode::Frosted
+            );
+            let window = look.window.unwrap();
+            for color in [
+                window.accent,
+                window.background,
+                window.primary,
+                window.secondary,
+            ] {
+                assert!(
+                    color.green > color.red && color.blue > color.red,
+                    "{color:?}"
+                );
+            }
+        }
+        if matches!(id, "tidal-jade" | "dune-paper") {
+            for draft in &look.bars {
+                let Some(crate::desktop::panels::Background::Color([red, green, blue])) =
+                    draft.background().known().cloned()
+                else {
+                    panic!("{id} should show the chosen bar tint");
+                };
+                if id == "tidal-jade" {
+                    assert!(green > red && blue > red);
+                } else {
+                    assert!(red > green && green > blue);
+                }
+            }
+        }
+        if matches!(id, "racing-orange" | "dune-paper") {
             let window = look.window.unwrap();
             for color in [
                 window.accent,
@@ -1306,7 +1338,7 @@ fn home_drag_and_hold_to_compare_use_the_actual_arrangement() {
             ] {
                 assert!(
                     color.red > color.green && color.green > color.blue,
-                    "Racing Orange must keep warm neutrals even after a teal look: {color:?}"
+                    "{id} must keep warm neutrals even after a teal look: {color:?}"
                 );
             }
         }
@@ -1390,15 +1422,34 @@ fn island_sample_uses_panel_tint_and_opacity_but_respects_the_dark_override() {
     ) {
         return;
     }
+    use crate::desktop::appearance::{ThemeVariant, theme::theme_key};
+    let store = crate::desktop::DesktopStore::from_env().unwrap();
+    let set_color = |variant, [r, g, b]: [f32; 3]| {
+        let path = store.user_path(&theme_key(variant, "background"));
+        assert!(path.starts_with(isolated_root()));
+        let mut surface = cosmic::Theme::dark().cosmic().background(false).clone();
+        surface.base.red = r;
+        surface.base.green = g;
+        surface.base.blue = b;
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, ron::to_string(&surface).unwrap()).unwrap();
+        path
+    };
+    let purple = [0.26, 0.08, 0.50];
+    let sand = [0.91, 0.64, 0.12];
+    let dark_path = set_color(ThemeVariant::Dark, purple);
+    let light_path = set_color(ThemeVariant::Light, sand);
     let (mut app, initial) = Settings::init(Core::default(), Page::ActivityIsland);
     settle_settings(&mut app, initial);
+    assert!(app.desktop.watch_paths().contains(&dark_path));
+    assert!(app.desktop.watch_paths().contains(&light_path));
     let before = std::fs::read(Config::path().unwrap()).unwrap();
     let _ = app
         .desktop
         .update(desktop::Message::Select(PanelKind::Panel));
     let mut native = crate::native_test::Native::new(Size::new(540., 286.));
-    let plum = Background::Color([0.26, 0.08, 0.50]);
-    let gold = Background::Color([0.91, 0.64, 0.12]);
+    let plum = Background::Color(purple);
+    let gold = Background::Color(sand);
     let mut render = |background, opacity, style| {
         let _ = app.desktop.update(desktop::Message::Background(background));
         let _ = app.desktop.update(desktop::Message::Opacity(opacity));
@@ -1428,9 +1479,27 @@ fn island_sample_uses_panel_tint_and_opacity_but_respects_the_dark_override() {
     assert!(at_opacity(&violet) < 500);
     let warm = render(gold.clone(), 100, IslandStyle::Theme);
     assert!(count(&warm, [232, 163, 31, 255]) > 5000);
+    // The named variants get their colors from the desktop snapshot even
+    // when the window is displaying the other variant.
+    let dark = render(Background::Dark, 100, IslandStyle::Theme);
+    let light = render(Background::Light, 100, IslandStyle::Theme);
+    assert!(count(&dark, [66, 20, 128, 255]) > 5000);
+    assert!(count(&light, [232, 163, 31, 255]) > 5000);
     let independent = render(plum, 100, IslandStyle::Dark);
     assert!(independent == render(gold, 100, IslandStyle::Dark));
     assert!(count(&independent, [66, 20, 128, 255]) < 500);
+    // COSMIC stores this color as 8-bit channels.
+    let light_rgb = |app: &Settings| {
+        app.desktop
+            .bar_colors
+            .resolve(&Background::Light)
+            .unwrap()
+            .map(|v| (v * 255.).round() as u8)
+    };
+    set_color(ThemeVariant::Light, purple);
+    assert_eq!(light_rgb(&app), [232, 163, 31]);
+    app.desktop.refresh();
+    assert_eq!(light_rgb(&app), [66, 20, 128]);
     assert_eq!(std::fs::read(Config::path().unwrap()).unwrap(), before);
 }
 

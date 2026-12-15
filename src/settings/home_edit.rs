@@ -128,6 +128,7 @@ impl Settings {
             if let Some(style) = style {
                 if let Some(background) = &style.background {
                     draft.set_background(background.clone());
+                    profiles::preview_bar_color(&mut draft, &preset.profile);
                 }
                 if let Some(opacity) = style.opacity {
                     draft.set_opacity_percent((opacity * 100.).round() as u8);
@@ -135,8 +136,7 @@ impl Settings {
             }
             bars.push(draft);
         }
-        // Project only the supplied variant fields. Dune Paper, for instance,
-        // leaves the native app theme alone.
+        // Project the active variant only. A starter never switches modes.
         let window = self.system_appearance.draft().cloned().map(|mut draft| {
             use crate::desktop::appearance::{Control, Value};
             let variant = draft.active_variant();

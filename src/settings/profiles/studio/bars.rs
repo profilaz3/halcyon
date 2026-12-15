@@ -3,48 +3,44 @@
 use super::ProfilesEditor;
 use crate::desktop::panels::{Background, PanelKind};
 use crate::desktop::profiles::PanelLook;
-use cosmic::iced::Color;
 
 #[derive(Clone, Copy)]
 struct Paint {
-    rgb: [f32; 3],
+    light: bool,
     opacity: f32,
 }
 
 impl Paint {
     fn new(config: &crate::config::Config, kind: PanelKind) -> Self {
-        let palette = config.palette();
-        let base = palette.background;
-        let glass = config.rain.active_glass();
-        let tint = glass
-            .and_then(|g| g.color)
-            .map(|[r, g, b]| Color::from_rgb8(r, g, b))
-            .unwrap_or(palette.accent);
-        // Keep the color quiet behind applet text, even with a saturated
-        // glass swatch. Unlike a widget, a bar can sit above a bright window.
-        let weight = glass.map_or(0.10, |g| 0.10 + f32::from(g.tint) * 0.0015);
-        let blend = |channel: f32, target: f32| channel + weight * (target - channel);
-        let rgb = [
-            blend(base.r, tint.r),
-            blend(base.g, tint.g),
-            blend(base.b, tint.b),
-        ];
+        // COSMIC selects the applet foreground from the bar variant. A
+        // literal RGB color instead inherits the current desktop mode and
+        // can lose all contrast when the next day/night switch happens.
+        let base = config.palette().background;
+        let light = crate::desktop_theme::luminance(base) > 0.179;
         let opacity = if config.appearance.contrast_assist || base.a >= 1. {
             1.
         } else {
             let floor = if kind == PanelKind::Dock { 0.65 } else { 0.72 };
             floor + (1. - floor) * base.a.clamp(0., 1.)
         };
-        Self { rgb, opacity }
+        Self { light, opacity }
+    }
+
+    fn background(self) -> Background {
+        if self.light {
+            Background::Light
+        } else {
+            Background::Dark
+        }
     }
 
     fn matches(self, bar: &PanelLook) -> bool {
-        bar.background == Some(Background::Color(self.rgb)) && bar.opacity == Some(self.opacity)
+        bar.background == Some(self.background()) && bar.opacity == Some(self.opacity)
     }
 
     fn apply(self, bar: &mut Option<PanelLook>) {
         let bar = bar.get_or_insert_with(PanelLook::default);
-        bar.background = Some(Background::Color(self.rgb));
+        bar.background = Some(self.background());
         bar.opacity = Some(self.opacity);
     }
 }
