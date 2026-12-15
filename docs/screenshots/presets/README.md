@@ -5,12 +5,14 @@
 ## Try one
 
 1. In Halcyon Settings, choose a theme under **Home → Try a look**. The preview keeps your current widgets. Use **Hold to compare** to see your current desktop again.
-2. Open **Review changes**. Choose **Widget layout** to preview the arrangement in the screenshots. Leave it off to keep your own widgets, sizes and positions.
-3. Choose **Apply with widgets** for the arrangement or **Apply theme** for the appearance alone. Use **Undo** to restore your previous desktop.
+2. Open **Review changes**. Turn on **Widget layout** to preview the arrangement. If you use panel Islands, leave **Panel** selected to center the group. Turn off **Panel** to keep its current colors and placement.
+3. Choose **Apply with widgets** for the arrangement or **Apply theme** for the appearance alone. If you excluded a part, the button shows how many parts will change. **Undo** restores your previous desktop.
+
+If you only want to move the Islands, open **Panel** and choose [**Center Islands**](panel.png) next to **Arrange on screen**. The [centered panel](centered.png) keeps your applets and spacing. The button appears when the group is spread out or off center. You can still drag the group or turn off **Keep islands together**.
 
 You can also open **Appearance** and select one of the six pictures beside **Edit theme** to go straight to Review. The original [Halcyon](../studio/README.md#halcyon) offers a layout with Music, System and Notes.
 
-On [first launch](setup.png), choose a desktop theme, then **Match theme colors** if you want coordinated bars. On [**Your widgets**](setup-folio.png), turn on the layout named for the theme. You can switch it off to recover your selections before applying.
+On [first launch](setup.png), choose a desktop theme, then **Match theme colors** if you want coordinated bars. Choose **Keep mine** to leave both bars alone. On [**Your widgets**](setup-folio.png), turn on the layout named for the theme. You can switch it off to recover your selections before applying.
 
 For a shortcut, add a theme to the **Edge menu** or pick it in **Time of day**. With Halcyon running, `halcyon --look "B Side"` switches to the vinyl theme. Run `halcyon --looks` to list choices. These shortcuts preserve your layout.
 
@@ -30,9 +32,9 @@ The Notes widget sits above a Focus timer on the quiet right side of the paper. 
 
 ## B Side
 
-The clock lines up with the player near the bottom of the record. Music appears when a player has a track loaded. On compact or portrait displays, the clock sits above the player to keep the digits clear of the record’s bright edge.
+The time lines up with the right edge of the player, below the red record label. Load a track to see Music. The clock stays in place when playback stops.
 
-![B Side with time and a music player in a low row against red vinyl](b-side.png)
+![B Side with the time and player stacked at the lower right of a vinyl record](b-side.png)
 
 ## Treeline
 
@@ -42,13 +44,19 @@ The System monitor and Devices share the darker edge of the forest. Their mint c
 
 ## Eclipse
 
-A single centered clock sits above the blue horizon. Its date and time format follow your existing clock preferences.
+A single clock sits in the upper left, leaving the planet and sky clear. Its date and time format follow your existing clock preferences.
 
-![Eclipse with a light clock centered in a midnight sky over a blue planet](eclipse.png)
+![Eclipse with light digits in the upper left above a blue planet](eclipse.png)
+
+## With a window open
+
+![COSMIC Files open in the middle of Treeline with both widgets visible on the right](treeline-files.png)
+
+At 1920 × 1080, the centered 1024 × 768 Files window has 18 pixels of space before the System and Devices column. A wider or maximized window can cover desktop widgets.
 
 ## Smaller screens
 
-On a short laptop display, Folio places Notes and Focus side by side. On a narrow portrait display, B Side stacks the clock and player. The planner leaves space for the dock and panel and uses the same minimum sizes as manual placement.
+On very short displays, Sunwake places the clock beside Calendar and Folio pairs Notes with Focus in one row. Each pair returns to a side column when the screen has enough height. The planner leaves space for the dock and panel and uses the same minimum sizes as manual placement.
 
 | Theme | Short desktop | Portrait desktop |
 | --- | --- | --- |
@@ -60,8 +68,8 @@ On a short laptop display, Folio places Notes and Focus side by side. On a narro
 
 ## What changes
 
-Each theme includes a wallpaper, a widget finish and two palettes for light and dark mode. The dock and panel get matching colors and opacity. Your current system mode, applets, pins, bar positions and panel host stay in place. Existing Islands follow the bars. Picking a theme leaves the widget layout alone until you choose it. Applying an arrangement replaces the active selection. Notes, accounts and other personal content stay in place.
+Each theme includes a wallpaper, a widget finish and two palettes for light and dark mode. The dock and panel get matching colors and opacity. Your current system mode, applets, pins, bar positions and panel host stay in place. Applying only the theme keeps your widget layout and Island positions. Choosing the suggested layout replaces your visible widgets. With Panel selected, it also centers enabled horizontal panel Islands. Saved display positions, Island spacing and both section orders are retained. The centered group uses the saved Together order. Notes, accounts and other personal content stay in place.
 
-These screenshots show the packaged Halcyon development build in an isolated COSMIC session at 1440 × 900, 820 × 552 and 480 × 880 with Islands already running. The notes, player and Bluetooth accessories are test fixtures. The System readings come from the test machine. Review uses sample events. The applied calendar has no account connected. The wallpapers are generated art. Halcyon renders the interface.
+The desktop screenshots show the packaged Halcyon development build in an isolated COSMIC session at 1920 × 1080, 1440 × 900, 820 × 552 and 480 × 880 with Islands already running. The notes, player and Bluetooth accessories are test fixtures. The System readings come from the test machine. Review uses sample events. The applied calendar has no account connected. The wallpapers are generated art. Halcyon renders the interface.
 
-[Wallpaper sources](../../brand/wallpapers/collection-prompts.md) · [Layout planner](../../../src/settings/profiles/signature.rs) · [Other desktop themes](../studio/README.md)
+[Placement and design references](../../DESKTOP-COMPOSITION.md) · [Wallpaper sources](../../brand/wallpapers/collection-prompts.md) · [Layout planner](../../../src/settings/profiles/signature.rs) · [Other desktop themes](../studio/README.md)

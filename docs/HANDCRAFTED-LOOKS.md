@@ -5,6 +5,10 @@ Halcyon's built-in looks come from two places: a few looks written in code
 files in `resources/looks/`. Adding a look of the second kind needs no code.
 You make it in the Look studio, export it, drop the file in, and build.
 
+If a theme also needs an optional widget arrangement, see
+[Desktop composition](DESKTOP-COMPOSITION.md) for placement, panel grouping and
+the screen sizes to check. A theme file alone keeps the user's layout.
+
 ## 1. Make a look in Look studio
 
 1. Open **Appearance → Edit theme → Create a look…** to start from your desktop.

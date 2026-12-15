@@ -7,7 +7,7 @@ The [GitHub hero](../../presentation/070-readme/hero-graphic.png) provided the a
 - [Wallpaper thumbnail](../../../assets/previews/halcyon-wing-thumb.png) · 320 × 180
 - [Theme cover](../../../assets/previews/halcyon-wing-cover.jpg) · 960 × 540
 
-The [cover renderer](../../../src/settings/view/profiles/cover_capture.rs) draws the music player and example bars with Halcyon's native widgets. These elements remain independent of the wallpaper. The [walkthrough](../../screenshots/studio/README.md) shows the running desktop.
+The [cover renderer](../../../src/settings/view/profiles/cover_capture.rs) draws Music, System, Notes and example bars with Halcyon's native widgets. These elements remain independent of the wallpaper. The [walkthrough](../../screenshots/studio/README.md) shows the running desktop.
 
 ## Image editing prompt
 
