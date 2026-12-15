@@ -179,3 +179,7 @@ A first revision crashed while opening per-widget adjustments. Keeping the Custo
 ### Music at medium widths
 
 The cover stayed at 44 pixels until the card reached 440 pixels wide. It now uses space left after reserving the playback column and, with multiple players, room for Auto. The shared glass example at laptop width grew from a 44 to a 92 pixel cover. I checked nine size and player combinations, the timeline and transport bounds, seeking and the light centered on the artwork in software and GPU renders.
+
+### Individual widget previews
+
+The finish editor previewed glass, then the widget's own settings could show a different card. All 13 card editors now use the selected shared or individual finish on a centered crop of the same wallpaper. The chart preview uses its actual column in Markets. The reserved layer keeps the live media and note controls in place while a picture loads. An initial compact test caught a 36-pixel music preview caused by shrinking a fill-width card. The revised layout passed at both window sizes, along with checks for changing and disabling glass, keeping changes out of saved preferences and fitting narrow pages.

@@ -252,3 +252,98 @@ fn glass_samples_compare_on_the_same_desktop_without_applying_a_finish() {
         assert_eq!(Config::load().rain, initial_rain);
     }
 }
+
+#[test]
+fn widget_pages_show_the_individual_finish_only_inside_the_centered_preview() {
+    if desktop_test_child(
+        "widget_pages_show_the_individual_finish_only_inside_the_centered_preview",
+        DesktopEnv {
+            app_config: true,
+            fixture: true,
+            ..Default::default()
+        },
+    ) {
+        return;
+    }
+    use crate::rain::{Effect, Glass, GlassMode};
+    let root = isolated_root();
+    let mut app = looks_desktop(&root);
+    comfort_ridge_wallpaper(&root);
+    let size = Size::new(820., 600.);
+    let gpu = std::env::var_os("HALCYON_RAIN_GPU_TEST").is_some();
+    let mut native = crate::native_test::Native::with_backend(
+        Size::new(size.width, size.height - 48.),
+        if gpu { "wgpu" } else { "tiny-skia" },
+    );
+    let finish = Glass::default().preset(GlassMode::Prism);
+    let original = std::fs::read(Config::path().unwrap()).unwrap();
+    for (size, suffix) in [(size, ""), (Size::new(1280., 800.), "-wide")] {
+        send_settings(&mut app, Message::Resized(size));
+        native.size = Size::new(size.width, size.height - 48.);
+        for page in [
+            Page::Music,
+            Page::Messages,
+            Page::Weather,
+            Page::Glance,
+            Page::Projects,
+            Page::Devbox,
+            Page::Notes,
+            Page::Calendar,
+            Page::Focus,
+            Page::Tiles,
+            Page::Devices,
+            Page::Folder,
+            Page::Markets,
+        ] {
+            let widget = navigation::widget_of(page).unwrap();
+            send_settings(&mut app, Message::Page(page));
+            native.scroll(app.settings_view(), "settings-content", -10000.);
+            assert!(
+                app.profiles.home_image().is_some(),
+                "expected a wallpaper on {page:?}"
+            );
+            app.config.rain = Default::default();
+            app.config.rain.enabled = false;
+            assert!(
+                native
+                    .try_bounds(app.settings_view(), "widget-finish-preview")
+                    .is_none()
+            );
+            app.config
+                .rain
+                .finishes
+                .set_individual(widget, Some(finish));
+            let stage = native.bounds(app.settings_view(), "widget-preview-stage");
+            let plate = native.bounds(app.settings_view(), "widget-finish-preview");
+            native.capture(
+                app.settings_view(),
+                &cosmic::Theme::dark(),
+                &format!("widget-pane-{page:?}{suffix}").to_lowercase(),
+            );
+            assert!(
+                (stage.center_x() - plate.center_x()).abs() < 1.,
+                "{page:?} {stage:?} {plate:?}"
+            );
+            assert!(
+                (stage.height - plate.height - 28.).abs() < 1.,
+                "{page:?} {stage:?} {plate:?}"
+            );
+            assert!(
+                plate.width > 80.
+                    && (plate.width <= 420. || page == Page::Markets)
+                    && plate.height > 32.,
+                "{page:?} {plate:?}"
+            );
+            app.config.rain.enabled = true;
+            app.config.rain.effect = Effect::Lens;
+            app.config.rain.glass = Some(Glass::default().preset(GlassMode::Frosted));
+            app.config.rain.finishes.set_individual(widget, None);
+            assert_eq!(
+                native.bounds(app.settings_view(), "widget-finish-preview"),
+                plate
+            );
+            app.config.rain = Config::load().rain;
+        }
+    }
+    assert_eq!(std::fs::read(Config::path().unwrap()).unwrap(), original);
+}

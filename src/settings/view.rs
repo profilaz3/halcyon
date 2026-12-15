@@ -709,6 +709,8 @@ impl Settings {
         let accent = self.settings_accent();
         let sidebar = self.sidebar(accent);
         let searching = !self.search_query.trim().is_empty() || self.search_open;
+        // Tool cards use the same finish scope here and on the desktop.
+        let _card = super::navigation::widget_of(self.page).map(crate::widget_style::for_card);
         let page = match self.page {
             Page::Overview | Page::WidgetLayout | Page::Widgets | Page::Desktop => {
                 self.overview_page()

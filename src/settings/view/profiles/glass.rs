@@ -3,7 +3,7 @@ use crate::config::Config;
 use crate::desktop::wallpaper::media::Pixels;
 use crate::drawer::Widget;
 use crate::layout_state::Snapshot;
-use crate::rain::{Effect, gpu};
+use crate::rain::{Effect, Glass, gpu};
 use crate::settings::Message;
 use cosmic::Element;
 use cosmic::iced::widget::{Shader, lazy};
@@ -21,20 +21,10 @@ pub(in crate::settings::view) fn glass_layer(
         return None;
     }
     let handle = handle?;
-    let Handle::Rgba {
-        width,
-        height,
-        pixels,
-        ..
-    } = handle
-    else {
-        return None;
-    };
-    if [*width, *height].contains(&0)
-        || screen
-            .into_iter()
-            .chain(layout.screen)
-            .any(|n| !n.is_finite() || n <= 0.)
+    if screen
+        .into_iter()
+        .chain(layout.screen)
+        .any(|n| !n.is_finite() || n <= 0.)
     {
         return None;
     }
@@ -71,7 +61,93 @@ pub(in crate::settings::view) fn glass_layer(
     if panes.is_empty() {
         return None;
     }
+    pane_layer(handle, config, screen, screen, panes)
+}
 
+#[derive(Clone, Copy)]
+pub(in crate::settings::view) enum Strip {
+    Page { width: f32 },
+    Column { card_limit: f32 },
+}
+
+/// A widget editor shows one centered card. Use the actual card bounds,
+/// including a scaled sample, and crop the same central part of the photo
+/// as the wider wallpaper strip. No extra shader when glass is disabled.
+pub(in crate::settings::view) fn card_layer<'a>(
+    handle: &'a Handle,
+    config: &'a Config,
+    widget: Widget,
+    strip: Strip,
+    padding: f32,
+) -> Option<Element<'a, Message>> {
+    let prefs = &config.rain;
+    let local = prefs.finishes.individual(widget);
+    if local.is_none() && !(prefs.enabled && prefs.effect == Effect::Lens) {
+        return None;
+    }
+    let _scope = crate::widget_style::for_card(widget);
+    let glass = crate::widget_style::selected_glass(config);
+    let radius = crate::widget_style::corner_radius(config);
+    let bend = prefs
+        .finishes
+        .linked(widget)
+        .filter(|_| local.is_none())
+        .map_or(prefs.refraction, |f| f.refraction);
+    Some(
+        cosmic::widget::container(cosmic::widget::responsive(move |bounds| {
+            let (width, strip_width) = match strip {
+                Strip::Page { width } => (bounds.width, width),
+                Strip::Column { card_limit } => {
+                    (bounds.width.min(card_limit), bounds.width + 2. * padding)
+                }
+            };
+            let size = [width, bounds.height];
+            let strip = [strip_width, bounds.height + 2. * padding];
+            let pane = (
+                [0., 0., 1., 1.].map(f32::to_bits),
+                glass,
+                bend,
+                (radius / bounds.height.max(1.)).to_bits(),
+            );
+            let layer = pane_layer(handle, config, size, strip, vec![pane])
+                .unwrap_or_else(|| cosmic::widget::space().into());
+            cosmic::widget::container(layer)
+                .center_x(bounds.width)
+                .into()
+        }))
+        .id("widget-finish-preview")
+        .width(cosmic::iced::Length::Fill)
+        .height(cosmic::iced::Length::Fill)
+        .into(),
+    )
+}
+
+type Pane = ([u32; 4], Option<Glass>, u8, u32);
+
+fn pane_layer(
+    handle: &Handle,
+    config: &Config,
+    screen: [f32; 2],
+    cover: [f32; 2],
+    panes: Vec<Pane>,
+) -> Option<Element<'static, Message>> {
+    let Handle::Rgba {
+        width,
+        height,
+        pixels,
+        ..
+    } = handle
+    else {
+        return None;
+    };
+    if [*width, *height].contains(&0)
+        || screen
+            .into_iter()
+            .chain(cover)
+            .any(|n| !n.is_finite() || n <= 0.)
+    {
+        return None;
+    }
     // Keep a scene per illustration. Comparing two looks must not replace the
     // other picture's panes. A redraw with unchanged inputs reuses the texture.
     let (width, height, pixels) = (*width, *height, pixels.clone());
@@ -79,13 +155,14 @@ pub(in crate::settings::view) fn glass_layer(
     let key = (
         handle.id(),
         screen.map(f32::to_bits),
+        cover.map(f32::to_bits),
         theme.theme_accent,
         theme.light_face,
         panes,
     );
-    let layer = lazy(key, move |(_, _, accent, light_face, panes)| {
-        // Match the centered Cover fit used by both desktop previews.
-        let fit = (width as f32 / screen[0]).min(height as f32 / screen[1]);
+    let layer = lazy(key, move |(_, _, _, accent, light_face, panes)| {
+        // Match the centered Cover fit used by desktop and widget previews.
+        let fit = (width as f32 / cover[0]).min(height as f32 / cover[1]);
         let w = (screen[0] * fit).round().clamp(1., width as f32) as u32;
         let h = (screen[1] * fit).round().clamp(1., height as f32) as u32;
         let image =

@@ -39,10 +39,8 @@ impl Settings {
                     .into(),
             );
         } else if let Some(preview) = preview {
-            // Every widget is shown the same way: centered, at card size.
-            let preview = container(preview).max_width(420.).into();
             parts.push(
-                container(self.preview_stage(preview))
+                container(self.widget_preview_stage(widget, preview))
                     .id(cosmic::widget::Id::new("desktop-scene"))
                     .width(Length::Fill)
                     .into(),

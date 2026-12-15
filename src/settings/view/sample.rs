@@ -66,7 +66,7 @@ pub(super) fn thumbnail<'a>(
         height: target[1],
         source: Some(Size::new(source[0], source[1])),
     }))
-    .width(target[0])
+    .center_x(target[0])
     .height(target[1])
     .into()
 }
@@ -85,7 +85,7 @@ impl Widget<Message, cosmic::Theme, cosmic::Renderer> for Sample<'_> {
         tree.diff_children(std::slice::from_mut(&mut self.child));
     }
     fn size(&self) -> Size<Length> {
-        Size::new(Length::Fill, Length::Shrink)
+        Size::new(Length::Shrink, Length::Shrink)
     }
     fn layout(
         &mut self,
@@ -105,8 +105,10 @@ impl Widget<Message, cosmic::Theme, cosmic::Renderer> for Sample<'_> {
         let scale = (limits.max().width / size.width.max(1.))
             .min(self.height / size.height.max(1.))
             .min(1.);
+        // A card's shader uses these exact bounds, including the scale
+        // needed for a tall sample. The parent centers it on the wallpaper.
         layout::Node::with_children(
-            Size::new(limits.max().width, size.height * scale),
+            Size::new(size.width * scale, size.height * scale),
             vec![child],
         )
     }

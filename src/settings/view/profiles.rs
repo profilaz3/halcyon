@@ -18,7 +18,7 @@ use cosmic::widget::responsive;
 mod cover_capture;
 mod discovery;
 mod glass;
-pub(super) use glass::glass_layer;
+pub(super) use glass::{Strip, card_layer, glass_layer};
 mod looks;
 /// Reasons shown before the rest is counted.
 mod mix;

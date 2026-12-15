@@ -2,9 +2,48 @@
 //! the cached wallpaper is decoded by the existing background worker.
 use super::*;
 
+const CARD_PAD: u16 = 14;
+
 impl Settings {
+    pub(super) fn widget_preview_stage<'a>(
+        &'a self,
+        widget: Widget,
+        card: Element<'a, Message>,
+    ) -> Element<'a, Message> {
+        // Markets shares a row with its controls. Let its column determine the
+        // wallpaper crop, even when the row reflows under a larger text size.
+        let (card, strip): (Element<'a, Message>, _) = if widget == Widget::Markets {
+            const LIMIT: f32 = 360.;
+            (
+                container(container(card).max_width(LIMIT))
+                    .center_x(Length::Fill)
+                    .into(),
+                profiles::Strip::Column { card_limit: LIMIT },
+            )
+        } else {
+            (
+                card,
+                profiles::Strip::Page {
+                    width: self.content_width(),
+                },
+            )
+        };
+        let glass = self.profiles.home_image().and_then(|handle| {
+            profiles::card_layer(handle, &self.config, widget, strip, CARD_PAD as f32)
+        });
+        // Keep the card in one stable slot when a finish is turned on or
+        // the wallpaper arrives. Media and note controls retain their state.
+        let underlay = glass.unwrap_or_else(|| cosmic::widget::space().into());
+        let card = cosmic::iced::widget::Stack::new()
+            .push(card)
+            .push_under(underlay);
+        self.preview_stage(match strip {
+            profiles::Strip::Page { .. } => container(card).max_width(420.).into(),
+            profiles::Strip::Column { .. } => card.into(),
+        })
+    }
     pub(super) fn preview_stage<'a>(&self, card: Element<'a, Message>) -> Element<'a, Message> {
-        container(self.preview_stage_padded(card, 14))
+        container(self.preview_stage_padded(card, CARD_PAD))
             .id(cosmic::widget::Id::new("widget-preview-stage"))
             .width(Length::Fill)
             .into()

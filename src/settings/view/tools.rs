@@ -319,7 +319,7 @@ impl Settings {
         let preview = column::with_children(vec![
             container(label("Example prices", 13., FG))
                 .id("markets-sample").width(Length::Fill).into(),
-            self.preview_stage(container(preview).max_width(360.).into()),
+            self.widget_preview_stage(Widget::Markets, preview),
         ]).spacing(6);
         let editor = adaptive::columns(
             column::with_children(controls).spacing(12).into(),
