@@ -31,7 +31,7 @@ impl ProfilesEditor {
         let mut insets = [0.; 4];
         if let Some(preview) = self.preview() {
             for bar in &preview.bars {
-                if let Some((edge, thickness)) = bar.reserves(output) {
+                if let Some((edge, thickness)) = bar.estimated_reservation(output) {
                     let index = match edge {
                         Anchor::Left => 0,
                         Anchor::Top => 1,
@@ -231,6 +231,17 @@ mod tests {
         assert_eq!(measured.origin, estimate.origin);
         measured.preview(&mut snapshot);
         assert_eq!(snapshot.screen, full);
+
+        // A stock panel using theme padding can give back the extra 8 px.
+        // An observed frame must always take precedence over the estimate.
+        snapshot.output = Some(OutputFrame {
+            size: full,
+            origin: [0., 37.],
+        });
+        snapshot.screen = [820., 445.];
+        let stock = Area::new(&snapshot, reserved);
+        assert_eq!(stock.size, snapshot.screen);
+        assert_eq!(stock.origin, [0., 37.]);
     }
 
     #[test]

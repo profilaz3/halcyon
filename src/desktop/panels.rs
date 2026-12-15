@@ -1518,6 +1518,32 @@ mod tests {
     }
 
     #[test]
+    fn estimated_reservation_allows_for_islands_before_the_work_area_is_known() {
+        let fixture = live_like("bar-estimate");
+        let ns = PanelKind::Panel.namespace();
+        fixture.system(&ns, "padding_override", "None");
+        let store = fixture.store();
+        let mut panel = PanelDraft::load(&store, PanelKind::Panel).unwrap();
+        panel.set_anchor(Anchor::Top);
+        panel.set_size(PanelSize::XS);
+        panel.set_floating(true);
+        panel.set_margin(5);
+        panel.set_autohide(AutoHide::Never);
+        panel.set_output(Output::All);
+        // With no numeric key the Islands panel uses its default 4px per side.
+        // The 1.12 stock top bar inherits zero. The two actual previews differ.
+        assert_eq!(panel.reserves("DP-1"), Some((Anchor::Top, 37)));
+        assert_eq!(panel.estimated_reservation("DP-1"), Some((Anchor::Top, 45)));
+        assert!(!panel.edited().any(|name| name.starts_with("padding")));
+        panel.set_padding(2);
+        assert_eq!(panel.estimated_reservation("DP-1"), Some((Anchor::Top, 41)));
+        panel.set_output(Output::Name("DP-2".into()));
+        assert_eq!(panel.estimated_reservation("DP-1"), None);
+        panel.set_autohide(AutoHide::Always);
+        assert_eq!(panel.estimated_reservation("DP-2"), None);
+    }
+
+    #[test]
     fn uneven_panel_padding_aligns_glass_with_the_usable_area() {
         let fixture = live_like("glass-pad");
         let store = fixture.store();

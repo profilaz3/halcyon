@@ -489,7 +489,7 @@ struct BarInset {
     target: crate::desktop::panels::Output,
     edge: usize,
     thickness: f32,
-    reserved: bool,
+    reserved: Option<f32>,
 }
 
 #[derive(Clone)]
@@ -1337,14 +1337,15 @@ impl Wizard {
             reserved,
         } in &self.bar_insets
         {
-            if reserved_only && !reserved {
-                continue;
-            }
             // Active follows compositor focus; without that signal reserve it
             // conservatively. Named bars reserve only their own output.
             if !matches!(target, Output::Name(name) if output.is_some() && !self.displays.same_choice(Some(name), output))
             {
-                insets[*edge] += thickness;
+                insets[*edge] += if reserved_only {
+                    reserved.unwrap_or(0.)
+                } else {
+                    *thickness
+                };
             }
         }
         insets
@@ -1443,7 +1444,7 @@ impl Wizard {
                     crate::desktop::panels::Output::Name(name) => name.as_str(),
                     _ => "",
                 };
-                let reserved = bar.reserves(output).is_some();
+                let reserved = bar.estimated_reservation(output).map(|(_, px)| px as f32);
                 self.bar_insets.push(BarInset {
                     target,
                     edge,

@@ -74,6 +74,24 @@ impl PanelDraft {
         bar
     }
 
+    /// Before the compositor publishes its work area the chosen panel host
+    /// may still change. A theme-following stock panel can have no padding
+    /// while Islands reads the numeric padding. Budget for either host
+    /// without changing the real bar preview or its saved settings.
+    pub(crate) fn estimated_reservation(&self, output: &str) -> Option<(Anchor, u32)> {
+        let (edge, thickness) = self.reserves(output)?;
+        if self.follows_theme(Dimension::Padding) != Some(true) {
+            return Some((edge, thickness));
+        }
+        let extra = match (self.get::<u32>("padding"), self.padding()) {
+            (Setting::Known(legacy), Setting::Known(stock)) => {
+                legacy.min(MAX_PADDING).saturating_sub(stock) * 2
+            }
+            _ => 0,
+        };
+        Some((edge, thickness.saturating_add(extra)))
+    }
+
     /// The outer Option identifies a system that can follow the theme.
     pub fn follows_theme(&self, dim: Dimension) -> Option<bool> {
         if self.companion || !self.has_override(dim) {
