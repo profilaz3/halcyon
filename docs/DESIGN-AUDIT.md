@@ -183,3 +183,7 @@ The cover stayed at 44 pixels until the card reached 440 pixels wide. It now use
 ### Individual widget previews
 
 The finish editor previewed glass, then the widget's own settings could show a different card. All 13 card editors now use the selected shared or individual finish on a centered crop of the same wallpaper. The chart preview uses its actual column in Markets. The reserved layer keeps the live media and note controls in place while a picture loads. An initial compact test caught a 36-pixel music preview caused by shrinking a fill-width card. The revised layout passed at both window sizes, along with checks for changing and disabling glass, keeping changes out of saved preferences and fitting narrow pages.
+
+### Clock placement and responsive glass
+
+A card-backed Clock now previews glass at its actual position on the selected display. Bare clocks keep the wallpaper depth treatment. Each preview retains its own cropped wallpaper texture while a clock moves or changes tint. Changing the crop, image or renderer rebuilds the resources that need to change. The preview has no animation timer. Native checks confirmed that the lens moves with the card and leaves other pixels unchanged. A second pass of all ten focused checks covered dragging, resizing, depth, independent previews and the widget editors. I repeated the run after a concurrent build replaced the test binary that also runs the image workers.

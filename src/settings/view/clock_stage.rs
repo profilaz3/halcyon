@@ -300,6 +300,13 @@ impl Settings {
                     },
                 );
                 let at = stage::to_stage(at, scale);
+                // Keep the hotspot in the same slot as wallpaper and optics
+                // arrive. Moving the clock only moves its pane on the screen.
+                let glass = profiles::clock_layer(
+                    self.clock_stage.backdrop().or_else(|| self.profiles.home_image()),
+                    &self.config, size, scale, at, shown,
+                );
+                layers.push(glass.unwrap_or_else(|| cosmic::widget::space().width(width).height(height).into()));
                 layers.push(pin(body).position(Point::new(at[0], at[1])).into());
                 // Over the clock, so what the scene will hide is tinted too;
                 // the band fades while the clock rests on it. Pictures take
