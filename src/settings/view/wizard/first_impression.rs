@@ -61,12 +61,28 @@ fn ink<'a>(s: &'static str, size: f32, color: Color) -> Element<'a, Message> {
 }
 
 impl Settings {
-    pub(super) fn wizard_welcome<'a>(&'a self, wizard: &'a Wizard) -> Element<'a, Message> {
+    pub(super) fn wizard_illustration<'a>(&'a self, wizard: &'a Wizard) -> Element<'a, Message> {
+        let restored = wizard.step == Screen::Done;
         let resumed = wizard.has_changes();
-        let (primary_text, other_text, other_id, other_action) = if resumed {
-            ("Continue", "Forget choices", "wizard-cancel", Step::Cancel)
+        let (primary_text, primary_id, primary_action) = if restored {
+            ("Close setup", "wizard-close", Step::KeepForLater)
         } else {
-            ("Get started", "Set up later", "wizard-leave", Step::Leave)
+            (
+                if resumed { "Continue" } else { "Get started" },
+                "wizard-start",
+                Step::Start,
+            )
+        };
+        let (other_text, other_id, other_action) = if restored {
+            (
+                "Change choices",
+                "wizard-change-choices",
+                Step::Show(Screen::Ready),
+            )
+        } else if resumed {
+            ("Forget choices", "wizard-cancel", Step::Cancel)
+        } else {
+            ("Set up later", "wizard-leave", Step::Leave)
         };
         let compact = self.window.width < 980. || self.window.height < 690.;
         let inset = if compact { 28 } else { 48 };
@@ -102,9 +118,9 @@ impl Settings {
         ]);
         let actions = row::with_children(vec![
             button::suggested(primary_text)
-                .id("wizard-start".into())
+                .id(cosmic::widget::Id::new(primary_id))
                 .padding([7, 21])
-                .on_press_maybe((!self.native_busy).then_some(go(Step::Start)))
+                .on_press_maybe((!self.native_busy).then_some(go(primary_action)))
                 .into(),
             button::custom(ink(other_text, 14., Color::WHITE))
                 .name(other_text)
@@ -117,14 +133,37 @@ impl Settings {
         .spacing(10)
         .align_y(Alignment::Center)
         .wrap();
-        let lead = if resumed {
+        let lead = if restored {
+            "You can change your choices now or pick up where you left off later."
+        } else if resumed {
             "Continue setting up your desktop from where you left off."
         } else {
             "Widgets, looks and wallpaper effects for your COSMIC desktop."
         };
+        let (title, size) = if restored {
+            (
+                "Your desktop is back as it was",
+                if compact { 30 } else { 40 },
+            )
+        } else {
+            ("Halcyon", if compact { 52 } else { 68 })
+        };
+        let note = if restored {
+            let name = self
+                .profiles
+                .presets()
+                .iter()
+                .find(|p| Some(p.id) == wizard.look)
+                .map_or("My current desktop", |p| p.profile.name.as_str());
+            format!("Saved choice · {name}")
+        } else {
+            "Four steps. Preview before applying.".to_owned()
+        };
         let copy = column::with_children(vec![
             ink(
-                if resumed {
+                if restored {
+                    "Setup undone"
+                } else if resumed {
                     "Welcome back to"
                 } else {
                     "Welcome to"
@@ -132,10 +171,10 @@ impl Settings {
                 if compact { 19. } else { 24. },
                 Color::from_rgb8(184, 209, 250),
             ),
-            text::title1("Halcyon")
+            text::title1(title)
                 .font(cosmic::font::bold())
-                .size(if compact { 52 } else { 68 })
-                .line_height(1.05)
+                .size(size)
+                .line_height(if restored { 1.15 } else { 1.05 })
                 .class(cosmic::theme::Text::Color(Color::WHITE))
                 .into(),
             cosmic::widget::space().height(16.).into(),
@@ -149,11 +188,11 @@ impl Settings {
                 .into(),
             actions.into(),
             cosmic::widget::space().height(12.).into(),
-            ink(
-                "Four steps. Preview before applying.",
-                13.,
-                Color::from_rgb8(180, 197, 228),
-            ),
+            text::body(note)
+                .size(13.)
+                .line_height(1.35)
+                .class(cosmic::theme::Text::Color(Color::from_rgb8(180, 197, 228)))
+                .into(),
         ])
         .width((width * 0.42 - inset as f32).clamp(265., 370.));
         let front = container(copy)
@@ -187,7 +226,11 @@ impl Settings {
             .width(Length::Fill);
         container(
             container(card)
-                .id("wizard-welcome-art")
+                .id(if restored {
+                    "wizard-restored-art"
+                } else {
+                    "wizard-welcome-art"
+                })
                 .width(Length::Fill)
                 .max_width(height * 2.)
                 .class(cosmic::theme::Container::custom(move |_| {

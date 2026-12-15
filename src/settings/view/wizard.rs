@@ -359,8 +359,14 @@ impl Settings {
     }
 
     pub(super) fn wizard_view<'a>(&'a self, wizard: &'a Wizard) -> Element<'a, Message> {
-        let view: Element<'a, Message> = container(if wizard.step == Screen::Welcome {
-            self.wizard_welcome(wizard)
+        // A clean Undo needs only confirmation and a choice. Keep failures
+        // and pending leave decisions in the regular card with their actions.
+        let restored = wizard.step == Screen::Done
+            && wizard.undone
+            && wizard.error.is_none()
+            && !wizard.leaving;
+        let view: Element<'a, Message> = container(if wizard.step == Screen::Welcome || restored {
+            self.wizard_illustration(wizard)
         } else {
             self.wizard_card(wizard)
         })

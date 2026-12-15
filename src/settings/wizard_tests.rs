@@ -565,7 +565,17 @@ fn every_screen_fits_and_cancel_puts_the_desktop_back() {
                 .try_bounds(app.settings_view(), "wizard-undo")
                 .is_none()
         );
-        native.bounds(app.settings_view(), "wizard-close");
+        let art = native.bounds(app.settings_view(), "wizard-restored-art");
+        let choice = native.text_bounds(app.settings_view(), "Saved choice · After hours");
+        assert!(art.contains(choice.center()));
+        for id in ["wizard-close", "wizard-change-choices"] {
+            let button = native.bounds(app.settings_view(), id);
+            assert!(
+                art.contains(button.center()) && button.y + button.height < choice.y,
+                "{id}: {button:?}"
+            );
+        }
+        assert!(native.overflowing_text(app.settings_view()).is_empty());
         shot(&app, &mut native, "7-undone");
         let config = Config::load();
         assert_eq!(
@@ -2511,6 +2521,17 @@ fn h6_apply_starts_the_widgets_and_closing_the_ending_finishes_setup() {
     assert_eq!(wizard.step, wizard::Step::Done);
     assert!(wizard.undone);
     native.text_bounds(app.settings_view(), "Your desktop is back as it was");
+    native.bounds(app.settings_view(), "wizard-restored-art");
+    // A failure while saving the draft must remain readable and actionable.
+    let mut app = app;
+    app.wizard.as_mut().unwrap().error = Some("Could not save the setup choices".into());
+    native.bounds(app.settings_view(), "wizard-step-error");
+    native.bounds(app.settings_view(), "wizard-close");
+    assert!(
+        native
+            .try_bounds(app.settings_view(), "wizard-restored-art")
+            .is_none()
+    );
 }
 
 /// A 600px window can have just 552px below the native title bar.
