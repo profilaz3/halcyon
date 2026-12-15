@@ -151,3 +151,7 @@ The area list used to appear in both the heading and the timestamp line. It now 
 ### See what the base finish contributes
 
 With Soft and a teal accent, the text contrast rule made Frosted, Clear and Liquid appear nearly interchangeable. The text-free plates now show each base finish. A caption gives both values when readability changes transparency, while the large widget keeps the applied result. The contrast check itself is unchanged. Tests compare the captions to the palette and check equal tile heights at both widths.
+
+### A consistent background behind choices
+
+The full test suite found seven shades in a row of pixels above the Digital clock tile. The diagonal group background varied behind choices in the same row. A vertical tint for lists keeps the same background behind each item. The original Clock gallery pixel check and Materials tests then passed unchanged.

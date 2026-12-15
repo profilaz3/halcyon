@@ -13,9 +13,9 @@ fn mix(a: Color, b: Color, amount: f32) -> Color {
     }
 }
 
-fn wash(base: Color, tint: Color, strength: f32) -> Background {
+fn wash(base: Color, tint: Color, strength: f32, angle: f32) -> Background {
     Background::Gradient(Gradient::Linear(
-        gradient::Linear::new(Radians(0.78))
+        gradient::Linear::new(Radians(angle))
             .add_stop(0., mix(base, tint, strength))
             .add_stop(0.72, base),
     ))
@@ -33,7 +33,13 @@ pub(super) fn list<'a>() -> cosmic::theme::Container<'a> {
             background: Some(if high {
                 Background::Color(base)
             } else {
-                wash(base, theme.cosmic().accent.base.into(), 0.054)
+                // Keep every tile in a row against the same neutral ground.
+                wash(
+                    base,
+                    theme.cosmic().accent.base.into(),
+                    0.054,
+                    std::f32::consts::PI,
+                )
             }),
             text_color: Some(on),
             icon_color: Some(on),
@@ -57,7 +63,7 @@ pub(super) fn sidebar<'a>() -> cosmic::theme::Container<'a> {
             background: Some(if theme.theme_type.is_high_contrast() {
                 Background::Color(base)
             } else {
-                wash(base, theme.cosmic().accent.base.into(), 0.075)
+                wash(base, theme.cosmic().accent.base.into(), 0.075, 0.78)
             }),
             border: Border {
                 radius: theme.cosmic().corner_radii.radius_m.into(),
@@ -74,7 +80,7 @@ pub(super) fn selected(theme: &cosmic::Theme) -> Background {
     if theme.theme_type.is_high_contrast() {
         Background::Color(base)
     } else {
-        wash(mix(base, accent, 0.12), accent, 0.13)
+        wash(mix(base, accent, 0.12), accent, 0.13, 0.78)
     }
 }
 
