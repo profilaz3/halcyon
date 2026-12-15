@@ -491,6 +491,72 @@ fn saved_looks_show_their_own_description_and_open_the_right_review() {
 }
 
 #[test]
+fn studio_review_keeps_the_selected_finish_and_both_bars_in_view() {
+    use profiles::studio::{Edit as Studio, Element as Part, Pick, Start};
+    if desktop_test_child(
+        "studio_review_keeps_the_selected_finish_and_both_bars_in_view",
+        DesktopEnv {
+            app_config: true,
+            fixture: true,
+            ..Default::default()
+        },
+    ) {
+        return;
+    }
+    let root = isolated_root();
+    let mut app = looks_desktop(&root);
+    let original = fixture_files(&root.join("cosmic-root"));
+    let file = std::fs::read(Config::path().unwrap()).unwrap();
+    studio_send(&mut app, Studio::Start(Start::Plain));
+    studio_send(
+        &mut app,
+        Studio::Pick(
+            Part::Weather,
+            Pick::Glass(Some(crate::rain::GlassMode::Prism)),
+        ),
+    );
+    studio_send(&mut app, Studio::MatchBars);
+    let mut native = crate::native_test::Native::new(Size::new(820., 552.));
+    send_settings(&mut app, Message::Resized(Size::new(820., 600.)));
+    native_click(&mut app, &mut native, "studio-review");
+    looks_drive(&mut app);
+    native_click(&mut app, &mut native, "looks-parts-colors");
+    looks_drive(&mut app);
+    assert!(app.profiles.included(Domain::WidgetStyle));
+    assert!(!app.profiles.included(Domain::Dock));
+    assert!(!app.profiles.included(Domain::Panel));
+    for (width, height) in [(820., 600.), (1280., 800.), (820., 600.)] {
+        let size = Size::new(width, height - 48.);
+        send_settings(&mut app, Message::Resized(Size::new(width, height)));
+        native.size = size;
+        native.scroll(app.settings_view(), "settings-content", 0.);
+        let preview = native.bounds(app.settings_view(), "studio-preview");
+        let apply = native.bounds(app.settings_view(), "profiles-confirm");
+        for id in [
+            "setup-include-dock",
+            "setup-include-panel",
+            "setup-include-widgetstyle",
+        ] {
+            let item = native.bounds(app.settings_view(), id);
+            assert!(
+                item.x >= preview.x + preview.width
+                    && item.x + item.width <= size.width
+                    && item.y >= 0.
+                    && item.y + item.height < apply.y,
+                "{id} at {size:?}: {item:?}, {preview:?}, {apply:?}"
+            );
+        }
+        native.text_bounds(app.settings_view(), "Prism glass");
+        assert!(native.duplicate_ids(app.settings_view()).is_empty());
+        comfort_tones(&mut native, &app, &format!("studio-three-parts-{width}"));
+    }
+    native_click(&mut app, &mut native, "studio-review-back");
+    assert!(!app.profiles.studio.as_ref().unwrap().reviewing);
+    assert_eq!(std::fs::read(Config::path().unwrap()).unwrap(), file);
+    assert_eq!(fixture_files(&root.join("cosmic-root")), original);
+}
+
+#[test]
 fn restored_studio_reviews_the_new_finish_before_it_can_apply() {
     use crate::rain::GlassMode;
     use profiles::studio::{Edit as Studio, Element as Part, Pick, Start};

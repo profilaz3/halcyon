@@ -660,14 +660,23 @@ impl Settings {
         ])
         .spacing(6)
         .align_y(Alignment::Center);
-        let guidance = if !has_parts {
-            "Choose a part to start. Everything else stays as it is."
-        } else if draft.reviewing {
-            "Check the changes before applying them."
+        let title = if draft.reviewing {
+            heading(
+                "Review your look",
+                "Choose what to apply. Undo restores your previous desktop.",
+            )
+        } else if !has_parts {
+            heading(
+                "Look studio",
+                "Choose a part to start. Everything else stays as it is.",
+            )
         } else {
-            "Try changes here before applying them to your desktop."
+            heading(
+                "Look studio",
+                "Try changes here before applying them to your desktop.",
+            )
         };
-        items.push(split(heading("Look studio", guidance), actions.into()));
+        items.push(split(title, actions.into()));
         if draft.menu {
             items.push(self.studio_menu(writable));
         }
@@ -715,8 +724,36 @@ impl Settings {
             container(scene).width(Length::Fill).id("studio-preview").into()
         };
         if draft.reviewing {
-            items.push(picture(self.preview_cap().min(256.)));
-            items.push(self.studio_review(accent));
+            // Leave the parts list in view while comparing the picture.
+            // The adaptive columns keep one scroll owner during a resize.
+            let height = ((available - 16.) * 0.32)
+                .clamp(144., (self.window.height - 344.).clamp(160., 380.));
+            let preview = column::with_children(vec![
+                picture(height),
+                split(
+                    super::super::desktop::line(draft.profile.name.clone(), 14., FG),
+                    button::standard("Back to editing")
+                        .id(cosmic::widget::Id::new("studio-review-back"))
+                        .on_press(studio(Studio::Review(false)))
+                        .into(),
+                ),
+            ])
+            .width(Length::Fill)
+            .spacing(8);
+            let mut review = Vec::new();
+            if let Some(profile) = editor.profile() {
+                review.push(self.parts(profile, accent));
+            }
+            review.extend(self.plan_states());
+            items.push(super::super::adaptive::columns(
+                preview.into(),
+                column::with_children(review)
+                    .width(Length::Fill)
+                    .spacing(12)
+                    .into(),
+                [228., 310.],
+                false,
+            ));
         } else if let Some(part) = draft.picking {
             let height = self.preview_cap().clamp(124., 156.);
             items.push(self.studio_picker(part, picture(height)));
@@ -1040,31 +1077,6 @@ impl Settings {
             items.push(row::with_children(choices).spacing(12).wrap().into());
         }
         column::with_children(items).spacing(12).into()
-    }
-
-    fn studio_review(&self, accent: Color) -> Element<'_, Message> {
-        let editor = &self.profiles;
-        let mut items: Vec<Element<'_, Message>> = vec![split(
-            column::with_children(vec![
-                text::heading("Review and apply").into(),
-                label(
-                    "Choose which parts go to your desktop. Undo stays available after.",
-                    12.,
-                    MUTED,
-                ),
-            ])
-            .spacing(2)
-            .into(),
-            button::standard("Back to editing")
-                .id(cosmic::widget::Id::new("studio-review-back"))
-                .on_press(studio(Studio::Review(false)))
-                .into(),
-        )];
-        if let Some(profile) = editor.profile() {
-            items.push(self.parts(profile, accent));
-        }
-        items.extend(self.plan_states());
-        column::with_children(items).spacing(16).into()
     }
 
     /// The footer while the studio is open.
