@@ -266,16 +266,18 @@ fn onboarding_full_display_explains_and_recovers_without_discarding_choices() {
         assert!(app.setup_kept);
         assert!(!Config::load().notes.enabled);
 
-        // Close keeps the smaller layout as a draft. Verify that distinction
-        // before starting the next window size from the original full screen.
-        drop(app);
-        let (mut resumed, mut native) = open(size);
-        click(&mut resumed, &mut native, "wizard-change-choices");
-        let draft = &resumed.wizard.as_ref().unwrap().widgets;
+        // Explicit Resume returns to the editable review straight away. An
+        // automatic restart can still show the receipt until it is dismissed.
+        super::tests::send_settings(
+            &mut app,
+            Message::ResumeKept(super::navigation::KeptTarget::SetupChoices),
+        );
+        assert_eq!(step(&app), wizard::Step::Ready);
+        let draft = &app.wizard.as_ref().unwrap().widgets;
         assert!(draft.pending && draft.selected(Widget::Notes));
         assert!(!draft.selected(Widget::Clock));
         assert!(!Config::load().notes.enabled);
-        drop(resumed);
+        drop(app);
         wizard::Wizard::forget(&crate::desktop::DesktopStore::from_env().unwrap());
     }
 }
@@ -1496,6 +1498,57 @@ fn onboarding_widgets_worker_serializes_apply_and_queued_back() {
     );
     assert!(Config::load().notes.enabled);
     assert!(!app.wizard.as_ref().unwrap().widgets.pending);
+}
+
+#[test]
+fn reopened_setup_uses_connected_displays_before_the_first_click() {
+    if child("reopened_setup_uses_connected_displays_before_the_first_click") {
+        return;
+    }
+    use super::tests::send_settings;
+    use crate::displays::{
+        OutputEvent,
+        test_support::{Wire, info},
+    };
+    seed_desktop();
+    let (mut app, _) = open(Size::new(820., 552.));
+    let wire = Wire::new();
+    for (id, name, size) in [(1, "A", (820, 600)), (2, "B", (1024, 768))] {
+        let _ = app.update(Message::DisplayOutput(
+            OutputEvent::Created(Some(info(Some(name), size))),
+            wire.output(id),
+        ));
+    }
+    send_settings(
+        &mut app,
+        Message::Wizard(wizard::Message::Show(wizard::Step::Widgets)),
+    );
+    // Both a saved draft and the general setup button work without a hotplug event.
+    for (reopen, display, size) in [
+        (
+            Message::ResumeKept(super::navigation::KeptTarget::SetupChoices),
+            "B",
+            [1024., 768.],
+        ),
+        (Message::OpenWizard, "A", [820., 600.]),
+    ] {
+        send_settings(&mut app, Message::Wizard(wizard::Message::KeepForLater));
+        assert!(app.wizard.is_none() && app.setup_kept);
+        // Leaving first use records that setup was acknowledged. From here,
+        // resuming and switching previews must leave all preferences untouched.
+        let before = wizard::widgets::raw().unwrap();
+        send_settings(&mut app, reopen);
+        assert_eq!(step(&app), wizard::Step::Widgets);
+        assert_eq!(app.wizard.as_ref().unwrap().displays.outputs().len(), 2);
+        send_settings(
+            &mut app,
+            Message::Wizard(wizard::Message::WidgetDisplay(Some(display.into()))),
+        );
+        let wizard = app.wizard.as_ref().unwrap();
+        assert_eq!(wizard.widgets.display.as_deref(), Some(display));
+        assert_eq!(wizard.widget_plan(&app.config).snapshot.screen, size);
+        assert_eq!(wizard::widgets::raw().unwrap(), before);
+    }
 }
 
 #[test]

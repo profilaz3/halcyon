@@ -3282,12 +3282,7 @@ impl Settings {
             }
             KeptTarget::Note => self.handle(Message::Page(Page::Notes)),
             KeptTarget::Page(page) => self.handle(Message::Page(page)),
-            KeptTarget::SetupChoices => {
-                self.setup_kept = false;
-                self.wizard = Some(super::open_wizard());
-                self.desktop.read_for_preview();
-                Task::none()
-            }
+            KeptTarget::SetupChoices => self.handle(Message::OpenWizard),
         }
     }
     /// Everything that is waiting. Leaving never applies or discards these.

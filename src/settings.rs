@@ -2938,9 +2938,18 @@ impl Settings {
             Message::Calendar(message) => return self.update_calendar(message),
             Message::Wizard(message) => return self.update_wizard(message),
             Message::OpenWizard => {
+                let mut wizard = open_wizard();
+                // An existing Settings window may never receive another output
+                // event. Validate the first click against the menu's displays.
+                wizard.refresh_widgets(&self.config, &self.displays);
+                let resume_review = self.setup_kept && wizard.undone;
                 self.setup_kept = false;
-                self.wizard = Some(open_wizard());
+                self.wizard = Some(wizard);
                 self.desktop.read_for_preview();
+                if resume_review {
+                    // Resume edits the draft. The user already closed the Undo receipt.
+                    return self.update_wizard(wizard::Message::Show(wizard::Step::Ready));
+                }
             }
             Message::KeepStandardPanel => {
                 self.save(json!({"islands_offer_dismissed": true}));
