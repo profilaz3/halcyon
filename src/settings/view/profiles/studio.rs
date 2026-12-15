@@ -110,6 +110,7 @@ fn glass_specimen<'a>(mut config: Config, mut prefs: crate::rain::Preferences,
     let screen = size.map(|n| n / scale);
     let pane = [screen[0] * 0.68, screen[1] * 0.66];
     let layout = Snapshot {
+        estimated: false,
         screen,
         monitors: Default::default(), widget_displays: Default::default(),
         display: None, output: None,

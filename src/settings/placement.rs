@@ -2281,6 +2281,7 @@ mod tests {
 
     fn weather_geometry() -> Geometry {
         let snapshot = Snapshot {
+            estimated: false,
             monitors: Default::default(),
             widget_displays: Default::default(),
             display: None,

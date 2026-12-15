@@ -50,6 +50,11 @@ pub struct DisplayState {
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Snapshot {
+    /// Only the in-memory placeholder needs a first-run size budget.
+    /// A snapshot read from disk contains real measurements, even when
+    /// the publisher predates natural_size.
+    #[serde(skip)]
+    pub(crate) estimated: bool,
     #[serde(default)]
     pub monitors: std::collections::BTreeMap<String, [f32; 2]>,
     #[serde(default)]
@@ -202,6 +207,7 @@ pub(crate) fn public_preview(config: &Config) -> Snapshot {
 
 fn fallback(config: &Config) -> Snapshot {
     Snapshot {
+        estimated: true,
         monitors: Default::default(),
         widget_displays: Default::default(),
         display: None,
@@ -271,27 +277,29 @@ fn default_positions(mut state: Snapshot, config: &Config) -> Snapshot {
     // On first launch no service has measured the widgets yet. The desktop
     // already budgets this column. Use the same rule here so it also fits a
     // short display. Never replace a measured size or a personal viewport.
-    let column: Vec<_> = ordered
-        .iter()
-        .filter_map(|&widget| {
-            let g = state.widgets.iter().find(|g| g.key == widget.key())?;
-            (g.natural_size.is_none() && !config.widget_sizes.contains_key(&g.key)).then(|| {
-                drawer::ColumnCard::automatic(
-                    widget,
-                    g.natural_height.unwrap_or(g.size[1]),
-                    config.location.is_none() && config.recipes.weather.is_none(),
-                )
+    if state.estimated && !ordered.is_empty() {
+        let column: Vec<_> = ordered
+            .iter()
+            .filter_map(|&widget| {
+                let g = state.widgets.iter().find(|g| g.key == widget.key())?;
+                (g.natural_size.is_none() && !config.widget_sizes.contains_key(&g.key)).then(|| {
+                    drawer::ColumnCard::automatic(
+                        widget,
+                        g.natural_height.unwrap_or(g.size[1]),
+                        config.location.is_none() && config.recipes.weather.is_none(),
+                    )
+                })
             })
-        })
-        .collect();
-    let room = (state.screen[1] - 2. * layout::EDGE_GAPS[1]).max(1.);
-    if column.len() == ordered.len() && !column.is_empty() {
-        for (widget, height) in drawer::fit_column(&column, room) {
-            if let Some(g) = state.widgets.iter_mut().find(|g| g.key == widget.key()) {
-                // Repeated previews can move to a taller display. Keep the
-                // original estimate so that the column can expand again.
-                g.natural_height.get_or_insert(g.size[1]);
-                g.size[1] = height.max(1.);
+            .collect();
+        let room = (state.screen[1] - 2. * layout::EDGE_GAPS[1]).max(1.);
+        if column.len() == ordered.len() {
+            for (widget, height) in drawer::fit_column(&column, room) {
+                if let Some(g) = state.widgets.iter_mut().find(|g| g.key == widget.key()) {
+                    // Repeated previews can move to a taller display. Keep the
+                    // original estimate so that the column can expand again.
+                    g.natural_height.get_or_insert(g.size[1]);
+                    g.size[1] = height.max(1.);
+                }
             }
         }
     }
@@ -334,7 +342,8 @@ fn default_positions(mut state: Snapshot, config: &Config) -> Snapshot {
         }
         // Unmeasured calendar content gets the remaining space below the
         // clock, just as it does in the desktop's automatic column.
-        if g.key == "calendar"
+        if state.estimated
+            && g.key == "calendar"
             && g.natural_size.is_none()
             && !config.widget_sizes.contains_key(&g.key)
             && !config.widget_positions.contains_key(&g.key)
@@ -702,6 +711,22 @@ mod tests {
                 g.key
             );
         }
+
+        // A legacy desktop sends the actual height in size only. It may
+        // change it again while the preview is open, independently of the
+        // natural height. Reloads must not reapply the placeholder budget.
+        let mut published = state.clone();
+        for g in &mut published.widgets {
+            if g.key == "devbox" {
+                g.size[1] = 171.;
+            }
+        }
+        let bytes = serde_json::to_vec(&published).unwrap();
+        let measured: Snapshot = serde_json::from_slice(&bytes).unwrap();
+        assert!(!measured.estimated);
+        let measured = project(measured, &config);
+        let monitor = measured.widgets.iter().find(|g| g.key == "devbox").unwrap();
+        assert_eq!(monitor.size, [360., 171.]);
 
         // The fallback budget must never change a manually chosen viewport.
         config.widget_sizes.insert("devbox".into(), [360., 180.]);

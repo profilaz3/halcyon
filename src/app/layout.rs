@@ -801,6 +801,7 @@ impl Cards {
     /// every widget's size and place in it.
     pub(crate) fn layout_snapshot(&self) -> crate::layout_state::Snapshot {
         crate::layout_state::Snapshot {
+            estimated: false,
             monitors: self
                 .displays
                 .outputs()

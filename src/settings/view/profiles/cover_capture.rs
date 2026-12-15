@@ -74,6 +74,7 @@ fn composition(id: &str) -> Element<'static, Message> {
     // or the glass mask has a different radius from the card.
     let scale = if widget == Widget::Music { 0.68 } else { 1. };
     let layout = Snapshot {
+        estimated: false,
         screen: SCREEN.map(|n| n / scale),
         monitors: Default::default(),
         widget_displays: Default::default(),

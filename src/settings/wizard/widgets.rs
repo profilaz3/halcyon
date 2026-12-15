@@ -748,6 +748,7 @@ mod tests {
         let raw = serde_json::json!({"enabled_widgets":["clock","weather"],"glance":{"enabled":false},"notes":{"enabled":true},"widget_positions":{"notes":[0.8,0.7]},"project_roots":["/keep"],"location":{"name":"Zagreb","latitude":45.8,"longitude":16.0},"unknown":{"keep":true}});
         let c: Config = serde_json::from_value(raw.clone()).unwrap();
         let s = Snapshot {
+            estimated: false,
             screen: [1920., 1080.],
             monitors: Default::default(),
             widget_displays: Default::default(),
