@@ -1374,19 +1374,30 @@ impl Settings {
                 .on_press(edit(Edit::Select(Selection::Preset(preset.id))))
                 .into();
         }
+        // On a short page keep a pair of complete alternatives under the
+        // featured look. Leave the full artwork intact beside its caption.
+        let compact = self.page == Page::DesktopProfiles
+            && self.window.height > 0.
+            && self.window.height < 720.
+            && crate::desktop::profiles::STARTER_THEMES.contains(&preset.id);
+        let image_width = (self.tile_width() - 24.) * if compact { 0.5 } else { 1. };
         let thumbnail = self.preset_thumbnail(
             preset,
             if self.page == Page::Themes {
                 76.
             } else {
-                ((self.tile_width() - 24.) * 9. / 16.).round()
+                (image_width * 9. / 16.).round()
             },
         );
         let mut title = row::with_children(Vec::with_capacity(3))
             .push(
                 container(
                     text::body(preset.profile.name.clone())
-                        .size(if self.page == Page::Themes { 15 } else { 17 })
+                        .size(if self.page == Page::Themes || compact {
+                            15
+                        } else {
+                            17
+                        })
                         .font(cosmic::font::semibold()),
                 )
                 .width(Length::Fill),
@@ -1395,13 +1406,14 @@ impl Settings {
             .align_y(Alignment::Center);
         if selected {
             title = title.push(label("✓", 14., self.settings_accent()));
-        } else if self.page != Page::Themes
+        } else if !compact
+            && self.page != Page::Themes
             && crate::desktop::profiles::STARTER_THEMES.contains(&preset.id)
             && let Some(colors) = super::gallery::starter_palette(preset)
         {
             title = title.push(super::gallery::palette_dots(colors, 13));
         }
-        let mut parts = vec![thumbnail, title.into()];
+        let mut parts = vec![title.into()];
         if self.page != Page::Themes {
             // The look applied last says so instead of its occasion, and
             // one whose picture isn't installed says that.
@@ -1414,7 +1426,25 @@ impl Settings {
                 label(crate::desktop::profiles::occasion(preset.id), 13., MUTED)
             });
         }
-        button::custom(column::with_children(parts).spacing(8))
+        let body: Element<'a, Message> = if compact {
+            if let Some(colors) = super::gallery::starter_palette(preset) {
+                parts.push(super::gallery::palette_dots(colors, 11));
+            }
+            row::with_children(vec![
+                container(thumbnail).width(image_width).into(),
+                column::with_children(parts)
+                    .spacing(4)
+                    .width(Length::Fill)
+                    .into(),
+            ])
+            .spacing(10)
+            .align_y(Alignment::Center)
+            .into()
+        } else {
+            parts.insert(0, thumbnail);
+            column::with_children(parts).spacing(8).into()
+        };
+        button::custom(body)
             .id(cosmic::widget::Id::new(format!("preset-{}", preset.id)))
             .class(tile_style(selected, self.settings_accent()))
             .selected(selected)

@@ -855,13 +855,21 @@ fn setups_collection_comparison_and_keyboard_back_are_local_and_reachable() {
             &cosmic::Theme::dark(),
             &format!("setups-explore-{}", size.width),
         );
-        let [first, second] = [0, 1].map(|i| {
+        let [featured, first, second] = [0, 1, 2].map(|i| {
             let id = crate::desktop::profiles::STARTER_THEMES[i];
             native.bounds(app.settings_view(), &format!("preset-{id}"))
         });
         assert!(
-            second.x > first.x + first.width && first.y == second.y,
-            "two real cards fit: {first:?}/{second:?}"
+            featured.width >= first.width + second.width
+                && featured.y >= 0.
+                && featured.y + featured.height < first.y,
+            "the signature card spans the alternatives: {featured:?}/{first:?}"
+        );
+        assert!(
+            second.x > first.x + first.width
+                && first.y == second.y
+                && second.y + second.height <= size.height,
+            "two complete alternatives fit: {first:?}/{second:?}"
         );
         assert!(
             first.width >= 240. && first.y >= 0. && first.y + first.height <= size.height,
