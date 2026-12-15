@@ -2869,6 +2869,7 @@ fn switching_looks_replaces_only_automatic_widget_choices() {
     for (id, wallpaper) in [
         ("racing-orange", "racing-orange"),
         ("tidal-jade", "halcyon-calm"),
+        ("halcyon-wing", "halcyon-wing"),
         ("blue-orbit", "blue-orbit"),
         ("rose-silk", "rose-silk"),
         ("inkstone", "inkstone"),
@@ -2997,6 +2998,155 @@ fn changing_gallery_columns_keeps_buttons_and_the_selected_look() {
     }
     click(&mut app, &mut native, "wizard-look-current");
     assert!(app.wizard.as_ref().unwrap().look.is_none());
+}
+
+#[test]
+fn signature_setup_uses_each_assigned_screen_and_keeps_other_sizes() {
+    if child("signature_setup_uses_each_assigned_screen_and_keeps_other_sizes") {
+        return;
+    }
+    use crate::displays::{
+        OutputEvent,
+        test_support::{Wire, info},
+    };
+    seed_desktop();
+    Config::save_changes(json!({
+        "enabled_widgets":["clock"], "glance":{"enabled":false},
+        "widget_display":"A",
+        "widget_monitors":{"notes":{"display":"B"}, "music":{"display":"B"}},
+        "monitor_layouts":{"notes":{"A":{"position":[0.12,0.7],"size":[318.,204.]}}},
+        "widget_sizes":{"music":[360.,210.]}
+    }))
+    .unwrap();
+    let before = wizard::widgets::raw().unwrap();
+    let (mut app, _) = open(Size::new(820., 600.));
+    let wire = Wire::new();
+    for (id, output, size) in [(1, "A", (1920, 1080)), (2, "B", (720, 1280))] {
+        let _ = app.update(Message::DisplayOutput(
+            OutputEvent::Created(Some(info(Some(output), size))),
+            wire.output(id),
+        ));
+    }
+    for message in [
+        wizard::Message::Look("halcyon-wing"),
+        wizard::Message::Show(wizard::Step::Widgets),
+        wizard::Message::SignatureLayout(true),
+        wizard::Message::WidgetDisplay(Some("B".into())),
+    ] {
+        let _ = app.update(Message::Wizard(message));
+    }
+    let plan = app.wizard.as_ref().unwrap().widget_plan(&app.config);
+    assert!(plan.error.is_none(), "{:?}", plan.error);
+    assert_eq!(plan.sizes.len(), 3);
+    assert_eq!(plan.sizes["music"][0], plan.sizes["notes"][0]);
+    assert_ne!(plan.sizes["music"][0], plan.sizes["devbox"][0]);
+    assert!(plan.positions["music"][1] < plan.positions["notes"][1]);
+    let _ = app.update(Message::Wizard(wizard::Message::ApplyAll));
+    assert_eq!(step(&app), wizard::Step::Done);
+    let applied = Config::load();
+    for (key, display) in [("devbox", "A"), ("music", "B"), ("notes", "B")] {
+        let record = &applied.monitor_layouts[key][display];
+        assert_eq!(record.size, Some(plan.sizes[key]));
+        assert_eq!(record.position, Some(plan.positions[key]));
+    }
+    assert_eq!(
+        applied.monitor_layouts["notes"]["A"].size,
+        Some([318., 204.])
+    );
+    assert_eq!(applied.widget_sizes["music"], [360., 210.]);
+    let _ = app.update(Message::Wizard(wizard::Message::UndoSetup));
+    assert_eq!(wizard::widgets::raw().unwrap(), before);
+}
+
+#[test]
+fn signature_setup_preserves_my_choices_and_applies_the_preview_as_one_change() {
+    if child("signature_setup_preserves_my_choices_and_applies_the_preview_as_one_change") {
+        return;
+    }
+    seed_desktop();
+    Config::save_changes(json!({
+        "enabled_widgets":["clock"], "glance":{"enabled":false},
+        "widget_sizes":{"clock":[240.,150.],"notes":[360.,210.]},
+        "widget_positions":{"clock":[0.03,0.9]}, "unknown":{"preserved":true}
+    }))
+    .unwrap();
+    let store = crate::desktop::DesktopStore::from_env().unwrap();
+    let before = wizard::widgets::raw().unwrap();
+    let (mut app, mut native) = open(Size::new(1280., 800.));
+    for id in [
+        "wizard-start",
+        "wizard-look-halcyon-wing",
+        "wizard-next",
+        "wizard-bars-custom",
+        "wizard-next",
+    ] {
+        click(&mut app, &mut native, id);
+    }
+    let switch = "wizard-signature-layout";
+    assert_eq!(step(&app), wizard::Step::Widgets);
+    assert!(!app.wizard.as_ref().unwrap().widgets.signature);
+    let _ = app.update(Message::Wizard(wizard::Message::Widget(Widget::Focus)));
+    let choices = app.wizard.as_ref().unwrap().widgets.active();
+    assert!(choices.contains(&Widget::Focus));
+    click(&mut app, &mut native, switch);
+    assert!(app.wizard.as_ref().unwrap().widgets.signature);
+    assert_eq!(
+        app.wizard.as_ref().unwrap().widgets.active(),
+        profiles::signature::WIDGETS
+    );
+    let restored =
+        wizard::Wizard::resume(&store, false, wizard::Bars::starter(false), true).unwrap();
+    assert!(restored.widgets.signature);
+    click(&mut app, &mut native, switch);
+    assert_eq!(app.wizard.as_ref().unwrap().widgets.active(), choices);
+    for (w, h) in [(820., 552.), (1280., 800.)] {
+        native.size = Size::new(w, h);
+        let _ = app.update(Message::Resized(native.size));
+        let control = native.bounds(app.settings_view(), switch);
+        assert!(control.y + control.height <= h, "{control:?}");
+        assert!(native.overflowing_text(app.settings_view()).is_empty());
+        click(&mut app, &mut native, switch);
+        assert!(native.overflowing_text(app.settings_view()).is_empty());
+        native.capture(
+            app.settings_view(),
+            &cosmic::Theme::dark(),
+            &format!("signature-setup-{w}"),
+        );
+        if w < 1000. {
+            click(&mut app, &mut native, switch);
+        }
+    }
+    let plan = app.wizard.as_ref().unwrap().widget_plan(&app.config);
+    assert_eq!(plan.error, None);
+    assert_eq!(plan.sizes.len(), 3);
+    assert_eq!(plan.positions.len(), 3);
+    assert_eq!(before, wizard::widgets::raw().unwrap());
+    click(&mut app, &mut native, "wizard-next");
+    assert_eq!(step(&app), wizard::Step::Ready);
+    let _ = app.update(Message::Wizard(wizard::Message::ApplyAll));
+    let wizard = app.wizard.as_ref().unwrap();
+    assert!(wizard.error.is_none(), "{:?}", wizard.error);
+    assert_eq!(step(&app), wizard::Step::Done);
+    let applied = Config::load();
+    assert_eq!(applied.enabled_widgets, ["devbox"]);
+    assert!(applied.widgets_visible && applied.notes.enabled && applied.music.enabled);
+    assert_eq!(applied.widget_sizes["clock"], [240., 150.]);
+    assert_eq!(applied.widget_positions["clock"], [0.03, 0.9]);
+    for widget in profiles::signature::WIDGETS {
+        let key = widget.key();
+        assert_eq!(applied.widget_sizes[key], plan.sizes[key]);
+        assert_eq!(applied.widget_positions[key], plan.positions[key]);
+    }
+    let _ = app.update(Message::Wizard(wizard::Message::UndoSetup));
+    assert_eq!(wizard::widgets::raw().unwrap(), before);
+    let _ = app.update(Message::Wizard(wizard::Message::Show(
+        wizard::Step::Widgets,
+    )));
+    assert!(app.wizard.as_ref().unwrap().widgets.signature);
+    let _ = app.update(Message::Wizard(wizard::Message::Look("blue-orbit")));
+    let wizard = app.wizard.as_ref().unwrap();
+    assert!(!wizard.offers_signature_layout() && !wizard.widgets.signature);
+    assert_eq!(wizard.widgets.active(), choices);
 }
 
 #[test]

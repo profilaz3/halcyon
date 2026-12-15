@@ -1,5 +1,6 @@
 //! Bounded onboarding draft. Preview and commit share this placement plan.
 use crate::desktop::store::widget::{self, WidgetGroup, WidgetPatch};
+use crate::settings::profiles::signature;
 use crate::{config::Config, displays::Registry, drawer::Widget, layout_state::Snapshot};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -49,6 +50,10 @@ pub struct Draft {
     pub setup_order: Vec<String>,
     pub customized: bool,
     pub pending: bool,
+    /// An overlay on the manual choices. Removing it restores the exact
+    /// selection, grouping and ordering without fetching a new baseline.
+    #[serde(default)]
+    pub signature: bool,
     pub arranged: bool,
     #[serde(default)]
     pub arranged_on: Vec<String>,
@@ -78,6 +83,8 @@ pub struct Plan {
     pub visible: Vec<Widget>,
     pub elsewhere: Vec<Widget>,
     pub positions: BTreeMap<String, [f32; 2]>,
+    /// Only the explicit Halcyon arrangement requests new widget sizes.
+    pub sizes: BTreeMap<String, [f32; 2]>,
     pub error: Option<String>,
 }
 
@@ -163,6 +170,7 @@ impl Draft {
             order,
             customized: false,
             pending: false,
+            signature: false,
             arranged: false,
             arranged_on: Vec::new(),
             target: String::new(),
@@ -218,10 +226,19 @@ impl Draft {
             self.move_here = false;
         }
     }
+    pub fn has_changes(&self) -> bool {
+        self.pending || self.signature
+    }
     pub fn selected(&self, widget: Widget) -> bool {
+        if self.signature {
+            return signature::WIDGETS.contains(&widget);
+        }
         self.selected.iter().any(|k| k == widget.key())
     }
     pub fn active(&self) -> Vec<Widget> {
+        if self.signature {
+            return signature::WIDGETS.to_vec();
+        }
         let mut active: Vec<_> = CHOICES
             .into_iter()
             .filter(|w| self.selected(*w) && !(self.grouped && DAILY.contains(w)))
@@ -382,7 +399,7 @@ impl Draft {
         }
     }
     pub fn refresh_current(&mut self, config: &Config, raw: &Value, snapshot: &Snapshot) {
-        if self.pending {
+        if self.has_changes() {
             return;
         }
         let fresh = Self::new(config, raw, snapshot);
@@ -399,6 +416,12 @@ impl Draft {
     }
     pub fn committed(&mut self, raw: &Value) {
         self.baseline = baseline(raw);
+        if self.signature {
+            self.selected = signature::WIDGETS.map(|w| w.key().to_owned()).to_vec();
+            self.order = self.selected.clone();
+            self.grouped = false;
+            self.signature = false;
+        }
         self.pending = false;
         self.arranged = false;
         self.arranged_on.clear();
@@ -425,21 +448,26 @@ impl Draft {
     }
     pub fn config(&self, current: &Config) -> Config {
         let mut config = current.clone();
-        if !self.pending {
+        if !self.has_changes() {
             return config;
         }
-        config.widgets_visible = !self.selected.is_empty();
-        config.enabled_widgets = self
-            .selected
-            .iter()
-            .filter(|s| Widget::parse(s).is_some_and(|w| !w.is_tool()))
-            .cloned()
-            .collect();
+        config.widgets_visible = self.signature || !self.selected.is_empty();
+        config.enabled_widgets = if self.signature {
+            vec![Widget::Devbox.key().into()]
+        } else {
+            self.selected
+                .iter()
+                .filter(|s| Widget::parse(s).is_some_and(|w| !w.is_tool()))
+                .cloned()
+                .collect()
+        };
         config.glance.enabled = self.grouped && DAILY.into_iter().any(|w| self.selected(w));
         config.glance.initialized = true;
-        config.glance.show_clock = self.selected(Widget::Clock);
-        config.glance.show_weather = self.selected(Widget::Weather);
-        config.glance.show_calendar = self.selected(Widget::Calendar);
+        if !self.signature {
+            config.glance.show_clock = self.selected(Widget::Clock);
+            config.glance.show_weather = self.selected(Widget::Weather);
+            config.glance.show_calendar = self.selected(Widget::Calendar);
+        }
         config.music.enabled = self.selected(Widget::Music);
         config.notes.enabled = self.selected(Widget::Notes);
         config.focus.enabled = self.selected(Widget::Focus);
@@ -490,15 +518,39 @@ impl Draft {
             displays.effective_config(&config)
         };
         snapshot = crate::layout_state::project(snapshot, &effective);
-        if !self.pending {
-            return Plan {
+        if !self.has_changes() || self.signature {
+            let mut plan = Plan {
                 config,
                 snapshot,
                 visible,
                 elsewhere,
                 positions: BTreeMap::new(),
+                sizes: BTreeMap::new(),
                 error: None,
             };
+            if self.signature && !plan.visible.is_empty() {
+                let area = signature::Area::new(&plan.snapshot, insets);
+                let screen = area.size;
+                let Some(rects) = signature::geometry(screen) else {
+                    plan.error = Some("The Halcyon layout needs more room.".into());
+                    return plan;
+                };
+                for (widget, (point, size)) in signature::WIDGETS.into_iter().zip(rects) {
+                    if !plan.visible.contains(&widget) {
+                        continue;
+                    }
+                    let key = widget.key();
+                    let position = crate::layout::encode(point, size, screen);
+                    plan.positions.insert(key.into(), position);
+                    plan.sizes.insert(key.into(), size);
+                    if let Some(g) = plan.snapshot.widgets.iter_mut().find(|g| g.key == key) {
+                        g.position = point;
+                        g.size = size;
+                    }
+                }
+                area.preview(&mut plan.snapshot);
+            }
+            return plan;
         }
         // Even with hidden bars, normalized runtime positions reserve these
         // desktop edges. Pack inside the same bounds before encoding positions.
@@ -599,6 +651,7 @@ impl Draft {
             visible,
             elsewhere,
             positions,
+            sizes: BTreeMap::new(),
             error,
         }
     }
@@ -607,7 +660,7 @@ impl Draft {
             return Err(error.clone());
         }
         let mut patch = WidgetPatch::new();
-        if !self.pending {
+        if !self.has_changes() {
             return Ok(patch);
         }
         let desired = serde_json::to_value(&plan.config).map_err(|e| e.to_string())?;
@@ -648,12 +701,21 @@ impl Draft {
                 let layout = map
                     .entry(display.clone())
                     .or_insert_with(|| serde_json::json!({"size":effective.widget_sizes.get(key)}));
-                layout
+                let layout = layout
                     .as_object_mut()
-                    .ok_or("Invalid saved monitor layout")?
-                    .insert("position".into(), serde_json::json!(position));
+                    .ok_or("Invalid saved monitor layout")?;
+                layout.insert("position".into(), serde_json::json!(position));
+                if let Some(size) = plan.sizes.get(key) {
+                    layout.insert("size".into(), serde_json::json!(size));
+                }
                 set(&pointer, Some(layouts))?;
             } else {
+                if let Some(size) = plan.sizes.get(key) {
+                    set(
+                        &format!("/widget_sizes/{key}"),
+                        Some(serde_json::json!(size)),
+                    )?;
+                }
                 set(
                     &format!("/widget_positions/{key}"),
                     Some(serde_json::json!(position)),

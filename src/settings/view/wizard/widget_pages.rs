@@ -57,8 +57,55 @@ impl Settings {
         let plan = wizard.widget_plan(&self.config);
         let compact = self.wizard_inner_width() < 900.;
         let available = (self.window.height - 330.).clamp(200., 400.);
-        let mut controls = vec![self.wizard_widget_tabs(wizard.step)];
-        if arrange {
+        let mut controls = Vec::new();
+        let matching = wizard.widgets.signature;
+        if (!arrange || matching) && wizard.offers_signature_layout() {
+            let summary = if matching {
+                "Turn off to return to your widget choices."
+            } else {
+                "Replace the layout with Music, System and Notes."
+            };
+            controls.push(group(
+                None,
+                vec![
+                    row::with_children(vec![
+                        container(detail("Halcyon layout", summary))
+                            .width(Length::Fill)
+                            .into(),
+                        container(toggler(matching).on_toggle(|on| go(Step::SignatureLayout(on))))
+                            .id(cosmic::widget::Id::new("wizard-signature-layout"))
+                            .into(),
+                    ])
+                    .spacing(12)
+                    .align_y(Alignment::Center)
+                    .into(),
+                ],
+            ));
+        }
+        if !matching {
+            controls.push(self.wizard_widget_tabs(wizard.step));
+        }
+        if matching {
+            controls.push(group(
+                Some("Included widgets"),
+                wizard
+                    .widgets
+                    .active()
+                    .into_iter()
+                    .map(|widget| {
+                        row::with_children(vec![
+                            icon::from_name(widget.icon()).size(18).into(),
+                            container(detail(widget.title(), description(widget)))
+                                .width(Length::Fill)
+                                .into(),
+                        ])
+                        .spacing(12)
+                        .align_y(Alignment::Center)
+                        .into()
+                    })
+                    .collect(),
+            ));
+        } else if arrange {
             let mut list = Vec::new();
             for (index, widget) in plan.visible.iter().copied().enumerate() {
                 let key = widget.key();
@@ -266,7 +313,7 @@ impl Settings {
                 Widget::MORE.into_iter().map(pick).collect(),
             ));
         }
-        if !arrange && wizard.widgets.customized && wizard.look.is_some() {
+        if !matching && !arrange && wizard.widgets.customized && wizard.look.is_some() {
             controls.push(
                 button::text("Use setup widgets")
                     .on_press(go(Step::UseSetupWidgets))

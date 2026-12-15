@@ -25,13 +25,13 @@ fn go(message: Step) -> Message {
 }
 
 /// A wizard background, decoded once.
-fn backdrop(welcome: bool) -> Option<Handle> {
+pub(super) fn backdrop(welcome: bool) -> Option<Handle> {
     static WELCOME: std::sync::OnceLock<Option<Handle>> = std::sync::OnceLock::new();
     static BACKDROP: std::sync::OnceLock<Option<Handle>> = std::sync::OnceLock::new();
     let (cache, bytes): (_, &[u8]) = if welcome {
         (
             &WELCOME,
-            include_bytes!("../../../assets/wizard/welcome.jpg"),
+            include_bytes!("../../../assets/previews/halcyon-wing-welcome.jpg"),
         )
     } else {
         (
@@ -462,6 +462,9 @@ impl Settings {
         let crowded = step == Screen::Widgets && placement_error.is_some();
         let placement_note = placement_error.as_ref().map(|error| {
             let fix = match step {
+                _ if wizard.widgets.signature => {
+                    "Turn off Halcyon layout in Your widgets or choose a larger display."
+                }
                 Screen::Widgets if wizard.widgets.grouped => "Remove a widget to continue.",
                 Screen::Widgets => "Remove a widget or turn on Combine to continue.",
                 _ => "Choose fewer widgets or another display.",
@@ -729,7 +732,8 @@ impl Settings {
         let theme_height = ((self.window.height.min(CARD_HEIGHT) - thumb_height - 350.) / 2.)
             .floor()
             .clamp(60., (card_width * 9. / 16.).clamp(95., 147.));
-        let themes = STARTER_THEMES.iter().filter_map(find).map(|preset| {
+        let [featured, others @ ..] = STARTER_THEMES;
+        let theme = |preset: &'a Preset, width: f32, height: f32| -> Element<'a, Message> {
             let id = preset.id;
             let selected = wizard.look == Some(id);
             let Some(art) = super::profiles::bundled_name(&preset.profile)
@@ -746,17 +750,17 @@ impl Settings {
             let picture = super::gallery::postcard(
                 preset,
                 art,
-                card_width - 4.,
-                theme_height - 4.,
+                width - 4.,
+                height - 4.,
                 missing,
-                (theme_height >= 81. || missing).then_some(note),
+                (width >= 144. && (height >= 81. || missing)).then_some(note),
             );
             let choice = container(picked(selected))
                 .align_right(Length::Fill)
                 .padding(7);
             let body = cosmic::iced::widget::stack([picture, choice.into()])
                 .width(Length::Fill)
-                .height(theme_height - 4.);
+                .height(height - 4.);
             button::custom(body)
                 .name(preset.profile.name.clone())
                 .description(format!("Keeps layout. {note}"))
@@ -770,7 +774,31 @@ impl Settings {
                 .width(Length::Fill)
                 .on_press(go(Step::Look(id)))
                 .into()
-        });
+        };
+        // The signature spans the two rows beside it. Leave enough room on the
+        // smaller buttons for the name even on the minimum-size setup sheet.
+        let gap = 8.;
+        let signature_width = ((width - gap) * 0.31).floor();
+        let available = width - signature_width - gap;
+        let count = ((available + gap) / 116.).floor().clamp(1., 4.) as usize;
+        let tile_width = (available + gap) / count as f32 - gap;
+        let rest = cosmic::iced::widget::Grid::with_children(
+            others
+                .iter()
+                .filter_map(find)
+                .map(|preset| theme(preset, tile_width, theme_height)),
+        )
+        .columns(count)
+        .height(Length::Shrink)
+        .spacing(gap);
+        let mut themes = row::with_children(Vec::with_capacity(2)).spacing(gap);
+        if let Some(preset) = find(&featured) {
+            themes = themes.push(
+                container(theme(preset, signature_width, 2. * theme_height + gap))
+                    .width(signature_width),
+            );
+        }
+        let themes = themes.push(container(rest).width(Length::Fill));
         let more = presets
             .iter()
             .filter(|p| {
@@ -795,7 +823,7 @@ impl Settings {
                 "Desktop themes",
                 "Change the wallpaper and colors. Keep your layout.",
             ),
-            grid(themes.collect()),
+            themes.into(),
             container(heading(
                 "More setups",
                 "Try a different arrangement of widgets, dock and panel.",

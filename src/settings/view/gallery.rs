@@ -132,6 +132,86 @@ pub(super) fn palette_dots<'a>(colors: [Color; 3], size: u16) -> Element<'a, Mes
     .into()
 }
 
+/// The light edge of the wing sits low on the right. Keep it in the frame on
+/// short, wide buttons and put the label in the quiet space to its left.
+fn wing_banner<'a>(
+    art: Handle,
+    width: f32,
+    height: f32,
+    name: &str,
+    description: Option<&'static str>,
+    missing: bool,
+) -> Element<'a, Message> {
+    let mut line = row::with_children(Vec::with_capacity(2))
+        .push(
+            text::body(name.to_owned())
+                .size(if height >= 80. { 23 } else { 17 })
+                .font(cosmic::font::semibold())
+                .class(cosmic::theme::Text::Color(Color::WHITE)),
+        )
+        .spacing(6)
+        .align_y(Alignment::Center);
+    if missing {
+        line = line.push(icon::from_name("dialog-warning-symbolic").size(13).icon());
+    }
+    let copy = column::with_capacity(2)
+        .push(line)
+        .push_maybe(description.map(|label| {
+            text::body(label)
+                .size(if height >= 80. { 14 } else { 12 })
+                .class(cosmic::theme::Text::Color(Color::from_rgb8(219, 198, 255)))
+        }));
+    let navy = Color::from_rgb8(3, 2, 24);
+    let label = container(copy)
+        .width(Length::Fill)
+        .center_y(height)
+        .padding([0, if height >= 80. { 18 } else { 12 }])
+        .class(cosmic::theme::Container::custom(move |_| {
+            let gradient = cosmic::iced::gradient::Linear::new(cosmic::iced::Radians(
+                std::f32::consts::FRAC_PI_2,
+            ))
+            .add_stop(0., navy)
+            .add_stop(0.35, Color { a: 0.9, ..navy })
+            .add_stop(0.62, Color { a: 0., ..navy });
+            cosmic::iced::widget::container::Style {
+                background: Some(Background::Gradient(cosmic::iced::Gradient::Linear(
+                    gradient,
+                ))),
+                icon_color: Some(Color::WHITE),
+                border: Border {
+                    radius: 8.into(),
+                    ..Default::default()
+                },
+                ..Default::default()
+            }
+        }));
+    // A wide gallery needs more than a small thumbnail. Reuse the welcome
+    // texture, which is already decoded once and has the same crop.
+    let picture_width = (width * 0.84).clamp(height * 2.3, height * 4.4);
+    let art = if picture_width > 320. {
+        super::wizard::backdrop(true).unwrap_or(art)
+    } else {
+        art
+    };
+    let image = container(cover(art, Length::Fixed(picture_width), height, 8.))
+        .align_right(Length::Fill)
+        .class(cosmic::theme::Container::custom(move |_| {
+            cosmic::iced::widget::container::Style {
+                background: Some(Background::Color(navy)),
+                border: Border {
+                    radius: 8.into(),
+                    ..Default::default()
+                },
+                ..Default::default()
+            }
+        }));
+    cosmic::iced::widget::stack([image.into(), label.into()])
+        .height(height)
+        .width(Length::Fill)
+        .clip(true)
+        .into()
+}
+
 /// A name printed over the lower edge of the wallpaper. The opaque end of
 /// the gradient follows the chosen bar surface, independent of the image.
 pub(super) fn postcard<'a>(
@@ -142,6 +222,16 @@ pub(super) fn postcard<'a>(
     missing: bool,
     description: Option<&'static str>,
 ) -> Element<'a, Message> {
+    if preset.id == crate::desktop::profiles::SIGNATURE && width >= height * 2.3 {
+        return wing_banner(
+            art,
+            width,
+            height,
+            &preset.profile.name,
+            description,
+            missing,
+        );
+    }
     let palette = starter_palette(preset);
     let [ground, _, _] = palette.unwrap_or([Color::from_rgb8(16, 19, 26); 3]);
     let light = ground.r + ground.g + ground.b > 1.5;
@@ -507,28 +597,34 @@ impl Settings {
         )
     }
 
-    /// The editor occupies two fifths of the available row. Fit two rows
-    /// of shortcuts next to it and leave the four tools in reach below.
+    /// A wide signature theme above four quick choices, beside the editor.
     fn featured_themes(&self) -> Element<'_, Message> {
         use crate::desktop::profiles::STARTER_THEMES;
         let area = self.content_width();
-        let height = (area * 0.34)
-            .min(self.window.height - 377.)
-            .clamp(182., 380.);
-        let gap = 10.;
-        let tile_width = ((area - 12.) * 0.6 - gap) * 0.5;
-        let tile_height = (height - gap) * 0.5;
-        let cards = STARTER_THEMES
+        let height = (area * 0.36)
+            .min(self.window.height - 368.)
+            .clamp(210., 392.);
+        let gap = if height < 260. { 7. } else { 10. };
+        let width = (area - 12.) * 0.6;
+        let tile_width = (width - gap) * 0.5;
+        let [featured, others @ ..] = STARTER_THEMES;
+        let tile_height = (height - 2. * gap) / 3.;
+        let cards = others
             .into_iter()
             .take(4)
-            .filter_map(|id| self.theme_shortcut(id, tile_width, tile_height, tile_height >= 104.));
+            .filter_map(|id| self.theme_shortcut(id, tile_width, tile_height, tile_height >= 94.));
         let themes = cosmic::iced::widget::Grid::with_children(cards)
             .columns(2)
             .spacing(gap)
             .height(Length::Shrink);
+        let choices = column::with_capacity(2)
+            .push_maybe(self.theme_shortcut(featured, width, tile_height, true))
+            .push(themes)
+            .width(Length::FillPortion(3))
+            .spacing(gap);
         row::with_children(vec![
             self.style_poster((area - 12.) * 0.4 - 4., height - 4.),
-            container(themes).width(Length::FillPortion(3)).into(),
+            choices.into(),
         ])
         .spacing(12)
         .into()

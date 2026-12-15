@@ -56,6 +56,25 @@ fn ink<'a>(s: &'static str, size: f32, color: Color) -> Element<'a, Message> {
         .into()
 }
 
+/// The welcome artwork is fixed even if the desktop uses light mode. Keep the
+/// primary action legible on midnight and leave high-contrast colors to COSMIC.
+fn welcome_action() -> cosmic::theme::Button {
+    let style = |fill, focused| cosmic::widget::button::Style {
+        background: Some(Background::Color(fill)),
+        text_color: Some(Color::from_rgb8(27, 13, 50)),
+        border_radius: 20.into(),
+        outline_color: Color::WHITE,
+        outline_width: if focused { 2. } else { 0. },
+        ..Default::default()
+    };
+    cosmic::theme::Button::Custom {
+        active: Box::new(move |focus, _| style(Color::from_rgb8(211, 173, 255), focus)),
+        hovered: Box::new(move |focus, _| style(Color::from_rgb8(229, 205, 255), focus)),
+        pressed: Box::new(move |focus, _| style(Color::from_rgb8(190, 149, 247), focus)),
+        disabled: Box::new(move |_| style(Color::from_rgb8(151, 141, 174), false)),
+    }
+}
+
 impl Settings {
     pub(super) fn wizard_illustration<'a>(&'a self, wizard: &'a Wizard) -> Element<'a, Message> {
         let restored = wizard.step == Screen::Done;
@@ -88,32 +107,32 @@ impl Settings {
         let height = (width * 0.5)
             .min(self.window.height - 100.)
             .clamp(315., 620.);
-        let navy = Color::from_rgb8(13, 20, 41);
+        let navy = Color::from_rgb8(4, 3, 25);
         let art: Element<_> = match backdrop(true) {
             Some(handle) => cosmic::widget::image(handle)
-                .content_fit(ContentFit::Fill)
+                .content_fit(ContentFit::Cover)
                 .width(Length::Fill)
                 .height(height)
                 .border_radius(22.)
                 .into(),
             None => cosmic::widget::space().into(),
         };
-        let background = row::with_children(vec![
-            cosmic::widget::space().width(Length::FillPortion(1)).into(),
-            stack([
-                cosmic::widget::space()
-                    .width(Length::Fill)
-                    .height(height)
-                    .into(),
-                art,
-            ])
-            .width(Length::FillPortion(4))
-            .height(height)
-            .clip(true)
-            .into(),
-        ]);
+        let background = stack([
+            cosmic::widget::space()
+                .width(Length::Fill)
+                .height(height)
+                .into(),
+            art,
+        ])
+        .width(Length::Fill)
+        .height(height)
+        .clip(true);
+        let mut primary = button::suggested(primary_text);
+        if !cosmic::theme::active().theme_type.is_high_contrast() {
+            primary = primary.class(welcome_action());
+        }
         let actions = row::with_children(vec![
-            button::suggested(primary_text)
+            primary
                 .id(cosmic::widget::Id::new(primary_id))
                 .padding([7, 21])
                 .on_press_maybe((!self.native_busy).then_some(go(primary_action)))
@@ -155,42 +174,53 @@ impl Settings {
         } else {
             "Four steps. Preview before applying.".to_owned()
         };
-        let copy = column::with_children(vec![
-            ink(
-                if restored {
-                    "Setup undone"
-                } else if resumed {
-                    "Welcome back to"
-                } else {
-                    "Welcome to"
-                },
-                if compact { 19. } else { 24. },
-                Color::from_rgb8(184, 209, 250),
-            ),
-            text::title1(title)
-                .font(cosmic::font::bold())
-                .size(size)
-                .line_height(if restored { 1.15 } else { 1.05 })
-                .class(cosmic::theme::Text::Color(Color::WHITE))
-                .into(),
-            cosmic::widget::space().height(16.).into(),
-            ink(
-                lead,
-                if compact { 16. } else { 18. },
-                Color::from_rgb8(228, 236, 255),
-            ),
-            cosmic::widget::space()
-                .height(if compact { 24. } else { 36. })
-                .into(),
-            actions.into(),
-            cosmic::widget::space().height(12.).into(),
-            text::body(note)
-                .size(13.)
-                .line_height(1.35)
-                .class(cosmic::theme::Text::Color(Color::from_rgb8(180, 197, 228)))
-                .into(),
-        ])
-        .width((width * 0.42 - inset as f32).clamp(265., 370.));
+        let mark: Option<Element<'_, Message>> = (!restored && height >= 370.).then(|| {
+            container(super::super::surfaces::brand_mark(if compact {
+                48.
+            } else {
+                64.
+            }))
+            .padding([0, 0, if compact { 10 } else { 14 }, 0])
+            .into()
+        });
+        let copy = column::with_capacity(8)
+            .push_maybe(mark)
+            .extend(vec![
+                ink(
+                    if restored {
+                        "Setup undone"
+                    } else if resumed {
+                        "Welcome back to"
+                    } else {
+                        "Welcome to"
+                    },
+                    if compact { 19. } else { 24. },
+                    Color::from_rgb8(211, 173, 255),
+                ),
+                text::title1(title)
+                    .font(cosmic::font::bold())
+                    .size(size)
+                    .line_height(if restored { 1.15 } else { 1.05 })
+                    .class(cosmic::theme::Text::Color(Color::WHITE))
+                    .into(),
+                cosmic::widget::space().height(16.).into(),
+                ink(
+                    lead,
+                    if compact { 16. } else { 18. },
+                    Color::from_rgb8(237, 231, 255),
+                ),
+                cosmic::widget::space()
+                    .height(if compact { 24. } else { 36. })
+                    .into(),
+                actions.into(),
+                cosmic::widget::space().height(12.).into(),
+                text::body(note)
+                    .size(13.)
+                    .line_height(1.35)
+                    .class(cosmic::theme::Text::Color(Color::from_rgb8(195, 188, 222)))
+                    .into(),
+            ])
+            .width((width * 0.42 - inset as f32).clamp(265., 370.));
         let front = container(copy)
             .width(Length::Fill)
             .padding([0, inset])
@@ -202,10 +232,10 @@ impl Settings {
                     0.36
                 };
                 let veil = gradient::Linear::new(Radians(std::f32::consts::FRAC_PI_2))
-                    .add_stop(0., Color::from_rgb8(12, 18, 34))
-                    .add_stop(stop, navy)
-                    .add_stop(0.52, Color { a: 0.58, ..navy })
-                    .add_stop(0.69, Color { a: 0., ..navy });
+                    .add_stop(0., navy)
+                    .add_stop(stop - 0.10, Color { a: 0.93, ..navy })
+                    .add_stop(stop + 0.025, Color { a: 0.60, ..navy })
+                    .add_stop(0.63, Color { a: 0., ..navy });
                 cosmic::iced::widget::container::Style {
                     background: Some(Background::Gradient(Gradient::Linear(veil))),
                     border: Border {

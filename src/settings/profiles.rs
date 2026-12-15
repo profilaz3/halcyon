@@ -29,6 +29,7 @@ pub mod mix;
 pub mod packages;
 pub mod previews;
 mod sharing;
+pub(super) mod signature;
 pub mod studio;
 
 static NEXT_FILE: AtomicU64 = AtomicU64::new(0);
@@ -155,6 +156,8 @@ pub enum Message {
         Result<crate::desktop::wallpaper::palette::Suggestion, String>,
     ),
     Include(Domain, bool),
+    /// Add or remove the optional arrangement on the Halcyon review screen.
+    SignatureLayout(Option<[f32; 2]>),
     /// A quick choice of parts: every part, only the style, or everything
     /// but the layout.
     Parts(Parts),
@@ -2104,7 +2107,7 @@ impl ProfilesEditor {
         let step = match &message {
             Message::Select(_) if self.owner == previews::PreviewKind::Theme => Some("theme"),
             Message::Color(_) => Some("colors"),
-            Message::Include(..) => Some("included part"),
+            Message::Include(..) | Message::SignatureLayout(_) => Some("included part"),
             Message::Parts(_) => Some("included parts"),
             Message::ThemeColors(_) => Some("color source"),
             Message::ThemeAccent(_) => Some("accent"),
@@ -2230,6 +2233,7 @@ impl ProfilesEditor {
                 }
             }
             Message::ThemeReady(id, result) => self.theme_ready(id, result),
+            Message::SignatureLayout(screen) => self.set_signature_layout(screen),
             Message::Include(domain, on) => {
                 if on {
                     self.excluded.remove(&domain);

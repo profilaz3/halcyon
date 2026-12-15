@@ -645,7 +645,116 @@ fn previews_only_act_on_their_own_page() {
     assert_eq!(app.page, Page::DesktopWallpaper);
 }
 
-// Fonts and icons opens from the Appearance directory and from search.
+#[test]
+fn signature_layout_is_a_reversible_opt_in_and_resets_on_discard() {
+    use crate::desktop::profiles::{Domain, SIGNATURE};
+    if desktop_test_child(
+        "signature_layout_is_a_reversible_opt_in_and_resets_on_discard",
+        DesktopEnv {
+            app_config: true,
+            fixture: true,
+            ..Default::default()
+        },
+    ) {
+        return;
+    }
+    let root = isolated_root();
+    let store = crate::desktop::DesktopStore::from_env().unwrap();
+    let pictures = crate::desktop::wallpaper::bundled_dir(&store);
+    assert!(pictures.starts_with(&root));
+    install_starter_pictures(&pictures);
+    let mut app = open_isolated_editor(&root);
+    let path = Config::path().unwrap();
+    let before = std::fs::read(&path).unwrap();
+    let desktop = fixture_files(&root.join("cosmic-root"));
+    let layout = "setup-include-widgetlayout";
+    for size in [HOME_SIZES[1], HOME_SIZES[0]] {
+        send_settings(&mut app, Message::Resized(size));
+        send_settings(&mut app, Message::Page(Page::AppearanceMenu));
+        let mut frame = crate::native_test::Native::new(size);
+        native_click(&mut app, &mut frame, "appearance-look-halcyon-wing");
+        assert_eq!(
+            app.profiles.selection(),
+            &profiles::Selection::Preset(SIGNATURE)
+        );
+        assert!(
+            !app.profiles
+                .selected_domains()
+                .contains(&Domain::WidgetLayout)
+        );
+        assert!(app.profiles.profile().unwrap().widget_layout.is_none());
+        frame.capture(
+            app.settings_view(),
+            &cosmic::Theme::dark(),
+            &format!("signature-review-{}", size.width),
+        );
+        let b = frame.bounds(app.settings_view(), layout);
+        assert!(
+            b.x >= 0. && b.x + b.width <= size.width && b.y + b.height <= size.height,
+            "{b:?} at {size:?}"
+        );
+        native_click(&mut app, &mut frame, layout);
+        assert!(
+            app.profiles
+                .selected_domains()
+                .contains(&Domain::WidgetLayout)
+        );
+        let plan = app.profiles.plan().unwrap();
+        assert!(
+            plan.blocking_reasons().is_empty(),
+            "{:?}",
+            plan.blocking_reasons()
+        );
+        let preview = app.profiles.preview().unwrap().config.as_ref().unwrap();
+        assert!(preview.music.enabled && preview.notes.enabled && !preview.glance.enabled);
+        assert_eq!(preview.enabled_widgets, ["devbox"]);
+        assert!(preview.widget_positions.contains_key("notes"));
+        frame.capture(
+            app.settings_view(),
+            &cosmic::Theme::dark(),
+            &format!("signature-layout-{}", size.width),
+        );
+        native_click(&mut app, &mut frame, layout);
+        assert!(
+            !app.profiles
+                .selected_domains()
+                .contains(&Domain::WidgetLayout)
+        );
+        send_settings(&mut app, Message::UndoPreviewStep);
+        assert!(
+            app.profiles
+                .selected_domains()
+                .contains(&Domain::WidgetLayout)
+        );
+        send_settings(&mut app, Message::Back);
+        assert_eq!(app.page, Page::AppearanceMenu);
+        // Back keeps an unfinished draft. The same switch must still work
+        // when the draft is resumed, even after refreshing the profile list.
+        app.profiles.refresh();
+        native_click(&mut app, &mut frame, "appearance-look-halcyon-wing");
+        assert!(
+            app.profiles
+                .selected_domains()
+                .contains(&Domain::WidgetLayout)
+        );
+        native_click(&mut app, &mut frame, layout);
+        assert!(
+            !app.profiles
+                .selected_domains()
+                .contains(&Domain::WidgetLayout)
+        );
+        native_click(&mut app, &mut frame, layout);
+        native_click(&mut app, &mut frame, "profiles-discard");
+        assert!(
+            !app.profiles
+                .selected_domains()
+                .contains(&Domain::WidgetLayout)
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        assert!(fixture_files(&root.join("cosmic-root")) == desktop);
+    }
+}
+
 #[test]
 fn appearance_previews_a_desktop_theme_without_applying_or_losing_the_way_back() {
     let name = "appearance_previews_a_desktop_theme_without_applying_or_losing_the_way_back";
@@ -686,7 +795,7 @@ fn appearance_previews_a_desktop_theme_without_applying_or_losing_the_way_back()
                 &format!("appearance-themes-{}-{label}", size_name(size)),
             );
         }
-        for id in crate::desktop::profiles::STARTER_THEMES.into_iter().take(4) {
+        for id in crate::desktop::profiles::STARTER_THEMES.into_iter().take(5) {
             let target = format!("appearance-look-{id}");
             let b = frame.bounds(app.settings_view(), &target);
             assert!(

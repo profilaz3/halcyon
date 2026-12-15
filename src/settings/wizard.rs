@@ -381,6 +381,7 @@ pub enum Message {
     UndoWidgetMove,
     SetupWidgetOrder,
     UseSetupWidgets,
+    SignatureLayout(bool),
     WidgetDisplay(Option<String>),
     MoveWidgetsHere,
 }
@@ -484,6 +485,14 @@ pub struct Applied {
 }
 
 #[derive(Clone)]
+struct BarInset {
+    target: crate::desktop::panels::Output,
+    edge: usize,
+    thickness: f32,
+    reserved: bool,
+}
+
+#[derive(Clone)]
 pub struct Wizard {
     pub step: Step,
     view_id: u64,
@@ -527,7 +536,7 @@ pub struct Wizard {
     pub displays: Registry,
     geometry: Snapshot,
     other_geometry: Vec<Snapshot>,
-    bar_insets: Vec<(crate::desktop::panels::Output, usize, f32)>,
+    bar_insets: Vec<BarInset>,
     visited: Vec<Step>,
     pub keep_bars: bool,
 }
@@ -615,7 +624,8 @@ impl Wizard {
                 return None;
             }
             draft.migrate_move();
-            if wizard.step == Step::Done && saved["applied"].is_object() && draft.pending {
+            draft.signature &= wizard.look == Some(profiles::SIGNATURE);
+            if wizard.step == Step::Done && saved["applied"].is_object() && draft.has_changes() {
                 // Self::new already read the committed layout for the preview.
                 wizard.widgets.display = draft.display.clone();
                 wizard.widgets_before_apply = Some(Box::new(draft));
@@ -775,6 +785,7 @@ impl Wizard {
         }
         if self.changes.is_empty() {
             self.look = None;
+            self.widgets.signature = false;
         }
         self.bars = Bars::current(store, self.islands_available);
         self.applied_bars = self.bars;
@@ -963,6 +974,7 @@ impl Wizard {
             }
             Message::KeepCurrent => {
                 self.look = None;
+                self.widgets.signature = false;
                 if !self.widgets.customized {
                     self.reset_widgets(config);
                 }
@@ -1048,6 +1060,14 @@ impl Wizard {
                 self.keep_bars = false;
                 self.bars.visibility = mode;
                 self.touched.hides = true;
+            }
+            Message::SignatureLayout(on) => {
+                if (self.step == Step::Widgets || (self.step == Step::Arrange && !on))
+                    && self.offers_signature_layout()
+                {
+                    self.widgets.cancel_drag();
+                    self.widgets.signature = on;
+                }
             }
             Message::Widget(w) => self.widgets.toggle(w),
             Message::GroupWidgets(on) => self.widgets.group(on),
@@ -1211,7 +1231,7 @@ impl Wizard {
             false,
             displays,
         );
-        if !self.widgets.pending
+        if !self.widgets.has_changes()
             && let Ok(raw) = widgets::raw()
         {
             self.widgets.refresh_current(config, &raw, &self.geometry);
@@ -1249,25 +1269,36 @@ impl Wizard {
     pub(crate) fn shrink_display(&mut self, screen: [f32; 2]) {
         self.geometry.screen = screen;
     }
+    pub fn offers_signature_layout(&self) -> bool {
+        self.look == Some(profiles::SIGNATURE)
+            && (self.widgets.signature
+                || super::profiles::signature::Area::new(
+                    &self.geometry,
+                    self.insets_for(&self.geometry, true),
+                )
+                .fits())
+    }
+
     pub fn widget_plan(&self, config: &crate::config::Config) -> widgets::Plan {
         let mut plan = self.widgets.plan(
             config,
             self.geometry.clone(),
             &self.displays,
-            self.insets_for(&self.geometry),
+            self.insets_for(&self.geometry, self.widgets.signature),
         );
-        if self.widgets.pending {
+        if self.widgets.has_changes() {
             for geometry in &self.other_geometry {
                 let other = self.widgets.plan(
                     config,
                     geometry.clone(),
                     &self.displays,
-                    self.insets_for(geometry),
+                    self.insets_for(geometry, self.widgets.signature),
                 );
                 if plan.error.is_none() {
                     plan.error = other.error;
                 }
                 plan.positions.extend(other.positions);
+                plan.sizes.extend(other.sizes);
             }
         }
         plan
@@ -1294,11 +1325,21 @@ impl Wizard {
             }
         }
     }
-    fn insets_for(&self, geometry: &Snapshot) -> [f32; 4] {
+    fn insets_for(&self, geometry: &Snapshot, reserved_only: bool) -> [f32; 4] {
         use crate::desktop::panels::Output;
         let output = geometry.display.as_ref().and_then(|d| d.output.as_deref());
-        let mut insets = [24.; 4];
-        for (target, edge, thickness) in &self.bar_insets {
+        // The Halcyon layout budgets its own safe edges inside the work area.
+        let mut insets = if reserved_only { [0.; 4] } else { [24.; 4] };
+        for BarInset {
+            target,
+            edge,
+            thickness,
+            reserved,
+        } in &self.bar_insets
+        {
+            if reserved_only && !reserved {
+                continue;
+            }
             // Active follows compositor focus; without that signal reserve it
             // conservatively. Named bars reserve only their own output.
             if !matches!(target, Output::Name(name) if output.is_some() && !self.displays.same_choice(Some(name), output))
@@ -1393,14 +1434,22 @@ impl Wizard {
                     .unwrap_or(PanelSize::M)
                     .thickness() as f32
                     + bar.edge_padding() as f32;
-                self.bar_insets.push((
-                    bar.output()
-                        .known()
-                        .cloned()
-                        .unwrap_or(crate::desktop::panels::Output::All),
+                let target = bar
+                    .output()
+                    .known()
+                    .cloned()
+                    .unwrap_or(crate::desktop::panels::Output::All);
+                let output = match &target {
+                    crate::desktop::panels::Output::Name(name) => name.as_str(),
+                    _ => "",
+                };
+                let reserved = bar.reserves(output).is_some();
+                self.bar_insets.push(BarInset {
+                    target,
                     edge,
                     thickness,
-                ));
+                    reserved,
+                });
             }
         }
     }
@@ -1440,6 +1489,7 @@ impl Wizard {
             return Outcome::None;
         }
         self.look = Some(id);
+        self.widgets.signature = false;
         self.refresh_bars();
         if !self.widgets.customized {
             let _ = self.handle(Message::UseSetupWidgets, store, config);
@@ -1562,8 +1612,10 @@ impl Wizard {
             Ok(change) => {
                 let changed = change.is_some();
                 self.changes.extend(change);
-                self.widgets_before_apply =
-                    self.widgets.pending.then(|| Box::new(self.widgets.clone()));
+                self.widgets_before_apply = self
+                    .widgets
+                    .has_changes()
+                    .then(|| Box::new(self.widgets.clone()));
                 if let Ok(raw) = widgets::raw() {
                     self.widgets.committed(&raw);
                 }

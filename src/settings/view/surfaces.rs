@@ -135,7 +135,7 @@ pub(super) fn setup_sheet<'a>() -> cosmic::theme::Container<'a> {
     })
 }
 
-pub(super) fn sidebar_title() -> Element<'static, Message> {
+pub(super) fn brand_mark(size: f32) -> Element<'static, Message> {
     use cosmic::widget::image::Handle;
     static LOGO: OnceLock<Handle> = OnceLock::new();
     let handle = LOGO.get_or_init(|| {
@@ -143,12 +143,16 @@ pub(super) fn sidebar_title() -> Element<'static, Message> {
             &include_bytes!("../../../packaging/icons/64/io.github.profilaz3.Halcyon.png")[..],
         )
     });
+    cosmic::widget::image(handle.clone())
+        .width(size)
+        .height(size)
+        .into()
+}
+
+pub(super) fn sidebar_title() -> Element<'static, Message> {
     container(
         row::with_children(vec![
-            cosmic::widget::image(handle.clone())
-                .width(34.)
-                .height(34.)
-                .into(),
+            brand_mark(34.),
             text::title3("Settings").size(21).into(),
         ])
         .spacing(9)

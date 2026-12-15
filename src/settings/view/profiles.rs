@@ -742,7 +742,16 @@ impl Settings {
                 bar.set_background(BarBackground::Color([c.red, c.green, c.blue]));
             }
         }
-        let layout = scene_geometry(self.placement.preview_snapshot().clone(), &config);
+        let mut snapshot = self.placement.preview_snapshot().clone();
+        let layout = if !current && editor.signature_selected() {
+            let area = editor.signature_area(&snapshot);
+            snapshot.screen = area.size;
+            let mut projected = scene_geometry(snapshot, &config);
+            area.preview(&mut projected);
+            projected
+        } else {
+            scene_geometry(snapshot, &config)
+        };
         let screen_size = layout.screen;
         // An active COSMIC window shows the planned window colors and its
         // outline, which a theme now coordinates too.
@@ -1333,6 +1342,38 @@ impl Settings {
 
     pub(super) fn preset_tile<'a>(&'a self, preset: &'a Preset) -> Element<'a, Message> {
         let selected = *self.profiles.selection() == Selection::Preset(preset.id);
+        if preset.id == crate::desktop::profiles::SIGNATURE
+            && self.page == Page::DesktopProfiles
+            && let Some(art) = bundled_name(&preset.profile).and_then(bundled_handle)
+        {
+            let missing = self.profiles.picture_missing(preset.id);
+            let note = if missing {
+                PICTURE_MISSING
+            } else if self.profiles.last_applied() == Some(Selection::Preset(preset.id)) {
+                "Last applied"
+            } else {
+                "Crystal glass and lilac accents"
+            };
+            let width = self.content_width() - 6.;
+            let picture = super::gallery::postcard(
+                preset,
+                art,
+                width,
+                (width * 0.16).clamp(96., 158.),
+                missing,
+                Some(note),
+            );
+            return button::custom(picture)
+                .name(format!("Preview {}", preset.profile.name))
+                .description(note)
+                .id(cosmic::widget::Id::new(format!("preset-{}", preset.id)))
+                .class(tile_style(selected, self.settings_accent()))
+                .selected(selected)
+                .padding(2)
+                .width(Length::Fill)
+                .on_press(edit(Edit::Select(Selection::Preset(preset.id))))
+                .into();
+        }
         let thumbnail = self.preset_thumbnail(
             preset,
             if self.page == Page::Themes {
@@ -1769,7 +1810,19 @@ impl Settings {
             );
             if looks && self.previewing_starter_theme() {
                 content.push(label(
-                    "Choose Now to compare with your desktop. Your widgets, dock and panel keep their layout.",
+                    if editor.signature_selected() {
+                        if !self.config.widgets_visible {
+                            "This replaces the layout. Widgets stay hidden until you choose Show widgets."
+                        } else if self.widgets_stopped() {
+                            "This replaces the layout. Choose Start widgets on Home to see it."
+                        } else if self.config.multi_monitor() {
+                            "This replaces the layout across saved displays. Undo restores it."
+                        } else {
+                            "Music, System and Notes replace your current layout. Undo restores it."
+                        }
+                    } else {
+                        "Choose Now to compare with your desktop. Your widgets, dock and panel keep their layout."
+                    },
                     12.,
                     MUTED,
                 ));
@@ -2271,7 +2324,7 @@ impl Settings {
         )
     }
 
-    /// Only actual capture domains are offered. Counts and restrictions come
+    /// The signature also offers an opt-in widget layout. Counts and restrictions come
     /// from the same plan that gates Apply; an omitted domain stays untouched.
     /// Each part is a chip with what the look sets in it; pointing at one
     /// rings that part in the preview.
@@ -2282,8 +2335,15 @@ impl Settings {
     ) -> Element<'a, Message> {
         let editor = &self.profiles;
         let plan = editor.plan();
-        let domains = profile.domains();
+        let area = editor
+            .offers_signature_layout()
+            .then(|| editor.signature_area(self.placement.preview_snapshot()));
+        let optional = area.is_some_and(|a| a.fits() || profile.has(Domain::WidgetLayout));
+        let mut domains = profile.domains();
         let on_count = domains.iter().filter(|d| editor.included(**d)).count();
+        if optional && !profile.has(Domain::WidgetLayout) {
+            domains.push(Domain::WidgetLayout);
+        }
         let mut rows = vec![
             row::with_children(vec![
                 container(self.help(
@@ -2344,10 +2404,19 @@ impl Settings {
         let short = self.window.height > 0. && self.window.height < 760.;
         let mut chips = Vec::new();
         for domain in domains {
-            let on = editor.included(domain);
+            let matching = optional && domain == Domain::WidgetLayout;
+            let on = profile.has(domain) && editor.included(domain);
             let part = plan.and_then(|plan| plan.domains.iter().find(|p| p.domain == domain));
             let blocked = on && part.is_some_and(|part| !part.blocked.is_empty());
-            let note = if on {
+            let note = if matching {
+                if short {
+                    "Music, System, Notes".to_string()
+                } else if on {
+                    "Replaces layout with Music, System & Notes".to_string()
+                } else {
+                    "Optional · Music, System & Notes".to_string()
+                }
+            } else if on {
                 looks::part_note(profile, domain)
             } else {
                 "Keeps yours".to_string()
@@ -2406,12 +2475,25 @@ impl Settings {
                 "setup-include-{}",
                 format!("{domain:?}").to_lowercase()
             )))
-            .name(format!(
-                "{}: {}",
-                domain.title(),
-                if on { "applies" } else { "keeps yours" }
-            ))
-            .on_press(edit(Edit::Include(domain, !on)));
+            .name(if matching {
+                if on {
+                    "Widget layout, selected. Keep my current layout instead".to_string()
+                } else {
+                    "Widget layout, optional. Replace my layout with Music, System and Notes"
+                        .to_string()
+                }
+            } else {
+                format!(
+                    "{}: {}",
+                    domain.title(),
+                    if on { "applies" } else { "keeps yours" }
+                )
+            })
+            .on_press(edit(if matching {
+                Edit::SignatureLayout(area.filter(|_| !on).map(|a| a.size))
+            } else {
+                Edit::Include(domain, !on)
+            }));
             chips.push(
                 cosmic::widget::mouse_area(chip)
                     .on_enter(edit(Edit::Highlight(Some(domain))))
@@ -2793,6 +2875,7 @@ impl Settings {
                 .collect::<Vec<_>>(),
         );
         ids.push(crate::desktop::profiles::CLEAN);
+        let [signature, others @ ..] = STARTER_THEMES;
         let gallery = |ids: Vec<&str>| {
             let tiles = ids
                 .into_iter()
@@ -2812,7 +2895,8 @@ impl Settings {
                 "Desktop themes",
                 "New wallpaper, colors and finishes · Keeps your layout",
             ),
-            gallery(STARTER_THEMES.to_vec()),
+            gallery(vec![signature]),
+            gallery(others.to_vec()),
             cosmic::widget::space().height(4).into(),
             section("Desktop setups", "Can rearrange widgets, dock and panel"),
             gallery(ids),
@@ -2888,7 +2972,16 @@ impl Settings {
                     .filter(|domain| editor.included(*domain))
                     .count();
                 match (on, total) {
-                    (on, total) if on == total && self.previewing_starter_theme() => "Apply theme".into(),
+                    (on, total)
+                        if on == total
+                            && editor.offers_signature_layout()
+                            && profile.has(Domain::WidgetLayout) =>
+                    {
+                        "Apply with widgets".into()
+                    }
+                    (on, total) if on == total && self.previewing_starter_theme() => {
+                        "Apply theme".into()
+                    }
                     (_, 1) => "Apply look".into(),
                     (on, total) if on == total => format!("Apply all {total} parts"),
                     (on, total) => format!("Apply {on} of {total} parts"),

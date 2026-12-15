@@ -379,34 +379,34 @@ impl Settings {
         .into()
     }
 
-    /// Keep all eight visible alongside the monitor. On short windows,
-    /// shrink just the art, never the label or the hit area.
+    /// Lead with one wide card. Reserve the same number of rows while resizing so
+    /// the active preview and all the other choices stay on screen together.
     pub(super) fn starter_themes(&self, alongside: Option<f32>) -> Element<'_, Message> {
         use crate::desktop::profiles::STARTER_THEMES;
         let area = self.content_width();
         let (columns, width, gap) = match alongside {
-            Some(_) => (2, (area - 14.) / 3., 8.),
+            Some(_) => (2, (area - 14.) / 3., 6.),
             None => (
                 ((area + 8.) / 132.).floor().clamp(1., 4.) as usize,
                 area,
                 8.,
             ),
         };
-        let rows = STARTER_THEMES.len().div_ceil(columns) as f32;
+        let [featured, others @ ..] = STARTER_THEMES;
+        let rows = others.len().div_ceil(columns) as f32;
         let tile = (width - gap * (columns - 1) as f32) / columns as f32;
-        let height = alongside.map_or(88., |total| {
-            ((total - 40. - gap * (rows - 1.)) / rows).clamp(48., 140.)
-        });
-        let tiles = STARTER_THEMES
+        let available = alongside.unwrap_or(0.) - 40. - gap * rows;
+        let lead = alongside.map_or(112., |_| (available * 0.26).clamp(48., 130.));
+        let height = alongside.map_or(88., |_| ((available - lead) / rows).clamp(44., 140.));
+        let tiles = others
             .into_iter()
             .filter_map(|id| self.theme_shortcut(id, tile, height, false));
         let gallery = cosmic::iced::widget::Grid::with_children(tiles)
             .columns(columns)
             .height(Length::Shrink)
-            .spacing(gap)
-            .into();
-        column::with_children(vec![
-            split(
+            .spacing(gap);
+        column::with_capacity(3)
+            .push(split(
                 text::heading("Try a look").size(16).into(),
                 button::custom(text::body("All looks"))
                     .name("Browse all looks")
@@ -415,9 +415,11 @@ impl Settings {
                     .id("home-looks".into())
                     .on_press(Message::Page(Page::DesktopProfiles))
                     .into(),
-            ),
-            gallery,
-        ]).spacing(8).into()
+            ))
+            .push_maybe(self.theme_shortcut(featured, width, lead, lead >= 58.))
+            .push(gallery)
+            .spacing(gap)
+            .into()
     }
 
     /// The ready-made themes: a style in its own colors. Choosing one
