@@ -194,13 +194,16 @@ fn edge_menu_picker_lists_apps_and_a_missing_app_is_unavailable() {
     assert_eq!(apps, ["Player", "Text Editor"]);
     edge_send(&mut app, EdgeEdit::AppSearch("edit".into()));
     assert_eq!(app.edge_menu.matching_apps().len(), 1);
-    assert!(
-        app.edge_menu
-            .entries
-            .as_ref()
-            .is_some_and(|entries| !entries.looks.is_empty()),
-        "built-in Looks are offered"
-    );
+    let looks = &app.edge_menu.entries.as_ref().unwrap().looks;
+    for id in crate::desktop::profiles::STARTER_THEMES {
+        assert!(
+            looks.iter().any(|(item, _)| matches!(
+                item,
+                crate::automation::ProfileRef::Preset(key) if key == id
+            )),
+            "missing theme {id} in the edge picker"
+        );
+    }
     let items = vec![
         Item::title("Shortcuts"),
         Item::new(Kind::App {

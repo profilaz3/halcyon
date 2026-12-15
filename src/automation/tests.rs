@@ -1074,6 +1074,26 @@ fn config_text(fixture: &Fixture) -> String {
 }
 
 #[test]
+fn home_themes_are_switchable_without_opting_into_a_layout() {
+    let (fixture, store) = desk("automation-home-themes");
+    let before = fixture.tree();
+    let choices = switchable_presets()
+        .map(|preset| (ProfileRef::Preset(preset.id.into()), preset.profile.name))
+        .collect::<Vec<_>>();
+    assert_eq!(find_look(&choices, "halcyon").unwrap().1, "Everyday");
+    for id in profiles::STARTER_THEMES {
+        let target = ProfileRef::Preset(id.into());
+        let (by_id, name) = find_look(&choices, id).unwrap();
+        assert_eq!(by_id, target, "{id}");
+        assert_eq!(find_look(&choices, &name).unwrap().0, target, "{name}");
+        let profile = super::run::load(&store, &target, &name).unwrap();
+        assert!(profile.widget_style.is_some(), "{id}");
+        assert!(profile.widget_layout.is_none(), "{id}");
+    }
+    assert_eq!(fixture.tree(), before);
+}
+
+#[test]
 fn scheduled_preset_keeps_applied_design_choices_and_rejects_damaged_design() {
     use crate::desktop::store::{DesktopPatch, WidgetPatch};
     let (fixture, store) = desk("automation-applied-design");

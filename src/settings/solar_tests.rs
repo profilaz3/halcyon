@@ -262,7 +262,12 @@ fn time_of_day_one_page_switches_whole_look_or_widget_style() {
         settings.rules
     );
     assert!(!app.time_widget_mode(&settings));
-    let look = app.automation.look_choices.first().unwrap().0.clone();
+    let look = ProfileRef::Preset("sunwake".into());
+    assert!(
+        app.automation
+            .look_choices
+            .contains(&(look.clone(), "Sunwake".into()))
+    );
     send_settings(&mut app, Message::Automation(Edit::Moment(Event::Sunrise, Some(look.clone()))));
     let settings = app.automation.settings().unwrap().clone();
     assert!(!app.time_widget_mode(&settings));

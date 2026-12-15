@@ -35,7 +35,7 @@ pub use rules::{
 };
 
 use crate::desktop::DesktopStore;
-use crate::desktop::profiles::Domain;
+use crate::desktop::profiles::{self, Domain};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -44,12 +44,31 @@ pub const FILE: &str = "automation.json";
 pub const STATE_FILE: &str = "automation-state.json";
 pub const HOLD_FILE: &str = "automation-hold.json";
 
+/// Shortcuts and schedules use the same catalog. A Home theme only changes
+/// appearance here. Choosing its optional layout needs an explicit review.
+pub(crate) fn switchable_presets() -> impl Iterator<Item = profiles::Preset> {
+    profiles::presets()
+        .into_iter()
+        .chain(profiles::adaptive::presets())
+        .chain(
+            profiles::STARTER_THEMES
+                .into_iter()
+                .filter_map(profiles::preset)
+                .map(|mut preset| {
+                    // Keep `--look halcyon` pointing at Everyday. Names take precedence
+                    // over legacy IDs in find_look.
+                    if preset.id == profiles::SIGNATURE {
+                        preset.profile.name = "Halcyon Wing".into();
+                    }
+                    preset
+                }),
+        )
+}
+
 /// Every Look one can switch to, built in then saved, with its name: what
 /// the edge menu's picker and `halcyon --looks` list.
 pub fn look_choices() -> Vec<(ProfileRef, String)> {
-    let mut looks: Vec<(ProfileRef, String)> = crate::desktop::profiles::presets()
-        .into_iter()
-        .chain(crate::desktop::profiles::adaptive::presets())
+    let mut looks: Vec<(ProfileRef, String)> = switchable_presets()
         .map(|preset| (ProfileRef::Preset(preset.id.into()), preset.profile.name))
         .collect();
     if let Ok(store) = DesktopStore::from_env()
