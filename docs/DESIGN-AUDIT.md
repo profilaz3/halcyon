@@ -258,3 +258,9 @@ The compact calendar sample also exposed a readability setting that had no backi
 ### A search should open the look you named
 
 In a live compact window, Ctrl+F and “Violet Hour” returned to Home. The result left the old picture on screen and pressing Enter again did nothing. A regression test reproduced it with Racing Orange. All four names now open the same temporary preview as clicking a starter. The comparison button takes focus. Back returns to results, and dismissing the search restores the previous picture even if the search started in another preview. The check includes the original settings file, review and cancel controls, and an earlier Racing Orange selection. Seventeen focused navigation and keyboard checks passed.
+
+### Labels that match the visible card
+
+The full title and search checks caught a conflict between the shared card’s name and the name of the control. Clock, Weather and Calendar now keep the **Glass finish** label. The value names the card you will change, for example **Daily overview · Prism**. A standalone selection still says **This widget only**.
+
+Daily overview's **Text on busy wallpapers** link opens the existing **Easier to read** switch in Materials. Searching for either wording goes directly to that switch. I checked the [Calendar sample with and without backing](screenshots/atelier/README.md#when-text-gets-lost-in-the-wallpaper). Turning the switch off restored the transparent card. Eleven checks passed, including both directions between the visible labels and search results, the link destination and the two forms of inheritance.

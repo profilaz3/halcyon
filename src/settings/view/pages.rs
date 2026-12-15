@@ -1470,11 +1470,11 @@ impl Settings {
         }
         if self.config.appearance.contrast_assist || !self.config.glance_panel() {
             appearance.push(self.link_row_state(
-                "Easier to read",
+                "Text on busy wallpapers",
                 if self.config.appearance.contrast_assist {
-                    "Text backing is on for all widgets, including transparent ones."
+                    "Easier to read is on for all widgets. Change it in Materials."
                 } else {
-                    "Add a backing behind widget text on busy wallpapers."
+                    "Open Materials to strengthen the background behind text on all widgets."
                 },
                 Message::SearchResult(crate::settings::navigation::WIDGET_READABILITY),
                 "glance-readability".into(),

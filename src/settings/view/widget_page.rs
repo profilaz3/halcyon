@@ -51,13 +51,17 @@ impl Settings {
             );
         }
         parts.extend(sections);
-        let finish_name = self.inherited_finish(host);
+        // Keep the same searchable label on every page. Describe the
+        // shared pane in the value instead of saying "This widget only".
+        let finish_name = if host == widget {
+            self.inherited_finish(host)
+        } else if let Some(glass) = self.config.rain.finishes.individual(host) {
+            format!("Daily overview · {}", glass.mode.title())
+        } else {
+            format!("Daily overview · {}", self.inherited_finish(host))
+        };
         let finish = group_row_state(
-            if host == widget {
-                "Glass finish"
-            } else {
-                "Glass finish · Daily overview"
-            },
+            "Glass finish",
             finish_name,
             button::text("Choose…")
                 .id(cosmic::widget::Id::new("choose-widget-finish"))

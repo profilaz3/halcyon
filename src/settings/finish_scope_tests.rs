@@ -387,10 +387,22 @@ fn daily_sections_edit_the_glass_of_the_visible_card_and_restore_standalone_choi
                 .set_individual(widget, Some(Glass::default().preset(GlassMode::Frosted)));
             app.samples.update(&app.config);
             let expected = if grouped { Widget::Glance } else { widget };
-            let name = if grouped { "Prism" } else { "Frosted" };
-            native.text_bounds(app.settings_view(), &format!("{name} · This widget only"));
+            native.text_bounds(app.settings_view(), "Glass finish");
             if grouped {
-                native.text_bounds(app.settings_view(), "Glass finish · Daily overview");
+                native.text_bounds(app.settings_view(), "Daily overview · Prism");
+                app.config
+                    .rain
+                    .finishes
+                    .set_individual(Widget::Glance, None);
+                app.config.rain.enabled = true;
+                app.config.rain.effect = crate::rain::Effect::Lens;
+                app.config.rain.glass = Some(Glass::default().preset(GlassMode::Crystal));
+                native.text_bounds(
+                    app.settings_view(),
+                    "Daily overview · Follows shared glass · Crystal",
+                );
+            } else {
+                native.text_bounds(app.settings_view(), "Frosted · This widget only");
             }
             native_click(&mut app, &mut native, "choose-widget-finish");
             assert_eq!(
@@ -400,6 +412,17 @@ fn daily_sections_edit_the_glass_of_the_visible_card_and_restore_standalone_choi
             );
         }
     }
+    send_settings(&mut app, Message::Page(Page::Glance));
+    app.config.glance.enabled = true;
+    app.config.appearance.contrast_assist = true;
+    let title = "Text on busy wallpapers";
+    native.text_bounds(app.settings_view(), title);
+    let target = navigation::WIDGET_READABILITY;
+    assert_eq!(navigation::search(title)[0], target);
+    native_click(&mut app, &mut native, "glance-readability");
+    assert_eq!(app.search_selected, Some(target));
+    assert_eq!(app.page, Page::Appearance);
+    native.text_bounds(app.settings_view(), target.label);
     assert_eq!(std::fs::read(Config::path().unwrap()).unwrap(), original);
 }
 

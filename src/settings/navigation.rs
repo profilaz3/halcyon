@@ -314,7 +314,7 @@ const WINDOW_DETAILS: &str = "Corners, outline color and shadows";
 pub(super) const WIDGET_READABILITY: SearchHit = hit(
     Page::Appearance,
     "Easier to read",
-    "widget readability contrast readable bright busy wallpaper small text",
+    "widget readability contrast readable bright wallpaper small text on busy wallpapers daily overview",
     true,
 )
 .at("contrast-assist")
@@ -1604,6 +1604,7 @@ pub(super) const NOT_INDEXED: &[(&str, &str)] = &[
     ("Widget font", "also the Widgets page's link to the row on Colors & typography, which search opens"),
     ("Day and night styles", "the Widgets page's link to Time of day, which search finds"),
     ("Widget glass", "the Widgets page's link to the glass editor, which search opens"),
+    ("Text on busy wallpapers", "Daily overview links to Easier to read in Materials. Search opens that switch directly."),
     ("Make your own design", "a link on every widget page; “Widget builder” finds it"),
     ("More in COSMIC Settings", "a link out of Halcyon"),
     ("Dock and panel", "Appearance's link to the bars' See-through; “see-through” finds it"),
