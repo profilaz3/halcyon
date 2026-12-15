@@ -37,7 +37,7 @@ mod effect;
 const CACHE: usize = 48;
 /// Decodes running at once.
 const DECODES: usize = 2;
-/// Gallery tiles per page (4 or 5 per row). The page's pictures plus the
+/// File-backed tiles per page (4 or 5 per row). The page's pictures plus the
 /// shown one always fit in `CACHE`.
 pub const PAGE: usize = 20;
 /// Folder scans kept: a page of folder tiles, the shown one and every
@@ -1643,15 +1643,25 @@ impl WallpaperEditor {
     }
     /// The tiles of the gallery page that shows.
     pub fn page_tiles(&self) -> &[Tile] {
-        let start = (self.page * PAGE).min(self.tiles.len());
-        &self.tiles[start..(start + PAGE).min(self.tiles.len())]
+        let size = self.page_size();
+        let start = (self.page * size).min(self.tiles.len());
+        &self.tiles[start..(start + size).min(self.tiles.len())]
     }
     pub fn page(&self) -> usize {
         self.page
     }
     /// Gallery pages of the open tab (at least one).
     pub fn pages(&self) -> usize {
-        self.tiles.len().div_ceil(PAGE).max(1)
+        self.tiles.len().div_ceil(self.page_size()).max(1)
+    }
+
+    fn page_size(&self) -> usize {
+        // Featured uses embedded thumbnails. Keep it together so the install
+        // action always covers every missing picture, even on a fresh install.
+        match self.tab {
+            Tab::Bundled => wallpaper::BUNDLED.len(),
+            _ => PAGE,
+        }
     }
     /// Whether `path` is an item of the app's collection (also a session
     /// one); other pictures on *Yours* can't be removed from it.
@@ -2574,7 +2584,7 @@ impl WallpaperEditor {
                     matches!(&tile.pick, Pick::Image(known) | Pick::Folder(known) if *known == path)
                 })
             {
-                self.page = index / PAGE;
+                self.page = index / self.page_size();
             }
         }
         self.page = self.page.min(self.pages() - 1);

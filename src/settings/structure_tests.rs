@@ -183,6 +183,15 @@ fn ia13_pictures_not_installed_wait_behind_one_button() {
         Message::Wallpaper(wallpaper::Message::Tab(wallpaper::Tab::Bundled)),
     );
     drive(&mut app);
+    assert_eq!(
+        app.wallpaper.pages(),
+        1,
+        "Featured has a single install action"
+    );
+    assert_eq!(
+        app.wallpaper.page_tiles().len(),
+        app.wallpaper.tiles().len()
+    );
     let missing = app
         .wallpaper
         .tiles()
