@@ -504,13 +504,24 @@ pub fn music_visualized<'a, M: Clone + 'static>(
     let _style = crate::widget_style::scope(config);
     let p = config.palette();
     let [width, height] = dimensions.unwrap_or_else(|| size(Widget::Music, config));
-    let sleeve = (height - f32::from(PADDING) * 2.).clamp(84., 164.);
     let act = |action: Action, allowed: bool| on.filter(|_| allowed).map(|on| on(action));
     let live: &[music::Player] = match view.feed {
         Some(music::Feed::Players(players)) => players,
         _ => &[],
     };
     let players = live.len();
+    // Reserve a stable column for the title and playback controls. When
+    // more than one source is available, switching to one can show Auto.
+    // Reserve it up front so the transport stays put during a switch.
+    let inset = f32::from(PADDING) * 2.;
+    let details = if players > 1 || view.manually_selected {
+        224.
+    } else {
+        198.
+    };
+    let sleeve = (height - inset)
+        .min(width - inset - 16. - details)
+        .min(164.);
     // Nothing loaded now, but something played earlier: name it and offer
     // to resume it, unless the bus itself is the problem.
     let last = view.last.filter(|_| match (view.feed, view.player) {
@@ -521,7 +532,10 @@ pub fn music_visualized<'a, M: Clone + 'static>(
     let live_track = matches!((view.feed, view.player), (Some(music::Feed::Players(_)), Some(_)));
     let cover = view.art.filter(|_| last.is_some() || live_track);
     // Keep the wide layout stable while a player's new cover is loading.
-    let wide = width >= 440. && height >= 130. && config.music.show_artwork && last.is_none()
+    let wide = sleeve >= 84.
+        && height >= 130.
+        && config.music.show_artwork
+        && last.is_none()
         && (cover.is_some() || view.player.is_some_and(|p| p.art_url.is_some()));
     let content: Element<'a, M> = match (view.feed, view.player, last) {
         (_, _, Some(last)) => last_played(last, live, view.art, config, on, p),
@@ -575,7 +589,13 @@ pub fn music_visualized<'a, M: Clone + 'static>(
                 press(
                     line(
                         title,
-                        if wide { 21. } else { 15. },
+                        if !wide {
+                            15.
+                        } else if width < 440. {
+                            18.
+                        } else {
+                            21.
+                        },
                         if player.has_track() {
                             p.foreground
                         } else {
@@ -1584,6 +1604,69 @@ mod tests {
     use crate::native_test::Native;
     use cosmic::iced::{Event, Point, Size, mouse};
     use std::collections::HashMap;
+    #[test]
+    fn music_uses_medium_width_for_art_without_squeezing_playback() {
+        let config = Config::default();
+        let now = Instant::now();
+        let player = recipe::sample_player(now);
+        let art = recipe::sample_art();
+        for (width, players, manual, expected) in [
+            (320., 1, false, 44.),
+            (334., 1, false, 84.),
+            (342., 1, false, 92.),
+            (342., 2, false, 44.),
+            (342., 2, true, 44.),
+            (360., 2, false, 84.),
+            (360., 2, true, 84.),
+            (408., 1, false, 136.),
+            (440., 2, true, 136.),
+        ] {
+            let feed = music::Feed::Players(vec![player.clone(); players]);
+            let mut native = Native::new(Size::new(width, 172.));
+            let card = || {
+                music(
+                    MusicView {
+                        feed: Some(&feed),
+                        player: Some(&player),
+                        art: Some(art),
+                        now,
+                        manually_selected: manual,
+                        problem: false,
+                        last: None,
+                    },
+                    &config,
+                    Some(std::convert::identity::<Action> as fn(Action) -> Action),
+                    Some([width, 172.]),
+                )
+            };
+            let cover = native.bounds(card(), "music-artwork");
+            assert_eq!(cover.width, expected, "{width} manual {manual}");
+            assert_eq!(cover.width, cover.height);
+            for id in ["music-previous", "music-next", "music-progress"] {
+                let b = native.bounds(card(), id);
+                assert!(
+                    b.x >= 0. && b.x + b.width <= width && b.y + b.height <= 172.,
+                    "{b:?}"
+                );
+                if expected > 44. {
+                    assert!(b.x >= cover.x + cover.width, "{id}: {cover:?}, {b:?}");
+                }
+            }
+            if manual {
+                let auto = native.bounds(card(), "music-auto");
+                assert!(
+                    auto.x + auto.width <= width && auto.width >= 30.,
+                    "{auto:?}"
+                );
+            }
+            native.capture(
+                card(),
+                &cosmic::Theme::dark(),
+                &format!("music-adaptive-{width}-{players}-{manual}"),
+            );
+        }
+    }
+
     #[test]
     fn album_light_is_visible_beyond_the_cover_on_both_renderers() {
         use crate::native_test::Native;

@@ -175,3 +175,7 @@ Search now finds all four starter looks on Home, Create a look in Themes, More w
 The compact editor left a blank strip beside the preview and offered six names with no visual comparison. The new layout shows one live 16∶9 preview and six static, captioned samples captured from Halcyon’s native renderer. Only the large preview uses the live wallpaper. Choose Music, Weather or Messages to try the shared finish. Editing one widget keeps that widget in the preview, with Follow reflecting the linked, shared or off state.
 
 A first revision crashed while opening per-widget adjustments. Keeping the Customize button in the same layout slot fixed its native state during expansion. Tests exercise the real controls at both sizes, compare configuration bytes after sample switches, change Prism, open adjustments and undo. The individual Weather test also switches finishes, edits tint, follows a link and saves a copy.
+
+### Music at medium widths
+
+The cover stayed at 44 pixels until the card reached 440 pixels wide. It now uses space left after reserving the playback column and, with multiple players, room for Auto. The shared glass example at laptop width grew from a 44 to a 92 pixel cover. I checked nine size and player combinations, the timeline and transport bounds, seeking and the light centered on the artwork in software and GPU renders.
