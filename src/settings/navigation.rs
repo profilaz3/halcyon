@@ -3125,7 +3125,8 @@ impl Settings {
             self.preview_home_look(route.search_home_look);
         }
         self.search_query = route.query;
-        self.search_open = route.search_open;
+        self.search_open =
+            self.collapsed_rail() && (route.search_open || !self.search_query.trim().is_empty());
         self.profiles.saved_collection = route.saved_collection;
         self.page_scroll
             .insert(route.page.key().into(), route.scroll);

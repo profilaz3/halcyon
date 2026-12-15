@@ -285,3 +285,11 @@ The first screen now fits the reminder. **Hide reminder** removes it, and **Open
 Launching Widgets directly leaves the compact rail closed. Clicking Widgets opens a submenu and takes another 112 pixels. That was enough to push the card list below the display map. At 820 × 600 the layout now fits both side by side with the menu open. The same row shows Auto and both numbered displays.
 
 I reviewed this with an update notice and an Undo bar present. The first pass still wrapped the second display onto another line. The regression now checks that both choices line up, that the first switches and Open guided setup stay above Undo, and that the map stays separate from the controls at both widths. Fifteen targeted checks passed.
+
+### Search with an open submenu
+
+At 820 × 600, opening Widgets from the sidebar and pressing Ctrl+F could close Settings. Opening a submenu had already made room for a text field. Search tried to create another copy with the same identifier in the results. A native test reproduced the crash before the fix.
+
+The sidebar, results pane and keyboard shortcut now agree on which field is visible. I checked focus, query entry, both width transitions, collapsing the menu and opening the guided setup result. All 35 targeted keyboard and search checks passed.
+
+I repeated the search on the running app from Widgets, Appearance, Desktop and App settings. The first fix left the setup link visible but hard to pick out. Search now focuses Open setup, Resume setup or Open guided setup as appropriate. A second Enter activates it. Tests cover all three states and Back to the results.

@@ -3091,6 +3091,21 @@ impl Settings {
                             Task::none()
                         };
                     }
+                    if hit.anchor() == "guided-setup"
+                        && self.page == Page::Overview
+                        && self.wizard.is_none()
+                        && !self.search_open
+                    {
+                        // The card becomes a single link once setup has been
+                        // dismissed. Enter should work on whichever is there.
+                        return Self::focus_button(if self.setup_kept {
+                            "setup-resume"
+                        } else if self.needs_setup() {
+                            "setup-open"
+                        } else {
+                            "widgets-setup"
+                        });
+                    }
                     // The city search is typed into at once.
                     if hit.open == navigation::SearchOpen::City && self.page == Page::Weather {
                         return navigation::focus_city();
@@ -3100,9 +3115,7 @@ impl Settings {
             }
             Message::Escape => return self.escape(),
             Message::FocusSearch => {
-                if self.rail() {
-                    self.search_open = true;
-                }
+                self.search_open = self.collapsed_rail();
                 return cosmic::widget::text_input::focus(navigation::search_id());
             }
             Message::NavSelected(id) => {
@@ -3116,10 +3129,15 @@ impl Settings {
                 }
             }
             Message::ExpandSidebarMenu(page) => {
-                if page.has_submenu() { self.sidebar_menu = Some(page); }
+                if page.has_submenu() {
+                    self.sidebar_menu = Some(page);
+                    self.search_open = false;
+                }
             }
             Message::CloseSidebarMenu => {
                 if let Some(page) = self.sidebar_menu.take() {
+                    self.search_open =
+                        self.collapsed_rail() && !self.search_query.trim().is_empty();
                     return Self::focus_button(format!("nav-{}", page.key()));
                 }
             }
@@ -3647,9 +3665,9 @@ impl Settings {
             }
             Message::Resized(size) => {
                 self.cancel_home_grab();
-                let was_rail = self.rail();
+                let was_rail = self.collapsed_rail();
                 self.window = size;
-                let rail = self.rail();
+                let rail = self.collapsed_rail();
                 let has_query = !self.search_query.trim().is_empty();
                 self.search_open = rail && (self.search_open || has_query);
                 if rail != was_rail && has_query {

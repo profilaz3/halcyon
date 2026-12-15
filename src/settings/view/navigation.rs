@@ -341,7 +341,7 @@ impl Settings {
         let super::super::navigation::Matches { hits: matches, partial } =
             super::super::navigation::find(&self.search_query);
         let mut rows = vec![heading("Find a setting", "")];
-        if self.rail() {
+        if self.collapsed_rail() {
             let mut search =
                 cosmic::widget::text_input::search_input("Search settings", &self.search_query)
                     .id(super::super::navigation::search_id())

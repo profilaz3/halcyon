@@ -594,6 +594,11 @@ impl Settings {
     pub(super) fn rail(&self) -> bool {
         self.window.width < 960.
     }
+    /// Opening a submenu brings the full sidebar back even at compact widths.
+    /// Only the collapsed rail needs a search field in the content pane.
+    pub(super) fn collapsed_rail(&self) -> bool {
+        self.rail() && self.sidebar_menu.is_none()
+    }
     pub(in crate::settings) fn sidebar_width(&self) -> f32 {
         if self.rail() {
             if self.sidebar_menu.is_some() { 196. } else { 84. }
@@ -984,7 +989,7 @@ impl Settings {
     fn sidebar(&self, _accent: Color) -> Element<'_, Message> {
         // Keep the icon and label together in the compact navigation.
         const RAIL_LINE: f32 = 14.;
-        let rail = self.rail() && self.sidebar_menu.is_none();
+        let rail = self.collapsed_rail();
         let kept = self.kept_previews();
         let entry = |id: cosmic::widget::segmented_button::Entity| -> Element<'_, Message> {
             // The Changes entry has no place in the model.

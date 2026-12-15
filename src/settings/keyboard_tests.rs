@@ -436,6 +436,83 @@ fn ax10_escape_closes_one_thing_at_a_time_from_the_inside_out() {
 }
 
 #[test]
+fn compact_submenu_has_one_search_field_through_focus_results_and_resize() {
+    if child("compact_submenu_has_one_search_field_through_focus_results_and_resize") {
+        return;
+    }
+    use crate::settings::tests::{native_send, settle_settings};
+    let (mut app, initial) = Settings::init(Core::default(), Page::Overview);
+    settle_settings(&mut app, initial);
+    let mut native = Native::new(SIZE);
+    native_send(&mut app, &mut native, Message::Resized(SIZE));
+    native_send(
+        &mut app,
+        &mut native,
+        Message::ExpandSidebarMenu(Page::Overview),
+    );
+    assert_eq!(app.sidebar_menu, Some(Page::Overview));
+    let field = native.bounds(app.settings_view(), "settings-search");
+    native_send(&mut app, &mut native, Message::FocusSearch);
+    assert!(native.duplicate_ids(app.settings_view()).is_empty());
+    assert!(
+        native
+            .focused(app.settings_view())
+            .is_some_and(|focus| focus.intersects(&field))
+    );
+    native_send(
+        &mut app,
+        &mut native,
+        Message::SearchSettings("guided setup".into()),
+    );
+    for size in [SIZE, Size::new(1100., 720.), SIZE] {
+        native.size = size;
+        native_send(&mut app, &mut native, Message::Resized(size));
+        assert!(native.duplicate_ids(app.settings_view()).is_empty());
+        let field = native.bounds(app.settings_view(), "settings-search");
+        assert!(
+            native
+                .focused(app.settings_view())
+                .is_some_and(|focus| focus.intersects(&field))
+        );
+        assert!(
+            native
+                .try_bounds(app.settings_view(), "close-settings-search")
+                .is_none()
+        );
+        native.text_bounds(app.settings_view(), "Set up your desktop");
+    }
+    native_send(&mut app, &mut native, Message::CloseSidebarMenu);
+    native.bounds(app.settings_view(), "close-settings-search");
+    assert!(native.duplicate_ids(app.settings_view()).is_empty());
+    native_send(&mut app, &mut native, Message::SearchFirst);
+    assert_eq!(app.page, Page::Overview);
+    let check_target = |app: &Settings, native: &mut Native, id: &str| {
+        let target = native.bounds(app.settings_view(), id);
+        let focused = native
+            .focused(app.settings_view())
+            .expect("setup action has focus");
+        assert!(
+            target.contains(focused.center()),
+            "{id} {target:?} {focused:?}"
+        );
+        assert!(target.y >= 0. && target.y + target.height <= SIZE.height);
+        assert!(app.wizard.is_none());
+    };
+    check_target(&app, &mut native, "widgets-setup");
+    native_send(&mut app, &mut native, Message::Back);
+    assert_eq!(app.search_query, "guided setup");
+    assert!(app.search_open);
+    for (kept, id) in [(false, "setup-open"), (true, "setup-resume")] {
+        app.config.setup_dismissed = false;
+        app.config.onboarded = false;
+        app.setup_kept = kept;
+        native_send(&mut app, &mut native, Message::SearchFirst);
+        check_target(&app, &mut native, id);
+        native_send(&mut app, &mut native, Message::Back);
+    }
+}
+
+#[test]
 fn ax10_escape_leaves_an_open_panel_to_a_drag_in_progress() {
     if child("ax10_escape_leaves_an_open_panel_to_a_drag_in_progress") {
         return;
