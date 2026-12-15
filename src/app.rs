@@ -157,8 +157,10 @@ mod settings_preview;
 pub(crate) use edge::{
     availability as edge_availability, item_icon as edge_item_icon, item_title as edge_item_title,
 };
+#[cfg(test)]
+pub(crate) use settings_preview::settings_weather_preview;
 pub(crate) use settings_preview::{
-    SettingsSamples, settings_devbox_preview, settings_projects_preview, settings_weather_preview,
+    SettingsSamples, settings_devbox_preview, settings_projects_preview,
     settings_weather_preview_at, settings_weather_preview_sized, settings_weather_reading_sized,
 };
 #[cfg(test)]

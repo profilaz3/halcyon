@@ -81,6 +81,7 @@ pub(crate) fn settings_devbox_preview(config: &Config) -> Element<'static, Messa
 
 /// Uses the selected city and card style, with illustrative conditions. Dates
 /// follow today so an open Settings window never shows an expired sample week.
+#[cfg(test)]
 pub(crate) fn settings_weather_preview(config: &Config) -> Element<'static, Message> {
     settings_weather_preview_sized(config, crate::widget_presentation::WEATHER_SIZE)
 }
