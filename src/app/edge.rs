@@ -1150,9 +1150,7 @@ impl Cards {
                     .line_height(1.25)
                     .font(crate::widget_style::font())
                     .wrapping(cosmic::iced::advanced::text::Wrapping::None)
-                    .class(cosmic::theme::Text::Color(crate::widget_style::semantic(
-                        ink,
-                    ))),
+                    .class(cosmic::theme::Text::Color(ink)),
             )
             .width(Length::Fill)
             .clip(true)

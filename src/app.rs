@@ -2661,9 +2661,7 @@ fn label<'a>(value: impl Into<String>, size: f32, color: Color) -> Element<'a, M
         .size(size.max(crate::widget_style::META))
         .line_height(1.25)
         .font(crate::widget_style::font())
-        .class(cosmic::theme::Text::Color(crate::widget_style::semantic(
-            color,
-        )))
+        .class(cosmic::theme::Text::Color(color))
         .into()
 }
 fn timestamp_text(
@@ -2706,7 +2704,7 @@ fn timestamp<'a>(
         timestamp_text(value, failed, Local::now(), format_24h),
         9.,
         if failed {
-            Color::from_rgb8(233, 192, 124)
+            crate::widget_style::warning()
         } else {
             p.muted
         },
@@ -3655,7 +3653,7 @@ impl Cards {
                     let state = event.meeting_state_at(now, self.config.meeting_notice_minutes);
                     let highlighted = matches!(state, MeetingState::Soon(_) | MeetingState::Live);
                     let color = if matches!(state, MeetingState::Soon(_)) {
-                        Color::from_rgb8(245, 190, 107)
+                        crate::widget_style::warning_ink(Color::from_rgb8(245, 190, 107))
                     } else {
                         p.accent
                     };
@@ -3699,9 +3697,7 @@ impl Cards {
                                 .size(PLACE_SIZE)
                                 .line_height(1.25)
                                 .font(crate::widget_style::font())
-                                .class(cosmic::theme::Text::Color(crate::widget_style::semantic(
-                                    p.muted,
-                                )))
+                                .class(cosmic::theme::Text::Color(p.muted))
                                 .width(Length::Fill)
                                 .wrapping(cosmic::iced::advanced::text::Wrapping::None)
                                 .ellipsize(cosmic::iced::advanced::text::Ellipsize::End(

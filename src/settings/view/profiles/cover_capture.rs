@@ -24,7 +24,7 @@ fn composition(id: &str) -> Element<'static, Message> {
         "rose-silk" => (Widget::Calendar, [71., 93.], [250., 151.]),
         "inkstone" => (Widget::Clock, [54., 119.], [230., 117.]),
         "lemon-coast" => (Widget::Weather, [24., 59.], [326., 160.]),
-        "racing-orange" => (Widget::Weather, [309., 85.], [287., 177.]),
+        "racing-orange" => (Widget::Weather, [44., 80.], [326., 160.]),
         "tidal-jade" => (Widget::Clock, [352., 136.], [225., 110.]),
         "dune-paper" => (Widget::Calendar, [335., 99.], [252., 143.]),
         "violet-hour" => (Widget::Music, [274., 101.], [334., 124.]),
@@ -160,6 +160,45 @@ fn composition(id: &str) -> Element<'static, Message> {
         None,
     ));
     stack(layers).width(SCREEN[0]).height(SCREEN[1]).into()
+}
+
+#[test]
+fn warm_weather_icons_keep_the_theme_accent() {
+    let mut config = preset_config(&Config::default(), &preset("racing-orange").unwrap());
+    config.location = Some(crate::config::Location {
+        name: "Monte Carlo".into(),
+        latitude: 43.74,
+        longitude: 7.42,
+        timezone: None,
+    });
+    let now = chrono::Local
+        .with_ymd_and_hms(2026, 10, 19, 9, 41, 0)
+        .earliest()
+        .unwrap();
+    let size = [326., 160.];
+    let mut native = Native::new(size.into());
+    let _theme = crate::widget_style::scope(&config);
+    let pixels = native.render_scaled(
+        card_at(Widget::Weather, size, &config, 1., Some(now)),
+        &cosmic::Theme::dark(),
+        1.5,
+    );
+    let count = |ink| {
+        let expected = crate::desktop_theme::bytes(ink);
+        pixels
+            .chunks_exact(4)
+            .filter(|rgba| {
+                rgba[3] > 245
+                    && rgba[..3]
+                        .iter()
+                        .zip(expected)
+                        .all(|(v, channel)| v.abs_diff(channel) < 6)
+            })
+            .count()
+    };
+    let accent = config.palette().accent;
+    assert!(count(accent) > 10, "missing weather accent {accent:?}");
+    assert_eq!(count(config.theme_roles().unwrap().error), 0);
 }
 
 #[test]

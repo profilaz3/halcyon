@@ -2,9 +2,6 @@
 use super::*;
 use cosmic::ApplicationExt;
 
-/// A low battery, in the amber the cards warn in.
-const LOW_BATTERY: Color = Color::from_rgb(233. / 255., 192. / 255., 124. / 255.);
-
 pub(super) fn summary_line(
     value: impl Into<String>,
     size: f32,
@@ -301,7 +298,11 @@ impl Cards {
                 let (battery, color) = match device.percent() {
                     Some(percent) => (
                         percent,
-                        if low.is_some() { LOW_BATTERY } else { p.foreground },
+                        if low.is_some() {
+                            crate::widget_style::warning()
+                        } else {
+                            p.foreground
+                        },
                     ),
                     None => ("–".to_string(), p.muted),
                 };

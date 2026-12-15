@@ -422,7 +422,9 @@ fn music_with_ids<'a, M: Clone + 'static>(
                 };
                 column::with_children(vec![
                     row::with_children(vec![
-                        container(line(state, 11., if view.problem { WARN } else { p.accent })).width(Length::Fill).into(),
+                        container(line(state, 11., if view.problem { warning() } else { p.accent }))
+                            .width(Length::Fill)
+                            .into(),
                         if matches!(view.feed, Some(music::Feed::Players(players)) if players.len() > 1) {
                             button::custom(line(player.name().to_string(), 11., p.muted)).width(80.).id(ids.id("music-source")).class(button_style(p, false, on.is_none())).padding([0,4]).on_press_maybe(on.map(|on| on(Action::MusicCycle))).into()
                         } else { cosmic::widget::space().width(0).into() },

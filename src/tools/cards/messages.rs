@@ -142,7 +142,7 @@ fn medallion<'a, M: 'a>(content: Element<'a, M>, ink: Color, size: f32) -> Eleme
 
 fn contact_mark<'a, M: 'a>(thread: &Thread, p: Palette) -> Element<'a, M> {
     let who = thread.who.as_str();
-    let ink = crate::widget_style::semantic(if thread.unread { p.accent } else { p.muted });
+    let ink = if thread.unread { p.accent } else { p.muted };
     let mut words = who.split_whitespace();
     let first = words.next().unwrap_or_default();
     let content = if who.contains(", ") {
@@ -201,9 +201,7 @@ fn thread_row<'a, M: 'a>(
             cosmic::iced::advanced::text::EllipsizeHeightLimit::Lines(1),
         ))
         .width(Length::Fill)
-        .class(cosmic::theme::Text::Color(crate::widget_style::semantic(
-            p.foreground,
-        )));
+        .class(cosmic::theme::Text::Color(p.foreground));
     let top = row::with_children(vec![
         name.into(),
         label(
@@ -219,7 +217,7 @@ fn thread_row<'a, M: 'a>(
         return row::with_children(vec![
             dot(thread
                 .unread
-                .then_some(crate::widget_style::semantic(p.accent))),
+                .then_some(p.accent)),
             top.into(),
         ])
         .spacing(GAP)
@@ -304,9 +302,7 @@ pub fn messages<'a, M: Clone + 'a>(
                     .size(NAME)
                     .font(super::font())
                     .align_x(cosmic::iced::alignment::Horizontal::Center)
-                    .class(cosmic::theme::Text::Color(crate::widget_style::semantic(
-                        p.foreground,
-                    )))
+                    .class(cosmic::theme::Text::Color(p.foreground))
                     .into(),
             ];
             if !hint.is_empty() {
@@ -316,9 +312,7 @@ pub fn messages<'a, M: Clone + 'a>(
                         .line_height(LINE)
                         .font(super::font())
                         .align_x(cosmic::iced::alignment::Horizontal::Center)
-                        .class(cosmic::theme::Text::Color(crate::widget_style::semantic(
-                            p.muted,
-                        )))
+                        .class(cosmic::theme::Text::Color(p.muted))
                         .into(),
                 );
             }

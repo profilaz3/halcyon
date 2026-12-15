@@ -113,7 +113,7 @@ impl Presentation {
         }
         Self {
             preferences: config.clock,
-            body_ink: crate::widget_style::semantic(style.muted.value),
+            body_ink: style.muted.value,
             style,
             legacy_bearing: config.moment_appearance().family.is_none()
                 && config.moment_clock().weight.is_none()

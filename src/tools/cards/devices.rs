@@ -94,10 +94,10 @@ impl<'a, M: 'a> From<Ring> for Element<'a, M> {
 
 /// The ring's colour: the accent, amber at 20% and red at 10% while it
 /// runs down.
-pub(crate) fn tone(device: &Device, accent: Color, warn: Color) -> Color {
+fn tone(device: &Device, accent: Color) -> Color {
     match device.low() {
-        Some(level) if level <= crate::devices::LOW[1] => URGENT,
-        Some(_) => warn,
+        Some(level) if level <= crate::devices::LOW[1] => crate::widget_style::error_ink(URGENT),
+        Some(_) => crate::widget_style::warning(),
         None => accent,
     }
 }
@@ -122,9 +122,7 @@ fn tabular<'a, M: 'a>(value: &str, size: f32, color: Color) -> Element<'a, M> {
                         .size(size)
                         .font(super::font())
                         .wrapping(cosmic::iced::advanced::text::Wrapping::None)
-                        .class(cosmic::theme::Text::Color(crate::widget_style::semantic(
-                            color,
-                        ))),
+                        .class(cosmic::theme::Text::Color(color)),
                 )
                 .width(Length::Fixed(match c {
                     '0'..='9' => (size * 0.62).ceil(),
@@ -302,7 +300,7 @@ pub(crate) fn grid(list: &[Device], width: f32, height: f32, hide_names: bool) -
 fn tile<'a, M: 'a>(device: &Device, p: Palette, g: Grid) -> Element<'a, M> {
     // Through the style's semantic roles, so amber and red stay readable on
     // light cards as the other cards' warnings do.
-    let tone = crate::widget_style::semantic(tone(device, p.accent, super::WARN));
+    let tone = tone(device, p.accent);
     let ring = Ring {
         size: g.ring,
         stroke: (g.ring / 11.).clamp(4., 8.),
@@ -384,9 +382,7 @@ fn tile<'a, M: 'a>(device: &Device, p: Palette, g: Grid) -> Element<'a, M> {
         .wrapping(wrapping)
         .ellipsize(ellipsize)
         .width(Length::Fill)
-        .class(cosmic::theme::Text::Color(crate::widget_style::semantic(
-            p.muted,
-        )));
+        .class(cosmic::theme::Text::Color(p.muted));
     body.push(
         container(name)
             .width(Length::Fixed(g.tile))
@@ -479,9 +475,7 @@ pub(crate) fn designed<'a, M: Clone + 'a>(
                     .line_height(LINE)
                     .font(super::font())
                     .align_x(cosmic::iced::alignment::Horizontal::Center)
-                    .class(cosmic::theme::Text::Color(crate::widget_style::semantic(
-                        p.muted,
-                    )))
+                    .class(cosmic::theme::Text::Color(p.muted))
                     .into(),
             ])
             .spacing(4)
@@ -578,21 +572,44 @@ mod tests {
     use super::*;
 
     #[test]
+    fn low_battery_uses_the_status_ink_even_with_a_warm_accent() {
+        let mut config = crate::config::Config::default();
+        config.appearance.family = Some(crate::desktop_theme::Family::DarkGlass);
+        let roles = config.theme_roles().unwrap();
+        let _theme = crate::widget_style::scope(&config);
+        let mut device = Device {
+            charging: Some(false),
+            ..Default::default()
+        };
+        for accent in [
+            Color::from_rgb8(255, 121, 34),
+            Color::from_rgb8(233, 192, 124),
+        ] {
+            device.battery = Some(82);
+            assert_eq!(tone(&device, accent), accent);
+            device.battery = Some(19);
+            assert_eq!(tone(&device, accent), roles.warning);
+            device.battery = Some(8);
+            assert_eq!(tone(&device, accent), roles.error);
+        }
+    }
+
+    #[test]
     fn rings_warn_as_the_battery_runs_down() {
         let accent = Color::WHITE;
-        let warn = super::super::WARN;
+        let warn = crate::widget_style::warning();
         let mut device = Device {
             battery: Some(50),
             charging: Some(false),
             ..Default::default()
         };
-        assert_eq!(tone(&device, accent, warn), accent);
+        assert_eq!(tone(&device, accent), accent);
         device.battery = Some(20);
-        assert_eq!(tone(&device, accent, warn), warn);
+        assert_eq!(tone(&device, accent), warn);
         device.battery = Some(9);
-        assert_eq!(tone(&device, accent, warn), URGENT);
+        assert_eq!(tone(&device, accent), URGENT);
         device.charging = Some(true);
-        assert_eq!(tone(&device, accent, warn), accent);
+        assert_eq!(tone(&device, accent), accent);
         assert_eq!(charging_icon(87), "battery-level-80-charging-symbolic");
         assert_eq!(charging_icon(100), "battery-level-100-charging-symbolic");
     }

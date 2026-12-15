@@ -17,6 +17,7 @@ use super::{focus, music, notes};
 use crate::config::{Config, Palette};
 use crate::drawer::Widget;
 use crate::recipes::Part;
+use crate::widget_style::warning;
 use cosmic::Element;
 use cosmic::iced::advanced::text as advanced_text;
 use cosmic::iced::{Alignment, Background, Border, Color, Font, Length};
@@ -70,7 +71,6 @@ pub enum Action {
 pub const NOTE_EDITOR: &str = "desktop-cards-note-editor";
 
 const PADDING: u16 = crate::widget_style::PADDING;
-const WARN: Color = Color::from_rgb(233. / 255., 192. / 255., 124. / 255.);
 
 /// The card's logical size on the desktop.
 pub fn size(widget: Widget, config: &Config) -> [f32; 2] {
@@ -116,9 +116,7 @@ fn label<'a, M: 'a>(value: impl Into<String>, size: f32, color: Color) -> Elemen
         .size(size.max(crate::widget_style::META))
         .line_height(1.25)
         .font(font())
-        .class(cosmic::theme::Text::Color(crate::widget_style::semantic(
-            color,
-        )))
+        .class(cosmic::theme::Text::Color(color))
         .into()
 }
 /// One line, cut with an ellipsis.
@@ -131,9 +129,7 @@ fn line<'a, M: 'a>(value: impl Into<String>, size: f32, color: Color) -> Element
         .ellipsize(advanced_text::Ellipsize::End(
             advanced_text::EllipsizeHeightLimit::Lines(1),
         ))
-        .class(cosmic::theme::Text::Color(crate::widget_style::semantic(
-            color,
-        )))
+        .class(cosmic::theme::Text::Color(color))
         .into()
 }
 fn light<'a, M: 'a>(value: impl Into<String>, size: f32, color: Color) -> Element<'a, M> {
@@ -144,9 +140,7 @@ fn light<'a, M: 'a>(value: impl Into<String>, size: f32, color: Color) -> Elemen
             weight: cosmic::iced::font::Weight::Light,
             ..font()
         })
-        .class(cosmic::theme::Text::Color(crate::widget_style::semantic(
-            color,
-        )))
+        .class(cosmic::theme::Text::Color(color))
         .into()
 }
 /// A card title, the same size and ink as the Weather and Projects titles.
@@ -616,7 +610,7 @@ pub fn music_visualized<'a, M: Clone + 'static>(
                         subtitle
                     },
                     11.,
-                    if view.problem { WARN } else { p.muted },
+                    if view.problem { warning() } else { p.muted },
                 ),
             ])
             .spacing(3)
@@ -899,10 +893,9 @@ fn note_paragraph<'a, M: 'a>(
     value: &str,
     size: f32,
     lines: usize,
-    color: Color,
+    ink: Color,
 ) -> Element<'a, M> {
     use cosmic::iced::font::{Style, Weight};
-    let ink = crate::widget_style::semantic(color);
     let base = font();
     let spans = notes::spans(value);
     if spans.iter().all(|(emphasis, _)| *emphasis == notes::Emphasis::Plain) {
@@ -1076,7 +1069,7 @@ pub(crate) fn designed_notes<'a, M: Clone + 'a>(
             }),
             crate::widget_style::SECONDARY,
             if view.problem.is_some() {
-                WARN
+                warning()
             } else {
                 p.muted
             },
@@ -1196,7 +1189,7 @@ pub(crate) fn designed_notes<'a, M: Clone + 'a>(
     let mut footer = None;
     let mut overflow = false;
     match view.note {
-        Err(reason) => body.push(label(reason.to_string(), 12., WARN)),
+        Err(reason) => body.push(label(reason.to_string(), 12., warning())),
         Ok(note) if note.text.trim().is_empty() => {
             body.push(label("Nothing here yet.", 13., p.muted));
             body.push(chip(
@@ -1314,7 +1307,7 @@ pub(crate) fn designed_notes<'a, M: Clone + 'a>(
         note.push(label(
             problem.to_string(),
             crate::widget_style::SECONDARY,
-            WARN,
+            warning(),
         ));
     } else if view.discarded {
         note.push(

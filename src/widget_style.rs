@@ -417,18 +417,19 @@ pub fn presentation(
         crate::desktop_theme::font_installed,
     )
 }
-pub fn semantic(color: Color) -> Color {
-    CONTEXT.get().map_or(color, |r| {
-        // Existing event notices, stale state and errors retain their semantic
-        // hue, with ink appropriate to Paper and transparent widgets.
-        if color.r > 0.75 && color.g > 0.5 && color.g < 0.82 && color.b < 0.55 {
-            r.warning
-        } else if color.r > 0.7 && color.g < 0.5 && color.b < 0.6 {
-            r.error
-        } else {
-            color
-        }
-    })
+/// Only the producer of a notice knows that its ink is a warning or
+/// an error. Ordinary text and icons must keep their resolved palette,
+/// including orange, gold and red accents.
+pub fn warning() -> Color {
+    warning_ink(Color::from_rgb8(233, 192, 124))
+}
+
+pub fn warning_ink(fallback: Color) -> Color {
+    CONTEXT.get().map_or(fallback, |roles| roles.warning)
+}
+
+pub fn error_ink(fallback: Color) -> Color {
+    CONTEXT.get().map_or(fallback, |roles| roles.error)
 }
 
 /// A highlight over a transparent card is a translucent ink layer. Mixing

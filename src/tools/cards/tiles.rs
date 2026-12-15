@@ -1,6 +1,6 @@
 //! The Data tiles card: each tile's label, its value as text, a bar, a dial
 //! or a line, and a word when the value may be old or couldn't be read.
-use super::{WARN, card_title, fill, frame, label, light, line, mix, track};
+use super::{card_title, fill, frame, label, light, line, mix, track, warning};
 use crate::config::{Config, Palette};
 use crate::tiles::{Reading, Show, State, Tile};
 use cosmic::Element;
@@ -192,7 +192,7 @@ fn value_line<'a, M: 'a>(tile: &Tile, reading: Option<&Reading>, p: Palette) -> 
                 .height(Length::Fixed(26.))
                 .into()
         }
-        (None, Some(problem)) => container(line(problem.text(), 14., WARN))
+        (None, Some(problem)) => container(line(problem.text(), 14., warning()))
             .height(Length::Fixed(26.))
             .align_y(Alignment::Center)
             .into(),
@@ -216,7 +216,7 @@ fn tile_view<'a, M: 'a>(
             .into(),
     ];
     if let Some((words, warn)) = status(tile, reading, now) {
-        top.push(line(words, 12., if warn { WARN } else { p.muted }));
+        top.push(line(words, 12., if warn { warning() } else { p.muted }));
     } else if show_updated && let Some(at) = reading.and_then(|r| r.read_at) {
         let age = age(now.duration_since(at).unwrap_or_default());
         top.push(line(format!("{age} ago"), 12., p.muted));

@@ -343,9 +343,7 @@ impl Presentation {
             .size(size.max(crate::widget_style::META))
             .line_height(1.25)
             .font(self.font)
-            .class(cosmic::theme::Text::Color(crate::widget_style::semantic(
-                color,
-            )))
+            .class(cosmic::theme::Text::Color(color))
             .into()
     }
     /// An unconfigured card can be anywhere from a short row to a full
@@ -466,7 +464,7 @@ impl Presentation {
         let title = super::widget_details::summary_line(
             self.title.clone(),
             crate::widget_style::TITLE,
-            crate::widget_style::semantic(p.foreground),
+            p.foreground,
         );
         let (wide, mut warning) = match &self.content {
             Content::Reading {

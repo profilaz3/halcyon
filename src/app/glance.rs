@@ -863,7 +863,7 @@ impl Cards {
         let state = event.meeting_state_at(Local::now(), self.config.meeting_notice_minutes);
         let highlighted = matches!(state, MeetingState::Soon(_) | MeetingState::Live);
         let color = if matches!(state, MeetingState::Soon(_)) {
-            crate::widget_style::semantic(Color::from_rgb8(245, 190, 107))
+            crate::widget_style::warning_ink(Color::from_rgb8(245, 190, 107))
         } else {
             p.accent
         };
