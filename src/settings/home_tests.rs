@@ -1234,11 +1234,18 @@ fn home_drag_and_hold_to_compare_use_the_actual_arrangement() {
             }
         }
         if id == "racing-orange" {
-            let color = look.window.unwrap().accent;
-            assert!(
-                color.red > color.blue,
-                "native window must inherit Racing Orange"
-            );
+            let window = look.window.unwrap();
+            for color in [
+                window.accent,
+                window.background,
+                window.primary,
+                window.secondary,
+            ] {
+                assert!(
+                    color.red > color.green && color.green > color.blue,
+                    "Racing Orange must keep warm neutrals even after a teal look: {color:?}"
+                );
+            }
         }
         native.capture(
             app.settings_view(),

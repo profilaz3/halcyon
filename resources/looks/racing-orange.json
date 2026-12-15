@@ -53,10 +53,16 @@
   "appearance": {
     "dark": {
       "accent": "#FF7922",
+      "background": "#201E1D",
+      "primary": "#2D2926",
+      "secondary": "#3A3430",
       "outline": "#C5703B"
     },
     "light": {
       "accent": "#A84810",
+      "background": "#F8F5F1",
+      "primary": "#EEEAE6",
+      "secondary": "#E4DEDA",
       "outline": "#974819"
     }
   }
