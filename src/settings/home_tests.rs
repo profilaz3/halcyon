@@ -1214,8 +1214,18 @@ fn home_drag_and_hold_to_compare_use_the_actual_arrangement() {
         assert_eq!(look.config.widget_positions, after);
         if id == "violet-hour" {
             assert_eq!(look.config.rain.active_glass().unwrap().mode, crate::rain::GlassMode::Prism);
-            let color = look.window.unwrap().accent;
-            assert!(color.blue > color.red && color.red > color.green);
+            let window = look.window.unwrap();
+            for color in [
+                window.accent,
+                window.background,
+                window.primary,
+                window.secondary,
+            ] {
+                assert!(
+                    color.blue > color.red && color.red > color.green,
+                    "{color:?}"
+                );
+            }
             for draft in &look.bars {
                 let Some(crate::desktop::panels::Background::Color([red, green, blue])) = draft.background().known().cloned() else {
                     panic!("Violet Hour should preview the planned bar color")

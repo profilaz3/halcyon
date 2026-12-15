@@ -187,3 +187,7 @@ The finish editor previewed glass, then the widget's own settings could show a d
 ### Clock placement and responsive glass
 
 A card-backed Clock now previews glass at its actual position on the selected display. Bare clocks keep the wallpaper depth treatment. Each preview retains its own cropped wallpaper texture while a clock moves or changes tint. Changing the crop, image or renderer rebuilds the resources that need to change. The preview has no animation timer. Native checks confirmed that the lens moves with the card and leaves other pixels unchanged. A second pass of all ten focused checks covered dragging, resizing, depth, independent previews and the widget editors. I repeated the run after a concurrent build replaced the test binary that also runs the image workers.
+
+### Switching between color families
+
+Trying Violet Hour on a Slow morning desktop exposed a teal title bar in the middle of the plum preview. Violet Hour now specifies the background, primary and secondary colors of both light and dark COSMIC windows. It preserves the selected mode, fonts and icon theme. In Review, clear Appearance to keep existing window colors. A preview regression check covers all three surfaces and the accent. Another verifies that clearing Appearance leaves every window color key untouched. Both passed alongside apply, Undo and Look studio.

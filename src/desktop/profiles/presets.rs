@@ -2543,6 +2543,26 @@ mod tests {
         let read = || crate::config::Config::from_bytes(&std::fs::read(&path).unwrap()).unwrap();
         let config = read();
         let profile = fitted(preset("violet-hour").unwrap(), &config, &dir, true).profile;
+        let colors = profile.appearance.as_ref().unwrap();
+        assert!(colors.mode.is_none() && colors.interface_font.is_none());
+        for variant in [
+            colors.dark.as_ref().unwrap(),
+            colors.light.as_ref().unwrap(),
+        ] {
+            assert!(
+                variant.background.is_some()
+                    && variant.primary.is_some()
+                    && variant.secondary.is_some()
+            );
+        }
+        // Deselecting Appearance leaves both existing COSMIC variants alone.
+        let windows = plan(&store, &installed, &profile, &[Domain::Appearance].into());
+        let mut selected: BTreeSet<_> = profile.domains().into_iter().collect();
+        selected.remove(&Domain::Appearance);
+        let keep = plan(&store, &installed, &profile, &selected);
+        assert!(windows.can_apply() && keep.can_apply());
+        assert!(!windows.patch().is_empty());
+        assert!(windows.patch().keys().all(|key| keep.patch().keys().all(|other| other != key)));
         for bar in [profile.panel.as_ref().unwrap(), profile.dock.as_ref().unwrap()] {
             assert!(bar.colors_only() && bar.islands.is_none());
             assert!(bar.applets.is_none() && bar.include_applets.is_empty());
