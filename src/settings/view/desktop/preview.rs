@@ -528,7 +528,13 @@ fn preview_islands<'a>(
         !draft.edited().any(|key| {
             matches!(
                 key,
-                "plugins_wings" | "plugins_center" | "size" | "padding" | "spacing" | "anchor"
+                "plugins_wings"
+                    | "plugins_center"
+                    | "size"
+                    | "padding"
+                    | "padding_override"
+                    | "spacing"
+                    | "anchor"
             )
         })
     });
@@ -542,7 +548,7 @@ fn preview_islands<'a>(
     let natural = measured
         .filter(|l| l.spans.iter().any(Option::is_some))
         .map_or_else(
-            || crate::settings::desktop::islands::preview_lengths(draft),
+            || crate::settings::desktop::islands::preview_lengths(draft, catalog),
             |l| l.spans.map(|span| span.map_or(0., |span| span.length)),
         );
     let layout = dock_islands_core::resolve(
@@ -581,17 +587,13 @@ fn preview_islands<'a>(
             (thickness, length)
         };
         let major_length = if horizontal { w } else { h };
-        let icon_size =
-            ((thickness * 0.58).clamp(7., 20.) as u16).min((major_length - 4.).max(1.) as u16);
-        let spacing = (2. * scale * 2.).clamp(0.5, 2.);
-        let capacity = ((major_length - 4. + spacing) / (icon_size as f32 + spacing))
-            .floor()
-            .max(1.) as usize;
+        let spacing = (4. * scale).clamp(0.5, 2.);
         let ids: Vec<String> = regions
             .list(Region::ALL[i])
             .iter()
             .flat_map(|id| catalog.icons(id))
             .collect();
+        let (icon_size, capacity) = island_icons(major_length, thickness, spacing, ids.len());
         let icons: Vec<Element<'a, Message>> = ids
             .iter()
             .take(capacity)
@@ -745,6 +747,18 @@ pub(in crate::settings::view) fn bars_on_output<'a>(
         .collect()
 }
 
+/// At miniature scales the bar thickness is exaggerated. Fit icons to
+/// the actual span before reserving an ellipsis for genuine overflow.
+fn island_icons(length: f32, thickness: f32, spacing: f32, count: usize) -> (u16, usize) {
+    let room = (length - 4.).max(1.);
+    let fit = (room + spacing) / count.max(1) as f32 - spacing;
+    let size = (thickness * 0.58).min(fit).clamp(7., 20.).min(room) as u16;
+    let capacity = ((room + spacing) / (f32::from(size) + spacing))
+        .floor()
+        .max(1.) as usize;
+    (size, capacity)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Anchor, PanelKind, Point, Strip, bar_scale, edge_insets};
@@ -786,6 +800,48 @@ mod tests {
         let side = [&panel];
         let fitted = bar_scale(&side, screen, scale, cards.into_iter());
         assert!(edge_insets(&side, fitted)[1] <= 20.);
+    }
+
+    #[test]
+    fn island_docks_show_the_pinned_apps_at_compact_and_full_sizes() {
+        use crate::desktop::applets::AppletCatalog;
+        use crate::desktop::panels::{MAGNIFYING_APP_LIST, PanelSize, Regions, STOCK_APP_LIST};
+        use crate::settings::{desktop::islands::preview_lengths, view::sharing};
+        let mut dock = sharing::bar(
+            PanelKind::Dock,
+            &Default::default(),
+            cosmic::iced::Color::BLACK,
+        );
+        dock.set_size(PanelSize::M);
+        dock.set_padding(4);
+        dock.set_spacing(0);
+        let empty = AppletCatalog::default();
+        let pinned = empty.clone().with_pinned(vec!["app".into(); 6]);
+        for list in [STOCK_APP_LIST, MAGNIFYING_APP_LIST] {
+            dock.set_applets(&Regions {
+                center: vec![
+                    "com.system76.CosmicPanelWorkspacesButton".into(),
+                    "com.system76.CosmicPanelAppButton".into(),
+                    list.into(),
+                ],
+                ..Default::default()
+            });
+            let lengths = preview_lengths(&dock, &pinned);
+            let width = PanelSize::M.thickness() as f64;
+            assert_eq!(lengths, [0., 8. * width + 8., 0.]);
+            assert_eq!(preview_lengths(&dock, &empty)[1], 3. * width + 8.);
+            for scale in [0.2, 0.32, 0.53] {
+                let length = lengths[1] as f32 * scale;
+                let (_, height, _) = super::bar_metrics(&dock, scale);
+                let spacing = (4. * scale).clamp(0.5, 2.);
+                let (size, capacity) = super::island_icons(length, height, spacing, 8);
+                assert!(capacity >= 8);
+                assert!(f32::from(size) * 8. + 7. * spacing <= length);
+            }
+        }
+        let (size, capacity) = super::island_icons(65., 20., 1., 24);
+        assert_eq!(size, 7);
+        assert!(capacity < 24);
     }
 
     #[test]

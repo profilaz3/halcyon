@@ -458,26 +458,26 @@ fn islands<'a>(
         !draft.edited().any(|key| {
             matches!(
                 key,
-                "plugins_wings" | "plugins_center" | "size" | "padding" | "spacing" | "anchor"
+                "plugins_wings"
+                    | "plugins_center"
+                    | "size"
+                    | "padding"
+                    | "padding_override"
+                    | "spacing"
+                    | "anchor"
             )
         })
     });
+    let groups = Region::ALL.map(|region| applet_icons(draft, catalog, region));
     let natural = measured
         .filter(|l| l.spans.iter().any(Option::is_some))
         .map_or_else(
-            || {
-                // The estimate counts square slots; the clock is wider.
-                let mut lengths = crate::settings::desktop::islands::preview_lengths(draft);
-                for (i, length) in lengths.iter_mut().enumerate() {
-                    let clocks = applet_icons(draft, catalog, Region::ALL[i])
-                        .iter()
-                        .filter(|name| *name == CLOCK)
-                        .count();
-                    *length +=
-                        clocks as f64 * ((clock_length(&look) - look.cell) / look.zoom) as f64;
+            || groups.each_ref().map(|names| {
+                if names.is_empty() { 0. } else {
+                    // Use the same rounded cells, pins and clock as the painted run.
+                    f64::from((run_length(&look,names) + look.padding * 2.) / look.zoom)
                 }
-                lengths
-            },
+            }),
             |l| l.spans.map(|span| span.map_or(0., |span| span.length)),
         );
     let settings = draft.islands().known().cloned().unwrap_or_default();
@@ -503,12 +503,16 @@ fn islands<'a>(
         } else {
             [look.thickness, length]
         };
-        let names = if alpha < 0.5 {
-            Vec::new()
+        let names: &[String] = if alpha < 0.5 { &[] } else { &groups[i] };
+        let room = length - look.padding * 2.;
+        // A round trip through the logical scale can cost a fraction of
+        // a pixel. Never turn that rounding into a missing last app.
+        let count = if run_length(&look, names) <= room + 0.5 {
+            names.len()
         } else {
-            applet_icons(draft, catalog, Region::ALL[i])
+            capacity(&look, room)
         };
-        let run = icon_run(&names, &look, capacity(&look, length - look.padding * 2.));
+        let run = icon_run(names, &look, count);
         let outline = (selected == Some(Section::ALL[i])).then_some(accent);
         let body = surface(run, &look, size, alpha, outline);
         let message = on_press.clone().or_else(|| {

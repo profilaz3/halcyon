@@ -222,6 +222,16 @@ impl AppletCatalog {
         self.pinned = pinned;
         self
     }
+    /// The applet is a single item in Settings but can draw many dock icons.
+    /// Count its slots without cloning every icon name during layout.
+    pub(crate) fn preview_slots(&self, id: &str) -> usize {
+        use super::panels::{MAGNIFYING_APP_LIST, STOCK_APP_LIST};
+        match id {
+            STOCK_APP_LIST | MAGNIFYING_APP_LIST => self.pinned.len().max(1),
+            _ => 1,
+        }
+    }
+
     /// Local previews keep an empty app list honest. The public covers use a
     /// separate catalog with explicit sample pins. Never synthesize user pins.
     pub fn icons(&self, id: &str) -> Vec<String> {
@@ -405,6 +415,10 @@ mod tests {
             let pinned = catalog.clone().with_pinned(vec!["term".into(), "files".into()]);
             assert!(!pinned.unpinned_list(&regions));
             assert_eq!(pinned.icons(list), ["term", "files"]);
+            for item in [list, "com.system76.CosmicAppletTime", "unknown"] {
+                assert_eq!(pinned.preview_slots(item), pinned.icons(item).len());
+                assert_eq!(catalog.preview_slots(item), catalog.icons(item).len());
+            }
         }
         assert!(!catalog.unpinned_list(&Regions::default()));
         let clock = "com.system76.CosmicAppletTime";

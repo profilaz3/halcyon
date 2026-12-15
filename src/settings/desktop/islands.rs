@@ -509,7 +509,7 @@ impl DesktopEditor {
                 if mode == Placement::Together
                     && let Handle::Island(id) = handle
                 {
-                    let present = preview_lengths(d).map(|length| length > 0.);
+                    let present = preview_lengths(d, &self.catalog).map(|length| length > 0.);
                     let steps = match edit {
                         Edit::End(false) => -3,
                         Edit::End(true) => 3,
@@ -521,7 +521,7 @@ impl DesktopEditor {
                 } else {
                     let measured = self.islands.geometry.as_ref();
                     let natural = measured.map_or_else(
-                        || preview_lengths(d),
+                        || preview_lengths(d, &self.catalog),
                         |l| l.spans.map(|s| s.map_or(0., |s| s.length)),
                     );
                     let layout = dock_islands_core::resolve(
@@ -575,7 +575,9 @@ impl DesktopEditor {
         Ok(())
     }
 }
-pub fn preview_lengths(draft: &PanelDraft) -> [f64; 3] {
+/// Natural length before the running panel supplies a measurement.
+/// Measure the icons people see, including pins in either app list.
+pub fn preview_lengths(draft: &PanelDraft, catalog: &AppletCatalog) -> [f64; 3] {
     let regions = draft.applets().known().cloned().unwrap_or_default();
     let size = draft
         .size()
@@ -586,7 +588,11 @@ pub fn preview_lengths(draft: &PanelDraft) -> [f64; 3] {
     let padding = draft.padding().known().copied().unwrap_or(4) as f64;
     let spacing = draft.spacing().known().copied().unwrap_or(4) as f64;
     Region::ALL.map(|r| {
-        let n = regions.list(r).len();
+        let n: usize = regions
+            .list(r)
+            .iter()
+            .map(|id| catalog.preview_slots(id))
+            .sum();
         if n == 0 {
             0.
         } else {
