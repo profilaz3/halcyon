@@ -1,4 +1,8 @@
-# Release screenshots
+# Halcyon screenshots
+
+The [design walkthrough](atelier/README.md) compares first use and Settings with the earlier build and shows four looks, the Activity island and a saved custom look on a running COSMIC desktop.
+
+## Release screenshots
 
 The [0.7.8 native gallery](078/README.md) shows Weather, Folder, Music, Markets and two glass finishes.
 

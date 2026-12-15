@@ -11,6 +11,8 @@ Reviewed 14 December 2026. All six changes received a native interaction check a
 | 5. [Find my widget](#5-find-my-widget) | See why a widget is missing, find its display or take the right recovery action. | Reviewed | 9/10 |
 | 6. [Visual feedback](#6-visual-feedback) | See smooth resizing, changing finishes, coordinated theme transitions, wallpaper accents and subtle pointer feedback. | Reviewed | 9/10 |
 
+The [follow-up design audit](DESIGN-AUDIT.md) covers first launch, displays, Settings and a complete desktop look. The [walkthrough](screenshots/atelier/README.md) shows the changes in running windows.
+
 ## Try the changes
 
 Start with a visible Clock. If it is missing, use the action beside it in **Widgets**.

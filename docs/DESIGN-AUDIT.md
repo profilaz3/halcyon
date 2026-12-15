@@ -1,6 +1,6 @@
 # Halcyon from first launch to a finished desktop
 
-[Compare the native screenshots](screenshots/atelier/README.md) · [Settings guide](DEVELOPMENT.md#settings) · [Design review](#final-design-review) · [Verification record](#verification-record)
+[Compare the native screenshots](screenshots/atelier/README.md) · [Settings guide](DEVELOPMENT.md#settings) · [Design review](#final-design-review) · [Starter settings](#first-launch-from-the-extracted-package) · [Verification record](#verification-record)
 
 ## Where to start
 
@@ -18,7 +18,7 @@ The biggest friction came from guessing which choices would move things, change 
 
 ## What I tested
 
-I built the native app from source and launched Settings (`halcyon --settings`) with empty preferences. Halcyon has no account or sign-up step. I chose Slow morning, changed the bars, checked the widget choices, reviewed privacy, applied the setup and went to Home. I also visited 36 destinations at 820 × 600 and 1280 × 800 in isolated Wayland sessions with two virtual displays. The captures use a test desktop and sample data. Scores are design judgments based on these checks. There was no external user study.
+I built the native app from source and launched Settings (`halcyon --settings`) with empty preferences. Halcyon has no account or sign-up step. I chose Slow morning, changed the bars, checked the widget choices, reviewed privacy, applied the setup and went to Home. The first review covered 36 destinations. In a later pass I resized one running window across 39 destinations, from 820 × 600 to 1280 × 800, using two virtual displays in an isolated Wayland session. The captures use a test desktop and sample data. Scores are design judgments based on these checks. There was no external user study.
 
 The starting point was commit `06375b3e8`. The [earlier interaction review](DESKTOP-EXPERIENCE.md) tested individual controls. This pass looks at how well the whole journey works together.
 
@@ -50,9 +50,17 @@ I scored the workflow I could operate with the mouse and keyboard, with up to th
 | Glass and themes | The current choices range from a dark wash to a bright rim. Setting widget glass alone does not explain what happens to the dock or Islands. | A distinctive optical finish with restrained edges. A coordinated theme across widgets and supported bars, with an honest fallback and reversible choices. |
 | Everyday settings | The same gray styling hides hierarchy in short and long settings pages. Sparse pages repeat calls to action. | Readable groups and purpose-specific empty states in light, dark and high contrast. Preserve search, focus, motion preferences and saved layouts. |
 
-## Verification
+## Implementation notes
 
-The notes follow the implementation passes, including the defects each one exposed. The verification record at the end covers the integrated build.
+These notes follow the implementation passes, including the defects each one exposed. The [verification record](#verification-record) covers the integrated build.
+
+| Follow a task | Review the changes |
+| --- | --- |
+| Get started | [Welcome](#first-launch) · [Finding a theme](#finding-a-theme-during-setup) · [Choosing bars](#switching-looks-after-editing-the-dock) · [Changing your mind](#remembering-the-widget-choices-after-undo) · [Returning later](#resuming-a-saved-setup) |
+| Use more than one screen | [Monitor identity](#choosing-a-display) · [Wallpaper per screen](#display-accuracy) · [Dock clearance](#space-for-pending-bars) · [Switch screens after Resume](#switching-screens-after-resume) |
+| Build a theme | [Look studio](#look-studio) · [Bar matching](#coordinate-a-desktop-in-look-studio) · [Save a copy](#saving-a-personal-look) · [Apply selected parts](#see-the-selected-part-before-applying-it) |
+| Understand the glass | [Prism](#widget-optics) · [Compare finishes](#comparing-glass-before-customizing-it) · [Refraction measurements](#fitting-the-actual-panel-and-dock) · [Battery behavior](#a-sample-should-explain-a-paused-effect) |
+| Try everyday features | [Activity island](#using-the-real-activity-island) · [Edge menu](#edge-menu) · [Time of day](#time-of-day-without-a-location) · [Search](#finding-a-control-by-its-wording) |
 
 ### First launch
 
@@ -114,7 +122,7 @@ A blank look previously started from Clean desktop, a preset that hides widgets.
 
 After finishing setup in the running app, Home still showed the previous wallpaper until I opened Wallpaper. The COSMIC file already held the right choice. The shared picture now refreshes on apply and Undo, and reads the effective background for the output being previewed. A new check switches between an external monitor with a private background and a laptop using the shared one. It verifies that returning to the external display reuses its image and makes no writes. Late results do not replace the current one.
 
-The setup preview now finds the bundled wallpaper for all four starter looks and respects a missing picture. Opening a theme or look directly also loads the local bar catalog. Six focused checks passed. I then resized all 36 destinations through five sizes in one Wayland session without another crash.
+The setup preview now finds the bundled wallpaper for all four starter looks and respects a missing picture. Opening a theme or look directly also loads the local bar catalog. Six focused checks passed. I then ran a five-step resize sequence across all 36 destinations in one Wayland session without another crash.
 
 ### Make incidental changes explicit
 
@@ -312,6 +320,187 @@ I applied all four looks on a nested COSMIC desktop and switched modes with the 
 
 The applet asked libcosmic to look up the panel theme while composing the capsule. That lookup opens configuration files, even for an unchanged theme. The applet now uses the active theme installed by libcosmic at startup and updated by its normal theme subscription. An embedded sample gets the selected panel’s colors from the Settings snapshot. The **Dark** override still works independently.
 
-I traced the existing `measure_island_renderers` test in its tiny-skia child process with three scenes and 20 renders per scene. Each run had an isolated dark system preference. Counting `openat` calls whose path contained `com.system76.CosmicTheme` gave 4,686 attempts with the default panel and 4,566 with either explicit variant. The revised version made six in each run, all mode lookups. Counts include attempted reads of missing files. They measure configuration access, not frame rate.
+I traced the existing `measure_island_renderers` test in its tiny-skia child process with three scenes and 20 renders per scene. Each run had an isolated dark system preference. Counting `openat` calls whose path contained `com.system76.CosmicTheme` gave 4,686 attempts with the default panel and 4,566 with either explicit variant. The revised version made six in each run, all mode lookups. Counts include attempted reads of missing files. This check measures configuration access. Frame rate was outside its scope.
 
 In the final captured frame the background and alpha mask agreed with the earlier run. The test harness starts with libcosmic’s built-in theme, so some of the text and raised controls use a slightly different gray. The average absolute difference across all channels was under 0.30 on a 0–255 scale for each variant. Separate tests cover text and accent contrast.
+
+### Using the real Activity island
+
+I replaced the center clock in the test session with the packaged Activity applet entry pointing to this source build. A nested COSMIC compositor ran the Islands host, the wallpaper service, the regular clock, workspace and status applets where configured, and the notifications service. A local media player supplied the track and artwork over MPRIS. The test used a private session bus and two virtual outputs.
+
+The [real island and the Settings sample](screenshots/atelier/README.md#the-activity-island-in-use) followed Violet Hour and Dune Paper with Settings in the opposite color mode. I paused and resumed the test player from the real island and checked the desktop Music widget. Pausing the Settings sample left the player running. I went from Music to Activities, opened New timer, used the list to return to Music and collapsed the island.
+
+I then created **Sea Glass** with Frosted glass and matched bars. Saving it left the desktop alone. After a Settings restart I found it in **Your looks**, opened Review and applied all nine parts. Only the glass preferences and four bar values differed from the original setup. I opened the island over that desktop and used Undo. The widget preferences and all 24 tracked desktop files matched their starting values.
+
+### Measurements and parts that should stay put
+
+The integrated tests caught two inaccurate previews. Older desktop versions can report a current widget height without a separate natural size. Applying the new first-run estimates to that data overrode the height of the System monitor. Only the in-memory placeholder now uses the first-run estimate. The test follows a draft through a trip to another Settings page and a layout update in the middle of a drag.
+
+Choosing only Panel also shifted the icon in an unchanged Dock and showed it with different colors. The preview now fits each edge independently and keeps the running palettes when Appearance is excluded. The native regression compares the entire band of pixels occupied by the untouched bar. Both the panel-only and dock-only cases passed.
+
+### A look with just three parts
+
+I opened **Appearance → Browse & save looks → Create a look… → A blank look**. Selecting Prism and then **Match bars to widgets** produced a draft with Widget style, Dock and Panel. The first draft described both native palettes as “Custom tint”. Review and the editor now show the actual choice and opacity. Tests cover system, light, dark, explicit tint and opacity by itself.
+
+### See the selected part before applying it
+
+On a compact display, choosing **Style only** initially left the two excluded bars in view while the selected Prism finish fell below the fold. A second heading repeated the purpose of the review. The editor now uses the same adaptive columns as other comparisons. The name and **Back to editing** sit below the preview and the checklist is alongside it. The page keeps one scroll area when it has to stack.
+
+I checked a recovered one-part look, a three-part draft and a five-part copy of Violet Hour at laptop size. The test picks **Style only** and checks that all three rows stay above Apply at 820 × 600, 1280 × 800 and back at 820 × 600. Returning to the editor leaves the settings and desktop files unchanged.
+
+### Reproducing the illustrations inside Settings
+
+The four starter covers and six glass samples are fixed captures of Halcyon with sample data. The large preview responds to the user's desktop. Small cards do not run a shader apiece. To reproduce the images in a scratch directory on a Vulkan system, run these commands from the repository root.
+
+```bash
+out="$(mktemp -d)"
+HALCYON_COVER_DIR="$out" HALCYON_GLASS_STILLS="$out" WGPU_BACKEND=vulkan \
+  cargo test --release --locked -- --ignored --test-threads=1 \
+  capture_starter_covers capture_glass_stills
+printf '%s\n' "$out"
+```
+
+All four packaged covers reproduced byte for byte on the Radeon renderer. The six reference swatches matched byte for byte with Mesa software Vulkan. Both capture tests also ran on NVIDIA. Pixels vary across renderers. The automated checks focus on visible edges, geometry and contrast.
+
+### Fitting the actual panel and dock
+
+A controlled comparison exposed a problem that checking tint alone could miss. In the isolated session the desktop initially had no power or login service, so it correctly suspended the effect. I supplied the test compositor with a private bus reporting a ready, unlocked session on external power. I then changed only refraction from 0 to 100. The first active lens extended four pixels below the player.
+
+COSMIC reserved 124 pixels on this output. The top panel used 44 pixels and the bottom dock used 80. The old estimate counted the icons and margin, missing the padding on each side of the bar. Setup and the runtime now share the same calculation, including the distinction between a stored margin and an active screen gap. A change in usable area also refreshes the affected display immediately. I repeated the measurement after changing the panel and dock padding together. COSMIC resized the desktop and settled on the same total reservation, now split 52 and 72 pixels.
+
+| 1440 × 900 desktop | Music bounds, inclusive | Pixels changed | Outside the card | Inside the central area |
+| --- | --- | ---: | ---: | ---: |
+| Floating top panel | x 53–468, y 585–728 | 16,367 | 0 | 0 |
+| Same panel flush against the top | x 53–468, y 584–727 | 16,347 | 0 | 0 |
+| Eight pixels moved from the dock to the panel | x 53–468, y 593–736 | 16,383 | 0 | 0 |
+
+The central area excludes a 26-pixel band along all four edges. Restoring refraction to 55 reproduced the original image pixel for pixel. Switching the whole effect off also changes the blur inside the card, as shown in [the live comparison](screenshots/atelier/README.md#prism-on-the-desktop). Other desktop components that reserve screen space can still make the position an estimate.
+
+### A sample should explain a paused effect
+
+Using the private bus, I sent sleep, lock and battery events one at a time. All three produced the same paused Music card. Each return to an active session restored the exact pixels of the original card. This tests the app’s response to service signals without locking or suspending the workstation.
+
+The glass editor kept showing the full lens, leaving the reason for the difference in another section. It now [explains the pause beside the sample](screenshots/atelier/README.md#why-the-sample-can-look-different-on-battery). On a laptop the power switch is right there. It stays available through **Customize finish…** on external power. An individual widget or a saved finish cannot silently change the power policy.
+
+A second pass exposed another mismatch. Saving just this preference said “Saved · Wallpaper”. An isolated power edit now has its own label in the same transaction and history mechanism as glass. An edit affecting other wallpaper settings keeps the broader name.
+
+I tested the switch in the running app with the isolated battery service. Both the confirmation and Undo read **Pause on battery**. **Changes → Open** found the control again after power returned, and Undo restored the original preference. Ctrl+F and “pause on battery” took me straight to the same switch under weather effects without changing any settings.
+
+### Real first-run Undo at 1080p
+
+Correcting bar spacing exposed a bug in the development build. I applied **After hours**, changed the dock corners and added Weather alongside Clock and Music. Undo reported that another app had edited the setup, even on a fresh profile.
+
+The clock’s top edge was 40 pixels down a 784-pixel workspace. Reading that position back from a JSON receipt could move the stored number by one representable floating-point value. Exact comparison then rejected a valid Undo. Enabling round-trip parsing preserves the number. A separate check still rejects real edits and keeps the receipt for recovery.
+
+I reopened the failed profile in the corrected build and recovered the original desktop. A new walkthrough at the same size produced the same saved settings as the first one. Undo removed the generated preferences and left zero generated COSMIC files on the initially empty desktop. I reopened the result, resized to 820 × 600 and used **Change choices** to return to the earlier review without applying anything. [Compare the two builds](screenshots/atelier/README.md#going-back-after-setup).
+
+### Space on a maximized window
+
+The small-window test hid a problem at 1920 × 1080. On the dock step almost half the window separated the preview from Next. The setup sheet now stays centered with a common maximum height of 824 logical pixels. The preview is larger, the action row stays in place from the first choice through Review, and the surrounding color follows the chosen look. The color comes from the profile’s existing swatch. There is no background capture or animation, and high contrast uses the solid system surface.
+
+I inspected the dark and light versions at 1920 × 1032 inside the title bar. A native test follows the action through all four steps, checks the privacy disclosure and repeats the review at laptop, portrait and desktop sizes. The earlier 820-pixel case still fits three choices per row. A large display now fits five.
+
+### Switching looks after editing the dock
+
+Three regressions reproduced against the earlier build. An auto-hiding dock was described as **Hide if covered**. Choosing only rounded dock corners and returning to **My current desktop** left other controls on the previous look. Undo restored the desktop but **Change choices** had lost the rounded corners.
+
+Setup now offers the dock’s three native choices. It carries an explicitly selected value across a look change and recomputes the rest from the chosen desktop. **Keep mine** clears the edits. Tests cover older two-choice drafts and all three current modes. I ran Apply, reopened the saved setup, undid it, returned to Review and applied again. Both attempts set the exact auto-hide mode and 12-pixel corners, and Undo removed the added settings.
+
+### Space for pending bars
+
+A left-side dock was hidden, so the clock sat 24 pixels from the left. Choosing **Always visible** still placed the clock at 24 pixels, under the new dock. Setup now uses the same planned bars for widget placement and for the picture. The test produced 88 pixels of clearance with the dock attached and 94 with it floating, including the gap. That placement survived reopening the draft. **Keep mine** restored the original clearance, with no changes to the active dock. A separate two-screen test confirms that a bar assigned to one screen still clears only that screen.
+
+### Finding a theme during setup
+
+**Pick a look** used to put the four choices that preserve a layout below the full desktop setups. The first row still starts with **My current desktop**, Everyday and Slow morning. The next choices are After hours, Violet Hour, Racing Orange, Tidal Jade and Dune Paper. The four theme cards say **Keeps layout** and name the finish. They keep existing widgets and positions. A new desktop with no custom arrangement will still show the Halcyon defaults. At 820 × 600 I could see two of the four before scrolling. At 1280 × 800 I could see all four.
+
+[Compare dock controls at 1080p and 820 pixels](screenshots/atelier/README.md#dock-and-panel-at-1080p). **Keep mine** retains the current bars. **Use look and edit** brings in the look’s shapes and visibility choices. A plain **Customize** is enough when there is no preset to bring in.
+
+### Remembering the widget choices after Undo
+
+I applied After hours with rounded dock corners and Clock, Music and Weather at 1920 × 1080. Undo restored the empty desktop. I reopened setup at 820 × 600 and chose **Change choices**. Review remembered the look and dock but showed five default widgets. The same failure affected the order of a combined card and placements on a second screen.
+
+The completion page now shows the applied layout separately from the choices that produced it. Setup keeps one layout draft on disk with its existing size and field checks. A successful Undo returns the original draft for editing. Until the next Apply the real desktop remains untouched. A layout from an earlier version whose choices were already lost cannot be reconstructed from its name.
+
+I also found that **Back** on the restored Review showed a completion page for a change that had already been undone. Back now skips obsolete completions and repeated pages, including when they came from an older draft. Leaving a one-off edit clears its shortcut to Review so the next ordinary **Next** includes the widgets step.
+
+### Fitting a real 820 × 600 desktop
+
+Shrinking the Settings window changes the space for controls. Shrinking the display also changes the space for the widgets. On a 1920 × 1080 display, After hours could stack Clock, Music and Weather vertically. On the 820 × 600 display, the 490-pixel clock left too little room for a second column and Apply stayed disabled.
+
+The normal column layout still has first choice. When it cannot fit, setup tries rows in the chosen order, then the same options with the standard desktop gap. The example now puts Music and Weather side by side under Clock. The search has at most four passes over the visible cards. Manual layouts continue to reserve the positions of existing widgets. A preview with no pending placement skips the search and the old visibility lookup.
+
+[Compare the small-screen results](screenshots/atelier/README.md#reopening-on-a-smaller-display). In the release build I started at 1080p, applied the three cards, undid setup and reopened the choices at 820 × 600. I used Back and Alt+Left to reach the widget picker, then returned to 1080p and applied again. The preferences matched exactly. After Undo I applied at the smaller resolution, verified that the two lower cards had different horizontal positions and undid again. All three undos restored an empty preferences directory.
+
+A regression check decodes the written positions, compares them with the preview, checks all three original sizes and verifies that an even narrower display refuses the layout. A separate full-screen test checks both window sizes with a large existing clock. Its second run used to rely on losing the first draft. It now verifies recovery before starting the next size from a clean fixture.
+
+### Saving every widget choice
+
+I selected Data tiles from the bottom of the setup list. The completion page claimed to have enabled it, but the preview no longer showed it and its saved switch was absent. Data tiles now uses the same transaction as the other tools. The new check toggles each of the 13 individual widgets twice, reloading the saved layout after every change and checking all other switches too. Daily overview combines three of those widgets and has a separate test. In the release build I applied Clock, Music and Data tiles together, verified the stored switches and undid the whole setup.
+
+### Resuming a saved setup
+
+After closing the Undo screen I saw a number in the sidebar, a clipped **Resume setup** card and a separate **Resume** in the footer. **Unfinished changes** said nothing was waiting. The regression test leaves the same setup from Home, Widgets, App settings, Changes and Unfinished changes.
+
+Home and Widgets now use the setup card. Changes and Unfinished changes share the saved drafts list. If a page has no way back to a particular draft, the footer still offers it. At each destination the test checks that the one available action fits above the bottom edge and opens the expected step. After Undo, **Resume setup** goes directly to the editable review. This saves a second trip through the completion screen.
+
+### Switching screens after Resume
+
+The screen menu listed two connected displays. Choosing the second one left the preview on Automatic, with the wrong aspect ratio. Setup had been waiting for a new monitor event even though Settings already knew about both screens. Both ways of reopening setup now initialize the preview from the current displays.
+
+The regression tests first reproduced an empty display list and a return to the completion screen. They check both entry points, the selected display name, the dimensions of the preview and the saved preferences. Leaving first use acknowledges setup. Editing a resumed preview must not move widgets on either screen.
+
+In the release build I [selected the second monitor](screenshots/atelier/README.md#finding-a-saved-setup), left setup, then resumed from Unfinished changes. **Your widgets** still showed that display. Moving Clock, Music and Data tiles and clicking Next kept the desktop unchanged. Apply wrote three assignments to the second screen. Undo restored the prior preferences.
+
+## Verification record
+
+The walkthrough used isolated desktop preferences, private buses, local sample data and two virtual outputs. Native captures of Settings, a running nested COSMIC desktop and controlled renderer samples are identified in [the screenshot gallery](screenshots/atelier/README.md#capture-notes). The tests used the locked dependency graph and Rust 1.93.0. The scores above are my own design review.
+
+### End-to-end checks
+
+| What I checked | Result |
+| --- | --- |
+| Resize and return | I visited 39 destinations in one running process, resizing to 1280 × 800, 820 × 600, 1032 × 726, 820 × 600 and 1280 × 800 at each stop. All 195 changes completed. I captured both end sizes on every page. The Halcyon preferences matched byte for byte. The desktop settings and saved setup were also unchanged. |
+| Apply, restart and undo | Four starters kept the user's arrangement on a nested COSMIC desktop. The personal Sea Glass look survived a restart. Each Undo restored the previous preferences and all 24 tracked native files. See [the running desktop](screenshots/atelier/README.md#four-looks-on-the-same-desktop). |
+| Glass and previews | Sixteen tests passed on each of the two Vulkan devices, AMD integrated graphics and an NVIDIA RTX 3050 Laptop GPU. For the Prism reference pictures the mean absolute difference between devices was 0.006% on dark and 0.014% on light, relative to the full channel range. The four cover images and six glass samples reproduced byte for byte. |
+| Activity island | Opening Music, returning to Activities, starting a timer and returning to Music worked on the Islands host. A private folder produced in-progress and completion events for both Firefox and Chromium filename conventions. A separate fullscreen test initialized and cancelled its private COSMIC connection. |
+| Music | A synthetic tone on a private PipeWire null output reached the visualizer. Cancelling the subscription released the capture process. This test used no microphone or physical output. |
+| Preferences at rest | In one 30.5-second sample, with Clock, paused Music and Prism enabled, the widgets used 0.09 CPU seconds and Settings on Home used 0.18. The preference file timestamp stayed unchanged. In a separate 60-second sample, the transfer listener recorded no CPU ticks, voluntary context switches or reports. These short process samples exclude compositor costs. |
+| Weather effects | The same shader file also handles rain, snow, fog and clouds. On the AMD adapter I ran 35 cases with cached backgrounds. The highest 95th-percentile GPU time across the cases was 5.71 ms. This check covers the animated weather passes. It excludes the compositor and does not measure power use. |
+
+### Build and regression checks
+
+The optimized app built with the locked dependencies. **2,559 app tests passed with zero failures** in 757 seconds. The standard run left 40 checks out. Compiler warnings remain. None of the 25 app warnings or 13 test warnings pointed at a line added during this pass.
+
+- The Islands core passed 12 checks. The two JavaScript suites passed 97 checks. Across the Python helper and packaging suites, 511 checks passed and 18 were skipped. This count uses the 96-test run with the compiled binary available.
+- I ran 23 of the 40 opt-in checks separately, including renderer diagnostics, the four builder probes, the glass and cover captures, folder and transfer listeners, private fullscreen monitoring, icon generation and the weather benchmark. The four starter palettes also rendered at 1366 × 768 and 1920 × 1080. These diagnostics overlap with the groups above.
+- Desktop metadata validation passed with one AppStream advisory. The development Debian package passed its checksum and contained all four starter wallpapers, all ten embedded previews, the app and dock binaries, the launcher entries and the app and dock license bundles. The license tools reported upstream metadata warnings. I used the already built dock binary after checking that it matched the installed one byte for byte, with the corresponding dock notices. This was a local package check without signing, system installation or update enrollment.
+
+### First launch from the extracted package
+
+I ran the binary from the unpacked development package with a clean profile and the packaged wallpapers. Each of the four starters got two runs. **Keep mine** left the dock and panel files alone. **Use look and edit** changed only the background mode and opacity of each bar. The actual saved wallpaper, widget family, accent and lens agreed with the selected starter. Each of the eight runs ended with Undo and a check for leftover desktop preferences.
+
+| Starter | Widget surface | Native bar color mode | Panel opacity | Dock opacity |
+| --- | --- | --- | ---: | ---: |
+| Violet Hour | Prism | Dark | 82% | 72% |
+| Racing Orange | Smoked | Dark | 82% | 70% |
+| Tidal Jade | Frosted | Dark | 81% | 72% |
+| Dune Paper | Paper without a lens | Light | 92% | 88% |
+
+The saved native mode picks a surface from the relevant COSMIC palette. Choosing a look may also change the palette itself. **Keep mine** preserves the bar settings, so a bar following system colors can still look different.
+
+### Repeat the main checks
+
+Run these from the project root with the pinned dependencies cached. Use a Vulkan driver available on the test machine. The software reference run used Mesa’s Vulkan CPU driver. The [earlier checklist](DESKTOP-EXPERIENCE.md#reproduce-the-main-checks) covers the optional renderer diagnostics.
+
+```sh
+cargo +1.93.0 build --release --locked --offline
+HALCYON_RAIN_GPU_TEST=1 WGPU_BACKEND=vulkan cargo +1.93.0 test --release --locked --offline -- --test-threads=1
+cargo +1.93.0 test --locked --offline --manifest-path companion/dock-islands-core/Cargo.toml
+```
+
+For the interactive checks, use a disposable desktop with two displays. Start with empty settings, pick a starter, try each dock choice and close setup after Undo. Resume from Changes, switch to the second screen, move the selected widgets there and check that nothing moves until Apply. Undo and compare the original desktop files. Then create a personal look, save it, quit Settings, reopen the look and apply just one part.
+
+### What still needs a real user or machine
+
+A private bus simulated sleep, lock and battery events. Virtual outputs covered multiple resolutions, scale changes and assigning widgets. A physical monitor disconnect, real suspend, a live account connection and a sign-out to switch the installed panel host were outside this run. A first-time user test would tell us whether people recognize **Keep mine**, find **Create a look…** and understand which surfaces change immediately.
