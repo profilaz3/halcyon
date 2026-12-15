@@ -110,6 +110,7 @@ impl Settings {
         let sample = self.material_sample(&preview, target, installed);
         let mut tiles = vec![];
         let mut actual = None;
+        let mut adjusted = false;
         for choice in std::iter::once(None).chain(Kind::ALL.into_iter().map(Some)) {
             let chosen = choice == own.map(|finish| finish.kind);
             let candidate = choice.map(|kind| {
@@ -125,14 +126,15 @@ impl Settings {
                     "Use shared"
                 });
             preview.materials.set(target, candidate);
-            let (plate, through) = self.material_specimen(&mut preview, target, installed);
+            let (plate, amount) = self.material_specimen(&mut preview, target, installed);
+            adjusted |= amount.base != amount.visible;
             if chosen {
-                actual = Some(through);
+                actual = Some(amount.visible);
             }
             tiles.push(material_tile(
                 plate,
                 title,
-                through,
+                amount,
                 chosen,
                 format!("material-{}", choice.map_or("none", Kind::key)),
                 Message::MaterialChoose(choice),
@@ -392,6 +394,10 @@ impl Settings {
                 // Without the panel add-on, glass reaches the widgets only.
                 if bar_only {
                     "Adjust the material on this bar. Its own transparency also affects the result."
+                } else if installed && adjusted {
+                    "Islands follow their bar. The widget preview includes extra opacity for text contrast."
+                } else if adjusted {
+                    "Compare base finishes. The preview includes extra opacity for text contrast."
                 } else if installed {
                     "Choose a base for widgets, dock and panel. Islands follow their bar."
                 } else {
@@ -590,8 +596,9 @@ impl Settings {
         config: &mut Config,
         target: Target,
         installed: bool,
-    ) -> (Element<'static, Message>, u8) {
-        let paint = if matches!(target, Target::Dock | Target::Panel) {
+    ) -> (Element<'static, Message>, Transparency) {
+        let bar = matches!(target, Target::Dock | Target::Panel);
+        let mut paint = if bar {
             let kind = if target == Target::Dock {
                 PanelKind::Dock
             } else {
@@ -612,7 +619,18 @@ impl Settings {
                 finish: config.materials.widgets(),
             }
         };
-        let through = 100 - (paint.color.a.clamp(0., 1.) * 100.).round() as u8;
+        // The text-free swatch can show the material before the style's
+        // readability adjustment. The main preview keeps the real result.
+        let visible = 100 - (paint.color.a.clamp(0., 1.) * 100.).round() as u8;
+        let base = if !bar
+            && visible != 100
+            && let Some(finish) = paint.finish
+        {
+            paint.color.a = f32::from(finish.opacity()) / 100.;
+            100 - finish.opacity()
+        } else {
+            visible
+        };
         let plate: Element<'static, Message> = container(cosmic::iced::widget::space())
             .width(Length::Fill)
             .height(51.)
@@ -666,14 +684,19 @@ impl Settings {
             .width(Length::Fill)
             .height(75.)
             .clip(true);
-        (stage.into(), through)
+        (stage.into(), Transparency { base, visible })
     }
+}
+
+struct Transparency {
+    base: u8,
+    visible: u8,
 }
 
 fn material_tile<'a>(
     specimen: Element<'a, Message>,
     title: &'static str,
-    through: u8,
+    amount: Transparency,
     chosen: bool,
     id: String,
     message: Message,
@@ -692,7 +715,15 @@ fn material_tile<'a>(
                         ])
                         .align_y(Alignment::Center)
                         .into(),
-                        label(format!("{through}% see-through"), 12., MUTED),
+                        label(
+                            if amount.visible == amount.base {
+                                format!("{}% see-through", amount.visible)
+                            } else {
+                                format!("{}% base · {}% here", amount.base, amount.visible)
+                            },
+                            12.,
+                            MUTED,
+                        ),
                     ])
                     .spacing(2),
                 )
@@ -701,7 +732,14 @@ fn material_tile<'a>(
             ])
             .spacing(5),
         )
-        .name(format!("{title}, {through}% see-through"))
+        .name(if amount.visible == amount.base {
+            format!("{title}, {}% see-through", amount.visible)
+        } else {
+            format!(
+                "{title}, {}% see-through, adjusted to {}% for text contrast",
+                amount.base, amount.visible
+            )
+        })
         .class(profiles::tile_style(chosen, accent))
         .selected(chosen)
         .padding(7)

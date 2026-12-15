@@ -147,3 +147,7 @@ I switched the preview on the second Wayland output and checked the badge on the
 ### A more recognizable Changes entry
 
 The area list used to appear in both the heading and the timestamp line. It now appears once. For the exact look or style Undo targets, the heading uses the same name as the footer. Older entries keep their generic title when the local name is unavailable. This needs no new data in the journal. I checked the saved setup, named row, unrelated record and missing-name fallback in a 37-test pass.
+
+### See what the base finish contributes
+
+With Soft and a teal accent, the text contrast rule made Frosted, Clear and Liquid appear nearly interchangeable. The text-free plates now show each base finish. A caption gives both values when readability changes transparency, while the large widget keeps the applied result. The contrast check itself is unchanged. Tests compare the captions to the palette and check equal tile heights at both widths.

@@ -411,6 +411,28 @@ fn material_native_chooser_adjust_reset_and_undo() {
             let b = native.bounds(app.settings_view(), id);
             assert!(b.width > 240. && b.height >= 120., "{id} {b:?}");
         }
+        let saved_style = app.config.appearance;
+        app.config.appearance.family = Some(crate::desktop_theme::Family::Soft);
+        app.config.appearance.accent = Some([64, 196, 190]);
+        let mut clear = app.config.clone();
+        clear.materials.widgets = Some(crate::materials::Finish::new(Kind::Clear));
+        let visible = 100 - (clear.palette().background.a * 100.).round() as u8;
+        assert!(visible < 38, "this palette must need extra ink contrast");
+        let caption =
+            native.text_bounds(app.settings_view(), &format!("38% base · {visible}% here"));
+        let tile = native.bounds(app.settings_view(), "material-clear");
+        let first = native.bounds(app.settings_view(), "material-none");
+        assert!(
+            tile.contains(caption.center()) && tile.height == first.height,
+            "{caption:?} {tile:?}"
+        );
+        assert!(tile.height <= 140., "{tile:?}");
+        native.capture(
+            app.settings_view(),
+            &cosmic::Theme::dark(),
+            &format!("materials-contrast-{}", size.width),
+        );
+        app.config.appearance = saved_style;
         let first = native.bounds(app.settings_view(), "material-none");
         let last = native.bounds(app.settings_view(), "material-liquid");
         assert_eq!(first.y, last.y, "compare every base finish side by side");
