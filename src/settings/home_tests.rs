@@ -663,7 +663,28 @@ fn signature_layout_is_a_reversible_opt_in_and_resets_on_discard() {
     let pictures = crate::desktop::wallpaper::bundled_dir(&store);
     assert!(pictures.starts_with(&root));
     install_starter_pictures(&pictures);
+    // Someone trying a second look has both history and a pending draft.
+    use crate::desktop::store::{RawValue, Source};
+    use crate::desktop::{DesktopPatch, Owner};
+    let key = dock_key("spacing");
+    let mut patch = DesktopPatch::new();
+    patch.set(
+        key.clone(),
+        store.read_user(&key).unwrap(),
+        Some(RawValue::parse("9").unwrap()),
+    );
+    store
+        .apply_action(
+            &patch,
+            None,
+            Owner::DockPanel,
+            "Dock spacing",
+            Source::Manual,
+        )
+        .unwrap();
     let mut app = open_isolated_editor(&root);
+    send_settings(&mut app, Message::Support(support::Message::Changed));
+    assert_eq!(app.changes_today(), 1);
     let path = Config::path().unwrap();
     let before = std::fs::read(&path).unwrap();
     let desktop = fixture_files(&root.join("cosmic-root"));
@@ -709,6 +730,19 @@ fn signature_layout_is_a_reversible_opt_in_and_resets_on_discard() {
         assert!(preview.music.enabled && preview.notes.enabled && !preview.glance.enabled);
         assert_eq!(preview.enabled_widgets, ["devbox"]);
         assert!(preview.widget_positions.contains_key("notes"));
+        let entry = frame.bounds(app.settings_view(), "nav-changes");
+        let shows_count = frame
+            .text_all(app.settings_view(), "1")
+            .iter()
+            .any(|rect| entry.contains(rect.center()));
+        if size.width >= 960. {
+            let pending = frame.text_bounds(app.settings_view(), "1 waiting");
+            let title = frame.text_bounds(app.settings_view(), "Changes");
+            assert!(entry.contains(pending.center()) && title.x + title.width < pending.x);
+            assert!(!shows_count, "two numbers crowd the Changes label");
+        } else {
+            assert!(shows_count, "the compact rail pairs the count with a dot");
+        }
         frame.capture(
             app.settings_view(),
             &cosmic::Theme::dark(),
