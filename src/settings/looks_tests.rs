@@ -117,6 +117,72 @@ fn looks_capture(app: &Settings, native: &mut crate::native_test::Native, name: 
 }
 
 #[test]
+fn looks_compact_constellation_tiles_keep_the_other_parts_and_plan_in_sync() {
+    let name = "looks_compact_constellation_tiles_keep_the_other_parts_and_plan_in_sync";
+    if desktop_test_child(
+        name,
+        DesktopEnv {
+            app_config: true,
+            fixture: true,
+            ..Default::default()
+        },
+    ) {
+        return;
+    }
+    let root = isolated_root();
+    let marker = root.join("cosmic-root/system/cosmic/com.system76.CosmicThemeBundle.cosmic-dark.Package/v1/package_id");
+    std::fs::create_dir_all(marker.parent().unwrap()).unwrap();
+    std::fs::write(marker, r#""cosmic-dark""#).unwrap();
+    let mut app = looks_desktop(&root);
+    send_settings(&mut app, Message::Resized(Size::new(820., 600.)));
+    let mut native = crate::native_test::Native::new(Size::new(820., 552.));
+    looks_select(&mut app, crate::desktop::profiles::SIGNATURE);
+    let pick = |app: &mut Settings, native: &mut crate::native_test::Native, id| {
+        native_click(app, native, id);
+        looks_drive(app);
+    };
+    let keep = "looks-keep-constellation";
+    app.profiles.installed.constellations = false;
+    assert!(native.try_bounds(app.settings_view(), keep).is_none());
+    app.profiles.installed.constellations = true;
+    looks_capture(&app, &mut native, "choose-constellation");
+    let labels = native.a11y(app.settings_view());
+    for title in [
+        "My Constellation",
+        "Choose a Constellation in COSMIC Settings",
+    ] {
+        assert!(
+            labels
+                .iter()
+                .any(|(_, name, _)| name.as_deref() == Some(title)),
+            "{title}"
+        );
+    }
+    pick(&mut app, &mut native, "setup-include-dock");
+    pick(&mut app, &mut native, keep);
+    let domains = app.profiles.selected_domains();
+    assert!(!domains.contains(&Domain::Appearance));
+    assert!(!domains.contains(&Domain::Wallpaper));
+    assert!(!domains.contains(&Domain::Dock));
+    assert!(domains.contains(&Domain::Panel));
+    assert!(!domains.contains(&Domain::WidgetLayout));
+    assert_eq!(app.apply_label(), "Apply 2 of 6 parts");
+    assert!(app.profiles.plan().unwrap().patch().keys().all(|key| {
+        !key.namespace().starts_with("com.system76.CosmicTheme")
+            && key.namespace() != "com.system76.CosmicBackground"
+    }));
+    pick(&mut app, &mut native, "setup-include-widgetlayout");
+    assert_eq!(app.apply_label(), "Apply 3 of 6 parts");
+    pick(&mut app, &mut native, "looks-theme-colors");
+    assert_eq!(app.apply_label(), "Apply 5 of 6 parts");
+    let domains = app.profiles.selected_domains();
+    assert!(domains.contains(&Domain::Appearance));
+    assert!(domains.contains(&Domain::Wallpaper));
+    assert!(!domains.contains(&Domain::Dock));
+    assert!(domains.contains(&Domain::WidgetLayout));
+}
+
+#[test]
 fn looks_keep_constellation_preserves_native_theme_and_wallpaper_through_undo() {
     let name = "looks_keep_constellation_preserves_native_theme_and_wallpaper_through_undo";
     if desktop_test_child(

@@ -268,23 +268,43 @@ pub fn scene_preview(path: &Path) -> Preview {
     std::panic::catch_unwind(|| read_preview(path, SCENE)).unwrap_or(Preview::None(NO_PREVIEW))
 }
 
+/// Make the gallery sample and a single, higher detail Settings preview
+/// from the same decode. Palette analysis still gets the original thumbnail.
+pub(crate) fn thumbnail_with_detail(path: &Path) -> (Preview, Option<Pixels>) {
+    std::panic::catch_unwind(|| match read_image(path) {
+        Ok(image) => (
+            Preview::Ready(reduced(&image, THUMB)),
+            Some(reduced(&image, SETTINGS_SCENE)),
+        ),
+        Err(reason) => (Preview::None(reason), None),
+    })
+    .unwrap_or((Preview::None(NO_PREVIEW), None))
+}
+
 fn read_preview(path: &Path, bounds: (u32, u32)) -> Preview {
+    match read_image(path) {
+        Ok(image) => Preview::Ready(reduced(&image, bounds)),
+        Err(reason) => Preview::None(reason),
+    }
+}
+
+fn read_image(path: &Path) -> Result<image::DynamicImage, &'static str> {
     let Ok(metadata) = std::fs::metadata(path) else {
-        return Preview::None(MISSING);
+        return Err(MISSING);
     };
     if !metadata.is_file() || !previewed(path) {
-        return Preview::None(NO_PREVIEW);
+        return Err(NO_PREVIEW);
     }
     if metadata.len() > MAX_FILE_BYTES {
-        return Preview::None(TOO_LARGE);
+        return Err(TOO_LARGE);
     }
     let mut bytes = Vec::new();
     let read = std::fs::File::open(path)
         .and_then(|file| file.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes));
     match read {
-        Ok(_) if bytes.len() as u64 > MAX_FILE_BYTES => Preview::None(TOO_LARGE),
-        Ok(_) => decode_at(&bytes, bounds),
-        Err(_) => Preview::None(NO_PREVIEW),
+        Ok(_) if bytes.len() as u64 > MAX_FILE_BYTES => Err(TOO_LARGE),
+        Ok(_) => decode_image(&bytes),
+        Err(_) => Err(NO_PREVIEW),
     }
 }
 
@@ -295,28 +315,37 @@ fn decode(bytes: &[u8]) -> Preview {
 }
 
 fn decode_at(bytes: &[u8], bounds: (u32, u32)) -> Preview {
+    match decode_image(bytes) {
+        Ok(image) => Preview::Ready(reduced(&image, bounds)),
+        Err(reason) => Preview::None(reason),
+    }
+}
+
+fn decode_image(bytes: &[u8]) -> Result<image::DynamicImage, &'static str> {
     let Ok(mut reader) = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format()
     else {
-        return Preview::None(NO_PREVIEW);
+        return Err(NO_PREVIEW);
     };
     if !matches!(
         reader.format(),
         Some(image::ImageFormat::Png | image::ImageFormat::Jpeg)
     ) {
-        return Preview::None(NO_PREVIEW);
+        return Err(NO_PREVIEW);
     }
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(MAX_SIDE);
     limits.max_image_height = Some(MAX_SIDE);
     limits.max_alloc = Some(MAX_ALLOC);
     reader.limits(limits);
-    match reader.decode() {
-        // Reduced to the bounds, never enlarged.
-        Ok(image) if image.width() > bounds.0 || image.height() > bounds.1 => Preview::Ready(
-            Pixels::from_image(image.thumbnail(bounds.0, bounds.1).to_rgba8()),
-        ),
-        Ok(image) => Preview::Ready(Pixels::from_image(image.to_rgba8())),
-        Err(_) => Preview::None(NO_PREVIEW),
+    reader.decode().map_err(|_| NO_PREVIEW)
+}
+
+/// Reduced to the requested bounds, never enlarged.
+fn reduced(image: &image::DynamicImage, bounds: (u32, u32)) -> Pixels {
+    if image.width() > bounds.0 || image.height() > bounds.1 {
+        Pixels::from_image(image.thumbnail(bounds.0, bounds.1).to_rgba8())
+    } else {
+        Pixels::from_image(image.to_rgba8())
     }
 }
 

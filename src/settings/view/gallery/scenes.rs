@@ -40,6 +40,64 @@ fn glyph<'a>(name: &'static str, size: u16) -> Element<'a, Message> {
     }
 }
 
+/// The live shader only runs in the main preview. These are native stills
+/// from rain::tests::capture_weather_stills, all on the same landscape.
+pub(in crate::settings::view) fn effect_scene(
+    effect: Option<crate::rain::Effect>,
+    height: f32,
+) -> Element<'static, Message> {
+    use crate::rain::Effect;
+    use cosmic::widget::image::Handle;
+    use std::sync::OnceLock;
+    macro_rules! photo {
+        ($name:literal) => {{
+            static STILL: OnceLock<Handle> = OnceLock::new();
+            STILL
+                .get_or_init(|| {
+                    Handle::from_bytes(
+                        &include_bytes!(concat!(
+                            "../../../../assets/previews/effect-",
+                            $name,
+                            ".jpg"
+                        ))[..],
+                    )
+                })
+                .clone()
+        }};
+    }
+    let (art, symbol) = match effect {
+        None => (photo!("none"), None),
+        Some(Effect::Rain) => (photo!("rain"), Some(glyph("weather-showers-symbolic", 16))),
+        Some(Effect::Snow) => (photo!("snow"), Some(glyph("weather-snow-symbolic", 16))),
+        Some(Effect::Fog) => (photo!("fog"), Some(glyph("weather-fog-symbolic", 16))),
+        Some(Effect::Clouds) => (
+            photo!("clouds"),
+            Some(glyph("weather-overcast-symbolic", 16)),
+        ),
+        // At thumbnail size a refracted landscape can resemble the original.
+        // Only the unchanged image should have no symbol.
+        Some(Effect::Lens) => (
+            photo!("lens"),
+            Some(
+                icon::from_svg_bytes(
+                    &include_bytes!("../../../../assets/previews/liquid-lens.svg")[..],
+                )
+                .icon()
+                .size(16)
+                .into(),
+            ),
+        ),
+    };
+    let photo = super::cover(art, Length::Fill, height, 6.);
+    let Some(symbol) = symbol else { return photo };
+    let badge = plate(container(symbol).padding(4).into(), 8.);
+    stack([photo, container(badge).padding(4).into()])
+        .width(Length::Fill)
+        .height(height)
+        .clip(true)
+        .into()
+}
+
 /// Illustrate the trigger without implying a rule is already enabled.
 pub(in crate::settings::view) fn schedule_scene(
     kind: crate::settings::automation::Kind,

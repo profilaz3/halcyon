@@ -156,6 +156,9 @@ pub enum Message {
         Result<crate::desktop::wallpaper::palette::Suggestion, String>,
     ),
     Include(Domain, bool),
+    /// Only the wallpaper and COSMIC appearance. Keep the choices for
+    /// individual surfaces and the optional widget arrangement intact.
+    UseLookTheme(bool),
     /// Add or remove the optional arrangement on the Halcyon review screen.
     SignatureLayout(Option<[f32; 2]>),
     /// A quick choice of parts: every part, only the style, or everything
@@ -2082,6 +2085,24 @@ impl ProfilesEditor {
             .ok()
     }
 
+    // Rebuild a paired choice once so preview undo never stops halfway
+    // between the two parts or starts an analysis for an intermediate image.
+    fn include_parts(&mut self, parts: &[Domain], on: bool) {
+        for domain in parts {
+            if on {
+                self.excluded.remove(domain);
+            } else {
+                self.excluded.insert(*domain);
+                self.conflicts.remove(domain);
+            }
+        }
+        self.notice = None;
+        if parts.contains(&Domain::Wallpaper) {
+            self.queue_theme_colors();
+        }
+        self.replan();
+    }
+
     fn selected_name(&self) -> Option<String> {
         if let Some(profile) = self.profile() {
             return Some(profile.name.clone());
@@ -2108,7 +2129,7 @@ impl ProfilesEditor {
             Message::Select(_) if self.owner == previews::PreviewKind::Theme => Some("theme"),
             Message::Color(_) => Some("colors"),
             Message::Include(..) | Message::SignatureLayout(_) => Some("included part"),
-            Message::Parts(_) => Some("included parts"),
+            Message::Parts(_) | Message::UseLookTheme(_) => Some("included parts"),
             Message::ThemeColors(_) => Some("color source"),
             Message::ThemeAccent(_) => Some("accent"),
             Message::ThemeWallpaper(_) => Some("matching wallpaper"),
@@ -2234,18 +2255,9 @@ impl ProfilesEditor {
             }
             Message::ThemeReady(id, result) => self.theme_ready(id, result),
             Message::SignatureLayout(screen) => self.set_signature_layout(screen),
-            Message::Include(domain, on) => {
-                if on {
-                    self.excluded.remove(&domain);
-                } else {
-                    self.excluded.insert(domain);
-                    self.conflicts.remove(&domain);
-                }
-                self.notice = None;
-                if domain == Domain::Wallpaper {
-                    self.queue_theme_colors();
-                }
-                self.replan();
+            Message::Include(domain, on) => self.include_parts(&[domain], on),
+            Message::UseLookTheme(on) => {
+                self.include_parts(&[Domain::Appearance, Domain::Wallpaper], on);
             }
             Message::Parts(choice) => {
                 let before = self.excluded.clone();

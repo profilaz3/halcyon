@@ -2377,6 +2377,19 @@ impl cosmic::Application for Settings {
                 _ => return Task::none(),
             }
         }
+        let message = match message {
+            // Copy the current finishes and per-effect settings only on a
+            // click. Carry the normal Set action through dispatch and Undo.
+            Message::Rain(rain::Edit::ChooseEffect(effect)) => {
+                let mut p = self.wallpaper.effect().unwrap_or(&self.config.rain).clone();
+                p.enabled = effect.is_some();
+                if let Some(effect) = effect {
+                    p.effect = effect;
+                }
+                Message::Rain(rain::Edit::Set(p))
+            }
+            other => other,
+        };
         let message = if self.page == Page::Themes {
             direct::theme_preview(&message)
                 .map(Message::Profiles)
@@ -4567,6 +4580,9 @@ impl Settings {
             Message::ToggleSection(key) => {
                 if !self.open_sections.remove(key) {
                     self.open_sections.insert(key);
+                    if key == "weather-compare" {
+                        return navigation::reveal("weather-layout");
+                    }
                 }
             }
             Message::ToggleHelp(key) => {
@@ -8409,6 +8425,7 @@ mod tests {
     include!("settings/icon_packs_tests.rs");
     include!("settings/glance_off_tests.rs");
     include!("settings/looks_tests.rs");
+    include!("settings/visual_choice_tests.rs");
     include!("settings/edge_menu_tests.rs");
     include!("settings/comfort_tests.rs");
     include!("settings/dock_glass_tests.rs");
@@ -14236,7 +14253,7 @@ mod tests {
             drive_wallpaper(&mut app);
             assert_eq!(app.wallpaper.shown().image.as_deref(), Some(teal.as_path()));
             assert!(
-                app.wallpaper.shown().handle.is_some(),
+                app.wallpaper.picture(app.wallpaper_screen()).is_some(),
                 "the preview shows the selected picture"
             );
             let mut native = Native::new(size);

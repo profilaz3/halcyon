@@ -2087,6 +2087,88 @@ fn local_finish_preserves_weather_outside_the_music_pane() {
     }
 }
 
+/// Regenerate the effect picker from the same shader as the live preview.
+/// Capture at twice the typical display size with settings chosen to make
+/// the effect legible even when the chooser is only 100 pixels wide.
+#[test]
+#[ignore = "maintainer capture of the bundled Weather effects examples"]
+fn capture_weather_stills() {
+    use cosmic::iced::widget::{Shader, Stack};
+    use cosmic::widget::image as picture;
+    let root = std::path::PathBuf::from(std::env::var_os("HALCYON_WEATHER_STILLS").unwrap());
+    std::fs::create_dir_all(&root).unwrap();
+    let (w, h) = (264, 112);
+    let pixels = image::open(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/assets/looks/evening-wallpaper.jpg"
+    ))
+    .unwrap()
+    .resize_to_fill(w, h, image::imageops::FilterType::Lanczos3)
+    .into_rgba8();
+    let photo = picture::Handle::from_rgba(w, h, pixels.clone().into_raw());
+    let scene = gpu::Scene::new(crate::desktop::wallpaper::media::Pixels {
+        width: w,
+        height: h,
+        rgba: pixels.into_raw(),
+    });
+    let (w, h) = (w as f32, h as f32);
+    let mut ui = crate::native_test::Native::with_backend(Size::new(w, h), "wgpu");
+    for (name, effect) in [
+        ("none", None),
+        ("rain", Some(Effect::Rain)),
+        ("snow", Some(Effect::Snow)),
+        ("fog", Some(Effect::Fog)),
+        ("clouds", Some(Effect::Clouds)),
+        ("lens", Some(Effect::Lens)),
+    ] {
+        let mut view = Stack::<(), cosmic::Theme, cosmic::Renderer>::new()
+            .push(picture(photo.clone()).width(w).height(h));
+        if let Some(effect) = effect {
+            let mut p = Preferences {
+                enabled: true,
+                effect,
+                intensity: 94,
+                trails: 85,
+                size: 75,
+                mist: 40,
+                refraction: 90,
+                ..Default::default()
+            };
+            p.snow.density = 90;
+            p.snow.size = 76;
+            p.snow.opacity = 96;
+            p.fog.opacity = 86;
+            p.fog.height = 75;
+            p.clouds.coverage = 57;
+            p.clouds.softness = 38;
+            p.clouds.strength = 95;
+            p.validate().unwrap();
+            if effect == Effect::Lens {
+                scene.set_panes(gpu::Panes {
+                    rects: vec![[0.18, 0.12, 0.64, 0.76]],
+                    radius: 0.19,
+                    ..gpu::Panes::for_theme(&crate::config::Config::default())
+                });
+            }
+            let shader = Shader::new(gpu::Program {
+                scene: scene.clone(),
+                preferences: p,
+                running: false,
+                fixed_time: Some(6.),
+                fade: Default::default(),
+            });
+            view = view.push(shader.width(w).height(h));
+        }
+        let pixels = ui.render(view.width(w).height(h).into(), &cosmic::Theme::dark());
+        let frame = image::RgbaImage::from_raw(w as u32, h as u32, pixels).unwrap();
+        assert!(frame.pixels().all(|pixel| pixel[3] == 255));
+        let file = std::fs::File::create(root.join(format!("effect-{name}.jpg"))).unwrap();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(file, 94)
+            .encode_image(&image::DynamicImage::ImageRgba8(frame).into_rgb8())
+            .unwrap();
+    }
+}
+
 /// Regenerate the small Widget glass examples with the real pane renderer.
 /// Set HALCYON_GLASS_STILLS to an output directory and run this ignored test.
 /// The picker only draws these stills. One live shader stays on the large preview.

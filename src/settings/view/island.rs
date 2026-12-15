@@ -94,21 +94,55 @@ impl Settings {
                     Profile::Everything => "Include sound, network and device banners",
                 };
                 let active = Some(profile) == current;
+                // The presets build on each other. Keep shared sources in
+                // the same order, adding only the new groups at the end.
+                let mut symbols = vec![
+                    "audio-x-generic-symbolic",
+                    "alarm-symbolic",
+                    "battery-symbolic",
+                    "camera-web-symbolic",
+                ];
+                if profile != Profile::Essential {
+                    symbols.extend([
+                        "x-office-calendar-symbolic",
+                        "preferences-system-notifications-symbolic",
+                        "bluetooth-active-symbolic",
+                    ]);
+                }
+                if profile == Profile::Everything {
+                    symbols.extend([
+                        "audio-volume-high-symbolic",
+                        "network-wireless-signal-good-symbolic",
+                    ]);
+                }
+                let sources = row::with_children(
+                    symbols
+                        .into_iter()
+                        .map(|name| icon::from_name(name).symbolic(true).size(16).icon().into()),
+                )
+                .spacing(5)
+                .wrap();
                 let contents = column::with_children(vec![
                     split(
                         label(profile.name(), 15., FG),
                         label(if active { "✓" } else { "" }, 15., accent),
                     ),
+                    sources.into(),
                     label(description, 12., MUTED),
                 ])
-                .spacing(4);
+                .spacing(6);
                 button::custom(contents)
                     .id(cosmic::widget::Id::new(format!(
                         "island-profile-{}",
                         profile.name()
                     )))
-                    .name(profile.name())
-                    .padding([9, 11])
+                    .name(if active {
+                        format!("{}, selected", profile.name())
+                    } else {
+                        profile.name().to_string()
+                    })
+                    .description(description)
+                    .padding([8, 11])
                     .width(Length::Fill)
                     .class(profiles::tile_style(active, accent))
                     .selected(active)

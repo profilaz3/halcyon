@@ -355,6 +355,12 @@ impl Settings {
         ]
     }
 
+    // COSMIC may open Settings at 854 × 480 on a 1280 × 800 desktop.
+    // Use the spare width so the Undo bar never covers the transport.
+    pub(super) fn music_beside_controls(&self) -> bool {
+        self.window.height < 590. && self.content_width() >= 646. && !self.canvas_visible()
+    }
+
     pub(super) fn music_page(&self) -> Element<'_, Message> {
         let accent = self.settings_accent();
         let tools = &self.tools;
@@ -364,7 +370,16 @@ impl Settings {
         let sample = cards::recipe::paused_sample();
         let example = player.is_none()
             && !matches!(tools.feed, Some(crate::tools::music::Feed::Unavailable(_)));
-        let preview = cards::music(
+        let circle = self.config.music.visualizer.circle;
+        let mut size = self.tool_preview_size(Widget::Music);
+        let beside = self.music_beside_controls();
+        if beside {
+            size[1] = size[1].min((self.window.height - 280.).clamp(180., 270.));
+        } else if circle != crate::tools::visualizer::Circle::Off {
+            // Keep the entire example and its controls in the short window.
+            size[1] = size[1].min((self.window.height - 400.).clamp(200., 300.));
+        }
+        let preview = cards::music_visualized(
             cards::MusicView {
                 feed: if example { Some(&sample.0) } else { tools.feed.as_ref() },
                 player: if example { Some(&sample.1) } else { player },
@@ -381,7 +396,12 @@ impl Settings {
             &self.config,
             // The example's buttons do nothing.
             (!example).then_some(on_preview as fn(cards::Action) -> Message),
-            Some(self.tool_preview_size(Widget::Music)),
+            Some(size),
+            if example {
+                player_bins(circle)
+            } else {
+                [0.; crate::tools::visualizer::BINS]
+            },
         );
         // Follow names an app, so it survives the app's restarts.
         let preferred = self.config.music.player.as_deref().map(music::app_key);
@@ -452,12 +472,12 @@ impl Settings {
             choices
         };
         let mut own = Vec::new();
-        if example {
+        if example && !beside {
             own.push(self.sample_note("music-sample-note", None));
         }
         own.extend([
             group(Some("Player"), follow),
-            self.search_target("music-visualizers", self.visualizer_controls()),
+            self.visualizer_controls(),
             if let Some(recipe) = &self.config.recipes.music {
                 group(
                     Some("Personal widget"),
@@ -494,7 +514,27 @@ impl Settings {
                 |value| option(Widget::Music, "album_light", value),
             )],
         )));
-        self.widget_template(Widget::Music, "Music", Some(preview), own)
+        let picker = self.search_target("music-visualizers", self.player_style(beside));
+        let (setup, preview) = if beside {
+            let mut stage =
+                column::with_children(vec![self.widget_preview_stage(Widget::Music, preview)])
+                    .spacing(6);
+            if example {
+                stage = stage.push(self.sample_note("music-sample-note", None));
+            }
+            let split = row::with_children(vec![
+                container(picker).width(274.).into(),
+                container(stage)
+                    .width(Length::Fill)
+                    .id("desktop-scene")
+                    .into(),
+            ])
+            .spacing(14);
+            (split.into(), None)
+        } else {
+            (picker, Some(preview))
+        };
+        self.widget_template_with_setup(Widget::Music, "Music", Some(setup), preview, own)
     }
 
     fn player_row(
@@ -931,7 +971,137 @@ const MESSAGES_SAMPLE: &str = "your texts never appear in this preview.";
 const DEVICES_SAMPLE: &str =
     "Bluetooth and wireless devices, plus phones via KDE Connect or GSConnect.";
 
+fn player_bins(circle: crate::tools::visualizer::Circle) -> [f32; crate::tools::visualizer::BINS] {
+    use crate::tools::visualizer::Circle;
+    std::array::from_fn(|i| match circle {
+        Circle::Rings => 0.15 + (i / 12) as f32 * 0.19,
+        Circle::Dots => 0.1 + (i as f32 * 0.63).sin().abs() * 0.38,
+        _ => 0.1 + (i as f32 * 0.57).sin().abs().powf(3.) * 0.7,
+    })
+}
+
+/// One still frame per option. The circular styles replace the rectangular
+/// card, so the transport sits in the middle, with no cover behind it.
+fn player_sample<'a>(
+    circle: crate::tools::visualizer::Circle,
+    accent: Color,
+    height: f32,
+) -> Element<'a, Message> {
+    use crate::tools::visualizer::{Circle, drawing::Visual};
+    let play = || {
+        icon::from_name("media-playback-start-symbolic")
+            .size(14)
+            .icon()
+    };
+    let picture: Element<_> = if circle == Circle::Off {
+        let cover = gallery::cover(
+            cards::recipe::sample_art().clone(),
+            Length::Fixed(36.),
+            36.,
+            4.,
+        );
+        let controls = row::with_children(vec![
+            icon::from_name("media-skip-backward-symbolic")
+                .size(10)
+                .icon()
+                .into(),
+            play().into(),
+            icon::from_name("media-skip-forward-symbolic")
+                .size(10)
+                .icon()
+                .into(),
+        ])
+        .spacing(3)
+        .align_y(Alignment::Center);
+        container(
+            row::with_children(vec![cover, controls.into()])
+                .spacing(6)
+                .align_y(Alignment::Center),
+        )
+        .padding(4)
+        .class(cosmic::theme::Container::custom(|theme| {
+            cosmic::iced::widget::container::Style {
+                background: Some(surface_color(theme, BASE).into()),
+                border: Border::default().rounded(7.),
+                ..Default::default()
+            }
+        }))
+        .into()
+    } else {
+        let visual = cosmic::widget::canvas(Visual {
+            bins: player_bins(circle),
+            circle,
+            color: accent,
+            region: None,
+            backdrop: None,
+        })
+        .width(height)
+        .height(height);
+        cosmic::iced::widget::stack([
+            visual.into(),
+            container(play()).center_x(height).center_y(height).into(),
+        ])
+        .into()
+    };
+    container(picture)
+        .center_x(Length::Fill)
+        .center_y(height)
+        .into()
+}
+
 impl Settings {
+    fn player_style(&self, beside: bool) -> Element<'_, Message> {
+        use crate::tools::visualizer::Circle;
+        let p = self
+            .tools
+            .visualizer_draft
+            .as_ref()
+            .unwrap_or(&self.config.music.visualizer);
+        let styles = [
+            (Circle::Off, "Card", "music-style-card"),
+            (Circle::Bars, "Radial bars", "music-style-bars"),
+            (Circle::Dots, "Orbit dots", "music-style-dots"),
+            (Circle::Rings, "Pulse rings", "music-style-rings"),
+        ];
+        let choices = choices::strip(styles.map(|(circle, title, id)| {
+            let mut next = p.clone();
+            next.circle = circle;
+            choices::tile(
+                title,
+                id,
+                p.circle == circle,
+                Some(option(
+                    Widget::Music,
+                    "visualizer",
+                    serde_json::to_value(next).unwrap(),
+                )),
+                player_sample(
+                    circle,
+                    self.settings_accent(),
+                    if beside { 46. } else { 68. },
+                ),
+                108.,
+            )
+        }));
+        let hint = if p.circle == Circle::Off {
+            "Circular players react to sound. Nothing is recorded."
+        } else {
+            "Choose Card for album art and progress."
+        };
+        let picker = if beside {
+            column::with_children(vec![
+                label("Player style", BODY, FG),
+                choices,
+                label(hint, CAPTION, MUTED),
+            ])
+            .spacing(7)
+            .into()
+        } else {
+            group_row_state("Player style", hint, choices)
+        };
+        group(None, vec![picker])
+    }
+
     fn visualizer_controls(&self) -> Element<'_, Message> {
         use crate::tools::visualizer::Circle;
         let p = self
@@ -948,26 +1118,6 @@ impl Settings {
             )
         };
         let mut rows: Vec<Element<'_, Message>> = Vec::new();
-        rows.push(group_row(
-            "Around the cover",
-            "Moves with the sound. Nothing is recorded.",
-            segmented(
-            [
-                (Circle::Off, "None"),
-                (Circle::Bars, "Radial bars"),
-                (Circle::Dots, "Orbit dots"),
-                (Circle::Rings, "Pulse rings"),
-            ]
-            .into_iter()
-            .map(|(c, title)| {
-                let mut next = p.clone();
-                next.circle = c;
-                (title.into(), p.circle == c, Some(set(next)))
-            })
-            .collect(),
-            self.settings_accent(),
-            ),
-        ));
         let next = p.clone();
         rows.push(self.search_target(
             "music-spectrum",

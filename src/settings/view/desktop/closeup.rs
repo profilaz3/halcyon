@@ -604,29 +604,20 @@ impl Settings {
         .draft(draft)
     }
 
-    /// The picture's height: a band a little deeper than the bars on a top
-    /// or bottom edge; taller for a side, so the bar has length to show.
-    pub(super) fn bar_closeup_height(&self) -> f32 {
-        let editor = &self.desktop;
-        let Some(draft) = editor.current() else {
-            return 140.;
-        };
-        let look = Look::of(draft);
-        if !look.horizontal() {
-            return (self.content_width() * 0.42)
-                .clamp(220., 300.)
-                .min(self.preview_cap());
-        }
-        let shared: f32 = PanelKind::ALL
+    /// Keep the edge buttons under the pointer when the bar turns. Allow
+    /// for both bars even before they share an edge, so moving one to the
+    /// other never shifts the controls behind the Undo bar.
+    fn bar_closeup_height(&self) -> f32 {
+        let depth: f32 = PanelKind::ALL
             .into_iter()
-            .filter(|kind| *kind != editor.selected)
-            .filter_map(|kind| editor.draft(kind))
-            .filter(|other| other.listed())
-            .map(|other| Look::of(other))
-            .filter(|other| other.anchor == look.anchor)
-            .map(|other| other.depth())
+            .filter_map(|kind| self.desktop.draft(kind))
+            .filter(|bar| bar.listed())
+            .map(|bar| Look::of(bar).depth())
             .sum();
-        (look.depth() + shared + 76.).clamp(112., 168.)
+        (self.window.height * 0.21)
+            .clamp(112., 192.)
+            .max((depth + 10.).min(168.))
+            .min(self.preview_cap())
     }
 
     pub(super) fn bar_closeup(&self) -> Element<'_, Message> {

@@ -1,6 +1,6 @@
 //! Islands and Blend into wallpaper both need the Islands panel. This is the
 //! single place that says whether it is running and, if not, the one next step.
-//! Diagnostics and rechecks live in App settings › Updates, not here.
+//! Full diagnostics live in App settings › Updates.
 use super::*;
 use crate::desktop::islands::{CompatibilityStatus, Installation, Provenance};
 use crate::settings::updates::Message as Update;
@@ -137,6 +137,13 @@ impl Settings {
             Host::SignIn => ("Sign-in needed", self.settings_accent()),
             Host::Checking => ("Checking", MUTED),
             Host::Switching => ("Preparing", MUTED),
+            Host::Unavailable(_) if self.opened_islands_setup() => {
+                if matches!(self.desktop.islands.installation, Installation::Absent) {
+                    ("Not installed", WARN)
+                } else {
+                    ("Unavailable", WARN)
+                }
+            }
             Host::Unavailable(_) if self.page == Page::ActivityIsland => ("Optional", MUTED),
             Host::Failed(_) | Host::Unavailable(_) => ("Needs attention", WARN),
         };
@@ -185,6 +192,13 @@ impl Settings {
             .width(Length::Fill)
             .class(cosmic::theme::Container::Card)
             .into()
+    }
+
+    // The applet works independently of the optional panel. Show its
+    // installation details only when someone explicitly opens panel setup.
+    fn opened_islands_setup(&self) -> bool {
+        self.page == Page::ActivityIsland
+            && self.search_selected == Some(crate::settings::navigation::ISLANDS_PANEL)
     }
 
     fn host_instructions(&self, switch_hint: &str) -> Option<Element<'_, Message>> {
@@ -288,6 +302,16 @@ impl Settings {
                     ],
                 )]
             }
+            Host::Unavailable(reason) if self.opened_islands_setup() => vec![
+                label(reason, 12., FG),
+                actions(vec![
+                    button::standard("Check again")
+                        .id("islands-check-setup".into())
+                        .on_press(update(Panel::Recheck))
+                        .into(),
+                    help(),
+                ]),
+            ],
             Host::Unavailable(_) if self.page == Page::ActivityIsland => vec![split(
                 label("Activity island works on the standard top panel. Floating groups need the Islands panel.", 12., MUTED),
                 help(),

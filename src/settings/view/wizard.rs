@@ -213,12 +213,13 @@ fn picker<'a>(
             } else {
                 MUTED
             };
-            button::custom(label(title, 12., ink))
+            let corner = choices::corner(message.as_ref());
+            button::custom(choices::option(title, ink, corner))
                 .name(title)
                 .id(cosmic::widget::Id::new(id))
                 .class(nav_style(selected, accent))
                 .selected(selected)
-                .padding([6, 10])
+                .padding([6, if corner.is_some() { 5 } else { 10 }])
                 .on_press_maybe(message)
                 .into()
         })
@@ -865,35 +866,21 @@ impl Settings {
         let starter = wizard
             .look
             .is_some_and(|id| crate::desktop::profiles::STARTER_THEMES.contains(&id));
-        let source = wizard.look.and_then(|id| {
-            let preset = self.profiles.presets().iter().find(|p| p.id == id)?;
-            (preset.profile.panel.is_some() || preset.profile.dock.is_some())
-                .then_some(preset.profile.name.as_str())
-        });
+        let preset = wizard
+            .look
+            .and_then(|id| self.profiles.presets().iter().find(|p| p.id == id))
+            .filter(|p| p.profile.panel.is_some() || p.profile.dock.is_some());
+        let source = preset.map(|p| p.profile.name.as_str());
         let accent = self.settings_accent();
-        let mut controls = vec![picker(
-            vec![
-                (
-                    "Keep mine",
-                    keep,
-                    Some(go(Step::KeepBars(true))),
-                    "wizard-bars-keep".into(),
-                ),
-                (
-                    if starter {
-                        "Match theme colors"
-                    } else if source.is_some() {
-                        "Use look and edit"
-                    } else {
-                        "Customize"
-                    },
-                    !keep,
-                    Some(go(Step::KeepBars(false))),
-                    "wizard-bars-custom".into(),
-                ),
-            ],
-            accent,
-        )];
+        let config = self.wizard_preview_config(wizard);
+        let custom = if starter {
+            "Match theme colors"
+        } else if source.is_some() {
+            "Use look and edit"
+        } else {
+            "Customize"
+        };
+        let mut controls = vec![self.wizard_bar_choices(wizard, preset, &config, keep, custom)];
         if keep {
             controls.push(group(
                 None,
@@ -915,7 +902,7 @@ impl Settings {
             ));
         } else {
             let shapes = |current: Shape, part: &'static str, message: fn(Shape) -> Step| {
-                picker(
+                let options = picker(
                     Shape::ALL
                         .into_iter()
                         .map(|candidate| {
@@ -928,7 +915,14 @@ impl Settings {
                         })
                         .collect(),
                     accent,
-                )
+                );
+                row::with_children(vec![
+                    container(detail("Corners", "")).width(Length::Fill).into(),
+                    focus::control(Some("Corners".into()), None, options),
+                ])
+                .align_y(Alignment::Center)
+                .spacing(6)
+                .into()
             };
             let islands_ready =
                 wizard.islands_available && self.desktop.islands.installation.installed();
@@ -962,11 +956,7 @@ impl Settings {
                             accent,
                         ),
                     ),
-                    group_row(
-                        "Corners",
-                        "",
-                        shapes(bars.panel_shape, "panel", Step::PanelShape),
-                    ),
+                    shapes(bars.panel_shape, "panel", Step::PanelShape),
                 ],
             ));
             if !islands_ready {
@@ -975,11 +965,7 @@ impl Settings {
             controls.push(group(
                 Some("Dock"),
                 vec![
-                    group_row(
-                        "Corners",
-                        "",
-                        shapes(bars.dock_shape, "dock", Step::DockShape),
-                    ),
+                    shapes(bars.dock_shape, "dock", Step::DockShape),
                     group_row(
                         "Floating",
                         "",
@@ -1028,7 +1014,7 @@ impl Settings {
         }
         super::adaptive::columns(
             column::with_children(vec![
-                self.wizard_bars_preview(wizard),
+                self.wizard_bars_preview(wizard, &config),
                 words(
                     match (keep, source) {
                         (true, _) => "Current layout".to_owned(),
@@ -1125,10 +1111,90 @@ impl Settings {
         }
     }
 
+    fn wizard_bar_choices<'a>(
+        &'a self,
+        wizard: &Wizard,
+        preset: Option<&Preset>,
+        config: &Config,
+        keep: bool,
+        custom: &'static str,
+    ) -> Element<'a, Message> {
+        use super::desktop::{miniature, paint};
+        let installed = self.desktop.islands.installation.installed();
+        let inline = self.window.height < 740.;
+        let height = if inline { 26. } else { 54. };
+        let wallpaper = self.wizard_wallpaper(wizard);
+        // The wallpaper is always the same on this step. Only the bars change.
+        let choice = |title, id, current: bool| {
+            let picture = if !current && preset.is_none() {
+                container(
+                    icon::from_name("preferences-system-symbolic")
+                        .size(22)
+                        .icon(),
+                )
+                .center_x(Length::Fill)
+                .center_y(height)
+                .into()
+            } else {
+                let paint = if current {
+                    paint::Bars::current(&self.config, installed, self.desktop.bar_colors)
+                } else {
+                    paint::Bars::new(config, installed)
+                };
+                let bars = PanelKind::ALL.into_iter().filter_map(|kind| {
+                    let draft = self.desktop.draft(kind)?;
+                    if current {
+                        return Some(miniature::Bar::from_draft(draft, paint));
+                    }
+                    let mut bar = if keep {
+                        Wizard::look_bar(draft.clone(), preset, installed)
+                    } else {
+                        wizard.preview_bar(draft.clone(), preset, installed)
+                    };
+                    if let Some(preset) = preset {
+                        super::profiles::preview_bar_color(&mut bar, &preset.profile);
+                    }
+                    Some(miniature::Bar::from_draft(&bar, paint))
+                });
+                miniature::scene(wallpaper.clone(), height, bars)
+            };
+            let width = if inline {
+                Length::Fixed(40.)
+            } else {
+                Length::Fill
+            };
+            choices::illustrated(
+                title,
+                id,
+                keep == current,
+                Some(go(Step::KeepBars(current))),
+                container(picture).width(width).into(),
+                if inline && current {
+                    Length::FillPortion(3)
+                } else if inline {
+                    Length::FillPortion(4)
+                } else {
+                    Length::Fill
+                },
+                inline,
+            )
+        };
+        row::with_children(vec![
+            choice("Keep mine", "wizard-bars-keep", true),
+            choice(custom, "wizard-bars-custom", false),
+        ])
+        .spacing(6)
+        .into()
+    }
+
     /// The dock and panel close up on the chosen look's wallpaper, as they
     /// will look, each named so the picture reads at a glance.
-    fn wizard_bars_preview<'a>(&'a self, wizard: &'a Wizard) -> Element<'a, Message> {
-        let style = self.wizard_bar_style(wizard, &self.wizard_preview_config(wizard));
+    fn wizard_bars_preview<'a>(
+        &'a self,
+        wizard: &'a Wizard,
+        config: &Config,
+    ) -> Element<'a, Message> {
+        let style = self.wizard_bar_style(wizard, config);
         let picture = self.bars_sample(
             self.wizard_bar_drafts(wizard),
             style,

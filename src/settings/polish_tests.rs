@@ -2530,7 +2530,7 @@ fn wallpaper_folder_refresh_and_frosted_rows() {
     let mut native = crate::native_test::Native::new(size);
     capture_both(&app, &mut native, "wallpaper-folder-settled");
     assert_eq!(app.wallpaper.source_problem(), None);
-    assert!(app.wallpaper.shown().handle.is_some());
+    assert!(app.wallpaper.picture(app.wallpaper_screen()).is_some());
     // The refresh a cosmic-bg state write (or the watch starting over)
     // sends, seen before its background work finishes.
     for round in 0..3 {
@@ -2538,7 +2538,10 @@ fn wallpaper_folder_refresh_and_frosted_rows() {
         let mut native = crate::native_test::Native::new(size);
         capture_both(&app, &mut native, &format!("wallpaper-folder-refreshed-{round}"));
         assert_eq!(app.wallpaper.source_problem(), None, "no banner");
-        assert!(app.wallpaper.shown().handle.is_some(), "no Loading…");
+        assert!(
+            app.wallpaper.picture(app.wallpaper_screen()).is_some(),
+            "no Loading…"
+        );
         settle_settings(&mut app, task);
     }
     let mut native = crate::native_test::Native::new(size);

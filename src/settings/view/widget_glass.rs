@@ -538,16 +538,10 @@ impl Settings {
                 Handle::from_rgba(image.width(), image.height(), image.into_raw())
             })
         };
-        let handle = self
-            .wallpaper
-            .shown()
-            .handle
-            .as_ref()
-            .filter(|h| matches!(h, Handle::Rgba { .. }))
-            .unwrap_or_else(fallback);
-        // Wallpaper previews are already fitted to a 16:9 screen. Give
-        // the photo and the refracting pane exactly the same frame.
+        // The wallpaper and refracting pane share the sample's exact frame.
         let h = (w * 9. / 16.).max(186.);
+        let picture = self.wallpaper.picture([w, h]);
+        let handle = picture.as_ref().unwrap_or_else(fallback);
         let cw = (w - 40.).min(472.);
         let ch = (h - 42.).min(212.);
         let mut cfg = self.config.clone();

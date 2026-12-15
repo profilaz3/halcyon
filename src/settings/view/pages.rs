@@ -510,7 +510,16 @@ impl Settings {
         } else {
             None
         };
-        let mut controls = vec![self.weather_layout_controls()];
+        let size = self
+            .config
+            .widget_sizes
+            .get("weather")
+            .copied()
+            .unwrap_or(crate::widget_presentation::WEATHER_SIZE);
+        // After setup the layout choices are the previews. Avoid repeating
+        // the active forecast above them, especially in small windows.
+        let inline = setup.is_none() && !self.canvas_visible();
+        let mut controls = vec![self.weather_layout_controls(size, inline)];
         controls.extend(place);
         controls.push(
             self.page_settings_advanced(
@@ -535,120 +544,142 @@ impl Settings {
                 ],
             ),
         );
-        // The desktop's latest reading for the city, when there is one;
-        // otherwise made-up conditions, which say so and how to see yours.
-        let size = self
-            .config
-            .widget_sizes
-            .get("weather")
-            .copied()
-            .unwrap_or(crate::widget_presentation::WEATHER_SIZE);
-        let preview = match &self.weather_reading.snapshot {
-            Some(reading) => {
-                crate::app::settings_weather_reading_sized(&self.config, reading, size)
-            }
-            None => {
-                controls.insert(
-                    0,
-                    self.sample_note(
-                        "weather-preview-note",
-                        Some(if self.config.location.is_none() {
-                            "choose a city to see your forecast."
-                        } else {
-                            "your weather shows here once the desktop has checked it."
-                        }),
-                    ),
-                );
-                crate::app::settings_weather_preview_sized(&self.config, size)
-            }
-        };
-        let height = if setup.is_some() {
-            // Leave room for Location, including Units, and the sample label.
-            (self.window.height - 410.).clamp(120., 220.)
-        } else {
-            220.
-        };
-        let preview = Some(super::sample::fit_sized(
-            preview.map(|_| Message::Preview),
-            size,
-            height,
-        ));
+        if !inline && let Some(note) = self.weather_sample_note() {
+            controls.insert(0, note);
+        }
+        let preview = (!inline).then(|| {
+            let card = match &self.weather_reading.snapshot {
+                Some(reading) => {
+                    crate::app::settings_weather_reading_sized(&self.config, reading, size)
+                }
+                None => crate::app::settings_weather_preview_sized(&self.config, size),
+            };
+            let height = if setup.is_some() {
+                // Leave room for Location, including Units, and the sample label.
+                (self.window.height - 410.).clamp(120., 220.)
+            } else {
+                (self.window.height - 466.).clamp(116., 220.)
+            };
+            super::sample::fit_sized(card.map(|_| Message::Preview), size, height)
+        });
         self.widget_template_with_setup(Widget::Weather, "Weather", setup, preview, controls)
     }
 
-    fn weather_layout_controls(&self) -> Element<'_, Message> {
+    // The example label belongs directly below the picture it describes.
+    fn weather_sample_note(&self) -> Option<Element<'_, Message>> {
+        self.weather_reading.snapshot.is_none().then(|| {
+            self.sample_note(
+                "weather-preview-note",
+                Some(if self.config.location.is_none() {
+                    "choose a city to see your forecast."
+                } else {
+                    "your weather shows here once the desktop has checked it."
+                }),
+            )
+        })
+    }
+
+    fn weather_layout_controls(&self, size: [f32; 2], inline: bool) -> Element<'_, Message> {
         use crate::config::WeatherLayout;
         let prefs = self.config.weather;
         let custom = self.config.recipes.weather.as_ref();
-        let classic = prefs.layout == WeatherLayout::Classic
-            || (prefs.layout == WeatherLayout::Saved && custom.is_none());
-        let mut choices = vec![
-            (
-                "Classic".into(),
-                classic,
-                Some(Message::WeatherLayout(WeatherLayout::Classic)),
-            ),
-            (
-                "Outlook".into(),
-                prefs.layout == WeatherLayout::Outlook,
-                Some(Message::WeatherLayout(WeatherLayout::Outlook)),
-            ),
+        let selected = match prefs.layout {
+            WeatherLayout::Saved if custom.is_none() => WeatherLayout::Classic,
+            value => value,
+        };
+        let compare = self.open_sections.contains("weather-compare");
+        // The same renderer, size and reading for each choice. Expanding the
+        // comparison enlarges these buttons instead of duplicating the cards.
+        let mut config = self.config.clone();
+        let mut sample = |layout, title, id| {
+            config.weather.layout = layout;
+            let height = if compare {
+                size[1].clamp(144., 220.)
+            } else if inline {
+                (self.window.height - 371.).clamp(94., 126.)
+            } else if self.window.height < 700. {
+                76.
+            } else {
+                112.
+            };
+            let card = match &self.weather_reading.snapshot {
+                Some(reading) => crate::app::settings_weather_reading_sized(&config, reading, size),
+                None => crate::app::settings_weather_preview_sized(&config, size),
+            };
+            let sample = super::sample::fit_sized(card.map(|_| Message::Preview), size, height);
+            choices::tile(
+                title,
+                id,
+                selected == layout,
+                Some(Message::WeatherLayout(layout)),
+                if inline && selected == layout {
+                    // Only the chosen card runs the user's glass effect.
+                    let width = size[0] * (height / size[1].max(1.)).min(1.);
+                    self.widget_stage(
+                        self.config.widget_host(Widget::Weather),
+                        sample,
+                        Some(width),
+                    )
+                } else if inline {
+                    self.preview_stage_padded(sample, super::preview::CARD_PAD)
+                } else {
+                    container(sample)
+                        .center_x(Length::Fill)
+                        .center_y(height)
+                        .into()
+                },
+                Length::Fill,
+            )
+        };
+        let mut layouts = vec![
+            sample(WeatherLayout::Classic, "Classic", "weather-layout-classic"),
+            sample(WeatherLayout::Outlook, "Outlook", "weather-layout-outlook"),
         ];
         if custom.is_some() {
-            choices.push((
-                "My design".into(),
-                prefs.layout == WeatherLayout::Saved,
-                Some(Message::WeatherLayout(WeatherLayout::Saved)),
+            layouts.push(sample(
+                WeatherLayout::Saved,
+                "My design",
+                "weather-layout-saved",
             ));
         }
-        let compare = self.open_sections.contains("weather-compare");
-        let description = if classic {
-            "Current conditions, humidity, wind and the daily forecast.".to_owned()
-        } else if prefs.layout == WeatherLayout::Outlook {
-            "Current conditions and today’s range, with a forecast on larger widgets.".to_owned()
+        // Keep two enlarged cards side by side on a compact screen if
+        // each can still show at least four fifths of its natural width.
+        let stack = compare && self.content_width() < (0.8 * size[0] + 24.) * layouts.len() as f32;
+        let layouts: Element<'_, Message> = if stack {
+            column::with_children(layouts).spacing(8).into()
         } else {
-            custom.map(|recipe| recipe.name.clone()).unwrap_or_default()
+            row::with_children(layouts).spacing(8).into()
         };
-        let mut items = vec![
-            segmented(choices, self.settings_accent()),
-            label(description, 12., MUTED),
+        let layouts = if inline {
+            container(layouts)
+                .id("desktop-scene")
+                .width(Length::Fill)
+                .into()
+        } else {
+            layouts
+        };
+        let description = match selected {
+            WeatherLayout::Classic => "Conditions, wind, humidity and a daily forecast.",
+            WeatherLayout::Outlook => "Today’s range and a forecast when space allows.",
+            WeatherLayout::Saved => custom.map_or("", |recipe| recipe.name.as_str()),
+        };
+        let header = split(
+            detail("Widget layout", description),
             button::text(if compare {
-                "Hide comparison"
+                "Smaller previews"
             } else {
-                "Compare layouts"
+                "Larger previews"
             })
             .id("weather-compare".into())
             .on_press(Message::ToggleSection("weather-compare"))
             .into(),
-        ];
-        if compare {
-            let size = [540., 180.];
-            let mut examples = Vec::new();
-            for (name, layout) in [
-                ("Classic", WeatherLayout::Classic),
-                ("Outlook", WeatherLayout::Outlook),
-            ] {
-                let mut config = self.config.clone();
-                config.weather.layout = layout;
-                let card = match &self.weather_reading.snapshot {
-                    Some(reading) => {
-                        crate::app::settings_weather_reading_sized(&config, reading, size)
-                    }
-                    None => crate::app::settings_weather_preview_sized(&config, size),
-                };
-                examples.push(
-                    column::with_children(vec![
-                        label(name, 14., FG),
-                        super::sample::fit_sized(card.map(|_| Message::Preview), size, 180.),
-                    ])
-                    .spacing(4)
-                    .width(Length::Fill)
-                    .into(),
-                );
-            }
-            items.push(column::with_children(examples).spacing(12).into());
+        );
+        let mut items = vec![header, layouts];
+        if inline {
+            items.extend(self.weather_sample_note());
         }
         if prefs.layout == WeatherLayout::Outlook {
+            let mut options = Vec::new();
             for (name, part, on) in [
                 (
                     "Condition artwork",
@@ -666,15 +697,19 @@ impl Settings {
                     prefs.outlook_forecast,
                 ),
             ] {
-                items.push(split(
+                options.push(split(
                     label(name, 14., FG),
                     container(toggler(on).on_toggle(move |v| Message::WeatherOutlookPart(part, v)))
                         .id(cosmic::widget::Id::new(format!("weather-{}", part.key())))
                         .into(),
                 ));
             }
+            items.push(group(None, options));
         }
-        self.search_target("weather-layout", group(Some("Widget layout"), items))
+        self.search_target(
+            "weather-layout",
+            column::with_children(items).spacing(8).into(),
+        )
     }
 
     pub(super) fn projects_page(&self) -> Element<'_, Message> {

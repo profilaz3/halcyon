@@ -34,6 +34,9 @@ pub static RULES: [KeyRule; 2] = [
     },
 ];
 
+pub(crate) const MISSING: &str = "The Islands panel isn’t installed. Reinstall the Halcyon package, \
+    then choose “Switch at next sign-in” under Activity island.";
+
 #[derive(Debug, PartialEq)]
 enum InactiveReason {
     NotInstalled,
@@ -45,9 +48,7 @@ enum InactiveReason {
 impl InactiveReason {
     fn message(&self) -> &'static str {
         match self {
-            Self::NotInstalled => {
-                "The Islands panel isn’t installed. Reinstall Halcyon from the same place you got it, then sign out and back in. The standard dock and panel remain available."
-            }
+            Self::NotInstalled => MISSING,
             Self::Disabled => {
                 "The Islands panel is turned off. Run halcyon-islands enable, then sign out and back in."
             }

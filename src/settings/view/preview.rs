@@ -2,7 +2,7 @@
 //! the cached wallpaper is decoded by the existing background worker.
 use super::*;
 
-const CARD_PAD: u16 = 14;
+pub(super) const CARD_PAD: u16 = 14;
 
 impl Settings {
     pub(super) fn widget_preview_stage<'a>(
@@ -10,23 +10,33 @@ impl Settings {
         widget: Widget,
         card: Element<'a, Message>,
     ) -> Element<'a, Message> {
-        // Markets shares a row with its controls. Let its column determine the
-        // wallpaper crop, even when the row reflows under a larger text size.
-        let (card, strip): (Element<'a, Message>, _) = if widget == Widget::Markets {
-            const LIMIT: f32 = 360.;
-            (
-                container(container(card).max_width(LIMIT))
+        // A preview beside its controls needs the column's wallpaper crop,
+        // including when a larger text size changes the available width.
+        let beside =
+            widget == Widget::Markets || (widget == Widget::Music && self.music_beside_controls());
+        self.widget_stage(widget, card, beside.then_some(360.))
+    }
+    /// A thumbnail column can be wider than the actual card. Limit its
+    /// refraction to the card while using the entire column to crop the photo.
+    pub(super) fn widget_stage<'a>(
+        &'a self,
+        widget: Widget,
+        card: Element<'a, Message>,
+        column_limit: Option<f32>,
+    ) -> Element<'a, Message> {
+        let (card, strip): (Element<'a, Message>, _) = match column_limit {
+            Some(card_limit) => (
+                container(container(card).max_width(card_limit))
                     .center_x(Length::Fill)
                     .into(),
-                profiles::Strip::Column { card_limit: LIMIT },
-            )
-        } else {
-            (
+                profiles::Strip::Column { card_limit },
+            ),
+            None => (
                 card,
                 profiles::Strip::Page {
                     width: self.content_width(),
                 },
-            )
+            ),
         };
         let glass = self.profiles.home_image().and_then(|handle| {
             profiles::card_layer(handle, &self.config, widget, strip, CARD_PAD as f32)

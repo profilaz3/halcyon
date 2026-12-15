@@ -98,10 +98,9 @@ on the user's OS policy. Store search discovery is separate from system updates;
 AppStream metadata and icons are provided, but a native Store search trial has not
 been claimed by this deployment work.
 
-Since 0.5, the main package includes Islands and Penumbra. Open **Desktop →
-Dock & panel**, set **Shape** to **Islands** and choose **Switch at next
-sign-in** to use the included panel component. No additional download or administrator prompt is needed. Log out
-and back in when convenient; activation does not restart the running panel.
+Since 0.5, the main package includes Islands and Penumbra. To use floating
+groups, [switch to the Islands panel](#the-islands-panel) at your next sign-in.
+The switch needs no additional download or administrator prompt.
 
 Existing split installations migrate automatically through an empty transition
 package. App and panel updates arrive together. Enabled users retain their
@@ -185,9 +184,10 @@ When the card says the switch is ready, sign out and back in. Open **Panel
 layout** from Home and select the **Islands** shape. If you chose that shape
 during setup, the wizard saves it and offers the same switch on its final screen.
 
-If **Dock and panel** says the Islands panel isn't installed, reinstall Halcyon
-from the same place you got it. The main package includes the Islands panel.
-Reopen **Home** to see the next action for your installation.
+If the panel is missing, select **Islands…** under **Shape** on the Dock or
+Panel page. Reinstall the main Halcyon package, then choose **Check again** on
+the Activity island page. When Halcyon confirms compatibility, choose **Switch
+at next sign-in**.
 
 ### Separate companion in earlier releases
 

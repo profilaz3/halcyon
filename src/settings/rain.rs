@@ -165,6 +165,7 @@ pub enum Edit {
     },
     RemoveFinish,
     LinkFinish(crate::drawer::Widget, Option<u32>),
+    ChooseEffect(Option<Effect>),
     Set(Preferences),
     Draft(Preferences),
     Commit,

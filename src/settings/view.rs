@@ -5,6 +5,7 @@ mod calendar;
 mod calendar_system;
 mod canvas;
 mod changes;
+mod choices;
 mod clock_gallery;
 mod clock_stage;
 mod color_well;
@@ -385,28 +386,12 @@ fn segmented_group<'a>(
         .into_iter()
         .map(|(title, selected, message)| {
             let id = match &message {
-                Some(Message::WeatherLayout(layout)) => cosmic::widget::Id::new(match layout {
-                    crate::config::WeatherLayout::Classic => "weather-layout-classic",
-                    crate::config::WeatherLayout::Outlook => "weather-layout-outlook",
-                    crate::config::WeatherLayout::Saved => "weather-layout-saved",
-                }),
                 Some(Message::DesktopEditor(crate::settings::desktop::Message::RadiusChoice(
                     radius,
                 ))) => cosmic::widget::Id::new(format!("native-bar-radius-{radius}")),
-                Some(Message::DesktopEditor(
-                    crate::settings::desktop::Message::Islands(
-                        crate::settings::desktop::islands::Edit::Enabled(true),
-                    )
-                    | crate::settings::desktop::Message::PanelStyle(
-                        crate::settings::desktop::PanelStyle::Islands,
-                    ),
-                )) => cosmic::widget::Id::new("native-islands-style"),
-                Some(Message::DesktopEditor(crate::settings::desktop::Message::PanelStyle(
-                    crate::settings::desktop::PanelStyle::Compact,
-                ))) => cosmic::widget::Id::new("native-shape-compact"),
-                Some(Message::DesktopEditor(crate::settings::desktop::Message::PanelStyle(
-                    crate::settings::desktop::PanelStyle::FullWidth,
-                ))) => cosmic::widget::Id::new("native-shape-full"),
+                Some(Message::DesktopEditor(crate::settings::desktop::Message::Islands(
+                    crate::settings::desktop::islands::Edit::Enabled(true),
+                ))) => cosmic::widget::Id::new("native-islands-style"),
                 Some(Message::Rain(crate::settings::rain::Edit::GlassTab(tab))) => {
                     cosmic::widget::Id::new(format!("widget-glass-tab-{tab:?}").to_lowercase())
                 }
@@ -431,11 +416,17 @@ fn segmented_group<'a>(
             } else {
                 MUTED
             };
-            button::custom(label(title, 12., ink))
+            let corner = choices::corner(message.as_ref());
+            button::custom(choices::option(&title, ink, corner))
                 .id(id)
+                .name(if selected && corner.is_some() {
+                    format!("{title}, selected")
+                } else {
+                    title
+                })
                 .class(nav_style(selected, accent))
                 .selected(selected)
-                .padding([6, 12])
+                .padding([6, if corner.is_some() { 8 } else { 12 }])
                 .on_press_maybe(message)
                 .into()
         })

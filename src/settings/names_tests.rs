@@ -334,7 +334,7 @@ fn activity_island_has_one_name_apart_from_the_islands_shape() {
     native_reveal(&app, &mut native, "native-islands-style");
     native.text_bounds(
         app.settings_view(),
-        "Islands groups applets into floating sections.",
+        "Islands split the bar into floating groups.",
     );
     native_click_text(&mut app, &mut native, "Activity island settings");
     assert_eq!(app.page, Page::ActivityIsland);

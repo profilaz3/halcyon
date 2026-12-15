@@ -1723,9 +1723,18 @@ impl Settings {
         let looks = self.page == Page::DesktopProfiles;
         // Leave room for navigation, the setup title, comparison controls,
         // caption and fixed actions in the minimum-height native window.
+        let reserved = if looks && self.previewing_starter_theme() {
+            // Starters have a single caption instead of the facts below the
+            // picture. Use that space for a legible desktop on short screens.
+            346.
+        } else if looks {
+            430.
+        } else {
+            390.
+        };
         let height = self
             .stage_height()
-            .min((self.window.height - if looks { 430. } else { 390. }).max(160.));
+            .min((self.window.height - reserved).max(160.));
         let now = editor.showing_now();
         let mut content = Vec::new();
         let choices = row::with_children(vec![
@@ -1805,7 +1814,7 @@ impl Settings {
                         } else {
                             "Replaces your widget layout. Use Undo to bring it back."
                         }
-                    } else if editor.offers_signature_layout() {
+                    } else if editor.profile().is_some_and(|profile| self.review_layout(profile).is_some()) {
                         "Select Widget layout to preview this theme’s arrangement."
                     } else {
                         "Your widgets, dock and panel stay in place. Select Now to compare."
@@ -2312,6 +2321,20 @@ impl Settings {
         )
     }
 
+    fn review_layout(
+        &self,
+        profile: &crate::desktop::profiles::Profile,
+    ) -> Option<(
+        crate::settings::profiles::signature::Arrangement,
+        crate::settings::profiles::signature::Area,
+    )> {
+        let layout = self.profiles.arrangement()?;
+        let area = self
+            .profiles
+            .signature_area(self.placement.preview_snapshot());
+        (layout.fits(area) || profile.has(Domain::WidgetLayout)).then_some((layout, area))
+    }
+
     /// Selected themes also offer an opt-in widget layout. Counts and restrictions come
     /// from the same plan that gates Apply; an omitted domain stays untouched.
     /// Each part is a chip with what the look sets in it; pointing at one
@@ -2323,10 +2346,7 @@ impl Settings {
     ) -> Element<'a, Message> {
         let editor = &self.profiles;
         let plan = editor.plan();
-        let arrangement = editor.arrangement().and_then(|layout| {
-            let area = editor.signature_area(self.placement.preview_snapshot());
-            (layout.fits(area) || profile.has(Domain::WidgetLayout)).then_some((layout, area))
-        });
+        let arrangement = self.review_layout(profile);
         let optional = arrangement.is_some();
         let mut domains = profile.domains();
         let on_count = domains.iter().filter(|d| editor.included(**d)).count();
@@ -2348,7 +2368,16 @@ impl Settings {
             .into(),
         ];
         let shortcuts = looks::part_choices(&domains, editor.installed.constellations);
-        if !self.previewing_starter_theme() && shortcuts.len() > 1 {
+        if self.page == Page::DesktopProfiles
+            && self.previewing_starter_theme()
+            && editor.installed.constellations
+            && profile.has(Domain::Appearance)
+            && profile.has(Domain::Wallpaper)
+            && let Selection::Preset(id) = editor.selection()
+            && let Some(preset) = editor.presets().iter().find(|p| p.id == *id)
+        {
+            rows.insert(0, self.constellation_choices(preset));
+        } else if !self.previewing_starter_theme() && shortcuts.len() > 1 {
             use crate::settings::profiles::Parts;
             let choices = shortcuts.into_iter();
             let current = choices.clone().find(|choice| {
@@ -2462,7 +2491,7 @@ impl Settings {
                 .spacing(10)
                 .align_y(Alignment::Center),
             )
-            .class(tile_style(on, accent))
+            .class(nav_style(on, accent))
             .selected(on)
             .padding(if short { [5, 10] } else { [6, 10] })
             .width(Length::Fill)
@@ -2983,7 +3012,13 @@ impl Settings {
                     }
                     (_, 1) => "Apply look".into(),
                     (on, total) if on == total => format!("Apply all {total} parts"),
-                    (on, total) => format!("Apply {on} of {total} parts"),
+                    (on, total) => {
+                        // An optional arrangement is listed even before the
+                        // user includes it in the profile. Count it once.
+                        let optional = !profile.has(Domain::WidgetLayout)
+                            && self.review_layout(profile).is_some();
+                        format!("Apply {on} of {} parts", total + usize::from(optional))
+                    }
                 }
             }
             _ => "Apply look".into(),

@@ -15,6 +15,7 @@ mod applets;
 pub(in crate::settings) use applets::{GESTURES, POPUPS_NOTE};
 pub(super) mod host;
 mod islands;
+pub(super) mod miniature;
 mod panel;
 pub(super) mod paint;
 mod penumbra;
@@ -237,7 +238,9 @@ impl Settings {
             parts.push(self.scene_frame(self.bar_closeup(), ""));
         }
         parts.push(self.desktop_dock_page());
-        column::with_children(parts).spacing(20).into()
+        column::with_children(parts)
+            .spacing(if self.window.height < 560. { 10 } else { 20 })
+            .into()
     }
     /// Scrolling part of the Dock & Panel page: states, then the controls.
     pub(super) fn desktop_dock_page(&self) -> Element<'_, Message> {
@@ -323,11 +326,7 @@ impl Settings {
         // One page, no tabs: its shape, how it looks, where it sits, what it
         // holds. A missing or unhealthy host must not hide a saved Islands
         // shape or the way back to the bar.
-        let plain = draft.islands().known().is_some_and(|islands| !islands.enabled);
-        if !plain {
-            items.push(self.islands_section(draft));
-        }
-        items.push(self.bar_position(draft, plain));
+        items.push(self.bar_position(draft));
         items.push(self.bar_style(draft));
         if editor.selected == PanelKind::Dock {
             use crate::desktop::panels::{MAGNIFYING_APP_LIST, STOCK_APP_LIST};
@@ -361,12 +360,8 @@ impl Settings {
         column::with_children(items).spacing(16).into()
     }
 
-    fn bar_position(&self, draft: &PanelDraft, include_shape: bool) -> Element<'_, Message> {
+    fn bar_position(&self, draft: &PanelDraft) -> Element<'_, Message> {
         let accent = self.settings_accent();
-        let anchors = Anchor::ALL
-            .into_iter()
-            .map(|anchor| (anchor.title().to_string(), anchor))
-            .collect();
         let mut outputs: Vec<(String, Output)> = vec![("All displays".into(), Output::All)];
         outputs.extend(
             self.desktop
@@ -392,29 +387,15 @@ impl Settings {
                 choice(&draft.output(), outputs, Edit::Output, accent),
             ));
         }
-        let edge = restarting(
-            draft.kind(),
-            "Screen edge",
-            choice(&draft.anchor(), anchors, Edit::Anchor, accent),
-        );
-        if include_shape && self.content_width() >= 940. {
-            rows.push(
-                row::with_children(vec![
-                    container(self.panel_style(draft))
-                        .width(Length::FillPortion(1))
-                        .into(),
-                    container(edge).width(Length::FillPortion(1)).into(),
-                ])
-                .spacing(24)
-                .align_y(Alignment::Center)
-                .into(),
-            );
-        } else {
-            if include_shape {
-                rows.push(self.panel_style(draft));
-            }
-            rows.push(edge);
-        }
+        // Keep both pickers in the same slot. Switching to Islands only
+        // reveals the additional controls underneath.
+        rows.push(super::adaptive::columns(
+            self.panel_style(draft),
+            self.bar_edge(draft),
+            [298., 298.],
+            false,
+        ));
+        rows.extend(self.islands_controls(draft));
         rows.push(
             self.search_target(
                 "dock-visibility",
@@ -441,7 +422,7 @@ impl Settings {
                 ),
             ),
         );
-        group(Some("Position"), rows)
+        group((self.window.height >= 560.).then_some("Position"), rows)
     }
 
     fn bar_style(&self, draft: &PanelDraft) -> Element<'_, Message> {

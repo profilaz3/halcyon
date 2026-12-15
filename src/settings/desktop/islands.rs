@@ -700,8 +700,7 @@ impl DesktopEditor {
 }
 /// The Islands panel is missing; it ships with Halcyon, so this is the one
 /// way to get it.
-pub(in crate::settings) const MISSING: &str = "The Islands panel isn’t installed on this system. \
-     Reinstall Halcyon from the same place you got it, then sign out and back in.";
+pub(in crate::settings) use crate::desktop::islands::MISSING;
 impl State {
     /// Installation is the background worker's observation, independent of a
     /// per-user generation or live socket. Prefer it to legacy IPC diagnostics

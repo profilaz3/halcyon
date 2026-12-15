@@ -357,7 +357,7 @@ pub(super) const HOME: SearchHit = hit(
 pub(super) const LOOKS: SearchHit = hit(
     Page::DesktopProfiles,
     "Looks",
-    "setups profiles presets starter looks saved calm evening focus workbench paper rose clean desktop presentation welcome rain snow fog weather mix combine import share file save current export backup start workspace choose apps launch",
+    "setups profiles presets starter looks saved keep my constellation constellations cosmic colors and wallpaper calm evening focus workbench paper rose clean desktop presentation welcome rain snow fog weather mix combine import share file save current export backup start workspace choose apps launch",
     false,
 )
 .names_page();
@@ -553,8 +553,12 @@ pub(super) const GET_MORE_ICONS: SearchHit = hit(
 )
 .at("appearance-icons");
 pub(super) const WEATHER_LAYOUT: SearchHit = hit(
-    Page::Weather, "Widget layout", "weather classic outlook art forecast range compare saved design", false,
-).at("weather-layout");
+    Page::Weather,
+    "Widget layout",
+    "weather classic outlook art forecast range compare larger smaller previews saved design",
+    false,
+)
+.at("weather-layout");
 pub(super) const LOCAL_FOLDER: SearchHit = hit(
     Page::Folder, "Local folder", "folder widget choose recent files thumbnails directory", false,
 );
@@ -884,10 +888,10 @@ const SEARCH: &[SearchHit] = &[
     hit(
         Page::Music,
         "Animation",
-        "music audio visualizer visualiser radial bars orbit dots pulse rings around the cover",
+        "music audio visualizer visualiser",
         false,
     )
-    .at("music-visualizers"),
+    .at("music-spectrum"),
     hit(
         Page::Music,
         "Bars along the bottom",
@@ -1494,7 +1498,7 @@ const ROWS: &[SearchHit] = &[
     hit(Page::Music, "Album art", "", false),
     hit(Page::Music, "Album lighting", "album-lit glass artwork tint glow", false).at("music-album-light"),
     hit(Page::Music, "Light the card with the album cover", "reflection", false).at("music-album-light"),
-    hit(Page::Music, "Around the cover", "", false),
+    hit(Page::Music, "Player style", "around the cover circular player card radial bars orbit dots pulse rings visualizer visualiser", false).at("music-visualizers"),
     hit(Page::Music, "Card", "", false),
     hit(Page::Messages, "Show in activity island", "panel phone sms", false),
     hit(Page::Messages, "Your phone", "kde connect pair", false),

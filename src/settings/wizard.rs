@@ -1369,25 +1369,36 @@ impl Wizard {
         }
         insets
     }
+    /// The preset alone, before any manual adjustments. The two alternatives
+    /// in setup can be pictured without touching the actual wizard state.
+    pub(super) fn look_bar(
+        draft: PanelDraft,
+        preset: Option<&profiles::Preset>,
+        installed: bool,
+    ) -> PanelDraft {
+        let style = preset.and_then(|preset| match draft.kind() {
+            PanelKind::Dock => preset.profile.dock.as_ref(),
+            PanelKind::Panel => preset.profile.panel.as_ref(),
+        });
+        match style {
+            Some(style) => crate::desktop::profiles::preview_panel_style(draft, style, installed),
+            None => draft,
+        }
+    }
+
     /// Share the order used by Apply between the bar preview and widget
     /// placement. A look supplies defaults and explicit edits win.
     pub fn preview_bar(
         &self,
-        mut draft: PanelDraft,
+        draft: PanelDraft,
         preset: Option<&profiles::Preset>,
         installed: bool,
     ) -> PanelDraft {
         let preset = preset.filter(|_| !self.keep_bars);
+        let mut draft = Self::look_bar(draft, preset, installed);
         let kind = draft.kind();
         let bars = self.bars;
         let touched = self.bar_choices();
-        let style = preset.and_then(|preset| match kind {
-            PanelKind::Dock => preset.profile.dock.as_ref(),
-            PanelKind::Panel => preset.profile.panel.as_ref(),
-        });
-        if let Some(style) = style {
-            draft = crate::desktop::profiles::preview_panel_style(draft, style, installed);
-        }
         match kind {
             PanelKind::Panel => {
                 if touched.panel_shape {

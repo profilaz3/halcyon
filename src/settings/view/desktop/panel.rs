@@ -1,68 +1,182 @@
-//! The panel's shape. Its items use the editor both bars share (applets.rs).
+//! Matching visual choices for the dock and panel. The editor retains the
+//! actual native values, including shapes Halcyon cannot currently install.
 use super::*;
 use crate::settings::desktop::PanelStyle;
 
+const PICTURE_HEIGHT: f32 = 46.;
+
+/// Keep the two sets of pictures level even if only one has a link.
+fn heading<'a>(title: &'static str, action: Option<Element<'a, Message>>) -> Element<'a, Message> {
+    let title = label(title, 14., FG);
+    let content = match action {
+        Some(action) => split(title, action),
+        None => title,
+    };
+    container(content).center_y(30.).into()
+}
+
 impl Settings {
-    /// Shape: compact, edge to edge, or islands (once they can run here).
+    /// A short window can end just below the pictures. If the shape was
+    /// saved but the desktop still has the standard bar, explain it here.
+    /// Opening setup only shows the next step. It never switches the panel.
+    fn islands_shape_hint(&self, selected: bool, installed: bool) -> Element<'_, Message> {
+        use super::host::Host;
+        if !installed {
+            return if selected {
+                label("Islands · not installed", 12., WARN)
+            } else {
+                label("Choose Islands to set up floating groups.", 12., MUTED)
+            };
+        }
+        let title = match (selected, self.panel_host()) {
+            (false, _) | (_, Host::Running) => {
+                return label("Islands split the bar into floating groups.", 12., MUTED);
+            }
+            (_, Host::Checking) => return label("Checking the Islands panel…", 12., MUTED),
+            (_, Host::Switching) => return label("Preparing the panel…", 12., MUTED),
+            (_, Host::SignIn) => return label("Sign out and back in to see Islands.", 12., MUTED),
+            (_, Host::Switch) => "Islands off · Set up panel…",
+            (_, Host::Failed(_)) => "Setup failed · View details…",
+            (_, Host::Unavailable(_)) => "Islands unavailable · View details…",
+        };
+        button::custom(
+            row::with_children(vec![
+                icon::from_name("dialog-information-symbolic")
+                    .size(14)
+                    .icon()
+                    .into(),
+                text::body(title).size(12.).line_height(1.25).into(),
+            ])
+            .spacing(5)
+            .align_y(Alignment::Center),
+        )
+        .id("native-islands-status".into())
+        .name(title)
+        .class(cosmic::theme::Button::Text)
+        .padding([2, 0])
+        .on_press(Message::SearchResult(
+            crate::settings::navigation::ISLANDS_PANEL,
+        ))
+        .into()
+    }
+
+    pub(super) fn bar_edge(&self, draft: &PanelDraft) -> Element<'_, Message> {
+        let anchor = draft.anchor();
+        let edges = Anchor::ALL.map(|edge| {
+            let id = match edge {
+                Anchor::Left => "native-edge-left",
+                Anchor::Right => "native-edge-right",
+                Anchor::Top => "native-edge-top",
+                Anchor::Bottom => "native-edge-bottom",
+            };
+            let selected = anchor.known() == Some(&edge);
+            let diagram = choices::edge(edge, selected);
+            choices::tile(
+                edge.title(),
+                id,
+                selected,
+                Some(edit(Edit::Anchor(edge))),
+                container(diagram)
+                    .center_x(Length::Fill)
+                    .center_y(PICTURE_HEIGHT)
+                    .into(),
+                Length::Fill,
+            )
+        });
+        let mut parts = vec![
+            heading("Screen edge", None),
+            row::with_children(edges).spacing(6).into(),
+            label(restarts(draft.kind()), 12., MUTED),
+        ];
+        if let Setting::Unsupported(raw) = anchor {
+            parts.push(kept(&raw));
+        }
+        container(column::with_children(parts).spacing(5))
+            .max_width(510.)
+            .width(Length::Fill)
+            .into()
+    }
+
     pub(super) fn panel_style(&self, draft: &PanelDraft) -> Element<'_, Message> {
-        let islands = draft.islands().known().is_some_and(|s| s.enabled);
+        let layout = draft.islands();
+        let islands = layout.known().is_some_and(|s| s.enabled);
         let extend = draft.extend().known().copied();
-        let horizontal = draft.anchor().known().is_none_or(|a| a.horizontal());
+        let current = miniature::Bar::current(self, draft);
+        let option = |title, id, shape, selected| {
+            choices::tile(
+                title,
+                id,
+                selected,
+                Some(edit(Edit::PanelStyle(shape))),
+                current.picture(self, shape, PICTURE_HEIGHT),
+                Length::Fill,
+            )
+        };
         let mut options = vec![
-            (
-                "Compact".into(),
+            option(
+                "Compact",
+                "native-shape-compact",
+                PanelStyle::Compact,
                 !islands && extend == Some(false),
-                Some(edit(Edit::PanelStyle(PanelStyle::Compact))),
             ),
-            (
-                if horizontal { "Full width" } else { "Full height" }.into(),
+            option(
+                if current.edge.horizontal() {
+                    "Full width"
+                } else {
+                    "Full height"
+                },
+                "native-shape-full",
+                PanelStyle::FullWidth,
                 !islands && extend == Some(true),
-                Some(edit(Edit::PanelStyle(PanelStyle::FullWidth))),
             ),
         ];
-        if draft.islands().known().is_some() {
-            if self.desktop.islands.installation.installed() {
-                options.push((
-                    "Islands".into(),
+        let installed = self.desktop.islands.installation.installed();
+        if layout.known().is_some() {
+            if installed {
+                options.push(option(
+                    "Islands",
+                    "native-islands-style",
+                    PanelStyle::Islands,
                     islands,
-                    Some(edit(Edit::PanelStyle(PanelStyle::Islands))),
                 ));
-            } else if islands {
-                options.push(("Islands · not installed".into(), true, None));
+            } else {
+                // The preview stays discoverable on a fresh installation.
+                // Open setup instead of writing a setting the stock bar ignores.
+                options.push(choices::tile(
+                    "Islands…",
+                    "native-islands-setup",
+                    islands,
+                    Some(Message::SearchResult(
+                        crate::settings::navigation::ISLANDS_PANEL,
+                    )),
+                    current.picture(self, PanelStyle::Islands, PICTURE_HEIGHT),
+                    Length::Fill,
+                ));
             }
         }
-        let offered = options.len() > 2;
-        let mut shape = vec![segmented(options, self.settings_accent())];
-        // A width this editor can't read is kept until a shape is chosen.
+        let action = (draft.kind() == PanelKind::Panel).then(|| {
+            button::text("Activity island settings")
+                .on_press(Message::Page(Page::ActivityIsland))
+                .into()
+        });
+        let mut shape = vec![
+            heading("Shape", action),
+            row::with_children(options).spacing(6).into(),
+        ];
+        if layout.known().is_some() {
+            shape.push(self.islands_shape_hint(islands, installed));
+        }
         if let Setting::Unsupported(raw) = draft.extend()
             && !islands
         {
             shape.push(kept(&raw));
         }
-        if offered {
-            // Islands is a shape; the Activity island is an item on the
-            // panel, whatever its shape. Both are on this page.
-            shape.push(label("Islands groups applets into floating sections.", 12., MUTED));
-            if draft.kind() == PanelKind::Panel {
-                shape.push(button::text("Activity island settings")
-                    .on_press(Message::Page(Page::ActivityIsland))
-                    .into());
-            }
-        }
-        if !offered && draft.islands().known().is_some() {
-            shape.push(button::text("Set up floating groups")
-                .on_press(Message::SearchResult(crate::settings::navigation::ISLANDS_PANEL))
-                .into());
-        }
-        let controls = match shape.len() {
-            1 => field("Shape", shape.remove(0)),
-            _ => field(
-                "Shape",
-                cosmic::widget::column::with_children(shape)
-                    .spacing(6)
-                    .into(),
-            ),
-        };
-        self.search_target("bar-shape", controls)
+        self.search_target(
+            "bar-shape",
+            container(column::with_children(shape).spacing(5))
+                .max_width(510.)
+                .width(Length::Fill)
+                .into(),
+        )
     }
 }

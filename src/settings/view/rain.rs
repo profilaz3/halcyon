@@ -107,43 +107,63 @@ impl Settings {
             Effect::Clouds,
             Effect::Lens,
         ];
-        const TITLES: &[&str] = &[
-            "None",
-            Effect::Rain.title(),
-            Effect::Snow.title(),
-            Effect::Fog.title(),
-            Effect::Clouds.title(),
-            Effect::Lens.title(),
-        ];
-        // One choice: no effect, or which one. Choosing applies it.
-        let next = p.clone();
-        let chosen = if p.enabled {
-            EFFECTS.iter().position(|e| *e == p.effect).map(|i| i + 1)
-        } else {
-            Some(0)
+        let selected = p.enabled.then_some(p.effect);
+        let height = if self.window.height < 700. { 46. } else { 68. };
+        let option = |choice: Option<Effect>, id| {
+            choices::tile(
+                choice.map_or("None", Effect::title),
+                id,
+                choice == selected,
+                Some(edit(Edit::ChooseEffect(choice))),
+                gallery::effect_scene(choice, height),
+                Length::Fill,
+            )
         };
-        let mut rows = vec![split(
+        let title = if p.weather {
+            detail_state(
+                "Moving effect",
+                "Used when there’s no current weather reading",
+            )
+        } else {
             detail(
                 "Moving effect",
-                if p.enabled && p.effect == Effect::Lens && !p.weather {
-                    "A clear center and curved edges that refract the wallpaper behind translucent widgets"
-                } else if p.weather {
-                    "Plays behind windows and widgets when there’s no current weather reading"
+                if selected == Some(Effect::Lens) {
+                    "Curved glass bends the wallpaper at the edges of translucent widgets."
                 } else {
-                    "Plays behind windows and widgets"
+                    "Plays behind windows and widgets. Choose None to turn it off."
                 },
-            ),
-            cosmic::widget::dropdown(TITLES, chosen, move |i| {
-                let mut p = next.clone();
-                p.enabled = i > 0;
-                if i > 0 {
-                    p.effect = EFFECTS[i - 1];
-                }
-                edit(Edit::Set(p))
-            })
-            .width(160)
+            )
+        };
+        let choices = column::with_children(vec![
+            title,
+            row::with_children(vec![
+                option(None, "weather-effect-none"),
+                option(Some(Effect::Rain), "weather-effect-rain"),
+                option(Some(Effect::Snow), "weather-effect-snow"),
+            ])
+            .spacing(6)
             .into(),
-        )];
+            row::with_children(vec![
+                option(Some(Effect::Fog), "weather-effect-fog"),
+                option(Some(Effect::Clouds), "weather-effect-clouds"),
+                option(Some(Effect::Lens), "weather-effect-lens"),
+            ])
+            .spacing(6)
+            .into(),
+        ])
+        .spacing(6);
+        let mut rows = Vec::new();
+        let next = p.clone();
+        rows.push(split(
+            detail_state("Match the weather", self.weather_state(p, &scene)),
+            container(toggler(p.weather).on_toggle(move |on| {
+                let mut p = next.clone();
+                p.weather = on;
+                edit(Edit::Set(p))
+            }))
+            .id(cosmic::widget::Id::new("rain-weather"))
+            .into(),
+        ));
         if effect == Effect::Rain || (!p.enabled && !p.weather) {
             let next = p.clone();
             rows.push(split(
@@ -164,17 +184,6 @@ impl Settings {
                     .into(),
             ));
         }
-        let next = p.clone();
-        rows.push(split(
-            detail_state("Match the weather", self.weather_state(p, &scene)),
-            container(toggler(p.weather).on_toggle(move |on| {
-                let mut p = next.clone();
-                p.weather = on;
-                edit(Edit::Set(p))
-            }))
-            .id(cosmic::widget::Id::new("rain-weather"))
-            .into(),
-        ));
         if p.weather && self.config.location.is_none() {
             // The Weather page's city search, shown and focused.
             rows.push(
@@ -495,22 +504,31 @@ impl Settings {
                 },
                 column::with_children(adjustments).spacing(14).into(),
             ));
-            let state = self.rain.lifecycle;
-            if self.system_reduce_motion && effect != Effect::Lens {
-                rows.push(label("Paused while Reduce motion is on", 12., MUTED));
-            } else if !self.config.material_motion && effect != Effect::Lens {
-                rows.push(label("Paused because Liquid motion is off", 12., MUTED));
-            } else if !state.ready {
-                rows.push(label("Waiting for the desktop session", 12., MUTED));
-            } else if p.pause_on_battery && state.on_battery {
-                rows.push(label("Paused on battery", 12., MUTED));
-            }
         }
-        rows.push(power_switch(p));
-        container(group(None, rows))
+        container(column::with_children(vec![choices.into(), group(None, rows)]).spacing(12))
             .id(cosmic::widget::Id::new("rain-controls"))
             .into()
     }
+    /// A still preview should explain itself next to the image, even when
+    /// the adjustment controls extend past the bottom of the page.
+    pub(super) fn effect_paused(&self) -> Option<&'static str> {
+        let shown = self.previewed();
+        let state = self.rain.lifecycle;
+        if !shown.enabled && !self.rain.preview {
+            None
+        } else if self.system_reduce_motion && shown.effect != Effect::Lens {
+            Some("Paused while Reduce motion is on")
+        } else if !self.config.material_motion && shown.effect != Effect::Lens {
+            Some("Paused because Liquid motion is off")
+        } else if !state.ready {
+            Some("Waiting for the desktop session")
+        } else if shown.pause_on_battery && state.on_battery {
+            Some("Paused on battery")
+        } else {
+            None
+        }
+    }
+
     /// What the preview plays: what the desktop shows, weather included.
     /// While Match the weather is on and the effect picked under Adjust
     /// isn't the one playing, that effect at its own settings instead: how
@@ -529,7 +547,11 @@ impl Settings {
             scene.preferences
         }
     }
-    pub(super) fn rain_preview(&self, height: f32) -> Option<Element<'_, Message>> {
+    pub(super) fn rain_preview(
+        &self,
+        height: f32,
+        handle: Option<&cosmic::widget::image::Handle>,
+    ) -> Option<Element<'_, Message>> {
         let shown = self.previewed();
         let p = &shown;
         if !p.enabled && !self.rain.preview {
@@ -543,8 +565,7 @@ impl Settings {
             self.rain.release_image();
             return None;
         }
-        let handle = self.wallpaper.shown().handle.as_ref()?;
-        let scene = self.rain.scene(handle)?;
+        let scene = self.rain.scene(handle?)?;
         if p.confined_to_widgets() {
             scene.set_panes(crate::rain::gpu::Panes {
                 rects: vec![[0.18, 0.22, 0.64, 0.56]],

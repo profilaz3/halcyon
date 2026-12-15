@@ -5,7 +5,7 @@ use cosmic::widget::{canvas, image::Handle};
 use std::sync::OnceLock;
 
 mod scenes;
-pub(super) use scenes::schedule_scene;
+pub(super) use scenes::{effect_scene, schedule_scene};
 
 fn gradient(left: Color, right: Color) -> Background {
     Background::Gradient(cosmic::iced::Gradient::Linear(
@@ -75,17 +75,26 @@ fn photo(page: Page) -> Option<Handle> {
     Some(cache.get_or_init(|| Handle::from_bytes(png)).clone())
 }
 
-// Give cover photos their own render layer. The software renderer can otherwise
-// paint the cropped edges over neighboring cards.
 pub(super) fn cover<'a>(handle: Handle, width: Length, height: f32, radius: f32) -> Element<'a, Message> {
     let art = cosmic::widget::image(handle)
         .width(Length::Fill)
         .height(height)
         .content_fit(ContentFit::Cover)
         .border_radius(radius);
+    clipped_picture(art.into(), width, height)
+}
+
+/// A container's clip rect alone does not constrain the software image
+/// renderer. Give cropped images their own layer, including Fit's square
+/// source, so neither the crop nor the original texture can escape.
+pub(super) fn clipped_picture<'a>(
+    art: Element<'a, Message>,
+    width: Length,
+    height: f32,
+) -> Element<'a, Message> {
     cosmic::iced::widget::stack([
         cosmic::widget::space().width(Length::Fill).height(height).into(),
-        art.into(),
+        art,
     ])
     .width(width)
     .height(height)

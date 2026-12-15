@@ -219,6 +219,79 @@ pub(super) fn finish_name(prefs: &crate::rain::Preferences) -> String {
     }
 }
 
+impl Settings {
+    /// Constellations own COSMIC colors and wallpaper. The rest of the look
+    /// can be mixed independently, including the two individual parts below.
+    pub(super) fn constellation_choices(&self, preset: &Preset) -> Element<'_, Message> {
+        let editor = &self.profiles;
+        let height = if self.window.height < 760. { 42. } else { 68. };
+        let theme = cosmic::theme::active();
+        let native = [
+            theme.cosmic().bg_color().into(),
+            theme.cosmic().primary(theme.transparent).base.into(),
+            theme.cosmic().accent_color().into(),
+        ];
+        let picture = |handle: Option<cosmic::widget::image::Handle>,
+                       colors: Option<[Color; 3]>| {
+            let cover = match handle {
+                Some(handle) => gallery::cover(handle, Length::Fill, height, 6.),
+                None => container(
+                    icon::from_name("preferences-desktop-wallpaper-symbolic")
+                        .size(20)
+                        .icon(),
+                )
+                .center_x(Length::Fill)
+                .center_y(height)
+                .into(),
+            };
+            let Some(colors) = colors else { return cover };
+            let dots = container(gallery::palette_dots(colors, 11))
+                .padding(6)
+                .align_bottom(height)
+                .align_right(Length::Fill);
+            stack([cover, dots.into()])
+                .height(height)
+                .width(Length::Fill)
+                .into()
+        };
+        let background = bundled_name(&preset.profile).and_then(bundled_handle);
+        let appearance = editor.included(Domain::Appearance);
+        let wallpaper = editor.included(Domain::Wallpaper);
+        let look = choices::tile(
+            &preset.profile.name,
+            "looks-theme-colors",
+            appearance && wallpaper,
+            Some(edit(Edit::UseLookTheme(true))),
+            picture(background, gallery::starter_palette(preset)),
+            Length::Fill,
+        );
+        let current = choices::tile(
+            "My Constellation",
+            "looks-keep-constellation",
+            !appearance && !wallpaper,
+            Some(edit(Edit::UseLookTheme(false))),
+            picture(editor.home_image().cloned(), Some(native)),
+            Length::Fill,
+        );
+        let title = split(
+            label("Colors and wallpaper", 13., FG),
+            button::custom(label("COSMIC ↗", 13., self.settings_accent()))
+                .class(cosmic::theme::Button::Text)
+                .padding([6, 10])
+                .name("Choose a Constellation in COSMIC Settings")
+                .id(cosmic::widget::Id::new("looks-open-constellations"))
+                .on_press(Message::OpenDesktop("appearance"))
+                .into(),
+        );
+        column::with_children(vec![
+            title,
+            row::with_children(vec![look, current]).spacing(8).into(),
+        ])
+        .spacing(4)
+        .into()
+    }
+}
+
 /// A shortcut has to select something, and two shortcuts should never
 /// select the same set of parts. The individual toggles are always available.
 pub(super) fn part_choices(domains: &[Domain], constellations: bool) -> Vec<Parts> {
