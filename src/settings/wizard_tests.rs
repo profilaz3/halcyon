@@ -265,6 +265,18 @@ fn onboarding_full_display_explains_and_recovers_without_discarding_choices() {
         assert!(app.wizard.is_none());
         assert!(app.setup_kept);
         assert!(!Config::load().notes.enabled);
+
+        // Close keeps the smaller layout as a draft. Verify that distinction
+        // before starting the next window size from the original full screen.
+        drop(app);
+        let (mut resumed, mut native) = open(size);
+        click(&mut resumed, &mut native, "wizard-change-choices");
+        let draft = &resumed.wizard.as_ref().unwrap().widgets;
+        assert!(draft.pending && draft.selected(Widget::Notes));
+        assert!(!draft.selected(Widget::Clock));
+        assert!(!Config::load().notes.enabled);
+        drop(resumed);
+        wizard::Wizard::forget(&crate::desktop::DesktopStore::from_env().unwrap());
     }
 }
 
@@ -845,6 +857,8 @@ fn setup_auto_hide_survives_apply_reopen_undo_and_reapply() {
     }
     assert_eq!(step(&app), wizard::Step::Ready);
     assert_eq!(user(DOCK, "autohide"), None);
+    let expected = app.wizard.as_ref().unwrap().widgets.active();
+    assert_eq!(expected, [Widget::Clock, Widget::Music]);
     drop(app);
     let (mut app, mut native) = open(size);
     let check = |app: &Settings, native: &mut Native| {
@@ -852,6 +866,9 @@ fn setup_auto_hide_survives_apply_reopen_undo_and_reapply() {
         let wizard = app.wizard.as_ref().unwrap();
         assert_eq!(wizard.bars.visibility, AutoHide::Always);
         assert_eq!(wizard.bars.dock_shape, wizard::Shape::Rounded);
+        assert_eq!(wizard.widgets.active(), expected);
+        assert!(wizard.widgets.pending);
+        assert!(!wizard.widgets.customized);
         assert!(
             native
                 .all_text(app.settings_view())
@@ -876,11 +893,59 @@ fn setup_auto_hide_survives_apply_reopen_undo_and_reapply() {
     assert_eq!(user(DOCK, "border_radius"), None);
     click(&mut app, &mut native, "wizard-change-choices");
     check(&app, &mut native);
+    click(&mut app, &mut native, "wizard-back");
+    assert_eq!(step(&app), wizard::Step::Widgets);
+    click(&mut app, &mut native, "wizard-next");
+    check(&app, &mut native);
     click_worker(&mut app, &mut native, "wizard-apply");
     assert_eq!(user(DOCK, "autohide").as_deref(), Some("Always"));
     assert_eq!(user(DOCK, "border_radius").as_deref(), Some("12"));
     click_worker(&mut app, &mut native, "wizard-undo");
     assert_eq!(user(DOCK, "autohide"), None);
+}
+
+#[test]
+fn review_back_skips_old_completion_entries_and_resets_edit_shortcuts() {
+    if child("review_back_skips_old_completion_entries_and_resets_edit_shortcuts") {
+        return;
+    }
+    seed_desktop();
+    let size = Size::new(820., 552.);
+    let (mut app, mut native) = open(size);
+    for id in ["wizard-start", "wizard-next", "wizard-next", "wizard-next"] {
+        click(&mut app, &mut native, id);
+    }
+    assert_eq!(step(&app), wizard::Step::Ready);
+    drop(app);
+
+    // Earlier versions left Ready and Done in history after Change choices.
+    let store = crate::desktop::DesktopStore::from_env().unwrap();
+    let path = store.state_file("setup-wizard.json").unwrap();
+    let mut saved: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    saved["visited"] = json!(["welcome", "look", "bars", "widgets", "ready", "done"]);
+    std::fs::write(&path, saved.to_string()).unwrap();
+    let (mut app, mut native) = open(size);
+    let before = wizard::widgets::raw().unwrap();
+    super::tests::send_settings(&mut app, Message::Back);
+    assert_eq!(step(&app), wizard::Step::Widgets);
+    click(&mut app, &mut native, "wizard-next");
+    super::tests::send_settings(
+        &mut app,
+        Message::Wizard(wizard::Message::Show(wizard::Step::Look)),
+    );
+    // Leaving a one-off edit must not skip Widgets on a later normal Next.
+    for expected in [
+        wizard::Step::Ready,
+        wizard::Step::Widgets,
+        wizard::Step::Bars,
+    ] {
+        click(&mut app, &mut native, "wizard-back");
+        assert_eq!(step(&app), expected);
+    }
+    click(&mut app, &mut native, "wizard-next");
+    assert_eq!(step(&app), wizard::Step::Widgets);
+    assert_eq!(wizard::widgets::raw().unwrap(), before);
 }
 
 #[test]
@@ -1082,6 +1147,7 @@ fn onboarding_widgets_stage_resume_apply_once_and_cancel_without_losing_content(
     let store = crate::desktop::DesktopStore::from_env().unwrap();
     let state = std::fs::read_to_string(store.state_file("setup-wizard.json").unwrap()).unwrap();
     assert!(!state.contains("/private/projects") && !state.contains("Zagreb"));
+    let draft = serde_json::to_value(&app.wizard.as_ref().unwrap().widgets).unwrap();
     let expected = app.wizard.as_ref().unwrap().widget_plan(&app.config);
     assert!(expected.error.is_none(), "{:?}", expected.error);
     native.capture(
@@ -1113,6 +1179,30 @@ fn onboarding_widgets_stage_resume_apply_once_and_cancel_without_losing_content(
         after, baseline,
         "one receipt restores selection and geometry exactly"
     );
+
+    // Undo restored the real desktop. Reopening should still offer the exact
+    // grouping and order the person had chosen before pressing Apply.
+    drop(app);
+    let (mut app, mut native) = open(size);
+    click(&mut app, &mut native, "wizard-change-choices");
+    let wizard = app.wizard.as_ref().unwrap();
+    assert_eq!(serde_json::to_value(&wizard.widgets).unwrap(), draft);
+    assert_eq!(wizard.widgets.active()[0], Widget::Notes);
+    super::tests::send_settings(&mut app, Message::Back);
+    assert_eq!(step(&app), wizard::Step::Arrange);
+    click(&mut app, &mut native, "wizard-next");
+    assert_eq!(step(&app), wizard::Step::Ready);
+    let unchanged = wizard::widgets::raw().unwrap();
+    assert_eq!(
+        unchanged.get("enabled_widgets"),
+        baseline.get("enabled_widgets")
+    );
+    click(&mut app, &mut native, "wizard-apply");
+    assert_eq!(step(&app), wizard::Step::Done);
+    let reapplied = Config::load();
+    assert!(reapplied.glance.enabled && reapplied.notes.enabled);
+    assert_eq!(reapplied.widget_positions, saved.widget_positions);
+    click(&mut app, &mut native, "wizard-undo");
 }
 
 #[test]
@@ -1454,6 +1544,11 @@ fn onboarding_widgets_reorders_multiple_displays_in_one_transaction() {
             Some(plan.positions[key])
         );
     }
+    let _ = app.update(Message::Wizard(wizard::Message::UndoSetup));
+    let _ = app.update(Message::Wizard(wizard::Message::Show(wizard::Step::Ready)));
+    let wizard = app.wizard.as_ref().unwrap();
+    assert_eq!(wizard.widgets.display.as_deref(), Some("B"));
+    assert_eq!(wizard.widget_plan(&app.config).positions, plan.positions);
 }
 
 #[test]

@@ -521,6 +521,9 @@ pub struct Wizard {
     /// choices stay for Change choices.
     pub undone: bool,
     pub widgets: widgets::Draft,
+    /// The completion preview follows the desktop. Keep the uncommitted
+    /// choices separately until Undo succeeds or setup is closed.
+    widgets_before_apply: Option<Box<widgets::Draft>>,
     pub displays: Registry,
     geometry: Snapshot,
     other_geometry: Vec<Snapshot>,
@@ -546,6 +549,7 @@ impl Wizard {
         );
         Self {
             widgets,
+            widgets_before_apply: None,
             geometry,
             other_geometry: Vec::new(),
             displays: Registry::default(),
@@ -611,7 +615,13 @@ impl Wizard {
                 return None;
             }
             draft.migrate_move();
-            wizard.widgets = draft;
+            if wizard.step == Step::Done && saved["applied"].is_object() && draft.pending {
+                // Self::new already read the committed layout for the preview.
+                wizard.widgets.display = draft.display.clone();
+                wizard.widgets_before_apply = Some(Box::new(draft));
+            } else {
+                wizard.widgets = draft;
+            }
         }
         wizard.visited = saved["visited"]
             .as_array()
@@ -684,9 +694,16 @@ impl Wizard {
             .iter()
             .filter_map(|change| change.encode().ok())
             .collect();
+        // Persist exactly one bounded draft. An applied desktop is available
+        // from the config itself, but its pre-Apply choices are not.
+        let widgets = self
+            .widgets_before_apply
+            .as_deref()
+            .filter(|_| self.step == Step::Done && self.applied.is_some())
+            .unwrap_or(&self.widgets);
         let state = json!({
             "format": STATE_FORMAT, "version": 1, "step": self.step.key(),
-            "look": self.look, "changes": changes, "widgets": self.widgets,
+            "look": self.look, "changes": changes, "widgets": widgets,
             "visited": self.visited.iter().map(|s| s.key()).collect::<Vec<_>>(),
             "startup": self.startup, "startup_touched": self.startup_touched,
             "show_edge_handle": self.show_edge_handle,
@@ -922,7 +939,14 @@ impl Wizard {
             }
             Message::Back => {
                 self.widgets.cancel_drag();
-                if let Some(step) = self.visited.pop().or_else(|| self.step.back()) {
+                // Older drafts can contain Review → Done → Review after Undo.
+                // Completion describes a transaction, never a page to revisit.
+                let previous = std::iter::from_fn(|| self.visited.pop())
+                    .find(|step| *step != Step::Done && *step != self.step)
+                    .or_else(|| self.step.back());
+                if let Some(step) = previous {
+                    self.returning = self.visited.last() == Some(&Step::Ready);
+                    self.undone = false;
                     self.step = step;
                     self.view_id = next_view();
                 }
@@ -957,6 +981,9 @@ impl Wizard {
                 if self.error.is_none() {
                     crate::usage::counts::setup("undone");
                     let service = self.applied.take().and_then(|a| a.service_before);
+                    if let Some(draft) = self.widgets_before_apply.take() {
+                        self.widgets = *draft;
+                    }
                     self.undone = true;
                     return Outcome::Undone {
                         changed: changed == Outcome::Changed,
@@ -1151,9 +1178,11 @@ impl Wizard {
         self.undone &= step == Step::Done;
         if self.step != step {
             crate::usage::counts::setup(&format!("reached.{}", step.key()));
-            self.visited.push(self.step);
-            if self.visited.len() > 32 {
-                self.visited.remove(0);
+            if self.step != Step::Done {
+                self.visited.push(self.step);
+                if self.visited.len() > 32 {
+                    self.visited.remove(0);
+                }
             }
             self.step = step;
             self.view_id = next_view();
@@ -1533,6 +1562,8 @@ impl Wizard {
             Ok(change) => {
                 let changed = change.is_some();
                 self.changes.extend(change);
+                self.widgets_before_apply =
+                    self.widgets.pending.then(|| Box::new(self.widgets.clone()));
                 if let Ok(raw) = widgets::raw() {
                     self.widgets.committed(&raw);
                 }
