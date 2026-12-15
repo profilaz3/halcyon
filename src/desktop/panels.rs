@@ -1,5 +1,5 @@
-//! Dock and Panel settings, mirroring `cosmic-panel-config` at cosmic-panel
-//! commit 3ce6ce1 (`cosmic-panel-config/src/panel_config.rs`).
+//! Dock and panel settings for the pinned Islands host and stock COSMIC,
+//! including the theme-driven size overrides in cosmic-panel 5e11c96.
 //!
 //! Each panel is a namespace `com.system76.CosmicPanel.<Name>` (v1), with
 //! one key per field. A `PanelDraft` records only the keys a control touched
@@ -12,6 +12,9 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;
+
+mod geometry;
+pub use geometry::Dimension;
 
 pub const NAMESPACE: &str = "com.system76.CosmicPanel";
 pub const VERSION: u64 = 1;
@@ -341,6 +344,14 @@ fn bounded(value: &RawValue, max: u32) -> Result<(), String> {
         .then_some(())
         .ok_or_else(|| format!("Must be at most {max}"))
 }
+fn optional_dimension(value: &RawValue, max: u32) -> Result<(), String> {
+    if let Some(v) = typed::<Option<u32>>(value)?
+        && v > max
+    {
+        return Err(format!("Must be at most {max}"));
+    }
+    Ok(())
+}
 fn check_radius(value: &RawValue) -> Result<(), String> {
     bounded(value, MAX_RADIUS)
 }
@@ -402,7 +413,7 @@ macro_rules! rules {
 }
 
 /// The keys this editor may write, for any panel entry.
-pub static RULES: [KeyRule; 20] = rules![
+pub static RULES: [KeyRule; 22] = rules![
     "anchor" => check_anchor,
     "anchor_gap" => check_bool,
     "margin" => check_margin,
@@ -416,6 +427,8 @@ pub static RULES: [KeyRule; 20] = rules![
     "opacity" => check_opacity,
     "top_edge_gradient" => check_penumbra,
     "border_radius" => check_radius,
+    "border_radius_override" => |raw| optional_dimension(raw, MAX_RADIUS),
+    "padding_override" => |raw| optional_dimension(raw, MAX_PADDING),
     "spacing" => check_spacing,
     "padding" => check_padding,
     "output" => check_output,
@@ -427,7 +440,9 @@ pub static RULES: [KeyRule; 20] = rules![
 
 /// Keys that one control writes together. When an external change makes one
 /// of them conflict, the whole group's edits are dropped.
-const GROUPS: [&[&str]; 4] = [
+const GROUPS: [&[&str]; 6] = [
+    &["border_radius", "border_radius_override"],
+    &["padding", "padding_override"],
     &["autohide", "exclusive_zone"],
     &["anchor_gap", "margin", "top_edge_gradient"],
     &["size", "size_wings", "size_center"],
@@ -447,9 +462,9 @@ pub fn key_label(name: &str) -> &'static str {
         "autohide_behavior" => "hide timing",
         "opacity" => "opacity",
         "top_edge_gradient" => "blend into wallpaper",
-        "border_radius" => "corners",
+        "border_radius" | "border_radius_override" => "corners",
         "spacing" => "spacing",
-        "padding" => "padding",
+        "padding" | "padding_override" => "padding",
         "output" => "display",
         "background" => "style",
         "keep_style_on_maximize" => "maximized style",
@@ -683,6 +698,7 @@ fn upstream_default(name: &str) -> Option<RawValue> {
         "size_center" => RawValue::encode(&None::<PanelSize>),
         "expand_to_edges" => RawValue::encode(&true),
         "padding" => RawValue::encode(&4u32),
+        "padding_override" | "border_radius_override" => RawValue::encode(&None::<u32>),
         "spacing" => RawValue::encode(&0u32),
         "exclusive_zone" => RawValue::encode(&true),
         "autohide" => RawValue::encode(&AutoHide::Never),
@@ -701,6 +717,7 @@ fn upstream_default(name: &str) -> Option<RawValue> {
 #[derive(Clone, Debug, PartialEq)]
 pub struct PanelDraft {
     kind: PanelKind,
+    companion: bool,
     base: Snapshot,
     edits: BTreeMap<&'static str, Option<RawValue>>,
     conflicts: Vec<&'static str>,
@@ -761,12 +778,17 @@ impl PanelDraft {
             .collect()
     }
     pub fn load(store: &DesktopStore, kind: PanelKind) -> Result<Self, DesktopError> {
-        Ok(Self::from_snapshot(kind, store.load(&Self::keys(kind))?))
+        Ok(Self::from_store_snapshot(
+            store,
+            kind,
+            store.load(&Self::keys(kind))?,
+        ))
     }
     pub fn from_snapshot(kind: PanelKind, base: Snapshot) -> Self {
         Self {
             kind,
             base,
+            companion: false,
             edits: BTreeMap::new(),
             conflicts: Vec::new(),
         }
@@ -985,6 +1007,16 @@ impl PanelDraft {
     /// The effective value of writable key `name` (for profiles), or
     /// `Unsupported` for an unknown key or a value this version can't decode.
     pub fn value<T: DeserializeOwned>(&self, name: &str) -> Setting<T> {
+        if let Some(dim) = Dimension::of(name) {
+            return match self.dimension(dim) {
+                Setting::Unsupported(v) => Setting::Unsupported(v),
+                Setting::Known(n) => RawValue::encode(&n)
+                    .ok()
+                    .and_then(|v| v.decode().ok())
+                    .map(Setting::Known)
+                    .unwrap_or_else(|| Setting::Unsupported(n.to_string())),
+            };
+        }
         match RULES.iter().find(|rule| rule.key == name) {
             Some(rule) => self.get(rule.key),
             None => Setting::Unsupported(String::new()),
@@ -997,12 +1029,18 @@ impl PanelDraft {
         name: &str,
         value: &T,
     ) -> bool {
+        if let Some(dim) = Dimension::of(name) {
+            return RawValue::encode(value)
+                .ok()
+                .and_then(|raw| raw.decode::<u32>().ok())
+                .is_some_and(|px| self.set_dimension(dim, px));
+        }
         match RULES.iter().find(|rule| rule.key == name) {
-            Some(rule) => {
+            Some(rule) if !name.ends_with("_override") => {
                 self.set(rule.key, value);
                 true
             }
-            None => false,
+            _ => false,
         }
     }
 
@@ -1146,10 +1184,10 @@ impl PanelDraft {
         self.set("opacity", &target);
     }
     pub fn radius(&self) -> Setting<u32> {
-        self.get("border_radius")
+        self.dimension(Dimension::Corners)
     }
     pub fn set_radius(&mut self, radius: u32) {
-        self.set("border_radius", &radius.min(MAX_RADIUS));
+        self.set_dimension(Dimension::Corners, radius.min(MAX_RADIUS));
     }
     pub fn spacing(&self) -> Setting<u32> {
         self.get("spacing")
@@ -1158,10 +1196,10 @@ impl PanelDraft {
         self.set("spacing", &spacing.min(MAX_SPACING));
     }
     pub fn padding(&self) -> Setting<u32> {
-        self.get("padding")
+        self.dimension(Dimension::Padding)
     }
     pub fn set_padding(&mut self, padding: u32) {
-        self.set("padding", &padding.min(MAX_PADDING));
+        self.set_dimension(Dimension::Padding, padding.min(MAX_PADDING));
     }
     pub fn output(&self) -> Setting<Output> {
         self.get("output")
@@ -1602,6 +1640,192 @@ mod tests {
         fixture.user(NAMESPACE, "entries", "[\"Panel\"]");
         let dock = PanelDraft::load(&fixture.store(), PanelKind::Dock).unwrap();
         assert!(!dock.listed());
+    }
+
+    #[test]
+    fn cosmic_112_reads_overrides_and_tracks_the_companion_pair_in_one_undo() {
+        let fixture = live_like("system-overrides");
+        let store = fixture.store();
+        fixture.system(DOCK, "padding_override", "None");
+        fixture.system(DOCK, "border_radius_override", "None");
+        fixture.user(DOCK, "padding_override", "Some(6)");
+        fixture.user(DOCK, "border_radius_override", "Some(19)");
+        let draft = || PanelDraft::load(&store, PanelKind::Dock).unwrap();
+        let mut bar = draft();
+        assert_eq!(bar.radius(), Setting::Known(19));
+        assert_eq!(bar.padding(), Setting::Known(6));
+        assert_eq!(bar.value::<u32>("padding"), Setting::Known(6));
+        bar.set_opacity_percent(61);
+        assert_eq!(bar.edited().collect::<Vec<_>>(), ["opacity"]);
+        bar.discard();
+        bar.set_radius(14);
+        assert!(bar.set_value("padding", &7u32));
+        let change = store.apply(&bar.patch()).unwrap();
+        for (name, value) in [("padding", 7), ("border_radius", 14)] {
+            assert_eq!(fixture.read(DOCK, name), Some(value.to_string()));
+            assert_eq!(
+                fixture.read(DOCK, &format!("{name}_override")),
+                Some(format!("Some({value})"))
+            );
+        }
+        store.undo(&change).unwrap();
+        assert_eq!(
+            fixture.read(DOCK, "border_radius_override").as_deref(),
+            Some("Some(19)")
+        );
+        assert_eq!(
+            fixture.read(DOCK, "padding_override").as_deref(),
+            Some("Some(6)")
+        );
+        assert_eq!(draft().radius(), Setting::Known(19));
+    }
+
+    #[test]
+    fn cosmic_112_describes_a_paired_edit_as_one_setting() {
+        use crate::desktop::store::Owner;
+        let fixture = live_like("paired-label");
+        let store = fixture.store();
+        for (key, label) in [
+            ("padding", "Dock padding"),
+            ("border_radius", "Dock corners"),
+        ] {
+            fixture.system(DOCK, &format!("{key}_override"), "None");
+            let mut dock = PanelDraft::load(&store, PanelKind::Dock).unwrap();
+            assert!(dock.set_value(key, &11u32));
+            let change = store
+                .apply_owned(&dock.patch(), None, Owner::DockPanel, "Dock and panel")
+                .unwrap();
+            assert_eq!(change.label, label);
+            if key == "padding" {
+                let history = store.recent_changes().unwrap();
+                let entry = history.entries.iter().find(|v| v.id == change.id).unwrap();
+                assert_eq!(
+                    entry.value_line().as_deref(),
+                    Some("Inner padding: Default → 11 px")
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn cosmic_112_automatic_geometry_ignores_retired_user_values() {
+        let fixture = live_like("system-inherits");
+        let store = fixture.store();
+        let ns = &PanelKind::Panel.namespace();
+        fixture.system(ns, "border_radius_override", "None");
+        fixture.system(ns, "padding_override", "None");
+        fixture.user(ns, "border_radius", "160");
+        fixture.user(ns, "padding", "8");
+        fixture.user(ns, "anchor_gap", "false");
+        fixture.user(ns, "expand_to_edges", "true");
+        let mut bar = PanelDraft::load(&store, PanelKind::Panel).unwrap();
+        assert_eq!(bar.radius(), Setting::Known(0));
+        assert_eq!(bar.padding(), Setting::Known(0));
+        bar.set_floating(true);
+        assert!(!bar.edited().any(|k| k.ends_with("_override")));
+        bar.set_extend(false);
+        bar.set_floating(false);
+        assert!(bar.radius().known().is_some_and(|r| *r <= 12));
+        bar.discard();
+        assert_eq!(bar.radius(), Setting::Known(0));
+        bar.set_radius(160);
+        let change = store.apply(&bar.patch()).unwrap();
+        assert_eq!(
+            fixture.read(ns, "border_radius_override").as_deref(),
+            Some("Some(160)")
+        );
+        assert!(fixture.read(ns, "padding_override").is_none());
+        store.undo(&change).unwrap();
+        assert!(fixture.read(ns, "border_radius_override").is_none());
+        assert_eq!(fixture.read(ns, "border_radius").as_deref(), Some("160"));
+    }
+
+    #[test]
+    fn cosmic_112_restore_theme_dimensions_and_keep_personal_islands_preferences() {
+        let fixture = live_like("theme-corners");
+        let store = fixture.store();
+        fixture.system(DOCK, "padding_override", "None");
+        fixture.system(DOCK, "border_radius_override", "None");
+        fixture.user(DOCK, "padding_override", "Some(8)");
+        fixture.user(DOCK, "padding", "3");
+        fixture.user(DOCK, "border_radius_override", "Some(17)");
+        let mut bar = PanelDraft::load(&store, PanelKind::Dock).unwrap();
+        bar.companion = true;
+        assert_eq!(bar.radius(), Setting::Known(160));
+        assert_eq!(bar.padding(), Setting::Known(3));
+        assert_eq!(bar.follows_theme(Dimension::Padding), None);
+        bar.companion = false;
+        assert_eq!(bar.radius(), Setting::Known(17));
+        assert_eq!(bar.follows_theme(Dimension::Padding), Some(false));
+        bar.set_padding(10);
+        bar.follow_theme(Dimension::Corners);
+        bar.follow_theme(Dimension::Padding);
+        assert_eq!(bar.follows_theme(Dimension::Corners), Some(true));
+        assert_eq!(
+            bar.edited().collect::<Vec<_>>(),
+            ["border_radius_override", "padding_override"]
+        );
+        let change = store.apply(&bar.patch()).unwrap();
+        assert_eq!(fixture.read(DOCK, "padding").as_deref(), Some("3"));
+        assert_eq!(
+            fixture.read(DOCK, "border_radius_override").as_deref(),
+            Some("None")
+        );
+        assert_eq!(
+            fixture.read(DOCK, "padding_override").as_deref(),
+            Some("None")
+        );
+        store.undo(&change).unwrap();
+        assert_eq!(
+            fixture.read(DOCK, "border_radius_override").as_deref(),
+            Some("Some(17)")
+        );
+        assert_eq!(
+            fixture.read(DOCK, "padding_override").as_deref(),
+            Some("Some(8)")
+        );
+    }
+
+    #[test]
+    fn cosmic_112_does_not_overwrite_an_unknown_dimension_or_retrofit_an_older_system() {
+        let fixture = live_like("old-geometry");
+        let store = fixture.store();
+        let mut old = PanelDraft::load(&store, PanelKind::Dock).unwrap();
+        old.set_padding(8);
+        old.set_radius(30);
+        store.apply(&old.patch()).unwrap();
+        assert!(fixture.read(DOCK, "padding_override").is_none());
+        assert!(fixture.read(DOCK, "border_radius_override").is_none());
+        fixture.system(DOCK, "border_radius_override", "None");
+        fixture.user(DOCK, "border_radius_override", "Custom(9)");
+        let mut bar = PanelDraft::load(&store, PanelKind::Dock).unwrap();
+        assert!(matches!(bar.radius(), Setting::Unsupported(_)));
+        bar.set_radius(40);
+        assert!(!bar.dirty());
+        let rule = |key| RULES.iter().find(|rule| rule.key == key).unwrap().validate;
+        assert!(rule("border_radius_override")(&RawValue::parse("Some(161)").unwrap()).is_err());
+        assert!(rule("padding_override")(&RawValue::parse("Some(17)").unwrap()).is_err());
+    }
+
+    #[test]
+    fn cosmic_112_an_external_override_change_protects_the_other_half_of_the_edit() {
+        let fixture = live_like("shared-override");
+        let store = fixture.store();
+        fixture.system(DOCK, "border_radius_override", "None");
+        let mut draft = PanelDraft::load(&store, PanelKind::Dock).unwrap();
+        draft.set_radius(34);
+        draft.set_spacing(11);
+        fixture.user(DOCK, "border_radius_override", "Some(15)");
+        assert!(matches!(
+            store.apply(&draft.patch()),
+            Err(DesktopError::Conflict(_))
+        ));
+        let snapshot = store.load(&PanelDraft::keys(PanelKind::Dock)).unwrap();
+        draft.refresh(snapshot.clone());
+        draft.resolve_conflicts(&snapshot, &[]);
+        assert_eq!(draft.edited().collect::<Vec<_>>(), ["spacing"]);
+        assert_eq!(draft.radius(), Setting::Known(15));
+        assert!(fixture.read(DOCK, "border_radius").is_none());
     }
 
     #[test]

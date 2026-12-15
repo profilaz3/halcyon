@@ -51,6 +51,7 @@ impl Detail {
             );
         }
         let unit = match self.setting.as_str() {
+            "Bar padding" if self.after == "Default" => "",
             "Bar spacing" | "Bar padding" | "Bar margin" | "Widget corners" => " px",
             "Clock scale" | "Widget opacity" => "%",
             _ => "",
@@ -483,7 +484,16 @@ fn scalar(value: Option<&serde_json::Value>) -> Option<String> {
         _ => None,
     }
 }
-fn native_scalar(value: Option<&String>) -> Option<String> {
+fn native_scalar(key: &str, value: Option<&str>) -> Option<String> {
+    if key == "padding_override"
+        && let Some(value) = value
+    {
+        let px = super::RawValue::parse(value)
+            .ok()?
+            .decode::<Option<u32>>()
+            .ok()?;
+        return Some(px.map_or_else(|| "Default".into(), |n| n.to_string()));
+    }
     match value {
         None => Some("Default".into()),
         Some(v) => {
@@ -492,7 +502,7 @@ fn native_scalar(value: Option<&String>) -> Option<String> {
             } else if v == "false" {
                 Some("Off".into())
             } else {
-                safe_scalar(v).then(|| v.clone())
+                safe_scalar(v).then(|| v.to_owned())
             }
         }
     }
@@ -557,7 +567,7 @@ fn native_setting(namespace: &str, key: &str) -> Option<&'static str> {
     if namespace.starts_with("com.system76.CosmicPanel.") {
         match key {
             "spacing" => Some("Bar spacing"),
-            "padding" => Some("Bar padding"),
+            "padding" | "padding_override" => Some("Bar padding"),
             "margin" => Some("Bar margin"),
             "opacity" => Some("Bar opacity"),
             _ => None,
@@ -632,8 +642,8 @@ pub(super) fn native_conflict(
     conflict_line(
         native_setting(namespace, key),
         page,
-        native_scalar(current.map(str::to_string).as_ref()),
-        native_scalar(previous.map(str::to_string).as_ref()),
+        native_scalar(key, current),
+        native_scalar(key, previous),
     )
 }
 /// A widget setting changed since the change being undone.
@@ -672,11 +682,21 @@ pub(super) fn summarize(file: &UndoFile, display: bool) -> Summary {
         if !areas.contains(&area.to_string()) {
             areas.push(area.to_string());
         }
+        // The old padding field mirrors the new one for the bundled host.
+        // One intent belongs on a single line in Changes.
+        if e.key == "padding"
+            && file
+                .entries
+                .iter()
+                .any(|v| v.namespace == e.namespace && v.key == "padding_override")
+        {
+            continue;
+        }
         let name = native_setting(&e.namespace, &e.key);
         if let Some(name) = name
             && let (Some(before), Some(after)) = (
-                native_scalar(e.before.as_ref()),
-                native_scalar(e.after.as_ref()),
+                native_scalar(&e.key, e.before.as_deref()),
+                native_scalar(&e.key, e.after.as_deref()),
             )
         {
             details.push(Detail {

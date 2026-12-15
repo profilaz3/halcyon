@@ -4,7 +4,7 @@ use super::pages::section;
 use super::*;
 use crate::desktop::applets::AppletCatalog;
 use crate::desktop::panels::{
-    Anchor, AutoHide, Background as PanelBackground, MAX_MARGIN, MAX_PADDING,
+    Anchor, AutoHide, Background as PanelBackground, Dimension, MAX_MARGIN, MAX_PADDING,
     MAX_SPACING, Output, PanelDraft, PanelKind, PanelSize, Region, Setting, Slot, Timing,
 };
 use crate::settings::desktop::Message as Edit;
@@ -687,7 +687,16 @@ impl Settings {
                     MAX_SPACING,
                     Edit::Spacing,
                 ),
-                number(draft.padding(), "Inner padding", MAX_PADDING, Edit::Padding),
+                number(
+                    draft.padding(),
+                    if draft.follows_theme(Dimension::Padding) == Some(true) {
+                        "Inner padding · Theme"
+                    } else {
+                        "Inner padding"
+                    },
+                    MAX_PADDING,
+                    Edit::Padding,
+                ),
             ])
             .spacing(20)
             .into(),
@@ -709,7 +718,17 @@ impl Settings {
                     .width(Length::FillPortion(1))
                     .into()
                 },
-                container(text::body("")).width(Length::FillPortion(1)).into(),
+                if draft.follows_theme(Dimension::Padding) == Some(false) {
+                    container(
+                        button::text("Use theme padding")
+                            .id("bar-theme-padding".into())
+                            .on_press(edit(Edit::FollowTheme(Dimension::Padding))),
+                    )
+                    .width(Length::FillPortion(1))
+                    .into()
+                } else {
+                    cosmic::widget::space().width(Length::FillPortion(1)).into()
+                },
             ])
             .spacing(20)
             .into(),
@@ -717,15 +736,23 @@ impl Settings {
         items.push(separator());
         // This bar's own corners, in the steps Appearance's Corners uses. A
         // size set some other way is kept and shown as Custom.
-        let radius = draft.radius();
-        let mut steps: Vec<(String, u32)> = crate::settings::corners::Step::ALL
+        let follow = draft.follows_theme(Dimension::Corners);
+        let radius = match draft.radius() {
+            Setting::Known(_) if follow == Some(true) => Setting::Known(None),
+            Setting::Known(value) => Setting::Known(Some(value)),
+            Setting::Unsupported(raw) => Setting::Unsupported(raw),
+        };
+        let mut steps = Vec::new();
+        if follow.is_some() {
+            steps.push(("Theme".to_owned(), None));
+        }
+        steps.extend(crate::settings::corners::Step::ALL
             .into_iter()
-            .map(|step| (step.title().to_string(), step.bar()))
-            .collect();
-        if let Setting::Known(value) = radius
-            && !steps.iter().any(|(_, step)| *step == value)
+            .map(|step| (step.title().to_string(), Some(step.bar()))));
+        if let Setting::Known(Some(value)) = radius
+            && !steps.iter().any(|(_, step)| *step == Some(value))
         {
-            steps.push((format!("Custom · {value} px"), value));
+            steps.push((format!("Custom · {value} px"), Some(value)));
         }
         items.push(self.search_target(
             "dock-corners",
@@ -735,7 +762,15 @@ impl Settings {
                 } else {
                     "Dock corners"
                 },
-                choice(&radius, steps, Edit::RadiusChoice, accent),
+                choice(
+                    &radius,
+                    steps,
+                    |value| match value {
+                        Some(px) => Edit::RadiusChoice(px),
+                        None => Edit::FollowTheme(Dimension::Corners),
+                    },
+                    accent,
+                ),
             ),
         ));
         items.push(separator());

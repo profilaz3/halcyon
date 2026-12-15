@@ -38,6 +38,7 @@ pub(super) fn completion(message: &Message) -> Option<Message> {
             if matches!(
                 edit,
                 Dock::RadiusChoice(_)
+                    | Dock::FollowTheme(_)
                     | Dock::Anchor(_)
                     | Dock::Size(_)
                     | Dock::AutoHide(_)
@@ -187,6 +188,12 @@ pub(super) fn label(message: &Message) -> String {
             desktop::Message::Radius(_) | desktop::Message::RadiusChoice(_) => "Corners",
             desktop::Message::Spacing(_) => "Between items",
             desktop::Message::Padding(_) => "Inner padding",
+            desktop::Message::FollowTheme(crate::desktop::panels::Dimension::Corners) => {
+                "Use theme corners"
+            }
+            desktop::Message::FollowTheme(crate::desktop::panels::Dimension::Padding) => {
+                "Use theme padding"
+            }
             desktop::Message::Background(_) => "Background",
             desktop::Message::KeepStyle(_) => "Keep style when maximized",
             desktop::Message::Output(_) => "Show on display",
@@ -248,7 +255,7 @@ impl Settings {
 /// committed with the value; a no-op choice records only its intent metadata.
 pub(super) fn property(app: &Settings, message: &Message) -> u64 {
     match message {
-        Message::DesktopEditor(desktop::Message::Apply | desktop::Message::RadiusChoice(_)) => {
+        Message::DesktopEditor(desktop::Message::Apply | desktop::Message::RadiusChoice(_) | desktop::Message::FollowTheme(_)) => {
             app.native_property
         }
         Message::DesktopEditor(desktop::Message::Background(_)) => {
@@ -306,6 +313,7 @@ pub(super) fn bar_property(
         desktop::Message::Opacity(_) => "opacity",
         desktop::Message::Radius(_) | desktop::Message::RadiusChoice(_) => "border_radius",
         desktop::Message::Padding(_) => "padding",
+        desktop::Message::FollowTheme(metric) => metric.name(),
         desktop::Message::Spacing(_) => "spacing",
         _ => return 0,
     };

@@ -3026,7 +3026,7 @@ fn preview(store: &DesktopStore, plan: Option<&ProfilePlan>) -> Preview {
             store
                 .load(&PanelDraft::keys(kind))
                 .ok()
-                .map(|snapshot| PanelDraft::from_snapshot(kind, overlay(snapshot, patch)))
+                .map(|snapshot| PanelDraft::from_store_snapshot(store, kind, overlay(snapshot, patch)))
         })
         .collect();
     let appearance = store

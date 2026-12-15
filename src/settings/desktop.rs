@@ -30,6 +30,7 @@ pub enum Message {
     PenumbraMaximizedOpacity(u8),
     Radius(u32),
     RadiusChoice(u32),
+    FollowTheme(panels::Dimension),
     Spacing(u32),
     Padding(u32),
     Output(Output),
@@ -456,7 +457,7 @@ impl DesktopEditor {
             let current = self
                 .draft(kind)
                 .ok_or("The current dock or top bar cannot be read")?;
-            draft.refresh(current.clone().into_snapshot());
+            draft.refresh_from(current.clone());
             if restored.insert(kind, draft).is_some() {
                 return Err("The saved dock and top bar draft repeats an entry".into());
             }
@@ -661,7 +662,7 @@ impl DesktopEditor {
         for kind in PanelKind::ALL {
             match self.load(kind) {
                 Ok(fresh) => match self.drafts.get_mut(&kind) {
-                    Some(draft) if !rebase => draft.refresh(snapshot_of(fresh)),
+                    Some(draft) if !rebase => draft.refresh_from(fresh),
                     _ => {
                         self.drafts.insert(kind, fresh);
                     }
@@ -834,6 +835,7 @@ impl DesktopEditor {
             Message::Radius(value) | Message::RadiusChoice(value) => {
                 self.edit(|draft| draft.set_radius(value))
             }
+            Message::FollowTheme(metric) => self.edit(|draft| draft.follow_theme(metric)),
             Message::Spacing(value) => self.edit(|draft| draft.set_spacing(value)),
             Message::Padding(value) => self.edit(|draft| draft.set_padding(value)),
             Message::Output(output) => {
