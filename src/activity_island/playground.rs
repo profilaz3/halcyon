@@ -164,7 +164,17 @@ impl Demo {
         demo.load();
         demo
     }
-    pub fn sync(&mut self, config: &crate::config::Config, attached: bool) {
+    pub fn sync(
+        &mut self,
+        config: &crate::config::Config,
+        attached: bool,
+        background: cosmic::applet::cosmic_panel_config::CosmicPanelBackground,
+        opacity: f32,
+    ) {
+        // Recolor an open sample without restarting it or losing its state.
+        // The applet's own palette still honors the independent dark style.
+        self.app.core.applet.background = background;
+        self.app.panel_frame.opacity = opacity;
         let p = &config.activity_island;
         if &self.app.snapshot.preferences != p
             || self.app.format_24h != config.clock.format_24h

@@ -11,15 +11,30 @@ impl Settings {
             self.activity_demo = None;
             return;
         }
-        let attached = !self
-            .desktop
-            .draft(PanelKind::Panel)
-            .is_some_and(|panel| panel.islands().known().is_some_and(|i| i.enabled));
-        if let Some(demo) = &mut self.activity_demo {
-            demo.sync(&self.config, attached);
-        } else {
-            self.activity_demo = Some(Demo::new(&self.config, attached));
-        }
+        use crate::desktop::panels::Background as PanelColor;
+        use cosmic::applet::cosmic_panel_config::CosmicPanelBackground as Background;
+
+        let panel = self.desktop.draft(PanelKind::Panel);
+        let attached = !panel.is_some_and(|p| p.islands().known().is_some_and(|i| i.enabled));
+        // The sample has no panel process to supply its applet context.
+        // Take the same color and opacity as the preview on Panel, including edits.
+        let background = match panel.and_then(|p| p.background().known().cloned()) {
+            Some(PanelColor::Dark) => Background::Dark,
+            Some(PanelColor::Light) => Background::Light,
+            Some(PanelColor::Color(rgb)) if rgb.iter().all(|v| (0.0..=1.0).contains(v)) => {
+                Background::Color(rgb)
+            }
+            _ => Background::ThemeDefault,
+        };
+        let opacity = panel
+            .and_then(|p| p.opacity().known().copied())
+            .filter(|alpha| alpha.is_finite())
+            .unwrap_or(1.)
+            .clamp(0., 1.);
+        let demo = self
+            .activity_demo
+            .get_or_insert_with(|| Demo::new(&self.config, attached));
+        demo.sync(&self.config, attached, background, opacity);
     }
 
     pub(super) fn activity_island_page(&self) -> Element<'_, Message> {

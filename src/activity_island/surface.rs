@@ -639,7 +639,7 @@ impl Widget<Message, Theme, Renderer> for Surface<'_> {
                                 bounds: Rectangle { height: self.frame.bar(), ..l.bounds() },
                                 border: Border { radius: 8.into(), ..Default::default() },
                                 ..Default::default()
-                            }, self.palette.surface);
+                            }, alpha(self.palette.surface, self.frame.opacity.max(MIN_OPACITY)));
                         }
                         self.draw_attached(t, r, theme, style, l, cursor, &clip);
                     });

@@ -1,6 +1,6 @@
 # Halcyon from first launch to a finished desktop
 
-[Compare the native screenshots](screenshots/atelier/README.md) · [Settings guide](DEVELOPMENT.md#settings)
+[Compare the native screenshots](screenshots/atelier/README.md) · [Settings guide](DEVELOPMENT.md#settings) · [Design review](#final-design-review) · [Verification record](#verification-record)
 
 ## Where to start
 
@@ -10,9 +10,10 @@ The biggest friction came from guessing which choices would move things, change 
 | --- | --- | --- |
 | Set up a new desktop | Get started → choose a look → bars → widgets → review | Try different setups before committing. The last step also explains startup and usage sharing. |
 | Change colors and wallpaper while keeping the layout | Home → try a look → hold to compare → Review changes | Uncheck the parts you want to keep. Violet Hour adds a plum and lilac palette and Prism glass. |
+| Preview a look with a keyboard | Ctrl+F → type Violet Hour → Enter | Enter compares. Tab reaches Review changes. Escape closes the preview. |
 | Design a reusable look | Appearance → Themes → Create a look… | Start with your desktop, change the glass, match the bars, then save a copy or review and apply. Separate widget finishes stay in charge. |
 | Tune the finish | Appearance → Materials → Widget glass | Compare real samples, try Music, Weather or Messages, and refine the selected finish. Widget lenses and native bar materials have different capabilities. |
-| Try a space on the panel | Desktop → Activity island | Play with the sample before adding it. The panel host is a separate choice and may require signing in again. |
+| Try the Activity island | Desktop → Activity island | Play with the sample before adding it. The panel host is a separate choice and may require signing in again. |
 | Check a monitor or recover a change | Widgets → Identify, or Changes → Undo | See which screen you are editing. Undo applies to the desktop change as a whole. |
 
 ## What I tested
@@ -263,4 +264,10 @@ In a live compact window, Ctrl+F and “Violet Hour” returned to Home. The res
 
 The full title and search checks caught a conflict between the shared card’s name and the name of the control. Clock, Weather and Calendar now keep the **Glass finish** label. The value names the card you will change, for example **Daily overview · Prism**. A standalone selection still says **This widget only**.
 
-Daily overview's **Text on busy wallpapers** link opens the existing **Easier to read** switch in Materials. Searching for either wording goes directly to that switch. I checked the [Calendar sample with and without backing](screenshots/atelier/README.md#when-text-gets-lost-in-the-wallpaper). Turning the switch off restored the transparent card. Eleven checks passed, including both directions between the visible labels and search results, the link destination and the two forms of inheritance.
+The **Text on busy wallpapers** link in Daily overview opens the existing **Easier to read** switch in Materials. Searching for either wording goes directly to that switch. I checked the [Calendar sample with and without backing](screenshots/atelier/README.md#when-text-gets-lost-in-the-wallpaper). Turning the switch off restored the transparent card. Eleven checks passed, including both directions between the visible labels and search results, the link destination and the two forms of inheritance.
+
+### Preview the panel the person chose
+
+At 150% display scaling in a light Settings window, the Violet Hour panel was plum but the sample Activity island was pale gray. The sample had no panel process to supply its color. It now takes the panel draft’s background and opacity, using the applet’s own text contrast and minimum opacity. Recoloring keeps the sample playing. **Dark** stays independent.
+
+I applied Violet Hour, restarted Settings, checked the corrected sample and used Changes to undo it. I followed the same path with Racing Orange. Both reversals restored the test profile’s original preferences. Two native checks covered the interactive samples and the colors and opacity of the rendered pixels, including the independent dark choice.

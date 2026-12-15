@@ -1377,6 +1377,64 @@ fn home_drag_and_hold_to_compare_use_the_actual_arrangement() {
 }
 
 #[test]
+fn island_sample_uses_panel_tint_and_opacity_but_respects_the_dark_override() {
+    use crate::activity_island::preferences::IslandStyle;
+    use crate::desktop::panels::{Background, PanelKind};
+    if desktop_test_child(
+        "island_sample_uses_panel_tint_and_opacity_but_respects_the_dark_override",
+        DesktopEnv {
+            app_config: true,
+            fixture: true,
+            ..Default::default()
+        },
+    ) {
+        return;
+    }
+    let (mut app, initial) = Settings::init(Core::default(), Page::ActivityIsland);
+    settle_settings(&mut app, initial);
+    let before = std::fs::read(Config::path().unwrap()).unwrap();
+    let _ = app
+        .desktop
+        .update(desktop::Message::Select(PanelKind::Panel));
+    let mut native = crate::native_test::Native::new(Size::new(540., 286.));
+    let plum = Background::Color([0.26, 0.08, 0.50]);
+    let gold = Background::Color([0.91, 0.64, 0.12]);
+    let mut render = |background, opacity, style| {
+        let _ = app.desktop.update(desktop::Message::Background(background));
+        let _ = app.desktop.update(desktop::Message::Opacity(opacity));
+        app.config.activity_island.style = style;
+        app.sync_activity_demo();
+        let demo = app.activity_demo.as_ref().unwrap();
+        native.render(demo.view(), &cosmic::Theme::light())
+    };
+    // Count the flat face, away from the album art and glyphs.
+    let count = |image: &[u8], expected: [u8; 4]| {
+        image
+            .chunks_exact(4)
+            .filter(|pixel| pixel.iter().zip(expected).all(|(a, b)| a.abs_diff(b) <= 3))
+            .count()
+    };
+    let violet = render(plum.clone(), 100, IslandStyle::Theme);
+    assert!(count(&violet, [66, 20, 128, 255]) > 5000);
+    let translucent = render(plum.clone(), 78, IslandStyle::Theme);
+    // The software renderer premultiplies RGB. Compare alpha on its own.
+    let at_opacity = |image: &[u8]| {
+        image
+            .chunks_exact(4)
+            .filter(|p| p[3].abs_diff(199) <= 2)
+            .count()
+    };
+    assert!(at_opacity(&translucent) > 5000);
+    assert!(at_opacity(&violet) < 500);
+    let warm = render(gold.clone(), 100, IslandStyle::Theme);
+    assert!(count(&warm, [232, 163, 31, 255]) > 5000);
+    let independent = render(plum, 100, IslandStyle::Dark);
+    assert!(independent == render(gold, 100, IslandStyle::Dark));
+    assert!(count(&independent, [66, 20, 128, 255]) < 500);
+    assert_eq!(std::fs::read(Config::path().unwrap()).unwrap(), before);
+}
+
+#[test]
 fn island_playground_uses_local_actions_and_scoped_profiles() {
     use crate::activity_island::playground::{Profile, Sample};
     if desktop_test_child(
