@@ -214,16 +214,11 @@ fn thread_row<'a, M: 'a>(
     .align_y(Alignment::Center)
     .width(Length::Fill);
     if !show_text {
-        return row::with_children(vec![
-            dot(thread
-                .unread
-                .then_some(p.accent)),
-            top.into(),
-        ])
-        .spacing(GAP)
-        .align_y(Alignment::Center)
-        .height(PRIVATE_ROW)
-        .into();
+        return row::with_children(vec![dot(thread.unread.then_some(p.accent)), top.into()])
+            .spacing(GAP)
+            .align_y(Alignment::Center)
+            .height(PRIVATE_ROW)
+            .into();
     }
     let details = column::with_children(vec![
         top.into(),

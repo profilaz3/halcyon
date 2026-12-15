@@ -490,12 +490,16 @@ fn islands<'a>(
     let natural = measured
         .filter(|l| l.spans.iter().any(Option::is_some))
         .map_or_else(
-            || groups.each_ref().map(|names| {
-                if names.is_empty() { 0. } else {
-                    // Use the same rounded cells, pins and clock as the painted run.
-                    f64::from((run_length(&look,names) + look.padding * 2.) / look.zoom)
-                }
-            }),
+            || {
+                groups.each_ref().map(|names| {
+                    if names.is_empty() {
+                        0.
+                    } else {
+                        // Use the same rounded cells, pins and clock as the painted run.
+                        f64::from((run_length(&look, names) + look.padding * 2.) / look.zoom)
+                    }
+                })
+            },
             |l| l.spans.map(|span| span.map_or(0., |span| span.length)),
         );
     let settings = draft.islands().known().cloned().unwrap_or_default();

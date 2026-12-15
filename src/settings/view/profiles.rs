@@ -1031,17 +1031,20 @@ impl Settings {
                 layers.push(pair);
                 window_area = Some(area);
             }
-            layers.extend(super::desktop::preview::bars_on_output(
-                bar_style,
-                bar_refs.clone(),
-                &self.desktop.catalog,
-                None,
-                screen,
-                bar_scale,
-                accent,
-                &|kind| own(Page::of_bar(kind)).then_some(Message::OpenBar(kind)),
-                self.placement.display.as_deref().unwrap_or(""),
-            ).layers);
+            layers.extend(
+                super::desktop::preview::bars_on_output(
+                    bar_style,
+                    bar_refs.clone(),
+                    &self.desktop.catalog,
+                    None,
+                    screen,
+                    bar_scale,
+                    accent,
+                    &|kind| own(Page::of_bar(kind)).then_some(Message::OpenBar(kind)),
+                    self.placement.display.as_deref().unwrap_or(""),
+                )
+                .layers,
+            );
             if let Some(domain) = highlight {
                 let ring = self.settings_accent();
                 let bands = super::desktop::preview::bar_bands(

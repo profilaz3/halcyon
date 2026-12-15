@@ -889,12 +889,7 @@ fn last_played<'a, M: Clone + 'static>(
 /// A note line with its inline Markdown set: bold, italic and code runs in
 /// one paragraph, cut after `lines`. A line without any stays plain text,
 /// which, unlike rich text, reports its words to accessibility and tests.
-fn note_paragraph<'a, M: 'a>(
-    value: &str,
-    size: f32,
-    lines: usize,
-    ink: Color,
-) -> Element<'a, M> {
+fn note_paragraph<'a, M: 'a>(value: &str, size: f32, lines: usize, ink: Color) -> Element<'a, M> {
     use cosmic::iced::font::{Style, Weight};
     let base = font();
     let spans = notes::spans(value);

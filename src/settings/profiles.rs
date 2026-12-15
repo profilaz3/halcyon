@@ -3023,10 +3023,9 @@ fn preview(store: &DesktopStore, plan: Option<&ProfilePlan>) -> Preview {
     let bars = PanelKind::ALL
         .into_iter()
         .filter_map(|kind| {
-            store
-                .load(&PanelDraft::keys(kind))
-                .ok()
-                .map(|snapshot| PanelDraft::from_store_snapshot(store, kind, overlay(snapshot, patch)))
+            store.load(&PanelDraft::keys(kind)).ok().map(|snapshot| {
+                PanelDraft::from_store_snapshot(store, kind, overlay(snapshot, patch))
+            })
         })
         .collect();
     let appearance = store

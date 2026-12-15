@@ -255,9 +255,11 @@ impl Settings {
 /// committed with the value; a no-op choice records only its intent metadata.
 pub(super) fn property(app: &Settings, message: &Message) -> u64 {
     match message {
-        Message::DesktopEditor(desktop::Message::Apply | desktop::Message::RadiusChoice(_) | desktop::Message::FollowTheme(_)) => {
-            app.native_property
-        }
+        Message::DesktopEditor(
+            desktop::Message::Apply
+            | desktop::Message::RadiusChoice(_)
+            | desktop::Message::FollowTheme(_),
+        ) => app.native_property,
         Message::DesktopEditor(desktop::Message::Background(_)) => {
             native_bar_property(app.desktop.selected, "background")
         }

@@ -253,17 +253,23 @@ impl Settings {
                     ));
                 } else {
                     // Larger than to scale, so the bar reads in a thumbnail.
-                    layers.extend(super::super::desktop::preview::bars_on_output(
-                        super::super::desktop::paint::Bars::new(&config, self.desktop.islands.installation.installed()),
-                        bars,
-                        &self.desktop.catalog,
-                        None,
-                        size,
-                        scale * 3.,
-                        config.palette().accent,
-                        &|_| None,
-                        self.placement.display.as_deref().unwrap_or(""),
-                    ).layers);
+                    layers.extend(
+                        super::super::desktop::preview::bars_on_output(
+                            super::super::desktop::paint::Bars::new(
+                                &config,
+                                self.desktop.islands.installation.installed(),
+                            ),
+                            bars,
+                            &self.desktop.catalog,
+                            None,
+                            size,
+                            scale * 3.,
+                            config.palette().accent,
+                            &|_| None,
+                            self.placement.display.as_deref().unwrap_or(""),
+                        )
+                        .layers,
+                    );
                 }
             }
             Part::Windows => {

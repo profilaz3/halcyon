@@ -746,9 +746,11 @@ impl Settings {
         if follow.is_some() {
             steps.push(("Theme".to_owned(), None));
         }
-        steps.extend(crate::settings::corners::Step::ALL
-            .into_iter()
-            .map(|step| (step.title().to_string(), Some(step.bar()))));
+        steps.extend(
+            crate::settings::corners::Step::ALL
+                .into_iter()
+                .map(|step| (step.title().to_string(), Some(step.bar()))),
+        );
         if let Setting::Known(Some(value)) = radius
             && !steps.iter().any(|(_, step)| *step == Some(value))
         {
