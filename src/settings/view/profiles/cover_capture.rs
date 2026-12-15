@@ -9,6 +9,7 @@ use crate::{
     },
     layout_state::{Snapshot, WidgetGeometry},
     native_test::Native,
+    settings::profiles::signature::Arrangement,
 };
 use chrono::TimeZone;
 use cosmic::iced::Size;
@@ -19,36 +20,64 @@ const SCREEN: [f32; 2] = [640., 360.];
 fn composition(id: &str) -> Element<'static, Message> {
     let preset = preset(id).unwrap();
     let mut config = preset_config(&Config::default(), &preset);
-    let (widget, position, size) = match id {
-        "halcyon-wing" => (Widget::Music, [94., 109.], [358., 132.]),
-        "blue-orbit" => (Widget::Music, [35., 118.], [317., 118.]),
-        "rose-silk" => (Widget::Calendar, [71., 93.], [250., 151.]),
-        "inkstone" => (Widget::Clock, [54., 119.], [230., 117.]),
-        "lemon-coast" => (Widget::Weather, [24., 59.], [326., 160.]),
-        "racing-orange" => (Widget::Weather, [44., 80.], [326., 160.]),
-        "tidal-jade" => (Widget::Clock, [352., 136.], [225., 110.]),
-        "dune-paper" => (Widget::Calendar, [335., 99.], [252., 143.]),
-        "violet-hour" => (Widget::Music, [274., 101.], [334., 124.]),
-        _ => panic!("missing starter cover composition for {id}"),
+    // Reuse the applied geometry at laptop scale. The original single-card
+    // covers retain their close-up framing.
+    let (cards, scale) = if let Some(layout) = Arrangement::for_theme(id)
+        && layout != Arrangement::Wing
+    {
+        let scale = 0.5;
+        let work = [1280., 620.];
+        let mut example = preset.clone();
+        example.profile.widget_layout = layout.layout(work);
+        layout.align_clock(&mut example.profile, true);
+        config = preset_config(&Config::default(), &example);
+        let cards = layout
+            .placements(work)
+            .unwrap()
+            .into_iter()
+            .map(|(widget, [x, y], [w, h])| {
+                (
+                    widget,
+                    [x * scale, (y + 38.) * scale],
+                    [w * scale, h * scale],
+                )
+            })
+            .collect();
+        (cards, scale)
+    } else {
+        let (widget, position, size) = match id {
+            "halcyon-wing" => (Widget::Music, [94., 109.], [358., 132.]),
+            "blue-orbit" => (Widget::Music, [35., 118.], [317., 118.]),
+            "rose-silk" => (Widget::Calendar, [71., 93.], [250., 151.]),
+            "inkstone" => (Widget::Clock, [54., 119.], [230., 117.]),
+            "lemon-coast" => (Widget::Weather, [24., 59.], [326., 160.]),
+            "racing-orange" => (Widget::Weather, [44., 80.], [326., 160.]),
+            "tidal-jade" => (Widget::Clock, [352., 136.], [225., 110.]),
+            "dune-paper" => (Widget::Calendar, [335., 99.], [252., 143.]),
+            "violet-hour" => (Widget::Music, [274., 101.], [334., 124.]),
+            _ => panic!("missing starter cover composition for {id}"),
+        };
+        config.glance.enabled = false;
+        config.enabled_widgets = vec![widget.key().into()];
+        config.clock.surface = Some(crate::widget_style::resolver::ClockSurface::Panel);
+        config.clock.alignment = crate::config::ClockAlignment::Center;
+        config.clock.center_vertically = true;
+        if widget == Widget::Music {
+            use crate::recipes::{Kind, Recipe};
+            config.music.enabled = true;
+            config
+                .recipes
+                .set(Kind::Music, Some(Recipe::starter(Kind::Music)));
+        }
+        if widget == Widget::Calendar {
+            use crate::recipes::{Kind, Part, Recipe};
+            let mut calendar = Recipe::starter(Kind::Calendar);
+            calendar.parts = vec![Part::Date, Part::Agenda];
+            config.recipes.set(Kind::Calendar, Some(calendar));
+        }
+        let scale = if widget == Widget::Music { 0.68 } else { 1. };
+        (vec![(widget, position, size)], scale)
     };
-    config.glance.enabled = false;
-    config.enabled_widgets = vec![widget.key().into()];
-    config.clock.surface = Some(crate::widget_style::resolver::ClockSurface::Panel);
-    config.clock.alignment = crate::config::ClockAlignment::Center;
-    config.clock.center_vertically = true;
-    if widget == Widget::Music {
-        use crate::recipes::{Kind, Recipe};
-        config.music.enabled = true;
-        config
-            .recipes
-            .set(Kind::Music, Some(Recipe::starter(Kind::Music)));
-    }
-    if widget == Widget::Calendar {
-        use crate::recipes::{Kind, Part, Recipe};
-        let mut calendar = Recipe::starter(Kind::Calendar);
-        calendar.parts = vec![Part::Date, Part::Agenda];
-        config.recipes.set(Kind::Calendar, Some(calendar));
-    }
     config.location = Some(crate::config::Location {
         name: "Monte Carlo".into(),
         latitude: 43.74,
@@ -77,7 +106,6 @@ fn composition(id: &str) -> Element<'static, Message> {
     ];
     // The widget and its optical pane must use the same logical scale
     // or the glass mask has a different radius from the card.
-    let scale = if widget == Widget::Music { 0.68 } else { 1. };
     let layout = Snapshot {
         estimated: false,
         screen: SCREEN.map(|n| n / scale),
@@ -85,14 +113,17 @@ fn composition(id: &str) -> Element<'static, Message> {
         widget_displays: Default::default(),
         display: None,
         output: None,
-        widgets: vec![WidgetGeometry {
-            presence: None,
-            key: widget.key().into(),
-            position: position.map(|n| n / scale),
-            size: size.map(|n| n / scale),
-            natural_height: None,
-            natural_size: None,
-        }],
+        widgets: cards
+            .iter()
+            .map(|(widget, position, size)| WidgetGeometry {
+                presence: None,
+                key: widget.key().into(),
+                position: position.map(|n| n / scale),
+                size: size.map(|n| n / scale),
+                natural_height: None,
+                natural_size: None,
+            })
+            .collect(),
     };
     if let Some(glass) = glass_layer(Some(&handle), &config, &layout, SCREEN) {
         layers.push(glass);
@@ -101,11 +132,13 @@ fn composition(id: &str) -> Element<'static, Message> {
         .with_ymd_and_hms(2026, 10, 19, 9, 41, 0)
         .earliest()
         .unwrap();
-    layers.push(
-        pin(card_at(widget, size, &config, scale, Some(now)))
-            .position(Point::new(position[0], position[1]))
-            .into(),
-    );
+    for (widget, position, size) in cards {
+        layers.push(
+            pin(card_at(widget, size, &config, scale, Some(now)))
+                .position(Point::new(position[0], position[1]))
+                .into(),
+        );
+    }
 
     let mut look = preset.profile.dock.clone().unwrap_or_default();
     look.floating = Some(true);
@@ -132,24 +165,20 @@ fn composition(id: &str) -> Element<'static, Message> {
         .map(str::to_owned)
         .to_vec(),
     );
-    let panel = preset
-        .profile
-        .panel
-        .as_ref()
-        .map(|look| {
-            let mut look = look.clone();
-            look.size = Some(crate::desktop::panels::PanelSize::XS);
-            look.padding = Some(1);
-            look.applets = Some(Applets {
-                start: vec!["com.system76.CosmicPanelWorkspacesButton".into()],
-                center: vec!["com.system76.CosmicAppletTime".into()],
-                end: vec![
-                    "com.system76.CosmicAppletNetwork".into(),
-                    "com.system76.CosmicAppletAudio".into(),
-                ],
-            });
-            make_bar(PanelKind::Panel, &look)
+    let panel = preset.profile.panel.as_ref().map(|look| {
+        let mut look = look.clone();
+        look.size = Some(crate::desktop::panels::PanelSize::XS);
+        look.padding = Some(1);
+        look.applets = Some(Applets {
+            start: vec!["com.system76.CosmicPanelWorkspacesButton".into()],
+            center: vec!["com.system76.CosmicAppletTime".into()],
+            end: vec![
+                "com.system76.CosmicAppletNetwork".into(),
+                "com.system76.CosmicAppletAudio".into(),
+            ],
         });
+        make_bar(PanelKind::Panel, &look)
+    });
     layers.extend(super::super::desktop::preview::bars(
         super::super::desktop::paint::Bars::new(&config, false),
         std::iter::once(&dock).chain(panel.iter()).collect(),

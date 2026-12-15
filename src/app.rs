@@ -160,8 +160,9 @@ pub(crate) use edge::{
 #[cfg(test)]
 pub(crate) use settings_preview::settings_weather_preview;
 pub(crate) use settings_preview::{
-    SettingsSamples, settings_devbox_preview, settings_projects_preview,
-    settings_weather_preview_at, settings_weather_preview_sized, settings_weather_reading_sized,
+    SettingsSamples, settings_calendar_preview_at, settings_devbox_preview,
+    settings_devbox_preview_at, settings_projects_preview, settings_weather_preview_at,
+    settings_weather_preview_sized, settings_weather_reading_sized,
 };
 #[cfg(test)]
 mod calendar_display_tests;
@@ -3110,14 +3111,17 @@ impl Cards {
         if !self.calendar_home {
             return vec![self.selected_day];
         }
-        if self.config.calendar_show_week {
+        Self::overview_days(&self.config, today)
+    }
+    fn overview_days(config: &Config, today: NaiveDate) -> Vec<NaiveDate> {
+        if config.calendar_show_week {
             return (0..7).map(|offset| today + Days::days(offset)).collect();
         }
         let mut days = Vec::new();
-        if self.config.calendar_show_today {
+        if config.calendar_show_today {
             days.push(today);
         }
-        if self.config.calendar_show_tomorrow {
+        if config.calendar_show_tomorrow {
             days.push(today + Days::days(1));
         }
         days
@@ -3466,27 +3470,27 @@ impl Cards {
         }
         (176. + rows.iter().sum::<f32>() + rows.len().saturating_sub(1) as f32 * 3.).ceil()
     }
-    fn calendar_card(&self) -> Element<'_, Message> {
-        let _card = crate::widget_style::for_card(Widget::Calendar);
-        if let Some(recipe) = &self.config.recipes.calendar {
-            return self.recipe_calendar(recipe);
-        }
-        let _style = crate::widget_style::scope(&self.config);
-        let p = self.config.palette();
-        let now = Local::now();
-        let today = now.date_naive();
-        let days = self.calendar_days(today);
-        let display_day = days.first().copied().unwrap_or(self.selected_day);
-        let heading = if self.calendar_home && self.config.calendar_show_week {
+    /// Use the live week strip in miniature desktop previews, without an account
+    /// or any access to the person's calendar.
+    fn calendar_header(
+        config: &Config,
+        today: NaiveDate,
+        days: &[NaiveDate],
+        selected_day: NaiveDate,
+        home: bool,
+    ) -> Element<'static, Message> {
+        let p = config.palette();
+        let display_day = days.first().copied().unwrap_or(selected_day);
+        let heading = if home && config.calendar_show_week {
             "Next 7 days".into()
-        } else if self.calendar_home && days.len() != 1 {
+        } else if home && days.len() != 1 {
             "Calendar".into()
-        } else if self.calendar_home && days.first() == Some(&(today + Days::days(1))) {
+        } else if home && days.first() == Some(&(today + Days::days(1))) {
             "Tomorrow".into()
-        } else if self.selected_day == today {
+        } else if selected_day == today {
             "Today".into()
         } else {
-            self.selected_day.format("%A").to_string()
+            selected_day.format("%A").to_string()
         };
         let mut rows = vec![spread(
             label(heading, 23., p.foreground),
@@ -3496,9 +3500,9 @@ impl Cards {
             label(week_label(display_day), 11., p.muted),
             row::with_children(vec![
                 action(
-                    if self.config.calendar_show_today
-                        && !self.config.calendar_show_tomorrow
-                        && !self.config.calendar_show_week
+                    if config.calendar_show_today
+                        && !config.calendar_show_tomorrow
+                        && !config.calendar_show_week
                     {
                         "Today"
                     } else {
@@ -3517,10 +3521,10 @@ impl Cards {
         rows.push(
             row::with_children((0..7).map(|offset| {
                 let day = start + Days::days(offset);
-                let selected = if self.calendar_home {
+                let selected = if home {
                     days.contains(&day)
                 } else {
-                    day == self.selected_day
+                    day == selected_day
                 };
                 let color = if selected {
                     p.foreground
@@ -3570,8 +3574,27 @@ impl Cards {
             .spacing(3)
             .into(),
         );
-        let header = container(column::with_children(rows).spacing(8).width(Length::Fill))
-            .height(Length::Fixed(100.));
+        container(column::with_children(rows).spacing(8).width(Length::Fill))
+            .height(Length::Fixed(100.))
+            .into()
+    }
+    fn calendar_card(&self) -> Element<'_, Message> {
+        let _card = crate::widget_style::for_card(Widget::Calendar);
+        if let Some(recipe) = &self.config.recipes.calendar {
+            return self.recipe_calendar(recipe);
+        }
+        let _style = crate::widget_style::scope(&self.config);
+        let p = self.config.palette();
+        let now = Local::now();
+        let today = now.date_naive();
+        let days = self.calendar_days(today);
+        let header = Self::calendar_header(
+            &self.config,
+            today,
+            &days,
+            self.selected_day,
+            self.calendar_home,
+        );
         let explicit = self.explicit_size(Widget::Calendar).is_some();
         let limit = self.card_height(Widget::Calendar);
         let summarized = self.calendar_natural_height() > limit;
@@ -3840,7 +3863,7 @@ impl Cards {
             .width(Length::Fill)
             .height(if explicit { Length::Fill } else { Length::Shrink });
         card_frame(
-            column::with_children(vec![header.into(), agenda.into(), footer.into()])
+            column::with_children(vec![header, agenda.into(), footer.into()])
                 .spacing(10)
                 .height(if explicit {
                     Length::Fill

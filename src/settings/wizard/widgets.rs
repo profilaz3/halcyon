@@ -54,6 +54,10 @@ pub struct Draft {
     /// selection, grouping and ordering without fetching a new baseline.
     #[serde(default)]
     pub signature: bool,
+    /// Derived from the saved look on resume. Keep the original boolean on disk
+    /// so old drafts still restore their manual choices when switched off.
+    #[serde(skip)]
+    arrangement: signature::Arrangement,
     pub arranged: bool,
     #[serde(default)]
     pub arranged_on: Vec<String>,
@@ -83,7 +87,7 @@ pub struct Plan {
     pub visible: Vec<Widget>,
     pub elsewhere: Vec<Widget>,
     pub positions: BTreeMap<String, [f32; 2]>,
-    /// Only the explicit Halcyon arrangement requests new widget sizes.
+    /// Only an explicit theme arrangement requests new widget sizes.
     pub sizes: BTreeMap<String, [f32; 2]>,
     pub error: Option<String>,
 }
@@ -171,6 +175,7 @@ impl Draft {
             customized: false,
             pending: false,
             signature: false,
+            arrangement: Default::default(),
             arranged: false,
             arranged_on: Vec::new(),
             target: String::new(),
@@ -226,18 +231,22 @@ impl Draft {
             self.move_here = false;
         }
     }
+    pub(super) fn set_arrangement(&mut self, layout: Option<signature::Arrangement>) {
+        self.arrangement = layout.unwrap_or_default();
+        self.signature = layout.is_some();
+    }
     pub fn has_changes(&self) -> bool {
         self.pending || self.signature
     }
     pub fn selected(&self, widget: Widget) -> bool {
         if self.signature {
-            return signature::WIDGETS.contains(&widget);
+            return self.arrangement.widgets().contains(&widget);
         }
         self.selected.iter().any(|k| k == widget.key())
     }
     pub fn active(&self) -> Vec<Widget> {
         if self.signature {
-            return signature::WIDGETS.to_vec();
+            return self.arrangement.widgets().to_vec();
         }
         let mut active: Vec<_> = CHOICES
             .into_iter()
@@ -264,7 +273,7 @@ impl Draft {
     pub fn names(&self, order: impl IntoIterator<Item = Widget>) -> Vec<String> {
         order
             .into_iter()
-            .filter(|w| !(self.grouped && DAILY.contains(w)))
+            .filter(|w| self.signature || !(self.grouped && DAILY.contains(w)))
             .map(|w| {
                 if w != Widget::Glance {
                     return w.title().to_owned();
@@ -417,7 +426,12 @@ impl Draft {
     pub fn committed(&mut self, raw: &Value) {
         self.baseline = baseline(raw);
         if self.signature {
-            self.selected = signature::WIDGETS.map(|w| w.key().to_owned()).to_vec();
+            self.selected = self
+                .arrangement
+                .widgets()
+                .iter()
+                .map(|w| w.key().to_owned())
+                .collect();
             self.order = self.selected.clone();
             self.grouped = false;
             self.signature = false;
@@ -453,7 +467,12 @@ impl Draft {
         }
         config.widgets_visible = self.signature || !self.selected.is_empty();
         config.enabled_widgets = if self.signature {
-            vec![Widget::Devbox.key().into()]
+            self.arrangement
+                .widgets()
+                .iter()
+                .filter(|w| !w.is_tool())
+                .map(|w| w.key().to_owned())
+                .collect()
         } else {
             self.selected
                 .iter()
@@ -461,7 +480,8 @@ impl Draft {
                 .cloned()
                 .collect()
         };
-        config.glance.enabled = self.grouped && DAILY.into_iter().any(|w| self.selected(w));
+        config.glance.enabled =
+            !self.signature && self.grouped && DAILY.into_iter().any(|w| self.selected(w));
         config.glance.initialized = true;
         if !self.signature {
             config.glance.show_clock = self.selected(Widget::Clock);
@@ -531,11 +551,11 @@ impl Draft {
             if self.signature && !plan.visible.is_empty() {
                 let area = signature::Area::new(&plan.snapshot, insets);
                 let screen = area.size;
-                let Some(rects) = signature::geometry(screen) else {
-                    plan.error = Some("The Halcyon layout needs more room.".into());
+                let Some(rects) = self.arrangement.placements(screen) else {
+                    plan.error = Some("This layout needs more room.".into());
                     return plan;
                 };
-                for (widget, (point, size)) in signature::WIDGETS.into_iter().zip(rects) {
+                for (widget, point, size) in rects {
                     if !plan.visible.contains(&widget) {
                         continue;
                     }

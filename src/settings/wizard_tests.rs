@@ -3150,6 +3150,105 @@ fn signature_setup_preserves_my_choices_and_applies_the_preview_as_one_change() 
 }
 
 #[test]
+fn optional_layouts_resume_by_theme_then_apply_and_undo_as_one_change() {
+    if child("optional_layouts_resume_by_theme_then_apply_and_undo_as_one_change") {
+        return;
+    }
+    use crate::config::ClockAlignment;
+    use wizard::{Message as Edit, Step};
+    seed_desktop();
+    Config::save_changes(json!({
+        "enabled_widgets":["clock","calendar","weather"],
+        "glance":{"enabled":true,"initialized":true,"show_clock":true,"show_calendar":true},
+        "clock":{"alignment":"right","format_24h":false},
+        "widget_positions":{"weather":[0.2,0.4]},
+        "widget_sizes":{"weather":[350.,240.]},
+        "project_roots":["/private/projects"]
+    }))
+    .unwrap();
+    let before = wizard::widgets::raw().unwrap();
+    let size = Size::new(820., 552.);
+    let (mut app, mut frame) = open(size);
+    for id in ["sunwake", "folio", "b-side", "treeline", "eclipse"] {
+        let expected = profiles::signature::Arrangement::for_theme(id)
+            .unwrap()
+            .widgets();
+        let _ = app.update(Message::Wizard(Edit::Show(Step::Look)));
+        click(&mut app, &mut frame, &format!("wizard-look-{id}"));
+        let _ = app.update(Message::Wizard(Edit::Show(Step::Widgets)));
+        let draft = &app.wizard.as_ref().unwrap().widgets;
+        let previous = draft.active();
+        assert!(!draft.signature && draft.grouped);
+        click(&mut app, &mut frame, "wizard-signature-layout");
+        let draft = &app.wizard.as_ref().unwrap().widgets;
+        assert_eq!(draft.active(), expected, "{id}");
+        assert_eq!(draft.names(draft.active()).len(), expected.len());
+        assert!(
+            frame.overflowing_text(app.settings_view()).is_empty(),
+            "{id}"
+        );
+        frame.capture(
+            app.settings_view(),
+            &cosmic::Theme::dark(),
+            &format!("setup-layout-{id}"),
+        );
+        drop(app);
+        (app, frame) = open(size);
+        assert_eq!(step(&app), Step::Widgets);
+        assert_eq!(
+            app.wizard.as_ref().unwrap().widgets.active(),
+            expected,
+            "{id}"
+        );
+        click(&mut app, &mut frame, "wizard-signature-layout");
+        assert_eq!(
+            app.wizard.as_ref().unwrap().widgets.active(),
+            previous,
+            "{id}"
+        );
+        click(&mut app, &mut frame, "wizard-signature-layout");
+        let plan = app.wizard.as_ref().unwrap().widget_plan(&app.config);
+        assert_eq!(plan.error, None, "{id}");
+        assert_eq!(plan.sizes.len(), expected.len(), "{id}");
+        assert_eq!(wizard::widgets::raw().unwrap(), before);
+        let _ = app.update(Message::Wizard(Edit::Show(Step::Ready)));
+        let _ = app.update(Message::Wizard(Edit::ApplyAll));
+        assert_eq!(
+            step(&app),
+            Step::Done,
+            "{id} {:?}",
+            app.wizard.as_ref().unwrap().error
+        );
+        let saved = Config::load();
+        assert!(saved.widgets_visible && !saved.glance.enabled);
+        for widget in Widget::ALL {
+            assert_eq!(
+                saved.widget_selected(widget),
+                expected.contains(&widget),
+                "{id} {widget:?}"
+            );
+        }
+        for w in expected {
+            assert_eq!(saved.widget_sizes[w.key()], plan.sizes[w.key()]);
+            assert_eq!(saved.widget_positions[w.key()], plan.positions[w.key()]);
+        }
+        assert_eq!(
+            saved.clock.alignment,
+            match id {
+                "sunwake" => ClockAlignment::Left,
+                "eclipse" => ClockAlignment::Center,
+                _ => ClockAlignment::Right,
+            }
+        );
+        assert!(!saved.clock.format_24h);
+        assert_eq!(saved.widget_sizes["weather"], [350., 240.]);
+        assert_eq!(saved.project_roots, ["/private/projects"]);
+        let _ = app.update(Message::Wizard(Edit::UndoSetup));
+        assert_eq!(wizard::widgets::raw().unwrap(), before, "{id}");
+    }
+}
+
+#[test]
 fn first_use_surfaces_themes_that_preserve_layout_and_names_the_bar_source() {
     if child("first_use_surfaces_themes_that_preserve_layout_and_names_the_bar_source") {
         return;
@@ -3159,15 +3258,26 @@ fn first_use_surfaces_themes_that_preserve_layout_and_names_the_bar_source() {
     click(&mut app, &mut native, "wizard-start");
     let before = wizard::widgets::raw().unwrap();
     let active = app.wizard.as_ref().unwrap().widgets.active();
-    for (w, h) in [(820., 552.), (1920., 1032.), (1280., 752.), (820., 552.)] {
-        native.size = Size::new(w, h);
-        let _ = app.update(Message::Resized(native.size));
-        let footer = native.bounds(app.settings_view(), "wizard-next");
+    for (w, h) in [
+        (820., 552.),
+        (1920., 1080.),
+        (1280., 800.),
+        (1366., 768.),
+        (1280., 720.),
+        (820., 600.),
+        (820., 552.),
+    ] {
+        // The real window's title bar occupies the first 48 logical pixels.
+        native.size = Size::new(w, h - 48.);
+        let _ = app.update(Message::Resized(Size::new(w, h)));
+        let body = native.bounds(app.settings_view(), "wizard-body");
         for &id in &crate::desktop::profiles::STARTER_THEMES {
             let card = native.bounds(app.settings_view(), &format!("wizard-look-{id}"));
             assert!(
-                card.height >= 56. && card.y >= 0. && card.y + card.height <= footer.y,
-                "{id} at {w}: {card:?} above {footer:?}"
+                card.height >= 56.
+                    && card.y >= body.y
+                    && card.y + card.height <= body.y + body.height,
+                "{id} at {w} × {h}: {card:?} in {body:?}"
             );
         }
         assert!(native.overflowing_text(app.settings_view()).is_empty());

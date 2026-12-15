@@ -425,6 +425,16 @@ impl Settings {
                     look.name.as_str(),
                     "Preview only · Keeping your current wallpaper.".into(),
                 )
+            } else if let Some(layout) =
+                crate::settings::profiles::signature::Arrangement::for_theme(look.id)
+            {
+                (
+                    look.name.as_str(),
+                    format!(
+                        "Preview only · Choose the {} layout in Review.",
+                        layout.names(" & ")
+                    ),
+                )
             } else {
                 (
                     look.name.as_str(),

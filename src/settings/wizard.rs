@@ -623,8 +623,10 @@ impl Wizard {
             if !draft.valid() {
                 return None;
             }
+            if draft.signature {
+                draft.set_arrangement(wizard.arrangement());
+            }
             draft.migrate_move();
-            draft.signature &= wizard.look == Some(profiles::SIGNATURE);
             if wizard.step == Step::Done && saved["applied"].is_object() && draft.has_changes() {
                 // Self::new already read the committed layout for the preview.
                 wizard.widgets.display = draft.display.clone();
@@ -1066,7 +1068,8 @@ impl Wizard {
                     && self.offers_signature_layout()
                 {
                     self.widgets.cancel_drag();
-                    self.widgets.signature = on;
+                    self.widgets
+                        .set_arrangement(self.arrangement().filter(|_| on));
                 }
             }
             Message::Widget(w) => self.widgets.toggle(w),
@@ -1269,14 +1272,19 @@ impl Wizard {
     pub(crate) fn shrink_display(&mut self, screen: [f32; 2]) {
         self.geometry.screen = screen;
     }
+    pub(super) fn arrangement(&self) -> Option<super::profiles::signature::Arrangement> {
+        self.look
+            .and_then(super::profiles::signature::Arrangement::for_theme)
+    }
+
     pub fn offers_signature_layout(&self) -> bool {
-        self.look == Some(profiles::SIGNATURE)
-            && (self.widgets.signature
-                || super::profiles::signature::Area::new(
+        self.arrangement().is_some_and(|layout| {
+            self.widgets.signature
+                || layout.fits(super::profiles::signature::Area::new(
                     &self.geometry,
                     self.insets_for(&self.geometry, true),
-                )
-                .fits())
+                ))
+        })
     }
 
     pub fn widget_plan(&self, config: &crate::config::Config) -> widgets::Plan {
@@ -1328,7 +1336,7 @@ impl Wizard {
     fn insets_for(&self, geometry: &Snapshot, reserved_only: bool) -> [f32; 4] {
         use crate::desktop::panels::Output;
         let output = geometry.display.as_ref().and_then(|d| d.output.as_deref());
-        // The Halcyon layout budgets its own safe edges inside the work area.
+        // Theme layouts budget their own safe edges inside the work area.
         let mut insets = if reserved_only { [0.; 4] } else { [24.; 4] };
         for BarInset {
             target,
@@ -1517,6 +1525,11 @@ impl Wizard {
             let mut preset = profiles::fitted(preset, config, &bundled, self.islands_available);
             // The widgets step owns widget choices; they join the same change.
             preset.profile.widget_layout = None;
+            if self.widgets.signature
+                && let Some(layout) = self.arrangement()
+            {
+                layout.align_clock(&mut preset.profile, true);
+            }
             if self.keep_bars {
                 preset.profile.panel = None;
                 preset.profile.dock = None;

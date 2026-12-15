@@ -331,6 +331,15 @@ impl Settings {
             .floor()
     }
 
+    /// Vertical padding inside and outside the setup sheet.
+    fn wizard_padding(&self) -> (u16, u16) {
+        if self.window.height < 680. {
+            (8, 6)
+        } else {
+            (16, 16)
+        }
+    }
+
     fn wizard_card_width(&self) -> f32 {
         // Match the welcome illustration on a roomy desktop. At laptop
         // sizes retain space for the existing three- and four-column grid.
@@ -463,7 +472,7 @@ impl Settings {
         let placement_note = placement_error.as_ref().map(|error| {
             let fix = match step {
                 _ if wizard.widgets.signature => {
-                    "Turn off Halcyon layout in Your widgets or choose a larger display."
+                    "Turn off the theme layout in Your widgets or choose a larger display."
                 }
                 Screen::Widgets if wizard.widgets.grouped => "Remove a widget to continue.",
                 Screen::Widgets => "Remove a widget or turn on Combine to continue.",
@@ -610,10 +619,11 @@ impl Settings {
         );
         // A shared, centered frame keeps Next in one place from the
         // first choice through Review, even on a maximized window.
+        let (inner, outer) = self.wizard_padding();
         let card = container(column::with_children(parts).spacing(4))
             .id("wizard-sheet")
             .class(super::surfaces::setup_sheet())
-            .padding([if self.window.height < 680. { 8 } else { 16 }, 22])
+            .padding([inner, 22])
             .width(Length::Fill)
             .max_width(self.wizard_card_width())
             .height(Length::Fill)
@@ -621,7 +631,7 @@ impl Settings {
         container(card)
             .width(Length::Fill)
             .height(Length::Fill)
-            .padding([if self.window.height < 680. { 6 } else { 16 }, 24])
+            .padding([outer, 24])
             .align_x(Alignment::Center)
             .align_y(Alignment::Center)
             .into()
@@ -658,8 +668,8 @@ impl Settings {
         let card_width = (width - (columns - 1) as f32 * 10.) / columns as f32;
         let small = card_width < 214.;
         let thumb_height = ((card_width - 14.) * 9. / 16.)
-            .min((self.window.height - 382.) * 0.5)
-            .clamp(80., 150.);
+            .min((self.window.height - 446.) * 0.5)
+            .clamp(50., 144.);
         let tile = |preset: Option<&'a Preset>| -> Element<'a, Message> {
             let selected = wizard.look == preset.map(|p| p.id);
             let (id, name, description, picture, action) = match preset {
@@ -727,12 +737,14 @@ impl Settings {
         };
         let first = std::iter::once(tile(None))
             .chain(SETUPS.iter().filter_map(find).map(|p| tile(Some(p))));
-        // At 820 × 552, trade only the two material captions for more art.
-        // The picker still announces the material and any missing wallpaper.
-        let theme_height = ((self.window.height.min(CARD_HEIGHT) - thumb_height - 350.) / 2.)
-            .floor()
-            .clamp(60., (card_width * 9. / 16.).clamp(95., 147.));
-        let [featured, others @ ..] = STARTER_THEMES;
+        // Three rows of five slots, with the lead theme spanning two.
+        // Window measurements include the COSMIC title bar. Reserve room
+        // for the step heading, setup captions, theme heading and footer.
+        let gap = if self.window.height < 620. { 5. } else { 8. };
+        let (inner, outer) = self.wizard_padding();
+        let sheet = (self.window.height - 48. - 2. * f32::from(outer)).min(CARD_HEIGHT);
+        let available = sheet - 2. * f32::from(inner) - 252. - thumb_height;
+        let theme_height = ((available - 2. * gap) / 3.).floor().clamp(56., 112.);
         let theme = |preset: &'a Preset, width: f32, height: f32| -> Element<'a, Message> {
             let id = preset.id;
             let selected = wizard.look == Some(id);
@@ -775,30 +787,29 @@ impl Settings {
                 .on_press(go(Step::Look(id)))
                 .into()
         };
-        // The signature spans the two rows beside it. Leave enough room on the
-        // smaller buttons for the name even on the minimum-size setup sheet.
-        let gap = 8.;
-        let signature_width = ((width - gap) * 0.31).floor();
-        let available = width - signature_width - gap;
-        let count = ((available + gap) / 116.).floor().clamp(1., 4.) as usize;
-        let tile_width = (available + gap) / count as f32 - gap;
-        let rest = cosmic::iced::widget::Grid::with_children(
-            others
-                .iter()
+        let tile_width = (width + gap) / 5. - gap;
+        let (top, rest) = STARTER_THEMES.split_at(4);
+        let mut featured = row::with_children(Vec::with_capacity(top.len())).spacing(gap);
+        for (index, preset) in top.iter().filter_map(find).enumerate() {
+            let w = if index == 0 {
+                tile_width * 2. + gap
+            } else {
+                tile_width
+            };
+            featured = featured.push(container(theme(preset, w, theme_height)).width(w));
+        }
+        let group = cosmic::iced::widget::Grid::with_children(
+            rest.iter()
                 .filter_map(find)
                 .map(|preset| theme(preset, tile_width, theme_height)),
         )
-        .columns(count)
+        .columns(5)
         .height(Length::Shrink)
         .spacing(gap);
-        let mut themes = row::with_children(Vec::with_capacity(2)).spacing(gap);
-        if let Some(preset) = find(&featured) {
-            themes = themes.push(
-                container(theme(preset, signature_width, 2. * theme_height + gap))
-                    .width(signature_width),
-            );
-        }
-        let themes = themes.push(container(rest).width(Length::Fill));
+        let themes = column::with_capacity(2)
+            .push(featured)
+            .push(group)
+            .spacing(gap);
         let more = presets
             .iter()
             .filter(|p| {
@@ -821,7 +832,7 @@ impl Settings {
             grid(first.collect()),
             heading(
                 "Desktop themes",
-                "Change the wallpaper and colors. Keep your layout.",
+                "Keep your layout or choose matching widgets later.",
             ),
             themes.into(),
             container(heading(
@@ -1068,6 +1079,11 @@ impl Settings {
         preset.profile.widget_layout = None;
         if crate::desktop::profiles::STARTER_THEMES.contains(&preset.id) {
             crate::desktop::profiles::fit_starter_glass(&mut preset, &self.config);
+        }
+        if wizard.widgets.signature
+            && let Some(layout) = wizard.arrangement()
+        {
+            layout.align_clock(&mut preset.profile, true);
         }
         let mut config = super::profiles::preset_config(&self.config, &preset);
         if self.profiles.picture_missing(preset.id) {

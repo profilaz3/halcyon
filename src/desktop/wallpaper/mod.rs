@@ -43,9 +43,14 @@ pub const MAX_OUTPUTS: usize = 16;
 
 /// The built-in wallpapers (file stem, title): the Halcyon scenes the
 /// starter looks use, then one per widget palette.
-pub const BUNDLED: [(&str, &str); 23] = [
+pub const BUNDLED: [(&str, &str); 28] = [
     ("halcyon-ridge", "Ridge"),
     ("halcyon-wing", "Halcyon"),
+    ("sunwake", "Sunwake"),
+    ("folio", "Folio"),
+    ("b-side", "B Side"),
+    ("treeline", "Treeline"),
+    ("eclipse", "Eclipse"),
     ("blue-orbit", "Blue Orbit"),
     ("rose-silk", "Rose Silk"),
     ("inkstone", "Inkstone"),
@@ -72,7 +77,10 @@ pub const BUNDLED: [(&str, &str); 23] = [
 /// Follows the same luminance decision as the runtime, without decoding a
 /// wallpaper on the UI thread. The catalogue test checks the packaged art.
 pub(crate) fn bundled_light(name: &str) -> bool {
-    matches!(name, "halcyon-paper" | "rose-silk" | "lemon-coast")
+    matches!(
+        name,
+        "halcyon-paper" | "rose-silk" | "lemon-coast" | "sunwake" | "folio"
+    )
 }
 
 /// The built-in wallpaper called `name`, as its static stem.

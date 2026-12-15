@@ -790,6 +790,97 @@ fn signature_layout_is_a_reversible_opt_in_and_resets_on_discard() {
 }
 
 #[test]
+fn optional_layouts_can_be_previewed_and_removed_without_changing_the_desktop() {
+    use crate::config::ClockAlignment;
+    if desktop_test_child(
+        "optional_layouts_can_be_previewed_and_removed_without_changing_the_desktop",
+        DesktopEnv {
+            app_config: true,
+            fixture: true,
+            ..Default::default()
+        },
+    ) {
+        return;
+    }
+    let root = isolated_root();
+    let store = crate::desktop::DesktopStore::from_env().unwrap();
+    let pictures = crate::desktop::wallpaper::bundled_dir(&store);
+    assert!(pictures.starts_with(&root));
+    install_starter_pictures(&pictures);
+    Config::save_changes(serde_json::json!({
+        "clock":{"alignment":"right","center_vertically":false,"show_date":false},
+        "widget_positions":{"clock":[0.22,0.73]},
+        "enabled_widgets":["weather","clock"],
+        "glance":{"enabled":false,"initialized":true}
+    }))
+    .unwrap();
+    let mut app = open_isolated_editor(&root);
+    let path = Config::path().unwrap();
+    let before = std::fs::read(&path).unwrap();
+    let desktop = fixture_files(&root.join("cosmic-root"));
+    for size in [Size::new(820., 552.), HOME_SIZES[1]] {
+        let mut frame = crate::native_test::Native::new(size);
+        send_settings(&mut app, Message::Resized(size));
+        for id in ["sunwake", "folio", "b-side", "treeline", "eclipse"] {
+            send_settings(&mut app, Message::Page(Page::AppearanceMenu));
+            native_click(&mut app, &mut frame, &format!("appearance-look-{id}"));
+            let arrangement = profiles::signature::Arrangement::for_theme(id).unwrap();
+            assert_eq!(app.profiles.arrangement(), Some(arrangement));
+            assert!(!app.profiles.signature_selected());
+            let original = app.profiles.profile().unwrap().widget_style.clone();
+            let control = "setup-include-widgetlayout";
+            let b = frame.bounds(app.settings_view(), control);
+            assert!(
+                b.x >= 0. && b.x + b.width <= size.width && b.y + b.height <= size.height,
+                "{id} {b:?}"
+            );
+            native_click(&mut app, &mut frame, control);
+            assert!(app.profiles.signature_selected(), "{id}");
+            assert!(
+                app.profiles.plan().unwrap().blocking_reasons().is_empty(),
+                "{id}"
+            );
+            let cfg = app.profiles.preview().unwrap().config.as_ref().unwrap();
+            for w in Widget::ALL {
+                assert_eq!(
+                    cfg.widget_selected(w),
+                    arrangement.widgets().contains(&w),
+                    "{id} {w:?}"
+                );
+            }
+            assert_eq!(
+                cfg.clock.alignment,
+                match id {
+                    "sunwake" => ClockAlignment::Left,
+                    "eclipse" => ClockAlignment::Center,
+                    _ => ClockAlignment::Right,
+                }
+            );
+            assert!(!cfg.clock.show_date);
+            assert_eq!(
+                cfg.clock.center_vertically,
+                matches!(id, "b-side" | "eclipse")
+            );
+            frame.capture(
+                app.settings_view(),
+                &cosmic::Theme::dark(),
+                &format!("review-{id}-{}", size.width),
+            );
+            native_click(&mut app, &mut frame, control);
+            assert!(!app.profiles.signature_selected());
+            assert_eq!(app.profiles.profile().unwrap().widget_style, original);
+            let cfg = app.profiles.preview().unwrap().config.as_ref().unwrap();
+            assert_eq!(cfg.widget_positions, app.config.widget_positions);
+            assert_eq!(cfg.clock.alignment, ClockAlignment::Right);
+            assert!(!cfg.clock.center_vertically);
+            send_settings(&mut app, Message::Back);
+            assert_eq!(std::fs::read(&path).unwrap(), before);
+            assert!(fixture_files(&root.join("cosmic-root")) == desktop);
+        }
+    }
+}
+
+#[test]
 fn appearance_previews_a_desktop_theme_without_applying_or_losing_the_way_back() {
     let name = "appearance_previews_a_desktop_theme_without_applying_or_losing_the_way_back";
     if desktop_test_child(
@@ -829,7 +920,7 @@ fn appearance_previews_a_desktop_theme_without_applying_or_losing_the_way_back()
                 &format!("appearance-themes-{}-{label}", size_name(size)),
             );
         }
-        for id in crate::desktop::profiles::STARTER_THEMES.into_iter().take(5) {
+        for id in crate::desktop::profiles::STARTER_THEMES.into_iter().take(6) {
             let target = format!("appearance-look-{id}");
             let b = frame.bounds(app.settings_view(), &target);
             assert!(
@@ -845,11 +936,11 @@ fn appearance_previews_a_desktop_theme_without_applying_or_losing_the_way_back()
     }
     let mut frame = crate::native_test::Native::new(HOME_SIZES[0]);
     send_settings(&mut app, Message::Resized(HOME_SIZES[0]));
-    native_click(&mut app, &mut frame, "appearance-look-lemon-coast");
+    native_click(&mut app, &mut frame, "appearance-look-sunwake");
     assert_eq!(app.page, Page::DesktopProfiles);
     assert_eq!(
         app.profiles.selection(),
-        &profiles::Selection::Preset("lemon-coast")
+        &profiles::Selection::Preset("sunwake")
     );
     assert!(frame.text_all(app.settings_view(), "Notes.txt").is_empty());
     assert!(

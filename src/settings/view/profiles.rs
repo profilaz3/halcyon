@@ -297,6 +297,18 @@ pub(in crate::settings) fn card_at<'a>(
             _ => crate::layout::minimum_size(widget),
         },
     );
+    if widget == Widget::Calendar {
+        let sample = crate::app::settings_calendar_preview_at(
+            config,
+            source[1],
+            now.unwrap_or_else(chrono::Local::now),
+        );
+        return super::sample::thumbnail(sample.map(|_| Message::Preview), source, size);
+    }
+    if widget == Widget::Devbox {
+        let sample = crate::app::settings_devbox_preview_at(config, source[1]);
+        return super::sample::thumbnail(sample.map(|_| Message::Preview), source, size);
+    }
     if let Some(card) = super::sample::example_tool(widget, config, source) {
         return super::sample::thumbnail(card, source, size);
     }
@@ -313,11 +325,8 @@ pub(in crate::settings) fn card_at<'a>(
         return super::sample::thumbnail(preview, source, size);
     }
     // At a glance can keep its own background under a widget style.
-    let transparent = if widget == Widget::Glance {
-        !config.glance_panel()
-    } else {
-        widget == Widget::Clock || config.transparent_widgets()
-    };
+    debug_assert_eq!(widget, Widget::Glance);
+    let transparent = !config.glance_panel();
     let palette = if transparent {
         config.wallpaper_palette()
     } else {
@@ -338,7 +347,7 @@ pub(in crate::settings) fn card_at<'a>(
     };
     let background = if transparent {
         Color::TRANSPARENT
-    } else if widget == Widget::Glance && config.appearance.family.is_none() {
+    } else if config.appearance.family.is_none() {
         Color {
             a: if style.contrast_assist {
                 palette
@@ -364,21 +373,10 @@ pub(in crate::settings) fn card_at<'a>(
     let radius = (f32::from(style.corner_radius) * scale)
         .max(0.)
         .min((size[1] / 3.).max(0.));
-    // The same example events as the Calendar page, at the same times.
-    let soon = now.unwrap_or_else(chrono::Local::now);
-    let at = |minutes: i64| {
-        crate::config::time_of_day(
-            &(soon + chrono::Duration::minutes(minutes)),
-            config.clock.format_24h,
-        )
-    };
-    let first_event = format!("{}  Design review", at(9));
-    let second_event = format!("{}  Project planning", at(80));
     let temperature = format!("{:.0}°", config.weather.degrees(21.).round());
     let temperature_line = format!("{temperature} · Partly cloudy");
-    let (title, detail) = match widget {
-        Widget::Clock => ("09:41", "Monday, October 19"),
-        Widget::Glance if config.glance.show_clock => (
+    let (title, detail) = if config.glance.show_clock {
+        (
             "09:41",
             if config.glance.show_weather {
                 temperature_line.as_str()
@@ -389,32 +387,20 @@ pub(in crate::settings) fn card_at<'a>(
             } else {
                 ""
             },
-        ),
-        Widget::Glance if config.glance.show_weather => (temperature.as_str(), "Partly cloudy"),
-        Widget::Glance => ("Today", "10:00 Design review"),
-        Widget::Weather => (temperature.as_str(), "Partly cloudy"),
-        Widget::Calendar => ("Today", first_event.as_str()),
-        Widget::Devbox => ("CPU 26%", "Memory 8.2 / 32 GB"),
-        _ => unreachable!("the full card was rendered above"),
-    };
-    let main_size = if matches!(widget, Widget::Clock | Widget::Glance | Widget::Weather) {
-        (52. * scale).clamp(4., 32.)
+        )
+    } else if config.glance.show_weather {
+        (temperature.as_str(), "Partly cloudy")
     } else {
-        (34. * scale).clamp(4., 18.)
+        ("Today", "10:00 Design review")
     };
+    let main_size = (52. * scale).clamp(4., 32.);
     let secondary_size = (26. * scale).clamp(3.8, 14.);
     let pad = (18. * scale).clamp(1., 12.);
     let font = config
         .theme_roles()
-        .map_or(cosmic::iced::Font::DEFAULT, |r| {
-            if widget == Widget::Clock || widget == Widget::Glance {
-                r.clock
-            } else {
-                r.body
-            }
-        });
+        .map_or(cosmic::iced::Font::DEFAULT, |r| r.clock);
     let gap = (6. * scale).max(1.);
-    let mut used = main_size * 1.25;
+    let used = main_size * 1.25;
     let available = (size[1] - pad * 2.).max(0.);
     let mut content = vec![
         text::body(title.to_string())
@@ -426,39 +412,6 @@ pub(in crate::settings) fn card_at<'a>(
     ];
     if available >= used + gap + secondary_size * 1.25 {
         content.push(line(detail.to_string(), secondary_size, palette.muted));
-        used += gap + secondary_size * 1.25;
-    }
-    // The large scene should read like a desktop, not a collection of empty
-    // blocks. Keep illustrative content bounded and omit it from small tiles.
-    if size[0] >= 130. && size[1] >= 110. {
-        let extra: &[&str] = match widget {
-            Widget::Calendar => &[],
-            Widget::Devbox => &[
-                "Disk       166 / 512 GB",
-                "Network    2.4 MB/s",
-                "Uptime     3h 21m",
-            ],
-            _ => &[],
-        };
-        let extra: Vec<String> = if widget == Widget::Calendar {
-            vec![second_event.clone(), "Tomorrow  Team check-in".into()]
-        } else {
-            extra.iter().map(|line| (*line).to_string()).collect()
-        };
-        // Calendar lines are one list, so no break after the first.
-        let separator = if widget == Widget::Calendar {
-            0.
-        } else {
-            (12. * scale).max(3.)
-        };
-        let room = (available - used - gap - separator).max(0.);
-        let count = (room / (gap + secondary_size * 1.25)).floor() as usize;
-        if count > 0 && !extra.is_empty() {
-            content.push(cosmic::widget::space().height(separator).into());
-            for value in extra.into_iter().take(count) {
-                content.push(line(value, secondary_size, palette.muted));
-            }
-        }
     }
     container(column::with_children(content).spacing(gap))
         .width(size[0].max(1.))
@@ -1847,9 +1800,13 @@ impl Settings {
                             "This replaces the layout. Choose Start widgets on Home to see it."
                         } else if self.config.multi_monitor() {
                             "This replaces the layout across saved displays. Undo restores it."
-                        } else {
+                        } else if editor.arrangement().is_some_and(|layout| layout.widgets().contains(&Widget::Music)) {
                             "Music appears when a track is loaded. Undo restores your previous layout."
+                        } else {
+                            "This replaces your widget layout. Undo restores your previous layout."
                         }
+                    } else if editor.offers_signature_layout() {
+                        "Keep your widgets or select Widget layout to preview the suggested arrangement."
                     } else {
                         "Choose Now to compare with your desktop. Your widgets, dock and panel keep their layout."
                     },
@@ -2354,7 +2311,7 @@ impl Settings {
         )
     }
 
-    /// The signature also offers an opt-in widget layout. Counts and restrictions come
+    /// Selected themes also offer an opt-in widget layout. Counts and restrictions come
     /// from the same plan that gates Apply; an omitted domain stays untouched.
     /// Each part is a chip with what the look sets in it; pointing at one
     /// rings that part in the preview.
@@ -2365,10 +2322,11 @@ impl Settings {
     ) -> Element<'a, Message> {
         let editor = &self.profiles;
         let plan = editor.plan();
-        let area = editor
-            .offers_signature_layout()
-            .then(|| editor.signature_area(self.placement.preview_snapshot()));
-        let optional = area.is_some_and(|a| a.fits() || profile.has(Domain::WidgetLayout));
+        let arrangement = editor.arrangement().and_then(|layout| {
+            let area = editor.signature_area(self.placement.preview_snapshot());
+            (layout.fits(area) || profile.has(Domain::WidgetLayout)).then_some((layout, area))
+        });
+        let optional = arrangement.is_some();
         let mut domains = profile.domains();
         let on_count = domains.iter().filter(|d| editor.included(**d)).count();
         if optional && !profile.has(Domain::WidgetLayout) {
@@ -2434,17 +2392,17 @@ impl Settings {
         let short = self.window.height > 0. && self.window.height < 760.;
         let mut chips = Vec::new();
         for domain in domains {
-            let matching = optional && domain == Domain::WidgetLayout;
+            let matching = arrangement.filter(|_| domain == Domain::WidgetLayout);
             let on = profile.has(domain) && editor.included(domain);
             let part = plan.and_then(|plan| plan.domains.iter().find(|p| p.domain == domain));
             let blocked = on && part.is_some_and(|part| !part.blocked.is_empty());
-            let note = if matching {
+            let note = if let Some((layout, _)) = matching {
                 if short {
-                    "Music, System, Notes".to_string()
+                    layout.names(", ")
                 } else if on {
-                    "Replaces layout with Music, System & Notes".to_string()
+                    format!("Replaces layout with {}", layout.names(" & "))
                 } else {
-                    "Optional · Music, System & Notes".to_string()
+                    format!("Optional · {}", layout.names(" & "))
                 }
             } else if on {
                 looks::part_note(profile, domain)
@@ -2505,12 +2463,14 @@ impl Settings {
                 "setup-include-{}",
                 format!("{domain:?}").to_lowercase()
             )))
-            .name(if matching {
+            .name(if let Some((layout, _)) = matching {
                 if on {
                     "Widget layout, selected. Keep my current layout instead".to_string()
                 } else {
-                    "Widget layout, optional. Replace my layout with Music, System and Notes"
-                        .to_string()
+                    format!(
+                        "Widget layout, optional. Replace my layout with {}",
+                        layout.names(" and ")
+                    )
                 }
             } else {
                 format!(
@@ -2519,8 +2479,8 @@ impl Settings {
                     if on { "applies" } else { "keeps yours" }
                 )
             })
-            .on_press(edit(if matching {
-                Edit::SignatureLayout(area.filter(|_| !on).map(|a| a.size))
+            .on_press(edit(if let Some((_, area)) = matching {
+                Edit::SignatureLayout((!on).then_some(area.size))
             } else {
                 Edit::Include(domain, !on)
             }));
@@ -2923,7 +2883,7 @@ impl Settings {
         column::with_children(vec![
             section(
                 "Desktop themes",
-                "New wallpaper, colors and finishes · Keeps your layout",
+                "Wallpaper, colors and finishes · Widget layouts are optional",
             ),
             gallery(vec![signature]),
             gallery(others.to_vec()),
@@ -3205,37 +3165,52 @@ mod image_tests {
 
     #[test]
     fn fb13_illustrative_readings_never_leave_partial_lines_in_short_cards() {
-        use cosmic::iced::{Rectangle, Size, advanced::widget::Operation};
-        use std::sync::{Arc, Mutex};
-        struct Texts(Arc<Mutex<Vec<Rectangle>>>);
-        impl Operation for Texts {
-            fn traverse(&mut self, f: &mut dyn FnMut(&mut dyn Operation)) {
-                f(self);
-            }
-            fn text(&mut self, _: Option<&cosmic::widget::Id>, bounds: Rectangle, _: &str) {
-                self.0.lock().unwrap().push(bounds);
-            }
-        }
+        use crate::native_test::Native;
+        use cosmic::iced::Size;
+
         for (size, scale) in [([180., 113.], 0.5), ([240., 180.], 2. / 3.)] {
-            let config = Config::default();
-            let mut native = crate::native_test::Native::new(Size::new(size[0], size[1]));
-            let bounds = Arc::new(Mutex::new(Vec::new()));
-            native.operate(
-                card(Widget::Devbox, size, &config, scale),
-                Box::new(Texts(bounds.clone())),
-            );
-            let bounds = bounds.lock().unwrap();
-            assert!(bounds.len() >= 3, "title, detail and at least one reading");
-            for rect in bounds.iter() {
+            // Thumbnails are inert and deliberately expose no child operations.
+            // Check the real card at the logical size the thumbnail lays out.
+            let mut config = Config::default();
+            let [width, height] = size.map(|n| n / scale);
+            let mut source = Native::new(Size::new(width, height));
+            let view = |height| crate::app::settings_devbox_preview_at(&config, height);
+            let readings = source.placed_text(view(height));
+            assert!(readings.len() >= 3);
+            for name in ["CPU", "Memory", "Disk"] {
                 assert!(
-                    rect.y >= 0. && rect.y + rect.height <= size[1],
-                    "{size:?}: {rect:?}"
-                );
-                assert!(
-                    rect.height >= 1.25 * (26. * scale).min(14.) - 0.01,
-                    "partial line: {rect:?}"
+                    readings.iter().any(|(s, _)| s == name),
+                    "{size:?}: missing {name}"
                 );
             }
+            assert!(source.scrollables(view(height)).is_empty());
+            // Compare each shared label against an uncropped card. Each row
+            // uses its own font size and has to fit in its entirety.
+            source.size.height = 520.;
+            let full = source.placed_text(view(520.));
+            // Empty text nodes draw indicator tracks and spacers, not readings.
+            for (name, rect) in readings.iter().filter(|(name, _)| !name.is_empty()) {
+                assert!(rect.height > 0., "hidden {name}");
+                assert!(
+                    rect.y >= 0. && (rect.y + rect.height) * scale <= size[1] + 0.01,
+                    "{name} at {size:?}: {rect:?}"
+                );
+                if let Some((_, reference)) = full.iter().find(|(s, _)| s == name) {
+                    assert!(
+                        rect.height + 0.01 >= reference.height,
+                        "partial {name}: {rect:?}"
+                    );
+                }
+            }
+            let mut tile = Native::new(Size::new(size[0], size[1]));
+            let draw = |config: &Config| card(Widget::Devbox, size, config, scale);
+            let before = tile.render(draw(&config), &cosmic::Theme::dark());
+            config.devbox.cpu = false;
+            let after = tile.render(draw(&config), &cosmic::Theme::dark());
+            assert!(
+                before.iter().zip(&after).filter(|(a, b)| a != b).count() > 100,
+                "the rendered thumbnail must reflect the visible metrics"
+            );
         }
     }
 

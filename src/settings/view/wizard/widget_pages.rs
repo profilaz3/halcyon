@@ -59,19 +59,26 @@ impl Settings {
         let available = (self.window.height - 330.).clamp(200., 400.);
         let mut controls = Vec::new();
         let matching = wizard.widgets.signature;
-        if (!arrange || matching) && wizard.offers_signature_layout() {
+        if (!arrange || matching)
+            && wizard.offers_signature_layout()
+            && let Some(layout) = wizard.arrangement()
+            && let Some(preset) = wizard.look.and_then(crate::desktop::profiles::preset)
+        {
             let summary = if matching {
-                "Turn off to return to your widget choices."
+                "Turn off to return to your widget choices.".into()
             } else {
-                "Replace the layout with Music, System and Notes."
+                format!("Replace the layout with {}.", layout.names(" and "))
             };
             controls.push(group(
                 None,
                 vec![
                     row::with_children(vec![
-                        container(detail("Halcyon layout", summary))
-                            .width(Length::Fill)
-                            .into(),
+                        container(detail_state(
+                            format!("{} layout", preset.profile.name),
+                            summary,
+                        ))
+                        .width(Length::Fill)
+                        .into(),
                         container(toggler(matching).on_toggle(|on| go(Step::SignatureLayout(on))))
                             .id(cosmic::widget::Id::new("wizard-signature-layout"))
                             .into(),

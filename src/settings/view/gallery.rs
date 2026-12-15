@@ -572,6 +572,10 @@ impl Settings {
         } else {
             occasion(id)
         };
+        let description = match crate::settings::profiles::signature::Arrangement::for_theme(id) {
+            Some(layout) => format!("{note}. Optional layout with {}.", layout.names(" and ")),
+            None => format!("{note}. Keeps your layout."),
+        };
         let picture = postcard(
             preset,
             art,
@@ -583,7 +587,7 @@ impl Settings {
         Some(
             button::custom(picture)
                 .name(format!("Preview {}", preset.profile.name))
-                .description(format!("{note}. Keeps your layout."))
+                .description(description)
                 .selected(selected)
                 .id(cosmic::widget::Id::new(format!("appearance-look-{id}")))
                 .width(Length::Fill)
@@ -597,7 +601,7 @@ impl Settings {
         )
     }
 
-    /// A wide signature theme above four quick choices, beside the editor.
+    /// The six themes with an optional arrangement, beside the editor.
     fn featured_themes(&self) -> Element<'_, Message> {
         use crate::desktop::profiles::STARTER_THEMES;
         let area = self.content_width();
@@ -607,21 +611,16 @@ impl Settings {
         let gap = if height < 260. { 7. } else { 10. };
         let width = (area - 12.) * 0.6;
         let tile_width = (width - gap) * 0.5;
-        let [featured, others @ ..] = STARTER_THEMES;
         let tile_height = (height - 2. * gap) / 3.;
-        let cards = others
+        let cards = STARTER_THEMES
             .into_iter()
-            .take(4)
+            .filter(|id| crate::settings::profiles::signature::Arrangement::for_theme(id).is_some())
             .filter_map(|id| self.theme_shortcut(id, tile_width, tile_height, tile_height >= 94.));
         let themes = cosmic::iced::widget::Grid::with_children(cards)
             .columns(2)
             .spacing(gap)
             .height(Length::Shrink);
-        let choices = column::with_capacity(2)
-            .push_maybe(self.theme_shortcut(featured, width, tile_height, true))
-            .push(themes)
-            .width(Length::FillPortion(3))
-            .spacing(gap);
+        let choices = container(themes).width(Length::FillPortion(3));
         row::with_children(vec![
             self.style_poster((area - 12.) * 0.4 - 4., height - 4.),
             choices.into(),
@@ -642,7 +641,7 @@ impl Settings {
             split(
                 heading(
                     "Appearance",
-                    "Preview a desktop theme with your own layout.",
+                    "Keep your layout or try the widgets paired with each theme.",
                 ),
                 button::standard("Browse & save looks")
                     .leading_icon(icon::from_name("image-x-generic-symbolic").size(16))

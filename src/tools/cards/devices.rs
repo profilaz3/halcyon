@@ -228,21 +228,30 @@ fn arrange(count: usize, inner: [f32; 2], widths: Option<&dyn Fn(f32) -> f32>) -
             crate::widget_style::META
         };
         let fit = |lines: u8| {
-            let mut ring = (tile - 10.).min(MAX_RING);
-            for _ in 0..2 {
+            // Fit the percentage to the final ring. Starting with a wide
+            // tile's largest type can incorrectly discard an entire row on
+            // a short card. The 12–18 px font range costs at most 8 extra
+            // pixels, so the search is bounded even on a very tall display.
+            let mut ring = (tile - 10.)
+                .min(MAX_RING)
+                .min(row - Grid::text_height(crate::widget_style::SECONDARY, name, lines))
+                .floor();
+            while ring >= MIN_RING {
                 let figure = (ring * 0.24).clamp(crate::widget_style::SECONDARY, 18.);
-                ring = ring.min(row - Grid::text_height(figure, name, lines));
+                if ring + Grid::text_height(figure, name, lines) <= row {
+                    return Some(Grid {
+                        shown: count,
+                        columns,
+                        tile,
+                        ring,
+                        figure,
+                        name,
+                        lines,
+                    });
+                }
+                ring -= 1.;
             }
-            let ring = ring.floor();
-            (ring >= MIN_RING).then(|| Grid {
-                shown: count,
-                columns,
-                tile,
-                ring,
-                figure: (ring * 0.24).clamp(crate::widget_style::SECONDARY, 18.),
-                name,
-                lines,
-            })
+            None
         };
         // Wrap to two lines before cutting a name short.
         let Some(grid) = (match widths {
@@ -612,6 +621,18 @@ mod tests {
         assert_eq!(tone(&device, accent), accent);
         assert_eq!(charging_icon(87), "battery-level-80-charging-symbolic");
         assert_eq!(charging_icon(100), "battery-level-100-charging-symbolic");
+    }
+
+    #[test]
+    fn short_wide_cards_fit_all_three_batteries_using_the_rendered_figure_size() {
+        let names = |_: f32| 58.;
+        for [width, height] in [[358., 150.], [311., 145.], [322., 174.]] {
+            let pad = 2. * f32::from(super::super::PADDING);
+            let inner = [width - pad, height - pad - TITLE_HEIGHT - GAP];
+            let row = arrange(3, inner, Some(&names)).unwrap();
+            assert_eq!((row.shown, row.columns), (3, 3));
+            assert!(row.ring >= MIN_RING && row.tile_height() <= inner[1]);
+        }
     }
 
     #[test]

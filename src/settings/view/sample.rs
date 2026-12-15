@@ -50,7 +50,7 @@ pub(super) fn example_tool(
             static NOTE: OnceLock<crate::tools::notes::Note> = OnceLock::new();
             let note = NOTE.get_or_init(|| {
                 let mut note = crate::tools::notes::Note::default();
-                note.text = "Plan the next studio session".into();
+                note.text = "# Field notes\n[ ] Draft the introduction\n[ ] Pick three photographs\n[ ] Send the first proof".into();
                 note
             });
             cards::notes(

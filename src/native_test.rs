@@ -85,12 +85,14 @@ impl Native {
             }
             fn scrollable(
                 &mut self,
-                _: Option<&cosmic::widget::Id>,
-                _: Rectangle,
+                id: Option<&cosmic::widget::Id>,
+                bounds: Rectangle,
                 _: Rectangle,
                 translation: cosmic::iced::Vector,
                 _: &mut dyn cosmic::iced::advanced::widget::operation::Scrollable,
             ) {
+                // The viewport stays in place. Only its children scroll.
+                self.container(id, bounds);
                 self.pending = translation;
             }
             fn container(&mut self, id: Option<&cosmic::widget::Id>, bounds: Rectangle) {

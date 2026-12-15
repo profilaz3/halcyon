@@ -679,6 +679,11 @@ fn accent_name([r, g, b]: [u8; 3]) -> &'static str {
 pub fn occasion(id: &str) -> &'static str {
     match id {
         "halcyon-wing" => "Crystal & lilac",
+        "sunwake" => "Apricot & coral",
+        "folio" => "Paper & olive",
+        "b-side" => "Smoke & ruby",
+        "treeline" => "Pine & mint",
+        "eclipse" => "Ice & midnight",
         "blue-orbit" => "Crystal & cobalt",
         "rose-silk" => "Frost & rose",
         "inkstone" => "Smoke & silver",
@@ -722,8 +727,13 @@ const CLEAN_RECORD: &str = r##"{
 pub const SIGNATURE: &str = "halcyon-wing";
 
 /// Coordinated looks on Home, in display order. All keep the existing layout.
-pub const STARTER_THEMES: [&str; 9] = [
+pub const STARTER_THEMES: [&str; 14] = [
     SIGNATURE,
+    "sunwake",
+    "folio",
+    "b-side",
+    "treeline",
+    "eclipse",
     "blue-orbit",
     "rose-silk",
     "inkstone",
@@ -2533,7 +2543,10 @@ mod tests {
                 assert!(bar.colors_only(), "{id}");
                 // A custom RGB background keeps the system foreground, which
                 // may disappear after switching COSMIC between day and night.
-                let expected = if matches!(id, "dune-paper" | "rose-silk" | "lemon-coast") {
+                let expected = if matches!(
+                    id,
+                    "dune-paper" | "rose-silk" | "lemon-coast" | "sunwake" | "folio"
+                ) {
                     crate::desktop::panels::Background::Light
                 } else {
                     crate::desktop::panels::Background::Dark
@@ -2581,6 +2594,11 @@ mod tests {
                     "violet-hour" => (Some(GlassMode::Prism), (32, 20, 9)),
                     "racing-orange" => (Some(GlassMode::Smoked), (56, 14, 16)),
                     "halcyon-wing" => (Some(GlassMode::Crystal), (58, 24, 13)),
+                    "sunwake" => (Some(GlassMode::Frosted), (74, 24, 14)),
+                    "folio" => (None, (100, 16, 19)),
+                    "b-side" => (Some(GlassMode::Smoked), (56, 22, 13)),
+                    "treeline" => (Some(GlassMode::Frosted), (53, 18, 14)),
+                    "eclipse" => (Some(GlassMode::Crystal), (37, 28, 10)),
                     "blue-orbit" => (Some(GlassMode::Crystal), (40, 22, 11)),
                     "rose-silk" => (Some(GlassMode::Frosted), (68, 26, 12)),
                     "inkstone" => (Some(GlassMode::Smoked), (44, 14, 13)),

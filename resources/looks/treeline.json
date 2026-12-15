@@ -1,0 +1,63 @@
+{
+  "format": "desktop-cards-profile",
+  "version": 26,
+  "name": "Treeline",
+  "description": "Fir green glass and mint highlights beside a foggy mountain.",
+  "dock": {
+    "background": "Dark",
+    "opacity": 0.71
+  },
+  "panel": {
+    "background": "Dark",
+    "opacity": 0.79
+  },
+  "wallpaper": {
+    "background": {
+      "source": { "bundled": "treeline" },
+      "fit": "fill"
+    }
+  },
+  "widget_style": {
+    "theme": "teal",
+    "appearance": {
+      "family": "dark_glass",
+      "accent": [156, 234, 196],
+      "color_source": "custom",
+      "color_policy": "custom",
+      "wallpaper_colors": false,
+      "wallpaper_light": false,
+      "surface": "panel",
+      "opacity": 53,
+      "corner_radius": 18,
+      "border_opacity": 14
+    },
+    "rain": {
+      "enabled": true,
+      "effect": "lens",
+      "glass": {
+        "mode": "frosted",
+        "blur": 10,
+        "frost": 11,
+        "tint": 8,
+        "color": null,
+        "opacity": 53
+      }
+    }
+  },
+  "appearance": {
+    "dark": {
+      "accent": "#9CEAC4",
+      "background": "#0C201B",
+      "primary": "#17312B",
+      "secondary": "#23423A",
+      "outline": "#69A28F"
+    },
+    "light": {
+      "accent": "#136449",
+      "background": "#F2FAF6",
+      "primary": "#E3F2EA",
+      "secondary": "#D5E9E0",
+      "outline": "#43856E"
+    }
+  }
+}

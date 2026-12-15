@@ -1,0 +1,63 @@
+{
+  "format": "desktop-cards-profile",
+  "version": 26,
+  "name": "B Side",
+  "description": "Ruby vinyl, smoked plum glass and coral playback controls.",
+  "dock": {
+    "background": "Dark",
+    "opacity": 0.72
+  },
+  "panel": {
+    "background": "Dark",
+    "opacity": 0.8
+  },
+  "wallpaper": {
+    "background": {
+      "source": { "bundled": "b-side" },
+      "fit": "fill"
+    }
+  },
+  "widget_style": {
+    "theme": "rose",
+    "appearance": {
+      "family": "dark_glass",
+      "accent": [255, 144, 151],
+      "color_source": "custom",
+      "color_policy": "custom",
+      "wallpaper_colors": false,
+      "wallpaper_light": false,
+      "surface": "panel",
+      "opacity": 56,
+      "corner_radius": 22,
+      "border_opacity": 13
+    },
+    "rain": {
+      "enabled": true,
+      "effect": "lens",
+      "glass": {
+        "mode": "smoked",
+        "blur": 7,
+        "frost": 6,
+        "tint": 11,
+        "color": null,
+        "opacity": 56
+      }
+    }
+  },
+  "appearance": {
+    "dark": {
+      "accent": "#FF9097",
+      "background": "#200F19",
+      "primary": "#311721",
+      "secondary": "#46202D",
+      "outline": "#CA6575"
+    },
+    "light": {
+      "accent": "#A81C40",
+      "background": "#FFF5F5",
+      "primary": "#F9E7E8",
+      "secondary": "#F7DADB",
+      "outline": "#AD4A5C"
+    }
+  }
+}

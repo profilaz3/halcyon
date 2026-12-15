@@ -73,7 +73,8 @@ class InstallTests(unittest.TestCase):
                                             if p.suffix in {'.jpg', '.png'}))
         self.assertTrue({'racing-orange.jpg', 'halcyon-rain.jpg', 'halcyon-snow.jpg',
                          'halcyon-fog.jpg', 'halcyon-wing.jpg', 'blue-orbit.jpg', 'inkstone.jpg',
-                         'rose-silk.jpg', 'lemon-coast.jpg'} <= set(wallpapers))
+                         'rose-silk.jpg', 'lemon-coast.jpg', 'sunwake.jpg', 'folio.jpg',
+                         'b-side.jpg', 'treeline.jpg', 'eclipse.jpg'} <= set(wallpapers))
         activity = local / f'share/applications/{APP_ID}.Activity.desktop'
         self.assertIn('--activity-island', activity.read_text())
         ridge = local / 'share/backgrounds/halcyon/halcyon-ridge.png'

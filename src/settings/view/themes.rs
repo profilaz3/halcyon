@@ -379,28 +379,38 @@ impl Settings {
         .into()
     }
 
-    /// Lead with one wide card. Reserve the same number of rows while resizing so
-    /// the active preview and all the other choices stay on screen together.
+    /// Keep every theme within reach beside the picture. On larger
+    /// desktops the first card takes the spare column in the first row.
     pub(super) fn starter_themes(&self, alongside: Option<f32>) -> Element<'_, Message> {
         use crate::desktop::profiles::STARTER_THEMES;
         let area = self.content_width();
-        let (columns, width, gap) = match alongside {
-            Some(_) => (2, (area - 14.) / 3., 6.),
-            None => (
-                ((area + 8.) / 132.).floor().clamp(1., 4.) as usize,
-                area,
-                8.,
-            ),
+        let width = if alongside.is_some() {
+            (area - 14.) / 3.
+        } else {
+            area
         };
-        let [featured, others @ ..] = STARTER_THEMES;
-        let rows = others.len().div_ceil(columns) as f32;
-        let tile = (width - gap * (columns - 1) as f32) / columns as f32;
-        let available = alongside.unwrap_or(0.) - 40. - gap * rows;
-        let lead = alongside.map_or(112., |_| (available * 0.26).clamp(48., 130.));
-        let height = alongside.map_or(88., |_| ((available - lead) / rows).clamp(44., 140.));
-        let tiles = others
-            .into_iter()
-            .filter_map(|id| self.theme_shortcut(id, tile, height, false));
+        let gap = if width < 300. { 5. } else { 7. };
+        let columns = ((width + gap) / (105. + gap)).floor().clamp(1., 4.) as usize;
+        let rows = STARTER_THEMES.len().div_ceil(columns);
+        let tile = (width + gap) / columns as f32 - gap;
+        let height = alongside.map_or(88., |h| {
+            ((h - 40. + gap) / rows as f32 - gap).clamp(44., 142.)
+        });
+        let span = 1 + rows * columns - STARTER_THEMES.len();
+        let (first, rest) = STARTER_THEMES.split_at(1 + columns - span);
+        let mut top = row::with_children(Vec::with_capacity(first.len())).spacing(gap);
+        for (i, &id) in first.iter().enumerate() {
+            let units = if i == 0 { span } else { 1 };
+            let width = units as f32 * (tile + gap) - gap;
+            if let Some(card) =
+                self.theme_shortcut(id, width, height, width >= 196. && height >= 76.)
+            {
+                top = top.push(container(card).width(width));
+            }
+        }
+        let tiles = rest
+            .iter()
+            .filter_map(|&id| self.theme_shortcut(id, tile, height, false));
         let gallery = cosmic::iced::widget::Grid::with_children(tiles)
             .columns(columns)
             .height(Length::Shrink)
@@ -416,7 +426,7 @@ impl Settings {
                     .on_press(Message::Page(Page::DesktopProfiles))
                     .into(),
             ))
-            .push_maybe(self.theme_shortcut(featured, width, lead, lead >= 58.))
+            .push(top)
             .push(gallery)
             .spacing(gap)
             .into()
