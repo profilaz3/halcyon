@@ -2,6 +2,22 @@ use super::*;
 use crate::{config::Config, drawer::Widget};
 use std::collections::BTreeSet;
 
+#[test]
+fn saved_position_survives_receipt_reload_without_a_false_conflict() {
+    // An actual setup placement after reserving space for the bars. A
+    // receipt goes through JSON again when setup is resumed or undone.
+    let position = serde_json::json!([0.0_f32, 40.0_f32 / 784.0_f32]);
+    let change = WidgetFieldChange {
+        pointer: "/widget_positions/clock".into(),
+        before: None,
+        after: Some(position),
+    };
+    let bytes = serde_json::to_vec(&change).unwrap();
+    let restored: WidgetFieldChange = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(restored, change);
+    assert_eq!(serde_json::to_vec(&restored).unwrap(), bytes);
+}
+
 /// Exercise populated optional records and every supported dynamic map key.
 /// Null defaults alone cannot expose a missing monitor/layout child owner.
 fn populated() -> Config {
