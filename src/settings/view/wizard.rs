@@ -214,6 +214,7 @@ fn picker<'a>(
                 MUTED
             };
             button::custom(label(title, 12., ink))
+                .name(title)
                 .id(cosmic::widget::Id::new(id))
                 .class(nav_style(selected, accent))
                 .selected(selected)
@@ -243,15 +244,7 @@ fn wizard_dock_summary(bars: Bars) -> String {
     if bars.floating {
         parts.push("Floating".into());
     }
-    parts.push(
-        if bars.hides {
-            AutoHide::OnOverlap
-        } else {
-            AutoHide::Never
-        }
-        .title()
-        .into(),
-    );
+    parts.push(bars.visibility.title().into());
     parts.join(" · ")
 }
 
@@ -869,28 +862,24 @@ impl Settings {
                             accent,
                         ),
                     ),
-                    // Setup offers one of Visibility's choices; it is named
-                    // as on the Dock page, and Off keeps it always visible.
-                    group_row(
-                        AutoHide::OnOverlap.title(),
-                        "",
-                        picker(
-                            vec![
+                    picker(
+                        AutoHide::ALL
+                            .into_iter()
+                            .map(|mode| {
+                                let id = match mode {
+                                    AutoHide::Never => "wizard-dock-shown",
+                                    AutoHide::OnOverlap => "wizard-dock-hides",
+                                    AutoHide::Always => "wizard-dock-auto",
+                                };
                                 (
-                                    "On",
-                                    bars.hides,
-                                    Some(go(Step::Hides(true))),
-                                    "wizard-dock-hides".into(),
-                                ),
-                                (
-                                    "Off",
-                                    !bars.hides,
-                                    Some(go(Step::Hides(false))),
-                                    "wizard-dock-shown".into(),
-                                ),
-                            ],
-                            accent,
-                        ),
+                                    mode.title(),
+                                    bars.visibility == mode,
+                                    Some(go(Step::Visibility(mode))),
+                                    id.into(),
+                                )
+                            })
+                            .collect(),
+                        accent,
                     ),
                 ],
             ));
@@ -969,11 +958,7 @@ impl Settings {
                             draft.set_margin(if bars.floating { 6 } else { 0 });
                         }
                         if touched.hides {
-                            draft.set_autohide(if bars.hides {
-                                AutoHide::OnOverlap
-                            } else {
-                                AutoHide::Never
-                            });
+                            draft.set_autohide(bars.visibility);
                         }
                     }
                 }

@@ -4,7 +4,7 @@
 pub mod follow_up;
 pub mod widgets;
 use crate::desktop::DesktopStore;
-use crate::desktop::panels::MAX_RADIUS;
+use crate::desktop::panels::{AutoHide, MAX_RADIUS};
 use crate::desktop::profiles::{self, Profile};
 use crate::desktop::store::LatestChange;
 use crate::displays::Registry;
@@ -128,15 +128,16 @@ pub struct Bars {
     pub dock_shape: Shape,
     /// The dock floats off the screen edge.
     pub floating: bool,
-    /// The dock hides behind windows.
-    pub hides: bool,
+    /// Keep auto-hide distinct from hiding only under a window.
+    pub visibility: AutoHide,
 }
 
 impl Bars {
     fn saved_value(self, touched: Touched) -> serde_json::Value {
         json!({
             "islands": self.islands, "panel": self.panel_shape.title(),
-            "dock": self.dock_shape.title(), "floating": self.floating, "hides": self.hides,
+            "dock": self.dock_shape.title(), "floating": self.floating,
+            "visibility": self.visibility, "hides": self.visibility != AutoHide::Never,
             "touched": [touched.islands, touched.panel_shape, touched.dock_shape,
                 touched.floating, touched.hides],
         })
@@ -159,7 +160,13 @@ impl Bars {
                 panel_shape: shape("panel")?,
                 dock_shape: shape("dock")?,
                 floating: value["floating"].as_bool()?,
-                hides: value["hides"].as_bool()?,
+                // Older drafts offered only these two choices. The flag
+                // for an untouched dock is replaced from its source below.
+                visibility: match value.get("visibility") {
+                    Some(mode) => serde_json::from_value(mode.clone()).ok()?,
+                    None if value["hides"].as_bool()? => AutoHide::OnOverlap,
+                    None => AutoHide::Never,
+                },
             },
             Touched {
                 islands: flag(0),
@@ -172,45 +179,59 @@ impl Bars {
     }
     /// What these bars become with a look's own choices on top.
     fn with_look(mut self, profile: &Profile, islands_available: bool) -> Self {
-        let Ok(record) = serde_json::to_value(profile) else {
-            return self;
-        };
-        let shape = |radius: u64| match radius {
-            0 => Shape::Square,
-            radius if radius < 40 => Shape::Rounded,
-            _ => Shape::Pill,
-        };
-        if let Some(radius) = record["panel"]["border_radius"].as_u64() {
-            self.panel_shape = shape(radius);
+        if let Some(panel) = &profile.panel {
+            if let Some(radius) = panel.border_radius {
+                self.panel_shape = Shape::of_radius(Some(radius));
+            }
+            if let Some(islands) = &panel.islands {
+                self.islands = islands.enabled && islands_available;
+            }
         }
-        if let Some(on) = record["panel"]["islands"]["enabled"].as_bool() {
-            self.islands = on && islands_available;
-        }
-        if let Some(radius) = record["dock"]["border_radius"].as_u64() {
-            self.dock_shape = shape(radius);
-        }
-        if let Some(on) = record["dock"]["floating"].as_bool() {
-            self.floating = on;
-        }
-        if let Some(mode) = record["dock"]["autohide"].as_str() {
-            self.hides = mode != "Never";
+        if let Some(dock) = &profile.dock {
+            if let Some(radius) = dock.border_radius {
+                self.dock_shape = Shape::of_radius(Some(radius));
+            }
+            self.floating = dock.floating.unwrap_or(self.floating);
+            self.visibility = dock.autohide.unwrap_or(self.visibility);
         }
         self
     }
+
+    /// Changing the starting point mustn't carry across values from the
+    /// previous look that the person didn't pick. Apply uses the same mask.
+    fn with_edits(mut self, edits: Self, touched: Touched) -> Self {
+        if touched.panel_shape {
+            self.panel_shape = edits.panel_shape;
+        }
+        if touched.islands {
+            self.islands = edits.islands;
+        }
+        if touched.dock_shape {
+            self.dock_shape = edits.dock_shape;
+        }
+        if touched.floating {
+            self.floating = edits.floating;
+        }
+        if touched.hides {
+            self.visibility = edits.visibility;
+        }
+        self
+    }
+
     pub fn starter(islands: bool) -> Self {
         Self {
             islands,
             panel_shape: Shape::Pill,
             dock_shape: Shape::Pill,
             floating: true,
-            hides: false,
+            visibility: AutoHide::Never,
         }
     }
 
     /// What the dock and panel show now, so an untouched step shows (and
     /// keeps) the person's own setup.
     pub fn current(store: &DesktopStore, islands_available: bool) -> Self {
-        use crate::desktop::panels::{AutoHide, PanelDraft, PanelKind};
+        use crate::desktop::panels::{PanelDraft, PanelKind};
         let shape = Shape::of_radius;
         let dock = PanelDraft::load(store, PanelKind::Dock).ok();
         let panel = PanelDraft::load(store, PanelKind::Panel).ok();
@@ -233,10 +254,10 @@ impl Bars {
                 .as_ref()
                 .and_then(|dock| dock.floating().known().copied())
                 .unwrap_or(false),
-            hides: dock
+            visibility: dock
                 .as_ref()
                 .and_then(|dock| dock.autohide().known().copied())
-                .is_some_and(|mode| mode != AutoHide::Never),
+                .unwrap_or(AutoHide::Never),
         }
     }
 
@@ -276,10 +297,7 @@ impl Bars {
             dock.insert("margin".into(), json!(if self.floating { 6 } else { 0 }));
         }
         if touched.hides {
-            dock.insert(
-                "autohide".into(),
-                json!(if self.hides { "OnOverlap" } else { "Never" }),
-            );
+            dock.insert("autohide".into(), json!(self.visibility));
         }
         if panel.is_empty() && dock.is_empty() {
             return Ok(None);
@@ -347,7 +365,7 @@ pub enum Message {
     PanelShape(Shape),
     DockShape(Shape),
     Floating(bool),
-    Hides(bool),
+    Visibility(AutoHide),
     Startup(bool),
     ShowEdgeHandle(bool),
     Widget(Widget),
@@ -474,7 +492,7 @@ pub struct Wizard {
     pub bars: Bars,
     /// The dock and panel as the desktop shows them; Skip returns to these.
     applied_bars: Bars,
-    /// Choices made on the dock and panel step since they were last applied.
+    /// Explicit choices stay in the draft if Undo returns to Review.
     touched: Touched,
     pub islands_available: bool,
     /// The wizard's own desktop changes, oldest first, for Cancel. Kept in a
@@ -633,6 +651,10 @@ impl Wizard {
         if let Some(choices) = saved.get("bars").and_then(Bars::saved) {
             wizard.bars = choices.0;
             wizard.touched = choices.1;
+        }
+        if wizard.applied.is_none() {
+            // A saved setup may predate changes to the current bars.
+            wizard.refresh_bars();
         }
         if matches!(wizard.step, Step::Weather) {
             wizard.step = Step::Widgets;
@@ -900,21 +922,14 @@ impl Wizard {
                 if !self.widgets.customized {
                     self.reset_widgets(config);
                 }
-                if !self.touched.any() {
-                    self.bars = self.applied_bars;
-                }
+                self.refresh_bars();
             }
             Message::KeepBars(keep) => {
                 if keep {
                     self.touched = Touched::default();
-                    self.keep_bars = true;
-                    self.bars = self.applied_bars;
-                } else {
-                    self.keep_bars = false;
-                    if !self.touched.any() {
-                        self.bars = self.look_bars();
-                    }
                 }
+                self.keep_bars = keep;
+                self.refresh_bars();
             }
             Message::ApplyAll => return self.apply_all(store, config),
             Message::UndoSetup => {
@@ -982,9 +997,9 @@ impl Wizard {
                 self.bars.floating = on;
                 self.touched.floating = true;
             }
-            Message::Hides(on) => {
+            Message::Visibility(mode) => {
                 self.keep_bars = false;
-                self.bars.hides = on;
+                self.bars.visibility = mode;
                 self.touched.hides = true;
             }
             Message::Widget(w) => self.widgets.toggle(w),
@@ -1292,6 +1307,11 @@ impl Wizard {
         }
     }
 
+    fn refresh_bars(&mut self) {
+        self.bars = self.look_bars().with_edits(self.bars, self.touched);
+        self.bars.islands &= self.islands_available;
+    }
+
     /// Choosing a look only stages it. Nothing reaches the desktop until Apply.
     fn choose_look(
         &mut self,
@@ -1310,9 +1330,7 @@ impl Wizard {
             return Outcome::None;
         }
         self.look = Some(id);
-        if !self.touched.any() {
-            self.bars = self.look_bars();
-        }
+        self.refresh_bars();
         if !self.widgets.customized {
             let _ = self.handle(Message::UseSetupWidgets, store, config);
         }
@@ -1439,7 +1457,6 @@ impl Wizard {
                 }
                 self.bars = Bars::current(store, self.islands_available);
                 self.applied_bars = self.bars;
-                self.touched = Touched::default();
                 self.applied = Some(Applied {
                     lines,
                     changed,
@@ -1475,10 +1492,10 @@ impl Wizard {
                 "Panel: {panel}, {} corners. Dock: {} corners, {}",
                 self.bars.panel_shape.title().to_lowercase(),
                 self.bars.dock_shape.title().to_lowercase(),
-                if self.bars.hides {
-                    "hides if covered"
-                } else {
-                    "always visible"
+                match self.bars.visibility {
+                    AutoHide::Always => "auto-hide",
+                    AutoHide::OnOverlap => "hides if covered",
+                    AutoHide::Never => "always visible",
                 }
             ));
         }
@@ -1524,11 +1541,11 @@ impl Wizard {
             }
             self.changes.pop();
         }
-        // The chosen look stays in the draft, for another try.
-        self.bars = Bars::current(store, self.islands_available);
-        self.applied_bars = self.bars;
-        self.touched = Touched::default();
-        self.bars = self.look_bars();
+        // Restore the desktop, retaining only explicit edits for another try.
+        if self.error.is_none() {
+            self.applied_bars = Bars::current(store, self.islands_available);
+            self.refresh_bars();
+        }
         if any { Outcome::Changed } else { Outcome::None }
     }
 }
@@ -1635,13 +1652,13 @@ mod tests {
                 for panel_shape in Shape::ALL {
                     for dock_shape in Shape::ALL {
                         for floating in [true, false] {
-                            for hides in [true, false] {
+                            for visibility in AutoHide::ALL {
                                 let bars = Bars {
                                     islands,
                                     panel_shape,
                                     dock_shape,
                                     floating,
-                                    hides,
+                                    visibility,
                                 };
                                 let all = Touched {
                                     islands: true,
@@ -1729,6 +1746,36 @@ mod task2_tests {
                     enabled
                 );
             }
+        }
+    }
+
+    #[test]
+    fn legacy_dock_visibility_keeps_the_actual_mode_unless_explicitly_changed() {
+        let f = crate::desktop::store::tests::Fixture::new("legacy-setup-visibility");
+        let store = f.store();
+        let path = store.state_file(STATE_FILE).unwrap();
+        let current = Bars {
+            visibility: AutoHide::Always,
+            ..Bars::starter(false)
+        };
+        let mut wizard = Wizard::new(false, current, false);
+        wizard.keep_bars = false;
+        wizard.step = Step::Bars;
+        wizard.save(&store).unwrap();
+        let mut state: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        state["bars"].as_object_mut().unwrap().remove("visibility");
+        for (edited, hidden, expected) in [
+            (false, true, AutoHide::Always),
+            (true, true, AutoHide::OnOverlap),
+            (true, false, AutoHide::Never),
+        ] {
+            state["bars"]["touched"][4] = json!(edited);
+            state["bars"]["hides"] = json!(hidden);
+            std::fs::write(&path, state.to_string()).unwrap();
+            let resumed = Wizard::resume(&store, false, current, false).unwrap();
+            assert_eq!(resumed.bars.visibility, expected);
+            assert_eq!(resumed.bar_choices().hides, edited);
         }
     }
 

@@ -2446,8 +2446,18 @@ fn previews_wizard_bars_step_shows_each_choice_close_up() {
     .chain([
         ("dock-attached".into(), Step::Floating(false)),
         ("dock-floating".into(), Step::Floating(true)),
-        ("dock-hides".into(), Step::Hides(true)),
-        ("dock-shown".into(), Step::Hides(false)),
+        (
+            "dock-hides".into(),
+            Step::Visibility(crate::desktop::panels::AutoHide::OnOverlap),
+        ),
+        (
+            "dock-auto".into(),
+            Step::Visibility(crate::desktop::panels::AutoHide::Always),
+        ),
+        (
+            "dock-shown".into(),
+            Step::Visibility(crate::desktop::panels::AutoHide::Never),
+        ),
     ])
     .collect();
     for (case, step) in choices {

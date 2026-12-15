@@ -488,6 +488,7 @@ fn every_screen_fits_and_cancel_puts_the_desktop_back() {
             "wizard-dock-attached",
             "wizard-dock-shown",
             "wizard-dock-hides",
+            "wizard-dock-auto",
         ] {
             let bounds = native.bounds(app.settings_view(), id);
             assert!(
@@ -591,6 +592,9 @@ fn every_screen_fits_and_cancel_puts_the_desktop_back() {
         click(&mut app, &mut native, "wizard-change-choices");
         assert_eq!(step(&app), wizard::Step::Ready);
         assert!(!app.wizard.as_ref().unwrap().undone);
+        let draft = app.wizard.as_ref().unwrap();
+        assert_eq!(draft.bars.dock_shape, wizard::Shape::Rounded);
+        assert!(draft.bar_choices().dock_shape && draft.bar_choices().hides);
         assert!(
             app.wizard
                 .as_ref()
@@ -718,11 +722,13 @@ fn an_untouched_dock_and_panel_step_keeps_the_persons_own_setup() {
     own("border_radius", "0");
     let (mut app, mut native) = open(Size::new(1020., 760.));
     let bars = app.wizard.as_ref().unwrap().bars;
-    assert!(bars.hides, "the step shows their dock as it is");
+    assert_eq!(bars.visibility, crate::desktop::panels::AutoHide::Always);
     assert_eq!(bars.dock_shape, wizard::Shape::Square);
     click(&mut app, &mut native, "wizard-start");
     click(&mut app, &mut native, "wizard-next");
     assert_eq!(step(&app), wizard::Step::Bars);
+    let text = native.all_text(app.settings_view());
+    assert!(text.iter().any(|s| s.contains("Auto-hide")), "{text:?}");
     click(&mut app, &mut native, "wizard-next");
     assert_eq!(step(&app), wizard::Step::Widgets);
     assert_eq!(user(DOCK, "autohide").as_deref(), Some("Always"));
@@ -814,6 +820,102 @@ fn cancel_undoes_setup_after_a_city_and_after_reopening() {
     assert!(Config::load().location.is_none());
     assert_eq!(Config::load().appearance.family, None);
     assert!(app.kept_previews().is_empty());
+}
+
+#[test]
+fn setup_auto_hide_survives_apply_reopen_undo_and_reapply() {
+    if child("setup_auto_hide_survives_apply_reopen_undo_and_reapply") {
+        return;
+    }
+    use crate::desktop::panels::AutoHide;
+    seed_desktop();
+    let size = Size::new(820., 552.);
+    let (mut app, mut native) = open(size);
+    for id in [
+        "wizard-start",
+        "wizard-look-evening",
+        "wizard-next",
+        "wizard-bars-custom",
+        "wizard-dock-rounded",
+        "wizard-dock-auto",
+        "wizard-next",
+        "wizard-next",
+    ] {
+        click(&mut app, &mut native, id);
+    }
+    assert_eq!(step(&app), wizard::Step::Ready);
+    assert_eq!(user(DOCK, "autohide"), None);
+    drop(app);
+    let (mut app, mut native) = open(size);
+    let check = |app: &Settings, native: &mut Native| {
+        assert_eq!(step(app), wizard::Step::Ready);
+        let wizard = app.wizard.as_ref().unwrap();
+        assert_eq!(wizard.bars.visibility, AutoHide::Always);
+        assert_eq!(wizard.bars.dock_shape, wizard::Shape::Rounded);
+        assert!(
+            native
+                .all_text(app.settings_view())
+                .iter()
+                .any(|line| line.contains("Auto-hide"))
+        );
+    };
+    check(&app, &mut native);
+    click_worker(&mut app, &mut native, "wizard-apply");
+    assert_eq!(user(DOCK, "autohide").as_deref(), Some("Always"));
+    drop(app);
+    let (mut app, mut native) = open(size);
+    assert_eq!(step(&app), wizard::Step::Done);
+    assert!(
+        native
+            .all_text(app.settings_view())
+            .iter()
+            .any(|line| line.contains("auto-hide"))
+    );
+    click_worker(&mut app, &mut native, "wizard-undo");
+    assert_eq!(user(DOCK, "autohide"), None);
+    assert_eq!(user(DOCK, "border_radius"), None);
+    click(&mut app, &mut native, "wizard-change-choices");
+    check(&app, &mut native);
+    click_worker(&mut app, &mut native, "wizard-apply");
+    assert_eq!(user(DOCK, "autohide").as_deref(), Some("Always"));
+    assert_eq!(user(DOCK, "border_radius").as_deref(), Some("12"));
+    click_worker(&mut app, &mut native, "wizard-undo");
+    assert_eq!(user(DOCK, "autohide"), None);
+}
+
+#[test]
+fn switching_looks_preserves_only_explicit_bar_edits() {
+    if child("switching_looks_preserves_only_explicit_bar_edits") {
+        return;
+    }
+    seed_desktop();
+    let path = desktop_root().join("config/cosmic").join(PANEL).join("v1");
+    std::fs::create_dir_all(&path).unwrap();
+    std::fs::write(path.join("border_radius"), "0").unwrap();
+    let (mut app, mut native) = open(Size::new(820., 552.));
+    let original = app.wizard.as_ref().unwrap().bars;
+    assert_eq!(original.panel_shape, wizard::Shape::Square);
+    click(&mut app, &mut native, "wizard-start");
+    click(&mut app, &mut native, "wizard-look-calm");
+    click(&mut app, &mut native, "wizard-next");
+    click(&mut app, &mut native, "wizard-bars-custom");
+    let automatic = app.wizard.as_ref().unwrap().bars;
+    assert_ne!(original.panel_shape, automatic.panel_shape);
+    click(&mut app, &mut native, "wizard-dock-rounded");
+    click(&mut app, &mut native, "wizard-back");
+    click(&mut app, &mut native, "wizard-look-current");
+    let with_edit = |mut bars: wizard::Bars| {
+        bars.dock_shape = wizard::Shape::Rounded;
+        bars
+    };
+    assert_eq!(app.wizard.as_ref().unwrap().bars, with_edit(original));
+    click(&mut app, &mut native, "wizard-look-calm");
+    assert_eq!(app.wizard.as_ref().unwrap().bars, with_edit(automatic));
+    click(&mut app, &mut native, "wizard-next");
+    click(&mut app, &mut native, "wizard-bars-keep");
+    assert_eq!(app.wizard.as_ref().unwrap().bars, original);
+    assert_eq!(user(PANEL, "border_radius").as_deref(), Some("0"));
+    assert_eq!(user(DOCK, "border_radius"), None);
 }
 
 #[test]
