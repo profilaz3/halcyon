@@ -38,7 +38,7 @@ fn description(widget: Widget) -> &'static str {
         Widget::Devbox => "CPU, memory and more",
         Widget::Notes => "A space for ideas",
         Widget::Focus => "Time to concentrate",
-        Widget::Music => "Your music player",
+        Widget::Music => "Appears when a track is loaded",
         Widget::Projects => "Your recent folders",
         Widget::Glance => "Clock, weather and calendar",
         Widget::Devices => "Battery of connected devices",

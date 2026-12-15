@@ -1848,7 +1848,7 @@ impl Settings {
                         } else if self.config.multi_monitor() {
                             "This replaces the layout across saved displays. Undo restores it."
                         } else {
-                            "Music, System and Notes replace your current layout. Undo restores it."
+                            "Music appears when a track is loaded. Undo restores your previous layout."
                         }
                     } else {
                         "Choose Now to compare with your desktop. Your widgets, dock and panel keep their layout."
