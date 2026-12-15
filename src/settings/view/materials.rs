@@ -615,6 +615,7 @@ impl Settings {
                 config.materials.widgets = None;
             }
             Paint {
+                activity: config.activity_island.style,
                 color: config.palette().background,
                 finish: config.materials.widgets(),
             }

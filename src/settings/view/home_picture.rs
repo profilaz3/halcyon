@@ -119,28 +119,16 @@ pub(super) fn island_pill<'a>(
     accent: Color,
 ) -> Element<'a, Message> {
     let (surface, accent) = style.preview_colors(accent);
-    let h = size[1];
-    let art = container(text::body(""))
-        .width(h * 0.6)
-        .height(h * 0.6)
-        .class(cosmic::theme::Container::custom(move |_| {
-            cosmic::iced::widget::container::Style {
-                background: Some(Background::Gradient(cosmic::iced::Gradient::Linear(
-                    cosmic::iced::gradient::Linear::new(cosmic::iced::Radians(0.8))
-                        .add_stop(0., Color::from_rgb(0.97, 0.70, 0.40))
-                        .add_stop(0.5, Color::from_rgb(0.96, 0.52, 0.37))
-                        .add_stop(1., Color::from_rgb(0.49, 0.36, 0.65)),
-                ))),
-                border: Border {
-                    radius: (h * 0.3).into(),
-                    ..Default::default()
-                },
-                ..Default::default()
-            }
-        }));
+    let w = size[0];
+    let h = size[1].min(w).max(1.);
+    let ink = surface.map_or(accent, |color| {
+        crate::desktop_theme::ink(Color::WHITE, color)
+    });
+    let gap = (h * 0.065).max(0.7).min(w / 8.);
+    let width = (h * 0.1).max(1.).min((w - 3. * gap) / 4.);
     let level = |fraction: f32| -> Element<'a, Message> {
         container(text::body(""))
-            .width((h * 0.1).max(1.5))
+            .width(width)
             .height(h * fraction)
             .class(cosmic::theme::Container::custom(move |_| {
                 cosmic::iced::widget::container::Style {
@@ -154,33 +142,38 @@ pub(super) fn island_pill<'a>(
             }))
             .into()
     };
-    let meter = row::with_children(vec![level(0.3), level(0.5), level(0.38)])
-        .spacing((h * 0.08).max(1.) as u16)
-        .align_y(Alignment::End);
-    container(
-        row::with_children(vec![
-            art.into(),
-            cosmic::widget::space().width(Length::Fill).into(),
-            meter.into(),
-        ])
-        .align_y(Alignment::Center),
-    )
-    .width(size[0])
-    .height(h)
-    .padding([0., h * 0.25])
-    .align_y(Alignment::Center)
-    .class(cosmic::theme::Container::custom(move |_| {
-        cosmic::iced::widget::container::Style {
-            background: surface.map(Background::Color),
-            border: Border {
-                radius: (h / 2.).into(),
-                color: Color::from_rgba(1., 1., 1., 0.12),
-                width: if surface.is_some() { 1. } else { 0. },
-            },
-            ..Default::default()
-        }
-    }))
-    .into()
+    let meter = row::with_children(vec![level(0.25), level(0.53), level(0.35), level(0.46)])
+        .spacing(gap)
+        .align_y(Alignment::Center);
+    let label = (h * 0.47).clamp(9., 14.);
+    let mut content = row::with_children(vec![meter.into()])
+        .spacing((h * 0.21).max(2.))
+        .align_y(Alignment::Center);
+    if h >= 14. && w >= label * 3.6 + h * 1.5 {
+        content = content.push(
+            text::body("Music")
+                .size(label)
+                .class(cosmic::theme::Text::Color(ink)),
+        );
+    }
+    container(content)
+        .width(w)
+        .height(size[1])
+        .clip(true)
+        .align_x(Alignment::Center)
+        .align_y(Alignment::Center)
+        .class(cosmic::theme::Container::custom(move |_| {
+            cosmic::iced::widget::container::Style {
+                background: surface.map(Background::Color),
+                border: Border {
+                    radius: (h / 2.).into(),
+                    color: Color::from_rgba(1., 1., 1., 0.12),
+                    width: if surface.is_some() { 1. } else { 0. },
+                },
+                ..Default::default()
+            }
+        }))
+        .into()
 }
 
 /// The effect, frozen: streaks for rain, flakes for snow, bands for fog
@@ -811,7 +804,7 @@ impl Settings {
                 let anchor = draft.anchor().known().copied().unwrap_or(Anchor::Bottom);
                 (anchor, Rectangle::new(*at, (*size).into()))
             };
-            layers.extend(super::desktop::preview::bars_on_output(
+            let drawn_bars = super::desktop::preview::bars_on_output(
                 bar_style,
                 bars.clone(),
                 &self.desktop.catalog,
@@ -821,7 +814,8 @@ impl Settings {
                 accent,
                 &|_| None,
                 output,
-            ));
+            );
+            layers.extend(drawn_bars.layers);
             layers.extend(super::desktop::preview::edge_handle(
                 config,
                 &self.displays,
@@ -848,30 +842,16 @@ impl Settings {
                     .into(),
                 );
             }
-            // The island over the panel's middle.
-            let island_rect = island.map(|panel| {
-                let (anchor, rect) = bar_rect(panel);
-                if anchor.horizontal() {
-                    let h = rect.height * 0.78;
-                    let w = (h * 3.4).max(36.);
-                    Rectangle::new(
-                        Point::new(rect.center_x() - w / 2., rect.center_y() - h / 2.),
-                        [w, h].into(),
-                    )
-                } else {
-                    let w = rect.width * 0.78;
-                    let h = (w * 2.2).max(28.);
-                    Rectangle::new(
-                        Point::new(rect.center_x() - w / 2., rect.center_y() - h / 2.),
-                        [w, h].into(),
-                    )
-                }
-            });
+            // Position the hotspot over the drawn applet, even if its section has moved.
+            let island_rect = island.and(drawn_bars.activity);
             if let Some(rect) = island_rect {
                 let size = [rect.width, rect.height];
                 layers.push(
                     pin(hotspot(
-                        island_pill(size, config.activity_island.style, accent),
+                        cosmic::iced::widget::space()
+                            .width(size[0])
+                            .height(size[1])
+                            .into(),
                         Page::ActivityIsland,
                         part_id(Page::ActivityIsland),
                         "Activity island".into(),
@@ -961,6 +941,7 @@ impl Settings {
                             &|_| None,
                             output,
                         )
+                        .layers
                         .into_iter()
                         .map(quiet)
                         .collect()
@@ -979,15 +960,6 @@ impl Settings {
                         .position(window_rect.position())
                         .into()
                 })
-            };
-            let lit_island = |rect: Rectangle| -> Element<'static, Message> {
-                pin(quiet(island_pill(
-                    [rect.width, rect.height],
-                    config.activity_island.style,
-                    accent,
-                )))
-                .position(rect.position())
-                .into()
             };
             let shade = |alpha: f32| veil(screen, Color::from_rgba(0., 0., 0., alpha));
             match lit {
@@ -1059,7 +1031,7 @@ impl Settings {
                 Some(Page::ActivityIsland) => {
                     layers.push(shade(0.42));
                     if let Some(rect) = island_rect {
-                        layers.push(lit_island(rect));
+                        layers.extend(lit_bar(PanelKind::Panel));
                         layers.extend(ring(rect, accent, rect.height.min(rect.width) / 2.));
                         layers.push(tag("Activity island", rect, screen, accent));
                     }
@@ -1087,9 +1059,6 @@ impl Settings {
                         if let Some(rect) = bar_box(kind) {
                             layers.extend(ring(rect, accent, rect.height.min(rect.width) / 2.));
                         }
-                    }
-                    if let Some(rect) = island_rect {
-                        layers.push(lit_island(rect));
                     }
                     layers.push(tag("Appearance", window_rect, screen, accent));
                 }

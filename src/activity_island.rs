@@ -40,7 +40,7 @@ pub use renderer::choose as choose_renderer;
 /// Reading width shared by all expanded cards, independent of the panel slot.
 const WIDTH: f32 = 380.;
 const HEIGHT: f32 = 128.;
-const COMPACT_WIDTH: f32 = 220.;
+pub(crate) const COMPACT_WIDTH: f32 = 220.;
 const COMPACT_HEIGHT: f32 = 32.;
 /// Other activities shown as icons beside the title, at most.
 const OVERVIEW: usize = 3;

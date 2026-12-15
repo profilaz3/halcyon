@@ -6,6 +6,7 @@ use crate::materials::{Finish, Target};
 #[derive(Clone, Copy)]
 pub(in crate::settings::view) struct Bars {
     pub installed: bool,
+    activity: crate::activity_island::preferences::IslandStyle,
     colors: crate::settings::desktop::BarColors,
     materials: crate::materials::Materials,
     family: Option<crate::desktop_theme::Family>,
@@ -14,6 +15,7 @@ pub(in crate::settings::view) struct Bars {
 
 #[derive(Clone, Copy)]
 pub(in crate::settings::view) struct Paint {
+    pub activity: crate::activity_island::preferences::IslandStyle,
     pub color: Color,
     pub finish: Option<Finish>,
 }
@@ -24,6 +26,7 @@ impl Bars {
     pub fn new(config: &Config, installed: bool) -> Self {
         Self {
             installed,
+            activity: config.activity_island.style,
             colors: Default::default(),
             materials: config.materials,
             family: config.appearance.family,
@@ -76,7 +79,11 @@ impl Bars {
                 Color::from_rgba(r, g, b, a * opacity)
             }
         };
-        Paint { color, finish }
+        Paint {
+            color,
+            finish,
+            activity: self.activity,
+        }
     }
 }
 

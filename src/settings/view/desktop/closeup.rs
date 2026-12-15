@@ -3,6 +3,7 @@
 //! applets read; whole-desktop miniatures stay in `preview`. The setup
 //! wizard draws every bar this way, each with its name.
 use super::*;
+use crate::activity_island::{APPLET_ID as ACTIVITY, COMPACT_WIDTH};
 use super::paint::{self, Bars, Paint};
 use cosmic::iced::Point;
 use cosmic::iced::widget::{pin, stack};
@@ -77,6 +78,7 @@ impl Look {
             padding,
             extend: draft.extend().known().copied().unwrap_or(true),
             paint: Paint {
+                activity: Default::default(),
                 color: Color { a: draft.opacity().known().copied().unwrap_or(1.), ..color },
                 finish: None,
             },
@@ -139,8 +141,8 @@ fn applet_icons(draft: &PanelDraft, catalog: &AppletCatalog, region: Region) -> 
                 .list(region)
                 .iter()
                 .flat_map(|id| {
-                    if id == CLOCK {
-                        vec![CLOCK.to_string()]
+                    if id == CLOCK || id == ACTIVITY {
+                        vec![id.to_string()]
                     } else {
                         catalog.icons(id)
                     }
@@ -150,22 +152,24 @@ fn applet_icons(draft: &PanelDraft, catalog: &AppletCatalog, region: Region) -> 
         .unwrap_or_default()
 }
 
-/// A run of applet icons, each in its square slot. Icons past `capacity`
-/// fold into a "more" icon.
-fn icon_run<'a>(names: &[String], look: &Look, capacity: usize) -> Element<'a, Message> {
-    let capacity = capacity.max(1);
+/// Only show a "more" icon if even the last title won't fit.
+fn icon_run<'a>(names: &[String], look: &Look, room: f32) -> (Element<'a, Message>, f32) {
+    let (count, overflow, used) = fit_run(look, names, room);
     let icons: Vec<Element<'a, Message>> = names
         .iter()
-        .take(capacity)
-        .enumerate()
-        .map(|(n, name)| {
-            let name = if names.len() > capacity && n + 1 == capacity {
-                "view-more-symbolic"
-            } else {
-                name.as_str()
-            };
+        .take(count)
+        .map(String::as_str)
+        .chain(overflow.then_some("view-more-symbolic"))
+        .map(|name| {
             if name == CLOCK {
                 return clock(look);
+            }
+            if name == ACTIVITY {
+                return super::super::home_picture::island_pill(
+                    [item_length(look, name).min(used), look.cell],
+                    look.paint.activity,
+                    look.ink,
+                );
             }
             let ink = look.ink;
             let mut glyph = icon::from_name(name).size(look.icon as u16).icon();
@@ -184,7 +188,7 @@ fn icon_run<'a>(names: &[String], look: &Look, capacity: usize) -> Element<'a, M
                 .into()
         })
         .collect();
-    if look.horizontal() {
+    let run = if look.horizontal() {
         row::with_children(icons)
             .spacing(look.spacing)
             .align_y(Alignment::Center)
@@ -194,7 +198,8 @@ fn icon_run<'a>(names: &[String], look: &Look, capacity: usize) -> Element<'a, M
             .spacing(look.spacing)
             .align_x(Alignment::Center)
             .into()
-    }
+    };
+    (run, used)
 }
 
 /// The clock applet: the date and time as the panel writes them, upright on
@@ -227,6 +232,14 @@ fn clock_length(look: &Look) -> f32 {
     }
 }
 
+fn item_length(look: &Look, name: &str) -> f32 {
+    match name {
+        CLOCK => clock_length(look),
+        ACTIVITY if look.horizontal() => (COMPACT_WIDTH * look.zoom).max(look.cell),
+        _ => look.cell,
+    }
+}
+
 /// Length of a run of applets along the bar.
 fn run_length(look: &Look, names: &[String]) -> f32 {
     if names.is_empty() {
@@ -234,22 +247,31 @@ fn run_length(look: &Look, names: &[String]) -> f32 {
     }
     names
         .iter()
-        .map(|name| {
-            if name == CLOCK {
-                clock_length(look)
-            } else {
-                look.cell
-            }
-        })
+        .map(|name| item_length(look, name))
         .sum::<f32>()
         + (names.len() - 1) as f32 * look.spacing
 }
 
-/// How many slots fit in `length`.
-fn capacity(look: &Look, length: f32) -> usize {
-    ((length + look.spacing) / (look.cell + look.spacing))
-        .floor()
-        .max(1.) as usize
+/// Visible prefix, overflow and occupied pixels. The applet can collapse
+/// its title into a meter when it is the only item in a narrow island.
+fn fit_run(look: &Look, names: &[String], room: f32) -> (usize, bool, f32) {
+    let full = run_length(look, names);
+    // Scaling a measured span back into pixels can lose a fraction of a pixel.
+    if full <= room + 0.5 {
+        return (names.len(), false, full);
+    }
+    if matches!(names, [name] if name == ACTIVITY) {
+        return (1, false, room.max(look.cell).min(full));
+    }
+    let mut used = look.cell;
+    for (index, name) in names.iter().enumerate() {
+        let next = used + item_length(look, name) + look.spacing;
+        if next > room {
+            return (index, true, used);
+        }
+        used = next;
+    }
+    (names.len(), false, full)
 }
 
 fn surface<'a>(
@@ -391,15 +413,11 @@ fn whole_bar<'a>(
                 cosmic::widget::space().height(gap).into()
             });
         }
-        let limit = if look.extend {
-            capacity(&look, share)
-        } else {
-            capacity(&look, left)
-        };
+        let (run, used) = icon_run(names, &look, if look.extend { share } else { left });
         if !names.is_empty() {
-            left -= run_length(&look, &names[..names.len().min(limit)]) + gap;
+            left -= used + gap;
         }
-        parts.push(icon_run(names, &look, limit));
+        parts.push(run);
     }
     let content: Element<'a, Message> = if horizontal {
         row::with_children(parts)
@@ -505,14 +523,7 @@ fn islands<'a>(
         };
         let names: &[String] = if alpha < 0.5 { &[] } else { &groups[i] };
         let room = length - look.padding * 2.;
-        // A round trip through the logical scale can cost a fraction of
-        // a pixel. Never turn that rounding into a missing last app.
-        let count = if run_length(&look, names) <= room + 0.5 {
-            names.len()
-        } else {
-            capacity(&look, room)
-        };
-        let run = icon_run(names, &look, count);
+        let (run, _) = icon_run(names, &look, room);
         let outline = (selected == Some(Section::ALL[i])).then_some(accent);
         let body = surface(run, &look, size, alpha, outline);
         let message = on_press.clone().or_else(|| {
@@ -933,3 +944,31 @@ impl Settings {
 
 /// A chip's height: 12 px words and its padding.
 const CHIP_HEIGHT: f32 = 24.;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keep_activity_as_a_meter_in_a_narrow_slot_and_count_titles_before_overflow() {
+        let draft = crate::settings::view::sharing::bar(
+            PanelKind::Panel,
+            &Default::default(),
+            Color::BLACK,
+        );
+        let mut look = Look::of(&draft);
+        look.anchor = Anchor::Top;
+        let items = [ACTIVITY.to_owned(), "icon".to_owned(), CLOCK.to_owned()];
+        let full = run_length(&look, &items);
+        assert_eq!(fit_run(&look, &items, full - 0.1), (3, false, full));
+        let short = look.cell * 2. + look.spacing;
+        assert_eq!(fit_run(&look, &items[..1], short), (1, false, short));
+        assert_eq!(fit_run(&look, &items, short), (0, true, look.cell));
+        let room = item_length(&look, ACTIVITY) + look.spacing + look.cell;
+        let (visible, overflow, used) = fit_run(&look, &items, room + 0.1);
+        assert_eq!((visible, overflow), (1, true));
+        assert!((used - room).abs() < 0.1);
+        look.anchor = Anchor::Left;
+        assert_eq!(item_length(&look, ACTIVITY), look.cell);
+    }
+}

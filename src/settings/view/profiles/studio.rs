@@ -263,7 +263,7 @@ impl Settings {
                         config.palette().accent,
                         &|_| None,
                         self.placement.display.as_deref().unwrap_or(""),
-                    ));
+                    ).layers);
                 }
             }
             Part::Windows => {

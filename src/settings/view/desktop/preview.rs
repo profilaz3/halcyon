@@ -1,8 +1,8 @@
 //! Whole-desktop miniatures of both bars, for Setups and sharing. The Dock
 //! and panel page draws its own close-up in `closeup`.
 use super::*;
-use cosmic::iced::Point;
 use cosmic::iced::widget::{pin, stack};
+use cosmic::iced::{Point, Rectangle};
 
 use super::paint::{Bars, Paint};
 
@@ -220,9 +220,24 @@ pub(in crate::settings::view) fn bar_bands(
             .map(|(_, thickness, margin)| thickness + margin)
             .sum();
         if !installed_islands || !draft.islands().known().is_some_and(|s| s.enabled) {
-            let icons = preview_icons(draft, catalog);
-            let (_, at, size) =
-                strip_geometry(draft, icons.each_ref().map(Vec::len), screen, scale, offset);
+            // Hit testing only needs the slot counts. Avoid cloning the
+            // pinned icon names a second time for every pointer move.
+            let applets = draft.applets();
+            let counts = Region::ALL.map(|region| {
+                applets
+                    .known()
+                    .into_iter()
+                    .flat_map(|items| items.list(region))
+                    .map(|id| {
+                        if id == crate::activity_island::APPLET_ID {
+                            Item::Activity.cells(anchor.horizontal())
+                        } else {
+                            catalog.preview_slots(id)
+                        }
+                    })
+                    .sum()
+            });
+            let (_, at, size) = strip_geometry(draft, counts, screen, scale, offset);
             bands.push((draft.kind(), at, size));
             continue;
         }
@@ -299,8 +314,7 @@ impl Strip {
         };
         let mut shown = counts;
         while natural(shown) > available {
-            let Some(n) = shown.iter_mut().filter(|n| **n > 0).max()
-            else {
+            let Some(n) = shown.iter_mut().filter(|n| **n > 0).max() else {
                 break;
             };
             *n -= 1;
@@ -339,16 +353,129 @@ impl Strip {
     }
 }
 
-fn preview_icons(draft: &PanelDraft, catalog: &AppletCatalog) -> [Vec<String>; 3] {
+enum Item {
+    Icon(String),
+    Activity,
+}
+
+impl Item {
+    fn cells(&self, horizontal: bool) -> usize {
+        // A title and a small meter in a horizontal bar. Side bars
+        // show just the meter in a square, like the applet.
+        if horizontal && matches!(self, Self::Activity) {
+            5
+        } else {
+            1
+        }
+    }
+}
+
+fn cells(items: &[Item], horizontal: bool) -> usize {
+    items.iter().map(|item| item.cells(horizontal)).sum()
+}
+
+fn preview_icons(draft: &PanelDraft, catalog: &AppletCatalog) -> [Vec<Item>; 3] {
+    let regions = draft.applets();
     Region::ALL.map(|region| {
-        draft
-            .applets()
-            .known()
-            .into_iter()
-            .flat_map(|regions| regions.list(region).iter())
-            .flat_map(|id| catalog.icons(id))
-            .collect()
+        let mut group = Vec::new();
+        if let Some(regions) = regions.known() {
+            for id in regions.list(region) {
+                if id == crate::activity_island::APPLET_ID {
+                    group.push(Item::Activity);
+                } else {
+                    group.extend(catalog.icons(id).into_iter().map(Item::Icon));
+                }
+            }
+        }
+        group
     })
+}
+
+/// Keep the hit area in the same coordinate system as the painted applet.
+/// Group placement, neighboring pins and a shared edge all affect it.
+struct Run {
+    at: Point,
+    horizontal: bool,
+    length: f32,
+    thickness: f32,
+    icon: u16,
+    spacing: f32,
+    capacity: usize,
+}
+
+impl Run {
+    fn draw<'a>(
+        &self,
+        items: &[Item],
+        paint: Paint,
+        activity: &mut Option<Rectangle>,
+    ) -> Element<'a, Message> {
+        let mut parts = Vec::new();
+        let mut remaining = self.capacity;
+        let mut start = 0.;
+        let cell = f32::from(self.icon);
+        for (index, item) in items.iter().enumerate() {
+            if remaining == 0 {
+                break;
+            }
+            let more = index + 1 < items.len();
+            if more && remaining == 1 {
+                parts.push(
+                    icon::from_name("view-more-symbolic")
+                        .size(self.icon)
+                        .icon()
+                        .into(),
+                );
+                break;
+            }
+            let count = item
+                .cells(self.horizontal)
+                .min(remaining - usize::from(more));
+            let length = (cell + self.spacing) * count as f32 - self.spacing;
+            let content = match item {
+                Item::Icon(name) => icon::from_name(name.clone()).size(self.icon).icon().into(),
+                Item::Activity => {
+                    let along = if items.len() == 1 {
+                        self.length
+                    } else {
+                        length
+                    };
+                    let (x, y, w, h) = if self.horizontal {
+                        (start, 0., along, self.thickness)
+                    } else {
+                        (0., start, self.thickness, along)
+                    };
+                    *activity = Some(Rectangle {
+                        x: self.at.x + x,
+                        y: self.at.y + y,
+                        width: w,
+                        height: h,
+                    });
+                    super::super::home_picture::island_pill(
+                        [w, h],
+                        paint.activity,
+                        crate::desktop_theme::ink(Color::WHITE, paint.color),
+                    )
+                }
+            };
+            parts.push(content);
+            remaining -= count;
+            start += length + self.spacing;
+        }
+        if self.horizontal {
+            row::with_children(parts)
+                .height(self.thickness)
+                .spacing(self.spacing)
+                .align_y(Alignment::Center)
+                .into()
+        } else {
+            column::with_children(parts)
+                .width(self.thickness)
+                .spacing(self.spacing)
+                .align_x(Alignment::Center)
+                .into()
+        }
+    }
 }
 
 fn strip_geometry(
@@ -403,27 +530,28 @@ fn preview_bar<'a>(
     accent: Color,
     on_press: Option<Message>,
     output: &str,
+    activity: &mut Option<Rectangle>,
 ) -> Element<'a, Message> {
     let paint = style.draft(draft);
     if style.installed && draft.islands().known().is_some_and(|s| s.enabled) {
         return preview_islands(
-            paint, draft, catalog, screen, scale, offset, accent, on_press, None, None, output, false,
+            paint, draft, catalog, screen, scale, offset, accent, on_press, output, activity,
         );
     }
     let (anchor, thickness, _) = bar_metrics(draft, scale);
     let horizontal = anchor.horizontal();
     let zoom = (scale * 1.5).max(0.2);
     let presence = if draft.autohide().known() == Some(&AutoHide::Always) {
-            0.45
-        } else {
-            1.
-        };
+        0.45
+    } else {
+        1.
+    };
     let radius = (draft.radius().known().copied().unwrap_or(0) as f32 * zoom).min(thickness / 2.);
     let background = paint.color;
     let groups = preview_icons(draft, catalog);
     let (strip, position, [width, height]) = strip_geometry(
         draft,
-        groups.each_ref().map(Vec::len),
+        groups.each_ref().map(|items| cells(items, horizontal)),
         screen,
         scale,
         offset,
@@ -434,32 +562,22 @@ fn preview_bar<'a>(
         if count == 0 {
             continue;
         }
-        let overflow = names.len() > count;
-        let icons: Vec<Element<'a, Message>> = names
-            .into_iter()
-            .take(count)
-            .enumerate()
-            .map(|(k, name)| {
-                let name = if overflow && k + 1 == count {
-                    "view-more-symbolic".into()
-                } else {
-                    name
-                };
-                icon::from_name(name).size(strip.icon).icon().into()
-            })
-            .collect();
-        let cross = (thickness - f32::from(strip.icon)) / 2.;
-        let (run, at): (Element<'a, Message>, Point) = if horizontal {
-            (
-                row::with_children(icons).spacing(strip.spacing).into(),
-                Point::new(strip.starts[i], cross),
-            )
+        let at = if horizontal {
+            Point::new(strip.starts[i], 0.)
         } else {
-            (
-                column::with_children(icons).spacing(strip.spacing).into(),
-                Point::new(cross, strip.starts[i]),
-            )
+            Point::new(0., strip.starts[i])
         };
+        let spacing = f32::from(strip.spacing);
+        let run = Run {
+            at: Point::new(position.x + at.x, position.y + at.y),
+            horizontal,
+            length: count as f32 * (f32::from(strip.icon) + spacing) - spacing,
+            thickness,
+            icon: strip.icon,
+            spacing,
+            capacity: count,
+        }
+        .draw(&names, paint, activity);
         runs.push(pin(run).position(at).into());
     }
     let content = stack(runs).width(width).height(height);
@@ -516,41 +634,16 @@ fn preview_islands<'a>(
     offset: f32,
     accent: Color,
     on_press: Option<Message>,
-    measured: Option<&dock_islands_core::Layout>,
-    selected: Option<dock_islands_core::Section>,
     output: &str,
-    select_sections: bool,
+    activity: &mut Option<Rectangle>,
 ) -> Element<'a, Message> {
-    use dock_islands_core::{Section, Span};
-    // Live measurements belong to the applied applets and size. Once those
-    // change, estimate the draft so added/empty regions preview immediately.
-    let measured = measured.filter(|_| {
-        !draft.edited().any(|key| {
-            matches!(
-                key,
-                "plugins_wings"
-                    | "plugins_center"
-                    | "size"
-                    | "padding"
-                    | "padding_override"
-                    | "spacing"
-                    | "anchor"
-            )
-        })
-    });
+    use dock_islands_core::Span;
     let settings = draft.islands().known().cloned().unwrap_or_default();
     let (anchor, thickness, margin) = bar_metrics(draft, scale);
     let horizontal = anchor.horizontal();
     let major = if horizontal { screen[0] } else { screen[1] };
-    let logical = measured
-        .filter(|l| l.bounds.length > 0.)
-        .map_or(major as f64 / scale as f64, |l| l.bounds.length);
-    let natural = measured
-        .filter(|l| l.spans.iter().any(Option::is_some))
-        .map_or_else(
-            || crate::settings::desktop::islands::preview_lengths(draft, catalog),
-            |l| l.spans.map(|span| span.map_or(0., |span| span.length)),
-        );
+    let logical = major as f64 / scale as f64;
+    let natural = crate::settings::desktop::islands::preview_lengths(draft, catalog);
     let layout = dock_islands_core::resolve(
         &settings,
         output,
@@ -573,7 +666,7 @@ fn preview_islands<'a>(
             .map(|span| (span.length * ratio) as f32)
             .fold(thickness, f32::min),
     );
-    let regions = draft.applets().known().cloned().unwrap_or_default();
+    let groups = preview_icons(draft, catalog);
     let color = paint.color;
     let mut layers = Vec::new();
     for (i, span) in layout.spans.iter().enumerate() {
@@ -588,37 +681,37 @@ fn preview_islands<'a>(
         };
         let major_length = if horizontal { w } else { h };
         let spacing = (4. * scale).clamp(0.5, 2.);
-        let ids: Vec<String> = regions
-            .list(Region::ALL[i])
-            .iter()
-            .flat_map(|id| catalog.icons(id))
-            .collect();
-        let (icon_size, capacity) = island_icons(major_length, thickness, spacing, ids.len());
-        let icons: Vec<Element<'a, Message>> = ids
-            .iter()
-            .take(capacity)
-            .enumerate()
-            .map(|(n, name)| {
-                let name = if ids.len() > capacity && n + 1 == capacity {
-                    "view-more-symbolic".to_string()
-                } else {
-                    name.clone()
-                };
-                icon::from_name(name).size(icon_size).icon().into()
-            })
-            .collect();
-        let content: Element<'a, Message> = if horizontal {
-            row::with_children(icons)
-                .spacing(spacing)
-                .align_y(Alignment::Center)
-                .into()
-        } else {
-            column::with_children(icons)
-                .spacing(spacing)
-                .align_x(Alignment::Center)
-                .into()
+        let along = margin + (span.start * ratio) as f32;
+        let pos = match anchor {
+            Anchor::Top => Point::new(along, margin + offset),
+            Anchor::Bottom => Point::new(along, screen[1] - h - margin - offset),
+            Anchor::Left => Point::new(margin + offset, along),
+            Anchor::Right => Point::new(screen[0] - w - margin - offset, along),
         };
-        let is_selected = selected == Some(Section::ALL[i]);
+        let items = &groups[i];
+        let count = cells(items, horizontal);
+        let (icon, capacity) = island_icons(major_length, thickness, spacing, count);
+        let length = if matches!(items.as_slice(), [Item::Activity]) {
+            (major_length - 4.).max(1.)
+        } else {
+            ((f32::from(icon) + spacing) * count.min(capacity) as f32 - spacing).max(0.)
+        };
+        let inset = (major_length - length) / 2.;
+        let at = if horizontal {
+            Point::new(pos.x + inset, pos.y)
+        } else {
+            Point::new(pos.x, pos.y + inset)
+        };
+        let content = Run {
+            at,
+            horizontal,
+            length,
+            thickness,
+            icon,
+            spacing,
+            capacity,
+        }
+        .draw(items, paint, activity);
         let radius =
             (draft.radius().known().copied().unwrap_or(12) as f32 * scale * 2.).min(thickness / 2.);
         let bg = container(content)
@@ -633,32 +726,14 @@ fn preview_islands<'a>(
                     text_color: Some(crate::desktop_theme::ink(Color::WHITE, color)),
                     background: Some(paint.background(1.)),
                     border: Border {
-                        color: if is_selected {
-                            accent
-                        } else {
-                            Color::from_rgba(1., 1., 1., 0.18)
-                        },
-                        width: if is_selected { 2. } else { 1. },
+                        color: Color::from_rgba(1., 1., 1., 0.18),
+                        width: 1.,
                         radius: radius.into(),
                     },
                     ..Default::default()
                 }
             }));
-        let along = margin + (span.start * ratio) as f32;
-        let pos = match anchor {
-            Anchor::Top => Point::new(along, margin + offset),
-            Anchor::Bottom => Point::new(along, screen[1] - h - margin - offset),
-            Anchor::Left => Point::new(margin + offset, along),
-            Anchor::Right => Point::new(screen[0] - w - margin - offset, along),
-        };
-        let message = on_press.clone().or_else(|| {
-            select_sections.then(|| {
-                edit(Edit::Islands(
-                    crate::settings::desktop::islands::Edit::Select(Section::ALL[i]),
-                ))
-            })
-        });
-        let island: Element<'a, Message> = match message {
+        let island: Element<'a, Message> = match on_press.clone() {
             Some(message) => button::custom(bg)
                 .padding(0)
                 .class(super::super::home::hotspot(accent, radius))
@@ -697,6 +772,12 @@ pub(in crate::settings::view) fn bars<'a>(
         &|kind| on_press.map(|message| message(kind)),
         "",
     )
+    .layers
+}
+
+pub(in crate::settings::view) struct DrawnBars<'a> {
+    pub layers: Vec<Element<'a, Message>>,
+    pub activity: Option<Rectangle>,
 }
 
 /// [`bars`] on one output. `on_press` says what a press on each bar sends;
@@ -711,7 +792,7 @@ pub(in crate::settings::view) fn bars_on_output<'a>(
     accent: Color,
     on_press: &dyn Fn(PanelKind) -> Option<Message>,
     output: &str,
-) -> Vec<Element<'a, Message>> {
+) -> DrawnBars<'a> {
     let mut bars: Vec<&PanelDraft> = drafts.into_iter().filter(|draft| draft.listed()).collect();
     bars.sort_by_key(|draft| std::cmp::Reverse(bar_priority(draft)));
     let mut offsets = Vec::new();
@@ -728,9 +809,11 @@ pub(in crate::settings::view) fn bars_on_output<'a>(
         offsets.push((*draft, offset, scale));
     }
     offsets.sort_by_key(|(draft, _, _)| Some(draft.kind()) == selected);
-    offsets
+    let mut activity = None;
+    let layers = offsets
         .into_iter()
         .map(|(draft, offset, scale)| {
+            let mut ignored = None;
             preview_bar(
                 style,
                 draft,
@@ -742,9 +825,15 @@ pub(in crate::settings::view) fn bars_on_output<'a>(
                 accent,
                 on_press(draft.kind()),
                 output,
+                if draft.kind() == PanelKind::Panel {
+                    &mut activity
+                } else {
+                    &mut ignored
+                },
             )
         })
-        .collect()
+        .collect();
+    DrawnBars { layers, activity }
 }
 
 /// At miniature scales the bar thickness is exaggerated. Fit icons to
@@ -800,6 +889,122 @@ mod tests {
         let side = [&panel];
         let fitted = bar_scale(&side, screen, scale, cards.into_iter());
         assert!(edge_insets(&side, fitted)[1] <= 20.);
+    }
+
+    #[test]
+    fn activity_hotspot_follows_the_painted_group_on_all_edges() {
+        use super::{AppletCatalog, Bars, Color, bars_on_output};
+        use crate::activity_island::{APPLET_ID, COMPACT_WIDTH};
+        use crate::desktop::panels::Regions;
+        use crate::settings::{desktop::islands::preview_lengths, view::sharing};
+        let catalog = AppletCatalog::default();
+        let mut panel = sharing::bar(PanelKind::Panel, &Default::default(), Color::BLACK);
+        panel.set_extend(true);
+        panel.set_padding(4);
+        for anchor in [Anchor::Top, Anchor::Bottom, Anchor::Left, Anchor::Right] {
+            panel.set_anchor(anchor);
+            for split in [false, true] {
+                panel.set_islands(dock_islands_core::Settings {
+                    enabled: split,
+                    placement: dock_islands_core::Placement::Separate,
+                    ..Default::default()
+                });
+                let mut centers = Vec::new();
+                for slot in 0..3 {
+                    let mut groups = Regions::default();
+                    let group = [&mut groups.start, &mut groups.center, &mut groups.end]
+                        .into_iter()
+                        .nth(slot)
+                        .unwrap();
+                    group.push(APPLET_ID.to_owned());
+                    panel.set_applets(&groups);
+                    if anchor.horizontal() {
+                        assert_eq!(
+                            preview_lengths(&panel, &catalog)[slot],
+                            f64::from(COMPACT_WIDTH) + 8.
+                        );
+                    }
+                    let screen = [640., 400.];
+                    let bars = bars_on_output(
+                        Bars::new(&Default::default(), true),
+                        vec![&panel],
+                        &catalog,
+                        None,
+                        screen,
+                        0.4,
+                        Color::WHITE,
+                        &|_| None,
+                        "",
+                    );
+                    let rect = bars.activity.expect("activity hotspot");
+                    assert!(
+                        rect.x >= 0.
+                            && rect.y >= 0.
+                            && rect.x + rect.width <= screen[0] + 0.1
+                            && rect.y + rect.height <= screen[1] + 0.1
+                    );
+                    // A side bar gets one cell. The long axis must leave room
+                    // for the title only in a horizontal panel.
+                    if anchor.horizontal() {
+                        assert!(
+                            rect.width > rect.height * 2.,
+                            "{anchor:?}, split {split}: {rect:?}"
+                        );
+                        assert_eq!(rect.center_y() < screen[1] / 2., anchor == Anchor::Top);
+                    } else {
+                        assert!(
+                            rect.height <= rect.width * 1.25,
+                            "{anchor:?}, split {split}: {rect:?}"
+                        );
+                        assert_eq!(rect.center_x() < screen[0] / 2., anchor == Anchor::Left);
+                    }
+                    centers.push(if anchor.horizontal() {
+                        rect.center_x()
+                    } else {
+                        rect.center_y()
+                    });
+                }
+                assert!(
+                    centers[0] < centers[1] && centers[1] < centers[2],
+                    "{anchor:?}, split {split}: {centers:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn overflow_never_leaves_a_phantom_activity_hotspot() {
+        use super::{Color, Item, Paint, Run};
+        let items = [
+            Item::Icon("app".into()),
+            Item::Activity,
+            Item::Icon("app".into()),
+        ];
+        let mut rect = None;
+        let mut run = Run {
+            at: Point::new(50., 12.),
+            horizontal: true,
+            thickness: 16.,
+            length: 22.,
+            icon: 10,
+            spacing: 2.,
+            capacity: 2,
+        };
+        let paint = Paint {
+            activity: Default::default(),
+            color: Color::BLACK,
+            finish: None,
+        };
+        let _ = run.draw(&items, paint, &mut rect);
+        assert!(rect.is_none());
+        run.capacity = 7;
+        run.length = 82.;
+        let _ = run.draw(&items, paint, &mut rect);
+        let rect = rect.unwrap();
+        assert_eq!(
+            (rect.x, rect.y, rect.width, rect.height),
+            (62., 12., 58., 16.)
+        );
     }
 
     #[test]

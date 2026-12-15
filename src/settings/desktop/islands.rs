@@ -578,7 +578,10 @@ impl DesktopEditor {
 /// Natural length before the running panel supplies a measurement.
 /// Measure the icons people see, including pins in either app list.
 pub fn preview_lengths(draft: &PanelDraft, catalog: &AppletCatalog) -> [f64; 3] {
-    let regions = draft.applets().known().cloned().unwrap_or_default();
+    let applets = draft.applets();
+    let Some(regions) = applets.known() else {
+        return [0.; 3];
+    };
     let size = draft
         .size()
         .known()
@@ -587,6 +590,10 @@ pub fn preview_lengths(draft: &PanelDraft, catalog: &AppletCatalog) -> [f64; 3] 
         .thickness() as f64;
     let padding = draft.padding().known().copied().unwrap_or(4) as f64;
     let spacing = draft.spacing().known().copied().unwrap_or(4) as f64;
+    let horizontal = draft
+        .anchor()
+        .known()
+        .is_none_or(|anchor| anchor.horizontal());
     Region::ALL.map(|r| {
         let n: usize = regions
             .list(r)
@@ -596,7 +603,20 @@ pub fn preview_lengths(draft: &PanelDraft, catalog: &AppletCatalog) -> [f64; 3] 
         if n == 0 {
             0.
         } else {
-            n as f64 * size + (n - 1) as f64 * spacing + padding * 2.
+            // A resting Activity island fills a track title, not one square.
+            let activity = if horizontal {
+                regions
+                    .list(r)
+                    .iter()
+                    .filter(|id| *id == crate::activity_island::APPLET_ID)
+                    .count()
+            } else {
+                0
+            };
+            (n - activity) as f64 * size
+                + activity as f64 * f64::from(crate::activity_island::COMPACT_WIDTH)
+                + (n - 1) as f64 * spacing
+                + padding * 2.
         }
     })
 }
