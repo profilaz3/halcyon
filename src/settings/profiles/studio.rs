@@ -979,11 +979,11 @@ impl ProfilesEditor {
         } else {
             picks.push((Pick::Desktop, "From my desktop".into(), "Include in this look"));
             if element.leavable() {
-                if element == Element::Weather {
-                    picks.push((Pick::Leave, "Skip this part".into(), "Keep current effect"));
-                } else {
-                    picks.push((Pick::Leave, "Keep current".into(), "Leave unchanged"));
-                }
+                picks.push((
+                    Pick::Leave,
+                    "Skip this part".into(),
+                    "Leave it out of this look",
+                ));
             }
         }
         match element {

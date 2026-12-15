@@ -169,37 +169,64 @@ pub(super) fn part_note(profile: &Profile, domain: Domain) -> String {
             items
         }
         Domain::WidgetStyle => {
-            let style = profile.widget_style.as_ref();
-            let on = style
-                .and_then(|value| value.pointer("/rain/enabled"))
-                .and_then(serde_json::Value::as_bool);
-            let effect = style
-                .and_then(|value| value.pointer("/rain/effect"))
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or("rain");
-            match on {
-                Some(true) => vec![format!("{effect} on the wallpaper"), "card style".into()],
-                Some(false) => vec!["card style".into(), "no weather effect".into()],
-                None => vec!["card style".into()],
+            let mut notes = Vec::new();
+            if let Some(effect) = profile_effect(profile) {
+                notes.push(finish_name(&effect));
             }
+            if profile
+                .widget_style
+                .as_ref()
+                .and_then(|v| v.as_object())
+                .is_some_and(|fields| fields.keys().any(|k| k != "rain"))
+            {
+                notes.push("card style".into());
+            }
+            notes
         }
         Domain::WidgetLayout => vec!["which widgets show and where".into()],
     };
     sentence(items).unwrap_or_else(|| domain.title().to_string())
 }
 
-/// The quick choice that matches the parts now included, if any.
-pub(super) fn matching_parts(
-    profile: &Profile,
-    mut choices: impl Iterator<Item = Parts>,
-    included: impl Fn(Domain) -> bool,
-) -> Option<Parts> {
-    let domains = profile.domains();
-    choices.find(|choice| {
-        domains
-            .iter()
-            .all(|domain| choice.includes(*domain) == included(*domain))
-    })
+pub(super) fn profile_effect(profile: &Profile) -> Option<crate::rain::Preferences> {
+    serde::Deserialize::deserialize(profile.widget_style.as_ref()?.get("rain")?).ok()
+}
+
+pub(super) fn finish_name(prefs: &crate::rain::Preferences) -> String {
+    if !prefs.enabled {
+        "No effect".into()
+    } else if prefs.weather {
+        "Follows the weather".into()
+    } else if prefs.effect == crate::rain::Effect::Lens {
+        format!(
+            "{} glass",
+            prefs.glass.map_or("Classic", |g| g.mode.title())
+        )
+    } else if prefs.confined_to_widgets() {
+        "Rain on widgets".into()
+    } else {
+        prefs.effect.title().into()
+    }
+}
+
+/// A shortcut has to select something, and two shortcuts should never
+/// select the same set of parts. The individual toggles are always available.
+pub(super) fn part_choices(domains: &[Domain], constellations: bool) -> Vec<Parts> {
+    let mut choices: Vec<Parts> = Vec::new();
+    for part in Parts::ALL {
+        if (part == Parts::KeepConstellation && !constellations)
+            || !domains.iter().any(|d| part.includes(*d))
+            || choices.iter().any(|prior| {
+                domains
+                    .iter()
+                    .all(|d| prior.includes(*d) == part.includes(*d))
+            })
+        {
+            continue;
+        }
+        choices.push(part);
+    }
+    choices
 }
 
 fn tinted(color: Color, alpha: f32) -> Color {
@@ -637,12 +664,8 @@ pub(super) fn facts(
             false,
         ));
     }
-    let weather = config.rain.enabled.then(|| config.rain.effect.title());
     facts.push((
-        match weather {
-            Some(effect) => format!("{effect} effect"),
-            None => "No weather effect".into(),
-        },
+        finish_name(&config.rain),
         from_look(Domain::WidgetStyle),
         false,
     ));
@@ -660,4 +683,34 @@ pub(super) fn facts(
         }
     }
     facts
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn review_shortcuts_select_distinct_nonempty_parts_for_every_look_shape() {
+        for mask in 1..(1 << Domain::ALL.len()) {
+            let domains: Vec<_> = Domain::ALL
+                .into_iter()
+                .enumerate()
+                .filter(|(i, _)| mask & (1 << i) != 0)
+                .map(|(_, domain)| domain)
+                .collect();
+            for installed in [false, true] {
+                let mut results = Vec::new();
+                let choices = part_choices(&domains, installed);
+                assert_eq!(choices.first(), Some(&Parts::Everything));
+                for choice in choices {
+                    assert!(installed || choice != Parts::KeepConstellation);
+                    let included: Vec<_> =
+                        domains.iter().filter(|d| choice.includes(**d)).collect();
+                    assert!(!included.is_empty());
+                    assert!(!results.contains(&included));
+                    results.push(included);
+                }
+            }
+        }
+    }
 }

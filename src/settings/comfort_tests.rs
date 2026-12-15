@@ -409,6 +409,88 @@ fn themes_opens_studio_and_resumes_the_same_unsaved_look() {
 
 /// Keep the core choices, a live scene and local undo on the first screen.
 #[test]
+fn saved_looks_show_their_own_description_and_open_the_right_review() {
+    use crate::desktop::profiles::{ProfileLibrary, SourceLook};
+    if desktop_test_child(
+        "saved_looks_show_their_own_description_and_open_the_right_review",
+        DesktopEnv {
+            app_config: true,
+            fixture: true,
+            ..Default::default()
+        },
+    ) {
+        return;
+    }
+    let root = isolated_root();
+    let mut app = looks_desktop(&root);
+    let mut look = app
+        .profiles
+        .presets()
+        .iter()
+        .find(|p| p.id == "violet-hour")
+        .unwrap()
+        .profile
+        .clone();
+    let store = app.profiles.store().unwrap().clone();
+    let library = ProfileLibrary::new(&store);
+    look.name = "Night train".into();
+    look.description = Some("Soft purple windows and Prism glass".into());
+    let id = library.create(&look).unwrap();
+    let key = format!("saved-look-{}", id.as_str());
+    look.name = "At home".into();
+    look.description = Some("A quiet space ".repeat(11).trim().to_owned());
+    // A private wallpaper that is offline must not be read or named by the shelf.
+    let bg = look
+        .wallpaper
+        .as_mut()
+        .unwrap()
+        .background
+        .as_mut()
+        .unwrap();
+    bg.source = Some(SourceLook::Image(root.join("absent-private-photo.png")));
+    let other = library.create(&look).unwrap();
+    app.profiles.refresh();
+    looks_drive(&mut app);
+    let original = std::fs::read(Config::path().unwrap()).unwrap();
+    for (width, height) in [(820., 600.), (1280., 800.)] {
+        send_settings(&mut app, Message::Resized(Size::new(width, height)));
+        let mut native = crate::native_test::Native::new(Size::new(width, height - 48.));
+        native.scroll(app.settings_view(), "settings-content", 0.);
+        let b = native.bounds(app.settings_view(), &key);
+        let other = native.bounds(
+            app.settings_view(),
+            &format!("saved-look-{}", other.as_str()),
+        );
+        assert!(
+            b.width > 450. && b.height >= 45. && b.height <= 72.,
+            "{b:?}"
+        );
+        assert!(
+            (other.height - b.height).abs() < 1.,
+            "long label {other:?} vs {b:?}"
+        );
+        assert!(native.duplicate_ids(app.settings_view()).is_empty());
+        native.text_bounds(app.settings_view(), "Soft purple windows and Prism glass");
+        assert!(
+            !native
+                .all_text(app.settings_view())
+                .iter()
+                .any(|text| text.contains("absent-private"))
+        );
+        comfort_tones(&mut native, &app, &format!("saved-looks-{width}"));
+        native_click(&mut app, &mut native, &key);
+        looks_drive(&mut app);
+        assert_eq!(
+            app.profiles.selection(),
+            &profiles::Selection::Saved(id.clone())
+        );
+        assert_eq!(app.profiles.profile().unwrap().name, "Night train");
+        native_click(&mut app, &mut native, "profiles-discard");
+    }
+    assert_eq!(std::fs::read(Config::path().unwrap()).unwrap(), original);
+}
+
+#[test]
 fn restored_studio_reviews_the_new_finish_before_it_can_apply() {
     use crate::rain::GlassMode;
     use profiles::studio::{Edit as Studio, Element as Part, Pick, Start};
@@ -456,6 +538,14 @@ fn restored_studio_reviews_the_new_finish_before_it_can_apply() {
     assert!(!app.profiles.stale());
     assert!(app.profiles.can_apply());
     assert_eq!(std::fs::read(&file).unwrap(), original);
+    native.text_bounds(app.settings_view(), "Crystal glass");
+    for shortcut in profiles::Parts::ALL {
+        assert!(
+            native
+                .try_bounds(app.settings_view(), shortcut.id())
+                .is_none()
+        );
+    }
     native.capture(
         app.settings_view(),
         &cosmic::Theme::dark(),

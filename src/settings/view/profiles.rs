@@ -19,6 +19,7 @@ mod cover_capture;
 mod discovery;
 mod glass;
 pub(super) use glass::{Strip, card_layer, clock_layer, glass_layer};
+mod library;
 mod looks;
 /// Reasons shown before the rest is counted.
 mod mix;
@@ -1577,8 +1578,12 @@ impl Settings {
             )))
             .on_press(edit(Edit::StyleMenu(id.clone())))
             .apply(|control| super::tip::tip(control, "Manage saved style"));
+        let identity = match &entry.profile {
+            Ok(profile) => library::identity(profile, self.settings_accent()),
+            Err(_) => label(name.to_owned(), 16., FG),
+        };
         let mut rows = vec![split(
-            label(name.to_owned(), 16., FG),
+            identity,
             row::with_children(vec![apply.into(), more.into()])
                 .spacing(6)
                 .into(),
@@ -2227,20 +2232,15 @@ impl Settings {
             .align_y(Alignment::Center)
             .into(),
         ];
-        if !self.previewing_starter_theme() {
+        let shortcuts = looks::part_choices(&domains, editor.installed.constellations);
+        if !self.previewing_starter_theme() && shortcuts.len() > 1 {
             use crate::settings::profiles::Parts;
-            let offers_constellation = editor.installed.constellations
-                && domains
+            let choices = shortcuts.into_iter();
+            let current = choices.clone().find(|choice| {
+                domains
                     .iter()
-                    .any(|domain| !Parts::KeepConstellation.includes(*domain))
-                && domains
-                    .iter()
-                    .any(|domain| Parts::KeepConstellation.includes(*domain));
-            let choices = Parts::ALL
-                .into_iter()
-                .filter(|choice| *choice != Parts::KeepConstellation || offers_constellation);
-            let current =
-                looks::matching_parts(profile, choices.clone(), |domain| editor.included(domain));
+                    .all(|d| choice.includes(*d) == editor.included(*d))
+            });
             rows.push(
                 row::with_children(
                     choices
@@ -2678,21 +2678,21 @@ impl Settings {
             .filter(|entry| entry.profile.as_ref().map_or(true, |p| !p.appearance_only))
             .map(|entry| {
                 let last = last_applied.as_ref() == Some(&Selection::Saved(entry.id.clone()));
-                let (name, description) = match &entry.profile {
-                    Ok(profile) if last => (profile.name.clone(), "Last applied"),
-                    Ok(profile) => (profile.name.clone(), "Saved look"),
-                    Err(_) => (
-                        "Look that can’t be read".to_string(),
+                let mut items = match &entry.profile {
+                    Ok(profile) => vec![library::identity(profile, self.settings_accent())],
+                    Err(_) => vec![detail_state(
+                        "Look that can’t be read",
                         "Open it to remove it",
-                    ),
+                    )],
                 };
+                if last && entry.profile.is_ok() {
+                    items.push(pill("Last applied", self.settings_accent()));
+                }
+                items.push(icon::from_name("go-next-symbolic").size(16).icon().into());
                 button::custom(
-                    row::with_children(vec![
-                        detail_state(name, description),
-                        icon::from_name("go-next-symbolic").size(16).icon().into(),
-                    ])
-                    .spacing(12)
-                    .align_y(Alignment::Center),
+                    row::with_children(items)
+                        .spacing(12)
+                        .align_y(Alignment::Center),
                 )
                 .id(cosmic::widget::Id::new(format!(
                     "saved-look-{}",

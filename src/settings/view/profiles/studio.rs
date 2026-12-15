@@ -72,10 +72,6 @@ fn centered<'a>(content: Element<'a, Message>, size: [f32; 2]) -> Element<'a, Me
         .into()
 }
 
-fn rain_of(profile: &Profile) -> Option<crate::rain::Preferences> {
-    serde_json::from_value(profile.widget_style.as_ref()?.pointer("/rain")?.clone()).ok()
-}
-
 /// Hold the reference image and pane geometry constant between finishes.
 /// Stock presets share renderer captures with the Glass page, even when
 /// the preset came from the desktop. Custom glass uses a live 360 px source.
@@ -215,7 +211,8 @@ impl Settings {
         match part {
             Part::Wallpaper => layers.push(picture(wallpaper, size)),
             Part::Weather => {
-                let rain = rain_of(profile).unwrap_or_else(|| self.config.rain.clone());
+                let rain =
+                    looks::profile_effect(profile).unwrap_or_else(|| self.config.rain.clone());
                 if rain.enabled && rain.effect == crate::rain::Effect::Lens {
                     return glass_specimen(config, rain, size);
                 }
@@ -460,20 +457,10 @@ impl Settings {
                 .and_then(bundled_title)
                 .unwrap_or("Your picture")
                 .into(),
-            Part::Weather => match rain_of(profile) {
-                Some(rain) if rain.enabled && rain.effect == crate::rain::Effect::Lens =>
-                    format!("{} glass", rain.glass.map_or("Classic", |g| g.mode.title())),
-                Some(rain) if rain.enabled => crate::settings::profiles::studio::WEATHER
-                    .iter()
-                    .find(|(id, _)| {
-                        serde_json::to_value(rain.effect)
-                            .ok()
-                            .is_some_and(|v| v.as_str() == Some(id))
-                    })
-                    .map(|(_, title)| (*title).to_string())
-                    .unwrap_or_else(|| "On".into()),
-                _ => "No effect".into(),
-            },
+            Part::Weather => looks::profile_effect(profile)
+                .as_ref()
+                .map(looks::finish_name)
+                .unwrap_or_else(|| "No effect".into()),
             Part::Colors => {
                 let style = profile.widget_style.as_ref();
                 let follows = style
@@ -1012,7 +999,7 @@ impl Settings {
                     editor.studio_icons()
                 };
                 let thumb = match choice.pick {
-                    Pick::Leave if part == Part::Weather => {
+                    Pick::Leave => {
                         let locked = icon::from_name("changes-prevent-symbolic")
                             .symbolic(true)
                             .size(24)

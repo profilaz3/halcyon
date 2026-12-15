@@ -21,6 +21,20 @@ I built the native app from source and launched Settings (`halcyon --settings`) 
 
 The starting point was commit `06375b3e8`. The [earlier interaction review](DESKTOP-EXPERIENCE.md) tested individual controls. This pass looks at how well the whole journey works together.
 
+## Final design review
+
+I scored the workflow I could operate with the mouse and keyboard, with up to three points each for clarity and visual hierarchy and two each for predictability and recovery. Half points reflect tradeoffs visible during the walkthrough. These scores cover the surfaces reviewed here. They do not predict how quickly a new user will learn the app.
+
+| Workflow | Score out of 10 | Evidence and remaining constraint |
+| --- | ---: | --- |
+| First use and review | 9 | The choices fit in a compact window and follow the latest selection. Applying a setup gives a single Undo. The full privacy disclosure is still dense at 820 pixels. |
+| Home, search and navigation | 9 | Four looks, hit targets for visible surfaces and the three most useful appearance controls are available from Home. Small illustrations use sample content, so the preview can differ from an actual window. |
+| Widgets and monitors | 9 | Select a display, check its number, try a finish, and keep independent overrides. Ambiguous displays are deliberately unavailable until they can be identified. |
+| Building and restoring looks | 9.5 | A saved look survived a Settings restart, was applied and was reversed. The final review can require scrolling when many parts are present. |
+| Glass and bar materials | 9 | Lens samples share a reference picture. The large preview uses the selected desktop. Native bars have their own optical limits. |
+| Dock, panel and Activity island | 9 | The sample works before deployment. A nested COSMIC session kept three panel groups and a populated dock during changes. Switching panel hosts may still require another sign-in. |
+| Everyday controls | 9 | Window placement, edge selection and schedules have distinct previews. Account providers, sleep and hotplug still need individual hardware and service checks. |
+
 ## Findings and acceptance checks
 
 | Area | What the walkthrough exposed | A good result |
@@ -37,7 +51,7 @@ The starting point was commit `06375b3e8`. The [earlier interaction review](DESK
 
 ## Verification
 
-The notes follow the implementation passes, including the defects each one exposed. The final review below covers the complete build.
+The notes follow the implementation passes, including the defects each one exposed. The verification record at the end covers the integrated build.
 
 ### First launch
 
@@ -222,3 +236,15 @@ Racing Orange now supplies warm gray window surfaces for both COSMIC variants. I
 After a restart, changing a recovered Prism draft to Crystal left Review disabled. “Matches your desktop” was being used for every reason Apply might be unavailable. I reproduced it in COSMIC and in a native regression test. Review now refreshes a restored draft without writing anything. Only the final confirmation can apply it. A conflict opens the existing choice of current or previewed value. A blocked part can be inspected and left out. The footer checks for blocked parts without formatting the whole list of explanations on every frame.
 
 The regression test failed before this change. It passed after reopening the serialized draft, choosing Crystal, checking the unchanged file at review, applying and undoing. Seven focused tests passed. I also reopened the same real session draft from Themes and checked that Review was available and the app preferences were untouched.
+
+### Reviewing exactly what will change
+
+Applying the recovered Crystal look changed only its effect preferences in the test home. Undo restored the exact prior app settings. Reviewing a one-part look originally offered three shortcuts that did the same thing. Now shortcuts appear only if they offer different, nonempty choices. “Style only” covers the widget finish as well as COSMIC appearance. The summary names the lens, for example “Crystal glass”, instead of calling it a wallpaper effect. A lock and “Skip this part” distinguish leaving out a part from copying it from the current desktop.
+
+Twelve focused checks passed across review, saving, comparison, conflicts, full layouts and Constellations. The one-part test checks the visible name and absence of redundant shortcuts. An additional test iterates all 511 nonempty combinations of the nine parts with and without Constellations installed.
+
+### Saving a personal look
+
+I made [Sea Glass](screenshots/atelier/look-studio.png) from the current desktop, selected Frosted glass and matched the bars to the widgets. Save added it to the local library without modifying the desktop. The first saved row just said “Saved look”. Now the same list shows the bundled wallpaper and accent or a palette sample, the name and a short description. Long descriptions end with an ellipsis. Browsing never reads the file named by a personal wallpaper path. Saved widget styles share the same treatment.
+
+I restarted Settings and reopened the new row at 1280 × 800, resized it to 820 × 600 and back, then applied the saved look. The app’s effect preference changed. Of 24 inspected bar, app list and Islands configuration files, only four changed, the color and opacity of each bar. Undo restored the prior preferences and all 24 files. The native tests include a long description, an offline photo, light and dark windows, two widths, activation and cancel. Ten focused checks passed.

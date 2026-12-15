@@ -87,7 +87,7 @@ impl Parts {
     pub const fn title(self) -> &'static str {
         match self {
             Self::Everything => "Everything",
-            Self::OnlyColors => "Only the colors",
+            Self::OnlyColors => "Style only",
             Self::KeepLayout => "Keep my layout",
             Self::KeepConstellation => "Keep my Constellation",
         }
@@ -155,7 +155,7 @@ pub enum Message {
         Result<crate::desktop::wallpaper::palette::Suggestion, String>,
     ),
     Include(Domain, bool),
-    /// A quick choice of parts: every part, only the colors, or everything
+    /// A quick choice of parts: every part, only the style, or everything
     /// but the layout.
     Parts(Parts),
     /// The part a pointer or keyboard focus is on, highlighted in the

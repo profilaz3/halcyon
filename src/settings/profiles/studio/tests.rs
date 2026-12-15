@@ -283,7 +283,10 @@ fn each_picker_sets_exactly_its_element() {
                     let source = editor.look(selection).unwrap();
                     assert!(element.same(&after, source), "{element:?} {selection:?}");
                 }
-                Pick::Leave => assert!(!element.has(&after)),
+                Pick::Leave => {
+                    assert_eq!(choice.title, "Skip this part");
+                    assert!(!element.has(&after));
+                }
                 _ => {}
             }
             checked += 1;
