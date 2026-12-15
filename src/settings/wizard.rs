@@ -4,7 +4,7 @@
 pub mod follow_up;
 pub mod widgets;
 use crate::desktop::DesktopStore;
-use crate::desktop::panels::{AutoHide, MAX_RADIUS};
+use crate::desktop::panels::{AutoHide, MAX_RADIUS, PanelDraft, PanelKind};
 use crate::desktop::profiles::{self, Profile};
 use crate::desktop::store::LatestChange;
 use crate::displays::Registry;
@@ -490,6 +490,8 @@ pub struct Wizard {
     /// The starter look on the desktop, chosen here.
     pub look: Option<&'static str>,
     pub bars: Bars,
+    /// The single-bar alternative to Islands, in the preview's orientation.
+    pub panel_span: &'static str,
     /// The dock and panel as the desktop shows them; Skip returns to these.
     applied_bars: Bars,
     /// Explicit choices stay in the draft if Undo returns to Review.
@@ -555,6 +557,7 @@ impl Wizard {
             look: None,
             bars,
             applied_bars: bars,
+            panel_span: "Full width",
             touched: Touched::default(),
             islands_available,
             changes: Vec::new(),
@@ -859,12 +862,32 @@ impl Wizard {
                 | Message::DragWidget(_)
                 | Message::CancelWidgetDrag
         );
+        // Re-read the desktop before planning Apply. For a change to
+        // either bar, measure the new draft instead of the previous one.
+        let changes_bars = matches!(
+            &message,
+            Message::Look(_)
+                | Message::KeepCurrent
+                | Message::KeepBars(_)
+                | Message::Islands(_)
+                | Message::PanelShape(_)
+                | Message::DockShape(_)
+                | Message::Floating(_)
+                | Message::Visibility(_)
+                | Message::Skip
+                | Message::UndoSetup
+        );
         if !transient {
             self.error = None;
-            self.capture_insets(store);
+            if !changes_bars {
+                self.capture_insets(store);
+            }
         }
         let outcome = self.handle(message, store, config);
         if !transient {
+            if changes_bars {
+                self.capture_insets(store);
+            }
             let current = if outcome == Outcome::Changed {
                 crate::config::Config::try_load().ok()
             } else {
@@ -892,10 +915,7 @@ impl Wizard {
     ) -> Outcome {
         match message {
             Message::Rendered(..) => unreachable!("validated before dispatch"),
-            Message::Start => {
-                self.capture_insets(store);
-                self.go(Step::Look);
-            }
+            Message::Start => self.go(Step::Look),
             Message::Leave => {
                 crate::usage::counts::setup("left");
                 return Outcome::Skipped;
@@ -1259,14 +1279,75 @@ impl Wizard {
         }
         insets
     }
+    /// Share the order used by Apply between the bar preview and widget
+    /// placement. A look supplies defaults and explicit edits win.
+    pub fn preview_bar(
+        &self,
+        mut draft: PanelDraft,
+        preset: Option<&profiles::Preset>,
+        installed: bool,
+    ) -> PanelDraft {
+        let preset = preset.filter(|_| !self.keep_bars);
+        let kind = draft.kind();
+        let bars = self.bars;
+        let touched = self.bar_choices();
+        let style = preset.and_then(|preset| match kind {
+            PanelKind::Dock => preset.profile.dock.as_ref(),
+            PanelKind::Panel => preset.profile.panel.as_ref(),
+        });
+        if let Some(style) = style {
+            draft = crate::desktop::profiles::preview_panel_style(draft, style, installed);
+        }
+        match kind {
+            PanelKind::Panel => {
+                if touched.panel_shape {
+                    draft.set_radius(bars.panel_shape.radius());
+                }
+                if touched.islands && self.islands_available {
+                    let mut islands = draft.islands().known().cloned().unwrap_or_default();
+                    islands.enabled = bars.islands;
+                    islands.placement = dock_islands_core::Placement::Together;
+                    draft.set_islands(islands);
+                    draft.set_floating(bars.islands);
+                    draft.set_margin(if bars.islands { 6 } else { 0 });
+                }
+            }
+            PanelKind::Dock => {
+                if touched.dock_shape {
+                    draft.set_radius(bars.dock_shape.radius());
+                }
+                if touched.floating {
+                    draft.set_floating(bars.floating);
+                    draft.set_margin(if bars.floating { 6 } else { 0 });
+                }
+                if touched.hides {
+                    draft.set_autohide(bars.visibility);
+                }
+            }
+        }
+        draft
+    }
+
     fn capture_insets(&mut self, store: Option<&DesktopStore>) {
-        use crate::desktop::panels::{Anchor, AutoHide, PanelDraft, PanelKind, PanelSize};
+        use crate::desktop::panels::{Anchor, PanelSize};
         let Some(store) = store else {
             return;
         };
         self.bar_insets.clear();
+        let preset = self
+            .look
+            .filter(|_| !self.keep_bars)
+            .and_then(profiles::preset);
         for kind in [PanelKind::Dock, PanelKind::Panel] {
             if let Ok(bar) = PanelDraft::load(store, kind) {
+                let bar = self.preview_bar(bar, preset.as_ref(), self.islands_available);
+                if kind == PanelKind::Panel {
+                    self.panel_span = match bar.extend().known() {
+                        Some(false) => "Compact",
+                        _ if bar.anchor().known().is_some_and(|a| !a.horizontal()) => "Full height",
+                        _ => "Full width",
+                    };
+                }
                 if !bar.listed() || bar.autohide().known() == Some(&AutoHide::Always) {
                     continue;
                 }
@@ -1486,7 +1567,7 @@ impl Wizard {
             let panel = if self.bars.islands {
                 "Islands"
             } else {
-                "Full width"
+                self.panel_span
             };
             lines.push(format!(
                 "Panel: {panel}, {} corners. Dock: {} corners, {}",

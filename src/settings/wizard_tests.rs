@@ -1563,6 +1563,60 @@ fn auditfix_complete_native(app: &mut Settings, task: Task<Message>) {
 }
 
 #[test]
+fn setup_position_follows_the_pending_dock_before_apply() {
+    if child("setup_position_follows_the_pending_dock_before_apply") {
+        return;
+    }
+    seed_desktop();
+    let system = desktop_root().join("system/cosmic");
+    for (key, value) in [
+        ("anchor", "Left"),
+        ("size", "M"),
+        ("padding", "4"),
+        ("margin", "0"),
+        ("autohide", "Always"),
+    ] {
+        std::fs::write(system.join(DOCK).join("v1").join(key), value).unwrap();
+    }
+    std::fs::write(system.join(PANEL).join("v1/expand_to_edges"), "false").unwrap();
+    Config::save_changes(json!({"enabled_widgets":["clock"],"glance":{"enabled":false}})).unwrap();
+    use crate::desktop::panels::AutoHide;
+    use wizard::Message as Step;
+    let size = Size::new(820., 552.);
+    let (mut app, _) = open(size);
+    let x = |app: &Settings| {
+        let plan = app.wizard.as_ref().unwrap().widget_plan(&app.config);
+        plan.snapshot
+            .widgets
+            .iter()
+            .find(|g| g.key == "clock")
+            .unwrap()
+            .position[0]
+    };
+    for action in [
+        Step::Start,
+        Step::Show(wizard::Step::Arrange),
+        Step::SetupWidgetOrder,
+    ] {
+        let _ = app.update(Message::Wizard(action));
+    }
+    let hidden = x(&app);
+    assert_eq!(app.wizard.as_ref().unwrap().panel_span, "Compact");
+    let _ = app.update(Message::Wizard(Step::Visibility(AutoHide::Never)));
+    assert_eq!(x(&app), 88., "space for the visible dock before Apply");
+    let _ = app.update(Message::Wizard(Step::Floating(true)));
+    assert_eq!(x(&app), 94., "the staged margin is counted too");
+    assert_eq!(user(DOCK, "autohide"), None);
+    assert_eq!(user(DOCK, "margin"), None);
+    drop(app);
+    let (mut app, _) = open(size);
+    assert_eq!(x(&app), 94., "same preview after reopening");
+    let _ = app.update(Message::Wizard(Step::KeepBars(true)));
+    assert_eq!(x(&app), hidden);
+    assert!(hidden < 88.);
+}
+
+#[test]
 fn auditfix_ob04_resume_and_apply_recapture_named_panel_clearance() {
     if child("auditfix_ob04_resume_and_apply_recapture_named_panel_clearance") {
         return;

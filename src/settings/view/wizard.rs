@@ -249,20 +249,6 @@ fn wizard_dock_summary(bars: Bars) -> String {
 }
 
 impl Settings {
-    /// The panel's shape when it isn't Islands, as Shape on the Panel page
-    /// names it. Setup keeps whichever the panel has.
-    fn wizard_bar_shape(&self) -> &'static str {
-        let panel = self.desktop.draft(PanelKind::Panel);
-        let vertical = panel
-            .and_then(|draft| draft.anchor().known().copied())
-            .is_some_and(|anchor| !anchor.horizontal());
-        match panel.and_then(|draft| draft.extend().known().copied()) {
-            Some(false) => "Compact",
-            _ if vertical => "Full height",
-            _ => "Full width",
-        }
-    }
-
     fn wizard_host_summary(&self) -> &'static str {
         match self.panel_host() {
             Host::Running => {
@@ -282,13 +268,14 @@ impl Settings {
     }
 
     /// The panel as setup would leave it.
-    fn wizard_panel_summary(&self, bars: Bars) -> String {
+    fn wizard_panel_summary(&self, wizard: &Wizard) -> String {
+        let bars = wizard.bars;
         format!(
             "{} · {} corners",
             if bars.islands {
                 "Islands"
             } else {
-                self.wizard_bar_shape()
+                wizard.panel_span
             },
             bars.panel_shape.title()
         )
@@ -765,7 +752,7 @@ impl Settings {
             controls.push(group(
                 Some("What you have now"),
                 vec![
-                    detail("Panel", self.wizard_panel_summary(bars)),
+                    detail("Panel", self.wizard_panel_summary(wizard)),
                     detail("Dock", wizard_dock_summary(bars)),
                 ],
             ));
@@ -808,7 +795,7 @@ impl Settings {
                         picker(
                             vec![
                                 (
-                                    self.wizard_bar_shape(),
+                                    wizard.panel_span,
                                     !bars.islands,
                                     Some(go(Step::Islands(false))),
                                     "wizard-panel-bar".into(),
@@ -916,53 +903,14 @@ impl Settings {
     /// step's choices. Kept bars stay exactly as they are.
     pub(super) fn wizard_bar_drafts(&self, wizard: &Wizard) -> Vec<PanelDraft> {
         let installed = self.desktop.islands.installation.installed();
-        // The same order Apply uses: the look's dock and panel unless they
-        // are kept, then every value chosen here written over it.
         let preset = wizard
             .look
-            .filter(|_| !wizard.keep_bars)
             .and_then(|id| self.profiles.presets().iter().find(|p| p.id == id));
-        let bars = wizard.bars;
-        let touched = wizard.bar_choices();
         PanelKind::ALL
             .into_iter()
             .filter_map(|kind| {
-                let mut draft = self.desktop.draft(kind)?.clone();
-                let style = preset.and_then(|preset| match kind {
-                    PanelKind::Dock => preset.profile.dock.as_ref(),
-                    PanelKind::Panel => preset.profile.panel.as_ref(),
-                });
-                if let Some(style) = style {
-                    draft = crate::desktop::profiles::preview_panel_style(draft, style, installed);
-                }
-                match kind {
-                    PanelKind::Panel => {
-                        if touched.panel_shape {
-                            draft.set_radius(bars.panel_shape.radius());
-                        }
-                        if touched.islands && wizard.islands_available {
-                            let mut islands = draft.islands().known().cloned().unwrap_or_default();
-                            islands.enabled = bars.islands;
-                            islands.placement = dock_islands_core::Placement::Together;
-                            draft.set_islands(islands);
-                            draft.set_floating(bars.islands);
-                            draft.set_margin(if bars.islands { 6 } else { 0 });
-                        }
-                    }
-                    PanelKind::Dock => {
-                        if touched.dock_shape {
-                            draft.set_radius(bars.dock_shape.radius());
-                        }
-                        if touched.floating {
-                            draft.set_floating(bars.floating);
-                            draft.set_margin(if bars.floating { 6 } else { 0 });
-                        }
-                        if touched.hides {
-                            draft.set_autohide(bars.visibility);
-                        }
-                    }
-                }
-                Some(draft)
+                let draft = self.desktop.draft(kind)?.clone();
+                Some(wizard.preview_bar(draft, preset, installed))
             })
             .collect()
     }
@@ -1188,7 +1136,7 @@ impl Settings {
             .unwrap_or_else(|| "My current desktop".into());
         let panel = format!(
             "Panel: {}. Dock: {}",
-            self.wizard_panel_summary(bars),
+            self.wizard_panel_summary(wizard),
             wizard_dock_summary(bars)
         );
         let city = wizard
