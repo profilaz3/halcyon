@@ -53,6 +53,7 @@ pub(super) fn completion(message: &Message) -> Option<Message> {
                     | Dock::Islands(
                         desktop::islands::Edit::Enabled(_)
                             | desktop::islands::Edit::Placement(_)
+                            | desktop::islands::Edit::CenterGroup
                             | desktop::islands::Edit::Done
                             | desktop::islands::Edit::End(_)
                             | desktop::islands::Edit::Move(_)

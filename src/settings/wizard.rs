@@ -1277,6 +1277,17 @@ impl Wizard {
             .and_then(super::profiles::signature::Arrangement::for_theme)
     }
 
+    pub(super) fn layout_includes_islands(&self) -> bool {
+        self.arrangement().is_some()
+            && !self.keep_bars
+            && self.islands_available
+            && self.bars.islands
+    }
+
+    fn center_panel(&self) -> bool {
+        self.widgets.signature && self.layout_includes_islands()
+    }
+
     pub fn offers_signature_layout(&self) -> bool {
         self.arrangement().is_some_and(|layout| {
             self.widgets.signature
@@ -1389,6 +1400,9 @@ impl Wizard {
                     draft.set_islands(islands);
                     draft.set_floating(bars.islands);
                     draft.set_margin(if bars.islands { 6 } else { 0 });
+                }
+                if installed && self.center_panel() {
+                    draft.center_panel_islands();
                 }
             }
             PanelKind::Dock => {
@@ -1608,6 +1622,7 @@ impl Wizard {
                     &profile,
                     self.look.is_some(),
                     self.touched.islands.then_some(self.bars.islands),
+                    self.center_panel(),
                     widget,
                 ),
                 None if widget.is_empty() => Ok(None),
@@ -1660,8 +1675,10 @@ impl Wizard {
             lines.push(format!("Look: {}", preset.profile.name));
             lines.extend(profiles::colors_line(preset.id));
         }
-        if self.touched.any() || self.bars != self.applied_bars {
-            let panel = if self.bars.islands {
+        if self.center_panel() || self.touched.any() || self.bars != self.applied_bars {
+            let panel = if self.center_panel() {
+                "centered Islands"
+            } else if self.bars.islands {
                 "Islands"
             } else {
                 self.panel_span
@@ -1742,12 +1759,17 @@ fn apply_with(
     profile: &Profile,
     keep_colors: bool,
     islands_choice: Option<bool>,
+    center_panel: bool,
     widget: crate::desktop::store::WidgetPatch,
 ) -> Result<Option<LatestChange>, String> {
     use crate::desktop::panels::PanelKind;
     let installed = profiles::Installed::discover(store);
     let selected = profile.domains().into_iter().collect();
-    let mut plan = profiles::plan(store, &installed, profile, &selected);
+    let options = profiles::PlanOptions {
+        center_panel,
+        ..Default::default()
+    };
+    let mut plan = profiles::plan_with(store, &installed, profile, &selected, options);
     if let Some(enabled) = islands_choice {
         plan.choose_islands(store, PanelKind::Panel, enabled)
             .map_err(|error| error.to_string())?;
@@ -1910,6 +1932,7 @@ mod task2_tests {
                     &profile,
                     keep_colors,
                     Some(enabled),
+                    false,
                     Default::default(),
                 )
                 .unwrap();
@@ -2001,7 +2024,7 @@ mod task2_tests {
         )
         .unwrap();
         assert!(
-            apply_with(&f.store(), &profile, false, None, Default::default())
+            apply_with(&f.store(), &profile, false, None, false, Default::default())
                 .unwrap()
                 .is_none()
         );
@@ -2027,7 +2050,15 @@ mod task2_tests {
             )
             .unwrap()
             .unwrap();
-        apply_with(&store, &profile, false, Some(true), Default::default()).unwrap();
+        apply_with(
+            &store,
+            &profile,
+            false,
+            Some(true),
+            false,
+            Default::default(),
+        )
+        .unwrap();
         let raw = store
             .read_user(&crate::desktop::islands::key(
                 crate::desktop::panels::PanelKind::Panel,

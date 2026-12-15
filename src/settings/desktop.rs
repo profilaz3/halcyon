@@ -905,6 +905,8 @@ impl DesktopEditor {
                 {
                     return None;
                 }
+                // New panels use the shared centered default. Enabling a
+                // previously configured bar retains its saved placement.
                 let first_islands = islands == Some(dock_islands_core::Settings::default());
                 let want = style == PanelStyle::Islands;
                 if islands.as_ref().is_some_and(|s| s.enabled != want) {
@@ -917,13 +919,6 @@ impl DesktopEditor {
                         .and_then(|d| d.islands().known().map(|s| s.enabled));
                     if enabled != Some(want) {
                         return None;
-                    }
-                    if panel && style == PanelStyle::Islands && first_islands {
-                        // Separate defaults to left/centre/right; retain every
-                        // saved island position and the dock's independent style.
-                        self.island_edit(islands::Edit::Placement(
-                            dock_islands_core::Placement::Separate,
-                        ));
                     }
                 }
                 self.edit(|d| {
@@ -1748,13 +1743,18 @@ mod tests {
         editor.update(Message::PanelStyle(PanelStyle::Islands));
         let s = editor.current().unwrap().islands().known().unwrap().clone();
         assert!(s.enabled);
-        assert_eq!(s.placement, dock_islands_core::Placement::Separate);
+        assert_eq!(s.placement, dock_islands_core::Placement::Together);
+        assert_eq!(
+            s.default_layout.together.position,
+            dock_islands_core::BASIS / 2
+        );
         assert!(
             editor.can_apply(),
             "installed settings remain manageable without a running host"
         );
         let mut saved = s;
-        saved.placement = dock_islands_core::Placement::Together;
+        saved.placement = dock_islands_core::Placement::Separate;
+        saved.default_layout.together.position = 1200;
         saved.layout_mut("DP-1").separate.positions = [200, 4100, 8500];
         editor.edit(|d| d.set_islands(saved.clone()));
         editor.update(Message::PanelStyle(PanelStyle::FullWidth));

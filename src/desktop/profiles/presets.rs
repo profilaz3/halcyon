@@ -1226,7 +1226,10 @@ mod tests {
             &Installed::discover(&store),
             &spine.profile,
             &selected,
-            crate::desktop::profiles::PlanOptions { islands_off: true },
+            crate::desktop::profiles::PlanOptions {
+                islands_off: true,
+                ..Default::default()
+            },
         );
         assert!(chosen.can_apply(), "{:?}", chosen.blocking_reasons());
         assert!(
@@ -1902,6 +1905,127 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn centered_islands_are_a_scoped_reversible_review_choice() {
+        use crate::desktop::panels::{PanelDraft, PanelKind};
+        use crate::desktop::profiles::{PlanOptions, plan_with};
+        let (fixture, store) = desk("side-layout-islands");
+        let panel = crate::desktop::islands::key(PanelKind::Panel);
+        let dock = crate::desktop::islands::key(PanelKind::Dock);
+        let mut original = Settings {
+            enabled: true,
+            placement: Placement::Separate,
+            gap: 19,
+            ..Default::default()
+        };
+        original.default_layout.together.position = 7300;
+        original.default_layout.together.order.swap(0, 1);
+        original.default_layout.separate.positions = [230, 4100, 9130];
+        original
+            .outputs
+            .insert("DP-1".into(), original.default_layout.clone());
+        let seed = |settings: &Settings| {
+            fixture.user(
+                panel.namespace(),
+                panel.key(),
+                &ron::to_string(settings).unwrap(),
+            );
+        };
+        seed(&original);
+        fixture.user(
+            dock.namespace(),
+            dock.key(),
+            &ron::to_string(&original).unwrap(),
+        );
+        let plan_for = |id, domains: &[Domain], center_panel| {
+            let profile = preset(id).unwrap().profile;
+            plan_with(
+                &store,
+                &Installed::discover(&store),
+                &profile,
+                &domains.iter().copied().collect(),
+                PlanOptions {
+                    center_panel,
+                    ..Default::default()
+                },
+            )
+        };
+        let bars = &[Domain::Panel, Domain::Dock];
+        assert!(
+            plan_for("sunwake", bars, true)
+                .patch()
+                .get(&panel)
+                .is_none()
+        );
+        crate::desktop::islands::fixture_installed(&fixture.0);
+        let read = || PanelDraft::load(&store, PanelKind::Panel).unwrap();
+        for id in [
+            SIGNATURE, "sunwake", "folio", "b-side", "treeline", "eclipse",
+        ] {
+            assert!(plan_for(id, bars, false).patch().get(&panel).is_none());
+            assert!(
+                plan_for(id, &[Domain::Dock], true)
+                    .patch()
+                    .get(&panel)
+                    .is_none()
+            );
+            let proposal = plan_for(id, bars, true);
+            assert!(
+                proposal.can_apply(),
+                "{id} {:?}",
+                proposal.blocking_reasons()
+            );
+            assert!(proposal.patch().get(&dock).is_none());
+            assert!(
+                proposal
+                    .domains
+                    .iter()
+                    .any(|p| p.domain == Domain::Panel && p.center_panel)
+            );
+            let mut expected = original.clone();
+            expected.placement = Placement::Together;
+            expected.default_layout.together.position = dock_islands_core::BASIS / 2;
+            let preview = proposal
+                .patch()
+                .get(&panel)
+                .unwrap()
+                .desired
+                .as_ref()
+                .unwrap();
+            assert_eq!(preview.decode::<Settings>().unwrap(), expected);
+            assert_eq!(read().islands().known(), Some(&original));
+            let applied = apply(&store, &proposal).unwrap();
+            assert_eq!(read().islands().known(), Some(&expected));
+            let repeated = plan_for(id, bars, true);
+            assert!(repeated.patch().get(&panel).is_none());
+            assert!(repeated.patch().guards().any(|(key, _)| key == &panel));
+            store.undo_latest(&applied.id).unwrap();
+            assert_eq!(read().islands().known(), Some(&original));
+        }
+        fixture.system(PANEL, "anchor", "Left");
+        assert!(
+            plan_for("treeline", bars, true)
+                .patch()
+                .get(&panel)
+                .is_none()
+        );
+        fixture.system(PANEL, "anchor", "Top");
+        seed(&Settings {
+            enabled: false,
+            ..original
+        });
+        let disabled = plan_for("treeline", bars, true);
+        assert!(disabled.patch().get(&panel).is_none());
+        assert!(!disabled.domains.iter().any(|p| p.center_panel));
+        fixture.user(panel.namespace(), panel.key(), "(version:42)");
+        assert!(
+            plan_for("treeline", bars, true)
+                .patch()
+                .get(&panel)
+                .is_none()
+        );
     }
 
     #[test]

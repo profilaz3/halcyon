@@ -153,6 +153,8 @@ pub struct DomainPlan {
     /// Blocked only because Islands is on for a bar this look makes
     /// vertical: [`PlanOptions::islands_off`] lifts it.
     pub islands_conflict: bool,
+    /// Review can name this choice even if the panel already matches it.
+    pub center_panel: bool,
 }
 
 impl DomainPlan {
@@ -164,6 +166,7 @@ impl DomainPlan {
             blocked: Vec::new(),
             notes: Vec::new(),
             islands_conflict: false,
+            center_panel: false,
         }
     }
 }
@@ -174,6 +177,9 @@ pub struct PlanOptions {
     /// Turn off Islands on a bar the look makes vertical, instead of
     /// stopping there. Only ever set from an explicit choice.
     pub islands_off: bool,
+    /// The optional desktop layout includes the enabled panel group.
+    /// Never inferred from a portable theme or a scheduled action.
+    pub center_panel: bool,
 }
 
 /// Where a wallpaper picture or folder came from, for its recheck and the
@@ -1353,8 +1359,18 @@ fn plan_panel(
             )),
         }
     }
+    part.center_panel = options.center_panel && installed_islands && draft.center_panel_islands();
+    if part.center_panel
+        && draft
+            .islands()
+            .known()
+            .is_some_and(|s| !s.outputs.is_empty())
+    {
+        part.notes
+            .push("Saved display positions take priority over the centered group.".into());
+    }
     let mut patch = draft.patch();
-    if vertical {
+    if vertical || part.center_panel {
         let snapshot = draft.clone().into_snapshot();
         let key = crate::desktop::islands::key(kind);
         patch.guard(key.clone(), snapshot.user(&key).cloned());

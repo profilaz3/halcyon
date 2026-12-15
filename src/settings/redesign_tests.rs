@@ -1670,6 +1670,81 @@ fn islands_shape_shows_one_step_then_layout_controls() {
     );
 }
 
+#[test]
+fn centered_islands_action_keeps_the_personal_order_and_applies_once() {
+    let name = "centered_islands_action_keeps_the_personal_order_and_applies_once";
+    if desktop_test_child(
+        name,
+        DesktopEnv {
+            app_config: true,
+            fixture: true,
+            ..Default::default()
+        },
+    ) {
+        return;
+    }
+    use crate::desktop::panels::PanelKind;
+    use dock_islands_core::{Placement, Settings as Islands};
+    let root = isolated_root();
+    let key = crate::desktop::islands::key(PanelKind::Panel);
+    let mut spread = Islands {
+        enabled: true,
+        gap: 18,
+        placement: Placement::Separate,
+        ..Default::default()
+    };
+    spread.default_layout.together.order.swap(0, 1);
+    spread.default_layout.together.position = 8010;
+    spread.default_layout.separate.positions = [110, 4120, 9210];
+    seed(
+        &root.join("cosmic-root/config/cosmic"),
+        &[(
+            key.namespace(),
+            key.key(),
+            &ron::to_string(&spread).unwrap(),
+        )],
+    );
+    let mut app = open_isolated_editor(&root);
+    let store = app.desktop.store().unwrap().clone();
+    crate::desktop::islands::fixture_installed(store.fixture_root().unwrap());
+    send_settings(
+        &mut app,
+        Message::DesktopEditor(desktop::Message::Select(PanelKind::Panel)),
+    );
+    app.desktop.islands.installation = crate::desktop::islands::Installation::discover(&store);
+    app.desktop.islands.compatible = true;
+    let center = "islands-center-group";
+    let size = Size::new(820., 600.);
+    send_settings(&mut app, Message::Resized(size));
+    let mut native = crate::native_test::Native::new(size);
+    native_reveal(&app, &mut native, center);
+    assert!(native.duplicate_ids(app.settings_view()).is_empty());
+    assert!(native.overflowing_text(app.settings_view()).is_empty());
+    native.capture(
+        app.settings_view(),
+        &cosmic::Theme::dark(),
+        "panel-before-centering",
+    );
+    native_click(&mut app, &mut native, center);
+    let mut expected = spread.clone();
+    expected.placement = Placement::Together;
+    expected.default_layout.together.position = dock_islands_core::BASIS / 2;
+    let saved = std::fs::read_to_string(store.user_path(&key)).unwrap();
+    assert_eq!(ron::from_str::<Islands>(&saved).unwrap(), expected);
+    app.desktop.islands.compatible = true;
+    native_reveal(&app, &mut native, "islands-arrange");
+    assert!(native.try_bounds(app.settings_view(), center).is_none());
+    native.capture(
+        app.settings_view(),
+        &cosmic::Theme::dark(),
+        "panel-after-centering",
+    );
+    let latest = store.latest_change().unwrap().unwrap();
+    store.undo_latest(&latest.id).unwrap();
+    let restored = std::fs::read_to_string(store.user_path(&key)).unwrap();
+    assert_eq!(ron::from_str::<Islands>(&restored).unwrap(), spread);
+}
+
 /// Islands moved on screen rename the Items to match, so the first heading is
 /// the island on the left; one Reset order puts them back as left, middle,
 /// right, and Arrange on screen stays where it was.

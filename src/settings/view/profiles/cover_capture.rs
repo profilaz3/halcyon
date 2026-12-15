@@ -22,11 +22,10 @@ fn composition(id: &str) -> Element<'static, Message> {
     let mut config = preset_config(&Config::default(), &preset);
     // Reuse the applied geometry at laptop scale. The original single-card
     // covers retain their close-up framing.
-    let (cards, scale) = if let Some(layout) = Arrangement::for_theme(id)
-        && layout != Arrangement::Wing
-    {
-        let scale = 0.5;
-        let work = [1280., 620.];
+    let arrangement = Arrangement::for_theme(id);
+    let (cards, scale) = if let Some(layout) = arrangement {
+        let scale = SCREEN[0] / 1440.;
+        let work = [1440., 700.];
         let mut example = preset.clone();
         example.profile.widget_layout = layout.layout(work);
         layout.align_clock(&mut example.profile, true);
@@ -38,7 +37,7 @@ fn composition(id: &str) -> Element<'static, Message> {
             .map(|(widget, [x, y], [w, h])| {
                 (
                     widget,
-                    [x * scale, (y + 38.) * scale],
+                    [x * scale, (y + 44.) * scale],
                     [w * scale, h * scale],
                 )
             })
@@ -46,7 +45,6 @@ fn composition(id: &str) -> Element<'static, Message> {
         (cards, scale)
     } else {
         let (widget, position, size) = match id {
-            "halcyon-wing" => (Widget::Music, [94., 109.], [358., 132.]),
             "blue-orbit" => (Widget::Music, [35., 118.], [317., 118.]),
             "rose-silk" => (Widget::Calendar, [71., 93.], [250., 151.]),
             "inkstone" => (Widget::Clock, [54., 119.], [230., 117.]),
@@ -169,6 +167,16 @@ fn composition(id: &str) -> Element<'static, Message> {
         let mut look = look.clone();
         look.size = Some(crate::desktop::panels::PanelSize::XS);
         look.padding = Some(1);
+        // Show an example with the companion already running. Review
+        // uses the actual installed panel and never switches its host.
+        if arrangement.is_some() {
+            look.islands = Some(dock_islands_core::Settings {
+                enabled: true,
+                ..Default::default()
+            });
+            look.floating = Some(true);
+            look.margin = Some(6);
+        }
         look.applets = Some(Applets {
             start: vec!["com.system76.CosmicPanelWorkspacesButton".into()],
             center: vec!["com.system76.CosmicAppletTime".into()],
@@ -180,7 +188,7 @@ fn composition(id: &str) -> Element<'static, Message> {
         make_bar(PanelKind::Panel, &look)
     });
     layers.extend(super::super::desktop::preview::bars(
-        super::super::desktop::paint::Bars::new(&config, false),
+        super::super::desktop::paint::Bars::new(&config, arrangement.is_some()),
         std::iter::once(&dock).chain(panel.iter()).collect(),
         &catalog,
         None,

@@ -60,16 +60,15 @@ impl Arrangement {
     /// theme (including a scheduled one) leaves clock preferences alone.
     pub fn align_clock(self, profile: &mut profiles::Profile, enabled: bool) {
         use crate::config::ClockAlignment;
-        let (alignment, centered) = match self {
-            Self::Sunwake => (ClockAlignment::Left, false),
-            Self::Eclipse => (ClockAlignment::Center, true),
-            Self::BSide => (ClockAlignment::Right, true),
+        let alignment = match self {
+            Self::Sunwake | Self::Eclipse => ClockAlignment::Left,
+            Self::BSide => ClockAlignment::Right,
             _ => return,
         };
         if let Some(style) = profile.widget_style.as_mut() {
             if enabled {
                 style["clock"]["alignment"] = json!(alignment);
-                style["clock"]["center_vertically"] = json!(centered);
+                style["clock"]["center_vertically"] = json!(true);
             } else if let Some(clock) = style.get_mut("clock").and_then(Value::as_object_mut) {
                 clock.remove("alignment");
                 clock.remove("center_vertically");
@@ -93,12 +92,12 @@ impl Arrangement {
             return None;
         }
         let [width, height] = screen;
-        let [x, y] = layout::EDGE_GAPS;
+        let [x, y] = insets(width);
         let space = [width - 2. * x, height - 2. * y];
         let position = |size: Size, anchor: Point| -> Point {
-            [0, 1].map(|i| layout::EDGE_GAPS[i] + ((space[i] - size[i]) * anchor[i]).floor())
+            [0, 1].map(|i| [x, y][i] + ((space[i] - size[i]) * anchor[i]).floor())
         };
-        let (axis, ideal, anchor) = match self {
+        let (ideal, anchor): ([Size; 2], Point) = match self {
             Self::Wing => {
                 return Some(
                     WIDGETS
@@ -113,23 +112,22 @@ impl Arrangement {
                 if space[0] < min_w || space[1] < min_h {
                     return None;
                 }
-                let w = (width * 0.44).round().clamp(396., 790.).min(space[0]);
+                let w = (width * 0.27)
+                    .round()
+                    .clamp(300., 484.)
+                    .min(column_width(width))
+                    .min(space[0]);
                 let size = [w, (w * 0.42).round().max(min_h).min(space[1])];
-                return Some(vec![(Widget::Clock, position(size, [0.5, 0.29]), size)]);
+                return Some(vec![(Widget::Clock, position(size, [0., 0.12]), size)]);
             }
             // Keep the sun and sail clear, and put the day's time above its calendar.
-            Self::Sunwake => (1, [[390., 142.], [390., 254.]], [0.09, 0.40]),
-            // The cream right side of the page is the writing surface.
-            Self::Folio => (1, [[416., 232.], [416., 174.]], [0.86, 0.46]),
-            Self::BSide => {
-                // On a small or rotated display, the record rim crosses the
-                // left end of a low row. Stack over the darker grooves there.
-                let stack = width < 1160. || height < 570. || width < height;
-                let x = if stack { 0.45 } else { 0.09 };
-                (usize::from(stack), [[338., 178.], [470., 178.]], [x, 0.90])
-            }
+            Self::Sunwake => ([[356., 122.], [356., 254.]], [0., 0.33]),
+            // The paper folds leave a quiet writing surface on the right.
+            Self::Folio => ([[376., 232.], [376., 174.]], [1., 0.46]),
+            // Keep the time and player together below the vinyl label.
+            Self::BSide => ([[408., 134.], [408., 170.]], [1., 0.84]),
             // The upper right stays dark behind both status cards.
-            Self::Treeline => (1, [[358., 298.], [358., 184.]], [0.96, 0.08]),
+            Self::Treeline => ([[352., 298.], [352., 184.]], [1., 0.08]),
         };
         let widgets = self.widgets();
         let minimum = [
@@ -138,13 +136,20 @@ impl Arrangement {
         ];
         let gap = (width * 0.013).round().clamp(layout::WIDGET_GAP + 2., 24.);
         let scale = (width.min(height * 1.85) / 1440.).clamp(0.87, 1.18);
-        // Rotate a pair on short or narrow work areas. Share a clean edge,
-        // and shrink only the flexible space above each card's minimum.
-        let axis = [axis, 1 - axis].into_iter().find(|&i| {
+        // Stack along an edge first. Only a short work area needs a row.
+        // Shrink only the flexible space above each card’s minimum.
+        let axis = [1, 0].into_iter().find(|&i| {
             minimum[0][i] + gap + minimum[1][i] <= space[i]
                 && minimum[0][1 - i].max(minimum[1][1 - i]) <= space[1 - i]
         })?;
         let across = 1 - axis;
+        // Scale both cards together, including the artwork and controls
+        // inside Music. A short desktop using a row has no column limit.
+        let scale = if axis == 1 {
+            scale.min(column_width(width) / ideal[0][0].max(ideal[1][0]))
+        } else {
+            scale
+        };
         let desired =
             [0, 1].map(|i| [0, 1].map(|j| (ideal[i][j] * scale).round().max(minimum[i][j])));
         if self == Self::Sunwake && axis == 0 {
@@ -166,7 +171,7 @@ impl Arrangement {
                     .min(space[0] - gap - calendar[0]),
                 desired[0][1].max(ch).min(calendar[1]),
             ];
-            let [x, y] = position([calendar[0] + gap + clock[0], calendar[1]], [0.04, 0.55]);
+            let [x, y] = position([calendar[0] + gap + clock[0], calendar[1]], [0., 0.55]);
             let beside = [
                 x + calendar[0] + gap,
                 y + ((calendar[1] - clock[1]) * 0.5).floor(),
@@ -341,14 +346,27 @@ impl Area {
     }
 }
 
-/// Solve two rows in logical pixels. A narrow display gets one column.
-/// Keep the same safe edges and minimum viewports as manual placement.
+/// All built-in layouts share a gutter. Cap it on large displays so a
+/// wider desktop adds usable space in the middle, not behind the cards.
+fn insets(width: f32) -> Point {
+    let [x, y] = layout::EDGE_GAPS;
+    [(width * 0.024).round().clamp(x, 48.), y]
+}
+
+/// Leave a 1024-pixel window and its focus outline clear on a full HD
+/// desktop. Smaller displays still need space for readable player controls.
+fn column_width(width: f32) -> f32 {
+    (width * 0.20).round().max(352.)
+}
+
+/// Halcyon groups its three cards along the right. On short desktops
+/// use two rows to respect the same minimum sizes as manual placement.
 pub(in crate::settings) fn geometry(screen: Size) -> Option<[(Point, Size); 3]> {
     if !layout::valid_size(screen) {
         return None;
     }
     let [width, height] = screen;
-    let [x, y] = layout::EDGE_GAPS;
+    let [x, y] = insets(width);
     let available = width - 2. * x;
     let space = height - 2. * y;
     // Preserve the runtime clearance even after normalized positions round.
@@ -358,28 +376,31 @@ pub(in crate::settings) fn geometry(screen: Size) -> Option<[(Point, Size); 3]> 
     let [notes_w, notes_h] = layout::minimum_size(Widget::Notes);
     let bottom = system_h.max(notes_h);
     let min_width = (system_w + gap + notes_w).max(music_w);
-    let column = available < min_width || width < height * 0.86;
-    if column && space >= music_h + 2. * (gap + bottom) {
-        let w = available.min(452.);
+    if space >= music_h + 2. * gap + system_h + notes_h {
+        let w = available.min(column_width(width)).min(444.);
         if w < music_w.max(system_w).max(notes_w) {
             return None;
         }
-        let h = ((space - 2. * gap) / 3.).floor().clamp(bottom, 192.);
-        let player = h.min(space - 2. * (h + gap));
-        let left = x + ((available - w) * 0.5).floor();
-        let top = y + ((space - player - 2. * (h + gap)) * 0.5).floor();
+        // Extra space goes first to the system readings. Avoid a tall
+        // empty player when the available height is large.
+        let extra = (space - music_h - system_h - notes_h - 2. * gap).min(174.);
+        let player = music_h + (extra * 0.23).round();
+        let notes = notes_h + (extra * 0.21).round();
+        let system = music_h + system_h + notes_h + extra - player - notes;
+        let left = width - x - w;
+        let top = y + ((space - player - system - notes - 2. * gap) * 0.30).floor();
         let lower = top + player + gap;
         return Some([
             ([left, top], [w, player]),
-            ([left, lower], [w, h]),
-            ([left, lower + h + gap], [w, h]),
+            ([left, lower], [w, system]),
+            ([left, lower + system + gap], [w, notes]),
         ]);
     }
     if available < min_width || space < music_h + gap + bottom {
         return None;
     }
-    let group = (width * 0.53).round().clamp(min_width, 896.).min(available);
-    let left = (x + (available - group) * 0.86).round();
+    let group = (width * 0.48).round().clamp(min_width, 660.).min(available);
+    let left = width - x - group;
     let h = ((space - gap) / 2.)
         .floor()
         .clamp(bottom, (height * 0.208).round().clamp(bottom, 220.));
@@ -391,11 +412,9 @@ pub(in crate::settings) fn geometry(screen: Size) -> Option<[(Point, Size); 3]> 
     let monitor = ((group - gap) * 0.56)
         .round()
         .clamp(system_w, group - gap - notes_w);
+    let player_width = (monitor + (gap * 1.5).round()).max(music_w);
     Some([
-        (
-            [left, top],
-            [(monitor + (gap * 1.5).round()).max(music_w), player],
-        ),
+        ([width - x - player_width, top], [player_width, player]),
         ([left, lower], [monitor, h]),
         ([left + monitor + gap, lower], [group - monitor - gap, h]),
     ])
@@ -559,9 +578,9 @@ mod tests {
             assert_eq!(stack[0].2[0], stack[1].2[0]);
         }
         assert!(cards(Arrangement::Treeline)[0].1[1] < cards(Arrangement::Folio)[0].1[1]);
-        let row = cards(Arrangement::BSide);
-        assert_eq!(row[0].1[1], row[1].1[1]);
-        assert!(row[0].1[1] > 400.);
+        let music = cards(Arrangement::BSide);
+        assert!(music[0].1[1] > cards(Arrangement::Folio)[0].1[1]);
+        assert!(music[0].1[1] + music[0].2[1] < music[1].1[1]);
         for screen in [[360., 650.], [820., 437.], [1080., 1920.]] {
             let vertical = Arrangement::BSide.placements(screen).unwrap();
             assert_eq!(vertical[0].1[0], vertical[1].1[0]);
@@ -578,7 +597,72 @@ mod tests {
         let horizontal = Arrangement::Folio.placements([820., 437.]).unwrap();
         assert_eq!(horizontal[0].1[1], horizontal[1].1[1]);
         let (_, [x, y], [w, h]) = cards(Arrangement::Eclipse)[0];
-        assert!((x + w / 2. - 720.).abs() < 1. && y + h < 0.65 * screen[1]);
+        assert!(x + w <= screen[0] / 3. && y + h < screen[1] / 2.);
+    }
+
+    #[test]
+    fn side_layouts_hold_one_gutter_and_keep_the_middle_third_clear() {
+        use Arrangement::*;
+        // Logical work areas after the panel and dock have reserved space.
+        for screen in [
+            [1280., 605.],
+            [1366., 653.],
+            [1440., 785.],
+            [1920., 965.],
+            [2560., 1325.],
+            [3440., 1325.],
+            [3840., 2045.],
+            [1080., 1805.],
+        ] {
+            let width = screen[0];
+            for layout in [Sunwake, Folio, BSide, Treeline, Eclipse, Wing] {
+                let cards = layout.placements(screen).unwrap();
+                let left = matches!(layout, Sunwake | Eclipse);
+                let gutter = insets(width)[0];
+                assert!((24. ..=48.).contains(&gutter));
+                if layout == Wing && screen[1] < 630. {
+                    // Small laptop with room for just two rows.
+                    assert_eq!(cards[0].1[0] + cards[0].2[0], width - gutter);
+                    assert_eq!(cards[2].1[0] + cards[2].2[0], width - gutter);
+                    continue;
+                }
+                for (_, [x, _], [w, _]) in &cards {
+                    let margin = if left { *x } else { width - x - w };
+                    assert_eq!(margin, gutter, "{layout:?} {screen:?}");
+                    if width >= 1280. {
+                        assert!(margin + w <= width / 3., "{layout:?} {screen:?}");
+                    }
+                }
+                assert!(
+                    cards.windows(2).all(|pair| {
+                        pair[0].1[1] + pair[0].2[1] + layout::WIDGET_GAP <= pair[1].1[1]
+                    }),
+                    "{layout:?} {screen:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn side_layout_leaves_room_for_a_centered_files_window_and_focus_outline() {
+        use Arrangement::*;
+        for (screen, window) in [
+            ([1440., 785.], 640.),
+            ([1600., 785.], 800.),
+            ([1920., 965.], 1024.),
+            ([2560., 1325.], 1280.),
+        ] {
+            let start = (screen[0] - window) * 0.5;
+            let end = start + window;
+            for layout in [Wing, Sunwake, Folio, BSide, Treeline, Eclipse] {
+                for (widget, [x, _], [w, _]) in layout.placements(screen).unwrap() {
+                    assert!(
+                        x + w <= start - 10. || x >= end + 10.,
+                        "{layout:?} {widget:?} touches a {window} px window on {screen:?}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]

@@ -92,7 +92,7 @@ impl Settings {
             ));
         }
         if !self.desktop.arranging() {
-            items.push(
+            let mut actions = vec![
                 button::standard("Arrange on screen…")
                     .id("islands-arrange".into())
                     .on_press_maybe(
@@ -100,7 +100,22 @@ impl Settings {
                             .then_some(change(IslandEdit::Arrange)),
                     )
                     .into(),
-            );
+            ];
+            if settings.placement != Placement::Together
+                || settings
+                    .layout(&self.desktop.island_output())
+                    .together
+                    .position
+                    != dock_islands_core::BASIS / 2
+            {
+                actions.push(
+                    button::standard("Center Islands")
+                        .id("islands-center-group".into())
+                        .on_press(change(IslandEdit::CenterGroup))
+                        .into(),
+                );
+            }
+            items.push(cosmic::widget::flex_row(actions).spacing(8).into());
             return section(items);
         }
         items.push(label(

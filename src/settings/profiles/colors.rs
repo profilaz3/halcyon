@@ -111,6 +111,7 @@ impl ProfilesEditor {
         }
         let options = profiles::PlanOptions {
             islands_off: self.islands_off,
+            center_panel: self.signature_selected() && selected.contains(&Domain::WidgetLayout),
         };
         let mut plan = profiles::plan_with(store, &self.installed, profile, &selected, options);
         if let Some(mode) = self.color_options.mode

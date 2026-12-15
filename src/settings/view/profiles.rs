@@ -2404,6 +2404,12 @@ impl Settings {
                 } else {
                     format!("Optional · {}", layout.names(" & "))
                 }
+            } else if on && part.is_some_and(|p| p.center_panel) {
+                if short {
+                    "Centered Islands".to_owned()
+                } else {
+                    format!("{} · Centered Islands", looks::part_note(profile, domain))
+                }
             } else if on {
                 looks::part_note(profile, domain)
             } else {
@@ -2472,6 +2478,8 @@ impl Settings {
                         layout.names(" and ")
                     )
                 }
+            } else if part.is_some_and(|p| p.center_panel) {
+                "Panel, selected. Applies colors and centers Islands".to_string()
             } else {
                 format!(
                     "{}: {}",

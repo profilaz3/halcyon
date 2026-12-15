@@ -3150,6 +3150,70 @@ fn signature_setup_preserves_my_choices_and_applies_the_preview_as_one_change() 
 }
 
 #[test]
+fn side_layout_wizard_respects_keep_bars_and_undoes_the_centered_group() {
+    if child("side_layout_wizard_respects_keep_bars_and_undoes_the_centered_group") {
+        return;
+    }
+    use crate::desktop::panels::{PanelDraft, PanelKind};
+    use dock_islands_core::{Placement, Settings as Islands};
+    use wizard::{Message as Edit, Step};
+    seed_desktop();
+    crate::desktop::islands::fixture_installed(&desktop_root());
+    let key = crate::desktop::islands::key(PanelKind::Panel);
+    let path = desktop_root()
+        .join("config/cosmic")
+        .join(key.namespace())
+        .join("v1")
+        .join(key.key());
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let mut original = Islands {
+        enabled: true,
+        placement: Placement::Separate,
+        gap: 21,
+        ..Default::default()
+    };
+    original.default_layout.together.position = 3200;
+    let mut centered = original.clone();
+    centered.placement = Placement::Together;
+    centered.default_layout.together.position = dock_islands_core::BASIS / 2;
+    std::fs::write(&path, ron::to_string(&original).unwrap()).unwrap();
+    let store = crate::desktop::DesktopStore::from_env().unwrap();
+    let panel = || PanelDraft::load(&store, PanelKind::Panel).unwrap();
+    let before = wizard::widgets::raw().unwrap();
+    let size = Size::new(820., 552.);
+    let (mut app, mut frame) = open(size);
+    let _ = app.update(Message::Wizard(Edit::Show(Step::Look)));
+    click(&mut app, &mut frame, "wizard-look-folio");
+    let _ = app.update(Message::Wizard(Edit::Show(Step::Widgets)));
+    click(&mut app, &mut frame, "wizard-signature-layout");
+    let preset = crate::desktop::profiles::preset("folio");
+    for keep in [true, false, true, false] {
+        let _ = app.update(Message::Wizard(Edit::KeepBars(keep)));
+        let setup = app.wizard.as_ref().unwrap();
+        let preview = setup.preview_bar(panel(), preset.as_ref(), true);
+        assert_eq!(
+            preview.islands().known(),
+            Some(if keep { &original } else { &centered })
+        );
+        assert!(frame.overflowing_text(app.settings_view()).is_empty());
+        assert_eq!(panel().islands().known(), Some(&original));
+        assert_eq!(wizard::widgets::raw().unwrap(), before);
+    }
+    drop(app);
+    let (mut app, _) = open(size);
+    let _ = app.update(Message::Wizard(Edit::Show(Step::Ready)));
+    let summary = app.wizard.as_ref().unwrap().summary_lines(&app.config);
+    assert!(summary.iter().any(|line| line.contains("centered Islands")));
+    let _ = app.update(Message::Wizard(Edit::ApplyAll));
+    assert_eq!(step(&app), Step::Done);
+    assert_eq!(panel().islands().known(), Some(&centered));
+    assert_ne!(wizard::widgets::raw().unwrap(), before);
+    let _ = app.update(Message::Wizard(Edit::UndoSetup));
+    assert_eq!(panel().islands().known(), Some(&original));
+    assert_eq!(wizard::widgets::raw().unwrap(), before);
+}
+
+#[test]
 fn optional_layouts_resume_by_theme_then_apply_and_undo_as_one_change() {
     if child("optional_layouts_resume_by_theme_then_apply_and_undo_as_one_change") {
         return;
@@ -3235,8 +3299,7 @@ fn optional_layouts_resume_by_theme_then_apply_and_undo_as_one_change() {
         assert_eq!(
             saved.clock.alignment,
             match id {
-                "sunwake" => ClockAlignment::Left,
-                "eclipse" => ClockAlignment::Center,
+                "sunwake" | "eclipse" => ClockAlignment::Left,
                 _ => ClockAlignment::Right,
             }
         );

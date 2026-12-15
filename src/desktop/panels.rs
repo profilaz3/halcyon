@@ -28,6 +28,17 @@ pub enum PanelKind {
     Panel,
 }
 
+/// A theme centers the default group. The explicit panel action also
+/// handles a display with its own layout, without creating new overrides.
+pub(crate) fn center_island_group(settings: &mut dock_islands_core::Settings, output: &str) {
+    settings.placement = dock_islands_core::Placement::Together;
+    let layout = settings
+        .outputs
+        .get_mut(output)
+        .unwrap_or(&mut settings.default_layout);
+    layout.together.position = dock_islands_core::BASIS / 2;
+}
+
 impl PanelKind {
     pub const ALL: [Self; 2] = [Self::Dock, Self::Panel];
     /// Entry name in `com.system76.CosmicPanel/v1/entries`.
@@ -1055,6 +1066,26 @@ impl PanelDraft {
             self.set("islands", &value);
         }
     }
+    /// Center the panel's default group without enabling Islands or
+    /// replacing either section order, local display layouts or the gap.
+    /// Return whether the layout choice applies, even if already centered.
+    pub(crate) fn center_panel_islands(&mut self) -> bool {
+        if self.kind() != PanelKind::Panel
+            || !self.anchor().known().is_some_and(|edge| edge.horizontal())
+        {
+            return false;
+        }
+        let Setting::Known(mut settings) = self.islands() else {
+            return false;
+        };
+        if !settings.enabled {
+            return false;
+        }
+        center_island_group(&mut settings, "");
+        self.set_islands(settings);
+        true
+    }
+
     pub fn islands_base(&self) -> Option<dock_islands_core::Settings> {
         self.base_value("islands")
     }

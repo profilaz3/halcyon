@@ -851,15 +851,14 @@ fn optional_layouts_can_be_previewed_and_removed_without_changing_the_desktop() 
             assert_eq!(
                 cfg.clock.alignment,
                 match id {
-                    "sunwake" => ClockAlignment::Left,
-                    "eclipse" => ClockAlignment::Center,
+                    "sunwake" | "eclipse" => ClockAlignment::Left,
                     _ => ClockAlignment::Right,
                 }
             );
             assert!(!cfg.clock.show_date);
             assert_eq!(
                 cfg.clock.center_vertically,
-                matches!(id, "b-side" | "eclipse")
+                matches!(id, "sunwake" | "b-side" | "eclipse")
             );
             frame.capture(
                 app.settings_view(),

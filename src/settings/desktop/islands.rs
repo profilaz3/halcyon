@@ -7,6 +7,7 @@ use dock_islands_core::{Handle, Layout, Placement, Request, Response, Section, S
 pub enum Edit {
     Enabled(bool),
     Placement(Placement),
+    CenterGroup,
     Gap(u16),
     GapText(String),
     GapFinished,
@@ -354,6 +355,11 @@ impl DesktopEditor {
             }
             Edit::Placement(mode) => {
                 self.set_island_draft(|s| s.placement = mode);
+                self.islands.group = false;
+            }
+            Edit::CenterGroup => {
+                let output = self.island_output();
+                self.set_island_draft(|s| crate::desktop::panels::center_island_group(s, &output));
                 self.islands.group = false;
             }
             Edit::Gap(gap) => {
@@ -929,6 +935,26 @@ mod order_tests {
         assert_eq!(reset.outputs["HDMI-A-1"].together.order, Section::ALL);
         assert_eq!(reset.default_layout, s.default_layout);
         assert!(reset.validate().is_ok());
+    }
+
+    #[test]
+    fn centered_islands_target_an_existing_display_without_overwriting_the_others() {
+        let mut s = Settings {
+            enabled: true,
+            placement: Placement::Separate,
+            ..Default::default()
+        };
+        s.default_layout.together.position = 1200;
+        s.layout_mut("DP-1").together.position = 8500;
+        s.layout_mut("DP-2").together.position = 900;
+        let mut expected = s.clone();
+        expected.placement = Placement::Together;
+        expected.layout_mut("DP-1").together.position = dock_islands_core::BASIS / 2;
+        crate::desktop::panels::center_island_group(&mut s, "DP-1");
+        assert_eq!(s, expected);
+        crate::desktop::panels::center_island_group(&mut s, "DP-3");
+        expected.default_layout.together.position = dock_islands_core::BASIS / 2;
+        assert_eq!(s, expected);
     }
 
     #[test]

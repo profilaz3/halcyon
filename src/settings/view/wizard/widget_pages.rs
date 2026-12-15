@@ -64,7 +64,9 @@ impl Settings {
             && let Some(layout) = wizard.arrangement()
             && let Some(preset) = wizard.look.and_then(crate::desktop::profiles::preset)
         {
-            let summary = if matching {
+            let summary = if wizard.layout_includes_islands() {
+                format!("{} with centered panel Islands.", layout.names(" and "))
+            } else if matching {
                 "Turn off to return to your widget choices.".into()
             } else {
                 format!("Replace the layout with {}.", layout.names(" and "))
