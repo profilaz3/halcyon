@@ -20,6 +20,7 @@ mod discovery;
 mod glass;
 pub(super) use glass::{Strip, card_layer, clock_layer, glass_layer};
 mod library;
+pub(super) use library::palette as profile_palette;
 mod looks;
 /// Reasons shown before the rest is counted.
 mod mix;

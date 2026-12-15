@@ -5,7 +5,7 @@ use crate::desktop::appearance::ColorRole;
 use crate::desktop::profiles::{Profile, SourceLook};
 
 /// The widget accent can intentionally differ from the COSMIC accent.
-fn palette(profile: &Profile) -> (Option<Color>, Option<Color>) {
+pub(in crate::settings::view) fn palette(profile: &Profile) -> (Option<Color>, Option<Color>) {
     let widget = profile
         .widget_style
         .as_ref()

@@ -2690,6 +2690,70 @@ fn changing_gallery_columns_keeps_buttons_and_the_selected_look() {
 }
 
 #[test]
+fn maximized_setup_centers_the_preview_and_keeps_the_actions_together() {
+    if child("maximized_setup_centers_the_preview_and_keeps_the_actions_together") {
+        return;
+    }
+    seed_desktop();
+    let full = Size::new(1920., 1032.);
+    let (mut app, mut native) = open(full);
+    click(&mut app, &mut native, "wizard-start");
+    let sheet = native.bounds(app.settings_view(), "wizard-sheet");
+    assert!((sheet.center().y - full.height / 2.).abs() < 1.);
+    assert!((sheet.center().x - full.width / 2.).abs() < 1.);
+    assert!(sheet.height <= 840. && sheet.width >= 1200., "{sheet:?}");
+    let first = native.bounds(app.settings_view(), "wizard-look-current");
+    let fifth = native.bounds(app.settings_view(), "wizard-look-focus");
+    assert_eq!(first.y, fifth.y, "large gallery lost a column");
+    assert!(sheet.contains(fifth.center()));
+    click(&mut app, &mut native, "wizard-look-evening");
+    let next = native.bounds(app.settings_view(), "wizard-next");
+    for name in ["looks", "bars", "widgets", "review"] {
+        let id = if name == "review" {
+            "wizard-apply"
+        } else {
+            "wizard-next"
+        };
+        let action = native.bounds(app.settings_view(), id);
+        assert!(
+            (action.center().y - next.center().y).abs() < 2.,
+            "{name}: {action:?}"
+        );
+        assert!(sheet.contains(action.center()));
+        if name == "bars" {
+            let picture = native.bounds(app.settings_view(), "wizard-bars-preview");
+            assert!(picture.height >= 390., "{picture:?}");
+        }
+        native.capture(
+            app.settings_view(),
+            &cosmic::Theme::dark(),
+            &format!("wide-{name}"),
+        );
+        if name == "review" {
+            let text = native.text_bounds(app.settings_view(), view::USAGE_SHARED);
+            assert!(text.y + text.height < action.y);
+            native.capture(
+                app.settings_view(),
+                &cosmic::Theme::light(),
+                "wide-review-light",
+            );
+        } else {
+            click(&mut app, &mut native, id);
+        }
+    }
+    for size in [Size::new(820., 552.), Size::new(980., 1400.), full] {
+        native.size = size;
+        let _ = app.update(Message::Resized(size));
+        let apply = native.bounds(app.settings_view(), "wizard-apply");
+        let frame = native.bounds(app.settings_view(), "wizard-sheet");
+        assert!((frame.center().y - size.height / 2.).abs() < 1.);
+        assert!(frame.contains(apply.center()) && apply.y + apply.height < size.height);
+        assert_eq!(step(&app), wizard::Step::Ready);
+    }
+    assert!(Config::load().appearance.family.is_none());
+}
+
+#[test]
 fn first_run_uses_the_full_gallery_and_keeps_both_switches_above_apply() {
     if child("first_run_uses_the_full_gallery_and_keeps_both_switches_above_apply") {
         return;

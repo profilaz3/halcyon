@@ -276,8 +276,11 @@ impl Settings {
         let mut preview = vec![
             self.wizard_widget_preview(
                 wizard,
-                self.wizard_preview_height()
-                    .min(if compact { 228. } else { 340. }),
+                if compact {
+                    self.wizard_preview_height().min(228.)
+                } else {
+                    self.wizard_preview_height()
+                },
             ),
             container(words(CAPTION, 12., SOFT))
                 .width(Length::Fill)

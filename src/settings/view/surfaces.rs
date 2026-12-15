@@ -84,6 +84,57 @@ pub(super) fn selected(theme: &cosmic::Theme) -> Background {
     }
 }
 
+/// A static reflection of the chosen look around the setup sheet. The
+/// content itself stays on the native opaque surface, including in light mode.
+pub(super) fn setup_surround<'a>(accent: Option<Color>) -> cosmic::theme::Container<'a> {
+    cosmic::theme::Container::custom(move |theme| {
+        let surface = theme.cosmic().background(theme.transparent);
+        let base: Color = surface.base.into();
+        let tint = accent.unwrap_or_else(|| theme.cosmic().accent.base.into());
+        let background = if theme.theme_type.is_high_contrast() {
+            Background::Color(base)
+        } else {
+            let shade = mix(base, Color::BLACK, 0.07);
+            Background::Gradient(Gradient::Linear(
+                gradient::Linear::new(Radians(0.82))
+                    .add_stop(0., mix(shade, tint, 0.22))
+                    .add_stop(0.54, shade)
+                    .add_stop(1., mix(shade, tint, 0.11)),
+            ))
+        };
+        Style {
+            background: Some(background),
+            ..Default::default()
+        }
+    })
+}
+
+pub(super) fn setup_sheet<'a>() -> cosmic::theme::Container<'a> {
+    cosmic::theme::Container::custom(|theme| {
+        let surface = theme.cosmic().background(theme.transparent);
+        let on: Color = surface.on.into();
+        let high = theme.theme_type.is_high_contrast();
+        Style {
+            background: Some(Background::Color(surface.base.into())),
+            border: Border {
+                radius: 18.into(),
+                color: if high { on } else { Color { a: 0.10, ..on } },
+                width: 1.,
+            },
+            shadow: if high {
+                Default::default()
+            } else {
+                cosmic::iced::Shadow {
+                    color: Color::from_rgba(0., 0., 0., 0.17),
+                    offset: cosmic::iced::Vector::new(0., 6.),
+                    blur_radius: 20.,
+                }
+            },
+            ..Default::default()
+        }
+    })
+}
+
 pub(super) fn sidebar_title() -> Element<'static, Message> {
     use cosmic::widget::image::Handle;
     static LOGO: OnceLock<Handle> = OnceLock::new();

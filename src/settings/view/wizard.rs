@@ -12,11 +12,10 @@ const INK: Color = Color::from_rgb(0.95, 0.95, 1.);
 const SOFT: Color = Color::from_rgb(0.72, 0.72, 0.84);
 const LAVENDER: Color = Color::from_rgb(0.69, 0.63, 1.);
 const PRIMARY: Color = Color::from_rgb(0.60, 0.53, 0.98);
-const CARD: Color = Color::from_rgba(0.06, 0.07, 0.16, 0.84);
 const TILE: Color = Color::from_rgba(1., 1., 1., 0.05);
 const EDGE: Color = Color::from_rgba(1., 1., 1., 0.12);
-/// The step card's widest; the window's sides show the backdrop.
-const CARD_WIDTH: f32 = 1100.;
+/// Keep the action row close to the preview on large and portrait screens.
+const CARD_HEIGHT: f32 = 824.;
 /// One caption under every step's preview.
 const CAPTION: &str = "Preview with your choices";
 const DANGER: Color = Color::from_rgb(0.96, 0.58, 0.54);
@@ -93,9 +92,7 @@ fn fill_box<'a>(
     radius: f32,
 ) -> cosmic::widget::Container<'a, Message, cosmic::Theme> {
     container(content).class(cosmic::theme::Container::custom(move |theme| {
-        let color = if color == CARD {
-            theme.cosmic().background(theme.transparent).base.into()
-        } else if color == TILE {
+        let color = if color == TILE {
             theme.current_container().component.base.into()
         } else if color == PRIMARY || color == LAVENDER {
             theme.cosmic().accent.base.into()
@@ -338,8 +335,8 @@ impl Settings {
         column::with_children(parts).spacing(4).into()
     }
 
-    /// The width inside the step card, beside its scroll bar.
-    /// The tallest a step's preview gets; every step shares it.
+    /// Keep the preview at the display aspect ratio as the sheet grows.
+    /// The inspector shares its widths with the Scene layout.
     fn wizard_preview_height(&self) -> f32 {
         let inner = self.wizard_inner_width();
         let left = inner - (inner * 0.40).clamp(340., 420.) - 16.;
@@ -350,12 +347,18 @@ impl Settings {
                 w.widget_plan(&self.config).snapshot.screen
             });
         (left * screen[1] / screen[0].max(1.))
-            .min((self.window.height - 300.).clamp(150., 340.))
+            .min((self.window.height - 300.).clamp(150., 420.))
             .floor()
     }
 
+    fn wizard_card_width(&self) -> f32 {
+        // Match the welcome illustration on a roomy desktop. At laptop
+        // sizes retain space for the existing three- and four-column grid.
+        (self.window.width - 180.).clamp(1100., 1240.)
+    }
+
     fn wizard_inner_width(&self) -> f32 {
-        (self.window.width - 48.).min(CARD_WIDTH) - 44. - 18.
+        (self.window.width - 48.).min(self.wizard_card_width()) - 44. - 18.
     }
 
     pub(super) fn wizard_view<'a>(&'a self, wizard: &'a Wizard) -> Element<'a, Message> {
@@ -365,19 +368,21 @@ impl Settings {
             && wizard.undone
             && wizard.error.is_none()
             && !wizard.leaving;
-        let view: Element<'a, Message> = container(if wizard.step == Screen::Welcome || restored {
+        let illustrated = wizard.step == Screen::Welcome || restored;
+        let tint = if illustrated {
+            Some(Color::from_rgb8(92, 114, 207))
+        } else {
+            wizard.look.and_then(|id| {
+                let preset = self.profiles.presets().iter().find(|p| p.id == id)?;
+                super::profiles::profile_palette(&preset.profile).0
+            })
+        };
+        let view: Element<'a, Message> = container(if illustrated {
             self.wizard_illustration(wizard)
         } else {
             self.wizard_card(wizard)
         })
-        .class(cosmic::theme::Container::custom(|theme| {
-            cosmic::iced::widget::container::Style {
-                background: Some(Background::Color(
-                    theme.cosmic().background(theme.transparent).base.into(),
-                )),
-                ..Default::default()
-            }
-        }))
+        .class(super::surfaces::setup_surround(tint))
         .width(Length::Fill)
         .height(Length::Fill)
         .into();
@@ -620,20 +625,22 @@ impl Settings {
             .align_y(Alignment::Center)
             .into(),
         );
-        let card = fill_box(
-            column::with_children(parts).spacing(4).into(),
-            CARD,
-            Color::TRANSPARENT,
-            18.,
-        )
-        .padding([if self.window.height < 680. { 8 } else { 16 }, 22])
-        .max_width(CARD_WIDTH)
-        .height(Length::Fill);
+        // A shared, centered frame keeps Next in one place from the
+        // first choice through Review, even on a maximized window.
+        let card = container(column::with_children(parts).spacing(4))
+            .id("wizard-sheet")
+            .class(super::surfaces::setup_sheet())
+            .padding([if self.window.height < 680. { 8 } else { 16 }, 22])
+            .width(Length::Fill)
+            .max_width(self.wizard_card_width())
+            .height(Length::Fill)
+            .max_height(CARD_HEIGHT);
         container(card)
             .width(Length::Fill)
             .height(Length::Fill)
             .padding([if self.window.height < 680. { 6 } else { 16 }, 24])
             .align_x(Alignment::Center)
+            .align_y(Alignment::Center)
             .into()
     }
 
@@ -668,7 +675,7 @@ impl Settings {
         // Explicit tracks stay aligned even when rounding or the scrollbar
         // costs the last pixel. A wrapping row used to lose an entire column.
         let width = self.wizard_inner_width();
-        let columns = ((width + 12.) / 226.).floor().clamp(1., 4.) as usize;
+        let columns = ((width + 12.) / 226.).floor().clamp(1., 5.) as usize;
         let by_width = ((width - (columns - 1) as f32 * 12.) / columns as f32 - 14.) * 9. / 16.;
         let thumb_height = by_width
             .min((self.window.height - 340.) / 2.)
