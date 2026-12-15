@@ -169,3 +169,9 @@ Switching from the 820 pixel glass preview to a new 1280 pixel renderer with the
 ### Finding a control by its wording
 
 Search now finds all four starter looks on Home, Create a look in Themes, More widgets, the three schedule starters, and Prism in Widget glass. Fixed times and connected screens have the same anchors before and after a rule is added. Searching for a link from Materials opens the slider at its destination. Live percentages and hex values stay out of the list. Both the label-to-result and result-to-screen tests passed. The query tests also verify the first result and anchor.
+
+### Comparing glass before customizing it
+
+The compact editor left a blank strip beside the preview and offered six names with no visual comparison. The new layout shows one live 16∶9 preview and six static, captioned samples captured from Halcyon’s native renderer. Only the large preview uses the live wallpaper. Choose Music, Weather or Messages to try the shared finish. Editing one widget keeps that widget in the preview, with Follow reflecting the linked, shared or off state.
+
+A first revision crashed while opening per-widget adjustments. Keeping the Customize button in the same layout slot fixed its native state during expansion. Tests exercise the real controls at both sizes, compare configuration bytes after sample switches, change Prism, open adjustments and undo. The individual Weather test also switches finishes, edits tint, follows a link and saves a copy.

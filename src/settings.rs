@@ -4942,6 +4942,9 @@ impl Settings {
                     }
                     return Task::done(cosmic::Action::App(Message::Rain(rain::Edit::Set(p))));
                 }
+                rain::Edit::GlassExample(widget) => {
+                    self.rain.glass_example = Some(widget);
+                }
                 rain::Edit::GlassTab(tab) => {
                     self.rain.glass_tab = tab;
                     self.color_well = None;

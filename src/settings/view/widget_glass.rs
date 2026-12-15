@@ -8,6 +8,8 @@ use crate::settings::{
 use cosmic::iced::widget::Stack;
 use cosmic::widget::image::Handle;
 
+mod choices;
+
 fn set(p: Preferences) -> Message {
     Message::Rain(Edit::Set(p))
 }
@@ -63,44 +65,54 @@ impl Settings {
             rows.push(desktop::banner(error.to_owned(), desktop::WARN, vec![]));
             return column::with_children(rows).spacing(12).into();
         }
-        let wide = self.content_width() >= 710.;
-        let width = if wide {
-            (self.content_width() * 0.46).min(480.)
+        let available = self.content_width();
+        let side_by_side = available >= 642.;
+        let width = if side_by_side {
+            (available * 0.55).min(528.)
         } else {
-            (self.content_width() - 32.).clamp(180., 520.)
+            available.clamp(180., 528.)
         };
-        let preview = self.glass_sample(&p, width);
+        let sample = self
+            .rain
+            .finish_widget
+            .or(self.rain.glass_example)
+            .unwrap_or(Widget::Music);
+        let preview = self.glass_sample(&p, width, sample);
         let glass = lens.glass.unwrap_or_default();
-        let choices: Vec<(String, bool, Option<Message>)> = std::iter::once(None)
+        // A saved or individual finish can be edited while the desktop is
+        // running a different effect. Follow always clears just the local pane.
+        let modes = std::iter::once(None)
             .chain(GlassMode::ALL.map(Some))
             .map(|mode| {
                 let mut next = lens.clone();
-                next.glass = mode.map(|mode| {
-                    if glass.mode == mode {
+                next.glass = mode.map(|m| {
+                    if glass.mode == m {
                         glass
                     } else {
-                        glass.preset(mode)
+                        glass.preset(m)
                     }
                 });
-                (
-                    mode.map_or(
-                        if widget.is_some() {
-                            "Follow"
-                        } else {
-                            "Classic"
-                        },
-                        GlassMode::title,
-                    )
-                    .into(),
-                    if let Some(w) = widget {
-                        base.finishes.individual(w).map(|g| g.mode) == mode
+                let selected = if let Some(w) = widget {
+                    base.finishes.individual(w).map(|g| g.mode) == mode
+                } else {
+                    enabled && p.glass.map(|g| g.mode) == mode
+                };
+                let follow = widget.filter(|_| mode.is_none()).map(|w| {
+                    if !base.enabled || base.effect != Effect::Lens {
+                        choices::Follow::Off
+                    } else if let Some(link) = base.finishes.linked(w) {
+                        choices::Follow::Linked(link.glass.map(|g| g.mode))
                     } else {
-                        enabled && p.glass.map(|g| g.mode) == mode
-                    },
-                    Some(set(next)),
-                )
-            })
-            .collect();
+                        choices::Follow::Shared(base.glass.map(|g| g.mode))
+                    }
+                });
+                choices::Choice {
+                    mode,
+                    follow,
+                    selected,
+                    action: set(next),
+                }
+            });
         if let Some(f) = id.and_then(|id| base.finishes.entries.get(&id)) {
             rows.push(label(
                 format!(
@@ -116,55 +128,71 @@ impl Settings {
                 MUTED,
             ));
         }
+        let adjustable = enabled && (widget.is_none() || p.glass.is_some());
+        let customize = adjustable && self.open_sections.contains("customize-widget-glass");
         let mut editor = Vec::new();
-        let hint = if !enabled {
-            "Choose a finish to turn on widget glass."
+        let name = if enabled {
+            p.glass.map_or("Classic", |g| g.mode.title())
         } else {
-            match p.glass.map(|g| g.mode) {
-                Some(GlassMode::Prism) => "Prism · Soft focus with a trace of color at the edges.",
-                Some(GlassMode::Crystal) => "Crystal · A clear face with a reflective rim.",
-                Some(GlassMode::Smoked) => "Smoked · Darkens the view through the glass.",
-                Some(GlassMode::Polished) => "Polished · Highlights respond to the pointer.",
-                Some(GlassMode::Frosted) => "Frosted · Diffuses the wallpaper behind text.",
-                None => "Classic · A clear center with a curved edge.",
-            }
+            "Glass is off"
         };
+        let mut title = vec![text::title3(name).into()];
         if target == FinishTarget::Shared && enabled {
             let mut off = base.clone();
             off.enabled = false;
-            editor.push(split(
-                label(hint, BODY, FG),
-                button::text("Turn off").name("Turn off shared glass")
+            title.push(cosmic::widget::space().width(Length::Fill).into());
+            title.push(
+                button::text("Turn off")
+                    .name("Turn off shared glass")
                     .id("widget-glass-off".into())
-                    .on_press(Message::Rain(Edit::Set(off))).into(),
-            ));
-        } else {
-            editor.push(label(hint, BODY, if enabled { FG } else { MUTED }));
+                    .on_press(Message::Rain(Edit::Set(off)))
+                    .into(),
+            );
         }
-        // A wrapping segmented row can leave a single button on its own line.
-        for modes in choices.chunks(3) {
-            let buttons = modes.iter().map(|(title, selected, action)| {
-                let name = title.to_lowercase();
-                button::custom(container(label(title, BODY, FG)).center_x(Length::Fill))
-                    .id(cosmic::widget::Id::new(format!("widget-glass-{name}")))
-                    .name(title.clone())
-                    .class(profiles::tile_style(*selected, self.settings_accent()))
-                    .selected(*selected)
-                    .padding([9, 3])
-                    .width(Length::Fill)
-                    .on_press_maybe(action.clone())
-                    .into()
-            });
-            editor.push(row::with_children(buttons).spacing(7).width(Length::Fill).into());
+        editor.push(row::with_children(title).align_y(Alignment::Center).into());
+        // Keep the named adjustment button in the same layout slot as
+        // the description folds away, including on individual finishes.
+        let mut description = Vec::new();
+        if !customize {
+            let hint = if enabled {
+                choices::description(p.glass.map(|g| g.mode)).to_owned()
+            } else if target == FinishTarget::Shared && base.enabled {
+                format!(
+                    "Choosing a finish replaces the {} wallpaper effect.",
+                    base.effect.title()
+                )
+            } else if widget.is_some() {
+                "Choose a finish below for this widget.".into()
+            } else {
+                "Choose a finish below to turn on widget glass.".into()
+            };
+            description.push(label(hint, BODY, FG));
+            if self.rain.finish_widget.is_none() {
+                description.push(label("Preview with sample data", 12., MUTED));
+                description.push(segmented_group(
+                    [Widget::Music, Widget::Weather, Widget::Messages]
+                        .into_iter()
+                        .map(|w| {
+                            (
+                                w.title().to_owned(),
+                                sample == w,
+                                Some(Message::Rain(Edit::GlassExample(w))),
+                            )
+                        })
+                        .collect(),
+                    self.settings_accent(),
+                    Some("glass-example"),
+                ));
+            }
+            if p.weather && widget.is_none() {
+                description.push(label(
+                    "Match the weather can temporarily replace this finish.",
+                    12.,
+                    MUTED,
+                ));
+            }
         }
-        let customize = self.open_sections.contains("customize-widget-glass");
-        if p.weather && widget.is_none() {
-            editor.push(label(
-                "Match the weather can replace this finish while a weather effect is playing.",
-                12.,
-                MUTED,
-            ));
-        }
+        editor.push(column::with_children(description).spacing(9).into());
         let mut controls = Vec::new();
         if let Some(g) = p.active_glass().filter(|_| customize) {
             let tabs = [
@@ -277,9 +305,9 @@ impl Settings {
                 },
             ));
         }
-        if enabled && (widget.is_none() || p.glass.is_some()) {
+        if adjustable {
             editor.push(
-                button::text(if customize {
+                button::standard(if customize {
                     "Hide adjustments"
                 } else {
                     "Customize finish…"
@@ -293,31 +321,32 @@ impl Settings {
         let inspector = column::with_children(editor)
             .spacing(10)
             .width(Length::Fill);
-        if wide {
+        if side_by_side {
             rows.push(
                 row::with_children(vec![preview, inspector.into()])
-                    .spacing(16)
-                    .align_y(Alignment::Start)
+                    .spacing(18)
+                    .align_y(if customize {
+                        Alignment::Start
+                    } else {
+                        Alignment::Center
+                    })
                     .into(),
             );
         } else {
-            rows.push(preview);
+            rows.push(container(preview).center_x(Length::Fill).into());
             rows.push(inspector.into());
         }
-        rows.push(
-            button::text(if self.rain.library_open {
-                "Close saved finishes"
-            } else {
-                "Saved finishes…"
-            })
-            .on_press(Message::Rain(Edit::Library))
-            .into(),
-        );
-        if self.rain.library_open {
-            rows.push(self.finish_library(base, id));
-        }
+        rows.push(choices::grid(modes, available, self.settings_accent()));
         rows.push(
             row::with_children(vec![
+                button::text(if self.rain.library_open {
+                    "Close saved finishes"
+                } else {
+                    "Saved finishes…"
+                })
+                .id(cosmic::widget::Id::new("glass-show-saved"))
+                .on_press(Message::Rain(Edit::Library))
+                .into(),
                 button::text("Base surfaces · widgets, dock and panel")
                     .on_press(Message::Page(Page::Appearance))
                     .into(),
@@ -331,6 +360,9 @@ impl Settings {
             .wrap()
             .into(),
         );
+        if self.rain.library_open {
+            rows.push(self.finish_library(base, id));
+        }
         column::with_children(rows).spacing(14).into()
     }
 
@@ -461,7 +493,7 @@ impl Settings {
         .into()
     }
 
-    fn glass_sample(&self, prefs: &Preferences, w: f32) -> Element<'_, Message> {
+    fn glass_sample(&self, prefs: &Preferences, w: f32, target: Widget) -> Element<'_, Message> {
         static SAMPLE: std::sync::OnceLock<Handle> = std::sync::OnceLock::new();
         let fallback = || {
             SAMPLE.get_or_init(|| {
@@ -469,7 +501,7 @@ impl Settings {
                     "../../../assets/looks/evening-wallpaper.jpg"
                 ))
                 .expect("bundled glass preview wallpaper")
-                .thumbnail(800, 500)
+                .resize_to_fill(800, 450, ::image::imageops::FilterType::Triangle)
                 .into_rgba8();
                 Handle::from_rgba(image.width(), image.height(), image.into_raw())
             })
@@ -481,15 +513,18 @@ impl Settings {
             .as_ref()
             .filter(|h| matches!(h, Handle::Rgba { .. }))
             .unwrap_or_else(fallback);
-        let h = 198.;
-        let cw = (w - 36.).min(320.);
-        let ch = 160.;
+        // Wallpaper previews are already fitted to a 16:9 screen. Give
+        // the photo and the refracting pane exactly the same frame.
+        let h = (w * 9. / 16.).max(186.);
+        let cw = (w - 40.).min(472.);
+        let ch = (h - 42.).min(212.);
         let mut cfg = self.config.clone();
         cfg.rain = prefs.clone();
         let _finish = crate::widget_style::for_glass_preview(prefs.active_glass());
         let mut layers = vec![
             cosmic::widget::image(handle.clone())
                 .content_fit(cosmic::iced::ContentFit::Fill)
+                .border_radius(12.)
                 .width(w)
                 .height(h)
                 .into(),
@@ -518,7 +553,6 @@ impl Settings {
         }
         use crate::tools::cards;
         let size = Some([cw, ch]);
-        let target = self.rain.finish_widget.unwrap_or(Widget::Messages);
         let card: Element<'_, Message> = match target {
             Widget::Music => {
                 let now = std::time::Instant::now();
@@ -604,10 +638,8 @@ impl Settings {
                 .center_y(h)
                 .into(),
         );
-        Stack::with_children(layers)
-            .width(w)
-            .height(h)
-            .clip(true)
+        container(Stack::with_children(layers).width(w).height(h).clip(true))
+            .id("glass-live-preview")
             .into()
     }
 }

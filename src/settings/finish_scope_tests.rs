@@ -158,3 +158,97 @@ fn finish_editor_does_not_turn_on_global_glass_or_replace_weather() {
         }
     }
 }
+
+#[test]
+fn glass_samples_compare_on_the_same_desktop_without_applying_a_finish() {
+    if desktop_test_child(
+        "glass_samples_compare_on_the_same_desktop_without_applying_a_finish",
+        DesktopEnv {
+            app_config: true,
+            fixture: true,
+            ..Default::default()
+        },
+    ) {
+        return;
+    }
+    let (mut app, initial) = Settings::init(Core::default(), Page::Appearance);
+    settle_settings(&mut app, initial);
+    let initial_rain = Config::load().rain;
+    send_settings(&mut app, Message::Rain(rain::Edit::OpenGlass));
+    drive_wallpaper(&mut app);
+    for (w, h) in [(820., 600.), (1280., 800.)] {
+        let window = Size::new(w, h);
+        let mut native = crate::native_test::Native::with_backend(
+            Size::new(w, h - 48.),
+            if std::env::var_os("HALCYON_RAIN_GPU_TEST").is_some() {
+                "wgpu"
+            } else {
+                "tiny-skia"
+            },
+        );
+        send_settings(&mut app, Message::Resized(window));
+        let original = std::fs::read(Config::path().unwrap()).unwrap();
+        let scene = native.bounds(app.settings_view(), "glass-live-preview");
+        assert!(scene.width > 330. && scene.height > 185., "{scene:?}");
+        let first = native.bounds(app.settings_view(), "widget-glass-classic");
+        for mode in crate::rain::GlassMode::ALL {
+            let tile = native.bounds(
+                app.settings_view(),
+                &format!("widget-glass-{}", mode.title().to_lowercase()),
+            );
+            assert_eq!(tile.y, first.y);
+            assert!(
+                tile.width >= 100. && tile.x + tile.width <= w && tile.y + tile.height <= h - 48.,
+                "{tile:?}"
+            );
+        }
+        for (key, widget) in [
+            ("weather", Widget::Weather),
+            ("messages", Widget::Messages),
+            ("music", Widget::Music),
+        ] {
+            native_click(&mut app, &mut native, &format!("glass-example-{key}"));
+            assert_eq!(app.rain.glass_example, Some(widget));
+            assert_eq!(std::fs::read(Config::path().unwrap()).unwrap(), original);
+            assert!(native.duplicate_ids(app.settings_view()).is_empty());
+            assert_eq!(
+                native.bounds(app.settings_view(), "glass-live-preview"),
+                scene
+            );
+            native.capture(
+                app.settings_view(),
+                &cosmic::Theme::dark(),
+                &format!("glass-picker-{w}-{key}"),
+            );
+        }
+        native_click(&mut app, &mut native, "widget-glass-prism");
+        drive_wallpaper(&mut app);
+        assert_eq!(
+            Config::load().rain.active_glass().unwrap().mode,
+            crate::rain::GlassMode::Prism
+        );
+        let plate = native.bounds(app.settings_view(), "widget-glass-prism");
+        assert_eq!(plate.height, first.height);
+        native.capture(
+            app.settings_view(),
+            &cosmic::Theme::dark(),
+            &format!("glass-picker-{w}-prism"),
+        );
+        native_click(&mut app, &mut native, "customize-widget-glass");
+        native.capture(
+            app.settings_view(),
+            &cosmic::Theme::dark(),
+            &format!("glass-picker-{w}-adjust"),
+        );
+        native_click(&mut app, &mut native, "customize-widget-glass");
+        native_click(&mut app, &mut native, "widget-glass-off");
+        drive_wallpaper(&mut app);
+        assert!(!Config::load().rain.enabled);
+        send_settings(&mut app, Message::UndoDesktop);
+        drive_wallpaper(&mut app);
+        assert!(Config::load().rain.enabled);
+        send_settings(&mut app, Message::UndoDesktop);
+        drive_wallpaper(&mut app);
+        assert_eq!(Config::load().rain, initial_rain);
+    }
+}

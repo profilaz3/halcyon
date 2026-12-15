@@ -2077,3 +2077,69 @@ fn local_finish_preserves_weather_outside_the_music_pane() {
         );
     }
 }
+
+/// Regenerate the small Widget glass examples with the real pane renderer.
+/// Set HALCYON_GLASS_STILLS to an output directory and run this ignored test.
+/// The picker only draws these stills. One live shader stays on the large preview.
+#[test]
+#[ignore = "maintainer capture of the bundled Widget glass examples"]
+fn capture_glass_stills() {
+    use cosmic::iced::widget::{Shader, Stack};
+    use cosmic::widget::{container, image as picture};
+    let root = std::path::PathBuf::from(std::env::var_os("HALCYON_GLASS_STILLS").unwrap());
+    std::fs::create_dir_all(&root).unwrap();
+    let (w, h) = (216, 104);
+    let pixels = image::open(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/assets/wallpapers/halcyon-ridge.png"
+    ))
+    .unwrap()
+    .resize_to_fill(w, h, image::imageops::FilterType::Lanczos3)
+    .into_rgba8();
+    let photo = picture::Handle::from_rgba(w, h, pixels.clone().into_raw());
+    let scene = gpu::Scene::new(crate::desktop::wallpaper::media::Pixels {
+        width: w,
+        height: h,
+        rgba: pixels.into_raw(),
+    });
+    let (w, h) = (w as f32, h as f32);
+    let (cw, ch) = (154., 76.);
+    let mut ui = crate::native_test::Native::with_backend(Size::new(w, h), "wgpu");
+    let mut config = crate::config::Config::default();
+    config.appearance.family = Some(crate::desktop_theme::Family::DarkGlass);
+    config.appearance.opacity = 24;
+    config.appearance.corner_radius = 19;
+    config.rain.enabled = true;
+    config.rain.effect = Effect::Lens;
+    for mode in std::iter::once(None).chain(GlassMode::ALL.map(Some)) {
+        config.rain.glass = mode.map(|m| Glass::default().preset(m));
+        let _preview = crate::widget_style::for_glass_preview(config.rain.glass);
+        scene.set_panes(gpu::Panes {
+            rects: vec![[(w - cw) / (2. * w), (h - ch) / (2. * h), cw / w, ch / h]],
+            radius: crate::widget_style::corner_radius(&config) / h,
+            ..gpu::Panes::for_theme(&config)
+        });
+        let shader = Shader::new(gpu::Program {
+            scene: scene.clone(),
+            preferences: config.rain.clone(),
+            running: false,
+            fixed_time: Some(0.),
+            fade: Default::default(),
+        });
+        let card = crate::tools::cards::frame::<()>(cosmic::widget::space().into(), &config, ch);
+        let view = Stack::new()
+            .push(picture(photo.clone()).width(w).height(h))
+            .push(shader.width(w).height(h))
+            .push(container(container(card).width(cw)).center_x(w).center_y(h))
+            .width(w)
+            .height(h);
+        let pixels = ui.render(view.into(), &cosmic::Theme::dark());
+        let frame = image::RgbaImage::from_raw(w as u32, h as u32, pixels).unwrap();
+        assert!(frame.pixels().all(|pixel| pixel[3] == 255));
+        let name = mode.map_or("Classic", GlassMode::title).to_lowercase();
+        let file = std::fs::File::create(root.join(format!("glass-{name}.jpg"))).unwrap();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(file, 94)
+            .encode_image(&image::DynamicImage::ImageRgba8(frame).into_rgb8())
+            .unwrap();
+    }
+}

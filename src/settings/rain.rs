@@ -88,6 +88,9 @@ pub(super) struct State {
     pub confirm_remove: bool,
     pub finish_widget: Option<crate::drawer::Widget>,
     pub glass_tab: GlassTab,
+    /// The sample on the shared finish page. Always subordinate to a
+    /// specific widget selected for editing. Never part of a saved finish.
+    pub glass_example: Option<Widget>,
     pub lifecycle: crate::rain::lifecycle::State,
     /// The Weather widget's last reading for its city, from its cache. The
     /// Settings window never fetches weather itself.
@@ -142,6 +145,7 @@ impl State {
         self.finish_name.clear();
         self.confirm_remove = false;
         self.finish_widget = None;
+        self.glass_example = None;
         self.adjust = None;
         self.lifecycle = Default::default();
         self.image.get_mut().take();
@@ -151,6 +155,7 @@ impl State {
 pub enum Edit {
     OpenGlass,
     GlassTab(GlassTab),
+    GlassExample(Widget),
     Library,
     OpenWidgetFinish(crate::drawer::Widget),
     SelectFinish(FinishTarget),
