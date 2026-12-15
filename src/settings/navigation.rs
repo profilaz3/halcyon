@@ -663,6 +663,7 @@ const SEARCH: &[SearchHit] = &[
     WIDGET_STYLE,
     hit(Page::Themes, "Create a look…", "look studio start design your own theme make custom looks resume", false)
         .at("theme-create-look"),
+    hit(Page::Home, "Halcyon", "starter theme look wallpaper halcyon wing feather violet midnight lilac glass crystal dark signature indigo github readme", false).at("appearance-look-halcyon-wing").open(SearchOpen::StarterLook("halcyon-wing")),
     hit(Page::Home, "Blue Orbit", "starter theme look wallpaper cobalt crystal navy glass blue dark", false).at("appearance-look-blue-orbit").open(SearchOpen::StarterLook("blue-orbit")),
     hit(Page::Home, "Rose Silk", "starter theme look wallpaper pink soft light rose pastel frosted glass", false).at("appearance-look-rose-silk").open(SearchOpen::StarterLook("rose-silk")),
     hit(Page::Home, "Inkstone", "starter theme look wallpaper grey gray graphite charcoal silver moon monochrome black smoked dark", false).at("appearance-look-inkstone").open(SearchOpen::StarterLook("inkstone")),
@@ -2465,6 +2466,8 @@ mod tests {
     fn search_finds_starter_looks_time_rules_and_surface_controls() {
         for (query, anchor) in [
             ("look studio", "theme-create-look"),
+            ("halcyon", "appearance-look-halcyon-wing"),
+            ("halcyon wing", "appearance-look-halcyon-wing"),
             ("blue orbit", "appearance-look-blue-orbit"),
             ("rose silk", "appearance-look-rose-silk"),
             ("inkstone", "appearance-look-inkstone"),

@@ -23,6 +23,7 @@ pub(super) fn starter_cover(id: &str) -> Option<Handle> {
         }};
     }
     Some(match id {
+        "halcyon-wing" => cover!("halcyon-wing"),
         "blue-orbit" => cover!("blue-orbit"),
         "rose-silk" => cover!("rose-silk"),
         "inkstone" => cover!("inkstone"),

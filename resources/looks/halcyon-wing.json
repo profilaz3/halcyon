@@ -1,0 +1,63 @@
+{
+  "format": "desktop-cards-profile",
+  "version": 26,
+  "name": "Halcyon",
+  "description": "A violet wing, midnight glass, lilac controls and deep indigo bars.",
+  "dock": {
+    "background": "Dark",
+    "opacity": 0.76
+  },
+  "panel": {
+    "background": "Dark",
+    "opacity": 0.84
+  },
+  "wallpaper": {
+    "background": {
+      "source": { "bundled": "halcyon-wing" },
+      "fit": "fill"
+    }
+  },
+  "widget_style": {
+    "theme": "lavender",
+    "appearance": {
+      "family": "dark_glass",
+      "accent": [211, 173, 255],
+      "color_source": "custom",
+      "color_policy": "custom",
+      "wallpaper_colors": false,
+      "wallpaper_light": false,
+      "surface": "panel",
+      "opacity": 58,
+      "corner_radius": 24,
+      "border_opacity": 13
+    },
+    "rain": {
+      "enabled": true,
+      "effect": "lens",
+      "glass": {
+        "mode": "crystal",
+        "blur": 4,
+        "frost": 0,
+        "tint": 8,
+        "color": null,
+        "opacity": 58
+      }
+    }
+  },
+  "appearance": {
+    "dark": {
+      "accent": "#D3ADFF",
+      "background": "#141325",
+      "primary": "#201E35",
+      "secondary": "#302D49",
+      "outline": "#9786D0"
+    },
+    "light": {
+      "accent": "#6439AB",
+      "background": "#F6F4FF",
+      "primary": "#EBE8FC",
+      "secondary": "#E0DCF8",
+      "outline": "#7766BC"
+    }
+  }
+}

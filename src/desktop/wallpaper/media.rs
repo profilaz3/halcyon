@@ -39,7 +39,11 @@ pub const MISSING: &str = "Picture not found";
 pub const TOO_LARGE: &str = "Too large to preview";
 
 /// The bundled wallpapers' compiled-in thumbnails (`assets/previews`).
-const BUNDLED: [(&str, &[u8]); 21] = [
+const BUNDLED: [(&str, &[u8]); 22] = [
+    (
+        "halcyon-wing",
+        include_bytes!("../../../assets/previews/halcyon-wing-thumb.png"),
+    ),
     (
         "blue-orbit",
         include_bytes!("../../../assets/previews/blue-orbit-thumb.png"),

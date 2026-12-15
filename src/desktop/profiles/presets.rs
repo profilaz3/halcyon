@@ -678,6 +678,7 @@ fn accent_name([r, g, b]: [u8; 3]) -> &'static str {
 /// Short, purpose-led labels for the setup browser; stable IDs are internal.
 pub fn occasion(id: &str) -> &'static str {
     match id {
+        "halcyon-wing" => "Crystal & lilac",
         "blue-orbit" => "Crystal & cobalt",
         "rose-silk" => "Frost & rose",
         "inkstone" => "Smoke & silver",
@@ -717,8 +718,12 @@ const CLEAN_RECORD: &str = r##"{
                      "focus": { "enabled": false } }
 }"##;
 
+/// The earlier "halcyon" ID belongs to Everyday and stays stable for saved setups.
+pub const SIGNATURE: &str = "halcyon-wing";
+
 /// Coordinated looks on Home, in display order. All keep the existing layout.
-pub const STARTER_THEMES: [&str; 8] = [
+pub const STARTER_THEMES: [&str; 9] = [
+    SIGNATURE,
     "blue-orbit",
     "rose-silk",
     "inkstone",
@@ -2575,6 +2580,7 @@ mod tests {
                     "tidal-jade" => (Some(GlassMode::Frosted), (40, 22, 10)),
                     "violet-hour" => (Some(GlassMode::Prism), (32, 20, 9)),
                     "racing-orange" => (Some(GlassMode::Smoked), (56, 14, 16)),
+                    "halcyon-wing" => (Some(GlassMode::Crystal), (58, 24, 13)),
                     "blue-orbit" => (Some(GlassMode::Crystal), (40, 22, 11)),
                     "rose-silk" => (Some(GlassMode::Frosted), (68, 26, 12)),
                     "inkstone" => (Some(GlassMode::Smoked), (44, 14, 13)),

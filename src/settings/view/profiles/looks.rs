@@ -34,6 +34,9 @@ fn sentence(items: Vec<String>) -> Option<String> {
 
 /// "halcyon-first-snow" as "First snow".
 pub(super) fn picture_title(name: &str) -> String {
+    if name == crate::desktop::profiles::SIGNATURE {
+        return "Halcyon".into();
+    }
     let words = name
         .strip_prefix("halcyon-")
         .unwrap_or(name)

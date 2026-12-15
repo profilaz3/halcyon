@@ -72,7 +72,7 @@ class InstallTests(unittest.TestCase):
         self.assertEqual(wallpapers, sorted(p.name for p in assets.iterdir()
                                             if p.suffix in {'.jpg', '.png'}))
         self.assertTrue({'racing-orange.jpg', 'halcyon-rain.jpg', 'halcyon-snow.jpg',
-                         'halcyon-fog.jpg', 'blue-orbit.jpg', 'inkstone.jpg',
+                         'halcyon-fog.jpg', 'halcyon-wing.jpg', 'blue-orbit.jpg', 'inkstone.jpg',
                          'rose-silk.jpg', 'lemon-coast.jpg'} <= set(wallpapers))
         activity = local / f'share/applications/{APP_ID}.Activity.desktop'
         self.assertIn('--activity-island', activity.read_text())
