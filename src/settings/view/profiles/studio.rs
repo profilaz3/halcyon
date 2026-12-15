@@ -77,11 +77,26 @@ fn rain_of(profile: &Profile) -> Option<crate::rain::Preferences> {
 }
 
 /// Hold the reference image and pane geometry constant between finishes.
-/// The live desktop scene above the picker uses the actual wallpaper. These
-/// small comparisons use the same static shader and a bounded 360 px source.
+/// Stock presets share renderer captures with the Glass page, even when
+/// the preset came from the desktop. Custom glass uses a live 360 px source.
+/// The large desktop scene above the picker uses the actual wallpaper.
 fn glass_specimen<'a>(mut config: Config, mut prefs: crate::rain::Preferences,
     size: [f32; 2]) -> Element<'a, Message> {
     use crate::layout_state::{Snapshot, WidgetGeometry};
+    if prefs
+        .glass
+        .is_none_or(|g| g == crate::rain::Glass::default().preset(g.mode))
+    {
+        let still = super::super::widget_glass::still(prefs.glass.map(|g| g.mode));
+        // The reference is 216 × 104. With Cover the GPU path paints
+        // outside a 16:9 tile. Fit the whole sample into the inset.
+        return cosmic::widget::image(still)
+            .width(size[0])
+            .height(size[1])
+            .content_fit(cosmic::iced::ContentFit::Fill)
+            .border_radius(6.)
+            .into();
+    }
     static BACKDROP: std::sync::OnceLock<Handle> = std::sync::OnceLock::new();
     let image = BACKDROP.get_or_init(|| {
         let pixels = ::image::load_from_memory(include_bytes!("../../../../assets/looks/evening-wallpaper.jpg"))
@@ -918,7 +933,11 @@ impl Settings {
             .width(Length::Fill).wrap().vertical_spacing(12).into()
     }
 
-    fn studio_picker<'a>(&'a self, part: Part, picture: Element<'a, Message>) -> Element<'a, Message> {
+    fn studio_picker<'a>(
+        &'a self,
+        part: Part,
+        preview: Element<'a, Message>,
+    ) -> Element<'a, Message> {
         let editor = &self.profiles;
         let draft = editor.studio.as_ref().unwrap();
         let width = self.studio_tile_width();
@@ -965,7 +984,7 @@ impl Settings {
             );
         }
         let details = column::with_children(controls).width(Length::Fill).spacing(10).into();
-        let mut items = vec![super::super::adaptive::columns(picture, details, [235., 295.], true)];
+        let mut items = vec![super::super::adaptive::columns(preview, details, [235., 295.], true)];
         let backdrop = self.studio_backdrop();
         let choices = editor
             .studio_choices()
@@ -982,14 +1001,36 @@ impl Settings {
                 } else {
                     editor.studio_icons()
                 };
-                let thumb = self.studio_thumb(
-                    part,
-                    &choice.profile,
-                    choice.preview.as_ref(),
-                    icons,
-                    wallpaper,
-                    size,
-                );
+                let thumb = match choice.pick {
+                    Pick::Leave if part == Part::Weather => {
+                        let locked = icon::from_name("changes-prevent-symbolic")
+                            .symbolic(true)
+                            .size(24)
+                            .icon()
+                            .class(cosmic::theme::Svg::custom(|_| {
+                                cosmic::iced::widget::svg::Style {
+                                    color: Some(Color::WHITE),
+                                }
+                            }));
+                        stack(vec![
+                            picture(wallpaper, size),
+                            shade(size, 0.52),
+                            centered(locked.into(), size),
+                        ])
+                        .width(size[0])
+                        .height(size[1])
+                        .clip(true)
+                        .into()
+                    }
+                    _ => self.studio_thumb(
+                        part,
+                        &choice.profile,
+                        choice.preview.as_ref(),
+                        icons,
+                        wallpaper,
+                        size,
+                    ),
+                };
                 self.studio_tile(
                     thumb,
                     choice.title.clone(),

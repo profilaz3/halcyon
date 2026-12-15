@@ -194,7 +194,7 @@ fn glass_picker_stages_one_effect_and_keeps_personal_finishes() {
         serde_json::from_value(member(&draft(editor).profile, "/rain").unwrap()).unwrap()
     };
     for mode in GlassMode::ALL {
-        let pick = Pick::Glass(mode);
+        let pick = Pick::Glass(Some(mode));
         assert!(editor.studio_choices().iter().any(|choice| choice.pick == pick));
         assert!(editor.picked(Element::Wallpaper, &pick).is_none());
         studio(&mut editor, Edit::Pick(Element::Weather, pick));
@@ -207,12 +207,45 @@ fn glass_picker_stages_one_effect_and_keeps_personal_finishes() {
         assert_eq!(draft(&editor).profile.domains().into_iter().collect::<BTreeSet<_>>(), [Domain::WidgetStyle].into());
     }
     let prism = current(&editor);
+    studio(&mut editor, Edit::Pick(Element::Weather, Pick::Glass(None)));
+    let classic = current(&editor);
+    assert!(classic.enabled && classic.effect == crate::rain::Effect::Lens);
+    assert!(classic.glass.is_none());
+    assert_eq!(classic.finishes, prism.finishes);
+    studio(&mut editor, Edit::Undo);
+    assert_eq!(current(&editor), prism);
     studio(&mut editor, Edit::Pick(Element::Weather, Pick::Weather("snow")));
     assert_eq!(current(&editor).effect, crate::rain::Effect::Snow);
     assert_eq!(current(&editor).finishes, prism.finishes);
     studio(&mut editor, Edit::Undo);
     assert_eq!(current(&editor), prism);
     assert_eq!(desk.desktop(), original);
+}
+
+#[test]
+fn glass_picker_names_the_active_stock_finish_once() {
+    use crate::rain::{Effect, Glass, GlassMode, Preferences};
+    let desk = Desk::new("active-lens");
+    let mut editor = desk.editor();
+    let prefs = Preferences {
+        enabled: true,
+        effect: Effect::Lens,
+        glass: Some(Glass::default().preset(GlassMode::Prism)),
+        ..Default::default()
+    };
+    studio(&mut editor, Edit::Start(Start::Plain));
+    editor.studio.as_mut().unwrap().desktop.widget_style = Some(json!({"rain": prefs}));
+    studio(&mut editor, Edit::Open(Some(Element::Weather)));
+    let options = editor.studio_choices();
+    let mut matching = options.iter().filter(|c| c.title == "Prism");
+    let current = matching.next().unwrap();
+    assert_eq!(current.pick, Pick::Desktop);
+    assert_eq!(current.source, "From my desktop");
+    assert!(matching.next().is_none());
+    assert!(options.iter().any(|c| c.pick == Pick::Glass(None)));
+    assert!(options.iter().any(|c| c.pick == Pick::Leave));
+    studio(&mut editor, Edit::Pick(Element::Weather, Pick::Desktop));
+    assert_eq!(member(&draft(&editor).profile, "/rain"), Some(json!(prefs)));
 }
 
 #[test]

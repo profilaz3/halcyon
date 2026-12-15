@@ -16,7 +16,7 @@ pub(super) enum Follow {
     Linked(Option<GlassMode>),
 }
 
-fn still(mode: Option<GlassMode>) -> Handle {
+pub(in crate::settings::view) fn still(mode: Option<GlassMode>) -> Handle {
     macro_rules! picture {
         ($name:literal) => {{
             static STILL: OnceLock<Handle> = OnceLock::new();

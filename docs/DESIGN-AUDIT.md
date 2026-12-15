@@ -2,7 +2,7 @@
 
 ## What I tested
 
-I launched the packaged entry point (`halcyon --settings`) with empty preferences. Halcyon has no account or sign-up step. I chose Slow morning, changed the bars, checked the widget choices, reviewed privacy, applied the setup and went to Home. I also visited 36 destinations at 820 × 600 and 1280 × 800 in isolated Wayland sessions with two virtual displays. The captures use a test desktop and sample data. UI reviews here are design judgments, not results from a user study.
+I built the native app from source and launched Settings (`halcyon --settings`) with empty preferences. Halcyon has no account or sign-up step. I chose Slow morning, changed the bars, checked the widget choices, reviewed privacy, applied the setup and went to Home. I also visited 36 destinations at 820 × 600 and 1280 × 800 in isolated Wayland sessions with two virtual displays. The captures use a test desktop and sample data. Scores are design judgments based on these checks. There was no external user study.
 
 The starting point was commit `06375b3e8`. The [earlier interaction review](DESKTOP-EXPERIENCE.md) tested individual controls. This pass looks at how well the whole journey works together.
 
@@ -195,3 +195,9 @@ Trying Violet Hour on a Slow morning desktop exposed a teal title bar in the mid
 ### Home and the real desktop side by side
 
 A live desktop showed album art and transport controls where Home still said “Artist · Album”. Music, Notes, Focus, Projects, Folder, Devices, Messages, Markets and Data tiles now render example cards at the actual widget dimensions before scaling. No player, phone, watchlist or folder is opened for that miniature. The compact agenda and system readings retain abbreviated text at small sizes. A regression check compares pixels after changing a private path, preferred player and watchlist, then requires the player sample to change when artwork is hidden. Repeated copies, recipes, comparison, navigation and the settings editor passed eight focused checks.
+
+### Clearer finish choices and warm window colors
+
+The current finish used to lose its name when it matched a stock preset. Look studio now shows the name once, with “From my desktop” underneath. “Skip this part” leaves a saved look independent of the effect. Classic restores the original lens and leaves any stored personal finishes alone. The same six native reference images appear here and in Widget glass. The first pass let the wider specimens spill into the next tile. A pixel check now verifies a clear gutter at three window sizes. Eight focused checks passed, including undoing Classic, retaining personal finishes and recognizing an active Prism preset.
+
+Racing Orange now supplies warm gray window surfaces for both COSMIC variants. I previewed it over an existing teal theme, applied it in a separate COSMIC session and reverted it from Looks. The app preferences matched the original, including both widget positions.

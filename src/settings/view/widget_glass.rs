@@ -9,6 +9,7 @@ use cosmic::iced::widget::Stack;
 use cosmic::widget::image::Handle;
 
 mod choices;
+pub(super) use choices::still;
 
 fn set(p: Preferences) -> Message {
     Message::Rain(Edit::Set(p))

@@ -326,7 +326,8 @@ pub enum Pick {
     Leave,
     Wallpaper(&'static str),
     Weather(&'static str),
-    Glass(crate::rain::GlassMode),
+    /// None is the original clear lens, independent of disabling effects.
+    Glass(Option<crate::rain::GlassMode>),
     Accent([u8; 3]),
     /// Colors that follow the wallpaper.
     WallpaperColors,
@@ -827,7 +828,7 @@ impl ProfilesEditor {
                 let patch = match pick {
                     Pick::Glass(mode) => json!({
                         "enabled": true, "effect": "lens",
-                        "glass": crate::rain::Glass::default().preset(*mode),
+                        "glass": mode.map(|m| crate::rain::Glass::default().preset(m)),
                     }),
                     Pick::Weather(id) => weather(id)?,
                     _ => unreachable!(),
@@ -836,6 +837,9 @@ impl ProfilesEditor {
                 fields.remove("weather");
                 fields.remove("widget_glass");
                 fields.extend(patch.as_object()?.clone());
+                if matches!(pick, Pick::Glass(None)) {
+                    fields.remove("glass");
+                }
                 let style = profile.widget_style.get_or_insert_with(|| json!({}));
                 widget::put(style, "/rain", Some(prefs)).ok()?;
             }
@@ -970,7 +974,11 @@ impl ProfilesEditor {
         } else {
             picks.push((Pick::Desktop, "From my desktop".into(), "Include in this look"));
             if element.leavable() {
-                picks.push((Pick::Leave, "Keep current".into(), "Leave unchanged"));
+                if element == Element::Weather {
+                    picks.push((Pick::Leave, "Skip this part".into(), "Keep current effect"));
+                } else {
+                    picks.push((Pick::Leave, "Keep current".into(), "Leave unchanged"));
+                }
             }
         }
         match element {
@@ -981,8 +989,9 @@ impl ProfilesEditor {
                 // Lead with Prism and Frosted so a compact view shows
                 // visually distinct options before scrolling.
                 picks.extend(crate::rain::GlassMode::ALL.into_iter().rev().map(|mode| {
-                    (Pick::Glass(mode), mode.title().into(), "Widget glass")
+                    (Pick::Glass(Some(mode)), mode.title().into(), "Widget glass")
                 }));
+                picks.push((Pick::Glass(None), "Classic".into(), "Widget glass"));
                 picks.extend(WEATHER.iter().map(|(id, title)| {
                     (Pick::Weather(id), (*title).into(), "Wallpaper")
                 }));
@@ -1089,10 +1098,16 @@ impl ProfilesEditor {
             if !matches!(
                 pick,
                 Pick::Desktop | Pick::Leave | Pick::IconShape(_) | Pick::FolderTint(_)
-            ) && choices
-                .iter()
-                .any(|choice| element.same(&choice.profile, &profile))
+            ) && let Some(existing) = choices
+                .iter_mut()
+                .find(|choice| element.same(&choice.profile, &profile))
             {
+                // A stock finish can already be active. Keep its recognisable
+                // name in the picker without duplicating the selected result.
+                if matches!(pick, Pick::Glass(_)) && matches!(existing.pick, Pick::Desktop) {
+                    existing.title = title;
+                    existing.source = "From my desktop";
+                }
                 continue;
             }
             let selected = match &pick {

@@ -445,10 +445,26 @@ fn studio_first_screen_keeps_the_common_parts_and_save_in_reach() {
         native.capture(app.settings_view(), &cosmic::Theme::dark(), &format!("studio-glass-{width}"));
         let choices = app.profiles.studio_choices();
         assert_eq!(choices.iter().filter(|c| c.selected).count(), 1);
-        let index = choices.iter().position(|c| c.pick == profiles::studio::Pick::Glass(crate::rain::GlassMode::Prism)).unwrap();
+        let index = choices
+            .iter()
+            .position(|c| {
+                c.pick == profiles::studio::Pick::Glass(Some(crate::rain::GlassMode::Prism))
+            })
+            .unwrap();
         let prism = format!("studio-choice-weather-{index}");
         let b = native.bounds(app.settings_view(), &prism);
         assert!(b.y >= 0. && b.y + b.height <= size.height - 40., "Prism at {size:?}: {b:?}");
+        // A wide lens image once painted across the gutter between cards.
+        // Check the actual image at the top and caption levels of the gap.
+        let rgba = native.render(app.settings_view(), &cosmic::Theme::dark());
+        let pixel = |y: f32| {
+            let i = ((y as usize) * width as usize + (b.x - 5.) as usize) * 4;
+            &rgba[i..i + 4]
+        };
+        let gutter = pixel(b.y + b.height - 23.);
+        for y in [b.y + 22., b.y + 45., b.y + 72.] {
+            assert_eq!(pixel(y), gutter, "glass escaped its inset at {size:?}, {y}");
+        }
         native_click(&mut app, &mut native, &prism);
         let changed = app.profiles.studio.as_ref().unwrap().profile.clone();
         assert!(!changed.domains().is_empty());
