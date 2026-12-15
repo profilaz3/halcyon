@@ -1,0 +1,65 @@
+{
+  "format": "desktop-cards-profile",
+  "version": 26,
+  "name": "Inkstone",
+  "description": "Smoked graphite and silver over a moonlit mountain range.",
+  "dock": {
+    "background": "Dark",
+    "opacity": 0.77
+  },
+  "panel": {
+    "background": "Dark",
+    "opacity": 0.86
+  },
+  "wallpaper": {
+    "background": {
+      "source": {
+        "bundled": "inkstone"
+      },
+      "fit": "fill"
+    }
+  },
+  "widget_style": {
+    "theme": "graphite",
+    "appearance": {
+      "family": "dark_glass",
+      "accent": [213, 220, 228],
+      "color_source": "custom",
+      "color_policy": "custom",
+      "wallpaper_colors": false,
+      "wallpaper_light": false,
+      "surface": "panel",
+      "opacity": 44,
+      "corner_radius": 14,
+      "border_opacity": 13
+    },
+    "rain": {
+      "enabled": true,
+      "effect": "lens",
+      "glass": {
+        "mode": "smoked",
+        "blur": 9,
+        "frost": 6,
+        "tint": 3,
+        "color": null,
+        "opacity": 44
+      }
+    }
+  },
+  "appearance": {
+    "dark": {
+      "accent": "#D5DCE4",
+      "background": "#191A1D",
+      "primary": "#25272A",
+      "secondary": "#34373A",
+      "outline": "#949BA2"
+    },
+    "light": {
+      "accent": "#434C57",
+      "background": "#F6F7F8",
+      "primary": "#E8EBED",
+      "secondary": "#DADDE0",
+      "outline": "#5E6875"
+    }
+  }
+}

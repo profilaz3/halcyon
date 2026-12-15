@@ -29,11 +29,11 @@ pub(super) fn progress(step: Screen) -> Element<'static, Message> {
     row::with_children(bars).spacing(5).into()
 }
 
-/// Short descriptions keep the choice readable in a three-column gallery.
+/// Short descriptions keep the choice readable in a four-column gallery.
 pub(super) fn caption(id: &str) -> &'static str {
     match id {
-        "halcyon" => "Weather, system and music",
-        "calm" => "Time, weather and notes",
+        "halcyon" => "Weather, stats, music",
+        "calm" => "Time, weather, notes",
         "evening" => "Clock and music",
         "focus" => "Clock and focus timer",
         "paper" => "Notes on a light desktop",
@@ -44,10 +44,6 @@ pub(super) fn caption(id: &str) -> &'static str {
         "rain" => "Rain on glass and music",
         "snow" => "Snowfall and weather",
         "fog" => "Mist, weather and notes",
-        "racing-orange" => "Keeps layout · Graphite",
-        "tidal-jade" => "Keeps layout · Frosted glass",
-        "dune-paper" => "Keeps layout · Paper and copper",
-        "violet-hour" => "Keeps layout · Prism glass",
         other => crate::desktop::profiles::occasion(other),
     }
 }

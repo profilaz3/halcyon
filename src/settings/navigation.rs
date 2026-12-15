@@ -663,6 +663,10 @@ const SEARCH: &[SearchHit] = &[
     WIDGET_STYLE,
     hit(Page::Themes, "Create a look…", "look studio start design your own theme make custom looks resume", false)
         .at("theme-create-look"),
+    hit(Page::Home, "Blue Orbit", "starter theme look wallpaper cobalt crystal navy glass blue dark", false).at("appearance-look-blue-orbit").open(SearchOpen::StarterLook("blue-orbit")),
+    hit(Page::Home, "Rose Silk", "starter theme look wallpaper pink soft light rose pastel frosted glass", false).at("appearance-look-rose-silk").open(SearchOpen::StarterLook("rose-silk")),
+    hit(Page::Home, "Inkstone", "starter theme look wallpaper grey gray graphite charcoal silver moon monochrome black smoked dark", false).at("appearance-look-inkstone").open(SearchOpen::StarterLook("inkstone")),
+    hit(Page::Home, "Lemon Coast", "starter theme look wallpaper coast summer white blue paper bright light sea lemon yellow", false).at("appearance-look-lemon-coast").open(SearchOpen::StarterLook("lemon-coast")),
     hit(Page::Home, "Racing Orange", "starter look wallpaper graphite", false).at("appearance-look-racing-orange").open(SearchOpen::StarterLook("racing-orange")),
     hit(Page::Home, "Tidal Jade", "starter look wallpaper jade frosted sea", false).at("appearance-look-tidal-jade").open(SearchOpen::StarterLook("tidal-jade")),
     hit(Page::Home, "Dune Paper", "starter look wallpaper light cream", false).at("appearance-look-dune-paper").open(SearchOpen::StarterLook("dune-paper")),
@@ -2461,6 +2465,10 @@ mod tests {
     fn search_finds_starter_looks_time_rules_and_surface_controls() {
         for (query, anchor) in [
             ("look studio", "theme-create-look"),
+            ("blue orbit", "appearance-look-blue-orbit"),
+            ("rose silk", "appearance-look-rose-silk"),
+            ("inkstone", "appearance-look-inkstone"),
+            ("lemon coast", "appearance-look-lemon-coast"),
             ("violet hour", "appearance-look-violet-hour"),
             ("racing orange", "appearance-look-racing-orange"),
             ("tidal jade", "appearance-look-tidal-jade"),

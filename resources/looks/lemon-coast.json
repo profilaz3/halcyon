@@ -1,0 +1,53 @@
+{
+  "format": "desktop-cards-profile",
+  "version": 26,
+  "name": "Lemon Coast",
+  "description": "Sunlit cliffs with porcelain widgets and Mediterranean blue ink.",
+  "dock": {
+    "background": "Light",
+    "opacity": 0.9
+  },
+  "panel": {
+    "background": "Light",
+    "opacity": 0.93
+  },
+  "wallpaper": {
+    "background": {
+      "source": {
+        "bundled": "lemon-coast"
+      },
+      "fit": "fill"
+    }
+  },
+  "widget_style": {
+    "theme": "ocean",
+    "appearance": {
+      "family": "porcelain",
+      "accent": [0, 101, 132],
+      "color_source": "custom",
+      "color_policy": "custom",
+      "wallpaper_colors": false,
+      "wallpaper_light": true,
+      "surface": "panel",
+      "opacity": 100,
+      "corner_radius": 28,
+      "border_opacity": 23
+    }
+  },
+  "appearance": {
+    "dark": {
+      "accent": "#79E1EB",
+      "background": "#0C2028",
+      "primary": "#15303C",
+      "secondary": "#22424D",
+      "outline": "#36A6BC"
+    },
+    "light": {
+      "accent": "#006584",
+      "background": "#F7FBF6",
+      "primary": "#E5F2EF",
+      "secondary": "#D6E9E7",
+      "outline": "#14788E"
+    }
+  }
+}

@@ -379,76 +379,51 @@ impl Settings {
         .into()
     }
 
-    /// A narrow strip from each real wallpaper beside the interactive desktop.
-    /// The same selection and activation path is used for the compact grid.
+    /// Keep all eight visible alongside the monitor. On short windows,
+    /// shrink just the art, never the label or the hit area.
     pub(super) fn starter_themes(&self, alongside: Option<f32>) -> Element<'_, Message> {
         use crate::desktop::profiles::{STARTER_THEMES, built_in_looks};
-
-        let count = STARTER_THEMES.len() as f32;
-        let height = alongside.map_or(74., |total| {
-            ((total - 40. - 8. * (count - 1.)) / count).clamp(54., 124.)
+        let area = self.content_width();
+        let (columns, width, gap) = match alongside {
+            Some(_) => (2, (area - 14.) / 3., 8.),
+            None => (
+                ((area + 8.) / 132.).floor().clamp(1., 4.) as usize,
+                area,
+                8.,
+            ),
+        };
+        let rows = STARTER_THEMES.len().div_ceil(columns) as f32;
+        let tile = (width - gap * (columns - 1) as f32) / columns as f32;
+        let height = alongside.map_or(88., |total| {
+            ((total - 40. - gap * (rows - 1.)) / rows).clamp(48., 140.)
         });
-        let columns = if self.content_width() >= 380. { 2. } else { 1. };
-        let width = ((self.content_width() - 10. * (columns - 1.)) / columns).floor();
         let tiles = STARTER_THEMES.into_iter().filter_map(|id| {
             let preset = built_in_looks().iter().find(|preset| preset.id == id)?;
-            let w = if alongside.is_some() { Length::Fill } else { Length::Fixed(width) };
-            let Some(art) = super::profiles::bundled_name(&preset.profile)
-                .and_then(super::profiles::bundled_handle) else {
-                return Some(self.look_tile(preset, if alongside.is_some() {
-                    (self.content_width()-14.) / 3.
-                } else { width }));
-            };
+            let art = super::profiles::bundled_name(&preset.profile)
+                .and_then(super::profiles::bundled_handle)?;
             let selected = self.home_edit.look.as_ref().is_some_and(|look| look.id == id);
-            let caption = if self.profiles.picture_missing(id) {
+            let missing = self.profiles.picture_missing(id);
+            let caption = if missing {
                 super::profiles::PICTURE_MISSING
-            } else if selected {
-                "Previewing"
             } else {
                 crate::desktop::profiles::occasion(id)
             };
-            let mut copy = column::with_capacity(2)
-                .push(text::heading(preset.profile.name.clone()).size(15).class(text_style(Color::WHITE)))
-                .spacing(2);
-            if !caption.is_empty() {
-                copy = copy.push(label(caption, CAPTION, Color::from_rgb8(218, 224, 234)));
-            }
-            let overlay = container(copy)
-                .padding([0., 13.])
-                .width(Length::Fill)
-                .center_y(height - 4.)
-                .class(cosmic::theme::Container::custom(|theme| {
-                    // Square scrim also covers the bright corner pixels on
-                    // software renderers that cannot clip a photo's corners.
-                    let ink = |a| Color { a, ..Color::from_rgb8(13, 15, 22) };
-                    let gradient = cosmic::iced::gradient::Linear::new(
-                        cosmic::iced::Radians(std::f32::consts::FRAC_PI_2))
-                        .add_stop(0., ink(0.95))
-                        .add_stop(0.50, ink(if theme.theme_type.is_high_contrast() { 0.98 } else { 0.82 }))
-                        .add_stop(1., ink(0.04));
-                    cosmic::iced::widget::container::Style {
-                        background: Some(Background::Gradient(cosmic::iced::Gradient::Linear(gradient))),
-                        ..Default::default()
-                    }
-                }));
-            let strip = stack(vec![
-                super::gallery::cover(art, Length::Fill, height - 4., 8.),
-                overlay.into(),
-            ]).width(Length::Fill).height(height - 4.).clip(true);
-            Some(button::custom(strip)
+            let picture = super::gallery::postcard(preset, art, tile - 4., height - 4., missing, None);
+            Some(button::custom(picture)
                 .class(tile_style(selected, self.settings_accent()))
+                .selected(selected)
                 .id(cosmic::widget::Id::new(format!("appearance-look-{id}")))
                 .name(format!("Preview {}. {caption}", preset.profile.name))
-                .width(w)
+                .width(Length::Fill)
                 .padding(2)
                 .on_press(self.look_action(id))
                 .into())
         });
-        let gallery: Element<_> = if alongside.is_some() {
-            column::with_children(tiles).spacing(8).into()
-        } else {
-            row::with_children(tiles).spacing(10).wrap().vertical_spacing(10).into()
-        };
+        let gallery = cosmic::iced::widget::Grid::with_children(tiles)
+            .columns(columns)
+            .height(Length::Shrink)
+            .spacing(gap)
+            .into();
         column::with_children(vec![
             split(
                 text::heading("Try a look").size(16).into(),

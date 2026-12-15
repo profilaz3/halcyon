@@ -20,6 +20,10 @@ fn composition(id: &str) -> Element<'static, Message> {
     let preset = preset(id).unwrap();
     let mut config = preset_config(&Config::default(), &preset);
     let (widget, position, size) = match id {
+        "blue-orbit" => (Widget::Music, [35., 118.], [317., 118.]),
+        "rose-silk" => (Widget::Calendar, [71., 93.], [250., 151.]),
+        "inkstone" => (Widget::Clock, [54., 119.], [230., 117.]),
+        "lemon-coast" => (Widget::Weather, [24., 59.], [326., 160.]),
         "racing-orange" => (Widget::Weather, [309., 85.], [287., 177.]),
         "tidal-jade" => (Widget::Clock, [352., 136.], [225., 110.]),
         "dune-paper" => (Widget::Calendar, [335., 99.], [252., 143.]),

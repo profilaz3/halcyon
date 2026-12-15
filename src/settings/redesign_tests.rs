@@ -855,8 +855,10 @@ fn setups_collection_comparison_and_keyboard_back_are_local_and_reachable() {
             &cosmic::Theme::dark(),
             &format!("setups-explore-{}", size.width),
         );
-        let first = native.bounds(app.settings_view(), "preset-racing-orange");
-        let second = native.bounds(app.settings_view(), "preset-tidal-jade");
+        let [first, second] = [0, 1].map(|i| {
+            let id = crate::desktop::profiles::STARTER_THEMES[i];
+            native.bounds(app.settings_view(), &format!("preset-{id}"))
+        });
         assert!(
             second.x > first.x + first.width && first.y == second.y,
             "two real cards fit: {first:?}/{second:?}"

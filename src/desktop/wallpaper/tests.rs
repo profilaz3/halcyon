@@ -960,3 +960,23 @@ fn unsupported_display_list_is_not_previewed_as_shared() {
     store.apply(&plan.patch).unwrap();
     assert_eq!(fixture.read(NAMESPACE, BACKGROUNDS).unwrap(), list);
 }
+
+#[test]
+fn bundled_preview_ink_agrees_with_the_installed_wallpapers() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/wallpapers");
+    let mut differences = Vec::new();
+    for (stem, _) in BUNDLED {
+        let path = bundled_path(&dir, stem);
+        let media::Preview::Ready(image) = media::thumbnail(&path) else {
+            panic!("could not load {stem}");
+        };
+        let light = automatic::light(&palette::from_pixels(&image));
+        if light != bundled_light(stem) {
+            differences.push((stem, light));
+        }
+    }
+    assert!(
+        differences.is_empty(),
+        "preview contrast differs for {differences:?}"
+    );
+}

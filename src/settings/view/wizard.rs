@@ -422,7 +422,7 @@ impl Settings {
             words(
                 match step {
                     Screen::Look => {
-                        "A look pairs your wallpaper and widgets with light or dark mode and a COSMIC accent. Adjust the dock, panel and widgets next."
+                        "Keep your desktop or start with a setup. You can fine-tune it before applying."
                     }
                     Screen::Bars => "Keep your current dock and panel, or pick a new style.",
                     Screen::Widgets | Screen::Arrange | Screen::Weather => {
@@ -644,32 +644,19 @@ impl Settings {
     }
 
     fn wizard_looks<'a>(&'a self, wizard: &'a Wizard) -> Element<'a, Message> {
-        let mut looks: Vec<&Preset> = self
-            .profiles
-            .presets()
-            .iter()
-            .filter(|preset| {
-                preset.id != crate::desktop::profiles::CLEAN && !preset.profile.appearance_only
-            })
-            .collect();
-        // Keep the familiar starters first, then show the four themes before
-        // the longer setup catalogue. The order stays fixed across resizes.
-        looks.sort_by_key(|preset| match preset.id {
-            "halcyon" | "calm" | "evening" => 0,
-            "violet-hour" => 1,
-            id => crate::desktop::profiles::STARTER_THEMES
-                .iter()
-                .position(|&theme| theme == id)
-                .map_or(usize::MAX, |index| index + 2),
-        });
-        // Explicit tracks stay aligned even when rounding or the scrollbar
-        // costs the last pixel. A wrapping row used to lose an entire column.
+        use crate::desktop::profiles::STARTER_THEMES;
+        const SETUPS: [&str; 3] = ["halcyon", "calm", "evening"];
+        let presets = self.profiles.presets();
+        let find = |id: &&'static str| presets.iter().find(|preset| preset.id == *id);
         let width = self.wizard_inner_width();
-        let columns = ((width + 12.) / 226.).floor().clamp(1., 5.) as usize;
-        let by_width = ((width - (columns - 1) as f32 * 12.) / columns as f32 - 14.) * 9. / 16.;
-        let thumb_height = by_width
-            .min((self.window.height - 340.) / 2.)
-            .clamp(100., 164.);
+        // Four columns keep both groups on full rows, across laptop and desktop sizes.
+        // Keep each button in one Grid so a resize never moves its Iced state between parents.
+        let columns = ((width + 10.) / 170.).floor().clamp(1., 4.) as usize;
+        let card_width = (width - (columns - 1) as f32 * 10.) / columns as f32;
+        let small = card_width < 214.;
+        let thumb_height = ((card_width - 14.) * 9. / 16.)
+            .min((self.window.height - 382.) * 0.5)
+            .clamp(80., 150.);
         let tile = |preset: Option<&'a Preset>| -> Element<'a, Message> {
             let selected = wizard.look == preset.map(|p| p.id);
             let (id, name, description, picture, action) = match preset {
@@ -683,13 +670,17 @@ impl Settings {
                 None => (
                     "current",
                     "My current desktop",
-                    "Keep my wallpaper and widgets",
+                    if small {
+                        "Keep all my settings"
+                    } else {
+                        "Keep my wallpaper and widgets"
+                    },
                     self.wizard_current_thumbnail(thumb_height),
                     Step::KeepCurrent,
                 ),
             };
             let title = text::body(name.to_string())
-                .size(14)
+                .size(if small { 13 } else { 14 })
                 .font(cosmic::font::semibold());
             let body = column::with_children(vec![
                 picture,
@@ -724,15 +715,95 @@ impl Settings {
                 .on_press(go(action))
                 .into()
         };
-        // Keep every button a child of the same grid. Regrouping them
-        // under new rows on a live resize can strand Iced's named state
-        // in the old row and panic the next time the button draws.
-        let tiles = std::iter::once(tile(None)).chain(looks.into_iter().map(|p| tile(Some(p))));
-        cosmic::iced::widget::Grid::with_children(tiles)
-            .columns(columns)
-            .height(Length::Shrink)
+        let grid = |tiles: Vec<Element<'a, Message>>| -> Element<'a, Message> {
+            cosmic::iced::widget::Grid::with_children(tiles)
+                .columns(columns)
+                .height(Length::Shrink)
+                .spacing(10)
+                .into()
+        };
+        let first = std::iter::once(tile(None))
+            .chain(SETUPS.iter().filter_map(find).map(|p| tile(Some(p))));
+        // At 820 × 552, trade only the two material captions for more art.
+        // The picker still announces the material and any missing wallpaper.
+        let theme_height = ((self.window.height.min(CARD_HEIGHT) - thumb_height - 350.) / 2.)
+            .floor()
+            .clamp(60., (card_width * 9. / 16.).clamp(95., 147.));
+        let themes = STARTER_THEMES.iter().filter_map(find).map(|preset| {
+            let id = preset.id;
+            let selected = wizard.look == Some(id);
+            let Some(art) = super::profiles::bundled_name(&preset.profile)
+                .and_then(super::profiles::bundled_handle)
+            else {
+                return tile(Some(preset));
+            };
+            let missing = self.profiles.picture_missing(id);
+            let note = if missing {
+                super::profiles::PICTURE_MISSING
+            } else {
+                crate::desktop::profiles::occasion(id)
+            };
+            let picture = super::gallery::postcard(
+                preset,
+                art,
+                card_width - 4.,
+                theme_height - 4.,
+                missing,
+                (theme_height >= 81. || missing).then_some(note),
+            );
+            let choice = container(picked(selected))
+                .align_right(Length::Fill)
+                .padding(7);
+            let body = cosmic::iced::widget::stack([picture, choice.into()])
+                .width(Length::Fill)
+                .height(theme_height - 4.);
+            button::custom(body)
+                .name(preset.profile.name.clone())
+                .description(format!("Keeps layout. {note}"))
+                .id(cosmic::widget::Id::new(format!("wizard-look-{id}")))
+                .class(super::profiles::tile_style(
+                    selected,
+                    self.settings_accent(),
+                ))
+                .selected(selected)
+                .padding(2)
+                .width(Length::Fill)
+                .on_press(go(Step::Look(id)))
+                .into()
+        });
+        let more = presets
+            .iter()
+            .filter(|p| {
+                !SETUPS.contains(&p.id)
+                    && !STARTER_THEMES.contains(&p.id)
+                    && p.id != crate::desktop::profiles::CLEAN
+                    && !p.profile.appearance_only
+            })
+            .map(|p| tile(Some(p)));
+        let heading = |name: &'static str, hint: &'static str| -> Element<'a, Message> {
+            row::with_children(vec![
+                text::heading(name).size(16).into(),
+                words(hint, 13., SOFT),
+            ])
+            .align_y(Alignment::Center)
             .spacing(12)
             .into()
+        };
+        column::with_children(vec![
+            grid(first.collect()),
+            heading(
+                "Desktop themes",
+                "Change the wallpaper and colors. Keep your layout.",
+            ),
+            grid(themes.collect()),
+            heading(
+                "More setups",
+                "Try a different arrangement of widgets, dock and panel.",
+            ),
+            grid(more.collect()),
+        ])
+        .spacing(12)
+        .into()
     }
 
     /// Keep the bars, or change them with the same rows as Settings, beside
@@ -740,6 +811,9 @@ impl Settings {
     fn wizard_bars<'a>(&'a self, wizard: &'a Wizard) -> Element<'a, Message> {
         let bars = wizard.bars;
         let keep = wizard.keep_bars && !wizard.has_bar_choices();
+        let starter = wizard
+            .look
+            .is_some_and(|id| crate::desktop::profiles::STARTER_THEMES.contains(&id));
         let source = wizard.look.and_then(|id| {
             let preset = self.profiles.presets().iter().find(|p| p.id == id)?;
             (preset.profile.panel.is_some() || preset.profile.dock.is_some())
@@ -755,7 +829,9 @@ impl Settings {
                     "wizard-bars-keep".into(),
                 ),
                 (
-                    if source.is_some() {
+                    if starter {
+                        "Match theme colors"
+                    } else if source.is_some() {
                         "Use look and edit"
                     } else {
                         "Customize"
@@ -777,6 +853,9 @@ impl Settings {
             ));
             controls.push(words(
                 match source {
+                    Some(name) if starter => format!(
+                        "Match {name} to use its colors and transparency. Your apps and layout stay in place."
+                    ),
                     Some(name) => format!(
                         "You can also preview the bars from {name} and adjust them before applying."
                     ),
@@ -925,7 +1004,7 @@ impl Settings {
     /// The dock and panel as the wizard's choices would leave them: the
     /// desktop's own bars, the chosen look's bar style on top, then this
     /// step's choices. Kept bars stay exactly as they are.
-    pub(super) fn wizard_bar_drafts(&self, wizard: &Wizard) -> Vec<PanelDraft> {
+    pub(in crate::settings) fn wizard_bar_drafts(&self, wizard: &Wizard) -> Vec<PanelDraft> {
         let installed = self.desktop.islands.installation.installed();
         let preset = wizard
             .look
@@ -934,7 +1013,15 @@ impl Settings {
             .into_iter()
             .filter_map(|kind| {
                 let draft = self.desktop.draft(kind)?.clone();
-                Some(wizard.preview_bar(draft, preset, installed))
+                let mut bar = wizard.preview_bar(draft, preset, installed);
+                if !wizard.keep_bars
+                    && let Some(preset) = preset
+                {
+                    // Resolve the actual variant for this picture only. Persisting
+                    // RGB instead would break COSMIC's choice of applet ink.
+                    super::profiles::preview_bar_color(&mut bar, &preset.profile);
+                }
+                Some(bar)
             })
             .collect()
     }
@@ -949,7 +1036,14 @@ impl Settings {
             return self.config.clone();
         };
         preset.profile.widget_layout = None;
-        super::profiles::preset_config(&self.config, &preset)
+        if crate::desktop::profiles::STARTER_THEMES.contains(&preset.id) {
+            crate::desktop::profiles::fit_starter_glass(&mut preset, &self.config);
+        }
+        let mut config = super::profiles::preset_config(&self.config, &preset);
+        if self.profiles.picture_missing(preset.id) {
+            config.appearance.wallpaper_light = self.config.appearance.wallpaper_light;
+        }
+        config
     }
 
     /// The wallpaper setup shows: the chosen look's, else the desktop's.

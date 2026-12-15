@@ -103,6 +103,17 @@ fn search_previews_the_named_look_and_back_restores_the_previous_choice() {
 }
 
 // Hover names each part. A single click opens it at either size.
+fn install_starter_pictures(pictures: &std::path::Path) {
+    let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/wallpapers");
+    std::fs::create_dir_all(pictures).unwrap();
+    for id in crate::desktop::profiles::STARTER_THEMES {
+        let profile = crate::desktop::profiles::preset(id).unwrap().profile;
+        let stem = view::profiles::bundled_name(&profile).unwrap();
+        let file = format!("{stem}.jpg");
+        std::fs::copy(assets.join(&file), pictures.join(file)).unwrap();
+    }
+}
+
 #[test]
 fn home_picture_picks_parts_and_opens_their_pages() {
     use crate::desktop::panels::PanelKind;
@@ -123,12 +134,7 @@ fn home_picture_picks_parts_and_opens_their_pages() {
     let store = crate::desktop::DesktopStore::from_env().unwrap();
     let pictures = crate::desktop::wallpaper::bundled_dir(&store);
     assert!(pictures.starts_with(&root));
-    std::fs::create_dir_all(&pictures).unwrap();
-    for file in ["racing-orange.jpg", "halcyon-calm.jpg", "halcyon-paper.jpg", "halcyon-evening.jpg"] {
-        let asset = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/wallpapers").join(file);
-        std::fs::copy(asset, pictures.join(file)).unwrap();
-    }
-
+    install_starter_pictures(&pictures);
     let (mut app, task) = Settings::init(Core::default(), Page::Home);
     settle_settings(&mut app, task);
     for id in crate::desktop::profiles::STARTER_THEMES {
@@ -166,7 +172,13 @@ fn home_picture_picks_parts_and_opens_their_pages() {
         assert!(native.try_bounds(app.settings_view(), "home-detail").is_none());
         for id in crate::desktop::profiles::STARTER_THEMES {
             let b = native.bounds(app.settings_view(), &format!("appearance-look-{id}"));
-            assert!(b.width > 40. && b.x + b.width <= size.width, "{tag} {id}: {b:?}");
+            assert!(
+                b.width >= 96.
+                    && b.height >= 44.
+                    && b.x + b.width <= size.width
+                    && b.y + b.height <= size.height,
+                "{tag} {id}: {b:?}"
+            );
         }
         for id in ["home-style", "home-material", "home-accent"] {
             let b = native.bounds(app.settings_view(), id);
@@ -1188,13 +1200,7 @@ fn home_drag_and_hold_to_compare_use_the_actual_arrangement() {
     let store = crate::desktop::DesktopStore::from_env().unwrap();
     let pictures = crate::desktop::wallpaper::bundled_dir(&store);
     assert!(pictures.starts_with(&root));
-    std::fs::create_dir_all(&pictures).unwrap();
-    for file in ["racing-orange.jpg", "halcyon-calm.jpg", "halcyon-paper.jpg", "halcyon-evening.jpg"] {
-        let asset = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("assets/wallpapers")
-            .join(file);
-        std::fs::copy(asset, pictures.join(file)).unwrap();
-    }
+    install_starter_pictures(&pictures);
     let (mut app, initial) = Settings::init(Core::default(), Page::Home);
     settle_settings(&mut app, initial);
     let size = Size::new(1280., 800.);

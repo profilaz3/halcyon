@@ -706,7 +706,7 @@ impl Settings {
             && let Some(name) = editor.profile().and_then(bundled_name)
             && crate::desktop::wallpaper::bundled_name(name).is_some()
         {
-            config.appearance.wallpaper_light = name == "halcyon-paper";
+            config.appearance.wallpaper_light = crate::desktop::wallpaper::bundled_light(name);
         }
         let accent = config.palette().accent;
         let mut bars = preview.bars.clone();
@@ -1105,7 +1105,8 @@ impl Settings {
         // Family specimens stay legible while the actual selection's backdrop
         // is loading or changing. The larger preview uses the planned desktop.
         if let Some(family) = crate::desktop::profiles::themes::family(&preset.profile) {
-            config.appearance.wallpaper_light = family == crate::desktop_theme::Family::Paper;
+            config.appearance.wallpaper_light = bundled_name(&preset.profile)
+                .map_or_else(|| family.light(), crate::desktop::wallpaper::bundled_light);
         }
         config
     }
@@ -1333,22 +1334,26 @@ impl Settings {
                 ((self.tile_width() - 24.) * 9. / 16.).round()
             },
         );
-        let mut parts = vec![
-            thumbnail.into(),
-            row::with_children(vec![
-                container(line(
-                    preset.profile.name.clone(),
-                    if self.page == Page::Themes { 15. } else { 20. },
-                    FG,
-                ))
-                .width(Length::Fill)
-                .into(),
-                label(if selected { "✓" } else { "" }, 12., self.settings_accent()),
-            ])
+        let mut title = row::with_children(Vec::with_capacity(3))
+            .push(
+                container(
+                    text::body(preset.profile.name.clone())
+                        .size(if self.page == Page::Themes { 15 } else { 17 })
+                        .font(cosmic::font::semibold()),
+                )
+                .width(Length::Fill),
+            )
             .spacing(6)
-            .align_y(Alignment::Center)
-            .into(),
-        ];
+            .align_y(Alignment::Center);
+        if selected {
+            title = title.push(label("✓", 14., self.settings_accent()));
+        } else if self.page != Page::Themes
+            && crate::desktop::profiles::STARTER_THEMES.contains(&preset.id)
+            && let Some(colors) = super::gallery::starter_palette(preset)
+        {
+            title = title.push(super::gallery::palette_dots(colors, 13));
+        }
+        let mut parts = vec![thumbnail, title.into()];
         if self.page != Page::Themes {
             // The look applied last says so instead of its occasion, and
             // one whose picture isn't installed says that.
@@ -2787,7 +2792,10 @@ impl Settings {
             split(text::heading(title).into(), label(hint, 13., MUTED))
         };
         column::with_children(vec![
-            section("Keep your layout", "New wallpaper, colors and finishes"),
+            section(
+                "Desktop themes",
+                "New wallpaper, colors and finishes · Keeps your layout",
+            ),
             gallery(STARTER_THEMES.to_vec()),
             cosmic::widget::space().height(4).into(),
             section("Desktop setups", "Can rearrange widgets, dock and panel"),

@@ -40,7 +40,7 @@ pub(super) fn fill<'a>(
         }
     }))
 }
-fn swatch<'a>(value: Color, size: u16) -> Element<'a, Message> {
+pub(super) fn swatch<'a>(value: Color, size: u16) -> Element<'a, Message> {
     fill(
         cosmic::iced::widget::space()
             .width(size)

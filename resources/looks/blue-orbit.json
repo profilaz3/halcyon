@@ -1,0 +1,65 @@
+{
+  "format": "desktop-cards-profile",
+  "version": 26,
+  "name": "Blue Orbit",
+  "description": "Blue crystal over midnight, with icy highlights and deep navy bars.",
+  "dock": {
+    "background": "Dark",
+    "opacity": 0.76
+  },
+  "panel": {
+    "background": "Dark",
+    "opacity": 0.83
+  },
+  "wallpaper": {
+    "background": {
+      "source": {
+        "bundled": "blue-orbit"
+      },
+      "fit": "fill"
+    }
+  },
+  "widget_style": {
+    "theme": "ocean",
+    "appearance": {
+      "family": "dark_glass",
+      "accent": [128, 204, 255],
+      "color_source": "custom",
+      "color_policy": "custom",
+      "wallpaper_colors": false,
+      "wallpaper_light": false,
+      "surface": "panel",
+      "opacity": 40,
+      "corner_radius": 22,
+      "border_opacity": 11
+    },
+    "rain": {
+      "enabled": true,
+      "effect": "lens",
+      "glass": {
+        "mode": "crystal",
+        "blur": 2,
+        "frost": 0,
+        "tint": 6,
+        "color": null,
+        "opacity": 40
+      }
+    }
+  },
+  "appearance": {
+    "dark": {
+      "accent": "#80CCFF",
+      "background": "#0D1427",
+      "primary": "#16213C",
+      "secondary": "#202F50",
+      "outline": "#548BED"
+    },
+    "light": {
+      "accent": "#154CBB",
+      "background": "#F1F5FF",
+      "primary": "#E3EBFF",
+      "secondary": "#D3DFFB",
+      "outline": "#3861BD"
+    }
+  }
+}

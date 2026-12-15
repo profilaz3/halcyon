@@ -661,6 +661,7 @@ fn finishing_keeps_the_look_and_skip_leaves_the_desktop_alone() {
 
     let (mut app, mut native) = open(size);
     click(&mut app, &mut native, "wizard-start");
+    reveal(&mut app, &mut native, "wizard-look-focus");
     click(&mut app, &mut native, "wizard-look-focus");
     for _ in 0..3 {
         click(&mut app, &mut native, "wizard-next");
@@ -2460,7 +2461,7 @@ fn on03_look_names_style_and_accent(size: Size) {
     assert_eq!(step(&app), wizard::Step::Look);
     native.text_bounds(
         app.settings_view(),
-        "A look pairs your wallpaper and widgets with light or dark mode and a COSMIC accent. Adjust the dock, panel and widgets next.",
+        "Keep your desktop or start with a setup. You can fine-tune it before applying.",
     );
     reveal(&mut app, &mut native, "wizard-look-calm");
     click(&mut app, &mut native, "wizard-look-calm");
@@ -2790,6 +2791,7 @@ fn h6_apply_starts_the_widgets_and_closing_the_ending_finishes_setup() {
             startup: false,
         };
         click(app, native, "wizard-start");
+        reveal(app, native, &format!("wizard-look-{look}"));
         click(app, native, &format!("wizard-look-{look}"));
         for _ in 0..3 {
             click(app, native, "wizard-next");
@@ -2867,6 +2869,10 @@ fn switching_looks_replaces_only_automatic_widget_choices() {
     for (id, wallpaper) in [
         ("racing-orange", "racing-orange"),
         ("tidal-jade", "halcyon-calm"),
+        ("blue-orbit", "blue-orbit"),
+        ("rose-silk", "rose-silk"),
+        ("inkstone", "inkstone"),
+        ("lemon-coast", "lemon-coast"),
         ("dune-paper", "halcyon-paper"),
         ("violet-hour", "halcyon-evening"),
     ] {
@@ -3009,24 +3015,35 @@ fn first_use_surfaces_themes_that_preserve_layout_and_names_the_bar_source() {
         let footer = native.bounds(app.settings_view(), "wizard-next");
         for &id in &crate::desktop::profiles::STARTER_THEMES {
             let card = native.bounds(app.settings_view(), &format!("wizard-look-{id}"));
-            if w > 820. || matches!(id, "violet-hour" | "racing-orange") {
-                assert!(card.y + card.height <= footer.y, "{id} at {w}: {card:?}");
-            }
+            assert!(
+                card.height >= 56. && card.y >= 0. && card.y + card.height <= footer.y,
+                "{id} at {w}: {card:?} above {footer:?}"
+            );
         }
         assert!(native.overflowing_text(app.settings_view()).is_empty());
     }
     click(&mut app, &mut native, "wizard-look-violet-hour");
-    native.text_bounds(app.settings_view(), "Keeps layout · Prism glass");
+    native.text_bounds(app.settings_view(), "Violet Hour");
     assert_eq!(app.wizard.as_ref().unwrap().widgets.active(), active);
     click(&mut app, &mut native, "wizard-next");
     assert!(app.wizard.as_ref().unwrap().keep_bars);
-    native.text_bounds(app.settings_view(), "Use look and edit");
+    native.text_bounds(app.settings_view(), "Match theme colors");
     click(&mut app, &mut native, "wizard-bars-custom");
     native.text_bounds(
         app.settings_view(),
         "Violet Hour · Preview with your choices",
     );
     assert!(!app.wizard.as_ref().unwrap().keep_bars);
+    let drafts = app.wizard_bar_drafts(app.wizard.as_ref().unwrap());
+    assert_eq!(drafts.len(), 2);
+    for bar in drafts {
+        let Some(crate::desktop::panels::Background::Color(rgb)) =
+            bar.background().known().cloned()
+        else {
+            panic!("the preview did not use Violet Hour");
+        };
+        assert_eq!(rgb.map(|v| (v * 255.).round() as u8), [0x1B, 0x18, 0x25]);
+    }
     assert_eq!(wizard::widgets::raw().unwrap(), before);
     assert_eq!(user(DOCK, "opacity"), None);
     native.capture(app.settings_view(), &cosmic::Theme::dark(), "violet-bars");
@@ -3048,9 +3065,15 @@ fn maximized_setup_centers_the_preview_and_keeps_the_actions_together() {
     assert!((sheet.center().x - full.width / 2.).abs() < 1.);
     assert!(sheet.height <= 840. && sheet.width >= 1200., "{sheet:?}");
     let first = native.bounds(app.settings_view(), "wizard-look-current");
-    let fifth = native.bounds(app.settings_view(), "wizard-look-violet-hour");
-    assert_eq!(first.y, fifth.y, "large gallery lost a column");
-    assert!(sheet.contains(fifth.center()));
+    let fourth = native.bounds(app.settings_view(), "wizard-look-evening");
+    let theme = native.bounds(app.settings_view(), "wizard-look-blue-orbit");
+    assert_eq!(first.y, fourth.y, "large gallery lost a column");
+    assert!(fourth.x + fourth.width > sheet.x + sheet.width - 60.);
+    assert!(
+        theme.y > fourth.y + fourth.height,
+        "themes have their own group"
+    );
+    assert!(sheet.contains(theme.center()));
     click(&mut app, &mut native, "wizard-look-evening");
     let next = native.bounds(app.settings_view(), "wizard-next");
     for name in ["looks", "bars", "widgets", "review"] {
@@ -3104,7 +3127,7 @@ fn first_run_uses_the_full_gallery_and_keeps_both_switches_above_apply() {
         return;
     }
     seed_desktop();
-    for (width, height, cols) in [(820., 552., 3), (1024., 674., 4), (1280., 752., 4)] {
+    for (width, height) in [(820., 552.), (1024., 674.), (1280., 752.)] {
         let (mut app, mut native) = open(Size::new(width, height));
         let art = native.bounds(app.settings_view(), "wizard-welcome-art");
         for id in ["wizard-start", "wizard-leave"] {
@@ -3121,14 +3144,7 @@ fn first_run_uses_the_full_gallery_and_keeps_both_switches_above_apply() {
         );
         click(&mut app, &mut native, "wizard-start");
         let first = native.bounds(app.settings_view(), "wizard-look-current");
-        let last = native.bounds(
-            app.settings_view(),
-            if cols == 3 {
-                "wizard-look-calm"
-            } else {
-                "wizard-look-evening"
-            },
-        );
+        let last = native.bounds(app.settings_view(), "wizard-look-evening");
         assert_eq!(first.y, last.y, "gallery lost a column at {width}");
         assert!(
             last.x + last.width > width - 147.,

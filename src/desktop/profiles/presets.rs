@@ -350,7 +350,7 @@ fn record(look: &Look) -> Value {
                 // Ink for text on the picture: only Paper's picture is
                 // light (a light look may sit on a dark one).
                 "appearance": {"accent": look.seed, "wallpaper_colors": true,
-                    "wallpaper_light": look.wallpaper == "halcyon-paper"},
+                    "wallpaper_light": crate::desktop::wallpaper::bundled_light(look.wallpaper)},
                 // A see-through At a glance (on a panel over a light
                 // wallpaper, where light text wouldn't read), and a system
                 // monitor that shows only what every computer has.
@@ -678,6 +678,10 @@ fn accent_name([r, g, b]: [u8; 3]) -> &'static str {
 /// Short, purpose-led labels for the setup browser; stable IDs are internal.
 pub fn occasion(id: &str) -> &'static str {
     match id {
+        "blue-orbit" => "Crystal & cobalt",
+        "rose-silk" => "Frost & rose",
+        "inkstone" => "Smoke & silver",
+        "lemon-coast" => "Porcelain & sea",
         "racing-orange" => "Graphite & orange",
         "tidal-jade" => "Frosted sea glass",
         "dune-paper" => "Paper & copper",
@@ -714,7 +718,16 @@ const CLEAN_RECORD: &str = r##"{
 }"##;
 
 /// Coordinated looks on Home, in display order. All keep the existing layout.
-pub const STARTER_THEMES: [&str; 4] = ["racing-orange", "tidal-jade", "dune-paper", "violet-hour"];
+pub const STARTER_THEMES: [&str; 8] = [
+    "blue-orbit",
+    "rose-silk",
+    "inkstone",
+    "lemon-coast",
+    "racing-orange",
+    "tidal-jade",
+    "dune-paper",
+    "violet-hour",
+];
 
 /// The built-in presets in display order: the starter looks, then the
 /// quick switch. Pure data: no files are read.
@@ -2515,7 +2528,7 @@ mod tests {
                 assert!(bar.colors_only(), "{id}");
                 // A custom RGB background keeps the system foreground, which
                 // may disappear after switching COSMIC between day and night.
-                let expected = if id == "dune-paper" {
+                let expected = if matches!(id, "dune-paper" | "rose-silk" | "lemon-coast") {
                     crate::desktop::panels::Background::Light
                 } else {
                     crate::desktop::panels::Background::Dark
@@ -2562,6 +2575,10 @@ mod tests {
                     "tidal-jade" => (Some(GlassMode::Frosted), (40, 22, 10)),
                     "violet-hour" => (Some(GlassMode::Prism), (32, 20, 9)),
                     "racing-orange" => (Some(GlassMode::Smoked), (56, 14, 16)),
+                    "blue-orbit" => (Some(GlassMode::Crystal), (40, 22, 11)),
+                    "rose-silk" => (Some(GlassMode::Frosted), (68, 26, 12)),
+                    "inkstone" => (Some(GlassMode::Smoked), (44, 14, 13)),
+                    "lemon-coast" => (None, (100, 28, 23)),
                     "dune-paper" => (None, crate::desktop_theme::Family::Paper.geometry()),
                     _ => unreachable!(),
                 };
