@@ -7,7 +7,7 @@ You make it in the Look studio, export it, drop the file in, and build.
 
 ## 1. Make a look in Look studio
 
-1. Open **Appearance → Themes → Create a look…** to start from your desktop.
+1. Open **Appearance → Edit theme → Create a look…** to start from your desktop.
    **Resume look** takes you back to unfinished work. For a blank canvas,
    open **Appearance → Browse & save looks → Create a look… → A blank look**.
    To adapt a built-in desktop setup, open it and choose
@@ -113,6 +113,26 @@ the tests fail on, a file that:
 
 `resources/looks/harbor.json` is a complete example.
 
+### Offering a look on Home
+
+**Desktop themes** is a selection of looks that preserve the existing layout.
+Use [Blue Orbit](../resources/looks/blue-orbit.json) as a reference. Choose
+the wallpaper, widget finish, appearance and the two bars. Limit each bar
+to background and opacity. Leave applets, edges, widget positions, weather
+locations and shortcuts with the person who set them up.
+
+The display order lives in [STARTER_THEMES](../src/desktop/profiles/presets.rs).
+The first four also appear as shortcuts on Appearance. Give each wallpaper
+a quiet area for text, a thumbnail and a light or dark classification. Check
+the latter against the real image. Use the [native cover renderer](../src/settings/view/profiles/cover_capture.rs)
+for the example layout. Its sample widgets and pins are confined to the
+example. Home and Review should show the person's own arrangement.
+
+Check a light to dark switch and its reverse. Try a finish with a lens
+followed by a solid one. Apply, then use Changes to undo. Check that the
+original materials and bar geometry come back. See the [desktop captures
+and checks](screenshots/studio/README.md).
+
 ## Editing a shipped look
 
 Select it on Looks and choose **Edit a copy in studio…**. Change what you
@@ -124,11 +144,11 @@ copy the new file over the old one in `resources/looks/`.
 A theme holds the appearance part of a look. It includes a widget style,
 its colors, dock and panel settings and the COSMIC light and dark palettes.
 Built-in themes ship as data files in `resources/themes/` and appear under
-**Appearance → Themes → Color palettes**. Choosing one applies the saved
+**Appearance → Edit theme → Color palettes**. Choosing one applies the saved
 colors and bar settings.
 
 1. Choose the style, colors, mode, dock and panel settings you want.
-   Go to **Appearance → Themes** and select **Save current style…** under
+   Go to **Appearance → Edit theme** and select **Save current style…** under
    **Your saved styles**. Saved themes are files in
    `$XDG_DATA_HOME/halcyon/profiles/`.
 2. Copy it to `resources/themes/<id>.json`. The file name is the theme's

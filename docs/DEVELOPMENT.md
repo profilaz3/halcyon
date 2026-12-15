@@ -7,7 +7,7 @@
 > [packaging/README.md](../packaging/README.md) is authoritative. Test with
 > the serial commands in [Build and development](#build-and-development).
 
-How Halcyon (formerly Desktop Cards; the code and paths still use that name until the rename) is built and how its parts work. For what it is and how to install it, see the [README](../README.md). It ships thirteen wallpapers: seven Halcyon scenes and six procedural palette gradients (see [ASSETS.md](../ASSETS.md)).
+How Halcyon (formerly Desktop Cards; the code and paths still use that name until the rename) is built and how its parts work. For what it is and how to install it, see the [README](../README.md). The [wallpaper catalog](../src/desktop/wallpaper/mod.rs) includes 22 images. See [ASSETS.md](../ASSETS.md) for their sources.
 
 The [desktop experience tracker](DESKTOP-EXPERIENCE.md) covers editing widgets, appearance, Home, the Activity island, recovery and motion. It includes a walkthrough, native screenshots and the checks for each feature.
 
@@ -19,7 +19,7 @@ Each widget has its own refresh interval in Settings. Defaults are three seconds
 
 Open **Halcyon** from the launcher or run `halcyon --settings` from a development build. First launch offers **Get started** and **Set up later**. The four steps cover the look, dock and panel, widgets and a final review. The usage sharing switch takes effect immediately. Review the rest of the setup before you apply it. If you choose **Set up later**, Home keeps a reminder. **Hide reminder** removes it. You can always reopen guided setup from Widgets.
 
-To try a theme on the first run, pick **Violet Hour**, **Racing Orange**, **Tidal Jade** or **Dune Paper**. These cards say **Keeps layout**. You can still choose widgets in step three. On **Dock and panel**, **Keep mine** leaves the bar settings alone. **Use look and edit** starts with the selected style and lets you change details such as corners and dock visibility. **Auto-hide** reveals the dock at the edge. **Hide if covered** keeps it visible until a window covers it. A matching COSMIC color scheme may also affect apps and bars that follow system colors.
+On first launch, **Desktop themes** offers eight ways to change the colors and wallpaper while keeping your layout. [Compare four of them on one desktop](screenshots/studio/README.md). On **Dock and panel**, **Keep mine** leaves your bar settings alone. **Match theme colors** starts with matching colors and opacity. You can refine bar settings there and choose widgets in step three. For a full desktop setup the corresponding option is **Use look and edit**. **Auto-hide** reveals the dock at the edge. **Hide if covered** keeps it visible until a window covers it. A matching COSMIC color scheme may also affect apps and bars that follow system colors.
 
 Have two screens? On **Your widgets**, choose a **Preview display** to see what would appear there. To move the selected widgets, choose **Move selected widgets here**, then review the layout before applying it.
 
@@ -42,7 +42,7 @@ Back and Alt+Left return to the previous destination. Press Ctrl+F to find a con
 
 ### Shared desktop themes
 
-Open **Appearance → Themes** (`halcyon --settings themes`). Style and palette choices on this screen apply immediately and offer Undo. To preview a coordinated desktop, choose a starter on Home, hold to compare, then review each included part. To design a reusable one, choose **Create a look…**. Use **Resume look** to continue an unfinished draft. The [theme authoring guide](HANDCRAFTED-LOOKS.md) also explains how to start from a blank look or ship one with Halcyon. See the [design audit and walkthrough](DESIGN-AUDIT.md) for the tested paths and [native captures](screenshots/atelier/README.md).
+Open **Appearance → Edit theme** (`halcyon --settings themes`). Style and palette choices on this screen apply immediately and offer Undo. To preview a coordinated desktop, select a picture under **Try a look** on Home. **Show windows** adds sample windows. Use **Hold to compare** to check the original, then choose **Review changes** to pick which parts to apply. To design a reusable one, choose **Create a look…**. Use **Resume look** to continue an unfinished draft. The [theme authoring guide](HANDCRAFTED-LOOKS.md) also explains how to start from a blank look or ship one with Halcyon. See the [design audit and walkthrough](DESIGN-AUDIT.md) for the tested paths and [native captures](screenshots/atelier/README.md).
 
 **Appearance → Materials** controls the shared base and per-surface overrides. **Widget glass** controls refraction on widget surfaces. **Prism** is an optional static lens using a cached wallpaper. The dock, panel and Islands use native color, opacity and supported material highlights. **Match bars to widgets** pairs the bars’ light or dark tone and opacity with the widget finish. COSMIC supplies the colors. Your applets stay in place.
 

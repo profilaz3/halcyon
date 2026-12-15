@@ -1,6 +1,6 @@
 # Halcyon from first launch to a finished desktop
 
-[Compare the native screenshots](screenshots/atelier/README.md) · [Settings guide](DEVELOPMENT.md#settings) · [Design review](#final-design-review) · [Starter settings](#first-launch-from-the-extracted-package) · [Verification record](#verification-record)
+[New desktop themes on COSMIC 1.12](screenshots/studio/README.md) · [Compare the earlier native screenshots](screenshots/atelier/README.md) · [Settings guide](DEVELOPMENT.md#settings) · [Design review](#final-design-review) · [Starter settings](#first-launch-from-the-extracted-package) · [Verification record](#verification-record)
 
 ## Where to start
 
@@ -11,7 +11,7 @@ The biggest friction came from guessing which choices would move things, change 
 | Set up a new desktop | Get started → choose a look → bars → widgets → review | Try different setups before committing. The last step also explains startup and usage sharing. |
 | Change colors and wallpaper while keeping the layout | Home → try a look → hold to compare → Review changes | Uncheck the parts you want to keep. Violet Hour adds a plum and lilac palette and Prism glass. |
 | Preview a look with a keyboard | Ctrl+F → type Violet Hour → Enter | Enter compares. Tab reaches Review changes. Escape closes the preview. |
-| Design a reusable look | Appearance → Themes → Create a look… | Start with your desktop, change the glass, match the bars, then save a copy or review and apply. Separate widget finishes stay in charge. |
+| Design a reusable look | Appearance → Edit theme → Create a look… | Start with your desktop, change the glass, match the bars, then save a copy or review and apply. Separate widget finishes stay in charge. |
 | Tune the finish | Appearance → Materials → Widget glass | Compare real samples, try Music, Weather or Messages, and refine the selected finish. Widget lenses and native bar materials have different capabilities. |
 | Try the Activity island | Desktop → Activity island | Play with the sample before adding it. The panel host is a separate choice and may require signing in again. |
 | Check a monitor or recover a change | Widgets → Identify, or Changes → Undo | See which screen you are editing. Undo applies to the desktop change as a whole. |

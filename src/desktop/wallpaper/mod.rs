@@ -628,7 +628,7 @@ pub fn bundled_dir(store: &DesktopStore) -> PathBuf {
         None => crate::paths::backgrounds().unwrap_or_default(),
     }
 }
-/// The built-in wallpaper `name` (a 3840x2160 JPEG).
+/// Path to a bundled wallpaper. Ridge ships as PNG and the rest as JPEG.
 pub fn bundled_path(dir: &Path, name: &str) -> PathBuf {
     dir.join(format!(
         "{name}.{}",
@@ -639,7 +639,7 @@ pub fn bundled_path(dir: &Path, name: &str) -> PathBuf {
         }
     ))
 }
-/// The built-in wallpaper a path from an install before the rename names:
+/// Identify a bundled wallpaper from its path before the rename.
 /// `Desktop Cards/<name>-4k.png` or `-1080p.png` in the Pictures folder.
 fn legacy_bundled(path: &Path) -> Option<&'static str> {
     if path.parent()?.file_name()? != "Desktop Cards" {
