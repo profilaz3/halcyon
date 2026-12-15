@@ -799,12 +799,27 @@ impl PanelDraft {
             Output::Name(name) if name != output => return None,
             _ => {}
         }
-        let margin = self.margin().known().copied().unwrap_or(0);
         Some((
             *self.anchor().known()?,
-            self.size().known()?.thickness() + u32::from(margin),
+            self.size()
+                .known()?
+                .thickness()
+                .saturating_add(self.edge_padding()),
         ))
     }
+
+    /// The panel pads both sides of the applet row. Only a floating panel
+    /// also leaves a gap against the screen, even if a margin is stored.
+    pub(crate) fn edge_padding(&self) -> u32 {
+        let padding = self.padding().known().copied().unwrap_or(4);
+        let gap = if self.floating().known() == Some(&true) {
+            self.margin().known().copied().unwrap_or(0)
+        } else {
+            0
+        };
+        padding.saturating_mul(2).saturating_add(u32::from(gap))
+    }
+
     /// Whether any user or system value exists for this panel at all.
     pub fn installed(&self) -> bool {
         self.base
@@ -1462,6 +1477,40 @@ mod tests {
             fixture.user(DOCK, key, value);
         }
         fixture
+    }
+
+    #[test]
+    fn uneven_panel_padding_aligns_glass_with_the_usable_area() {
+        let fixture = live_like("glass-pad");
+        let store = fixture.store();
+        let mut panel = PanelDraft::load(&store, PanelKind::Panel).unwrap();
+        let mut dock = PanelDraft::load(&store, PanelKind::Dock).unwrap();
+        for (bar, edge, size, padding) in [
+            (&mut panel, Anchor::Top, PanelSize::XS, 2),
+            (&mut dock, Anchor::Bottom, PanelSize::M, 8),
+        ] {
+            bar.set_anchor(edge);
+            bar.set_size(size);
+            bar.set_padding(padding);
+            bar.set_floating(true);
+            bar.set_margin(8);
+            bar.set_autohide(AutoHide::Never);
+            bar.set_output(Output::All);
+        }
+        let edges = [
+            panel.reserves("DP-1").unwrap(),
+            dock.reserves("DP-1").unwrap(),
+        ];
+        assert_eq!(edges, [(Anchor::Top, 44), (Anchor::Bottom, 80)]);
+        assert_eq!(
+            crate::layout_state::usable_origin([1440., 900.], [1440., 776.], &edges),
+            Some([0., 44.])
+        );
+        panel.set_floating(false);
+        panel.set_margin(8);
+        assert_eq!(panel.reserves("DP-1"), Some((Anchor::Top, 36)));
+        panel.set_autohide(AutoHide::Always);
+        assert_eq!(panel.reserves("DP-1"), None);
     }
 
     #[test]

@@ -1267,8 +1267,7 @@ impl Wizard {
                     .cloned()
                     .unwrap_or(PanelSize::M)
                     .thickness() as f32
-                    + 2. * bar.padding().known().copied().unwrap_or(4) as f32
-                    + bar.margin().known().copied().unwrap_or(0) as f32;
+                    + bar.edge_padding() as f32;
                 self.bar_insets.push((
                     bar.output()
                         .known()
