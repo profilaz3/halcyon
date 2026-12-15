@@ -24,6 +24,10 @@ impl Settings {
         preview: Option<Element<'a, Message>>,
         sections: Vec<Element<'a, Message>>,
     ) -> Element<'a, Message> {
+        // Clock, Weather and Calendar can be sections of a single pane.
+        // The visible finish then belongs to Daily overview. Keep each
+        // standalone choice intact for when the group is switched off.
+        let host = self.config.widget_host(widget);
         let mut parts = vec![self.widget_heading(widget, title)];
         parts.extend(setup);
         if self.canvas_visible() {
@@ -40,21 +44,25 @@ impl Settings {
             );
         } else if let Some(preview) = preview {
             parts.push(
-                container(self.widget_preview_stage(widget, preview))
+                container(self.widget_preview_stage(host, preview))
                     .id(cosmic::widget::Id::new("desktop-scene"))
                     .width(Length::Fill)
                     .into(),
             );
         }
         parts.extend(sections);
-        let finish_name = self.inherited_finish(widget);
+        let finish_name = self.inherited_finish(host);
         let finish = group_row_state(
-            "Glass finish",
+            if host == widget {
+                "Glass finish"
+            } else {
+                "Glass finish · Daily overview"
+            },
             finish_name,
             button::text("Choose…")
                 .id(cosmic::widget::Id::new("choose-widget-finish"))
                 .on_press(Message::Rain(
-                    crate::settings::rain::Edit::OpenWidgetFinish(widget),
+                    crate::settings::rain::Edit::OpenWidgetFinish(host),
                 ))
                 .into(),
         );
@@ -165,8 +173,7 @@ impl Settings {
 
     fn widget_extras(&self, widget: Widget) -> Element<'_, Message> {
         let key = widget.key();
-        let combined = self.config.glance.enabled
-            && matches!(widget, Widget::Clock | Widget::Weather | Widget::Calendar);
+        let combined = self.config.widget_host(widget) != widget;
         let mut rows = Vec::new();
         if combined {
             rows.push(self.link_row_state(

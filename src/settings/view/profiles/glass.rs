@@ -101,7 +101,7 @@ pub(in crate::settings::view) fn clock_layer(
     shown: [f32; 2],
 ) -> Option<Element<'static, Message>> {
     let handle = handle?;
-    let lens = Lens::resolve(config, Widget::Clock)?;
+    let lens = Lens::resolve(config, config.widget_host(Widget::Clock))?;
     let mut panes = gpu::Panes::for_theme(config);
     let [w, h] = size;
     lens.push(
@@ -325,6 +325,17 @@ mod tests {
             Some(Glass::default().preset(crate::rain::GlassMode::Prism)),
         );
         assert!(view(&cfg, 20.).is_some());
+        let mut daily = cfg.clone();
+        daily.glance.enabled = true;
+        assert!(
+            view(&daily, 20.).is_none(),
+            "the standalone lens is dormant"
+        );
+        daily.rain.finishes.set_individual(
+            Widget::Glance,
+            Some(Glass::default().preset(crate::rain::GlassMode::Frosted)),
+        );
+        assert!(view(&daily, 20.).is_some());
         if std::env::var_os("HALCYON_RAIN_GPU_TEST").is_none() {
             return;
         }

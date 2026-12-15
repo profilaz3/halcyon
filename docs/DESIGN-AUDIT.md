@@ -248,3 +248,9 @@ Twelve focused checks passed across review, saving, comparison, conflicts, full 
 I made [Sea Glass](screenshots/atelier/look-studio.png) from the current desktop, selected Frosted glass and matched the bars to the widgets. Save added it to the local library without modifying the desktop. The first saved row just said “Saved look”. Now the same list shows the bundled wallpaper and accent or a palette sample, the name and a short description. Long descriptions end with an ellipsis. Browsing never reads the file named by a personal wallpaper path. Saved widget styles share the same treatment.
 
 I restarted Settings and reopened the new row at 1280 × 800, resized it to 820 × 600 and back, then applied the saved look. The app’s effect preference changed. Of 24 inspected bar, app list and Islands configuration files, only four changed, the color and opacity of each bar. Undo restored the prior preferences and all 24 files. The native tests include a long description, an offline photo, light and dark windows, two widths, activation and cancel. Ten focused checks passed.
+
+### A shared card needs a shared finish
+
+When Clock, Weather and Calendar live inside Daily overview, the pane belongs to the group. I found that the editors could show and change the dormant standalone finish. All three now identify Daily overview at the finish control and open its glass editor. Separating the widgets restores their own choices. The clock sample uses the same host when placing its pane.
+
+The compact calendar sample also exposed a readability setting that had no backing effect on a separately transparent Daily overview. **Easier to read** now temporarily adds one, with a link from Daily overview. Turning it off restores the transparent preference. Eight focused checks passed, including the three grouped and standalone editors, individual widget samples and the clock stage.

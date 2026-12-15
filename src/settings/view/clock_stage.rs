@@ -349,6 +349,11 @@ impl Settings {
                 let source = [card[0], tall.min(card[1]).max(1.)];
                 let shown = source.map(|v| v * scale);
                 let at = stage::to_stage(screen.on_output(position), scale);
+                let glass = profiles::clock_layer(
+                    self.clock_stage.backdrop().or_else(|| self.profiles.home_image()),
+                    &self.config, size, scale, at, shown,
+                );
+                layers.push(glass.unwrap_or_else(|| cosmic::widget::space().width(width).height(height).into()));
                 layers.push(
                     pin(container(super::sample::thumbnail(
                         clock.map(|_| Message::Preview),

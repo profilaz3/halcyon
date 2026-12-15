@@ -347,3 +347,74 @@ fn widget_pages_show_the_individual_finish_only_inside_the_centered_preview() {
     }
     assert_eq!(std::fs::read(Config::path().unwrap()).unwrap(), original);
 }
+
+#[test]
+fn daily_sections_edit_the_glass_of_the_visible_card_and_restore_standalone_choices() {
+    if desktop_test_child(
+        "daily_sections_edit_the_glass_of_the_visible_card_and_restore_standalone_choices",
+        DesktopEnv {
+            app_config: true,
+            fixture: true,
+            ..Default::default()
+        },
+    ) {
+        return;
+    }
+    use crate::rain::{Glass, GlassMode};
+    use crate::settings::rain::FinishTarget;
+    let root = isolated_root();
+    let mut app = looks_desktop(&root);
+    comfort_ridge_wallpaper(&root);
+    let original = std::fs::read(Config::path().unwrap()).unwrap();
+    let mut native = crate::native_test::Native::new(Size::new(820., 552.));
+    send_settings(&mut app, Message::Resized(Size::new(820., 600.)));
+    for page in [Page::Calendar, Page::Weather, Page::Clock] {
+        let widget = navigation::widget_of(page).unwrap();
+        for grouped in [true, false] {
+            send_settings(&mut app, Message::Page(page));
+            app.config.glance.enabled = grouped;
+            app.config.glance.show_clock = true;
+            app.config.glance.show_weather = true;
+            app.config.glance.show_calendar = true;
+            app.config.rain.enabled = false;
+            app.config.rain.finishes.set_individual(
+                Widget::Glance,
+                Some(Glass::default().preset(GlassMode::Prism)),
+            );
+            app.config
+                .rain
+                .finishes
+                .set_individual(widget, Some(Glass::default().preset(GlassMode::Frosted)));
+            app.samples.update(&app.config);
+            let expected = if grouped { Widget::Glance } else { widget };
+            let name = if grouped { "Prism" } else { "Frosted" };
+            native.text_bounds(app.settings_view(), &format!("{name} · This widget only"));
+            if grouped {
+                native.text_bounds(app.settings_view(), "Glass finish · Daily overview");
+            }
+            native_click(&mut app, &mut native, "choose-widget-finish");
+            assert_eq!(
+                app.rain.current_finish,
+                FinishTarget::Individual(expected),
+                "{page:?}, grouped = {grouped}"
+            );
+        }
+    }
+    assert_eq!(std::fs::read(Config::path().unwrap()).unwrap(), original);
+}
+
+#[test]
+fn daily_readability_temporarily_backs_even_an_independent_transparent_card() {
+    use crate::config::GlanceStyle;
+    let mut config = Config::default();
+    config.glance.enabled = true;
+    config.glance.own_background = true;
+    config.glance.style = GlanceStyle::Transparent;
+    assert!(!config.glance_panel());
+    let old = config.glance.clone();
+    config.appearance.contrast_assist = true;
+    assert!(config.glance_panel());
+    config.appearance.contrast_assist = false;
+    assert!(!config.glance_panel());
+    assert_eq!(config.glance, old);
+}

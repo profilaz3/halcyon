@@ -1468,6 +1468,18 @@ impl Settings {
                     .into(),
             ));
         }
+        if self.config.appearance.contrast_assist || !self.config.glance_panel() {
+            appearance.push(self.link_row_state(
+                "Easier to read",
+                if self.config.appearance.contrast_assist {
+                    "Text backing is on for all widgets, including transparent ones."
+                } else {
+                    "Add a backing behind widget text on busy wallpapers."
+                },
+                Message::SearchResult(crate::settings::navigation::WIDGET_READABILITY),
+                "glance-readability".into(),
+            ));
+        }
         if family.is_none() && g.style == GlanceStyle::Panel {
             let mut choices = vec![50, 70, 85, 100];
             if !choices.contains(&g.opacity) {

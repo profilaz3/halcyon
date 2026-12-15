@@ -1287,6 +1287,11 @@ impl Config {
     /// Whether At a glance draws a panel: its own choice without a widget
     /// style, or when it keeps its own background; otherwise the style's.
     pub fn glance_panel(&self) -> bool {
+        // The readability switch promises backing even when Daily overview
+        // has its own transparent style. Leave that preference untouched.
+        if self.appearance.contrast_assist {
+            return true;
+        }
         let own = self.glance.style == crate::config::GlanceStyle::Panel;
         match self.theme_roles() {
             Some(roles) if !self.glance.own_background => !roles.transparent,
