@@ -97,6 +97,52 @@ fn opening_setup_preserves_its_calling_page_and_section() {
 }
 
 #[test]
+fn kept_setup_has_one_visible_resume_action_at_compact_height() {
+    if child("kept_setup_has_one_visible_resume_action_at_compact_height") {
+        return;
+    }
+    let size = Size::new(820., 552.);
+    for page in [
+        Page::Home,
+        Page::Overview,
+        Page::General,
+        Page::Changes,
+        Page::PendingChanges,
+    ] {
+        let (mut app, _) = Settings::init(Core::default(), page);
+        let mut native = Native::new(size);
+        let _ = app.update(Message::Resized(size));
+        let _ = app.update(Message::OpenWizard);
+        let _ = app.update(Message::Wizard(wizard::Message::Start));
+        let _ = app.update(Message::Wizard(wizard::Message::KeepForLater));
+        assert!(app.wizard.is_none() && app.setup_kept);
+        let (shown, hidden) = match page {
+            Page::General => ("settings-resume", "setup-resume"),
+            Page::Changes | Page::PendingChanges => {
+                assert!(
+                    native
+                        .text_all(app.settings_view(), "Nothing waiting")
+                        .is_empty()
+                );
+                ("resume-Setup choices", "settings-resume")
+            }
+            _ => ("setup-resume", "settings-resume"),
+        };
+        let action = native.bounds(app.settings_view(), shown);
+        assert!(
+            action.y >= 0. && action.y + action.height <= size.height,
+            "{page:?} {action:?}"
+        );
+        assert!(
+            native.try_bounds(app.settings_view(), hidden).is_none(),
+            "{page:?}"
+        );
+        click(&mut app, &mut native, shown);
+        assert_eq!(app.wizard.as_ref().unwrap().step, wizard::Step::Look);
+    }
+}
+
+#[test]
 fn fresh_user_home_offers_setup_once_and_says_when_widgets_are_stopped() {
     if child("fresh_user_home_offers_setup_once_and_says_when_widgets_are_stopped") {
         return;

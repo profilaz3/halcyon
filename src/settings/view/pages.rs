@@ -2286,32 +2286,30 @@ impl Settings {
 
     /// Everything waiting, each with Resume. Applying and discarding stay on
     /// the screen that owns the preview.
-    pub(super) fn not_applied_section(&self) -> Element<'_, Message> {
+    pub(super) fn not_applied_section(&self) -> Option<Element<'_, Message>> {
         let kept = self.kept_previews();
-        let mut rows: Vec<Element<'_, Message>> = kept
-            .iter()
+        if kept.is_empty() {
+            return None;
+        }
+        let rows = kept
+            .into_iter()
             .map(|item| {
+                let id = format!("resume-{}", item.title);
                 group_row_state(
-                    item.title.clone(),
+                    item.title,
                     if item.conflict {
                         "Changed on your desktop too · choose what to keep"
                     } else {
                         "Not applied"
                     },
                     button::text("Resume")
-                        .id(cosmic::widget::Id::new(format!("resume-{}", item.title)))
-                        .on_press(Message::ResumeKept(item.target.clone()))
+                        .id(cosmic::widget::Id::new(id))
+                        .on_press(Message::ResumeKept(item.target))
                         .into(),
                 )
             })
             .collect();
-        if rows.is_empty() {
-            rows.push(detail_state(
-                "Nothing waiting",
-                "Previews you leave stay listed here.",
-            ));
-        }
-        group(Some("Not applied yet"), rows)
+        Some(group(Some("Not applied yet"), rows))
     }
 
 }

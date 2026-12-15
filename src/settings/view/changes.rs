@@ -144,7 +144,8 @@ impl Settings {
         let today = self.changes_today();
         let unfinished = !self.recovery_sheet.rows.is_empty();
         // The dot means something waits for a choice; the count is news.
-        let waiting = unfinished || !self.kept_previews().is_empty();
+        let waiting_count = self.recovery_sheet.rows.len() + self.kept_previews().len();
+        let waiting = waiting_count != 0;
         let accent = self.settings_accent();
         let title = text::body("Changes")
             .size(if rail { 12 } else { 15 })
@@ -165,7 +166,6 @@ impl Settings {
             .into();
         // In words beside the name; the narrow rail keeps a dot, and its
         // tooltip says what waits.
-        let waiting_count = self.recovery_sheet.rows.len() + self.kept_previews().len();
         let mark: Element<'_, Message> = match (waiting, rail) {
             (true, true) => dot(WARN, 7.),
             (true, false) => label(format!("{waiting_count} waiting"), CAPTION, WARN),
@@ -264,9 +264,7 @@ impl Settings {
                 ],
             ));
         }
-        if !self.kept_previews().is_empty() {
-            items.push(self.not_applied_section());
-        }
+        items.extend(self.not_applied_section());
         let local = &self.support.local;
         if local.paused || local.skipping {
             items.push(group(
