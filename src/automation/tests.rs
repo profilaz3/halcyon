@@ -1281,6 +1281,46 @@ fn a_moved_wallpaper_leaves_out_only_that_part() {
 }
 
 #[test]
+fn a_live_theme_writer_is_busy_and_does_not_need_recovery() {
+    use crate::desktop::store::Fault;
+    use std::sync::{Arc, Barrier};
+
+    let (_fixture, store) = desk("automation-active-writer");
+    let installed = Installed::discover(&store);
+    let target = ProfileRef::Preset("evening".into());
+    let switch = || run(&store, &installed, &target, "Glass", &Default::default());
+    let published = Arc::new(Barrier::new(2));
+    let resume = Arc::new(Barrier::new(2));
+    let writer = store.clone();
+    writer.inject(Some(Fault::PauseAfterEpoch(
+        published.clone(),
+        resume.clone(),
+    )));
+    let saving = std::thread::spawn(move || {
+        run(
+            &writer,
+            &Installed::discover(&writer),
+            &ProfileRef::Preset("evening".into()),
+            "Glass",
+            &Default::default(),
+        )
+    });
+    published.wait();
+    // A synchronous caller must return immediately. A worker may instead
+    // wait for the writer and proceed once its journal has gone away.
+    let busy = crate::config::with_nonblocking_locks(switch);
+    resume.wait();
+    let saved = saving.join().unwrap();
+    assert!(matches!(saved, Ran::Applied { .. }), "{saved:?}");
+    assert!(
+        matches!(&busy, Ran::Failed(reason) if reason.contains("Desktop settings are busy")),
+        "{busy:?}"
+    );
+    assert!(store.pending_recovery().unwrap().is_none());
+    assert_eq!(switch(), Ran::AlreadySet);
+}
+
+#[test]
 fn an_interrupted_change_stops_automation_until_it_is_decided() {
     let (fixture, store) = desk("automation-recovery");
     let installed = Installed::discover(&store);

@@ -2111,6 +2111,23 @@ impl DesktopStore {
         unrestored
     }
 
+    /// Before planning a theme switch, distinguish a live writer's journal
+    /// from one left behind after a crash. The writer holds the desktop lock
+    /// from before publication through removal. Never call under that lock.
+    pub(crate) fn switch_needs_recovery(&self) -> Result<bool, DesktopError> {
+        // Most switches have no journal. Avoid opening a lock file or
+        // creating desktop state for a read-only check in that case.
+        if !self
+            .journal_path()
+            .try_exists()
+            .map_err(|error| io_error("Could not check the change journal", error))?
+        {
+            return Ok(false);
+        }
+        let _writer = self.lock()?;
+        Ok(self.pending_recovery()?.is_some())
+    }
+
     /// The journal of an interrupted change, if any. Reads only. Version 1
     /// (keys only, also written by older releases), version 2 (with a
     /// widget part) and version 3 (an owned transaction, with the Undo
