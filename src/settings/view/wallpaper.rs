@@ -467,7 +467,7 @@ impl Settings {
     pub(super) fn wallpaper_header(&self) -> Element<'_, Message> {
         // Choose picture… sits with the pictures, not up here.
         split(
-            heading("Wallpaper", "The picture behind your windows and widgets."),
+            heading("Wallpaper", ""),
             store_pill(self.wallpaper.store(), self.wallpaper_accent()),
         )
     }
@@ -750,7 +750,7 @@ impl Settings {
         let mut items: Vec<Element<'_, Message>> = vec![split(
             heading(
                 "Weather effects",
-                "Rain, snow, fog and cloud shadows that play over your wallpaper.",
+                "Animate your wallpaper or match the Weather widget.",
             ),
             store_pill(editor.store(), self.wallpaper_accent()),
         )];

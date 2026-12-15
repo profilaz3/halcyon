@@ -1,5 +1,5 @@
 //! First run has one path: the setup wizard. Until it is finished, Home
-//! offers it in one card; a stopped widgets service says so with a way out.
+//! offers it in the header beside the widget service state.
 use super::desktop::{WARN, banner};
 use super::*;
 
@@ -9,69 +9,81 @@ impl Settings {
         !self.config.onboarded && !self.config.setup_dismissed
     }
 
-    /// Whether Home shows the setup card: setup not done yet, or its
+    /// Whether to offer setup on Home and Widgets: setup unfinished, or its
     /// choices kept for later.
     pub(in crate::settings) fn offers_setup(&self) -> bool {
         self.needs_setup() || self.setup_kept
     }
 
-    /// The one way into first-run setup from Home. Choices kept with Set up
-    /// later come back here too, not only in Changes.
+    /// Home already has a heading. Use that space for the setup status and
+    /// actions, so neither a draft nor the style controls fall below the gallery.
+    pub(super) fn home_setup_header(&self) -> Element<'_, Message> {
+        let stopped = self.widgets_stopped();
+        let status = match (self.setup_kept, stopped) {
+            (true, true) => "Setup saved for later · Widgets stopped",
+            (true, false) => "Your setup is saved for later.",
+            (false, true) => "Widgets are stopped. Start with your current layout or open setup.",
+            (false, false) => "Preview a look, dock, panel and widgets.",
+        };
+        split(heading("Home", status), self.setup_actions(stopped))
+    }
+
+    /// Widgets has its own heading and arrangement controls above this card.
     pub(super) fn setup_card(&self) -> Element<'_, Message> {
-        let offer_start = self.page == Page::Overview && self.widgets_stopped();
-        let (text, mut actions) = if self.setup_kept {
-            (
-                detail_state(
-                    "Finish setting up your desktop",
-                    if offer_start {
-                        "Widgets are stopped. Your setup choices are saved."
-                    } else {
-                        "Your setup choices are kept. Nothing changes until you apply."
-                    },
-                ),
-                vec![
-                    button::suggested("Resume setup")
-                        .id(cosmic::widget::Id::new("setup-resume"))
-                        .on_press(Message::ResumeKept(
-                            crate::settings::navigation::KeptTarget::SetupChoices,
-                        ))
-                        .into(),
-                ],
-            )
+        let stopped = self.widgets_stopped();
+        let title = if self.setup_kept {
+            "Unfinished setup"
         } else {
-            (
-                detail_state(
-                    "Set up your desktop",
-                    if offer_start {
-                        "Widgets are stopped. Start them now or open setup to choose your desktop layout."
-                    } else {
-                        "Pick a look, dock, panel and widgets. Reopen setup from Widgets."
-                    },
-                ),
-                vec![
-                    button::text("Hide reminder")
-                        .id(cosmic::widget::Id::new("setup-dismiss"))
-                        .on_press(Message::SetupDismissed(true))
-                        .into(),
-                    (if offer_start {
-                        button::text("Open setup")
-                    } else {
-                        button::suggested("Open setup")
-                    })
+            "Set up your desktop"
+        };
+        let hint = if stopped {
+            "Start widgets with your current layout or continue setup."
+        } else if self.setup_kept {
+            "Your choices haven’t been applied."
+        } else {
+            "Preview a look, dock, panel and widgets."
+        };
+        let header = split(detail_state(title, hint), self.setup_actions(stopped));
+        frame(header, SURFACE, LINE, 12)
+    }
+
+    fn setup_actions(&self, stopped: bool) -> Element<'_, Message> {
+        let primary = |title| {
+            if stopped {
+                button::text(title)
+            } else {
+                button::suggested(title)
+            }
+        };
+        let mut actions = if self.setup_kept {
+            vec![
+                primary("Resume setup")
+                    .id(cosmic::widget::Id::new("setup-resume"))
+                    .on_press(Message::ResumeKept(
+                        crate::settings::navigation::KeptTarget::SetupChoices,
+                    ))
+                    .into(),
+            ]
+        } else {
+            vec![
+                button::text("Hide reminder")
+                    .id(cosmic::widget::Id::new("setup-dismiss"))
+                    .on_press(Message::SetupDismissed(true))
+                    .into(),
+                primary("Open setup")
                     .id(cosmic::widget::Id::new("setup-open"))
                     .on_press(Message::OpenWizard)
                     .into(),
-                ],
-            )
+            ]
         };
-        if offer_start {
+        if stopped {
             actions.push(self.start_widgets_button());
         }
-        let header = split(
-            text,
-            row::with_children(actions).spacing(6).align_y(Alignment::Center).into(),
-        );
-        frame(header, SURFACE, LINE, 12)
+        row::with_children(actions.into_iter().map(slot))
+            .spacing(6)
+            .align_y(Alignment::Center)
+            .wrap()
+            .into()
     }
 
     /// After an update, Home names what is new since the notes last seen,
@@ -151,7 +163,7 @@ impl Settings {
             );
         }
         Some(banner(
-            "Widgets aren’t running. Start them to see your desktop widgets.",
+            "Widgets are stopped. You can still preview a look.",
             WARN,
             actions,
         ))

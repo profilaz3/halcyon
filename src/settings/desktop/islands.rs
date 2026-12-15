@@ -713,18 +713,16 @@ impl State {
             | Installation::Installed {
                 status: Some(CompatibilityStatus::Checking),
                 ..
-            } => Some(
-                "Checking Islands compatibility. The standard dock and panel remain available.",
-            ),
+            } => Some("Checking Islands compatibility…"),
             Installation::Absent => Some(MISSING),
             Installation::Installed {
                 compatible: Some(false),
                 ..
             } => Some(
-                "The Islands panel is installed but unavailable for this desktop. The standard dock and panel remain available. See App settings › Updates for details.",
+                "The Islands panel is installed but unavailable on this desktop. See App settings › Updates.",
             ),
             Installation::Installed { enabled: false, .. } => Some(
-                "The Islands panel is installed but disabled. Choose Islands in Dock and panel to use it. The standard dock and panel remain available.",
+                "The Islands panel is installed but disabled. Choose Islands under Panel › Shape, then switch at your next sign-in.",
             ),
             Installation::Installed {
                 status: Some(CompatibilityStatus::LogoutRequired),

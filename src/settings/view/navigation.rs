@@ -367,7 +367,7 @@ impl Settings {
         if matches.is_empty() && !self.search_query.trim().is_empty() {
             rows.push(label(
                 format!(
-                    "No settings match “{}”. Try another word, or browse Home, Appearance, Wallpaper, Widgets, Panel or Dock.",
+                    "No results for “{}”. Try fewer words or a different name.",
                     self.search_query.trim()
                 ),
                 14.,
@@ -375,7 +375,7 @@ impl Settings {
             ));
         } else if partial {
             rows.push(label(
-                "Nothing matches every word. These match some of them.",
+                "Closest matches for part of your search.",
                 14.,
                 MUTED,
             ));
@@ -409,11 +409,11 @@ impl Settings {
         let mut rows = vec![heading(
             "Unfinished changes",
             if self.recovery_sheet.rows.is_empty() && kept.is_some() {
-                "Resume a draft to review or edit it."
+                "Resume a draft to review it before applying."
             } else if self.recovery_sheet.rows.is_empty() {
-                "Changes that were never applied show up here."
+                ""
             } else {
-                "Changes you made in the previous version that were never applied. Nothing changes until you pick one."
+                "Review changes left over from the last update. Your desktop stays as it is until you choose."
             },
         )];
         for (index, proposal) in self.recovery_sheet.rows.iter().enumerate() {

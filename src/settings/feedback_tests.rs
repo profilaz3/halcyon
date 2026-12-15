@@ -481,7 +481,7 @@ fn fb11_an_installed_update_offers_restart_settings() {
         native
             .text_all(
                 app.settings_view(),
-                "Settings is still running 0.4.1. Restart Settings to use 0.5.0."
+                "Restart Settings to switch from 0.4.1 to 0.5.0."
             )
             .len(),
         1

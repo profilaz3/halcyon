@@ -75,17 +75,20 @@ impl Settings {
         }
         let setup = self.widget_readiness(widget);
         if !setup.is_empty() && widget != Widget::Notes {
+            // The editor already puts the missing input next to its control.
+            // Keep the prompt on the list, where it leads to that editor.
+            if own {
+                return Status::new("");
+            }
             let help = Status::new(setup);
-            return if widget == Widget::Weather && !own {
+            return if widget == Widget::Weather {
                 help.action(
                     "setup",
                     "Set up",
                     Message::SearchResult(crate::settings::navigation::city_hit()),
                 )
-            } else if !own {
-                help.action("setup", "Set up", Message::Page(target))
             } else {
-                help
+                help.action("setup", "Set up", Message::Page(target))
             };
         }
         if self.widgets_stopped() {

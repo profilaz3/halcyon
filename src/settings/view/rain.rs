@@ -147,16 +147,21 @@ impl Settings {
         if effect == Effect::Rain || (!p.enabled && !p.weather) {
             let next = p.clone();
             rows.push(split(
-                detail("Rain on widget glass", "Bend the wallpaper through droplets on translucent widgets. The rest of the wallpaper stays dry during rain."),
-                toggler(p.widget_glass).on_toggle(move |on| {
-                    let mut p = next.clone();
-                    p.widget_glass = on;
-                    if on && !p.enabled && !p.weather {
-                        p.enabled = true;
-                        p.effect = Effect::Rain;
-                    }
-                    edit(Edit::Set(p))
-                }).into(),
+                detail(
+                    "Rain on widget glass",
+                    "Show droplets only on translucent widgets. The wallpaper stays dry.",
+                ),
+                toggler(p.widget_glass)
+                    .on_toggle(move |on| {
+                        let mut p = next.clone();
+                        p.widget_glass = on;
+                        if on && !p.enabled && !p.weather {
+                            p.enabled = true;
+                            p.effect = Effect::Rain;
+                        }
+                        edit(Edit::Set(p))
+                    })
+                    .into(),
             ));
         }
         let next = p.clone();
@@ -268,7 +273,7 @@ impl Settings {
                 ));
             }
             if effect == Effect::Rain {
-                let style_help=self.help("rain-style-help","Droplet motion","Flowing uses a procedural GPU shader. Merging simulates large drops that join and leave small trails. Both use your wallpaper and stay behind widgets, windows and the dock.");
+                let style_help=self.help("rain-style-help","Droplet motion","Flowing creates steady streams. With Merging, drops join together and leave trails.");
                 let style_choices = segmented(
                     [(Mode::Procedural, "Flowing"), (Mode::Hybrid, "Merging")]
                         .into_iter()
@@ -320,21 +325,54 @@ impl Settings {
                 let control = column::with_children(vec![
                     split(
                         if key == "trails" {
-                            self.help("rain-trails-help", title, "How much moving drops leave behind. Lower values keep the glass cleaner. Set to 0% for no trails.")
+                            self.help(
+                                "rain-trails-help",
+                                title,
+                                "Lower values leave fewer trails. Set to 0% to remove them.",
+                            )
                         } else {
                             label(title, 13., FG)
                         },
-                        label(if key == "trails" && value == 0 { "Off".into() } else { format!("{value}%") }, 12., MUTED),
+                        label(
+                            if key == "trails" && value == 0 {
+                                "Off".into()
+                            } else {
+                                format!("{value}%")
+                            },
+                            12.,
+                            MUTED,
+                        ),
                     ),
                     container(
                         slider(0..=100, value, move |value| {
                             let mut p = next.clone();
                             match effect {
-                                Effect::Rain=>match key { "intensity"=>p.intensity=value, "trails"=>p.trails=value, "size"=>p.size=value, "speed"=>p.speed=value,"mist"=>p.mist=value,_=>p.refraction=value },
-                                Effect::Lens=>p.refraction=value,
-                                Effect::Snow=>match key { "intensity"=>p.snow.density=value,"size"=>p.snow.size=value,"speed"=>p.snow.speed=value,_=>p.snow.opacity=value },
-                                Effect::Fog=>match key { "opacity"=>p.fog.opacity=value,"height"=>p.fog.height=value,_=>p.fog.speed=value },
-                                Effect::Clouds=>match key { "intensity"=>p.clouds.coverage=value,"opacity"=>p.clouds.strength=value,"softness"=>p.clouds.softness=value,_=>p.clouds.speed=value },
+                                Effect::Rain => match key {
+                                    "intensity" => p.intensity = value,
+                                    "trails" => p.trails = value,
+                                    "size" => p.size = value,
+                                    "speed" => p.speed = value,
+                                    "mist" => p.mist = value,
+                                    _ => p.refraction = value,
+                                },
+                                Effect::Lens => p.refraction = value,
+                                Effect::Snow => match key {
+                                    "intensity" => p.snow.density = value,
+                                    "size" => p.snow.size = value,
+                                    "speed" => p.snow.speed = value,
+                                    _ => p.snow.opacity = value,
+                                },
+                                Effect::Fog => match key {
+                                    "opacity" => p.fog.opacity = value,
+                                    "height" => p.fog.height = value,
+                                    _ => p.fog.speed = value,
+                                },
+                                Effect::Clouds => match key {
+                                    "intensity" => p.clouds.coverage = value,
+                                    "opacity" => p.clouds.strength = value,
+                                    "softness" => p.clouds.softness = value,
+                                    _ => p.clouds.speed = value,
+                                },
                             }
                             edit(Edit::Draft(p))
                         })
@@ -357,7 +395,11 @@ impl Settings {
                 }
             }
             if effect == Effect::Fog {
-                rows.push(self.help("fog-color-help","Color", "A neutral, cool or warm tint for the drifting fog. The wallpaper stays unchanged."));
+                rows.push(self.help(
+                    "fog-color-help",
+                    "Color",
+                    "Tint the fog without changing your wallpaper.",
+                ));
                 rows.push(segmented(
                     [
                         (FogColor::Neutral, "Neutral"),
@@ -423,7 +465,7 @@ impl Settings {
                     .spacing(5)
                     .into(),
                 );
-                adjustments.push(self.help("rain-quality-help","Rendering","Eco uses a smaller effect texture at 30 fps. Balanced uses a sharper field at 30 fps. Smooth uses the same field at 60 fps. The wallpaper stays sharp. Speed at 0% freezes snow, fog and clouds. Animation pauses with the lock screen, sleep and Reduce motion."));
+                adjustments.push(self.help("rain-quality-help","Rendering","Eco renders at lower detail. Balanced is sharper at the same 30 fps. Smooth runs at 60 fps. All pause on lock, sleep or Reduce motion. Set speed to 0% to freeze snow, fog or clouds."));
                 adjustments.push(segmented(
                     [
                         (Quality::Eco, "Eco"),

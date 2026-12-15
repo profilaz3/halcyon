@@ -172,7 +172,7 @@ impl DesktopRecovery {
     }
     pub fn summary(&self) -> String {
         self.info.as_ref().map_or_else(
-            || "Nothing to restore yet. Halcyon saves your desktop before its first change.".into(),
+            || "No backup yet. Halcyon saves one before its first desktop change.".into(),
             |info| {
                 let kind = match info.kind {
                     crate::desktop::recovery::BaselineKind::OriginalDesktop => "Original desktop",

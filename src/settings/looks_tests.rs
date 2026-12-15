@@ -1180,7 +1180,7 @@ fn appearance_starts_with_widget_styles_and_keeps_whole_looks_reachable() {
     for line in [
         "A whole new desktop at once: wallpaper, style, widgets, dock and panel",
         "Colors for widgets, windows, the dock and panel",
-        "Choose the shape, type and finish. Your dock and panel keep their layout.",
+        "Styles change widget shapes, fonts and finishes. Your layout stays in place.",
         "Time of day",
     ] {
         assert!(text.iter().any(|t| t == line), "{line}: {text:?}");

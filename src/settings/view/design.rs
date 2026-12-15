@@ -15,7 +15,7 @@ impl Settings {
             };
             rows.push(detail_state(
                 "Update your widgets?",
-                "Every widget comes along, hidden ones too. Notes, accounts and your weather city stay as they are, and Undo keeps working. Older Halcyon versions can't edit widgets afterwards, so save a copy first if you might go back.",
+                "Updates all widgets, including hidden ones. Notes, accounts, your weather city and Undo are preserved. Save a copy first if you may go back. Older versions can’t edit updated widgets.",
             ));
             rows.push(
                 row::with_children(vec![
@@ -41,10 +41,10 @@ impl Settings {
                 .into(),
             );
         } else if !self.design.managed {
-            rows.push(group_row(
-                "Get ready for your own designs",
-                "A one-time update. Your widgets look and sit exactly the same.",
-                button::standard("Get ready…")
+            rows.push(group_row_state(
+                "Custom widget designs",
+                "The widget builder needs a one-time update. Your widgets keep their look and layout.",
+                button::standard("Review update…")
                     .id("design-review".into())
                     .on_press(action(Edit::Review))
                     .into(),
@@ -124,9 +124,9 @@ impl Settings {
             .is_some_and(crate::design::storage::managed);
         let mut steps = Vec::new();
         if !managed {
-            steps.push(group_row(
-                "Start fresh",
-                "Halcyon keeps a copy of the damaged file beside it and starts again with its usual settings",
+            steps.push(group_row_state(
+                "Reset to defaults",
+                "Halcyon keeps the damaged file in the same folder.",
                 button::suggested("Start fresh")
                     .id("settings-start-fresh".into())
                     .on_press(Message::Design(Edit::StartFresh))
@@ -139,13 +139,11 @@ impl Settings {
             } else {
                 "Or put back a saved copy"
             },
-            format!(
-                "Copy a settings file you saved earlier, or one from a backup, to {config_file}. Then check again."
-            ),
+            format!("Copy your backup to {config_file}, then check again."),
         ));
-        steps.push(group_row(
-            "Check again",
-            "Halcyon reads the file again and your settings come back",
+        steps.push(group_row_state(
+            "Reload the settings file",
+            "",
             button::standard("Check again")
                 .id("design-recheck".into())
                 .on_press(Message::Design(Edit::Recheck))
@@ -154,7 +152,7 @@ impl Settings {
         let mut parts = vec![
             heading(
                 "Halcyon’s settings file is damaged",
-                "Your desktop still works. Halcyon’s own settings are paused until the file is repaired; the rest of Settings still works.",
+                "Your desktop and COSMIC settings still work. Repair the file to edit Halcyon settings.",
             ),
             group(Some("Repair it"), steps),
             button::link(if self.design.details {
@@ -190,7 +188,7 @@ impl Settings {
         let mut parts = vec![
             heading(
                 "Your widget design needs attention",
-                "Your widgets are kept as they were. Widget editing is paused; the rest of Settings still works.",
+                "Restore your design to edit widgets again. Other settings still work.",
             ),
             label(
                 self.config
@@ -214,7 +212,7 @@ impl Settings {
                     detail_state(
                         "2. Put back a saved copy",
                         format!(
-                            "Copy a widget design you saved earlier, or one from a backup, to {design_file}. A compatible Halcyon version can also open it."
+                            "Copy a saved design to {design_file}. You can also open it in a compatible version of Halcyon."
                         ),
                     ),
                     group_row(
@@ -230,13 +228,13 @@ impl Settings {
         ];
         if self.design.source_conflict {
             parts.push(label(
-                "An older Halcyon also changed your widget settings. Review those changes below first.",
+                "An older version of Halcyon changed your widgets. Review those changes first.",
                 13.,
                 MUTED,
             ));
             if self.design.source_review {
                 parts.push(pages::section(vec![
-                    detail_state("Keep the current widget design?", "Changes from the older app and its saved history are backed up first. The current design and unrelated app preferences are retained."),
+                    detail_state("Keep the current widget design?", "Halcyon backs up the older changes and their history. Your current design and other settings stay the same."),
                     row::with_children(vec![
                         button::text("Cancel").on_press(Message::Design(Edit::Cancel)).into(),
                         button::suggested("Keep current design").id("design-keep-source".into()).on_press_maybe((!self.native_busy).then_some(Message::Design(Edit::KeepDesign))).into(),

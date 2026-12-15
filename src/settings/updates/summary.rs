@@ -9,6 +9,15 @@ pub(in crate::settings) struct Summary {
     /// Settings runs an older copy than the one installed; reopening it fixes that.
     pub restart: bool,
 }
+pub(super) fn channel_title(channel: UpdateChannel) -> &'static str {
+    match channel {
+        UpdateChannel::Apt | UpdateChannel::Dnf => "Managed by your system",
+        UpdateChannel::ManualDeb | UpdateChannel::ManualRpm => "Manual installation",
+        UpdateChannel::Source => "Local development build",
+        UpdateChannel::Unknown => "Update source unknown",
+    }
+}
+
 impl Summary {
     pub fn new(identity: &Identity, check: &Check, islands: &Installation) -> Self {
         let result = |title: &str, detail: String, system_action| Self {
@@ -27,7 +36,7 @@ impl Summary {
                 ..result(
                     "Update installed",
                     format!(
-                        "Settings is still running {}. Restart Settings to use {}.",
+                        "Restart Settings to switch from {} to {}.",
                         identity.running_version,
                         identity.installed_version.as_deref().unwrap()
                     ),
@@ -81,24 +90,18 @@ impl Summary {
                 .into(),
                 false,
             ),
-            Check::NotChecked => match identity.channel {
-                UpdateChannel::Apt | UpdateChannel::Dnf => result(
-                    "System updates are set up",
-                    "Your system package manager updates Halcyon, including Islands.".into(),
-                    false,
-                ),
-                UpdateChannel::ManualDeb | UpdateChannel::ManualRpm => {
-                    result("Manual installation", identity.reason.into(), false)
+            Check::NotChecked => result(
+                channel_title(identity.channel),
+                match identity.channel {
+                    UpdateChannel::Apt | UpdateChannel::Dnf => {
+                        "Check here for updates, then install them in your package manager."
+                    }
+                    UpdateChannel::Source => "Update from your source checkout.",
+                    _ => identity.reason,
                 }
-                UpdateChannel::Source => {
-                    result("Local development build", identity.reason.into(), false)
-                }
-                UpdateChannel::Unknown => result(
-                    "Updates come from your system",
-                    "Your system's software updater keeps Halcyon up to date.".into(),
-                    false,
-                ),
-            },
+                .into(),
+                false,
+            ),
         }
     }
 }
@@ -114,6 +117,32 @@ mod tests {
             islands_version: Some("0.4.1".into()),
             islands_match: IslandsMatch::Ready,
             ..Default::default()
+        }
+    }
+    #[test]
+    fn update_source_follows_the_measured_installation_before_a_check() {
+        let mut updates = super::super::Updates::default();
+        assert_eq!(updates.summary_line(), "Version and release notes");
+        for (channel, label) in [
+            (UpdateChannel::ManualDeb, "Manual installation"),
+            (UpdateChannel::ManualRpm, "Manual installation"),
+            (UpdateChannel::Source, "Local development build"),
+            (UpdateChannel::Apt, "Managed by your system"),
+            (UpdateChannel::Dnf, "Managed by your system"),
+            (UpdateChannel::Unknown, "Update source unknown"),
+        ] {
+            let id = Identity {
+                channel,
+                ..identity()
+            };
+            let status = Summary::new(&id, &Check::NotChecked, &Installation::Absent);
+            assert_eq!(status.title, label);
+            if channel == UpdateChannel::Unknown {
+                assert_eq!(status.detail, id.reason);
+                assert!(!status.system_action);
+            }
+            updates.identity = Some(id);
+            assert_eq!(updates.summary_line(), label);
         }
     }
     #[test]
@@ -170,7 +199,7 @@ mod tests {
         assert!(installed.restart);
         assert_eq!(
             installed.detail,
-            "Settings is still running 0.4.1. Restart Settings to use 0.5.0."
+            "Restart Settings to switch from 0.4.1 to 0.5.0."
         );
     }
 }

@@ -641,7 +641,7 @@ impl Settings {
             split(
                 heading(
                     "Appearance",
-                    "Keep your layout or try the widgets paired with each theme.",
+                    "Preview a theme with your layout or try its suggested widgets.",
                 ),
                 button::standard("Browse & save looks")
                     .leading_icon(icon::from_name("image-x-generic-symbolic").size(16))
@@ -649,7 +649,7 @@ impl Settings {
                     .on_press(Message::Page(Page::DesktopProfiles)).into(),
             )
         } else {
-            heading("Desktop", "Choose a part to change how it works.")
+            heading("Desktop", "")
         };
         let mut sections = vec![title];
         if appearance {

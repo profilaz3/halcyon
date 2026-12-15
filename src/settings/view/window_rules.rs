@@ -100,7 +100,7 @@ impl Settings {
                     store_pill(editor.store(), accent),
                 ),
                 label(
-                    "When tiling is on, these apps still open as normal windows you can move and resize.",
+                    "These apps open in movable windows even when tiling is on.",
                     13.,
                     MUTED,
                 ),
@@ -123,7 +123,7 @@ impl Settings {
                 None,
                 vec![group_row_state(
                     "Tiling is off",
-                    "These rules start working when windows tile",
+                    "You can add exceptions before turning it on.",
                     button::standard("Turn on tiling")
                         .id(cosmic::widget::Id::new("window-rules-tiling"))
                         .on_press(Message::Windows(
@@ -151,12 +151,12 @@ impl Settings {
         match draft.custom_state() {
             ListState::Exact => {}
             ListState::Unknown => items.push(banner(
-                "Your floating-app rules include settings this version doesn’t know. COSMIC applies the rules shown; they are kept as they are and can’t be changed here.",
+                "COSMIC still applies the rules shown. Halcyon can’t edit them because it doesn’t recognize some settings.",
                 WARN,
                 Vec::new(),
             )),
             ListState::Unreadable(error) => items.push(banner(
-                format!("Your floating-app rules can’t be read ({error}). COSMIC ignores them; they are kept as they are and can’t be changed here."),
+                format!("Can’t read your floating window rules ({error}). COSMIC skips them. Your file is unchanged."),
                 ERROR,
                 Vec::new(),
             )),
@@ -164,12 +164,12 @@ impl Settings {
         match draft.defaults_state() {
             ListState::Exact => {}
             ListState::Unknown => items.push(banner(
-                "COSMIC’s default floating-app rules include settings this version doesn’t know. The rules are shown as COSMIC applies them and are never changed here.",
+                "Some default rules use unfamiliar settings. You can see how COSMIC applies them here, but can’t edit them.",
                 WARN,
                 Vec::new(),
             )),
             ListState::Unreadable(_) => items.push(banner(
-                "COSMIC’s default floating-app rules can’t be read, so COSMIC uses none of them. They are never changed here.",
+                "COSMIC can’t read its default rules, so none apply. Halcyon leaves them unchanged.",
                 WARN,
                 Vec::new(),
             )),

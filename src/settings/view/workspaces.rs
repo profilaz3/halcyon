@@ -102,7 +102,7 @@ impl Settings {
         }
         if let Setting::Unsupported(raw) = &config {
             items.push(banner(
-                "These workspace settings include values this version doesn’t recognize. They are kept as they are and can’t be changed here.",
+                "Halcyon doesn’t recognize some workspace settings. They’re unchanged and read-only.",
                 WARN,
                 vec![kept(raw)],
             ));

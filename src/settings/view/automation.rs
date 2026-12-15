@@ -93,7 +93,7 @@ impl Settings {
         } else {
             heading(
                 "Time of day",
-                "Switch looks or widget styles by time of day or when a screen connects.",
+                "Switch looks or widget styles on a schedule or when a display connects.",
             )
         };
         let mut items = vec![split(title, store_pill(editor.store(), accent))];
@@ -144,10 +144,10 @@ impl Settings {
                     .id(cosmic::widget::Id::new("time-of-day-first-step"))
                     .into(),
             );
-            items.push(self.time_mode(&settings, widgets));
+            items.push(self.time_mode(widgets));
         } else {
             items.push(self.automation_status(&settings));
-            items.push(self.time_mode(&settings, widgets));
+            items.push(self.time_mode(widgets));
             items.push(self.automation_day(&settings, widgets));
         }
         if widgets {
@@ -243,14 +243,17 @@ impl Settings {
     }
 
     /// What changes through the day: the whole look or only the widgets.
-    fn time_mode(&self, settings: &crate::automation::Automation, widgets: bool) -> Element<'_, Message> {
+    fn time_mode(&self, widgets: bool) -> Element<'_, Message> {
         let writable = self.automation.writable() && !self.native_busy;
-        let _ = settings;
         group(
             None,
-            vec![group_row(
+            vec![group_row_state(
                 "What changes",
-                "Whole look switches the wallpaper, colors and the look of widgets, dock and panel. Your widget layout and the dock and panel layout stay. Widget style only switches between the day and night widget styles; wallpaper and colors stay.",
+                if widgets {
+                    "Only widget styles switch. Your wallpaper and desktop colors stay the same."
+                } else {
+                    "Wallpaper, colors and styling change. Widgets, dock and panel keep their layout."
+                },
                 container(segmented(
                     vec![
                         (
@@ -812,7 +815,7 @@ impl Settings {
             split(self.help("solar-event", "Sun event", draft.event.help()),
                 segmented(Event::ALL.into_iter().map(|event| (event.title().into(), event == draft.event,
                     Some(edit(Edit::Draft(DraftEdit::Event(event)))))).collect(), accent)),
-            split(self.help("solar-city", "City", "Weather follows your enabled Weather widget or Daily overview section. A schedule city is separate and does not change Weather. Times are calculated locally; the next switch is shown in this computer's time zone."),
+            split(self.help("solar-city", "City", "Use the city from Weather or choose one just for this schedule. Times use this computer’s time zone."),
                 segmented([(Source::Weather, "Weather city"), (Source::Manual, "Schedule city")].into_iter()
                     .map(|(source, title)| (title.into(), source == draft.source, Some(edit(Edit::Draft(DraftEdit::Source(source)))))).collect(), accent)),
         ];
@@ -825,7 +828,7 @@ impl Settings {
     /// what still does: set times and screens don't need a city.
     fn no_city_until(&self) -> &'static str {
         if self.automation.draft.is_some() {
-            return "Until then, this schedule can’t switch.";
+            return "Until then, this schedule won’t run.";
         }
         let others = self.automation.settings().is_ok_and(|settings| {
             settings.enabled
@@ -835,9 +838,9 @@ impl Settings {
                     .any(|rule| rule.enabled && !matches!(rule.when, Trigger::Solar { .. }))
         });
         if others {
-            "Until then, only set times and screens switch."
+            "Set times and display connections still work."
         } else {
-            "Until then, nothing switches."
+            "No automatic switches will run until then."
         }
     }
 
@@ -853,15 +856,12 @@ impl Settings {
                 && self.automation.draft.is_none()
                 && self.automation.settings().is_ok_and(|settings| settings.rules.is_empty()) =>
             {
-                detail_state(
-                    "Where you are",
-                    "Choose a city to follow the sun. Fixed times and screen changes work without one.",
-                )
+                detail_state("Where you are", "Only sunrise and sunset need a city.")
             }
             Err(reason) if reason.starts_with("Choose a city") => detail_state(
                 "Where you are",
                 format!(
-                    "Choose a city so Halcyon knows when sunrise and sunset are. {}",
+                    "Choose a city for sunrise and sunset. {}",
                     self.no_city_until()
                 ),
             ),

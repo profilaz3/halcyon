@@ -494,7 +494,7 @@ pub(super) const WINDOW_BLUR: SearchHit = hit(
 pub(super) const PRIVACY: SearchHit = hit(
     Page::General,
     "Share usage data",
-    "privacy usage reporting anonymous telemetry statistics crashes system",
+    "privacy usage sharing reporting anonymous telemetry statistics crashes system daily reports opt out",
     false,
 )
 .destination(AppSettingsPage::Privacy);
@@ -832,8 +832,8 @@ const SEARCH: &[SearchHit] = &[
     .at("canvas-start"),
     hit(
         Page::Calendar,
-        "Calendars",
-        "calendar today tomorrow meetings join highlights add link",
+        "Add a calendar",
+        "calendars today tomorrow meetings join highlights add link source file account",
         false,
     ),
     hit(
@@ -878,7 +878,7 @@ const SEARCH: &[SearchHit] = &[
     hit(
         Page::Music,
         "Player",
-        "music audio media player artwork progress",
+        "music audio media player artwork progress show music from automatic recent app",
         false,
     ),
     hit(
@@ -988,7 +988,7 @@ const SEARCH: &[SearchHit] = &[
     hit(
         Page::General,
         "Set up again",
-        "setup wizard onboarding first run start over welcome tour again",
+        "setup setting up wizard onboarding first run start over welcome tour again",
         false,
     ),
     hit(
@@ -1185,7 +1185,7 @@ const SEARCH: &[SearchHit] = &[
     hit(
         Page::General,
         "Updates",
-        "updates installation version islands addon add-on diagnostics check",
+        "updates installation guide version islands addon add-on diagnostics check package manager system updater source unknown",
         false,
     )
     .names_page()
@@ -1277,7 +1277,6 @@ const ROWS: &[SearchHit] = &[
     hit(Page::Builder, "Save without using it", "", false),
     hit(Page::Builder, "Size", "", false),
     hit(Page::Builder, "Type", "", false),
-    hit(Page::Calendar, "Add a calendar", "", false),
     hit(Page::Calendar, "All-day events", "", false),
     hit(Page::Calendar, "Calendar colors", "", false),
     hit(Page::Calendar, "Hide event details", "", false),
@@ -1468,8 +1467,7 @@ const ROWS: &[SearchHit] = &[
     hit(Page::General, "Report a problem", "", false).destination(AppSettingsPage::Help),
     hit(Page::General, "Running in the background", "", false).destination(AppSettingsPage::Help),
     hit(Page::General, "This window", "", false).destination(AppSettingsPage::Interface),
-    hit(Page::General, "Running", "", false).destination(AppSettingsPage::Operation),
-    hit(Page::General, "Set up again", "", false).destination(AppSettingsPage::Operation),
+    hit(Page::General, "Background service", "start stop widgets schedules running", false).destination(AppSettingsPage::Operation),
     hit(
         Page::General,
         "Stop using Halcyon",
@@ -1478,18 +1476,12 @@ const ROWS: &[SearchHit] = &[
     )
     .at("stop-using")
     .destination(AppSettingsPage::Operation),
-    hit(Page::General, "Setting up", "", false).destination(AppSettingsPage::Operation),
     hit(Page::General, "Start when you sign in", "", false).destination(AppSettingsPage::Operation),
-    hit(Page::General, "Outside usage reports", "privacy local data stays on computer", false).destination(AppSettingsPage::Privacy),
     hit(Page::General, "Privacy policy", "", false).destination(AppSettingsPage::Privacy),
-    hit(Page::General, "Sharing", "", false).destination(AppSettingsPage::Privacy),
-    hit(Page::General, "Widget contents and accounts", "calendar notes projects markets stocks weather privacy", false).destination(AppSettingsPage::Privacy),
-    hit(Page::General, "Get ready for your own designs", "", false).destination(AppSettingsPage::Updates),
+    hit(Page::General, "Connected services", "widget contents and accounts calendar notes projects markets stocks weather privacy local data stays on computer outside usage reports", false).destination(AppSettingsPage::Privacy),
+    hit(Page::General, "Custom widget designs", "get ready for your own designs review update builder", false).destination(AppSettingsPage::Updates),
     hit(Page::General, "Islands panel", "", false).destination(AppSettingsPage::Updates),
-    hit(Page::General, "More about this version", "", false).destination(AppSettingsPage::Updates),
-    hit(Page::General, "This version", "", false).destination(AppSettingsPage::Updates),
-    hit(Page::General, "Updates come from your system", "", false).destination(AppSettingsPage::Updates),
-    hit(Page::General, "Version", "", false).destination(AppSettingsPage::Updates),
+    hit(Page::General, "Version", "this version more about", false).destination(AppSettingsPage::Updates),
     hit(Page::Glance, "Background", "", false),
     hit(Page::Glance, "Clock font", "", false),
     hit(Page::Glance, "Font", "", false),
@@ -1609,25 +1601,78 @@ pub(super) const NOT_INDEXED: &[(&str, &str)] = &[
     ("Panel › See-through", "Materials links to PANEL_SEE_THROUGH, indexed at the slider"),
     ("Windows › Frosted surfaces and blur", "Materials links to WINDOW_BLUR, indexed in Windows"),
     ("Bars and menus", "desktop directory heading"),
-    ("Halcyon", "service name shown while Running and startup checks its state"),
-    ("Workspace", "directory heading for windows, desktop icons and accessibility"),
-    ("Style", "directory heading for styles, glass, fonts and icons"),
-    ("Background", "directory heading for Wallpaper and Weather effects"),
-    ("Desktop", "a heading on Wallpaper over Icons on the desktop, which has its own result"),
-    ("Clock type", "a part of the day’s own value; search opens the Clock setting"),
-    ("Clock weight", "a part of the day’s own value; search opens the Clock setting"),
-    ("Clock italic", "a part of the day’s own value; search opens the Clock setting"),
-    ("Clock background", "a part of the day’s own value; search opens the Clock setting"),
-    ("Widget look", "a part of the day’s own value; search opens Materials"),
-    ("Style default", "a choice in the glass picker; “glass” finds it"),
-    ("Layout", "a section of the widget builder; “layout” opens Arrange widgets"),
-    ("Size and place", "on every widget’s Position tab; the widget’s name finds it"),
-    ("Move or resize", "on every widget page; the widget’s name finds it"),
-    ("Widget font", "also the Widgets page's link to the row on Colors & typography, which search opens"),
-    ("Day and night styles", "the Widgets page's link to Time of day, which search finds"),
-    ("Widget glass", "the Widgets page's link to the glass editor, which search opens"),
-    ("Text on busy wallpapers", "Daily overview links to Easier to read in Materials. Search opens that switch directly."),
-    ("Make your own design", "a link on every widget page; “Widget builder” finds it"),
+    (
+        "Workspace",
+        "directory heading for windows, desktop icons and accessibility",
+    ),
+    (
+        "Style",
+        "directory heading for styles, glass, fonts and icons",
+    ),
+    (
+        "Background",
+        "directory heading for Wallpaper and Weather effects",
+    ),
+    (
+        "Desktop",
+        "a heading on Wallpaper over Icons on the desktop, which has its own result",
+    ),
+    (
+        "Clock type",
+        "a part of the day’s own value; search opens the Clock setting",
+    ),
+    (
+        "Clock weight",
+        "a part of the day’s own value; search opens the Clock setting",
+    ),
+    (
+        "Clock italic",
+        "a part of the day’s own value; search opens the Clock setting",
+    ),
+    (
+        "Clock background",
+        "a part of the day’s own value; search opens the Clock setting",
+    ),
+    (
+        "Widget look",
+        "a part of the day’s own value; search opens Materials",
+    ),
+    (
+        "Style default",
+        "a choice in the glass picker; “glass” finds it",
+    ),
+    (
+        "Layout",
+        "a section of the widget builder; “layout” opens Arrange widgets",
+    ),
+    (
+        "Size and place",
+        "on every widget’s Position tab; the widget’s name finds it",
+    ),
+    (
+        "Move or resize",
+        "on every widget page; the widget’s name finds it",
+    ),
+    (
+        "Widget font",
+        "also the Widgets page's link to the row on Colors & typography, which search opens",
+    ),
+    (
+        "Day and night styles",
+        "the Widgets page's link to Time of day, which search finds",
+    ),
+    (
+        "Widget glass",
+        "the Widgets page's link to the glass editor, which search opens",
+    ),
+    (
+        "Text on busy wallpapers",
+        "Daily overview links to Easier to read in Materials. Search opens that switch directly.",
+    ),
+    (
+        "Make your own design",
+        "a link on every widget page; “Widget builder” finds it",
+    ),
     ("More in COSMIC Settings", "a link out of Halcyon"),
     ("Dock and panel", "Appearance's link to the bars' See-through; “see-through” finds it"),
     ("Dock and panel hide timing", "Accessibility's link to the dock's Hide timing, which search opens itself"),
@@ -1649,7 +1694,10 @@ pub(super) const NOT_INDEXED: &[(&str, &str)] = &[
         "a line under Using the island, which search finds",
     ),
     ("Esc", "a line under Using the island, which search finds"),
-    ("Before Halcyon", "a group in the Changes list, which follows your history"),
+    (
+        "Restore",
+        "a group in Changes with separate desktop and wallpaper actions",
+    ),
     ("Changed Daily overview", "an entry in the Changes list"),
     ("Wallpaper from before Halcyon", "an entry in the Changes list"),
     ("Nothing to recover", "shown only when there is nothing to list"),
@@ -2665,6 +2713,35 @@ mod tests {
             ("onboarding", Page::General, Some(AppSettingsPage::Operation)),
             ("start over", Page::General, Some(AppSettingsPage::Operation)),
             ("first run", Page::General, Some(AppSettingsPage::Operation)),
+            (
+                "Background service",
+                Page::General,
+                Some(AppSettingsPage::Operation),
+            ),
+            (
+                "Connected services",
+                Page::General,
+                Some(AppSettingsPage::Privacy),
+            ),
+            (
+                "widget contents and accounts",
+                Page::General,
+                Some(AppSettingsPage::Privacy),
+            ),
+            ("opt out", Page::General, Some(AppSettingsPage::Privacy)),
+            (
+                "Custom widget designs",
+                Page::General,
+                Some(AppSettingsPage::Updates),
+            ),
+            (
+                "update source",
+                Page::General,
+                Some(AppSettingsPage::Updates),
+            ),
+            ("guided setup", Page::Overview, None),
+            ("Add a calendar", Page::Calendar, None),
+            ("automatic player", Page::Music, None),
             ("check for updates", Page::General, Some(AppSettingsPage::Updates)),
             ("update", Page::General, Some(AppSettingsPage::Updates)),
             ("add widget", Page::Overview, None),
@@ -3039,10 +3116,10 @@ impl Settings {
             Page::General if self.app_settings_page == AppSettingsPage::WhatsNew => {
                 Some(AppSettingsPage::Updates.tab_title().into())
             }
-            Page::General
-                if self.support.report.is_some()
-                    || self.app_settings_page != AppSettingsPage::Home =>
-            {
+            Page::General if self.support.report.is_some() => {
+                Some(AppSettingsPage::Help.tab_title().into())
+            }
+            Page::General if self.app_settings_page != AppSettingsPage::Home => {
                 Some(Page::General.nav_title().into())
             }
             Page::DesktopProfiles

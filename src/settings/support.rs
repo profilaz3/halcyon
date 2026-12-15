@@ -143,9 +143,8 @@ pub const NEEDS_ACCOUNT: &str = "Needs a free GitHub account";
 const NEW_ISSUE: &str = "https://github.com/profilaz3/halcyon/issues/new";
 /// Well under the address length browsers and GitHub accept.
 const MAX_ISSUE_URL: usize = 6000;
-/// The new-issue page with the previewed report already in its text, when
-/// the address stays short enough. Nothing is sent: GitHub shows the issue
-/// for review before anyone submits it.
+/// Opening the URL shares the report with GitHub when it fits in the query.
+/// The user still chooses whether to publish the issue.
 pub fn issue_url(report: &str) -> String {
     let Ok(mut url) = reqwest::Url::parse(NEW_ISSUE) else {
         return NEW_ISSUE.into();
@@ -157,6 +156,15 @@ pub fn issue_url(report: &str) -> String {
         NEW_ISSUE.into()
     }
 }
+/// Use the same encoded URL limit as the action, including for non-ASCII text.
+pub(super) fn issue_hint(report: &str) -> &'static str {
+    if issue_url(report) == NEW_ISSUE {
+        "This report is too long to include in a link. Opening a draft copies it for you to paste into GitHub."
+    } else {
+        "Opening a draft sends this report to GitHub and copies it to your clipboard. You choose whether to post."
+    }
+}
+
 /// Which changes the Changes page lists.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Filter {
@@ -448,19 +456,15 @@ impl Settings {
             health,
             action: Calendar,
         });
-        let (state, health) = if matches!(self.updates.check, Check::Failed(_)) {
-            ("Last update check failed", Attention)
-        } else if matches!(self.updates.check, Check::Available(_)) {
-            ("Update available", Attention)
-        } else if self
-            .updates
-            .identity
-            .as_ref()
-            .is_some_and(|i| i.can_check())
-        {
-            ("Your system keeps it up to date", Healthy)
-        } else {
-            ("Comes from your system", Neutral)
+        let (state, health) = match self.updates.check {
+            Check::Failed(_) => ("Last update check failed", Attention),
+            Check::Available(_) => ("Update available", Attention),
+            Check::Checking => ("Checking…", Unknown),
+            Check::Current => ("Up to date", Healthy),
+            Check::NotChecked => (
+                self.updates.source_label().unwrap_or("Not checked"),
+                Neutral,
+            ),
         };
         components.push(Component {
             name: "Updates",

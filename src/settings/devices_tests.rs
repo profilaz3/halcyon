@@ -53,8 +53,7 @@ fn devices_widget_is_off_until_chosen_and_renders_full_and_empty() {
         // readings come from.
         native.text_bounds(
             app.settings_view(),
-            "Sample · your Bluetooth and wireless devices show here, and phones paired \
-             with KDE Connect or GSConnect.",
+            "Sample · Bluetooth and wireless devices, plus phones via KDE Connect or GSConnect.",
         );
         // Each name whole in the preview, on one line or broken onto two.
         let shown = native.all_text(app.settings_view());

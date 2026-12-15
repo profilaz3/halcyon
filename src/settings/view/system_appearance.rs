@@ -176,7 +176,7 @@ impl Settings {
             );
             items.push(banner(
                 format!(
-                    "Can’t apply: this version doesn’t recognize part of {names}. It is kept as it is; discard these edits to continue."
+                    "Halcyon doesn’t recognize part of {names}. Discard these edits to keep your current settings."
                 ),
                 ERROR,
                 vec![

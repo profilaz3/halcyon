@@ -643,7 +643,7 @@ fn finishing_keeps_the_look_and_skip_leaves_the_desktop_alone() {
     // uses the same words as every other step.
     native.text_bounds(
         app.settings_view(),
-        "Widgets, looks and wallpaper effects for your COSMIC desktop.",
+        "Choose a look and arrange widgets on your COSMIC desktop.",
     );
     native.text_bounds(app.settings_view(), "Set up later");
     click(&mut app, &mut native, "wizard-leave");
@@ -819,7 +819,14 @@ fn cancel_undoes_setup_after_a_city_and_after_reopening() {
     };
     let _ = app.update(Message::Resized(size));
     assert!(app.setup_kept && app.offers_setup());
-    native.text_bounds(app.settings_view(), "Finish setting up your desktop");
+    native.text_bounds(app.settings_view(), "Resume setup");
+    assert!(
+        native
+            .all_text(app.settings_view())
+            .iter()
+            .any(|line| line.contains("saved for later")),
+        "Home must explain that the setup is saved"
+    );
     super::tests::native_click(&mut app, &mut native, "setup-resume");
     let wizard = app.wizard.as_ref().unwrap();
     assert_eq!(wizard.city.as_ref().unwrap().name, "Belgrade");
@@ -2461,7 +2468,7 @@ fn on03_look_names_style_and_accent(size: Size) {
     assert_eq!(step(&app), wizard::Step::Look);
     native.text_bounds(
         app.settings_view(),
-        "Keep your desktop or start with a setup. You can fine-tune it before applying.",
+        "Start with your desktop or customize a preset.",
     );
     reveal(&mut app, &mut native, "wizard-look-calm");
     click(&mut app, &mut native, "wizard-look-calm");
@@ -3445,6 +3452,42 @@ fn maximized_setup_centers_the_preview_and_keeps_the_actions_together() {
 }
 
 #[test]
+fn first_run_review_fits_the_disclosure_below_the_title_bar() {
+    if child("first_run_review_fits_the_disclosure_below_the_title_bar") {
+        return;
+    }
+    seed_desktop();
+    let (mut app, mut native) = open(Size::new(1280., 800.));
+    click(&mut app, &mut native, "wizard-start");
+    click(&mut app, &mut native, "wizard-look-calm");
+    for _ in 0..3 {
+        click(&mut app, &mut native, "wizard-next");
+    }
+    assert_eq!(step(&app), wizard::Step::Ready);
+    // The window reports its full size. Only the area below the COSMIC
+    // header is allocated to Settings, including around the padding change.
+    for (width, height) in [
+        (820., 600.),
+        (820., 679.),
+        (820., 680.),
+        (1024., 720.),
+        (1280., 720.),
+        (1280., 800.),
+        (1366., 768.),
+        (1920., 1080.),
+    ] {
+        let _ = app.update(Message::Resized(Size::new(width, height)));
+        let mut native = Native::new(Size::new(width, height - 48.));
+        let body = native.bounds(app.settings_view(), "wizard-body");
+        let disclosure = native.text_bounds(app.settings_view(), view::USAGE_SHARED);
+        assert!(
+            disclosure.y >= body.y && disclosure.y + disclosure.height <= body.y + body.height,
+            "{width}×{height}: {disclosure:?} outside {body:?}"
+        );
+    }
+}
+
+#[test]
 fn first_run_uses_the_full_gallery_and_keeps_both_switches_above_apply() {
     if child("first_run_uses_the_full_gallery_and_keeps_both_switches_above_apply") {
         return;
@@ -3487,7 +3530,12 @@ fn first_run_uses_the_full_gallery_and_keeps_both_switches_above_apply() {
                 "{id}: {b:?} / {apply:?}"
             );
         }
+        let choice = native.text_bounds(app.settings_view(), view::USAGE_CHOICE);
         let disclosure = native.text_bounds(app.settings_view(), view::USAGE_SHARED);
+        assert!(
+            choice.y > 0. && choice.y + choice.height <= disclosure.y + 1.,
+            "the reporting choice must stay with its disclosure at {width}: {choice:?} / {disclosure:?}"
+        );
         assert!(
             disclosure.y + disclosure.height < apply.y - 12.,
             "truncated disclosure at {width}: {disclosure:?} / {apply:?}"

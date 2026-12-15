@@ -33,7 +33,7 @@ mod preview;
 mod project_apps;
 mod privacy;
 #[cfg(test)]
-pub(super) use privacy::USAGE_SHARED;
+pub(super) use privacy::{USAGE_CHOICE, USAGE_SHARED};
 pub(super) mod profiles;
 mod rain;
 mod recipes;
@@ -245,8 +245,21 @@ fn switch<'a>(
         toggler(value).on_toggle(message).into(),
     )
 }
-/// A page's title and its one-line intro, which is always shown: it says
-/// what the page is for before anything on it is explained.
+/// A switch whose scope or effect matters even with explanations off.
+fn switch_state<'a>(
+    title: &'static str,
+    state: &'static str,
+    value: bool,
+    message: impl Fn(bool) -> Message + 'a,
+) -> Element<'a, Message> {
+    field(
+        Some(title.to_owned()),
+        Some(value),
+        detail_state(title, state),
+        toggler(value).on_toggle(message).into(),
+    )
+}
+/// A page title with an optional, always-visible line for context or next steps.
 fn heading<'a>(title: &'static str, description: &str) -> Element<'a, Message> {
     #[cfg(test)]
     drawn::note(title);

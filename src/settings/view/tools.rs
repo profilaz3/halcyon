@@ -47,7 +47,7 @@ impl Settings {
             None,
         );
         let chosen = self.config.folder.path.as_deref().map_or_else(
-            || "Choose the folder to show".into(),
+            || "Shows recently changed files and folders.".to_string(),
             |p| p.display().to_string(),
         );
         self.widget_template(
@@ -59,7 +59,7 @@ impl Settings {
                 group(
                     None,
                     vec![
-                        group_row(
+                        group_row_state(
                             "Local folder",
                             &chosen,
                             button::standard("Choose folder…")
@@ -432,36 +432,28 @@ impl Settings {
         let hint = match &tools.feed {
             None => Some("Looking for players…"),
             Some(music::Feed::Unavailable(_)) => {
-                Some("Media controls need the desktop session bus, which isn’t reachable.")
+                Some("Can’t reach the desktop session bus. Media controls are unavailable.")
             }
-            // The preview already says what to do when nothing is playing.
-            Some(music::Feed::Players(players)) if players.is_empty() => None,
-            Some(_) => None,
+            Some(music::Feed::Players(_)) => None,
         };
         // The player list follows apps starting and quitting on its own.
         // With nothing else to pick, the one choice is a plain statement.
-        let mut follow = if rows.len() == 1 {
-            // Nothing to pick yet: a quiet note, not a row to click.
+        let follow = if rows.len() == 1 {
             vec![label(
-                "Shows whichever app is playing. Open a music app to choose it here.",
+                hint.unwrap_or("Play a track to see it here and choose a player."),
                 13.,
                 MUTED,
             )]
         } else {
-            vec![
-                detail("Show music from", "Choose a player, or follow whichever is playing"),
-                column::with_children(rows).spacing(2).into(),
-            ]
+            let mut choices = vec![column::with_children(rows).spacing(2).into()];
+            if let Some(hint) = hint {
+                choices.push(label(hint, 12., MUTED));
+            }
+            choices
         };
-        if let Some(hint) = hint {
-            follow.push(label(hint, 12., MUTED));
-        }
         let mut own = Vec::new();
         if example {
-            own.push(self.sample_note(
-                "music-sample-note",
-                Some("play something in a music app to see it here."),
-            ));
+            own.push(self.sample_note("music-sample-note", None));
         }
         own.extend([
             group(Some("Player"), follow),
@@ -516,7 +508,9 @@ impl Settings {
         button::custom(
             row::with_children(vec![
                 column::with_children(vec![
-                    label(title, 14., if selected { FG } else { MUTED }),
+                    // Player names change as apps start and quit. The stable
+                    // search result is the Player section above the choices.
+                    value_text(title, BODY, if selected { FG } else { MUTED }),
                     line(detail, 11., MUTED),
                 ])
                 .spacing(2)
@@ -736,10 +730,7 @@ impl Settings {
         // the editor for its text follows.
         let mut sections = Vec::new();
         if example {
-            sections.push(self.sample_note(
-                "notes-sample-note",
-                Some("write your note below and it shows here."),
-            ));
+            sections.push(self.sample_note("notes-sample-note", None));
         }
         sections.extend([document, items]);
         self.widget_template(Widget::Notes, "Notes", Some(preview), sections)
@@ -890,17 +881,17 @@ impl Settings {
         let items = vec![
             note,
             group(
-                Some("Messages"),
+                None,
                 vec![
-                    switch(
+                    switch_state(
                         "Show in activity island",
-                        "Read conversations in the island, even when the desktop widget is off",
+                        "Works even when the desktop widget is off.",
                         self.config.activity_island.messages,
                         |value| Message::ActivityPreference("messages", value),
                     ),
-                    switch(
+                    switch_state(
                         "Show message text",
-                        "Off hides message text in both the widget and the activity island",
+                        "Applies to both the widget and the activity island.",
                         self.config.messages.show_text,
                         |value| option(Widget::Messages, "show_text", value),
                     ),
@@ -912,20 +903,20 @@ impl Settings {
                     group_row_state(
                         "KDE Connect",
                         if installed {
-                            "Pair your phone in KDE Connect. Then, in KDE Connect on the phone, turn on SMS and allow it to read messages."
+                            "Pair your phone, then enable SMS in KDE Connect on your phone and allow message access."
                         } else {
-                            "Install KDE Connect on this computer (the kdeconnect package) and on your phone, then pair them."
+                            "Install KDE Connect on both devices, pair them and allow SMS access on your phone."
                         },
                         connect,
                     ),
                     group_row_state(
                         "Names",
-                        "Names come from the contacts KDE Connect copies from your phone. Without them, numbers show.",
+                        "Sync contacts in KDE Connect to see names instead of numbers.",
                         cosmic::iced::widget::space().into(),
                     ),
                     group_row_state(
                         "Privacy",
-                        "Messages stay on this computer. Halcyon reads them from KDE Connect only while the widget or activity island needs them, and never saves them.",
+                        "Halcyon reads texts locally while the widget or island needs them. It never saves them.",
                         cosmic::iced::widget::space().into(),
                     ),
                 ],
@@ -935,14 +926,10 @@ impl Settings {
     }
 }
 
-/// Under the Messages preview: what it shows and where real messages come
-/// from.
-const MESSAGES_SAMPLE: &str = "your phone’s newest conversations show here, \
-     through KDE Connect.";
-
-/// Under the Devices preview: what it shows and where real readings come from.
-const DEVICES_SAMPLE: &str = "your Bluetooth and wireless \
-     devices show here, and phones paired with KDE Connect or GSConnect.";
+// Both previews use example data, including when a phone is paired.
+const MESSAGES_SAMPLE: &str = "your texts never appear in this preview.";
+const DEVICES_SAMPLE: &str =
+    "Bluetooth and wireless devices, plus phones via KDE Connect or GSConnect.";
 
 impl Settings {
     fn visualizer_controls(&self) -> Element<'_, Message> {

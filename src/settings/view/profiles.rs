@@ -1795,20 +1795,20 @@ impl Settings {
                 content.push(label(
                     if editor.signature_selected() {
                         if !self.config.widgets_visible {
-                            "This replaces the layout. Widgets stay hidden until you choose Show widgets."
+                            "This replaces your layout. Select Show widgets to see it."
                         } else if self.widgets_stopped() {
-                            "This replaces the layout. Choose Start widgets on Home to see it."
+                            "This replaces your layout. Select Start widgets on Home to see it."
                         } else if self.config.multi_monitor() {
-                            "This replaces the layout across saved displays. Undo restores it."
+                            "Replaces the layout on all saved displays. Undo restores the old layout."
                         } else if editor.arrangement().is_some_and(|layout| layout.widgets().contains(&Widget::Music)) {
-                            "Music appears when a track is loaded. Undo restores your previous layout."
+                            "Music appears when a track is loaded. Undo brings back your layout."
                         } else {
-                            "This replaces your widget layout. Undo restores your previous layout."
+                            "Replaces your widget layout. Use Undo to bring it back."
                         }
                     } else if editor.offers_signature_layout() {
-                        "Keep your widgets or select Widget layout to preview the suggested arrangement."
+                        "Select Widget layout to preview this theme’s arrangement."
                     } else {
-                        "Choose Now to compare with your desktop. Your widgets, dock and panel keep their layout."
+                        "Your widgets, dock and panel stay in place. Select Now to compare."
                     },
                     12.,
                     MUTED,
@@ -1862,15 +1862,16 @@ impl Settings {
                     .collect();
                 content.push(label(
                     if now {
-                        "Your desktop now. Release or choose With this look to compare.".to_string()
+                        "Your current desktop. Release or select With this look to compare."
+                            .to_string()
                     } else if kept.is_empty() {
                         format!(
-                            "Everything here comes from {}. Outlined: set by the look. Press and hold the picture to see your desktop now.",
+                            "Outlined items come from {}. Hold the preview to see your desktop.",
                             profile.name
                         )
                     } else {
                         format!(
-                            "Kept as on your desktop now: {}. Press and hold the picture to compare.",
+                            "Unchanged · {}. Hold the preview to compare.",
                             kept.join(", ")
                         )
                     },
@@ -2337,7 +2338,7 @@ impl Settings {
                 container(self.help(
                     "setup-include",
                     "Parts to apply",
-                    "Turn off a part to keep it as it is on your desktop now. The preview and Apply change only the parts that are on.",
+                    "Only selected parts change. Turn a part off to keep its current settings.",
                 ))
                 .width(Length::Fill)
                 .into(),

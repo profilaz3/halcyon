@@ -340,6 +340,14 @@ impl Settings {
         }
     }
 
+    /// Window resize events include the COSMIC title bar. The sheet is also
+    /// capped when maximized, so its content gets only the remaining space.
+    fn wizard_inner_height(&self) -> f32 {
+        let (inner, outer) = self.wizard_padding();
+        let sheet = (self.window.height - 48. - 2. * f32::from(outer)).min(CARD_HEIGHT);
+        sheet - 2. * f32::from(inner)
+    }
+
     fn wizard_card_width(&self) -> f32 {
         // Match the welcome illustration on a roomy desktop. At laptop
         // sizes retain space for the existing three- and four-column grid.
@@ -430,20 +438,24 @@ impl Settings {
             ),
             words(
                 match step {
-                    Screen::Look => {
-                        "Keep your desktop or start with a setup. You can fine-tune it before applying."
+                    Screen::Look => "Start with your desktop or customize a preset.",
+                    Screen::Bars => {
+                        "Changes to the dock and panel take effect when you finish setup."
                     }
-                    Screen::Bars => "Keep your current dock and panel, or pick a new style.",
-                    Screen::Widgets | Screen::Arrange | Screen::Weather => {
-                        "Choose what appears on your desktop and in what order."
+                    Screen::Widgets | Screen::Arrange | Screen::Weather
+                        if wizard.widgets.signature =>
+                    {
+                        "Turn off the theme layout to choose your own widgets."
                     }
-                    Screen::Ready => {
-                        "Review your desktop before applying. Usage sharing saves immediately."
+                    Screen::Arrange => "Drag widgets or use the arrows to change their order.",
+                    Screen::Widgets | Screen::Weather => {
+                        "Choose widgets, then use Order to rearrange them."
                     }
+                    Screen::Ready => "You can undo this setup after applying it.",
                     Screen::Done if wizard.undone => {
-                        "Your choices are still here. Change them and apply again, or close setup and pick them up later."
+                        "Your choices are saved. Edit them now or come back later."
                     }
-                    Screen::Done => "Applied as one change. Undo setup puts it all back.",
+                    Screen::Done => "Undo setup restores your previous desktop.",
                     Screen::Welcome => "Make yourself at home.",
                 },
                 14.,
@@ -741,9 +753,7 @@ impl Settings {
         // Window measurements include the COSMIC title bar. Reserve room
         // for the step heading, setup captions, theme heading and footer.
         let gap = if self.window.height < 620. { 5. } else { 8. };
-        let (inner, outer) = self.wizard_padding();
-        let sheet = (self.window.height - 48. - 2. * f32::from(outer)).min(CARD_HEIGHT);
-        let available = sheet - 2. * f32::from(inner) - 252. - thumb_height;
+        let available = self.wizard_inner_height() - 252. - thumb_height;
         let theme_height = ((available - 2. * gap) / 3.).floor().clamp(56., 112.);
         let theme = |preset: &'a Preset, width: f32, height: f32| -> Element<'a, Message> {
             let id = preset.id;
@@ -832,7 +842,7 @@ impl Settings {
             grid(first.collect()),
             heading(
                 "Desktop themes",
-                "Keep your layout or choose matching widgets later.",
+                "Matching widget layouts are optional in step 3.",
             ),
             themes.into(),
             container(heading(
@@ -886,7 +896,7 @@ impl Settings {
         )];
         if keep {
             controls.push(group(
-                Some("What you have now"),
+                None,
                 vec![
                     detail("Panel", self.wizard_panel_summary(wizard)),
                     detail("Dock", wizard_dock_summary(bars)),
@@ -895,12 +905,10 @@ impl Settings {
             controls.push(words(
                 match source {
                     Some(name) if starter => format!(
-                        "Match {name} to use its colors and transparency. Your apps and layout stay in place."
+                        "Match the colors and transparency of {name} without changing the layout."
                     ),
-                    Some(name) => format!(
-                        "You can also preview the bars from {name} and adjust them before applying."
-                    ),
-                    None => "You can adjust both later in Settings.".to_owned(),
+                    Some(name) => format!("Start with the dock and panel from {name}."),
+                    None => "You can change both later in Desktop.".to_owned(),
                 },
                 12.,
                 SOFT,
@@ -1023,7 +1031,7 @@ impl Settings {
                 self.wizard_bars_preview(wizard),
                 words(
                     match (keep, source) {
-                        (true, _) => "Your dock and panel now".to_owned(),
+                        (true, _) => "Current layout".to_owned(),
                         (false, Some(name)) => format!("{name} · {CAPTION}"),
                         _ => CAPTION.to_owned(),
                     },
@@ -1299,7 +1307,7 @@ impl Settings {
             })
             .unwrap_or_else(|| "My current desktop".into());
         let panel = format!(
-            "Panel: {}. Dock: {}",
+            "Panel · {}\nDock · {}",
             self.wizard_panel_summary(wizard),
             wizard_dock_summary(bars)
         );
@@ -1342,7 +1350,7 @@ impl Settings {
             choices.push(summary(
                 "Weather city",
                 if wizard.city.is_none() && self.config.location.is_none() {
-                    "Not chosen. Preview shows sample weather.".into()
+                    "No city selected · Sample forecast".into()
                 } else {
                     city
                 },
@@ -1352,7 +1360,7 @@ impl Settings {
         if crate::settings::wizard::new_edge_menu(&self.config) {
             choices.push(group_row(
                 "Show edge menu handle",
-                "On the right edge of your desktop",
+                "Open widget shortcuts from the right edge",
                 container(
                     toggler(wizard.show_edge_handle).on_toggle(|on| go(Step::ShowEdgeHandle(on))),
                 )
@@ -1367,8 +1375,8 @@ impl Settings {
         let mut running = Vec::new();
         if !wizard.widgets.active().is_empty() {
             running.push(group_row(
-                "Start at sign-in",
-                "Widgets come back each time you sign in",
+                "Start Halcyon at sign-in",
+                "",
                 container(toggler(wizard.startup).on_toggle(|on| go(Step::Startup(on))))
                     .id(cosmic::widget::Id::new("wizard-startup"))
                     .into(),
@@ -1391,10 +1399,7 @@ impl Settings {
         if !pending.is_empty() {
             parts.push(
                 container(words(
-                    format!(
-                        "Later, if you like: {}. You can find these under Widgets.",
-                        pending.join(" · ")
-                    ),
+                    format!("Finish later in Widgets · {}", pending.join(" · ")),
                     12.,
                     SOFT,
                 ))
@@ -1402,9 +1407,11 @@ impl Settings {
                 .into(),
             );
         }
+        // Reserve the heading and footer plus the full sign-in and privacy
+        // group, including wrapped lines at the minimum two-column width.
         let height = self
             .wizard_preview_height()
-            .min((self.window.height - 455.).max(132.));
+            .min((self.wizard_inner_height() - 400.).max(108.));
         super::adaptive::columns(
             column::with_children(vec![self.wizard_widget_preview(wizard, height), privacy])
                 .spacing(8)

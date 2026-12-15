@@ -33,19 +33,19 @@ fn split_row<'a>(
 fn description(widget: Widget) -> &'static str {
     match widget {
         Widget::Clock => "Time and date",
-        Widget::Weather => "Your local forecast",
-        Widget::Calendar => "Today's events",
+        Widget::Weather => "Forecast for a city",
+        Widget::Calendar => "Today’s events",
         Widget::Devbox => "CPU, memory and more",
-        Widget::Notes => "A space for ideas",
-        Widget::Focus => "Time to concentrate",
+        Widget::Notes => "Notes and checklists",
+        Widget::Focus => "Work sessions and breaks",
         Widget::Music => "Appears when a track is loaded",
-        Widget::Projects => "Your recent folders",
+        Widget::Projects => "Git projects and local changes",
         Widget::Glance => "Clock, weather and calendar",
         Widget::Devices => "Battery of connected devices",
-        Widget::Messages => "Your phone’s texts",
+        Widget::Messages => "Phone texts via KDE Connect",
         Widget::Folder => "Recent files from a local folder",
         Widget::Markets => "Stocks, currency pairs and charts",
-        Widget::Tiles => "Values from files and web addresses",
+        Widget::Tiles => "Values from JSON files or URLs",
     }
 }
 impl Settings {
@@ -64,12 +64,14 @@ impl Settings {
             && let Some(layout) = wizard.arrangement()
             && let Some(preset) = wizard.look.and_then(crate::desktop::profiles::preset)
         {
-            let summary = if wizard.layout_includes_islands() {
-                format!("{} with centered panel Islands.", layout.names(" and "))
-            } else if matching {
-                "Turn off to return to your widget choices.".into()
-            } else {
-                format!("Replace the layout with {}.", layout.names(" and "))
+            let summary = match (matching, wizard.layout_includes_islands()) {
+                (true, true) => "Centers the panel Islands and replaces your widget layout.".into(),
+                (true, false) => "Replaces your widget layout when you apply setup.".into(),
+                (false, true) => format!(
+                    "Replace your layout with {} and center the panel Islands.",
+                    layout.names(" and ")
+                ),
+                (false, false) => format!("Replace your layout with {}.", layout.names(" and ")),
             };
             controls.push(group(
                 None,
@@ -222,7 +224,7 @@ impl Settings {
             if list.is_empty() {
                 list.push(words(
                     if plan.elsewhere.is_empty() {
-                        "No widgets selected. You can add them later in Settings."
+                        "No widgets selected. You can add them later in Widgets."
                     } else {
                         "Your selected widgets are on other displays."
                     },
@@ -239,11 +241,7 @@ impl Settings {
             if !plan.visible.is_empty() {
                 controls.push(
                     row::with_children(vec![
-                        container(words(
-                            "Drag or use the arrows. Numbers match the preview.",
-                            12.,
-                            SOFT,
-                        ))
+                        container(words("Numbers match the preview.", 12., SOFT))
                             .width(Length::Fill)
                             .into(),
                         button::text("Reset order")

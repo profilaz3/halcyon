@@ -149,11 +149,11 @@ impl Settings {
         .align_y(Alignment::Center)
         .wrap();
         let lead = if restored {
-            "You can change your choices now or pick up where you left off later."
+            "Edit your choices now or come back later."
         } else if resumed {
-            "Continue setting up your desktop from where you left off."
+            "Pick up where you left off."
         } else {
-            "Widgets, looks and wallpaper effects for your COSMIC desktop."
+            "Choose a look and arrange widgets on your COSMIC desktop."
         };
         let (title, size) = if restored {
             (

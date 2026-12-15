@@ -223,9 +223,9 @@ impl Settings {
             .width(Length::Fill)
             .on_press(Message::OpenRoot(Page::Changes));
         let tip = if unfinished {
-            Some("Unfinished changes from the last update are waiting".to_owned())
+            Some("Review unfinished changes from the last update".to_owned())
         } else if waiting {
-            Some("A previewed change is waiting to be applied or discarded".to_owned())
+            Some("Apply or discard your preview".to_owned())
         } else {
             self.latest_change_line()
         };
@@ -245,7 +245,7 @@ impl Settings {
     pub(super) fn changes_page(&self) -> Element<'_, Message> {
         let mut items = vec![heading(
             "Changes",
-            "What changed on your desktop and widgets, and why. Undo any change of yours, or open it where it was made.",
+            "Review recent changes and undo individual edits.",
         )];
         let unfinished = self.recovery_sheet.rows.len();
         if unfinished > 0 {
@@ -329,7 +329,7 @@ impl Settings {
             items.push(label("Reading local history…", 14., MUTED));
         } else if self.support.local.problem {
             items.push(label(
-                "Local history couldn’t be read. Your current desktop has not changed.",
+                "Can’t read history. Your desktop is unchanged.",
                 14.,
                 MUTED,
             ));
@@ -347,15 +347,12 @@ impl Settings {
             let (title, description) = match filter {
                 Filter::All => (
                     "No changes recorded yet",
-                    "Completed desktop changes will appear here. Note editing and private calendar content are never recorded.",
+                    "Your edits and automatic switches will appear here.",
                 ),
-                Filter::You => (
-                    "No changes made by you yet",
-                    "Changes you make in Halcyon will appear here. Note editing and private calendar content are never recorded.",
-                ),
+                Filter::You => ("No edits yet", "Your edits will appear here."),
                 Filter::Automatic => (
                     "No automatic changes yet",
-                    "Looks switched by time of day, a display or the wallpaper will appear here.",
+                    "Scheduled, display and wallpaper changes will appear here.",
                 ),
             };
             items.push(group(None, vec![detail_state(title, description)]));
@@ -378,9 +375,9 @@ impl Settings {
         }
         items.push(label(
             if self.support.local.recent.earlier_partial {
-                "Earlier history is partial. These are the records still available."
+                "Some earlier changes are missing."
             } else {
-                "Up to 50 recent changes are kept on this computer. Changes made outside Halcyon are not tracked."
+                "Halcyon keeps up to 50 of its own changes on this computer. Notes and calendar contents stay out of history."
             },
             12.,
             MUTED,
@@ -512,7 +509,7 @@ impl Settings {
             if self.restore_confirm {
                 earlier.push(detail_state(
                     "Restore the earlier wallpaper?",
-                    "Only the wallpaper goes back. Your widgets and the rest of your desktop stay as they are.",
+                    "Only your wallpaper will change.",
                 ));
                 earlier.push(
                     row::with_children(vec![
@@ -534,7 +531,7 @@ impl Settings {
                 );
             }
         }
-        self.search_target("changes-earlier", group(Some("Before Halcyon"), earlier))
+        self.search_target("changes-earlier", group(Some("Restore"), earlier))
     }
 }
 

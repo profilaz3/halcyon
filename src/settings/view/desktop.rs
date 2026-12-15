@@ -220,12 +220,12 @@ impl Settings {
     pub(super) fn desktop_dock_header(&self) -> Element<'_, Message> {
         let accent = self.settings_accent();
         let editor = &self.desktop;
-        let (title, about) = match editor.selected {
-            PanelKind::Dock => ("Dock", "The bar with your apps, along an edge of the screen."),
-            PanelKind::Panel => ("Panel", "The bar with the clock and system menus."),
+        let title = match editor.selected {
+            PanelKind::Dock => "Dock",
+            PanelKind::Panel => "Panel",
         };
         split(
-            heading(title, about),
+            heading(title, ""),
             super::windows::store_pill(editor.store(), accent),
         )
     }
@@ -423,8 +423,8 @@ impl Settings {
                     None,
                     detail(
                         "Visibility",
-                        "Hide if covered: it hides while a window overlaps it. \
-                         Auto-hide: it stays hidden until you point at its edge.",
+                        "Hide if covered makes room for overlapping windows. \
+                         With Auto-hide, point at the edge to bring it back.",
                     ),
                     row::with_children(vec![choice(
                         &draft.autohide(),

@@ -179,7 +179,7 @@ impl Settings {
         if !other.is_empty() {
             items.push(banner(
                 format!(
-                    "Can’t apply: this version doesn’t recognize the current {}. It is kept as it is; discard these edits to continue.",
+                    "Halcyon doesn’t recognize the current {}. Discard these edits to keep your current settings.",
                     crate::settings::system_appearance::describe(&other)
                 ),
                 ERROR,

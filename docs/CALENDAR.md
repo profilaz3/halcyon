@@ -1,9 +1,23 @@
 # Calendar setup
 
-Halcyon reads events from iCal subscription links, CalDAV accounts, local
-`.ics` files and folders, and public holiday calendars. You can add up to eight
-calendars, mixing these kinds freely, and choose which ones appear. Event editing stays in your calendar app. None of them
-needs a Google API key or OAuth client configuration.
+Open **Settings → Widgets → Calendar**. Halcyon reads events. You still edit
+them in your calendar app.
+
+## Choose a source
+
+- For your first calendar, select **Choose source…**.
+- If you see **Connect Google Calendar**, use it to sign in or select
+  **Other calendars…** to open the source list.
+- If a calendar is already connected, select **Add calendar…**.
+
+You can mix up to eight calendars from [links](#add-it-to-halcyon),
+[CalDAV accounts](#caldav-accounts), [files](#calendar-files),
+[folders](#calendar-folders), [public holidays](#public-holidays) and
+[Online Accounts](#system-accounts) when available. These sources work without a Google API key.
+**Cancel** takes you back to the list.
+
+**Already signed in with Google?** Adding another kind of calendar replaces
+that connection on this computer. Your events stay in Google Calendar.
 
 ## Get a subscription link
 
@@ -108,23 +122,13 @@ and password, see [Links that need a password](#links-that-need-a-password).
 
 ## Add it to Halcyon
 
-1. Open **Settings → Widgets → Calendar**.
-2. Select **Add calendar…** under **Calendars**, then **Calendar link**.
-3. Enter a name, paste the subscription link and select **Add calendar**.
-4. Unlock your system keyring if prompted. Halcyon checks the feed before saving it.
-5. Enable Calendar, or the Calendar section of **At a glance**, to show events
-   on the desktop.
+1. [Open the source list](#choose-a-source) and select **Calendar link**.
+2. Enter a name, paste the subscription link and select **Add calendar**.
+3. Unlock your system keyring if prompted. Halcyon checks the feed before saving it.
+4. Turn on **Show on desktop** or **Show in Daily overview**.
 
-Repeat for additional calendars. The switches beside their names select which
-feeds appear. Adding a link, a CalDAV calendar or a file replaces an existing
-Google sign-in connection on this computer; Google sign-in cannot be combined
-with the other kinds.
-
-**Add calendar…** lists every kind of calendar Halcyon can show: Online
-Accounts (when the system has them), CalDAV account, Calendar link, Holidays,
-Calendar file and Calendar folder. Choosing one opens its form in place of the
-list, and **Cancel** goes back to the list. When Google sign-in is set up for
-this build, **Connect Google Calendar** stays beside it.
+Repeat for additional calendars. Use the switch beside each calendar to choose
+which events appear. Settings always uses sample events in the preview.
 
 ### Links that need a password
 
@@ -139,7 +143,7 @@ keyring with the link. If the server answers that they are wrong, Settings says
 CalDAV lets Halcyon read the calendars of an account directly, including ones
 that are not shared or published.
 
-1. Open **Settings → Widgets → Calendar** and select **Add calendar…**, then **CalDAV account**.
+1. [Open the source list](#choose-a-source) and select **CalDAV account**.
 2. Enter the server address, your username and your password. Use an app
    password if your provider offers one.
 3. Select **Find calendars**. Halcyon looks up the account's calendars, with
@@ -171,7 +175,7 @@ password once more.
 
 ## Calendar files
 
-**Add calendar…** then **Calendar file** opens the file chooser for an `.ics` file on this
+[Choose **Calendar file**](#choose-a-source) to open an `.ics` file on this
 computer, such as an export or a file kept in sync by another app. Halcyon
 reads the file again on every refresh and whenever it changes on disk. Files go
 through the same size and recurrence limits as links. The file's path is kept
@@ -180,9 +184,9 @@ and is never part of usage reports.
 
 ## Calendar folders
 
-**Add calendar…** then **Calendar folder** opens the folder chooser. It is meant for folders kept
-in sync by tools such as vdirsyncer, and read by khal: one `.ics` file per
-event, or whole calendars in a file.
+[Choose **Calendar folder**](#choose-a-source) to open a folder kept
+in sync by tools such as vdirsyncer. You can store one event per `.ics` file
+or keep a whole calendar in one file.
 
 - `.ics` files in the chosen folder make one calendar, named after the folder.
 - Each subfolder holding `.ics` files is a calendar of its own. Its `displayname`
@@ -198,7 +202,7 @@ usage reports.
 
 ## Public holidays
 
-**Add calendar…** then **Holidays** offers a list of countries. Halcyon adds that country's
+[Choose **Holidays**](#choose-a-source) and select a country. Halcyon adds that country’s
 holiday calendar from the public holiday calendars Thunderbird publishes at
 `thunderbird.net`. It is fetched like any calendar link, needs no account, and
 appears in a muted gray so it stays behind your own events. Remove it like any
@@ -234,9 +238,9 @@ files but no calendars, and they don't appear in Halcyon's list.
 
 1. Add the account in **Online Accounts** (`gnome-online-accounts-gtk` on
    Pop!_OS and COSMIC) and leave its **Calendar** switch on.
-2. In **Settings → Widgets → Calendar**, select **Add calendar…**
-   under **Calendars**, then **Online Accounts**. That row is listed when
-   Evolution Data Server is available or the Online Accounts app is installed.
+2. [Open the source list](#choose-a-source) and select **Online Accounts**.
+   That row appears when Evolution Data Server is available or the Online
+   Accounts app is installed.
 3. Turn on the calendars you want. The **Online Accounts…** button opens the
    accounts app when it is installed.
 
@@ -250,33 +254,34 @@ color after you switch it off and on again in the list.
 
 ## What the agenda shows
 
-Calendar's **What to show** group chooses the days and events:
+After you connect a calendar, open **What to show**.
 
-- **Days shown**: Today, Tomorrow, Today and tomorrow, or Next 7 days. The week starts today and puts
-  each day with events under its own heading, such as "Wednesday 18". Near a
-  month's end Halcyon also fetches the next month.
-- **All-day events** can be left out.
-- **Hide finished events** removes today's events once they end, instead of
-  folding them under **Earlier**.
-- **Show event location** adds the place under each title. Links to calls are
-  left out; they are offered as **Join**.
-- **Hide event details** shows Busy instead of titles and places.
+- For a standalone widget, use **Days shown** to choose Today, Tomorrow,
+  Today and tomorrow, or Next 7 days. The week starts today.
+- In **Daily overview**, today is always visible. Turn on **Tomorrow** to
+  include the next day.
+- Turn off **All-day events** to leave them out.
+- Turn on **Hide finished events** to remove events once they end.
+  Otherwise they appear under **Earlier**.
+- **Show event location** adds the place when the card has room.
+  Use **Join** for meeting links.
+- **Hide event details** shows “Busy” and hides titles, places and links.
 
-**How it looks** has **Calendar colors**, which marks each event in its
-calendar's color (off, every event uses the widget accent), and **Highlight
-meetings**.
+Under **How it looks**, **Calendar colors** marks events with each calendar’s
+color. Turn it off to use the widget accent. **Highlight meetings** sets how
+many minutes before a meeting the highlight appears.
 
 ## Updates and privacy
 
 Events refresh periodically while the widget is active. Change the interval in
-Calendar's advanced **Refresh** controls. For connection problems, open the
+**Sync and sign-in setup → Update every**. For connection problems, open the
 account options menu beside the connection header and choose **Check connection**.
 Provider changes may take time to appear in the feed.
 
 Treat private subscription links like passwords. Halcyon stores them in the
 system keyring and fetches calendars directly from their providers. Cached events
-remain in private local files for offline viewing. **Show Busy instead of titles**
-hides details on the desktop; it does not erase the local cache.
+remain in private local files for offline viewing. **Hide event details**
+keeps the saved events and hides their details on the desktop.
 
 Use **Remove** beside a feed to stop using it. **Disconnect** in account options
 removes Halcyon's connection and cached events without changing the original
@@ -311,5 +316,5 @@ or unpublish it at the provider. [Privacy details](PRIVACY.md#widget-connections
 
 Google sign-in is a separate connection method. Current releases require your
 own OAuth client configuration, and live sign-in validation is pending. The
-[Google sign-in setup guide](google-calendar-setup.html) covers that configuration.
+[Google sign-in setup guide](google-calendar-setup.html#publisher) covers that configuration.
 The subscription steps above do not require it.

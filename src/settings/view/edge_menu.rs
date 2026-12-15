@@ -437,7 +437,7 @@ impl Settings {
         }
         rows.push(switch(
             "Section titles",
-            "Headings over groups of items. Off, groups are set apart by a little space.",
+            "Separate groups with headings or just space.",
             menu.section_titles,
             |on| edit(Edit::SectionTitles(on)),
         ));
@@ -491,7 +491,7 @@ impl Settings {
         let mut rows = vec![
             switch(
                 "Edge menu",
-                "Off, nothing waits at the screen edge. The menu still opens with Open now above, or halcyon --toggle drawer.",
+                "When off, use Open now or run halcyon --toggle drawer.",
                 menu.enabled,
                 |on| edit(Edit::Enabled(on)),
             ),
@@ -561,9 +561,9 @@ impl Settings {
             switch(
                 "Visible handle",
                 if menu.open == OpenOn::Hover {
-                    "A slim bar on the edge shows where the menu is. Off, the strip is invisible, and a click on it over a maximized or full-screen app doesn’t open the menu."
+                    "Marks the screen edge that opens the menu. When hidden, clicks over maximized or full-screen apps won’t open it."
                 } else {
-                    "A slim bar on the edge shows where the menu is. Off, the strip is invisible."
+                    "Show a handle where the menu opens."
                 },
                 menu.handle,
                 |on| edit(Edit::Handle(on)),
@@ -617,7 +617,7 @@ impl Settings {
         let delay = self.edge_menu.value(menu, Field::Delay);
         let mut rows = vec![group_row(
             "Opens",
-            "Hovering keeps the menu a gesture away; clicking keeps it out of the way",
+            "Choose whether to hover or click to open the menu",
             segmented(
                 vec![
                     (
@@ -656,9 +656,7 @@ impl Settings {
             "Close after use",
             match menu.close {
                 Close::Never => "The menu stays open until the pointer leaves it",
-                Close::Actions => {
-                    "Apps, folders, Looks and actions close it; switches keep it open"
-                }
+                Close::Actions => "The menu stays open only when you use a switch",
                 Close::Always => "Any item closes it, switches too",
             },
             segmented(
@@ -825,9 +823,9 @@ impl Settings {
         .spacing(8);
         let note = label(
             if customized {
-                "Drag the handle or use the arrows to reorder. Alt+Up and Alt+Down move items in the open menu too."
+                "Drag or use the arrows to reorder. In the open menu, use Alt+Up or Alt+Down."
             } else {
-                "The built-in menu: every widget switch, Arrange and Settings. Any change here starts your own list from it."
+                "The default menu includes all widgets, Arrange and Settings. Editing it creates your own list."
             },
             CAPTION,
             MUTED,

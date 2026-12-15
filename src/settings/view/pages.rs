@@ -59,7 +59,7 @@ impl AppSettingsPage {
 }
 
 /// Under the System monitor preview: Settings shows made-up readings.
-const DEVBOX_SAMPLE: &str = "your computer’s own readings show on the desktop.";
+const DEVBOX_SAMPLE: &str = "live readings appear on your desktop.";
 
 pub(super) fn section<'a>(items: Vec<Element<'a, Message>>) -> Element<'a, Message> {
     frame(
@@ -80,28 +80,13 @@ impl Settings {
         title: &'static str,
     ) -> Element<'_, Message> {
         let status = self.widget_status(widget);
-        // Every widget page says in one line what the widget is for.
-        let blurb = match widget {
-            Widget::Clock => "The time and date on your desktop.",
-            Widget::Weather => "Today’s weather where you are.",
-            Widget::Calendar => "Your next events at a glance.",
-            Widget::Glance => "Clock, weather and calendar in one card.",
-            Widget::Music => "What’s playing, with play and pause.",
-            Widget::Notes => "A note that stays on your desktop.",
-            Widget::Focus => "A timer for focused work and breaks.",
-            Widget::Devices => "The battery of your headphones, mouse and phone.",
-            Widget::Messages => "Your phone’s newest text messages, through KDE Connect.",
-            Widget::Folder => "Recent files from a folder you choose.",
-            Widget::Markets => "Stocks and currency pairs with daily charts.",
-            Widget::Tiles => "Numbers and words from JSON files and web addresses.",
-            Widget::Projects => "For people who write code: what changed in each project.",
-            Widget::Devbox => "How busy your computer is.",
-        };
+        // The preview shows the widget's purpose. Keep the heading for live
+        // state (especially blocked or disconnected widgets) and its action.
         let selected = self.config.widget_selected(widget);
         let caption = if selected && !self.canvas_visible() {
-            format!("{blurb}  ·  {}", status.text)
+            status.text.as_str()
         } else {
-            blurb.to_owned()
+            ""
         };
         let visibility = if self.config.widget_host(widget) != widget {
             "Show in Daily overview"
@@ -109,7 +94,7 @@ impl Settings {
             "Show on desktop"
         };
         split(
-            heading(title, &caption),
+            heading(title, caption),
             row::with_children(vec![
                 status.button(widget, self.busy),
                 label(visibility, 12., MUTED),
@@ -190,7 +175,7 @@ impl Settings {
             Some("How widgets behave"),
             vec![self.subpage_row(
                 "Edge menu",
-                "A menu at the screen edge to show, hide and reorder widgets",
+                "Show, hide or reorder widgets from the screen edge",
                 Page::EdgeMenu,
                 "widgets-edge-menu",
             )],
@@ -379,17 +364,15 @@ impl Settings {
             .into(),
         ];
         let connected = self.calendar.connection.connected();
-        let mut sections = Vec::new();
-        if !connected {
-            // The preview shows made-up events until a calendar is
-            // connected; say so beside it. The ways to connect are right
-            // below, in Calendars.
-            sections.push(self.sample_note(
+        // SettingsSamples always draws fictional events. Connecting an
+        // account changes the desktop feed, never this preview.
+        let mut sections = vec![
+            self.sample_note(
                 "calendar-sample-note",
-                Some("connect a calendar to see your events."),
-            ));
-        }
-        sections.push(self.calendar_connection());
+                connected.then_some("your events appear on your desktop."),
+            ),
+            self.calendar_connection(),
+        ];
         if connected {
             sections.push(group(Some("What to show"), show));
             sections.push(group(Some("How it looks"), looks));
@@ -695,7 +678,18 @@ impl Settings {
     }
 
     pub(super) fn projects_page(&self) -> Element<'_, Message> {
-        let mut roots = Vec::new();
+        let mut roots = vec![group_row_state(
+            "Project folders",
+            "Choose a Git repository or a folder containing several.",
+            button::standard(if self.folder_pending {
+                "Choosing folder…"
+            } else {
+                "Add a folder"
+            })
+            .id(cosmic::widget::Id::new("project-choose-folders"))
+            .on_press_maybe((!self.folder_pending).then_some(Message::BrowseFolder))
+            .into(),
+        )];
         for root in &self.config.project_roots {
             let name = PathBuf::from(root)
                 .file_name()
@@ -736,24 +730,6 @@ impl Settings {
             .into(),
         );
         }
-        roots.push(split(
-            detail(
-                "Add a folder",
-                if self.config.project_roots.is_empty() {
-                    "Pick the folder that holds your code to see what changed in each project"
-                } else {
-                    "Each project inside it shows on the card"
-                },
-            ),
-            button::standard(if self.folder_pending {
-                "Choosing folder…"
-            } else {
-                "Choose…"
-            })
-            .id(cosmic::widget::Id::new("project-choose-folders"))
-            .on_press_maybe((!self.folder_pending).then_some(Message::BrowseFolder))
-            .into(),
-        ));
         let preview = || {
             super::sample::fit(
                 crate::app::settings_projects_preview(&self.config).map(|_| Message::Preview),
@@ -765,15 +741,8 @@ impl Settings {
             "Projects",
             Some(preview()),
             vec![
-                self.sample_note(
-                    "projects-sample-note",
-                    Some(if self.config.project_roots.is_empty() {
-                        "choose a folder below to see your projects on the desktop."
-                    } else {
-                        "your projects show on the desktop."
-                    }),
-                ),
-                group(Some("Project folders"), roots),
+                self.sample_note("projects-sample-note", None),
+                group(None, roots),
                 self.project_click_settings(),
                 self.project_resume_settings(),
                 self.page_settings_advanced(
@@ -785,9 +754,9 @@ impl Settings {
     }
 
     fn project_resume_settings(&self) -> Element<'_, Message> {
-        let mut rows = vec![switch(
+        let mut rows = vec![switch_state(
             "Resume work",
-            "Show a checkout action that opens an editor and terminal together.",
+            "Adds a button to open an editor and terminal in the same project folder.",
             self.config.project_resume_enabled,
             Message::ProjectResumeEnabled,
         )];
@@ -2015,7 +1984,7 @@ impl Settings {
         let operation = if self.service_known && self.service.standalone {
             "Running · Started manually"
         } else if preview() {
-            "Start, stop or repeat setup"
+            "Startup and guided setup"
         } else if !self.service_known {
             "Checking…"
         } else if self.widgets_stopped() {
@@ -2023,7 +1992,7 @@ impl Settings {
         } else if self.service.startup {
             "Running · Starts at sign-in"
         } else {
-            "Running · Sign-in startup off"
+            "Running · Starts manually"
         };
         let motion = if self.config.settings_animations && self.system_animations {
             "Animations on"
@@ -2067,10 +2036,7 @@ impl Settings {
             ));
         column::with_children(vec![
             split(
-                heading(
-                    Page::General.nav_title(),
-                    "How Halcyon starts, updates and behaves.",
-                ),
+                heading(Page::General.nav_title(), ""),
                 pill(concat!("Halcyon ", env!("CARGO_PKG_VERSION")), accent),
             ),
             halcyon.into(),
@@ -2090,26 +2056,14 @@ impl Settings {
             AppSettingsPage::WhatsNew => self.whats_new_page(),
             AppSettingsPage::Help => self.help_page(),
         };
-        let mut parts = Vec::new();
-        if !(selected == AppSettingsPage::Help && self.support.report.is_some())
-        {
-            parts.push(heading(
-                selected.title(),
-                match selected {
-                    AppSettingsPage::Operation => "How Halcyon runs and starts.",
-                    AppSettingsPage::Interface => "How this window looks and behaves.",
-                    AppSettingsPage::Privacy => {
-                        "What Halcyon shares, and what stays on your computer."
-                    }
-                    AppSettingsPage::Updates => "Which version you have and how it updates.",
-                    AppSettingsPage::WhatsNew => "New in this version.",
-                    AppSettingsPage::Help => "Get help, or tell us about a problem.",
-                    AppSettingsPage::Home => "",
-                },
-            ));
-        }
-        parts.push(content);
-        column::with_children(parts).spacing(20).into()
+        let title = if selected == AppSettingsPage::Help && self.support.report.is_some() {
+            "Support report"
+        } else {
+            selected.title()
+        };
+        column::with_children(vec![heading(title, ""), content])
+            .spacing(20)
+            .into()
     }
 
     fn app_operation_page(&self) -> Element<'_, Message> {
@@ -2124,32 +2078,24 @@ impl Settings {
             .id(cosmic::widget::Id::new("service-running"))
             .on_press_maybe(ready.then_some(Message::Background(!running)))
             .into();
-        let state = if self.service_known && self.service.standalone {
-            group_row_state(
-                "Halcyon is running",
-                "Started outside the service. Close it where you launched it.",
+        let (status, control) = if self.service_known && self.service.standalone {
+            (
+                "Started manually. Close Halcyon where you launched it.",
                 cosmic::widget::space().width(0.).height(0.).into(),
             )
         } else if preview() {
-            group_row_state("Halcyon", "Not available in this preview", action)
+            ("Not available in this preview", action)
         } else if !self.service_known {
-            group_row_state("Halcyon", "Checking…", action)
+            ("Checking…", action)
         } else if running {
-            group_row_state(
-                "Halcyon is running",
-                "Widgets, colors and schedules are active.",
-                action,
-            )
+            ("Running · Manages widgets, colors and schedules", action)
         } else {
-            group_row_state(
-                "Halcyon is stopped",
-                "Nothing on your desktop is managed.",
-                action,
-            )
+            ("Stopped · Start it to run widgets and schedules", action)
         };
+        let state = group_row_state("Background service", status, control);
         column::with_children(vec![
             group(
-                Some("Running"),
+                None,
                 vec![
                     // Show widgets lives on the Widgets page only.
                     state,
@@ -2157,16 +2103,14 @@ impl Settings {
                 ],
             ),
             group(
-                Some("Setting up"),
-                vec![
-                    group_row(
-                        "Set up again",
-                        "Pick a look, dock, widgets and weather step by step",
-                        button::standard("Start")
-                            .on_press_maybe((!self.busy).then_some(Message::OpenWizard))
-                            .into(),
-                    ),
-                ],
+                None,
+                vec![group_row_state(
+                    "Set up again",
+                    "Preview a look, dock, panel and widgets before applying.",
+                    button::standard("Open setup")
+                        .on_press_maybe((!self.busy).then_some(Message::OpenWizard))
+                        .into(),
+                )],
             ),
             self.search_target("stop-using", group(None, self.stop_using_rows())),
         ])
@@ -2179,10 +2123,10 @@ impl Settings {
     fn stop_using_rows(&self) -> Vec<Element<'_, Message>> {
         use crate::settings::StopUsing;
         let state = self.stop_using;
-        let mut rows = vec![group_row(
+        let mut rows = vec![group_row_state(
             "Stop using Halcyon",
-            "Put your desktop back, stop the widgets, then remove the app",
-            button::standard("Stop using…")
+            "Check what can be restored and how to uninstall the app.",
+            button::standard("Review…")
                 .id(cosmic::widget::Id::new("stop-using-open"))
                 .on_press_maybe(
                     (state == StopUsing::Closed && !self.busy).then_some(Message::StopUsing(true)),
@@ -2195,9 +2139,9 @@ impl Settings {
                 rows.push(detail_state(
                     "Stop using Halcyon?",
                     if self.desktop_recovery.info.is_some() {
-                        "Your desktop goes back to how it was before Halcyon. The widgets stop and won’t start when you sign in. Undo for the desktop stays on Changes."
+                        "Restores your saved desktop and stops widgets now and at sign-in. You can undo the desktop restore in Changes."
                     } else {
-                        "Halcyon has no copy of your desktop from before its first change, so your desktop stays as it is. The widgets stop and won’t start when you sign in."
+                        "No saved desktop to restore. Your layout stays as it is. Widgets stop now and won’t start at sign-in."
                     },
                 ));
                 rows.push(
@@ -2273,7 +2217,7 @@ impl Settings {
                 )),
                 self.search_target("settings-explanations", group_row(
                     "Show explanations",
-                    "Show what each setting does under its name. Off, point at or click ? beside a name to read it.",
+                    "Keep help visible under each setting. When off, hover over or select ? for help.",
                     container(toggler(self.config.show_explanations).on_toggle(Message::ShowExplanations))
                         .id(cosmic::widget::Id::new("settings-explanations-toggle"))
                         .into(),
@@ -2298,9 +2242,9 @@ impl Settings {
                 group_row_state(
                     item.title,
                     if item.conflict {
-                        "Changed on your desktop too · choose what to keep"
+                        "Also changed on your desktop · Choose what to keep"
                     } else {
-                        "Not applied"
+                        ""
                     },
                     button::text("Resume")
                         .id(cosmic::widget::Id::new(id))

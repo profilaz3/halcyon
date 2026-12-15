@@ -1528,8 +1528,7 @@ fn time_of_day_without_a_city_asks_for_it_once() {
     let root = isolated_root();
     let mut app = open_isolated_editor(&root);
     send_settings(&mut app, Message::Page(Page::DesktopAutomation));
-    let line =
-        "Choose a city to follow the sun. Fixed times and screen changes work without one.";
+    let line = "Only sunrise and sunset need a city.";
     for size in [Size::new(820., 600.), Size::new(1280., 800.)] {
         send_settings(&mut app, Message::Resized(size));
         let mut native = crate::native_test::Native::new(Size::new(size.width, size.height - 48.));
@@ -1612,7 +1611,8 @@ fn time_of_day_without_a_city_asks_for_it_once() {
             also: Default::default(),
         });
     }
-    let qualified = "Choose a city so Halcyon knows when sunrise and sunset are. Until then, only set times and screens switch.";
+    let qualified =
+        "Choose a city for sunrise and sunset. Set times and display connections still work.";
     for size in [Size::new(820., 600.), Size::new(1280., 800.)] {
         send_settings(&mut app, Message::Resized(size));
         let mut native = crate::native_test::Native::new(Size::new(size.width, size.height - 48.));

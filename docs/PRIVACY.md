@@ -315,6 +315,20 @@ The [client](../src/usage.rs), [collector and public statistics](../scripts/usag
 open source. Questions can go to the [issue tracker](https://github.com/profilaz3/halcyon/issues).
 Do not post installation tokens, credentials or private widget contents there.
 
+## Support reports
+
+**App settings → Help → Preview report** shows a local snapshot regardless of
+your usage sharing preference. You can review the app and system versions,
+update source, service status and display sizes before sharing anything.
+**Copy report** puts that snapshot on the clipboard. **Save report…** writes
+it to a file you choose.
+
+**Draft on GitHub** copies the same report and opens your browser. When the
+report fits in the link, the browser sends it to GitHub in the address to
+fill in the draft. The address may also appear in your browser history.
+For a longer report, Halcyon opens a blank issue and lets you paste the text.
+The preview tells you which will happen. You decide whether to post the issue.
+
 ## Widget connections
 
 - **Weather:** searches and selected coordinates go to Open-Meteo.

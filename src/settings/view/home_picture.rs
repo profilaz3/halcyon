@@ -400,10 +400,8 @@ impl Settings {
         let [w, h] = self.placement.screen();
         let column_width = if side { (width - 14.) * 2. / 3. } else { width };
         let inset = 2. * super::gallery::PREVIEW_INSET;
-        let reminder = self.offers_setup() && candidate.is_none();
-        let controls = if reminder { 324. } else { 260. };
         let height = ((column_width - inset) * h.max(1.) / w.max(1.))
-            .min((self.window.height - controls).max(180.))
+            .min((self.window.height - 260.).max(180.))
             .max(150.);
         let picture = super::gallery::preview_mount(
             self.home_scene(height, selected, if candidate.is_some() { Picks::Preview } else { Picks::Select }),
@@ -456,6 +454,8 @@ impl Settings {
             } else {
                 title
             }
+        } else if self.offers_setup() {
+            self.home_setup_header()
         } else if self.widgets_stopped() {
             split(
                 heading("Home", "Widgets are stopped. You can still edit this layout."),
@@ -501,9 +501,6 @@ impl Settings {
         }
         if candidate.is_none() {
             parts.push(self.home_appearance());
-            if reminder {
-                parts.push(self.setup_card());
-            }
             parts.extend(self.updated_card());
         }
         parts.extend(self.ignored_settings_banner());

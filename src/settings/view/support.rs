@@ -6,18 +6,21 @@ fn action<'a>(title: &'static str, message: Edit) -> Element<'a, Message> {
         .on_press(Message::Support(message))
         .into()
 }
+// Keep the account requirement on the same line as the GitHub action when
+// the surrounding row wraps. Copying and saving a report work offline.
+fn with_account_note<'a>(link: Element<'a, Message>) -> Element<'a, Message> {
+    row::with_children(vec![link, label(NEEDS_ACCOUNT, 12., MUTED)])
+        .spacing(4)
+        .align_y(Alignment::Center)
+        .into()
+}
+
 impl Settings {
     pub(super) fn help_page(&self) -> Element<'_, Message> {
         if let Some(report) = &self.support.report {
             return column::with_children(vec![
-                action("‹ Help and diagnostics", Edit::Preview(false)),
-                label("Support report", 20., FG),
-                label(
-                    "Review what you share. Nothing is sent automatically.",
-                    14.,
-                    MUTED,
-                ),
                 pages::section(vec![label(report.clone(), 14., FG)]),
+                label(crate::settings::support::issue_hint(report), 14., MUTED),
                 row::with_children(vec![
                     button::suggested("Copy report")
                         .id(cosmic::widget::Id::new("help-copy-report"))
@@ -26,11 +29,12 @@ impl Settings {
                     button::standard("Save report…")
                         .on_press(Message::Support(Edit::Save))
                         .into(),
-                    button::text("Open the issue page ↗")
-                        .id(cosmic::widget::Id::new("help-open-issue"))
-                        .on_press(Message::Support(Edit::ReportProblem))
-                        .into(),
-                    label(NEEDS_ACCOUNT, 12., MUTED),
+                    with_account_note(
+                        button::text("Draft on GitHub ↗")
+                            .id(cosmic::widget::Id::new("help-open-issue"))
+                            .on_press(Message::Support(Edit::ReportProblem))
+                            .into(),
+                    ),
                 ])
                 .spacing(8)
                 .align_y(Alignment::Center)
@@ -44,32 +48,25 @@ impl Settings {
         let snapshot = self.help_snapshot();
         let mut items = vec![group(
             None,
-            vec![
-                group_row(
-                    "Report a problem",
-                    "You'll see exactly what's included before anything is sent",
-                    button::standard("Start")
-                        .id(cosmic::widget::Id::new("help-preview-report"))
-                        .on_press(Message::Support(Edit::Preview(true)))
-                        .into(),
-                ),
-            ],
+            vec![group_row_state(
+                "Report a problem",
+                "The preview stays on this device.",
+                button::standard("Preview report")
+                    .id(cosmic::widget::Id::new("help-preview-report"))
+                    .on_press(Message::Support(Edit::Preview(true)))
+                    .into(),
+            )],
         )];
         items.push(
             row::with_children(
                 GUIDES
                     .iter()
                     .map(|&(title, url, account)| {
+                        let link = action(title, Edit::Guide(url));
                         if account {
-                            row::with_children(vec![
-                                action(title, Edit::Guide(url)),
-                                label(NEEDS_ACCOUNT, 12., MUTED),
-                            ])
-                            .spacing(4)
-                            .align_y(Alignment::Center)
-                            .into()
+                            with_account_note(link)
                         } else {
-                            action(title, Edit::Guide(url))
+                            link
                         }
                     })
                     .collect::<Vec<_>>(),
@@ -114,18 +111,17 @@ impl Settings {
                 );
             }
         }
-        items.push(group(Some("How things are running"), rows));
-        items.push(group(None, vec![group_row(
-            "Check again",
-            "Look at everything once more",
+        items.push(split(
+            text::heading("How things are running").into(),
             button::standard(if self.support.loading {
                 "Checking…"
             } else {
-                "Check"
+                "Check again"
             })
             .on_press_maybe((!self.support.loading).then_some(Message::Support(Edit::Refresh)))
             .into(),
-        )]));
+        ));
+        items.push(group(None, rows));
         column::with_children(items).spacing(16).into()
     }
 }

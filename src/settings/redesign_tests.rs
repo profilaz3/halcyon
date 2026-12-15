@@ -619,8 +619,9 @@ fn polish_privacy_discloses_activity_and_opt_out_status_in_view() {
     send_settings(&mut app, Message::AppSettingsPage(AppSettingsPage::Privacy));
     let mut native = crate::native_test::Native::new(size);
     for label in [
+        crate::settings::view::USAGE_CHOICE,
         crate::settings::view::USAGE_SHARED,
-        "Usage reports exclude their contents. Connected services receive the information they need, such as a city for weather or stock symbols for quotes.",
+        "Weather sends searches and coordinates to Open-Meteo. Markets sends symbols to your quote provider. These connections work even when usage sharing is off.",
     ] {
         let bounds = native.text_bounds(app.settings_view(), label);
         assert!(

@@ -393,15 +393,15 @@ impl Settings {
                 "Materials",
                 // Without the panel add-on, glass reaches the widgets only.
                 if bar_only {
-                    "Adjust the material on this bar. Its own transparency also affects the result."
+                    "This bar’s transparency also affects its finish."
                 } else if installed && adjusted {
-                    "Islands follow their bar. The widget preview includes extra opacity for text contrast."
+                    "Islands match their bar. The widget preview boosts contrast for readability."
                 } else if adjusted {
-                    "Compare base finishes. The preview includes extra opacity for text contrast."
+                    "The preview adds opacity to keep text readable."
                 } else if installed {
-                    "Choose a base for widgets, dock and panel. Islands follow their bar."
+                    "Islands use the same finish as their dock or panel."
                 } else {
-                    "Choose a base for your widgets. Add blur and refraction with Widget glass."
+                    "Use Widget glass to adjust blur, tint and refraction."
                 },
             ),
             controls,

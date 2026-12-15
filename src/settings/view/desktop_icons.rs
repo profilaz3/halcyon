@@ -94,7 +94,7 @@ impl Settings {
         let mut items: Vec<Element<'_, Message>> = Vec::new();
         let heading = || {
             column::with_children(vec![split(
-                heading("Desktop icons", "Files, folders and drives on top of the wallpaper."),
+                heading("Desktop icons", ""),
                 store_pill(editor.store(), accent),
             )])
             .spacing(4)
@@ -146,7 +146,7 @@ impl Settings {
         }
         if let Setting::Unsupported(raw) = &config {
             items.push(banner(
-                "These desktop icon settings include values this version doesn’t recognize. They are kept as they are and can’t be changed here.",
+                "Halcyon doesn’t recognize some desktop icon settings. They’re unchanged and read-only.",
                 WARN,
                 vec![kept(raw)],
             ));

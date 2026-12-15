@@ -56,11 +56,11 @@ impl Settings {
         let title = heading(
             "Activity island",
             if on_panel {
-                "On your top panel · Choose what appears, then try a sample."
+                "Beta · On your top panel"
             } else if add.is_some() {
-                "Beta · Preview music, meetings and alerts before adding it to your top panel."
+                "Beta · Works on the standard COSMIC top panel."
             } else {
-                "These choices apply once the island is on your top panel."
+                "Beta"
             },
         );
         let mut parts = match add {
@@ -124,13 +124,7 @@ impl Settings {
             column::with_children(cards).spacing(6).into()
         };
         let header = split(
-            row::with_children(vec![
-                label("Activity presets", 16., FG),
-                pill("Beta", MUTED),
-            ])
-            .align_y(Alignment::Center)
-            .spacing(8)
-            .into(),
+            label("Activity presets", 16., FG),
             label(
                 if current.is_none() {
                     "Custom sources"
@@ -147,7 +141,7 @@ impl Settings {
                 header,
                 tiles,
                 label(
-                    "Presets keep your phone access, privacy settings and app rules.",
+                    "Phone access, privacy settings and app rules stay the same.",
                     12.,
                     MUTED,
                 ),
@@ -333,7 +327,7 @@ impl Settings {
                 .catalog
                 .known(crate::activity_island::APPLET_ID) =>
             {
-                open_panel("The panel can’t find the Activity island, so it can’t be added yet.")
+                open_panel("The panel can’t find the Activity island applet.")
             }
             Some(_) => {
                 open_panel("The panel’s items can’t be edited here. See them on the Panel page.")

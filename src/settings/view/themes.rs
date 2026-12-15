@@ -188,7 +188,7 @@ impl Settings {
         let mut rows = vec![split(
             heading(
                 "Themes",
-                "Style and color changes apply right away. Use Undo to go back.",
+                "Styles and colors apply immediately. Use Undo to go back.",
             ),
             row::with_children(vec![
                 super::windows::store_pill(editor.store(), self.settings_accent()),
@@ -482,20 +482,23 @@ impl Settings {
             .map(|family| self.style_tile(family, look, tile))
             .collect();
         let items = vec![
-            self.search_target("widget-style-picker", split(
-                section_title(
-                    "Widget style",
-                    "Choose the shape, type and finish. Your dock and panel keep their layout.",
+            self.search_target(
+                "widget-style-picker",
+                split(
+                    section_title(
+                        "Widget style",
+                        "Styles change widget shapes, fonts and finishes. Your layout stays in place.",
+                    ),
+                    button::text(if all {
+                        "Show fewer".to_string()
+                    } else {
+                        format!("Show all {}", Family::ALL.len())
+                    })
+                    .id(cosmic::widget::Id::new("appearance-all-styles"))
+                    .on_press(Message::ToggleSection("appearance-all-styles"))
+                    .into(),
                 ),
-                button::text(if all {
-                    "Show fewer".to_string()
-                } else {
-                    format!("Show all {}", Family::ALL.len())
-                })
-                .id(cosmic::widget::Id::new("appearance-all-styles"))
-                .on_press(Message::ToggleSection("appearance-all-styles"))
-                .into(),
-            )),
+            ),
             row::with_children(tiles)
                 .spacing(10)
                 .wrap()

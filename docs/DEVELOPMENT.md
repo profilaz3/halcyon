@@ -174,13 +174,13 @@ In capture mode the settings command file accepts an `"automation"` list on this
 
 ## Work calendar
 
-Open **Settings → Widgets → Calendar → Connect Google Calendar**. Sign in in your regular browser and approve read-only access; then choose a calendar from the dropdown. Reconnect, switch accounts, check the connection or disconnect from the same page. The app stores its refresh token in Linux Secret Service, separate from preferences and exported profiles. Disconnect clears its local agenda cache without deleting Google events.
+Start in **Settings → Widgets → Calendar**. The [Calendar guide](CALENDAR.md#choose-a-source) covers calendar links, files, CalDAV and system accounts. Settings uses sample events even after you connect a calendar. Check the desktop widget to verify the live feed.
 
-A distributed build needs a publisher-owned Google Desktop OAuth client with the Calendar API enabled. See [the publisher setup guide](google-calendar-setup.html); pass `--google-oauth-client PATH` to the installer or import the JSON under Calendar’s advanced options. An unconfigured build says so explicitly. End users of a configured release do not need Google Cloud or an MCP service. Existing installations with this app’s old calendar cache keep their Workspace integration during upgrades. New installs do not borrow those credentials.
+For **Connect Google Calendar**, supply a Google Desktop OAuth client with the Calendar API enabled. See the [publisher setup guide](google-calendar-setup.html#publisher). Pass `--google-oauth-client PATH` to the installer or open **Sync and sign-in setup → Google sign-in setup… → Import Google app JSON…**. Users can then sign in through their browser and choose calendars. Upgrades preserve an existing Workspace integration.
 
-The calendar only reads Google Calendar events. Recurring instances are expanded by Google; cancelled/declined events, out-of-office blocks and working-location entries are omitted.
+Google access is read-only. Halcyon keeps the refresh token in Linux Secret Service, separate from preferences and exported profiles. Disconnecting clears the local agenda cache. Recurring instances are expanded by Google. Cancelled or declined events, out-of-office blocks and working-location entries are omitted.
 
-The default card shows **Today**. In **Settings → Calendar**, enable **Tomorrow** to show both days as labeled sections, or turn Today off for a tomorrow-only overview. Both switches are independent. Turning both off leaves the week strip available for browsing individual dates.
+**Days shown** controls the standalone Calendar. **Daily overview** always shows today and offers a separate **Tomorrow** switch.
 
 The Monday–Sunday strip remains above the agenda. **↑ / ↓** browse previous/next weeks; clicking a date shows that single day. **Today** (or **Overview** when using a customized view) returns to the enabled Today/Tomorrow sections. Today hides finished timed events behind **Earlier · N** in both Calendar and Daily overview. After the final event it says **All done for today**; Earlier reveals the completed events and Hide earlier collapses them again. All-day events stay visible, and browsing past dates always shows the full day. The overview follows midnight, including month/year boundaries. The agenda grows with its content up to the available desktop space, or fills a user-selected size; busy days scroll when needed.
 

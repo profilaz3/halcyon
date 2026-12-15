@@ -18,8 +18,8 @@ fn action(edit: Edit) -> Message {
 const HANDLE: f32 = 16.;
 
 /// What the stage says under the picture: the pointer and the keys.
-pub(crate) const STAGE_HINT: &str = "Drag the clock to move it, or drag its corner to resize. \
-With the keyboard, Tab selects the clock, arrow keys move it, + and − resize it, and Esc cancels a drag.";
+pub(crate) const STAGE_HINT: &str = "Drag the clock to move it or its bottom-right corner to resize. Esc cancels a drag.\n\
+Tab selects the clock. Arrow keys move it. + and − resize it.";
 
 /// The word on the map: a dot and where the clock is, on a dark pill at the
 /// bottom of the stage, over any picture.

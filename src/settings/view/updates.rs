@@ -10,7 +10,6 @@ impl Settings {
         let mut content = Vec::new();
         let mut addons = Vec::new();
         let mut actions = Vec::new();
-        let mut links = Vec::new();
         let action =
             |title: &'static str, id: &'static str, message: Update| -> Element<'_, Message> {
                 button::standard(title)
@@ -31,7 +30,17 @@ impl Settings {
                     .as_deref()
                     .unwrap_or(&identity.running_version);
                 content.push(group_row("Version", "", label(main, 14., MUTED)));
-                content.push(detail_state(summary.title.clone(), summary.detail.clone()));
+                // The status changes with the package, check result and version.
+                // Search opens Updates itself for these live values.
+                content.push(
+                    column::with_children(vec![
+                        value_text(summary.title.clone(), BODY, FG),
+                        label(summary.detail, CAPTION, MUTED),
+                    ])
+                    .spacing(3)
+                    .width(Length::Fill)
+                    .into(),
+                );
                 if summary.restart {
                     actions.push(
                         button::suggested("Restart Settings")
@@ -101,21 +110,21 @@ impl Settings {
                             "updates-releases",
                             Update::Releases,
                         ));
-                        links.push(action(
+                        actions.push(action(
                             "Installation guide",
                             "updates-information",
                             Update::Information,
                         ));
                     }
                     UpdateChannel::Source => {
-                        links.push(action(
+                        actions.push(action(
                             "Release information",
                             "updates-releases",
                             Update::Releases,
                         ));
                     }
-                    _ => links.push(action(
-                        "Details",
+                    _ => actions.push(action(
+                        "Installation guide",
                         "updates-information",
                         Update::Information,
                     )),
@@ -139,7 +148,7 @@ impl Settings {
         }
         // This version's notes ship with it; an available update's are online.
         if matches!(self.updates.check, Check::Available(_)) && self.updates.notes_url().is_some() {
-            links.push(
+            actions.push(
                 button::text("What’s in the update ↗")
                     .on_press(Message::Updates(Update::Notes))
                     .into(),
@@ -148,35 +157,25 @@ impl Settings {
         if let Some(error) = &self.updates.store_error {
             content.push(label(error, 12., MUTED));
         }
-        // What to do next gets its own row; reading about the version is apart.
+        // Keep the actions together and let them wrap on a narrow screen.
         if !actions.is_empty() {
             content.push(
-                row::with_children(actions)
+                row::with_children(actions.into_iter().map(slot))
                     .spacing(8)
                     .align_y(Alignment::Center)
                     .wrap()
                     .into(),
             );
         }
-        if !links.is_empty() {
-            content.push(group_row(
-                "More about this version",
-                "",
-                row::with_children(links)
-                    .spacing(8)
-                    .align_y(Alignment::Center)
-                    .into(),
-            ));
-        }
-        if let Some(release) = crate::settings::release_notes::current() {
+        if crate::settings::release_notes::current().is_some() {
             content.push(self.link_row_state(
                 "What’s new",
-                format!("New in {}", release.version),
+                "",
                 Message::AppSettingsPage(AppSettingsPage::WhatsNew),
                 "updates-whats-new".into(),
             ));
         }
-        let mut groups = vec![group(Some("This version"), content)];
+        let mut groups = vec![group(None, content)];
         if !addons.is_empty() {
             groups.push(group(Some("Islands panel"), addons));
         }
@@ -259,7 +258,7 @@ impl Settings {
             Host::Running => "Running. Islands and Blend into wallpaper are available.",
             Host::Checking => "Checking…",
             Host::Switching => "Getting ready for your next sign-in…",
-            Host::Switch => "Off. Choose Islands in Dock and panel to use it.",
+            Host::Switch => "Off. Choose Islands under Panel › Shape.",
             Host::SignIn => "Starts the next time you sign in.",
             Host::Failed(reason) | Host::Unavailable(reason) => reason,
         };

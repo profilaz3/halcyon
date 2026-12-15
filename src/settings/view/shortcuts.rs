@@ -167,10 +167,7 @@ impl Settings {
                         .then_some(edit(Edit::Add))),
             );
         }
-        items.push(split(
-            heading("Keyboard shortcuts", "Keys for windows, workspaces and your favorite apps."),
-            tools.into(),
-        ));
+        items.push(split(heading("Keyboard shortcuts", ""), tools.into()));
         if let Some(banner) = recovery_banner(
             editor.recovery(),
             editor.writable(),
@@ -198,14 +195,14 @@ impl Settings {
         }
         if draft.base_paused().is_err() {
             items.push(banner(
-                "Paused commands can’t be read. They are kept as they are; pausing and resuming are off.",
+                "Halcyon can’t read paused commands. Pause and resume are unavailable. Your commands are unchanged.",
                 WARN,
                 Vec::new(),
             ));
         }
         if !draft.duplicates().is_empty() {
             items.push(banner(
-                "Some combinations are listed more than once; COSMIC uses the last copy. Remove the extra copy to edit shortcuts.",
+                "COSMIC uses the last entry for each shortcut. Remove duplicates to edit shortcuts.",
                 WARN,
                 Vec::new(),
             ));

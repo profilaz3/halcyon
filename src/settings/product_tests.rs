@@ -438,12 +438,14 @@ fn product_help_report_and_history_are_read_only_and_keep_private_data_out() {
     app.calendar.error = Some(sentinel.into());
     app.updates.store_error = Some(sentinel.into());
     send_settings(&mut app, Message::AppSettingsPage(AppSettingsPage::Help));
+    app.updates.identity = Some(crate::settings::updates::Identity::default());
     send_settings(&mut app, Message::Support(support::Message::Preview(true)));
     let report = app.support.report.clone().unwrap();
     assert!(!report.contains("PRIVATE_SENTINEL"));
     assert!(!report.contains("secret"));
     assert!(!report.contains(&root.display().to_string()));
     assert!(report.contains("Calendar: Needs attention"));
+    assert!(report.contains("Updates: Update source unknown"));
     app.calendar.error = None;
     assert_eq!(
         app.support.report.as_deref(),
@@ -480,7 +482,11 @@ fn product_help_tabs_and_primary_actions_fit_compact_and_wide_windows() {
     }
     let root = isolated_root();
     let mut app = open_isolated_editor(&root);
-    for size in [Size::new(820., 600.), Size::new(1280., 900.)] {
+    for size in [
+        Size::new(640., 480.),
+        Size::new(820., 600.),
+        Size::new(1280., 900.),
+    ] {
         send_settings(&mut app, Message::Resized(size));
         send_settings(&mut app, Message::Back);
         send_settings(&mut app, Message::Page(Page::General));
@@ -524,9 +530,25 @@ fn product_help_tabs_and_primary_actions_fit_compact_and_wide_windows() {
         // FIRST-08: the links that go to GitHub's issues say they need an account.
         native.text_bounds(app.settings_view(), support::NEEDS_ACCOUNT);
         send_settings(&mut app, Message::Support(support::Message::Preview(true)));
+        native.text_bounds(app.settings_view(), "Support report");
+        native.text_bounds(app.settings_view(), "Help");
+        assert!(native.text_all(app.settings_view(), "‹ Help").is_empty());
         native_reveal(&app, &mut native, "help-copy-report");
         native_reveal(&app, &mut native, "help-open-issue");
-        native.text_bounds(app.settings_view(), support::NEEDS_ACCOUNT);
+        let explanation = support::issue_hint(app.support.report.as_deref().unwrap());
+        let hint = native.text_bounds(app.settings_view(), explanation);
+        let button = native.bounds(app.settings_view(), "help-open-issue");
+        assert!(
+            hint.y >= 0. && hint.y + hint.height <= button.y,
+            "{hint:?} {button:?}"
+        );
+        let account = native.text_bounds(app.settings_view(), support::NEEDS_ACCOUNT);
+        assert!(
+            (button.center().y - account.center().y).abs() < 2.
+                && button.x + button.width <= account.x
+                && account.x + account.width <= size.width,
+            "keep the account note beside the GitHub action at {size:?}: {button:?} {account:?}"
+        );
         // Opening the issue page copies the report the person just read and
         // says so. The task isn't run, so no browser opens.
         let _ = app.update(Message::Support(support::Message::ReportProblem));
@@ -537,7 +559,9 @@ fn product_help_tabs_and_primary_actions_fit_compact_and_wide_windows() {
             "{:?}",
             app.support.notice
         );
-        send_settings(&mut app, Message::Support(support::Message::Preview(false)));
+        send_settings(&mut app, Message::Back);
+        assert!(app.support.report.is_none());
+        assert_eq!(app.app_settings_page, AppSettingsPage::Help);
     }
 }
 
@@ -553,7 +577,10 @@ fn product_issue_page_carries_the_report_only_when_it_fits() {
         .find(|(key, _)| key == "body")
         .map(|(_, value)| value.into_owned());
     assert_eq!(body.as_deref(), Some(report));
-    let long = "x".repeat(10_000);
+    assert!(support::issue_hint(report).contains("sends this report to GitHub"));
+    // The encoded length, rather than the visible character count, sets the limit.
+    let long = "é".repeat(1_100);
+    assert!(support::issue_hint(&long).contains("paste into GitHub"));
     assert_eq!(
         support::issue_url(&long),
         "https://github.com/profilaz3/halcyon/issues/new"
@@ -609,7 +636,7 @@ fn before_halcyon_rows_say_what_can_be_restored_and_ask_first() {
     native_reveal(&app, &mut native, "restore-desktop");
     native.text_bounds(
         app.settings_view(),
-        "Nothing to restore yet. Halcyon saves your desktop before its first change.",
+        "No backup yet. Halcyon saves one before its first desktop change.",
     );
     assert!(
         native
@@ -818,6 +845,11 @@ fn a_damaged_settings_file_gets_a_repair_not_defaults() {
             .is_none()
     );
     native.text_bounds(app.settings_view(), "Halcyon’s settings file is damaged");
+    native.text_bounds(app.settings_view(), "Reset to defaults");
+    native.text_bounds(
+        app.settings_view(),
+        "Halcyon keeps the damaged file in the same folder.",
+    );
     assert!(
         native.text_all(app.settings_view(), &problem).is_empty(),
         "the parser's words wait under Details"
