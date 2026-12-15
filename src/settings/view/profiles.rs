@@ -903,10 +903,13 @@ impl Settings {
             let mut window_area = None;
             if looks {
                 layers.extend(looks::weather_layers(&config.rain, screen));
-                if let Some(icons) = preview
-                    .desktop_icons
-                    .as_ref()
-                    .and_then(|draft| draft.config().known().copied())
+                // Starter themes leave desktop files and icon placement alone.
+                // Match Home instead of inventing a folder and a document in Review.
+                if !self.previewing_starter_theme()
+                    && let Some(icons) = preview
+                        .desktop_icons
+                        .as_ref()
+                        .and_then(|draft| draft.config().known().copied())
                 {
                     // The Projects folder in the look's folder tint.
                     let folder = preview

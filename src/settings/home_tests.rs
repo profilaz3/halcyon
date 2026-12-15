@@ -708,6 +708,7 @@ fn appearance_previews_a_desktop_theme_without_applying_or_losing_the_way_back()
         app.profiles.selection(),
         &profiles::Selection::Preset("lemon-coast")
     );
+    assert!(frame.text_all(app.settings_view(), "Notes.txt").is_empty());
     assert!(
         frame
             .try_bounds(app.settings_view(), "looks-sample-windows")
@@ -717,6 +718,7 @@ fn appearance_previews_a_desktop_theme_without_applying_or_losing_the_way_back()
     frame.bounds(app.settings_view(), "looks-sample-windows");
     native_click(&mut app, &mut frame, "setup-show-current");
     frame.bounds(app.settings_view(), "looks-sample-windows");
+    assert!(frame.text_all(app.settings_view(), "Notes.txt").is_empty());
     native_click(&mut app, &mut frame, "theme-sample-windows");
     assert!(
         frame
