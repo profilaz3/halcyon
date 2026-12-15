@@ -56,6 +56,36 @@ historical attestation on each startup/status operation; the family policy,
 native binary pins, integrity checks and deadlines are unchanged. Packages with
 the legacy exact-cohort policy retain their complete catalog.
 
+### COSMIC 1.12 desktop check
+
+The Pop!_OS 24.04 check used a private Wayland session with COSMIC 1.12,
+its background service and a 1280 × 800 virtual display. The stock dock
+moved to all four edges. With the optional panel running, choosing Islands
+grouped the top bar and Undo restored its original shape. Choosing **My
+Constellation** preserved the COSMIC theme and wallpaper files through Apply
+and Undo. This exercise used Mesa software rendering and skipped the login
+switch. Hardware rendering and login still need separate coverage.
+
+With the optional panel running, speckles appeared outside the Compact dock
+after moving it from a side to the top edge. With Settings closed, the
+installed host showed speckles on four of four moves. The stock dock and
+the Islands layout stayed clean.
+The [candidate redraw patch](../companion/candidates/compact-software-redraw.patch)
+clears the whole Compact bar on frames already requested by the software
+renderer. It adds no timer. Hardware rendering and full-length bars keep
+their existing damage tracking. All eight moves in the optimized candidate
+build were clean.
+
+To repeat the comparison, prepare two copies of the pinned source with
+`companion/build.py --prepare-only --with-penumbra`. Apply the candidate to
+one prepared tree with `patch -p1 --fuzz=0`. Use the same toolchain, build
+options and session settings. Put the panel at the top, alternate the
+Compact dock between a side and the top, and inspect the wallpaper on
+both sides of the icons.
+Repeat with Islands enabled and with the stock panel. The candidate stays
+outside the shipping patch set until a new native build has its own
+verified source, binary and package evidence.
+
 ### Status and upgrades
 
 Installation provenance and management remain available while checking. **Ready**
