@@ -158,7 +158,10 @@ impl Settings {
             group("Daily", &[Widget::Glance, Widget::Clock, Widget::Weather, Widget::Calendar])
         };
         // One column of widgets: the daily trio, then everything else.
-        let more = group("More widgets", &Widget::MORE);
+        let more = container(group("More widgets", &Widget::MORE))
+            .width(Length::Fill)
+            .id("widgets-more")
+            .into();
         let controls = super::group(
             None,
             vec![

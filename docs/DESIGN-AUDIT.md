@@ -165,3 +165,7 @@ The former layout check required five tiles at least 150 pixels wide in 696 pixe
 ### Surviving a fresh renderer
 
 Switching from the 820 pixel glass preview to a new 1280 pixel renderer with the same scene reproduced a stale texture view panic. The new renderer could compare equal to the old device. Cached resources now belong to the specific pipeline that allocated them. I rendered the same Prism scene on three fresh renderers, including a size change, compared the repeated frames, and replayed the original settings flow.
+
+### Finding a control by its wording
+
+Search now finds all four starter looks on Home, Create a look in Themes, More widgets, the three schedule starters, and Prism in Widget glass. Fixed times and connected screens have the same anchors before and after a rule is added. Searching for a link from Materials opens the slider at its destination. Live percentages and hex values stay out of the list. Both the label-to-result and result-to-screen tests passed. The query tests also verify the first result and anchor.

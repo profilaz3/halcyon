@@ -518,7 +518,7 @@ impl Settings {
         let entry = |id: &'static str, title: &str, value: &str, picture: Element<'static, Message>, action| {
             let copy = column::with_children(vec![
                 label(title, CAPTION, MUTED),
-                label(value, BODY, FG),
+                value_text(value, BODY, FG),
             ]).spacing(2).width(Length::Fill);
             button::custom(row::with_children(vec![picture, copy.into()])
                 .spacing(12).align_y(Alignment::Center))

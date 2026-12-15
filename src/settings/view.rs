@@ -160,7 +160,13 @@ fn label<'a>(value: impl Into<String>, size: f32, color: Color) -> Element<'a, M
     if size == 14. && color == FG {
         drawn::note(&value);
     }
-    text::body(value)
+    value_text(value, size, color)
+}
+
+/// A live reading such as the current hex color or surface opacity.
+/// The setting's name is the stable search target beside it.
+fn value_text<'a>(value: impl Into<String>, size: f32, color: Color) -> Element<'a, Message> {
+    text::body(value.into())
         .size(size)
         .line_height(1.25)
         .class(text_style(color))

@@ -664,10 +664,12 @@ impl Settings {
                         .on_press_maybe(adding.then_some(edit(Edit::New(Kind::Solar))))
                         .into(),
                     button::standard("At a set time")
+                        .id(cosmic::widget::Id::new("automation-add-time"))
                         .leading_icon(icon::from_name("list-add-symbolic").size(14))
                         .on_press_maybe(adding.then_some(edit(Edit::New(Kind::Schedule))))
                         .into(),
                     button::standard("When a display connects")
+                        .id(cosmic::widget::Id::new("automation-add-display"))
                         .leading_icon(icon::from_name("list-add-symbolic").size(14))
                         .on_press_maybe(adding.then_some(edit(Edit::New(Kind::Display))))
                         .into(),

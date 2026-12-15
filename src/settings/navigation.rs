@@ -449,7 +449,7 @@ pub(super) const WIDGET_STYLE: SearchHit = hit(
 pub(super) const SEE_THROUGH: SearchHit = hit(
     Page::Appearance,
     "Materials",
-    "glass and transparency see-through widgets transparent transparency see through opacity clear glass frosted materials",
+    "glass and transparency see-through widgets widget finish transparent transparency see through opacity clear glass frosted materials",
     false,
 )
 .names_page()
@@ -559,7 +559,7 @@ pub(super) const DOCK_MAGNIFICATION: SearchHit = hit(
 pub(super) const WIDGET_GLASS: SearchHit = hit(
     Page::WeatherEffects,
     "Widget glass",
-    "edit widget glass smoked polished crystal frosted blur liquid lens tint color shape corner radius",
+    "edit widget glass smoked polished crystal frosted prism refraction shader blur liquid lens tint color shape corner radius saved finishes",
     false,
 )
 .open(SearchOpen::WidgetGlass);
@@ -645,6 +645,12 @@ const SEARCH: &[SearchHit] = &[
         false,
     ).names_page(),
     WIDGET_STYLE,
+    hit(Page::Themes, "Create a look…", "look studio start design your own theme make custom looks resume", false)
+        .at("theme-create-look"),
+    hit(Page::Home, "Racing Orange", "starter look wallpaper graphite", false).at("appearance-look-racing-orange"),
+    hit(Page::Home, "Tidal Jade", "starter look wallpaper jade frosted sea", false).at("appearance-look-tidal-jade"),
+    hit(Page::Home, "Dune Paper", "starter look wallpaper light cream", false).at("appearance-look-dune-paper"),
+    hit(Page::Home, "Violet Hour", "starter look wallpaper plum lilac evening", false).at("appearance-look-violet-hour"),
     hit(Page::Themes, "Color palettes", "ready made palettes", false),
     hit(Page::Themes, "Mica Slate", "windows 11 fluent blue graphite style", false)
         .open(SearchOpen::Styles).at("preset-theme-mica-slate"),
@@ -1291,6 +1297,9 @@ const ROWS: &[SearchHit] = &[
     hit(Page::DesktopAppearance, "Match style", "", false),
     WIDGET_FONT,
     hit(Page::DesktopAutomation, "Set times and screens", "", false),
+    hit(Page::DesktopAutomation, "At sunrise or sunset", "solar dawn dusk", false).at("automation-add-solar"),
+    hit(Page::DesktopAutomation, "At a set time", "schedule day hour fixed time", false).at("automation-add-time"),
+    hit(Page::DesktopAutomation, "When a display connects", "screen monitor plug in display rule", false).at("automation-add-display"),
     DAY_AND_NIGHT_STYLES,
     hit(Page::DesktopAutomation, "What changes", "", false),
     hit(Page::DesktopAutomation, "Where you are", "", false),
@@ -1477,6 +1486,7 @@ const ROWS: &[SearchHit] = &[
     NOTE_PAGES,
     hit(Page::Notes, "Your note", "", false),
     hit(Page::Overview, "Set up your desktop", "", false),
+    hit(Page::Overview, "More widgets", "show widget list", false).at("widgets-more"),
     hit(Page::Overview, "Show widgets", "find my widget locate missing hidden lost stopped", false).at("widgets-show-all"),
     hit(Page::PendingChanges, "Unfinished changes", "", false).names_page(),
     RESUME_WORK,
@@ -1568,6 +1578,9 @@ pub(super) fn probe(
 pub(super) const NOT_INDEXED: &[(&str, &str)] = &[
     ("Accent color", "the type page shortcut opens the indexed accent palette on Themes"),
     ("Choose widget style", "cross-page shortcut to the indexed Widget style picker"),
+    ("Dock › See-through", "Materials links to DOCK_SEE_THROUGH, indexed at the slider"),
+    ("Panel › See-through", "Materials links to PANEL_SEE_THROUGH, indexed at the slider"),
+    ("Windows › Frosted surfaces and blur", "Materials links to WINDOW_BLUR, indexed in Windows"),
     ("Bars and menus", "desktop directory heading"),
     ("Halcyon", "service name shown while Running and startup checks its state"),
     ("Workspace", "directory heading for windows, desktop icons and accessibility"),
@@ -2421,6 +2434,33 @@ mod tests {
         assert!(search("calendar update")[0].advanced);
         assert!(search("  ").is_empty());
         assert!(search("nonexistentthing").is_empty());
+    }
+
+    #[test]
+    fn search_finds_starter_looks_time_rules_and_surface_controls() {
+        for (query, anchor) in [
+            ("look studio", "theme-create-look"),
+            ("violet hour", "appearance-look-violet-hour"),
+            ("racing orange", "appearance-look-racing-orange"),
+            ("tidal jade", "appearance-look-tidal-jade"),
+            ("dune paper", "appearance-look-dune-paper"),
+            ("At a set time", "automation-add-time"),
+            ("When a display connects", "automation-add-display"),
+            ("At sunrise or sunset", "automation-add-solar"),
+            ("more widgets", "widgets-more"),
+        ] {
+            assert_eq!(search(query)[0].anchor(), anchor, "{query}");
+        }
+        assert_eq!(search("prism")[0].open, SearchOpen::WidgetGlass);
+        for (query, hit) in [
+            ("Dock › See-through", DOCK_SEE_THROUGH),
+            ("Panel › See-through", PANEL_SEE_THROUGH),
+            ("Windows › Frosted surfaces and blur", WINDOW_BLUR),
+        ] {
+            let first = search(query)[0];
+            assert_eq!(first.page, hit.page, "{query}");
+            assert_eq!(first.anchor(), hit.anchor(), "{query}");
+        }
     }
 
     #[test]

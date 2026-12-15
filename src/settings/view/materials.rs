@@ -556,7 +556,7 @@ impl Settings {
                 })
                 .collect();
             let mut controls = vec![
-                label(
+                value_text(
                     self.finish_summary(config.materials.effective(target)),
                     BODY,
                     FG,
