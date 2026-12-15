@@ -44,8 +44,15 @@ pub(super) fn picture_title(name: &str) -> String {
 fn bar_note(look: &PanelLook, kind: PanelKind) -> Vec<String> {
     if look.colors_only() {
         let mut items = Vec::new();
-        if look.background.is_some() {
-            items.push("background color".into());
+        if let Some(background) = &look.background {
+            use crate::desktop::panels::Background;
+            let name = match background {
+                Background::ThemeDefault => "system",
+                Background::Dark => "dark",
+                Background::Light => "light",
+                Background::Color(_) => "custom tint",
+            };
+            items.push(name.into());
         }
         if let Some(opacity) = look.opacity {
             items.push(format!("{:.0}% opacity", opacity * 100.));
@@ -688,6 +695,33 @@ pub(super) fn facts(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn color_only_bar_summaries_identify_native_tones_and_opacity() {
+        use crate::desktop::panels::Background;
+        let mut profile = Profile::new("Studio sample").unwrap();
+        for (background, expected) in [
+            (Some(Background::Dark), "Dark, 76% opacity"),
+            (Some(Background::Light), "Light, 76% opacity"),
+            (Some(Background::ThemeDefault), "System, 76% opacity"),
+            (
+                Some(Background::Color([0.1, 0.4, 0.2])),
+                "Custom tint, 76% opacity",
+            ),
+            (None, "76% opacity"),
+        ] {
+            let bar = PanelLook {
+                background,
+                opacity: Some(0.76),
+                ..PanelLook::default()
+            };
+            profile.dock = Some(bar.clone());
+            profile.panel = Some(bar);
+            for domain in [Domain::Dock, Domain::Panel] {
+                assert_eq!(part_note(&profile, domain), expected);
+            }
+        }
+    }
 
     #[test]
     fn review_shortcuts_select_distinct_nonempty_parts_for_every_look_shape() {

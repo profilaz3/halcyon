@@ -543,12 +543,6 @@ impl Settings {
             {
                 "Islands".into()
             }
-            Part::Panel if profile.panel.as_ref().is_some_and(|bar| bar.colors_only()) => {
-                "Custom tint".into()
-            }
-            Part::Dock if profile.dock.as_ref().is_some_and(|bar| bar.colors_only()) => {
-                "Custom tint".into()
-            }
             Part::Panel => note(Domain::Panel),
             Part::Dock => note(Domain::Dock),
             Part::WidgetStyle => note(Domain::WidgetStyle),
