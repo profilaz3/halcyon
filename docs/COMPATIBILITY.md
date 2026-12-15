@@ -1,13 +1,17 @@
 # Islands compatibility and immutable qualification
 
-## Supported-family startup (0.5.0; policy v4)
+## Supported-family startup
 
-Islands supports attempted startup on COSMIC **1.10 and 1.11**, including AMD,
-Intel and NVIDIA desktops. Physical hardware and COSMIC 1.10 have **not** been
-natively qualified by the recorded VM test. Support means a bounded attempt with
-native interface checks, actual child-owned IPC readiness and reliable stock
-fallback; it does not guarantee every driver or future COSMIC version works.
-Native backdrop blur remains disabled.
+The Pop!_OS policy v6 permits an Islands startup attempt on COSMIC **1.10, 1.11
+and 1.12**. The panel and session must have the same major and minor versions.
+A successful probe on a 1.12 desktop establishes that the host can load and
+bind its Wayland interfaces there. Hardware coverage and complete login tests
+remain limited to the evidence recorded below. Fedora and previously staged
+generations retain their original policies, including the v5 limit of 1.11.
+Updating COSMIC alone cannot change the policy in an installed generation.
+
+Startup still requires native interface checks, actual child-owned IPC
+readiness and fallback to the stock panel. Native backdrop blur remains disabled.
 
 The explicit catalog `startup_policy` is separate from exact qualification rows.
 Panel and session must belong to the same supported family; patch/rebuild/source
