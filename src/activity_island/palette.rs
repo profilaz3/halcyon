@@ -104,7 +104,15 @@ impl Palette {
     }
     fn for_panel(context: &cosmic::applet::Context) -> Self {
         use cosmic::applet::cosmic_panel_config::CosmicPanelBackground;
-        let theme = context.theme().unwrap_or_else(cosmic::theme::active);
+        // libcosmic installs the panel variant at startup and updates the
+        // active theme on changes. Context::theme loads its files again on
+        // every call. Only an embedded preview can request the other mode.
+        let active = cosmic::theme::active();
+        let theme = match context.background {
+            CosmicPanelBackground::Dark if !active.theme_type.is_dark() => cosmic::Theme::dark(),
+            CosmicPanelBackground::Light if active.theme_type.is_dark() => cosmic::Theme::light(),
+            _ => active,
+        };
         let native = theme.cosmic();
         let surface = match context.background {
             CosmicPanelBackground::Color(rgb) => Color::from_rgb(rgb[0], rgb[1], rgb[2]),

@@ -307,3 +307,11 @@ A pale panel could make the clock and status icons disappear when COSMIC was in 
 The starters now pair the native light or dark bar setting with the appropriate window palette. Match bars to widgets follows the widgets’ light or dark tone and adjusts opacity. The exact colors come from those native palettes. The Settings samples use the desktop’s two stored surfaces, refreshed with the bar settings. Explicit custom colors are still supported.
 
 I applied all four looks on a nested COSMIC desktop and switched modes with the panel running. The applet clock and icons remained visible. Undo restored the previous Halcyon preferences and all 24 tracked files for the dock, panel, pins and Islands after each look. A native test also checks the two surfaces in the Activity island preview before and after a color change.
+
+### Rendering the Activity island
+
+The applet asked libcosmic to look up the panel theme while composing the capsule. That lookup opens configuration files, even for an unchanged theme. The applet now uses the active theme installed by libcosmic at startup and updated by its normal theme subscription. An embedded sample gets the selected panel’s colors from the Settings snapshot. The **Dark** override still works independently.
+
+I traced the existing `measure_island_renderers` test in its tiny-skia child process with three scenes and 20 renders per scene. Each run had an isolated dark system preference. Counting `openat` calls whose path contained `com.system76.CosmicTheme` gave 4,686 attempts with the default panel and 4,566 with either explicit variant. The revised version made six in each run, all mode lookups. Counts include attempted reads of missing files. They measure configuration access, not frame rate.
+
+In the final captured frame the background and alpha mask agreed with the earlier run. The test harness starts with libcosmic’s built-in theme, so some of the text and raised controls use a slightly different gray. The average absolute difference across all channels was under 0.30 on a 0–255 scale for each variant. Separate tests cover text and accent contrast.
