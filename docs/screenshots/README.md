@@ -1,5 +1,7 @@
 # Halcyon screenshots
 
+[Five themes with optional widget layouts](presets/README.md) · [The original nine desktop themes](studio/README.md)
+
 The [design walkthrough](atelier/README.md) compares first use and Settings with the earlier build and shows four looks, the Activity island and a saved custom look on a running COSMIC desktop.
 
 ## Release screenshots

@@ -1,5 +1,7 @@
 # Nine desktop themes for COSMIC
 
+[See five more themes with optional widget layouts](../presets/README.md)
+
 [Using Settings](../../DEVELOPMENT.md#getting-started) · [Making a look](../../HANDCRAFTED-LOOKS.md) · [Earlier design review](../../DESIGN-AUDIT.md) · [Wallpaper sources](../../brand/wallpapers/studio-prompts.md)
 
 ## Halcyon

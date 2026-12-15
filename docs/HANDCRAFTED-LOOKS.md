@@ -122,11 +122,16 @@ to background and opacity. Leave applets, edges, widget positions, weather
 locations and shortcuts with the person who set them up.
 
 The display order lives in [STARTER_THEMES](../src/desktop/profiles/presets.rs).
-The first entry is the wide Halcyon card. It and the next four entries
-also appear as shortcuts on Appearance. The older `halcyon` ID still means
-Everyday. The new theme uses `halcyon-wing`. Its [optional widget layout](../src/settings/profiles/signature.rs)
-belongs to the interactive review and setup wizard, so the portable theme
-continues to preserve positions during automatic changes. Give each wallpaper
+The first entry is the wide Halcyon card. The older `halcyon` ID still means
+Everyday. The violet wing uses `halcyon-wing`. The command line, Edge menu
+and Time of day [share a catalog](../src/automation/mod.rs) that names it
+**Halcyon Wing** so existing `halcyon --look halcyon` shortcuts still open
+Everyday. Appearance features the six
+themes with [optional widget layouts](../src/settings/profiles/signature.rs).
+Keep suggested positions in that planner so automatic changes only restyle
+the desktop. Test each arrangement in Review and first-run setup, including
+a short screen, portrait mode and a saved draft. See the [five new
+examples](screenshots/presets/README.md). Give each wallpaper
 a quiet area for text, a thumbnail and a light or dark classification. Check
 the latter against the real image. Use the [native cover renderer](../src/settings/view/profiles/cover_capture.rs)
 for the example layout. Its sample widgets and pins are confined to the

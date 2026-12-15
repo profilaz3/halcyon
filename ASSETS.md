@@ -14,7 +14,9 @@ Where every picture in this repository comes from, and how it may be used.
 | `assets/looks/*.jpg`, `docs/brand/looks/shipped/*.png`, `docs/brand/wizard/built/*.png` | Look previews and screenshots | Rendered by this project's own code (look render tool and Settings test renderer) over the wallpapers above | GPL-3.0-or-later |
 | `assets/wallpapers/{blue-orbit,rose-silk,inkstone,lemon-coast}.jpg`, matching `assets/previews/*-thumb.png` | Studio wallpapers and thumbnails | Original artwork generated for Halcyon with OpenAI image generation from [these text prompts](docs/brand/wallpapers/studio-prompts.md) | GPL-3.0-or-later |
 | `assets/wallpapers/halcyon-wing.jpg`, `assets/previews/halcyon-wing-thumb.png`, `assets/previews/halcyon-wing-welcome.jpg` | Halcyon wallpaper, thumbnail and welcome art | Adapted from the GitHub hero with OpenAI image generation. [Source, sizes and prompt](docs/brand/wallpapers/halcyon-wing.md) | GPL-3.0-or-later |
-| `assets/previews/*-cover.jpg` | Nine starter theme cards | [Halcyon’s native cover renderer](src/settings/view/profiles/cover_capture.rs) draws a sample widget and bars over the bundled wallpapers | GPL-3.0-or-later |
+| `assets/wallpapers/{sunwake,folio,b-side,treeline,eclipse}.jpg`, matching `assets/previews/*-thumb.png` | Desktop wallpapers and thumbnails | Generated with OpenAI image generation from [the original prompts](docs/brand/wallpapers/collection-prompts.md) | GPL-3.0-or-later |
+| `assets/previews/*-cover.jpg` | Fourteen starter theme cards | [Halcyon’s native cover renderer](src/settings/view/profiles/cover_capture.rs) draws sample widgets and bars over the bundled wallpapers | GPL-3.0-or-later |
+| `docs/screenshots/presets/*.png` | [Desktop theme gallery](docs/screenshots/presets/README.md) | Screenshots from a private COSMIC session running Halcyon over the bundled wallpapers. The widget data includes examples. | GPL-3.0-or-later |
 | `assets/previews/glass-*.jpg` | The six Widget glass comparisons | The [native pane renderer](src/rain/tests.rs) draws each finish on the same area of Ridge | GPL-3.0-or-later |
 
 The [desktop and Settings walkthrough](docs/screenshots/atelier/README.md)
