@@ -2822,6 +2822,11 @@ fn ux_three_screens_keep_primary_actions_reachable_and_state_local() {
             &cosmic::Theme::dark(),
             &format!("transition-surfaces-{}", window.width),
         );
+        // The full-size card is shared by all five finishes. Keep it
+        // large, and compare the five choices on the same line even at 820.
+        let preview = native.bounds(app.settings_view(), "material-widget-preview");
+        assert!(preview.width >= 300. && preview.height >= 150., "{preview:?}");
+        let minimum = if window.width <= 820. { 130. } else { 150. };
         for id in [
             "material-none",
             "material-frosted",
@@ -2829,10 +2834,13 @@ fn ux_three_screens_keep_primary_actions_reachable_and_state_local() {
             "material-smoked",
             "material-liquid",
         ] {
+            let first = native.bounds(app.settings_view(), "material-none");
+            let tile = native.bounds(app.settings_view(), id);
+            assert_eq!(tile.y, first.y, "all five choices fit together");
             let b = crate::settings::tests::native_reveal(&app, &mut native, id);
             assert!(
-                b.width >= 150. && b.height >= 120.,
-                "large finish samples: {id}: {b:?}"
+                b.width >= minimum && b.height >= 120. && b.x + b.width <= size.width,
+                "finish samples: {id}: {b:?}"
             );
             assert!(
                 b.y >= 0. && b.y + b.height <= size.height,

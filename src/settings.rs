@@ -6408,7 +6408,9 @@ impl Settings {
             }
             // Going directly to a look should use the same local pins as Home.
             Page::DesktopProfiles | Page::Themes | Page::AdaptiveLooks => {
-                self.desktop.read_for_preview();
+                if let Some(store) = self.profiles.store() {
+                    self.desktop.preview_icons(store);
+                }
             }
             // Each bar page shows its own bar; the island lives on the panel.
             Page::DesktopDock | Page::DesktopPanel | Page::ActivityIsland => {

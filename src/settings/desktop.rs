@@ -195,6 +195,8 @@ pub struct DesktopEditor {
     drafts: BTreeMap<PanelKind, PanelDraft>,
     pub selected: PanelKind,
     pub catalog: AppletCatalog,
+    /// Looks needs the local applet artwork, without a bar draft or a host check.
+    preview_icons_loaded: bool,
     pub outputs: Vec<String>,
     /// The persistent latest change, when this page made it.
     undo: Option<LatestChange>,
@@ -296,6 +298,7 @@ impl DesktopEditor {
             drafts: self.drafts.clone(),
             selected: self.selected,
             catalog: self.catalog.clone(),
+            preview_icons_loaded: self.preview_icons_loaded,
             outputs: self.outputs.clone(),
             undo: self.undo.clone(),
             elsewhere: self.elsewhere.clone(),
@@ -423,6 +426,12 @@ impl DesktopEditor {
 
     pub fn opened(&self) -> bool {
         self.store.is_some()
+    }
+    pub fn preview_icons(&mut self, store: &DesktopStore) {
+        if !self.opened() && !self.preview_icons_loaded {
+            self.catalog = Self::catalog_for(store);
+            self.preview_icons_loaded = true;
+        }
     }
     fn catalog_for(store: &DesktopStore) -> AppletCatalog {
         let applications = store
