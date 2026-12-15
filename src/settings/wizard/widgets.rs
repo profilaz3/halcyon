@@ -22,7 +22,7 @@ pub const CHOICES: [Widget; 13] = [
     Widget::Tiles,
 ];
 const DAILY: [Widget; 3] = [Widget::Clock, Widget::Weather, Widget::Calendar];
-const VISIBILITY: [&str; 14] = [
+const VISIBILITY: [&str; 15] = [
     "/widgets_visible",
     "/enabled_widgets",
     "/glance/enabled",
@@ -37,6 +37,7 @@ const VISIBILITY: [&str; 14] = [
     "/messages/enabled",
     "/markets/enabled",
     "/folder/enabled",
+    "/tiles/enabled",
 ];
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -98,6 +99,44 @@ fn baseline(raw: &Value) -> Value {
     }
     out
 }
+
+/// Keep the normal top-to-bottom order if it fits. A wide clock may need
+/// a row of its own, with smaller cards side by side below it. Return the
+/// longest prefix on overflow so the caller can name the first missing card.
+fn ordered_positions(sizes: &[[f32; 2]], area: [f32; 2]) -> Vec<[f32; 2]> {
+    let mut best = Vec::new();
+    let minimum_gap = crate::layout::WIDGET_GAP;
+    for (along, gap) in [(1, 20.), (0, 20.), (1, minimum_gap), (0, minimum_gap)] {
+        let across = 1 - along;
+        let mut points = Vec::with_capacity(sizes.len());
+        let mut cursor = [0.; 2];
+        let mut depth = 0f32;
+        for size in sizes {
+            if size[along] > area[along] {
+                break;
+            }
+            if cursor[along] + size[along] > area[along] {
+                cursor[along] = 0.;
+                cursor[across] += depth + gap;
+                depth = 0.;
+            }
+            if cursor[across] + size[across] > area[across] {
+                break;
+            }
+            points.push(cursor);
+            cursor[along] += size[along] + gap;
+            depth = depth.max(size[across]);
+        }
+        if points.len() == sizes.len() {
+            return points;
+        }
+        if points.len() > best.len() {
+            best = points;
+        }
+    }
+    best
+}
+
 impl Draft {
     pub fn new(config: &Config, raw: &Value, snapshot: &Snapshot) -> Self {
         let selected = CHOICES
@@ -451,6 +490,16 @@ impl Draft {
             displays.effective_config(&config)
         };
         snapshot = crate::layout_state::project(snapshot, &effective);
+        if !self.pending {
+            return Plan {
+                config,
+                snapshot,
+                visible,
+                elsewhere,
+                positions: BTreeMap::new(),
+                error: None,
+            };
+        }
         // Even with hidden bars, normalized runtime positions reserve these
         // desktop edges. Pack inside the same bounds before encoding positions.
         let [horizontal, vertical] = crate::layout::EDGE_GAPS;
@@ -467,51 +516,60 @@ impl Draft {
         let mut positions = BTreeMap::new();
         let mut error = None;
         let mut occupied = Vec::new();
-        let prior: Config = serde_json::from_value(self.baseline.clone()).unwrap_or_default();
-        for g in &snapshot.widgets {
-            if Widget::parse(&g.key)
-                .is_some_and(|w| visible.contains(&w) && prior.widget_visible(w))
-                && !arranged
-            {
-                occupied.push([
-                    g.position[0] - left,
-                    g.position[1] - top,
-                    g.size[0],
-                    g.size[1],
-                ]);
+        // Only additions to a manual layout need the old visibility and bounds.
+        let prior: Option<Config> =
+            (!arranged).then(|| serde_json::from_value(self.baseline.clone()).unwrap_or_default());
+        let fixed = |w| {
+            prior
+                .as_ref()
+                .is_some_and(|config| config.widget_visible(w))
+        };
+        if !arranged {
+            for g in &snapshot.widgets {
+                if Widget::parse(&g.key).is_some_and(|w| visible.contains(&w) && fixed(w)) {
+                    occupied.push([
+                        g.position[0] - left,
+                        g.position[1] - top,
+                        g.size[0],
+                        g.size[1],
+                    ]);
+                }
             }
         }
-        let (mut x, mut y, mut column) = (0f32, 0f32, 0f32);
-        for w in &visible {
+        let footprint = |widget, size: [f32; 2]| {
+            let minimum = crate::layout::minimum_size(widget);
+            [size[0].max(minimum[0]), size[1].max(minimum[1])]
+        };
+        let ordered = if arranged {
+            let sizes: Vec<_> = visible
+                .iter()
+                .map(|w| {
+                    let g = snapshot
+                        .widgets
+                        .iter()
+                        .find(|g| g.key == w.key())
+                        .expect("complete geometry");
+                    footprint(*w, g.size)
+                })
+                .collect();
+            ordered_positions(&sizes, available)
+        } else {
+            Vec::new()
+        };
+        for (index, w) in visible.iter().enumerate() {
+            if fixed(*w) {
+                continue;
+            }
             let g = snapshot
                 .widgets
                 .iter_mut()
                 .find(|g| g.key == w.key())
                 .expect("complete geometry");
-            if !self.pending || (!arranged && prior.widget_visible(*w)) {
-                continue;
-            }
-            let minimum = crate::layout::minimum_size(*w);
-            let size = [g.size[0].max(minimum[0]), g.size[1].max(minimum[1])];
-            let fits = available.iter().all(|n| *n > 0.)
-                && size[0] <= available[0]
-                && size[1] <= available[1];
-            let point = if !fits {
+            let size = footprint(*w, g.size);
+            let point = if arranged {
+                ordered.get(index).copied()
+            } else if size[0] > available[0] || size[1] > available[1] {
                 None
-            } else if arranged {
-                if y > 0. && y + size[1] > available[1] {
-                    x += column + 20.;
-                    y = 0.;
-                    column = 0.;
-                }
-                if x + size[0] > available[0] {
-                    None
-                } else {
-                    let p = [x, y];
-                    y += size[1] + 20.;
-                    column = column.max(size[0]);
-                    Some(p)
-                }
             } else {
                 crate::layout::free_spot_in_area(
                     [g.position[0] - left, g.position[1] - top],
@@ -525,7 +583,9 @@ impl Draft {
                 error = Some(format!("{} needs more room.", w.title()));
                 break;
             };
-            occupied.push([point[0], point[1], size[0], size[1]]);
+            if !arranged {
+                occupied.push([point[0], point[1], size[0], size[1]]);
+            }
             g.position = [point[0] + left, point[1] + top];
             // Do not change saved sizes. The plan uses the same effective dimensions as the desktop.
             positions.insert(
@@ -700,6 +760,59 @@ mod tests {
     }
 
     #[test]
+    fn ordered_widgets_wrap_below_a_wide_clock_on_short_displays() {
+        let raw = serde_json::json!({
+            "enabled_widgets": ["clock", "weather"], "glance": {"enabled": false},
+            "music": {"enabled": true},
+            "widget_sizes": {"clock": [490.,200.], "music": [360.,140.], "weather": [360.,180.]}
+        });
+        let config: Config = serde_json::from_value(raw.clone()).unwrap();
+        let (_, _, mut snapshot, _) = fixture();
+        let mut draft = Draft::new(&config, &raw, &snapshot);
+        draft.order = ["clock", "music", "weather"].map(str::to_owned).into();
+        draft.arrange_target();
+        draft.pending = true;
+        let displays = Registry::default();
+        let insets = [24., 80., 24., 80.];
+        let positions = |plan: &Plan| {
+            ["clock", "music", "weather"].map(|key| {
+                let g = plan.snapshot.widgets.iter().find(|g| g.key == key).unwrap();
+                assert_eq!(g.size, config.widget_sizes[key]);
+                let decoded = crate::layout_state::decode_position(
+                    Widget::parse(key).unwrap(),
+                    plan.positions[key],
+                    g.size,
+                    plan.snapshot.screen,
+                );
+                assert!((0..2).all(|axis| (decoded[axis] - g.position[axis]).abs() < 0.01));
+                g.position
+            })
+        };
+        // Keep the normal single column whenever it fits.
+        let wide = draft.plan(&config, snapshot.clone(), &displays, insets);
+        assert_eq!(positions(&wide), [[24., 80.], [24., 300.], [24., 460.]]);
+        snapshot.screen = [820., 600.];
+        let small = draft.plan(&config, snapshot.clone(), &displays, insets);
+        assert!(small.error.is_none(), "{:?}", small.error);
+        assert_eq!(positions(&small), [[24., 80.], [24., 300.], [404., 300.]]);
+        assert_eq!(
+            small.visible,
+            [Widget::Clock, Widget::Music, Widget::Weather]
+        );
+        let patch = draft.patch(&small, &displays).unwrap();
+        assert!(
+            !patch
+                .changes()
+                .any(|(key, _)| key == "/widget_sizes" || key.starts_with("/widget_sizes/"))
+        );
+        // Still block a layout that really is too large.
+        snapshot.screen = [720., 600.];
+        let crowded = draft.plan(&config, snapshot, &displays, insets);
+        assert!(crowded.error.is_some());
+        assert!(draft.patch(&crowded, &displays).is_err());
+    }
+
+    #[test]
     fn onboarding_small_display_uses_space_between_reserved_edges() {
         let raw = serde_json::json!({
             "enabled_widgets":["clock"], "glance":{"enabled":false},
@@ -823,6 +936,37 @@ mod tests {
         }
         assert_eq!(applied["devices"]["enabled"], true);
     }
+    #[test]
+    fn each_setup_switch_round_trips_through_the_saved_layout() {
+        let displays = Registry::default();
+        for widget in CHOICES {
+            let (_, mut raw, snapshot, _) = fixture();
+            for _ in 0..2 {
+                let before: Config = serde_json::from_value(raw.clone()).unwrap();
+                let mut draft = Draft::new(&before, &raw, &snapshot);
+                draft.toggle(widget);
+                let plan = draft.plan(&before, snapshot.clone(), &displays, [24.; 4]);
+                let patch = draft.patch(&plan, &displays).unwrap();
+                for (pointer, entry) in patch.changes() {
+                    widget::put(&mut raw, pointer, entry.desired.clone()).unwrap();
+                }
+                let saved: Config = serde_json::from_value(raw.clone()).unwrap();
+                assert_ne!(
+                    saved.widget_selected(widget),
+                    before.widget_selected(widget),
+                    "{widget:?}"
+                );
+                for other in CHOICES {
+                    assert_eq!(
+                        saved.widget_selected(other),
+                        draft.selected(other),
+                        "{widget:?} → {other:?}"
+                    );
+                }
+            }
+        }
+    }
+
     #[test]
     fn reorder_projects_the_same_normalized_positions_that_are_written() {
         let (c, _, s, mut d) = fixture();
