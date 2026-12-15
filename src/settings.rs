@@ -1038,7 +1038,7 @@ pub enum Message {
     CommandDone(String, Result<(), String>),
     OpenCalendar,
     Calendar(calendar::Message),
-    /// Hides the Home card that offers setup ("Set up later").
+    /// Hides the card that offers setup on Home and Widgets.
     SetupDismissed(bool),
     KeepStandardPanel,
     /// Hides the Home card about an update without opening its notes.
@@ -2950,7 +2950,7 @@ impl Settings {
                 // Setup is the first visit: there is nothing new to tell yet.
                 if on {
                     self.record_notes_seen();
-                    // Set up later lands on Home, as dismissing setup always has.
+                    // Return to Home when the setup reminder is dismissed.
                     return self.handle(Message::Page(Page::Home));
                 }
             }

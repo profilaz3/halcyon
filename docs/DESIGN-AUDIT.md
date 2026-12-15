@@ -271,3 +271,11 @@ The **Text on busy wallpapers** link in Daily overview opens the existing **Easi
 At 150% display scaling in a light Settings window, the Violet Hour panel was plum but the sample Activity island was pale gray. The sample had no panel process to supply its color. It now takes the panel draft’s background and opacity, using the applet’s own text contrast and minimum opacity. Recoloring keeps the sample playing. **Dark** stays independent.
 
 I applied Violet Hour, restarted Settings, checked the corrected sample and used Changes to undo it. I followed the same path with Racing Orange. Both reversals restored the test profile’s original preferences. Two native checks covered the interactive samples and the colors and opacity of the rendered pixels, including the independent dark choice.
+
+### Skipping setup on a short display
+
+At 820 × 600 with 150% display scaling, **Set up later** landed on a Home picture with a Files window behind the transparent clock. The right column overlapped, and the sample bars obscured Weather and part of Projects. The illustration now omits the window when there is no clear space. Windows remains available under Desktop. Until real measurements arrive, the preview and widget service share the same column sizes. Returning to a taller screen restores the full heights.
+
+The panel illustration now gives priority to the widgets when space is tight. I repeated the checks with a dock, a top panel and a vertical panel. The widget positions and drag scale stay the same. The current desktop in Widgets uses the same live bar palette as Home. A preview of a proposed look still uses its own colors.
+
+The first screen now fits the reminder. **Hide reminder** removes it, and **Open guided setup** stays on Widgets even after the widgets start. I followed this route back to Welcome in the live window. The tests cover both running and stopped widgets. [See the second pass at 150% scale](screenshots/atelier/README.md#a-second-pass-at-150-scale).

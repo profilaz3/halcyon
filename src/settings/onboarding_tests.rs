@@ -239,6 +239,7 @@ fn fresh_user_home_offers_setup_once_and_says_when_widgets_are_stopped() {
             "Opening and cancelling the layout editor must preserve saved preferences"
         );
         assert!(!Config::load().setup_dismissed);
+        native.text_bounds(app.settings_view(), "Hide reminder");
         click(&mut app, &mut native, "setup-dismiss");
         assert!(!app.needs_setup());
         assert!(Config::load().setup_dismissed);
@@ -258,6 +259,17 @@ fn fresh_user_home_offers_setup_once_and_says_when_widgets_are_stopped() {
                 .try_bounds(app.settings_view(), "updated-whats-new")
                 .is_none()
         );
+        // Dismissing the reminder must not strand someone who later
+        // starts their widgets and wants to go through setup after all.
+        let _ = app.update(Message::Page(Page::Overview));
+        assert!(!app.widgets_stopped());
+        native.text_bounds(app.settings_view(), "Open guided setup");
+        native.bounds(app.settings_view(), "guided-setup");
+        click(&mut app, &mut native, "widgets-setup");
+        assert!(app.wizard.is_some());
+        click(&mut app, &mut native, "wizard-leave");
+        assert_eq!(app.page, Page::Overview);
+        assert!(Config::load().setup_dismissed);
         let _ = app.update(Message::SetupDismissed(false));
         assert!(app.needs_setup());
         click(&mut app, &mut native, "setup-open");

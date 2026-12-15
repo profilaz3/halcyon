@@ -83,7 +83,12 @@ impl Settings {
         let [sw, sh] = self.placement.screen();
         let height = if width >= minimum[0] + minimum[1] + 16. {
             let side = (width * 0.4).clamp(minimum[1], 420.);
-            let reserve = if self.displays.outputs().len() > 1 { 350. } else { 220. };
+            // Keep the display numbers and the return to setup visible together.
+            let reserve = if self.displays.outputs().len() > 1 {
+                430.
+            } else {
+                256.
+            };
             ((width - side - 16. - inset) * sh.max(1.) / sw.max(1.))
                 .clamp(128., (self.window.height - reserve).max(165.).min(440.))
         } else {
@@ -95,7 +100,12 @@ impl Settings {
         };
         let mut parts = vec![header];
         if setup {
-            parts.push(self.setup_card());
+            parts.push(
+                container(self.setup_card())
+                    .id("guided-setup")
+                    .width(Length::Fill)
+                    .into(),
+            );
         }
         // Give starting widgets priority. Unread release notes return once
         // the desktop is running and remain accessible in Updates.
@@ -120,11 +130,14 @@ impl Settings {
         if self.displays.outputs().len() > 1 {
             preview = preview.push(self.monitor_overview());
         }
-        if stopped {
+        if !setup {
             preview = preview.push(
-                button::text("Open guided setup")
-                    .id(cosmic::widget::Id::new("widgets-setup"))
-                    .on_press(Message::OpenWizard),
+                container(
+                    button::text("Open guided setup")
+                        .id(cosmic::widget::Id::new("widgets-setup"))
+                        .on_press(Message::OpenWizard),
+                )
+                .id("guided-setup"),
             );
         }
         parts.push(super::adaptive::page(

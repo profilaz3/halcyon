@@ -41,10 +41,6 @@ pub(super) struct MenuCheckout {
 }
 
 pub(super) const MENU_WIDTH: u32 = 220;
-/// The most the right column budgets for the Projects list; more scrolls.
-const PROJECTS_ROOM: f32 = 300.;
-/// Weather before a city is chosen: its title and one short link.
-const WEATHER_EMPTY: f32 = 96.;
 const MENU_ROW: u32 = 36;
 const MENU_PADDING: u32 = 6;
 
@@ -463,27 +459,17 @@ impl Cards {
     /// the Projects list scrolls, and Weather before a city is chosen has
     /// one short link, so those give up room first.
     fn column_card(&self, widget: Widget) -> drawer::ColumnCard {
-        let (wanted, least) = match widget {
-            Widget::Devbox => {
-                let natural = self.devbox_natural_height();
-                (natural, natural)
-            }
-            Widget::Projects => {
-                let wanted = self.projects_natural_height().min(PROJECTS_ROOM);
-                (wanted, wanted.min(drawer::PROJECTS_LEAST))
-            }
-            Widget::Weather => {
-                let wanted = crate::widget_presentation::WEATHER_SIZE[1];
-                let empty = self.config.location.is_none() && self.config.recipes.weather.is_none();
-                (wanted, if empty { WEATHER_EMPTY } else { wanted })
-            }
-            _ => (0., 0.),
+        let height = match widget {
+            Widget::Devbox => self.devbox_natural_height(),
+            Widget::Projects => self.projects_natural_height(),
+            Widget::Weather => crate::widget_presentation::WEATHER_SIZE[1],
+            _ => 0.,
         };
-        drawer::ColumnCard {
+        drawer::ColumnCard::automatic(
             widget,
-            wanted,
-            least,
-        }
+            height,
+            self.config.location.is_none() && self.config.recipes.weather.is_none(),
+        )
     }
     pub(super) fn default_position(&self, widget: Widget) -> [f32; 2] {
         let size = self.widget_size(widget);

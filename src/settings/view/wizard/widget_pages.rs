@@ -414,13 +414,26 @@ impl Settings {
                 }
             }
             // The dock and panel as setup leaves them, to scale.
+            let bars: Vec<_> = drafts.iter().collect();
+            let areas = plan.snapshot.widgets.iter().filter_map(|g| {
+                plan.visible
+                    .iter()
+                    .any(|widget| g.key == widget.key())
+                    .then(|| {
+                        (
+                            cosmic::iced::Point::new(g.position[0] * scale, g.position[1] * scale),
+                            g.size.map(|v| v * scale),
+                        )
+                    })
+            });
+            let bar_scale = super::super::desktop::preview::bar_scale(&bars, screen, scale, areas);
             layers.extend(super::super::desktop::preview::bars(
                 style,
-                drafts.iter().collect(),
+                bars,
                 &self.desktop.catalog,
                 None,
                 screen,
-                scale,
+                bar_scale,
                 accent,
                 None,
             ));

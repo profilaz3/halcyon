@@ -4,7 +4,7 @@ use super::desktop::{WARN, banner};
 use super::*;
 
 impl Settings {
-    /// Home offers setup until it is finished or put off with “Set up later”.
+    /// Home offers setup until it is finished or the reminder is hidden.
     pub(in crate::settings) fn needs_setup(&self) -> bool {
         !self.config.onboarded && !self.config.setup_dismissed
     }
@@ -45,11 +45,11 @@ impl Settings {
                     if offer_start {
                         "Widgets are stopped. Start them now or open setup to choose your desktop layout."
                     } else {
-                        "Pick a look, your dock and panel, and widgets in four short steps. Nothing changes until you apply."
+                        "Pick a look, dock, panel and widgets. Reopen setup from Widgets."
                     },
                 ),
                 vec![
-                    button::text("Set up later")
+                    button::text("Hide reminder")
                         .id(cosmic::widget::Id::new("setup-dismiss"))
                         .on_press(Message::SetupDismissed(true))
                         .into(),

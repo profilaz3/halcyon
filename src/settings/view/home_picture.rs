@@ -12,11 +12,10 @@ use cosmic::iced::{Point, Rectangle};
 use cosmic::widget::{canvas, responsive};
 
 /// Prefer the middle of the picture, then the nearest clear gap beside
-/// the real widgets and bars. If the desktop is full, the sample is behind
-/// the widgets so that every visible widget still takes its own clicks.
-fn sample_window(screen: [f32; 2], occupied: &[Rectangle]) -> Rectangle {
+/// the real widgets and bars. On a full desktop leave the sample out.
+/// A Files window behind a transparent widget obscures both sets of text.
+fn sample_window(screen: [f32; 2], occupied: &[Rectangle]) -> Option<Rectangle> {
     let [w, h] = screen;
-    let mut best = (f32::INFINITY, Rectangle::default());
     let gap = (h * 0.025).clamp(3., 8.);
     for factor in [1., 0.8, 0.6] {
         let width = (w * 0.36 * factor).max(52.).min(w);
@@ -40,21 +39,20 @@ fn sample_window(screen: [f32; 2], occupied: &[Rectangle]) -> Rectangle {
                 if offset >= distance { continue; }
                 let rect = Rectangle { x, y, width, height };
                 let room = rect.expand(gap - 0.1);
-                let overlap: f32 = occupied.iter().filter_map(|r| r.intersection(&room))
-                    .map(|i| i.width * i.height).sum();
-                if overlap == 0. {
-                    if offset == 0. { return rect; }
+                if occupied.iter().all(|r| r.intersection(&room).is_none()) {
+                    if offset == 0. {
+                        return Some(rect);
+                    }
                     distance = offset;
                     clear = Some(rect);
-                } else {
-                    let score = overlap / (width * height) + offset / (w * w + h * h) * 0.02;
-                    if score < best.0 { best = (score, rect); }
                 }
             }
         }
-        if let Some(rect) = clear { return rect; }
+        if clear.is_some() {
+            return clear;
+        }
     }
-    if best.0.is_finite() { best.1 } else { Rectangle::new(Point::ORIGIN, screen.into()) }
+    None
 }
 
 #[cfg(test)]
@@ -64,19 +62,17 @@ fn sample_window_keeps_the_desktop_workable() {
     let clock = Rectangle { x: 159., y: 68., width: 123., height: 48. };
     let top = Rectangle { x: 0., y: 0., width: 310., height: 23. };
     let bottom = Rectangle { x: 0., y: 171., width: 310., height: 23. };
-    let current = sample_window(screen, &[top, bottom]);
+    let current = sample_window(screen, &[top, bottom]).unwrap();
     assert!(current.intersection(&clock).is_some());
     for card in [clock, Rectangle { x: 32., ..clock }] {
-        let rect = sample_window(screen, &[card, top, bottom]);
+        let rect = sample_window(screen, &[card, top, bottom]).unwrap();
         for blocked in [card, top, bottom] {
             assert!(blocked.intersection(&rect).is_none(), "{rect:?} {blocked:?}");
         }
         assert!(rect.width > 100.);
     }
     let desktop = Rectangle::new(Point::ORIGIN, screen.into());
-    let crowded = sample_window(screen, &[desktop]);
-    assert!(crowded.width > 0. && crowded.height > 0.);
-    assert!(desktop.contains(crowded.center()));
+    assert!(sample_window(screen, &[desktop]).is_none());
 }
 
 /// The desktop parts described on Home.
@@ -398,8 +394,10 @@ impl Settings {
         let [w, h] = self.placement.screen();
         let column_width = if side { (width - 14.) * 2. / 3. } else { width };
         let inset = 2. * super::gallery::PREVIEW_INSET;
+        let reminder = self.offers_setup() && candidate.is_none();
+        let controls = if reminder { 324. } else { 260. };
         let height = ((column_width - inset) * h.max(1.) / w.max(1.))
-            .min((self.window.height - 260.).max(180.))
+            .min((self.window.height - controls).max(180.))
             .max(150.);
         let picture = super::gallery::preview_mount(
             self.home_scene(height, selected, if candidate.is_some() { Picks::Preview } else { Picks::Select }),
@@ -460,7 +458,7 @@ impl Settings {
         }
         if candidate.is_none() {
             parts.push(self.home_appearance());
-            if self.offers_setup() {
+            if reminder {
                 parts.push(self.setup_card());
             }
             parts.extend(self.updated_card());
@@ -691,13 +689,9 @@ impl Settings {
             } else {
                 super::desktop::paint::Bars::current(config, installed)
             };
-            let bounds = super::desktop::preview::bar_bands(
-                installed, &self.desktop.catalog, &bars, screen, scale,
-            );
             // The sample stays put as the pointer moves. Only the completed
             // drop can change which part of the layout has room for it.
-            let mut occupied = Vec::with_capacity(cards.len() + bounds.len());
-            occupied.extend(bounds.iter().map(|(_, at, size)| Rectangle::new(*at, (*size).into())));
+            let mut occupied = Vec::with_capacity(cards.len() + bars.len());
             for (widget, rect) in &cards {
                 let mut saved = *rect;
                 if let Some(start) = self.home_edit.grab.filter(|g| g.widget == *widget).and_then(|g| g.start) {
@@ -706,7 +700,27 @@ impl Settings {
                 }
                 occupied.push(saved);
             }
-            let window_rect = sample_window(screen, &occupied);
+            let bar_scale = super::desktop::preview::bar_scale(
+                &bars,
+                screen,
+                scale,
+                occupied.iter().map(|r| (r.position(), [r.width, r.height])),
+            );
+            let bounds = super::desktop::preview::bar_bands(
+                installed,
+                &self.desktop.catalog,
+                &bars,
+                screen,
+                bar_scale,
+            );
+            occupied.extend(
+                bounds
+                    .iter()
+                    .map(|(_, at, size)| Rectangle::new(*at, (*size).into())),
+            );
+            let space = sample_window(screen, &occupied);
+            let window = window.filter(|_| space.is_some());
+            let window_rect = space.unwrap_or_else(|| Rectangle::new(Point::ORIGIN, screen.into()));
             let window_size = [window_rect.width, window_rect.height];
             let draw_window = || -> Option<Element<'static, Message>> {
                 window.map(|preview| schematic_window(preview, window_size))
@@ -755,7 +769,7 @@ impl Settings {
                 &self.desktop.catalog,
                 None,
                 screen,
-                scale,
+                bar_scale,
                 accent,
                 &|_| None,
                 output,
@@ -894,7 +908,7 @@ impl Settings {
                             &self.desktop.catalog,
                             Some(kind),
                             screen,
-                            scale,
+                            bar_scale,
                             accent,
                             &|_| None,
                             output,
@@ -979,7 +993,7 @@ impl Settings {
                         layers.push(tag("Widgets", union, screen, accent));
                     }
                 }
-                Some(Page::DesktopWindows) => {
+                Some(Page::DesktopWindows) if window.is_some() => {
                     layers.push(shade(0.42));
                     layers.extend(lit_window());
                     layers.extend(ring(window_rect, accent, 6.));

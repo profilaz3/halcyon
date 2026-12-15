@@ -124,6 +124,7 @@ pub(in crate::settings) fn view<'a>(scene: &Scene, config: &Config) -> Element<'
             .into()
     };
     let mut layers = vec![background];
+    let mut areas = Vec::new();
     for geometry in layout.widgets {
         let Some(widget) =
             crate::drawer::Widget::parse(&geometry.key).filter(|w| config.widget_visible(*w))
@@ -148,24 +149,21 @@ pub(in crate::settings) fn view<'a>(scene: &Scene, config: &Config) -> Element<'
                 .into()
             })
             .unwrap_or_else(|| super::profiles::card_at(widget, size, config, scale, Some(now)));
-        layers.push(
-            pin(card)
-                .position(Point::new(
-                    geometry.position[0] * scale,
-                    geometry.position[1] * scale,
-                ))
-                .into(),
-        );
+        let at = Point::new(geometry.position[0] * scale, geometry.position[1] * scale);
+        areas.push((at, size));
+        layers.push(pin(card).position(at).into());
     }
     let bars = bars(&scene.profile, config.palette().background);
     let catalog = crate::desktop::applets::AppletCatalog::public_sample();
+    let bar_refs: Vec<_> = bars.iter().collect();
+    let bar_scale = super::desktop::preview::bar_scale(&bar_refs, screen, scale, areas.into_iter());
     layers.extend(super::desktop::preview::bars(
         super::desktop::paint::Bars::new(config, true),
-        bars.iter().collect(),
+        bar_refs,
         &catalog,
         None,
         screen,
-        scale,
+        bar_scale,
         config.palette().accent,
         None,
     ));

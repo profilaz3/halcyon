@@ -52,35 +52,59 @@ pub(in crate::settings::view) fn edge_handle<'a>(
     Some(pin(handle).position(Point::new(x, top as f32)).into())
 }
 
-/// Edge, thickness and edge gap of a bar on the miniature. Small bars are
-/// exaggerated so applets remain recognizable.
-fn bar_metrics(draft: &PanelDraft, scale: f32) -> (Anchor, f32, f32) {
-    let anchor = draft.anchor().known().copied().unwrap_or(Anchor::Bottom);
-    let size = draft.size().known().cloned().unwrap_or(PanelSize::M);
-    let padding = draft.padding().known().copied().unwrap_or(4) as f32;
-    // Slightly thicker than true scale so bars read, without covering
-    // widgets placed just below them.
-    let zoom = (scale * 1.5).max(0.2);
-    let thickness = ((size.thickness() as f32 + padding * 2.) * zoom).clamp(10., 36.);
-    let margin = if draft.floating().known().copied().unwrap_or(false) {
-        (f32::from(draft.margin().known().copied().unwrap_or(4)) * zoom).max(3.)
-    } else {
-        0.
-    };
-    (anchor, thickness, margin)
+/// Read the COSMIC values once, including when fitting the bars to a gap.
+#[derive(Clone, Copy)]
+struct BarDimensions {
+    anchor: Anchor,
+    thickness: f32,
+    margin: Option<f32>,
 }
 
-/// Space the listed bars of `drafts` take from each screen edge on the
-/// miniature, `[top, right, bottom, left]`: what a maximized or tiled
-/// window leaves free.
+impl BarDimensions {
+    fn read(draft: &PanelDraft) -> Self {
+        let size = draft.size().known().cloned().unwrap_or(PanelSize::M);
+        let padding = draft.padding().known().copied().unwrap_or(4) as f32;
+        Self {
+            anchor: draft.anchor().known().copied().unwrap_or(Anchor::Bottom),
+            thickness: size.thickness() as f32 + padding * 2.,
+            margin: draft
+                .floating()
+                .known()
+                .copied()
+                .unwrap_or(false)
+                .then(|| f32::from(draft.margin().known().copied().unwrap_or(4))),
+        }
+    }
+
+    fn scaled(self, scale: f32) -> (Anchor, f32, f32) {
+        let zoom = (scale * 1.5).max(0.1);
+        let thickness = (self.thickness * zoom).clamp(9., 36.);
+        let margin = self
+            .margin
+            .map_or(0., |gap| (gap * zoom).max((scale * 10.).clamp(1.5, 3.)));
+        (self.anchor, thickness, margin)
+    }
+}
+
+fn bar_metrics(draft: &PanelDraft, scale: f32) -> (Anchor, f32, f32) {
+    BarDimensions::read(draft).scaled(scale)
+}
+
+/// Space a maximized or tiled window leaves free, in top/right/bottom/left order.
+/// A bar that always hides reserves no space for a window.
 pub(in crate::settings::view) fn edge_insets(drafts: &[&PanelDraft], scale: f32) -> [f32; 4] {
-    let mut insets = [0.; 4];
-    // A bar that always hides reserves no space.
-    for draft in drafts
+    let bars = drafts
         .iter()
+        .copied()
         .filter(|draft| draft.listed() && draft.autohide().known() != Some(&AutoHide::Always))
-    {
-        let (anchor, thickness, margin) = bar_metrics(draft, scale);
+        .map(BarDimensions::read);
+    bar_depths(bars, scale)
+}
+
+fn bar_depths(bars: impl Iterator<Item = BarDimensions>, scale: f32) -> [f32; 4] {
+    let mut insets = [0.; 4];
+    for bar in bars {
+        let (anchor, thickness, margin) = bar.scaled(scale);
         let edge = match anchor {
             Anchor::Top => 0,
             Anchor::Right => 1,
@@ -90,6 +114,58 @@ pub(in crate::settings::view) fn edge_insets(drafts: &[&PanelDraft], scale: f32)
         insets[edge] += thickness + 2. * margin;
     }
     insets
+}
+
+/// Miniatures enlarge applets for legibility. On a small monitor this can
+/// put the panel over Weather, or the dock over the end of a list. Reduce
+/// the enlargement before moving any widgets or changing their drag scale.
+pub(in crate::settings::view) fn bar_scale(
+    drafts: &[&PanelDraft],
+    screen: [f32; 2],
+    scale: f32,
+    cards: impl Iterator<Item = (Point, [f32; 2])>,
+) -> f32 {
+    let mut room = [screen[1], screen[0], screen[1], screen[0]];
+    for (at, [width, height]) in cards {
+        let gaps = [
+            at.y,
+            screen[0] - at.x - width,
+            screen[1] - at.y - height,
+            at.x,
+        ];
+        for (edge, gap) in room.iter_mut().zip(gaps) {
+            *edge = edge.min((gap - 1.).max(0.));
+        }
+    }
+    // Include auto-hidden bars here because the illustration shows them.
+    let bars: Vec<_> = drafts
+        .iter()
+        .copied()
+        .filter(|d| d.listed())
+        .map(BarDimensions::read)
+        .collect();
+    let fits = |zoom| {
+        bar_depths(bars.iter().copied(), zoom)
+            .into_iter()
+            .zip(room)
+            .all(|(depth, gap)| depth <= gap)
+    };
+    if fits(scale) {
+        return scale;
+    }
+    // The icon and margin floors make the depth piecewise linear. Find
+    // the largest size that fits to within a fraction of a logical pixel.
+    let mut small = scale.min(0.1 / 1.5);
+    let mut large = scale;
+    for _ in 0..7 {
+        let mid = (small + large) * 0.5;
+        if fits(mid) {
+            small = mid;
+        } else {
+            large = mid;
+        }
+    }
+    small
 }
 
 /// The band each listed bar of `drafts` occupies along its edge on the
@@ -639,7 +715,36 @@ pub(in crate::settings::view) fn bars_on_output<'a>(
 
 #[cfg(test)]
 mod tests {
-    use super::Strip;
+    use super::{Anchor, PanelKind, Point, Strip, bar_scale, edge_insets};
+
+    #[test]
+    fn miniature_bars_leave_room_for_the_cards_and_keep_their_size_when_clear() {
+        use crate::settings::view::sharing;
+        let screen = [410., 300.];
+        let scale = 0.5;
+        let [mut panel, mut dock] = [PanelKind::Panel, PanelKind::Dock]
+            .map(|kind| sharing::bar(kind, &Default::default(), cosmic::iced::Color::BLACK));
+        for bar in [&mut panel, &mut dock] {
+            bar.set_floating(true);
+            bar.set_margin(6);
+            bar.set_padding(8);
+        }
+        panel.set_anchor(Anchor::Top);
+        dock.set_anchor(Anchor::Bottom);
+        let cards = [(Point::new(214., 24.), [175., 252.])];
+        let bars = [&panel, &dock];
+        assert!(edge_insets(&bars, scale)[0] > 24.);
+        let fitted = bar_scale(&bars, screen, scale, cards.into_iter());
+        let [top, _, bottom, _] = edge_insets(&bars, fitted);
+        assert!((16.0..=23.).contains(&top));
+        assert!((16.0..=23.).contains(&bottom));
+        assert_eq!(bar_scale(&bars, screen, scale, std::iter::empty()), scale);
+
+        panel.set_anchor(Anchor::Right);
+        let side = [&panel];
+        let fitted = bar_scale(&side, screen, scale, cards.into_iter());
+        assert!(edge_insets(&side, fitted)[1] <= 20.);
+    }
 
     #[test]
     fn compact_preview_fits_icons_with_equal_end_padding() {

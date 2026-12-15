@@ -690,7 +690,15 @@ impl Settings {
                 bar.autohide().known() != Some(&crate::desktop::panels::AutoHide::Always)
             });
         }
-        if let Some(appearance) = &preview.appearance {
+        // Home and Widgets both show the running system palette. Only a
+        // planned look should project colors from the proposed window theme.
+        let installed = self.desktop.islands.installation.installed();
+        let bar_style = if current {
+            super::desktop::paint::Bars::current(&config, installed)
+        } else {
+            super::desktop::paint::Bars::new(&config, installed)
+        };
+        if !current && let Some(appearance) = &preview.appearance {
             for bar in &mut bars {
                 use crate::desktop::panels::Background as BarBackground;
                 let variant = match bar.background().known() {
@@ -839,7 +847,6 @@ impl Settings {
                 background,
             ];
             let bar_refs: Vec<&crate::desktop::panels::PanelDraft> = bars.iter().collect();
-            let insets = super::desktop::preview::edge_insets(&bar_refs, scale);
             let widget_areas: Vec<looks::Rect> = layout
                 .widgets
                 .iter()
@@ -853,6 +860,13 @@ impl Settings {
                     )
                 })
                 .collect();
+            let bar_scale = super::desktop::preview::bar_scale(
+                &bar_refs,
+                screen,
+                scale,
+                widget_areas.iter().copied(),
+            );
+            let insets = super::desktop::preview::edge_insets(&bar_refs, bar_scale);
             layers.extend(glass_layer(picture, &config, &layout, screen));
             let mut icon_area = None;
             let mut window_area = None;
@@ -983,12 +997,12 @@ impl Settings {
                 window_area = Some(area);
             }
             layers.extend(super::desktop::preview::bars_on_output(
-                super::desktop::paint::Bars::new(&config, self.desktop.islands.installation.installed()),
-                bars.iter().collect(),
+                bar_style,
+                bar_refs.clone(),
                 &self.desktop.catalog,
                 None,
                 screen,
-                scale,
+                bar_scale,
                 accent,
                 &|kind| own(Page::of_bar(kind)).then_some(Message::OpenBar(kind)),
                 self.placement.display.as_deref().unwrap_or(""),
@@ -1000,7 +1014,7 @@ impl Settings {
                     &self.desktop.catalog,
                     &bar_refs,
                     screen,
-                    scale,
+                    bar_scale,
                 );
                 for area in looks::part_areas(
                     domain,

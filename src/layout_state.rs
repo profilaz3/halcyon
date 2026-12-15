@@ -268,6 +268,33 @@ fn default_positions(mut state: Snapshot, config: &Config) -> Snapshot {
                         == state.widget_displays.get(w.key()))
         })
         .collect();
+    // On first launch no service has measured the widgets yet. The desktop
+    // already budgets this column. Use the same rule here so it also fits a
+    // short display. Never replace a measured size or a personal viewport.
+    let column: Vec<_> = ordered
+        .iter()
+        .filter_map(|&widget| {
+            let g = state.widgets.iter().find(|g| g.key == widget.key())?;
+            (g.natural_size.is_none() && !config.widget_sizes.contains_key(&g.key)).then(|| {
+                drawer::ColumnCard::automatic(
+                    widget,
+                    g.natural_height.unwrap_or(g.size[1]),
+                    config.location.is_none() && config.recipes.weather.is_none(),
+                )
+            })
+        })
+        .collect();
+    let room = (state.screen[1] - 2. * layout::EDGE_GAPS[1]).max(1.);
+    if column.len() == ordered.len() && !column.is_empty() {
+        for (widget, height) in drawer::fit_column(&column, room) {
+            if let Some(g) = state.widgets.iter_mut().find(|g| g.key == widget.key()) {
+                // Repeated previews can move to a taller display. Keep the
+                // original estimate so that the column can expand again.
+                g.natural_height.get_or_insert(g.size[1]);
+                g.size[1] = height.max(1.);
+            }
+        }
+    }
     let size_for = |widget: Widget| {
         state
             .widgets
@@ -304,6 +331,22 @@ fn default_positions(mut state: Snapshot, config: &Config) -> Snapshot {
         if let Some(tool) = Widget::parse(&g.key).filter(|widget| widget.is_tool()) {
             g.position = layout::tool_position(tool, g.size, focus_height, state.screen);
             continue;
+        }
+        // Unmeasured calendar content gets the remaining space below the
+        // clock, just as it does in the desktop's automatic column.
+        if g.key == "calendar"
+            && g.natural_size.is_none()
+            && !config.widget_sizes.contains_key(&g.key)
+            && !config.widget_positions.contains_key(&g.key)
+            && !config.widget_positions.contains_key("clock")
+        {
+            let available = state.screen[1] - layout::EDGE_GAPS[1] - below_clock;
+            let height = *g.natural_height.get_or_insert(g.size[1]);
+            g.size[1] = if below_clock > 0. && available > 0. {
+                height.min(available)
+            } else {
+                height
+            };
         }
         let point = match g.key.as_str() {
             "clock" | "glance" => [82., 88.],
@@ -612,6 +655,66 @@ mod tests {
             weather.size[1] + drawer::CARD_GAP
         );
         assert_eq!(weather.position[0], projects.position[0]);
+    }
+    #[test]
+    fn first_run_preview_fits_a_short_display_and_expands_again() {
+        let mut config = Config::default();
+        config.enabled_widgets = ["clock", "calendar", "weather", "devbox", "projects"]
+            .map(str::to_owned)
+            .into();
+        config.glance.enabled = false;
+        let mut original = fallback(&config);
+        original.screen = [820., 600.];
+        let state = project(original.clone(), &config);
+        let card = |key: &str| state.widgets.iter().find(|g| g.key == key).unwrap();
+        let clock = card("clock");
+        let calendar = card("calendar");
+        let bottom = state.screen[1] - layout::EDGE_GAPS[1];
+        assert!(calendar.position[1] >= clock.position[1] + clock.size[1] + drawer::CARD_GAP);
+        assert!(calendar.position[1] + calendar.size[1] <= bottom + 0.01);
+        let mut y = layout::EDGE_GAPS[1];
+        for widget in config.ordered_right_cards() {
+            let g = card(widget.key());
+            assert!(
+                (g.position[1] - y).abs() < 0.01,
+                "{widget:?} at {:?}",
+                g.position
+            );
+            y += g.size[1] + drawer::CARD_GAP;
+        }
+        assert!((y - drawer::CARD_GAP - bottom).abs() < 0.01);
+        let mut again = project(state.clone(), &config);
+        for g in &again.widgets {
+            assert_eq!(g.size, card(&g.key).size);
+            assert_eq!(g.position, card(&g.key).position);
+        }
+        again.screen = [1280., 800.];
+        let taller = project(again, &config);
+        for g in original
+            .widgets
+            .iter()
+            .filter(|g| config.enabled_widgets.contains(&g.key))
+        {
+            assert_eq!(
+                taller.widgets.iter().find(|w| w.key == g.key).unwrap().size,
+                g.size,
+                "{}",
+                g.key
+            );
+        }
+
+        // The fallback budget must never change a manually chosen viewport.
+        config.widget_sizes.insert("devbox".into(), [360., 180.]);
+        let custom = project(original, &config);
+        assert_eq!(
+            custom
+                .widgets
+                .iter()
+                .find(|g| g.key == "devbox")
+                .unwrap()
+                .size,
+            [360., 180.]
+        );
     }
     #[test]
     fn glance_anchor_is_independent_of_agenda_height_and_preview_restores_growth() {
