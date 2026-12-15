@@ -400,6 +400,9 @@ pub struct Primitive {
 /// At most eight seconds of frames are replayed before a fixed-time capture.
 const WARMUP: usize = 240;
 pub struct Pipeline {
+    // Two renderer instances can give unrelated devices the same numeric
+    // ID. The bind groups and texture views belong to this pipeline alone.
+    identity: Arc<()>,
     background_format: wgpu::TextureFormat,
     params: wgpu::BindGroupLayout,
     textures: wgpu::BindGroupLayout,
@@ -419,7 +422,7 @@ pub struct Pipeline {
     sampler: wgpu::Sampler,
 }
 struct Resources {
-    device: wgpu::Device,
+    pipeline: Arc<()>,
     _background: wgpu::Texture,
     uniform: wgpu::Buffer,
     panes: Option<Panes>,
@@ -751,6 +754,7 @@ impl shader::Pipeline for Pipeline {
             ..Default::default()
         });
         Self {
+            identity: Arc::new(()),
             background_format,
             params,
             textures,
@@ -864,7 +868,7 @@ impl Resources {
         let nothing = nothing.create_view(&Default::default());
         let fields = Fields::new(device, pipeline, &view, &nothing, size, effect);
         Self {
-            device: device.clone(),
+            pipeline: pipeline.identity.clone(),
             _background: background,
             uniform,
             panes: None,
@@ -1157,7 +1161,7 @@ impl shader::Primitive for Primitive {
                         .is_some_and(|f| f.glass.is_some())
                 }));
         if slot.as_ref().is_none_or(|r| {
-            r.device != *device
+            !Arc::ptr_eq(&r.pipeline, &pipeline.identity)
                 || r.rain != (effect == Effect::Rain)
                 || r.custom_glass != custom_glass
         }) {
@@ -1390,7 +1394,12 @@ impl shader::Primitive for Primitive {
         let Some(r) = slot.as_mut() else {
             return;
         };
-        if r.bounds.width <= 0. || r.bounds.height <= 0. || clip.width == 0 || clip.height == 0 {
+        if !Arc::ptr_eq(&r.pipeline, &pipeline.identity)
+            || r.bounds.width <= 0.
+            || r.bounds.height <= 0.
+            || clip.width == 0
+            || clip.height == 0
+        {
             return;
         }
         self.scene.mark_drawn();

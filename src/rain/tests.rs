@@ -15,6 +15,52 @@ fn glass_history_distinguishes_finishes_from_weather_effects() {
 }
 
 #[test]
+fn glass_scene_recreates_textures_when_the_renderer_changes() {
+    if std::env::var_os("HALCYON_RAIN_GPU_TEST").is_none() {
+        return;
+    }
+    let scene = gpu::Scene::new(crate::desktop::wallpaper::media::Pixels {
+        width: 64,
+        height: 32,
+        rgba: [52, 111, 183, 255].repeat(64 * 32),
+    });
+    scene.set_panes(gpu::Panes {
+        rects: vec![[0.1, 0.1, 0.8, 0.8]],
+        radius: 0.05,
+        ..Default::default()
+    });
+    let view = || -> cosmic::Element<'static, ()> {
+        cosmic::iced::widget::Shader::new(gpu::Program {
+            scene: scene.clone(),
+            preferences: Preferences {
+                enabled: true,
+                effect: Effect::Lens,
+                glass: Some(Glass::default().preset(GlassMode::Prism)),
+                ..Default::default()
+            },
+            fixed_time: Some(0.),
+            running: false,
+            fade: Default::default(),
+        })
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .into()
+    };
+    // Keep the scene alive across both a new renderer at the same size
+    // and a new renderer with different field dimensions.
+    let mut reference = None;
+    for width in [128., 128., 160.] {
+        let mut ui = crate::native_test::Native::with_backend(Size::new(width, 76.), "wgpu");
+        let frame = ui.render(view(), &cosmic::Theme::dark());
+        assert!(frame.chunks_exact(4).any(|p| p[3] > 0));
+        assert_eq!(frame, ui.render(view(), &cosmic::Theme::dark()));
+        if width == 128. {
+            assert_eq!(reference.get_or_insert_with(|| frame.clone()), &frame);
+        }
+    }
+}
+
+#[test]
 fn rain_gpu_modes_render_distinct_native_pixels() {
     if std::env::var_os("HALCYON_RAIN_GPU_TEST").is_none() {
         return;

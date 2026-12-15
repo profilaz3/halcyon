@@ -161,3 +161,7 @@ The full test suite found seven shades in a row of pixels above the Digital cloc
 Opening Looks directly should load only the icons its scenes need. The first implementation opened the whole bar editor. The catalog now reads once from the profile store, without building a draft, checking the panel or writing preferences.
 
 The former layout check required five tiles at least 150 pixels wide in 696 pixels of content. The updated check measures the shared live preview (at least 300 × 150), five choices on the same row, each at least 130 × 120 at laptop width and 150 × 120 on the larger screen, and the right edge of each control. The setup, gallery, materials and glass checks passed together.
+
+### Surviving a fresh renderer
+
+Switching from the 820 pixel glass preview to a new 1280 pixel renderer with the same scene reproduced a stale texture view panic. The new renderer could compare equal to the old device. Cached resources now belong to the specific pipeline that allocated them. I rendered the same Prism scene on three fresh renderers, including a size change, compared the repeated frames, and replayed the original settings flow.
