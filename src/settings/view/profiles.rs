@@ -219,8 +219,8 @@ fn reasons(lines: &[String]) -> String {
     text
 }
 
-/// One widget card on the miniature: the card palette and style, a sample
-/// title and placeholder lines; never the user's own data.
+/// A private-data-free desktop miniature. Render at the original logical
+/// dimensions before scaling, so responsive controls and artwork fit.
 pub(in crate::settings) fn card<'a>(
     widget: Widget,
     size: [f32; 2],
@@ -237,17 +237,18 @@ pub(in crate::settings) fn card_at<'a>(
     scale: f32,
     now: Option<chrono::DateTime<chrono::Local>>,
 ) -> Element<'a, Message> {
+    let _card = crate::widget_style::for_card(widget);
+    let scale = if scale.is_finite() && scale > 0. {
+        scale
+    } else {
+        1.
+    };
     if matches!(
         widget,
         Widget::Calendar | Widget::Devbox | Widget::Music | Widget::Focus
     ) && let Some(recipe) =
         crate::recipes::Kind::from_widget(widget).and_then(|kind| config.recipes.get(kind))
     {
-        let scale = if scale.is_finite() && scale > 0. {
-            scale
-        } else {
-            1.
-        };
         let source = [(size[0] / scale).max(1.), (size[1] / scale).max(1.)];
         return super::sample::thumbnail(
             crate::app::settings_recipe_preview_at(
@@ -262,16 +263,17 @@ pub(in crate::settings) fn card_at<'a>(
             size,
         );
     }
+    let source = crate::widget_presentation::viewport(
+        [size[0] / scale, size[1] / scale],
+        match widget {
+            Widget::Clock | Widget::Weather => crate::widget_presentation::metrics(widget).natural,
+            _ => crate::layout::minimum_size(widget),
+        },
+    );
+    if let Some(card) = super::sample::example_tool(widget, config, source) {
+        return super::sample::thumbnail(card, source, size);
+    }
     if matches!(widget, Widget::Clock | Widget::Weather) {
-        let scale = if scale.is_finite() && scale > 0. {
-            scale
-        } else {
-            1.
-        };
-        let source = crate::widget_presentation::viewport(
-            [size[0] / scale, size[1] / scale],
-            crate::widget_presentation::metrics(widget).natural,
-        );
         let preview = match (widget, now) {
             (Widget::Clock, Some(now)) => {
                 crate::app::settings_clock_preview_at(config, source, now.naive_local())
@@ -366,15 +368,7 @@ pub(in crate::settings) fn card_at<'a>(
         Widget::Weather => (temperature.as_str(), "Partly cloudy"),
         Widget::Calendar => ("Today", first_event.as_str()),
         Widget::Devbox => ("CPU 26%", "Memory 8.2 / 32 GB"),
-        Widget::Projects => ("Atlas", "main · 2 changes"),
-        Widget::Music => ("Now playing", "Artist · Album"),
-        Widget::Focus => ("25:00", "Focus"),
-        Widget::Notes => ("Notes", "Plan the next release"),
-        Widget::Devices => ("80%", "Headphones"),
-        Widget::Messages => ("Sam Rivera", "Running late"),
-        Widget::Folder => ("Recent files", "Folder"),
-        Widget::Markets => ("AAPL", "Example stock chart"),
-        Widget::Tiles => ("Server", "All systems normal"),
+        _ => unreachable!("the full card was rendered above"),
     };
     let main_size = if matches!(widget, Widget::Clock | Widget::Glance | Widget::Weather) {
         (52. * scale).clamp(4., 32.)
@@ -417,8 +411,6 @@ pub(in crate::settings) fn card_at<'a>(
                 "Network    2.4 MB/s",
                 "Uptime     3h 21m",
             ],
-            Widget::Projects => &["●  Development server", "Last edited today"],
-            Widget::Notes => &["[ ] Review the details", "[ ] Make something good"],
             _ => &[],
         };
         let extra: Vec<String> = if widget == Widget::Calendar {

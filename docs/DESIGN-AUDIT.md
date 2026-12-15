@@ -191,3 +191,7 @@ A card-backed Clock now previews glass at its actual position on the selected di
 ### Switching between color families
 
 Trying Violet Hour on a Slow morning desktop exposed a teal title bar in the middle of the plum preview. Violet Hour now specifies the background, primary and secondary colors of both light and dark COSMIC windows. It preserves the selected mode, fonts and icon theme. In Review, clear Appearance to keep existing window colors. A preview regression check covers all three surfaces and the accent. Another verifies that clearing Appearance leaves every window color key untouched. Both passed alongside apply, Undo and Look studio.
+
+### Home and the real desktop side by side
+
+A live desktop showed album art and transport controls where Home still said “Artist · Album”. Music, Notes, Focus, Projects, Folder, Devices, Messages, Markets and Data tiles now render example cards at the actual widget dimensions before scaling. No player, phone, watchlist or folder is opened for that miniature. The compact agenda and system readings retain abbreviated text at small sizes. A regression check compares pixels after changing a private path, preferred player and watchlist, then requires the player sample to change when artwork is hidden. Repeated copies, recipes, comparison, navigation and the settings editor passed eight focused checks.

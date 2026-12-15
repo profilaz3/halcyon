@@ -551,33 +551,7 @@ impl Settings {
                 .into(),
             );
         }
-        use crate::tools::cards;
-        let size = Some([cw, ch]);
         let card: Element<'_, Message> = match target {
-            Widget::Music => {
-                let now = std::time::Instant::now();
-                let (feed, player) = cards::recipe::paused_sample();
-                cards::music(
-                    cards::MusicView {
-                        feed: Some(feed),
-                        player: Some(player),
-                        art: Some(cards::recipe::sample_art()),
-                        now,
-                        manually_selected: false,
-                        problem: false,
-                        last: None,
-                    },
-                    &cfg,
-                    None,
-                    size,
-                )
-            }
-            Widget::Folder => {
-                let sample = crate::folder::sample();
-                cfg.folder.path = Some(sample.source.clone());
-                cfg.folder.show_hidden = false;
-                cards::folder(&sample, &cfg, [cw, ch], |_| None, None)
-            }
             Widget::Weather => {
                 crate::app::settings_weather_preview_sized(&cfg, [cw, ch]).map(|_| Message::Preview)
             }
@@ -585,52 +559,13 @@ impl Settings {
                 crate::app::settings_clock_preview(&cfg, [cw, ch]).map(|_| Message::Preview)
             }
             Widget::Devbox => crate::app::settings_devbox_preview(&cfg).map(|_| Message::Preview),
-            Widget::Projects => {
-                crate::app::settings_projects_preview(&cfg).map(|_| Message::Preview)
-            }
-            Widget::Markets => cards::markets(&self.tools.market_preview, &cfg, None, size),
-            Widget::Devices => cards::devices(&cards::sample_devices(), &cfg, None, size),
-            Widget::Focus => cards::focus(
-                &Default::default(),
-                &cfg,
-                0,
-                "",
-                None::<fn(cards::Action) -> Message>,
-                size,
+            // This editor follows the configured symbols. Shared scenes always use a public example.
+            Widget::Markets => crate::tools::cards::markets(
+                &self.tools.market_preview, &cfg, None, Some([cw, ch]),
             ),
             Widget::Calendar => self.samples.calendar_view().map(|_| Message::Preview),
             Widget::Glance => self.samples.overview_view().map(|_| Message::Preview),
-            Widget::Notes => {
-                static SAMPLE: std::sync::OnceLock<crate::tools::notes::Note> =
-                    std::sync::OnceLock::new();
-                let note = SAMPLE.get_or_init(|| {
-                    let mut n = crate::tools::notes::Note::default();
-                    n.text = "Plan the next studio session".into();
-                    n
-                });
-                cards::notes(
-                    cards::NotesView {
-                        note: Ok(note),
-                        editing: None,
-                        paused: false,
-                        problem: None,
-                        discarded: false,
-                        page: 0,
-                    },
-                    &cfg,
-                    None,
-                    size,
-                )
-            }
-            Widget::Messages => {
-                cards::messages::<Message>(&crate::messages::sample(), &cfg, None, size)
-            }
-            Widget::Tiles => {
-                static SAMPLE: std::sync::OnceLock<(Vec<crate::tiles::Tile>, crate::tiles::State)> =
-                    std::sync::OnceLock::new();
-                let (tiles, state) = SAMPLE.get_or_init(crate::tiles::sample);
-                cards::tiles(state, tiles, &cfg, size, None)
-            }
+            _ => super::sample::example_tool(target, &cfg, [cw, ch]).expect("tool sample"),
         };
         layers.push(
             container(container(card).width(cw))
