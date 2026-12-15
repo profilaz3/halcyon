@@ -2846,6 +2846,47 @@ fn changing_gallery_columns_keeps_buttons_and_the_selected_look() {
 }
 
 #[test]
+fn first_use_surfaces_themes_that_preserve_layout_and_names_the_bar_source() {
+    if child("first_use_surfaces_themes_that_preserve_layout_and_names_the_bar_source") {
+        return;
+    }
+    seed_desktop();
+    let (mut app, mut native) = open(Size::new(820., 552.));
+    click(&mut app, &mut native, "wizard-start");
+    let before = wizard::widgets::raw().unwrap();
+    let active = app.wizard.as_ref().unwrap().widgets.active();
+    for (w, h) in [(820., 552.), (1920., 1032.), (1280., 752.), (820., 552.)] {
+        native.size = Size::new(w, h);
+        let _ = app.update(Message::Resized(native.size));
+        let footer = native.bounds(app.settings_view(), "wizard-next");
+        for &id in &crate::desktop::profiles::STARTER_THEMES {
+            let card = native.bounds(app.settings_view(), &format!("wizard-look-{id}"));
+            if w > 820. || matches!(id, "violet-hour" | "racing-orange") {
+                assert!(card.y + card.height <= footer.y, "{id} at {w}: {card:?}");
+            }
+        }
+        assert!(native.overflowing_text(app.settings_view()).is_empty());
+    }
+    click(&mut app, &mut native, "wizard-look-violet-hour");
+    native.text_bounds(app.settings_view(), "Keeps layout · Prism glass");
+    assert_eq!(app.wizard.as_ref().unwrap().widgets.active(), active);
+    click(&mut app, &mut native, "wizard-next");
+    assert!(app.wizard.as_ref().unwrap().keep_bars);
+    native.text_bounds(app.settings_view(), "Use look and edit");
+    click(&mut app, &mut native, "wizard-bars-custom");
+    native.text_bounds(
+        app.settings_view(),
+        "Violet Hour · Preview with your choices",
+    );
+    assert!(!app.wizard.as_ref().unwrap().keep_bars);
+    assert_eq!(wizard::widgets::raw().unwrap(), before);
+    assert_eq!(user(DOCK, "opacity"), None);
+    native.capture(app.settings_view(), &cosmic::Theme::dark(), "violet-bars");
+    click(&mut app, &mut native, "wizard-bars-keep");
+    assert!(app.wizard.as_ref().unwrap().keep_bars);
+}
+
+#[test]
 fn maximized_setup_centers_the_preview_and_keeps_the_actions_together() {
     if child("maximized_setup_centers_the_preview_and_keeps_the_actions_together") {
         return;
@@ -2859,7 +2900,7 @@ fn maximized_setup_centers_the_preview_and_keeps_the_actions_together() {
     assert!((sheet.center().x - full.width / 2.).abs() < 1.);
     assert!(sheet.height <= 840. && sheet.width >= 1200., "{sheet:?}");
     let first = native.bounds(app.settings_view(), "wizard-look-current");
-    let fifth = native.bounds(app.settings_view(), "wizard-look-focus");
+    let fifth = native.bounds(app.settings_view(), "wizard-look-violet-hour");
     assert_eq!(first.y, fifth.y, "large gallery lost a column");
     assert!(sheet.contains(fifth.center()));
     click(&mut app, &mut native, "wizard-look-evening");

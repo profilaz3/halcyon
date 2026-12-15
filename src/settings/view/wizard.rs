@@ -644,7 +644,7 @@ impl Settings {
     }
 
     fn wizard_looks<'a>(&'a self, wizard: &'a Wizard) -> Element<'a, Message> {
-        let looks: Vec<&Preset> = self
+        let mut looks: Vec<&Preset> = self
             .profiles
             .presets()
             .iter()
@@ -652,6 +652,16 @@ impl Settings {
                 preset.id != crate::desktop::profiles::CLEAN && !preset.profile.appearance_only
             })
             .collect();
+        // Keep the familiar starters first, then show the four themes before
+        // the longer setup catalogue. The order stays fixed across resizes.
+        looks.sort_by_key(|preset| match preset.id {
+            "halcyon" | "calm" | "evening" => 0,
+            "violet-hour" => 1,
+            id => crate::desktop::profiles::STARTER_THEMES
+                .iter()
+                .position(|&theme| theme == id)
+                .map_or(usize::MAX, |index| index + 2),
+        });
         // Explicit tracks stay aligned even when rounding or the scrollbar
         // costs the last pixel. A wrapping row used to lose an entire column.
         let width = self.wizard_inner_width();
@@ -730,17 +740,26 @@ impl Settings {
     fn wizard_bars<'a>(&'a self, wizard: &'a Wizard) -> Element<'a, Message> {
         let bars = wizard.bars;
         let keep = wizard.keep_bars && !wizard.has_bar_choices();
+        let source = wizard.look.and_then(|id| {
+            let preset = self.profiles.presets().iter().find(|p| p.id == id)?;
+            (preset.profile.panel.is_some() || preset.profile.dock.is_some())
+                .then_some(preset.profile.name.as_str())
+        });
         let accent = self.settings_accent();
         let mut controls = vec![picker(
             vec![
                 (
-                    "Keep as they are",
+                    "Keep mine",
                     keep,
                     Some(go(Step::KeepBars(true))),
                     "wizard-bars-keep".into(),
                 ),
                 (
-                    "Change them",
+                    if source.is_some() {
+                        "Use look and edit"
+                    } else {
+                        "Customize"
+                    },
                     !keep,
                     Some(go(Step::KeepBars(false))),
                     "wizard-bars-custom".into(),
@@ -757,7 +776,12 @@ impl Settings {
                 ],
             ));
             controls.push(words(
-                "Nothing here changes. You can still adjust both later in Settings.",
+                match source {
+                    Some(name) => format!(
+                        "You can also preview the bars from {name} and adjust them before applying."
+                    ),
+                    None => "You can adjust both later in Settings.".to_owned(),
+                },
                 12.,
                 SOFT,
             ));
@@ -878,10 +902,10 @@ impl Settings {
             column::with_children(vec![
                 self.wizard_bars_preview(wizard),
                 words(
-                    if keep {
-                        "Your dock and panel now"
-                    } else {
-                        CAPTION
+                    match (keep, source) {
+                        (true, _) => "Your dock and panel now".to_owned(),
+                        (false, Some(name)) => format!("{name} · {CAPTION}"),
+                        _ => CAPTION.to_owned(),
                     },
                     12.,
                     SOFT,
