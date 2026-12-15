@@ -39,6 +39,69 @@ fn home_click_at(app: &mut Settings, native: &mut crate::native_test::Native, at
     }
 }
 
+#[test]
+fn search_previews_the_named_look_and_back_restores_the_previous_choice() {
+    if desktop_test_child(
+        "search_previews_the_named_look_and_back_restores_the_previous_choice",
+        DesktopEnv {
+            app_config: true,
+            fixture: true,
+            ..Default::default()
+        },
+    ) {
+        return;
+    }
+    let (mut app, task) = Settings::init(Core::default(), Page::Glance);
+    settle_settings(&mut app, task);
+    let original = std::fs::read(Config::path().unwrap()).unwrap();
+    let mut native = crate::native_test::Native::new(HOME_SIZES[0]);
+    send_settings(&mut app, Message::Resized(HOME_SIZES[0]));
+    for id in crate::desktop::profiles::STARTER_THEMES {
+        let query = id.replace('-', " ");
+        send_settings(&mut app, Message::SearchSettings(query.clone()));
+        native_send(&mut app, &mut native, Message::SearchFirst);
+        assert_eq!(app.page, Page::Home);
+        assert_eq!(app.home_edit.shown().map(|look| look.id), Some(id));
+        let compare = native.bounds(app.settings_view(), "home-compare");
+        let focused = native
+            .focused(app.settings_view())
+            .expect("comparison has focus");
+        assert!(
+            compare.contains(focused.center()),
+            "{compare:?} {focused:?}"
+        );
+        for target in ["home-compare", "home-review", "home-cancel"] {
+            let b = native.bounds(app.settings_view(), target);
+            assert!(
+                b.y >= 0. && b.y + b.height <= HOME_SIZES[0].height,
+                "{target} {b:?}"
+            );
+        }
+        send_settings(&mut app, Message::Back);
+        assert_eq!(app.page, Page::Glance);
+        assert_eq!(app.search_query, query);
+        send_settings(&mut app, Message::Escape);
+        assert!(app.home_edit.look.is_none());
+    }
+    // Searching again from Home should be reversible, even on the same page.
+    send_settings(&mut app, Message::Page(Page::Home));
+    for previous in [None, Some("racing-orange")] {
+        if let Some(id) = previous {
+            send_settings(&mut app, Message::HomeEdit(home_edit::Input::Theme(id)));
+        }
+        send_settings(&mut app, Message::SearchSettings("violet hour".into()));
+        send_settings(&mut app, Message::SearchFirst);
+        assert_eq!(app.home_edit.shown().unwrap().id, "violet-hour");
+        send_settings(&mut app, Message::Back);
+        assert_eq!(app.search_query, "violet hour");
+        send_settings(&mut app, Message::Escape);
+        assert_eq!(app.home_edit.shown().map(|look| look.id), previous);
+    }
+    send_settings(&mut app, Message::Escape);
+    assert!(app.home_edit.look.is_none());
+    assert_eq!(std::fs::read(Config::path().unwrap()).unwrap(), original);
+}
+
 // Hover names each part. A single click opens it at either size.
 #[test]
 fn home_picture_picks_parts_and_opens_their_pages() {

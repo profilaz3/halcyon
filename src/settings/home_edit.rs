@@ -161,6 +161,12 @@ impl Settings {
         })
     }
 
+    /// Rebuild the temporary picture from the current desktop. No look is applied.
+    pub(super) fn preview_home_look(&mut self, id: Option<&'static str>) {
+        self.cancel_home_grab();
+        self.home_edit.look = id.and_then(|id| self.home_look(id));
+    }
+
     pub(super) fn cancel_home_grab(&mut self) {
         if self.home_edit.grab.take().is_some() {
             self.gesture_config = None;
@@ -236,15 +242,9 @@ impl Settings {
                 return task;
             }
             Input::Release(None) | Input::Cancel => self.cancel_home_grab(),
-            Input::Theme(id) => {
-                self.cancel_home_grab();
-                self.home_edit.look = self.home_look(id);
-            }
+            Input::Theme(id) => self.preview_home_look(Some(id)),
             Input::Hold(on) => self.home_edit.comparing = on && self.home_edit.look.is_some(),
-            Input::Close => {
-                self.cancel_home_grab();
-                self.home_edit.look = None;
-            }
+            Input::Close => self.preview_home_look(None),
             _ => {}
         }
         Task::none()

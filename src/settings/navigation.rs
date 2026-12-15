@@ -11,6 +11,7 @@ mod ux_regressions;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(super) enum SearchOpen {
+    StarterLook(&'static str),
     WidgetGlass,
     #[default]
     None,
@@ -137,9 +138,13 @@ impl SearchHit {
 
 impl Settings {
     pub(super) fn prepare_search_control(&mut self, hit: SearchHit) {
-        if matches!(hit.open, SearchOpen::Readability | SearchOpen::Transparency) {
-            self.material_target = crate::materials::Target::Widgets;
-            self.material_adjust = true;
+        match hit.open {
+            SearchOpen::StarterLook(id) => self.preview_home_look(Some(id)),
+            SearchOpen::Readability | SearchOpen::Transparency => {
+                self.material_target = crate::materials::Target::Widgets;
+                self.material_adjust = true;
+            }
+            _ => {}
         }
     }
 }
@@ -647,10 +652,10 @@ const SEARCH: &[SearchHit] = &[
     WIDGET_STYLE,
     hit(Page::Themes, "Create a look…", "look studio start design your own theme make custom looks resume", false)
         .at("theme-create-look"),
-    hit(Page::Home, "Racing Orange", "starter look wallpaper graphite", false).at("appearance-look-racing-orange"),
-    hit(Page::Home, "Tidal Jade", "starter look wallpaper jade frosted sea", false).at("appearance-look-tidal-jade"),
-    hit(Page::Home, "Dune Paper", "starter look wallpaper light cream", false).at("appearance-look-dune-paper"),
-    hit(Page::Home, "Violet Hour", "starter look wallpaper plum lilac evening", false).at("appearance-look-violet-hour"),
+    hit(Page::Home, "Racing Orange", "starter look wallpaper graphite", false).at("appearance-look-racing-orange").open(SearchOpen::StarterLook("racing-orange")),
+    hit(Page::Home, "Tidal Jade", "starter look wallpaper jade frosted sea", false).at("appearance-look-tidal-jade").open(SearchOpen::StarterLook("tidal-jade")),
+    hit(Page::Home, "Dune Paper", "starter look wallpaper light cream", false).at("appearance-look-dune-paper").open(SearchOpen::StarterLook("dune-paper")),
+    hit(Page::Home, "Violet Hour", "starter look wallpaper plum lilac evening", false).at("appearance-look-violet-hour").open(SearchOpen::StarterLook("violet-hour")),
     hit(Page::Themes, "Color palettes", "ready made palettes", false),
     hit(Page::Themes, "Mica Slate", "windows 11 fluent blue graphite style", false)
         .open(SearchOpen::Styles).at("preset-theme-mica-slate"),
@@ -2335,6 +2340,9 @@ mod tests {
                 assert_eq!(app.app_settings_page, renamed.app_destination());
             }
             match renamed.open {
+                SearchOpen::StarterLook(id) => {
+                    assert_eq!(app.home_edit.shown().map(|look| look.id), Some(id));
+                }
                 SearchOpen::WidgetGlass => assert!(app.rain.glass_editor),
                 SearchOpen::City => assert!(app.city_editing),
                 SearchOpen::Effects => assert!(app.system_appearance.effects),
@@ -2833,6 +2841,7 @@ pub(super) struct Route {
     bar: crate::desktop::panels::PanelKind,
     arranging: bool,
     glass_editor: bool,
+    search_home_look: Option<&'static str>,
     saved_collection: bool,
     setup_review: Option<super::profiles::Selection>,
     report: Option<String>,
@@ -2942,6 +2951,7 @@ impl Settings {
             bar: self.desktop.selected,
             arranging: self.arranging,
             glass_editor: self.rain.glass_editor,
+            search_home_look: self.home_edit.look.as_ref().map(|look| look.id),
             saved_collection: self.profiles.saved_collection,
             setup_review: (self.page == Page::DesktopProfiles && self.profiles.review_open())
                 .then(|| self.profiles.selection().clone()),
@@ -3108,6 +3118,11 @@ impl Settings {
                 .desktop
                 .update(super::desktop::Message::Select(route.bar));
         }
+        // A named result can change the preview without leaving Home.
+        // Back to results, then Escape, should uncover the original picture.
+        if route.page == Page::Home && (route.search_open || !route.query.trim().is_empty()) {
+            self.preview_home_look(route.search_home_look);
+        }
         self.search_query = route.query;
         self.search_open = route.search_open;
         self.profiles.saved_collection = route.saved_collection;
@@ -3124,7 +3139,7 @@ impl Settings {
             ),
         ])
     }
-    pub(super) fn focus_sidebar_item(id: impl Into<cosmic::widget::Id>) -> Task<Message> {
+    pub(super) fn focus_button(id: impl Into<cosmic::widget::Id>) -> Task<Message> {
         cosmic::widget::button::focus(id.into()).chain(cosmic::iced::runtime::task::effect(
             cosmic::iced::runtime::Action::widget(FocusReveal::default()),
         ))
@@ -3137,7 +3152,7 @@ impl Settings {
             Some(root) if self.rail() => format!("nav-{}", root.key()),
             _ => format!("submenu-{key}"),
         };
-        task.chain(Self::focus_sidebar_item(id))
+        task.chain(Self::focus_button(id))
     }
 
     /// A root click always opens that root's stable landing, from the top.

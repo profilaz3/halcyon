@@ -3082,6 +3082,15 @@ impl Settings {
             }
             Message::RevealSearch(hit) => {
                 if self.search_selected == Some(hit) && self.search_query.trim().is_empty() {
+                    if let navigation::SearchOpen::StarterLook(id) = hit.open {
+                        // Keep the review one Tab away. A late reveal must
+                        // not steal focus after Cancel or a different pick.
+                        return if self.home_edit.shown().is_some_and(|look| look.id == id) {
+                            Self::focus_button("home-compare")
+                        } else {
+                            Task::none()
+                        };
+                    }
                     // The city search is typed into at once.
                     if hit.open == navigation::SearchOpen::City && self.page == Page::Weather {
                         return navigation::focus_city();
@@ -3103,7 +3112,7 @@ impl Settings {
                     }
                     let task = self.open_root(page);
                     self.sidebar_menu = page.has_submenu().then_some(page);
-                    return task.chain(Self::focus_sidebar_item(format!("nav-{}", page.key())));
+                    return task.chain(Self::focus_button(format!("nav-{}", page.key())));
                 }
             }
             Message::ExpandSidebarMenu(page) => {
@@ -3111,10 +3120,10 @@ impl Settings {
             }
             Message::CloseSidebarMenu => {
                 if let Some(page) = self.sidebar_menu.take() {
-                    return Self::focus_sidebar_item(format!("nav-{}", page.key()));
+                    return Self::focus_button(format!("nav-{}", page.key()));
                 }
             }
-            Message::FocusSidebarItem(id) => return Self::focus_sidebar_item(id),
+            Message::FocusSidebarItem(id) => return Self::focus_button(id),
             Message::SidebarPage(page) => {
                 return self.open_sidebar_item(Message::Page(page), page.key());
             }

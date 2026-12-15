@@ -254,3 +254,7 @@ I restarted Settings and reopened the new row at 1280 × 800, resized it to 820 
 When Clock, Weather and Calendar live inside Daily overview, the pane belongs to the group. I found that the editors could show and change the dormant standalone finish. All three now identify Daily overview at the finish control and open its glass editor. Separating the widgets restores their own choices. The clock sample uses the same host when placing its pane.
 
 The compact calendar sample also exposed a readability setting that had no backing effect on a separately transparent Daily overview. **Easier to read** now temporarily adds one, with a link from Daily overview. Turning it off restores the transparent preference. Eight focused checks passed, including the three grouped and standalone editors, individual widget samples and the clock stage.
+
+### A search should open the look you named
+
+In a live compact window, Ctrl+F and “Violet Hour” returned to Home. The result left the old picture on screen and pressing Enter again did nothing. A regression test reproduced it with Racing Orange. All four names now open the same temporary preview as clicking a starter. The comparison button takes focus. Back returns to results, and dismissing the search restores the previous picture even if the search started in another preview. The check includes the original settings file, review and cancel controls, and an earlier Racing Orange selection. Seventeen focused navigation and keyboard checks passed.
