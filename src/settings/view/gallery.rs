@@ -142,7 +142,8 @@ pub(super) fn postcard<'a>(
     missing: bool,
     description: Option<&'static str>,
 ) -> Element<'a, Message> {
-    let [ground, _, _] = starter_palette(preset).unwrap_or([Color::from_rgb8(16, 19, 26); 3]);
+    let palette = starter_palette(preset);
+    let [ground, _, _] = palette.unwrap_or([Color::from_rgb8(16, 19, 26); 3]);
     let light = ground.r + ground.g + ground.b > 1.5;
     let ink = if light {
         Color::from_rgb8(21, 24, 32)
@@ -160,6 +161,15 @@ pub(super) fn postcard<'a>(
         .align_y(Alignment::Center);
     if missing {
         caption = caption.push(icon::from_name("dialog-warning-symbolic").size(13).icon());
+    }
+    if width >= 196.
+        && description.is_some()
+        && !missing
+        && let Some(colors) = palette
+    {
+        caption = caption
+            .push(cosmic::widget::space().width(Length::Fill))
+            .push(palette_dots(colors, 12));
     }
     let mut copy = column::with_capacity(2).push(caption).spacing(1);
     if let Some(description) = description {
@@ -377,88 +387,150 @@ impl Diagram {
 }
 
 impl Settings {
-    fn featured_looks(&self) -> Element<'_, Message> {
-        let height = if self.rail() { 132. } else { 170. };
-        // A cropped copy of the welcome artwork keeps the landing page's texture below 1.2 MiB.
+    /// A small copy of the welcome artwork keeps the decoded texture under 1.2 MiB.
+    fn style_poster(&self, width: f32, height: f32) -> Element<'_, Message> {
         static ART: OnceLock<Handle> = OnceLock::new();
         let handle = ART.get_or_init(|| {
             Handle::from_bytes(
                 include_bytes!("../../../assets/previews/appearance-banner.jpg").as_slice(),
             )
         });
-        let art = cover(handle.clone(), Length::FillPortion(3), height, 12.);
-        let mut layers = vec![
-            row::with_children(vec![
-                cosmic::widget::space().width(Length::FillPortion(2)).into(),
-                art,
-            ])
-            .into(),
-        ];
-        let navy = Color::from_rgb8(18, 25, 47);
+        let art_height = (width * 0.62).min(height - 61.);
+        let art = cover(handle.clone(), Length::Fill, art_height, 11.);
+        let navy = Color::from_rgb8(15, 22, 43);
+        let compact = width < 340. || height < 252.;
         let title = row::with_children(vec![
-            text::body(Page::Themes.nav_title())
-                .size(if self.rail() { 24 } else { 30 })
+            text::body("Edit theme")
+                .size(if compact { 21 } else { 28 })
                 .font(cosmic::font::semibold())
                 .class(cosmic::theme::Text::Color(Color::WHITE))
                 .into(),
-            container(icon::from_name("go-next-symbolic").size(16).icon())
-                .class(cosmic::theme::Container::custom(|_| {
-                    cosmic::iced::widget::container::Style {
-                        icon_color: Some(Color::WHITE),
-                        ..Default::default()
-                    }
-                }))
-                .into(),
+            icon::from_name("go-next-symbolic").size(16).icon().into(),
         ])
         .align_y(Alignment::Center)
-        .spacing(8);
+        .spacing(7);
         let words = column::with_children(vec![
             title.into(),
-            text::body("Give widgets, dock and panel a shared style")
-                .size(14)
+            text::body("Match your widgets, dock and panel")
+                .size(if compact { 13 } else { 15 })
                 .class(cosmic::theme::Text::Color(Color::from_rgb8(211, 219, 239)))
                 .into(),
         ])
-        .spacing(5)
-        .width(Length::FillPortion(3));
-        layers.push(
-            container(row::with_children(vec![
-                words.into(),
-                cosmic::widget::space().width(Length::FillPortion(2)).into(),
-            ]))
+        .spacing(4);
+        let caption = container(words)
             .width(Length::Fill)
-            .center_y(height)
-            .padding([0, 24])
+            .align_bottom(height)
+            .padding(if compact { 14 } else { 22 })
             .class(cosmic::theme::Container::custom(move |_| {
+                let fade = Color { a: 0., ..navy };
+                let end = (art_height / height).min(0.86);
+                let gradient = cosmic::iced::gradient::Linear::new(cosmic::iced::Radians(
+                    std::f32::consts::PI,
+                ))
+                .add_stop(0., fade)
+                .add_stop((end - 0.26).max(0.03), fade)
+                .add_stop(end, navy)
+                .add_stop(1., navy);
                 cosmic::iced::widget::container::Style {
+                    icon_color: Some(Color::WHITE),
                     background: Some(Background::Gradient(cosmic::iced::Gradient::Linear(
-                        cosmic::iced::gradient::Linear::new(cosmic::iced::Radians(
-                            std::f32::consts::FRAC_PI_2,
-                        ))
-                        .add_stop(0., navy)
-                        .add_stop(0.40, navy)
-                        .add_stop(0.76, Color { a: 0., ..navy }),
+                        gradient,
                     ))),
                     border: Border {
-                        radius: 12.into(),
+                        radius: 11.into(),
                         ..Default::default()
                     },
                     ..Default::default()
                 }
-            }))
-            .into(),
-        );
+            }));
         button::custom(
-            cosmic::iced::widget::stack(layers)
+            cosmic::iced::widget::stack([art, caption.into()])
                 .width(Length::Fill)
                 .height(height),
         )
         .id(cosmic::widget::Id::new(Page::Themes.key()))
-        .name(Page::Themes.nav_title())
-        .padding(3)
-        .width(Length::Fill)
+        .name("Edit theme")
+        .padding(2)
+        .width(Length::FillPortion(2))
         .class(super::home_picture::surface(false, self.settings_accent()))
         .on_press(Message::Page(Page::Themes))
+        .into()
+    }
+
+    /// The Home and Appearance shortcuts share the artwork and hit targets.
+    /// Home previews on the current page. Appearance goes straight to review.
+    pub(super) fn theme_shortcut(
+        &self,
+        id: &'static str,
+        width: f32,
+        height: f32,
+        details: bool,
+    ) -> Option<Element<'_, Message>> {
+        use crate::desktop::profiles::{built_in_looks, occasion};
+        let preset = built_in_looks().iter().find(|p| p.id == id)?;
+        let art = super::profiles::bundled_name(&preset.profile)
+            .and_then(super::profiles::bundled_handle)?;
+        let selected = self.page == Page::Home
+            && self
+                .home_edit
+                .look
+                .as_ref()
+                .is_some_and(|look| look.id == id);
+        let missing = self.profiles.picture_missing(id);
+        let note = if missing {
+            super::profiles::PICTURE_MISSING
+        } else {
+            occasion(id)
+        };
+        let picture = postcard(
+            preset,
+            art,
+            width - 4.,
+            height - 4.,
+            missing,
+            details.then_some(note),
+        );
+        Some(
+            button::custom(picture)
+                .name(format!("Preview {}", preset.profile.name))
+                .description(format!("{note}. Keeps your layout."))
+                .selected(selected)
+                .id(cosmic::widget::Id::new(format!("appearance-look-{id}")))
+                .width(Length::Fill)
+                .padding(2)
+                .class(super::profiles::tile_style(
+                    selected,
+                    self.settings_accent(),
+                ))
+                .on_press(self.look_action(id))
+                .into(),
+        )
+    }
+
+    /// The editor occupies two fifths of the available row. Fit two rows
+    /// of shortcuts next to it and leave the four tools in reach below.
+    fn featured_themes(&self) -> Element<'_, Message> {
+        use crate::desktop::profiles::STARTER_THEMES;
+        let area = self.content_width();
+        let height = (area * 0.34)
+            .min(self.window.height - 377.)
+            .clamp(182., 380.);
+        let gap = 10.;
+        let tile_width = ((area - 12.) * 0.6 - gap) * 0.5;
+        let tile_height = (height - gap) * 0.5;
+        let cards = STARTER_THEMES
+            .into_iter()
+            .take(4)
+            .filter_map(|id| self.theme_shortcut(id, tile_width, tile_height, tile_height >= 104.));
+        let themes = cosmic::iced::widget::Grid::with_children(cards)
+            .columns(2)
+            .spacing(gap)
+            .height(Length::Shrink);
+        row::with_children(vec![
+            self.style_poster((area - 12.) * 0.4 - 4., height - 4.),
+            container(themes).width(Length::FillPortion(3)).into(),
+        ])
+        .spacing(12)
         .into()
     }
 
@@ -472,7 +544,10 @@ impl Settings {
         let wide = self.content_width() >= 790.;
         let title = if appearance {
             split(
-                heading("Appearance", "Choose a theme or fine-tune one part of your desktop."),
+                heading(
+                    "Appearance",
+                    "Preview a desktop theme with your own layout.",
+                ),
                 button::standard("Browse & save looks")
                     .leading_icon(icon::from_name("image-x-generic-symbolic").size(16))
                     .id("appearance-looks".into())
@@ -483,7 +558,7 @@ impl Settings {
         };
         let mut sections = vec![title];
         if appearance {
-            sections.push(self.featured_looks());
+            sections.push(self.featured_themes());
         }
         for &(heading, pages) in groups {
             if !heading.is_empty() {

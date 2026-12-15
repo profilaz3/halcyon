@@ -68,8 +68,12 @@ class InstallTests(unittest.TestCase):
             self.assertEqual(path.stat().st_mode & 0o777, 0o755, path)
         wallpapers = sorted(p.name for p in (local / 'share/backgrounds/halcyon').iterdir())
         self.assertIn('halcyon-night.jpg', wallpapers)
-        self.assertEqual(len(wallpapers), 18)
-        self.assertTrue({"racing-orange.jpg", "halcyon-rain.jpg", "halcyon-snow.jpg", "halcyon-fog.jpg"} <= set(wallpapers))
+        assets = installer.SOURCE / 'assets/wallpapers'
+        self.assertEqual(wallpapers, sorted(p.name for p in assets.iterdir()
+                                            if p.suffix in {'.jpg', '.png'}))
+        self.assertTrue({'racing-orange.jpg', 'halcyon-rain.jpg', 'halcyon-snow.jpg',
+                         'halcyon-fog.jpg', 'blue-orbit.jpg', 'inkstone.jpg',
+                         'rose-silk.jpg', 'lemon-coast.jpg'} <= set(wallpapers))
         activity = local / f'share/applications/{APP_ID}.Activity.desktop'
         self.assertIn('--activity-island', activity.read_text())
         ridge = local / 'share/backgrounds/halcyon/halcyon-ridge.png'

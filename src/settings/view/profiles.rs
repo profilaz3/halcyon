@@ -1015,6 +1015,7 @@ impl Settings {
             let mut avoid = widget_areas.clone();
             avoid.extend(icon_area);
             if looks
+                && (!self.previewing_starter_theme() || self.sample_windows)
                 && let Some((pair, area)) = looks::window_pair(
                     &preview,
                     insets,
@@ -1719,7 +1720,16 @@ impl Settings {
         ])
         .spacing(6)
         .into();
-        content.push(choices);
+        if looks
+            && self.previewing_starter_theme()
+            && editor
+                .preview()
+                .is_some_and(|preview| preview.appearance.is_some())
+        {
+            content.push(split(choices, self.sample_windows_button()));
+        } else {
+            content.push(choices);
+        }
         let shown = editor.preview().map(|preview| {
             if now {
                 comparison_current(preview, editor.plan())

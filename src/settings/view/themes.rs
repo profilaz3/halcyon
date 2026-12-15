@@ -340,7 +340,7 @@ impl Settings {
 
     /// A look as a small picture and its name; choosing it opens it in
     /// Looks, where it is reviewed before it applies.
-    fn look_action(&self, id: &'static str) -> Message {
+    pub(super) fn look_action(&self, id: &'static str) -> Message {
         if self.page == Page::Home && crate::desktop::profiles::STARTER_THEMES.contains(&id) {
             Message::HomeEdit(crate::settings::home_edit::Input::Theme(id))
         } else {
@@ -382,7 +382,7 @@ impl Settings {
     /// Keep all eight visible alongside the monitor. On short windows,
     /// shrink just the art, never the label or the hit area.
     pub(super) fn starter_themes(&self, alongside: Option<f32>) -> Element<'_, Message> {
-        use crate::desktop::profiles::{STARTER_THEMES, built_in_looks};
+        use crate::desktop::profiles::STARTER_THEMES;
         let area = self.content_width();
         let (columns, width, gap) = match alongside {
             Some(_) => (2, (area - 14.) / 3., 8.),
@@ -397,28 +397,9 @@ impl Settings {
         let height = alongside.map_or(88., |total| {
             ((total - 40. - gap * (rows - 1.)) / rows).clamp(48., 140.)
         });
-        let tiles = STARTER_THEMES.into_iter().filter_map(|id| {
-            let preset = built_in_looks().iter().find(|preset| preset.id == id)?;
-            let art = super::profiles::bundled_name(&preset.profile)
-                .and_then(super::profiles::bundled_handle)?;
-            let selected = self.home_edit.look.as_ref().is_some_and(|look| look.id == id);
-            let missing = self.profiles.picture_missing(id);
-            let caption = if missing {
-                super::profiles::PICTURE_MISSING
-            } else {
-                crate::desktop::profiles::occasion(id)
-            };
-            let picture = super::gallery::postcard(preset, art, tile - 4., height - 4., missing, None);
-            Some(button::custom(picture)
-                .class(tile_style(selected, self.settings_accent()))
-                .selected(selected)
-                .id(cosmic::widget::Id::new(format!("appearance-look-{id}")))
-                .name(format!("Preview {}. {caption}", preset.profile.name))
-                .width(Length::Fill)
-                .padding(2)
-                .on_press(self.look_action(id))
-                .into())
-        });
+        let tiles = STARTER_THEMES
+            .into_iter()
+            .filter_map(|id| self.theme_shortcut(id, tile, height, false));
         let gallery = cosmic::iced::widget::Grid::with_children(tiles)
             .columns(columns)
             .height(Length::Shrink)

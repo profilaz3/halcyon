@@ -727,6 +727,7 @@ pub enum Message {
     OpenWidgetStyle,
     ToggleScene,
     ToggleSceneObjects,
+    ToggleSampleWindows,
     /// Open the editor for the selected part of the Home picture.
     HomePart(Page),
     HomeEdit(home_edit::Input),
@@ -1146,6 +1147,8 @@ pub struct Settings {
     notes_recorded: Option<String>,
     collapsed_scenes: Vec<Page>,
     scene_objects_open: bool,
+    /// Session-only, shared by Home and the desktop theme review.
+    sample_windows: bool,
     /// The part chosen on Home, if any.
     home_part: Option<Page>,
     home_edit: home_edit::State,
@@ -1555,6 +1558,7 @@ impl cosmic::Application for Settings {
             gallery_visible: Default::default(),
             gallery_revision: 0,
             scene_objects_open: false,
+            sample_windows: false,
             home_part: None,
             home_edit: home_edit::State::default(),
             activity_demo: None,
@@ -3655,6 +3659,9 @@ impl Settings {
                 } else {
                     self.collapsed_scenes.push(self.page);
                 }
+            }
+            Message::ToggleSampleWindows => {
+                self.sample_windows = !self.sample_windows;
             }
             Message::ToggleSceneObjects => {
                 self.scene_objects_open = !self.scene_objects_open;
@@ -5890,6 +5897,7 @@ fn checkpoint_message(message: &Message) -> bool {
             | Message::ToggleHelp(..)
             | Message::ToggleSection(..)
             | Message::ToggleSceneObjects
+            | Message::ToggleSampleWindows
             | Message::HomeEdit(..)
             | Message::HomePart(..)
             | Message::Profiles(

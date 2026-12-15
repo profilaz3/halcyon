@@ -796,10 +796,12 @@ impl Settings {
                 "Change the wallpaper and colors. Keep your layout.",
             ),
             grid(themes.collect()),
-            heading(
+            container(heading(
                 "More setups",
                 "Try a different arrangement of widgets, dock and panel.",
-            ),
+            ))
+            .padding([10, 0, 0, 0])
+            .into(),
             grid(more.collect()),
         ])
         .spacing(12)

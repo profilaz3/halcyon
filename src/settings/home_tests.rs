@@ -102,7 +102,6 @@ fn search_previews_the_named_look_and_back_restores_the_previous_choice() {
     assert_eq!(std::fs::read(Config::path().unwrap()).unwrap(), original);
 }
 
-// Hover names each part. A single click opens it at either size.
 fn install_starter_pictures(pictures: &std::path::Path) {
     let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/wallpapers");
     std::fs::create_dir_all(pictures).unwrap();
@@ -114,6 +113,7 @@ fn install_starter_pictures(pictures: &std::path::Path) {
     }
 }
 
+// Hover names each part. A single click opens it at either size.
 #[test]
 fn home_picture_picks_parts_and_opens_their_pages() {
     use crate::desktop::panels::PanelKind;
@@ -646,6 +646,92 @@ fn previews_only_act_on_their_own_page() {
 }
 
 // Fonts and icons opens from the Appearance directory and from search.
+#[test]
+fn appearance_previews_a_desktop_theme_without_applying_or_losing_the_way_back() {
+    let name = "appearance_previews_a_desktop_theme_without_applying_or_losing_the_way_back";
+    if desktop_test_child(
+        name,
+        DesktopEnv {
+            app_config: true,
+            fixture: true,
+            icons: Icons::Shown,
+            ..Default::default()
+        },
+    ) {
+        return;
+    }
+    let root = isolated_root();
+    let store = crate::desktop::DesktopStore::from_env().unwrap();
+    let pictures = crate::desktop::wallpaper::bundled_dir(&store);
+    assert!(pictures.starts_with(&root));
+    install_starter_pictures(&pictures);
+    let mut app = open_isolated_editor(&root);
+    send_settings(&mut app, Message::Page(Page::AppearanceMenu));
+    let desktop = root.join("cosmic-root");
+    let before = fixture_files(&desktop);
+    let config = std::fs::read(Config::path().unwrap()).unwrap();
+    for size in [
+        Size::new(820., 552.),
+        HOME_SIZES[0],
+        Size::new(1160., 600.),
+        HOME_SIZES[1],
+        Size::new(1540., 900.),
+    ] {
+        send_settings(&mut app, Message::Resized(size));
+        let mut frame = crate::native_test::Native::new(size);
+        for (label, theme) in home_themes() {
+            frame.capture(
+                app.settings_view(),
+                &theme,
+                &format!("appearance-themes-{}-{label}", size_name(size)),
+            );
+        }
+        for id in crate::desktop::profiles::STARTER_THEMES.into_iter().take(4) {
+            let target = format!("appearance-look-{id}");
+            let b = frame.bounds(app.settings_view(), &target);
+            assert!(
+                b.y + b.height <= size.height
+                    && b.x + b.width <= size.width
+                    && b.width >= 125.
+                    && b.height >= 64.,
+                "{id} {b:?} at {size:?}"
+            );
+        }
+        let b = frame.bounds(app.settings_view(), "desktop-wallpaper");
+        assert!(b.y + b.height <= size.height, "{b:?} at {size:?}");
+    }
+    let mut frame = crate::native_test::Native::new(HOME_SIZES[0]);
+    send_settings(&mut app, Message::Resized(HOME_SIZES[0]));
+    native_click(&mut app, &mut frame, "appearance-look-lemon-coast");
+    assert_eq!(app.page, Page::DesktopProfiles);
+    assert_eq!(
+        app.profiles.selection(),
+        &profiles::Selection::Preset("lemon-coast")
+    );
+    assert!(
+        frame
+            .try_bounds(app.settings_view(), "looks-sample-windows")
+            .is_none()
+    );
+    native_click(&mut app, &mut frame, "theme-sample-windows");
+    frame.bounds(app.settings_view(), "looks-sample-windows");
+    native_click(&mut app, &mut frame, "setup-show-current");
+    frame.bounds(app.settings_view(), "looks-sample-windows");
+    native_click(&mut app, &mut frame, "theme-sample-windows");
+    assert!(
+        frame
+            .try_bounds(app.settings_view(), "looks-sample-windows")
+            .is_none()
+    );
+    assert!(
+        fixture_files(&desktop) == before,
+        "Preview changed the desktop"
+    );
+    assert_eq!(std::fs::read(Config::path().unwrap()).unwrap(), config);
+    send_settings(&mut app, Message::Back);
+    assert_eq!(app.page, Page::AppearanceMenu);
+}
+
 #[test]
 fn fonts_and_icons_opens_from_appearance_and_search() {
     let name = "fonts_and_icons_opens_from_appearance_and_search";
@@ -1353,6 +1439,39 @@ fn home_drag_and_hold_to_compare_use_the_actual_arrangement() {
             &cosmic::Theme::dark(),
             &format!("home-preview-{id}"),
         );
+        assert!(!app.sample_windows);
+        if id == "blue-orbit" {
+            // Inert sample windows deliberately expose no accessible controls.
+            // Verify the picture itself, excluding the button and its label.
+            let picture = native.bounds(app.settings_view(), "home-picture");
+            let screenshot = |app: &Settings, native: &mut crate::native_test::Native| {
+                native.render(app.settings_view(), &cosmic::Theme::dark())
+            };
+            let desktop = screenshot(&app, &mut native);
+            native_click(&mut app, &mut native, "theme-sample-windows");
+            let windows = screenshot(&app, &mut native);
+            let width = size.width as usize;
+            let changes = desktop
+                .chunks_exact(4)
+                .zip(windows.chunks_exact(4))
+                .enumerate()
+                .filter(|(i, (a, b))| {
+                    a != b && picture.contains(Point::new((i % width) as f32, (i / width) as f32))
+                })
+                .count();
+            assert!(
+                changes > 512,
+                "The preview window changed only {changes} pixels"
+            );
+            native.capture(
+                app.settings_view(),
+                &cosmic::Theme::dark(),
+                "home-preview-windows",
+            );
+            native_click(&mut app, &mut native, "theme-sample-windows");
+            assert!(!app.sample_windows);
+            assert_eq!(std::fs::read(Config::path().unwrap()).unwrap(), original);
+        }
         let press = native
             .bounds(app.settings_view(), "home-compare-target")
             .center();

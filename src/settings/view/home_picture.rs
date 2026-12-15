@@ -383,6 +383,19 @@ pub(super) fn surface<'a>(selected: bool, accent: Color) -> cosmic::theme::Butto
 }
 
 impl Settings {
+    pub(super) fn sample_windows_button(&self) -> Element<'_, Message> {
+        let label = if self.sample_windows {
+            "Hide windows"
+        } else {
+            "Show windows"
+        };
+        button::standard(label)
+            .id("theme-sample-windows".into())
+            .name(format!("{label} in preview"))
+            .on_press(Message::ToggleSampleWindows)
+            .into()
+    }
+
     /// The page Settings opens on.
     pub(super) fn home_page(&self) -> Element<'_, Message> {
         let selected = self.home_part;
@@ -409,10 +422,37 @@ impl Settings {
             .id(cosmic::widget::Id::new("home-picture"))
             .width(Length::Fill);
         let header = if let Some(look) = candidate {
-            let caption = if self.home_edit.comparing {
-                "Your current desktop"
-            } else { &look.name };
-            heading("Home", &format!("{caption} · Preview only. Your layout stays in place."))
+            let (caption, hint) = if self.home_edit.comparing {
+                (
+                    "Your current desktop",
+                    "Release to see the theme again.".into(),
+                )
+            } else if look.image.is_none() {
+                (
+                    look.name.as_str(),
+                    "Preview only · Keeping your current wallpaper.".into(),
+                )
+            } else {
+                (
+                    look.name.as_str(),
+                    format!(
+                        "{} · Preview only. Your layout stays in place.",
+                        crate::desktop::profiles::occasion(look.id)
+                    ),
+                )
+            };
+            let title = column::with_children(vec![
+                text::title3(caption.to_owned()).size(28).into(),
+                label(hint, 13., MUTED),
+            ])
+            .spacing(4)
+            .width(Length::Fill)
+            .into();
+            if look.window.is_some() {
+                split(title, self.sample_windows_button())
+            } else {
+                title
+            }
         } else if self.widgets_stopped() {
             split(
                 heading("Home", "Widgets are stopped. You can still edit this layout."),
@@ -718,28 +758,21 @@ impl Settings {
                     .iter()
                     .map(|(_, at, size)| Rectangle::new(*at, (*size).into())),
             );
-            let space = sample_window(screen, &occupied);
+            // Show the desktop first when comparing. On the editable Home
+            // scene the window remains a target for the Windows page.
+            let space = match picks {
+                Picks::Preview if !self.sample_windows => None,
+                Picks::Preview => {
+                    sample_window(screen, &occupied).or_else(|| sample_window(screen, &[]))
+                }
+                Picks::Select => sample_window(screen, &occupied),
+            };
             let window = window.filter(|_| space.is_some());
             let window_rect = space.unwrap_or_else(|| Rectangle::new(Point::ORIGIN, screen.into()));
             let window_size = [window_rect.width, window_rect.height];
             let draw_window = || -> Option<Element<'static, Message>> {
                 window.map(|preview| schematic_window(preview, window_size))
             };
-            if let Some(drawn) = draw_window() {
-                layers.push(
-                    pin(hotspot(
-                        drawn,
-                        Page::DesktopWindows,
-                        part_id(Page::DesktopWindows),
-                        "Windows".into(),
-                        6.,
-                        window_size,
-                        window_rect.position(),
-                    ))
-                    .position(window_rect.position())
-                    .into(),
-                );
-            }
             for (widget, rect) in &cards {
                 let size = [rect.width, rect.height];
                 layers.push(
@@ -753,6 +786,21 @@ impl Settings {
                         rect.position(),
                     ))
                     .position(rect.position())
+                    .into(),
+                );
+            }
+            if let Some(drawn) = draw_window() {
+                layers.push(
+                    pin(hotspot(
+                        drawn,
+                        Page::DesktopWindows,
+                        part_id(Page::DesktopWindows),
+                        "Windows".into(),
+                        6.,
+                        window_size,
+                        window_rect.position(),
+                    ))
+                    .position(window_rect.position())
                     .into(),
                 );
             }
