@@ -715,15 +715,20 @@ impl Settings {
                 bar.autohide().known() != Some(&crate::desktop::panels::AutoHide::Always)
             });
         }
-        // Home and Widgets both show the running system palette. Only a
-        // planned look should project colors from the proposed window theme.
+        // Leaving Appearance unchecked keeps the live palettes for both
+        // bars, even when a look changes one bar's layout or opacity.
+        let planned_colors = !current
+            && editor.included(Domain::Appearance)
+            && editor
+                .profile()
+                .is_some_and(|look| look.has(Domain::Appearance));
         let installed = self.desktop.islands.installation.installed();
-        let bar_style = if current {
+        let bar_style = if !planned_colors {
             super::desktop::paint::Bars::current(&config, installed, self.desktop.bar_colors)
         } else {
             super::desktop::paint::Bars::new(&config, installed)
         };
-        if !current && let Some(appearance) = &preview.appearance {
+        if planned_colors && let Some(appearance) = &preview.appearance {
             for bar in &mut bars {
                 use crate::desktop::panels::Background as BarBackground;
                 let variant = match bar.background().known() {

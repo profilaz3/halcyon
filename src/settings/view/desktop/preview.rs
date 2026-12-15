@@ -90,27 +90,51 @@ fn bar_metrics(draft: &PanelDraft, scale: f32) -> (Anchor, f32, f32) {
     BarDimensions::read(draft).scaled(scale)
 }
 
+/// Bars sharing an edge stack at one scale. Each other edge keeps its own
+/// scale so a taller panel never resizes an untouched dock at the bottom.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(in crate::settings::view) struct BarScale([f32; 4]);
+
+impl From<f32> for BarScale {
+    fn from(scale: f32) -> Self {
+        Self([scale; 4])
+    }
+}
+
+impl BarScale {
+    fn edge(anchor: Anchor) -> usize {
+        match anchor {
+            Anchor::Top => 0,
+            Anchor::Right => 1,
+            Anchor::Bottom => 2,
+            Anchor::Left => 3,
+        }
+    }
+
+    fn for_bar(self, draft: &PanelDraft) -> f32 {
+        self.0[Self::edge(draft.anchor().known().copied().unwrap_or(Anchor::Bottom))]
+    }
+}
+
 /// Space a maximized or tiled window leaves free, in top/right/bottom/left order.
 /// A bar that always hides reserves no space for a window.
-pub(in crate::settings::view) fn edge_insets(drafts: &[&PanelDraft], scale: f32) -> [f32; 4] {
+pub(in crate::settings::view) fn edge_insets(
+    drafts: &[&PanelDraft],
+    scale: impl Into<BarScale>,
+) -> [f32; 4] {
     let bars = drafts
         .iter()
         .copied()
         .filter(|draft| draft.listed() && draft.autohide().known() != Some(&AutoHide::Always))
         .map(BarDimensions::read);
-    bar_depths(bars, scale)
+    bar_depths(bars, scale.into())
 }
 
-fn bar_depths(bars: impl Iterator<Item = BarDimensions>, scale: f32) -> [f32; 4] {
+fn bar_depths(bars: impl Iterator<Item = BarDimensions>, scale: BarScale) -> [f32; 4] {
     let mut insets = [0.; 4];
     for bar in bars {
-        let (anchor, thickness, margin) = bar.scaled(scale);
-        let edge = match anchor {
-            Anchor::Top => 0,
-            Anchor::Right => 1,
-            Anchor::Bottom => 2,
-            Anchor::Left => 3,
-        };
+        let edge = BarScale::edge(bar.anchor);
+        let (_, thickness, margin) = bar.scaled(scale.0[edge]);
         insets[edge] += thickness + 2. * margin;
     }
     insets
@@ -124,7 +148,7 @@ pub(in crate::settings::view) fn bar_scale(
     screen: [f32; 2],
     scale: f32,
     cards: impl Iterator<Item = (Point, [f32; 2])>,
-) -> f32 {
+) -> BarScale {
     let mut room = [screen[1], screen[0], screen[1], screen[0]];
     for (at, [width, height]) in cards {
         let gaps = [
@@ -144,28 +168,33 @@ pub(in crate::settings::view) fn bar_scale(
         .filter(|d| d.listed())
         .map(BarDimensions::read)
         .collect();
-    let fits = |zoom| {
-        bar_depths(bars.iter().copied(), zoom)
-            .into_iter()
-            .zip(room)
-            .all(|(depth, gap)| depth <= gap)
-    };
-    if fits(scale) {
-        return scale;
-    }
-    // The icon and margin floors make the depth piecewise linear. Find
-    // the largest size that fits to within a fraction of a logical pixel.
-    let mut small = scale.min(0.1 / 1.5);
-    let mut large = scale;
-    for _ in 0..7 {
-        let mid = (small + large) * 0.5;
-        if fits(mid) {
-            small = mid;
+    let depths = |zoom| bar_depths(bars.iter().copied(), BarScale(zoom));
+    let mut large = [scale; 4];
+    let desired = depths(large);
+    let mut small = std::array::from_fn(|i| {
+        if desired[i] <= room[i] {
+            scale
         } else {
-            large = mid;
+            scale.min(0.1 / 1.5)
+        }
+    });
+    if small == large {
+        return BarScale(large);
+    }
+    // The icon and margin floors make the depth piecewise linear. Fit all
+    // four edges in one pass to within a fraction of a logical pixel.
+    for _ in 0..7 {
+        let mid = std::array::from_fn(|i| (small[i] + large[i]) * 0.5);
+        let depth = depths(mid);
+        for i in 0..4 {
+            if depth[i] <= room[i] {
+                small[i] = mid[i];
+            } else {
+                large[i] = mid[i];
+            }
         }
     }
-    small
+    BarScale(small)
 }
 
 /// The band each listed bar of `drafts` occupies along its edge on the
@@ -176,12 +205,13 @@ pub(in crate::settings::view) fn bar_bands(
     catalog: &AppletCatalog,
     drafts: &[&PanelDraft],
     screen: [f32; 2],
-    scale: f32,
+    scales: BarScale,
 ) -> Vec<(PanelKind, Point, [f32; 2])> {
     let mut bars: Vec<&PanelDraft> = drafts.iter().copied().filter(|d| d.listed()).collect();
     bars.sort_by_key(|draft| std::cmp::Reverse(bar_priority(draft)));
     let mut bands = Vec::new();
     for (index, draft) in bars.iter().enumerate() {
+        let scale = scales.for_bar(draft);
         let (anchor, thickness, margin) = bar_metrics(draft, scale);
         let offset: f32 = bars[..index]
             .iter()
@@ -650,7 +680,7 @@ pub(in crate::settings::view) fn bars<'a>(
     catalog: &AppletCatalog,
     selected: Option<PanelKind>,
     screen: [f32; 2],
-    scale: f32,
+    scale: impl Into<BarScale>,
     accent: Color,
     on_press: Option<fn(PanelKind) -> Message>,
 ) -> Vec<Element<'a, Message>> {
@@ -675,7 +705,7 @@ pub(in crate::settings::view) fn bars_on_output<'a>(
     catalog: &AppletCatalog,
     selected: Option<PanelKind>,
     screen: [f32; 2],
-    scale: f32,
+    scale: impl Into<BarScale>,
     accent: Color,
     on_press: &dyn Fn(PanelKind) -> Option<Message>,
     output: &str,
@@ -683,7 +713,9 @@ pub(in crate::settings::view) fn bars_on_output<'a>(
     let mut bars: Vec<&PanelDraft> = drafts.into_iter().filter(|draft| draft.listed()).collect();
     bars.sort_by_key(|draft| std::cmp::Reverse(bar_priority(draft)));
     let mut offsets = Vec::new();
+    let scales = scale.into();
     for (index, draft) in bars.iter().enumerate() {
+        let scale = scales.for_bar(draft);
         let (anchor, _, _) = bar_metrics(draft, scale);
         let offset: f32 = bars[..index]
             .iter()
@@ -691,12 +723,12 @@ pub(in crate::settings::view) fn bars_on_output<'a>(
             .filter(|(edge, _, _)| *edge == anchor)
             .map(|(_, thickness, margin)| thickness + margin)
             .sum();
-        offsets.push((*draft, offset));
+        offsets.push((*draft, offset, scale));
     }
-    offsets.sort_by_key(|(draft, _)| Some(draft.kind()) == selected);
+    offsets.sort_by_key(|(draft, _, _)| Some(draft.kind()) == selected);
     offsets
         .into_iter()
-        .map(|(draft, offset)| {
+        .map(|(draft, offset, scale)| {
             preview_bar(
                 style,
                 draft,
@@ -738,7 +770,17 @@ mod tests {
         let [top, _, bottom, _] = edge_insets(&bars, fitted);
         assert!((16.0..=23.).contains(&top));
         assert!((16.0..=23.).contains(&bottom));
-        assert_eq!(bar_scale(&bars, screen, scale, std::iter::empty()), scale);
+        assert_eq!(
+            bar_scale(&bars, screen, scale, std::iter::empty()),
+            scale.into()
+        );
+
+        // Move the card up to the panel. The bottom dock has plenty of
+        // room and must keep its original size during a panel-only change.
+        let cards_at_top = [(Point::new(214., 12.), [175., 120.])];
+        let near_top = bar_scale(&bars, screen, scale, cards_at_top.into_iter());
+        assert!(near_top.for_bar(&panel) < scale);
+        assert_eq!(near_top.for_bar(&dock), scale);
 
         panel.set_anchor(Anchor::Right);
         let side = [&panel];
