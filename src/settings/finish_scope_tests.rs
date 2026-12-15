@@ -160,6 +160,131 @@ fn finish_editor_does_not_turn_on_global_glass_or_replace_weather() {
 }
 
 #[test]
+fn glass_distinguishes_preview_from_power_pause_and_keeps_the_switch_shared() {
+    use crate::rain::{Effect, Glass, GlassMode, lifecycle::State};
+    use crate::settings::rain::{Edit, FinishTarget};
+    if desktop_test_child(
+        "glass_distinguishes_preview_from_power_pause_and_keeps_the_switch_shared",
+        DesktopEnv {
+            app_config: true,
+            fixture: true,
+            ..Default::default()
+        },
+    ) {
+        return;
+    }
+    let old = Config::load().rain;
+    let mut start = old.clone();
+    start.enabled = true;
+    start.effect = Effect::Lens;
+    start.glass = Some(Glass::default().preset(GlassMode::Prism));
+    start.pause_on_battery = true;
+    let saved = start.finishes.insert("Test", start.glass, 50).unwrap();
+    Config::save_rain(&old, &start).unwrap();
+    let (mut app, initial) = Settings::init(Core::default(), Page::Appearance);
+    settle_settings(&mut app, initial);
+    send_settings(&mut app, Message::Rain(Edit::OpenGlass));
+    drive_wallpaper(&mut app);
+    let size = Size::new(820., 552.);
+    let mut native = if std::env::var_os("HALCYON_RAIN_GPU_TEST").is_some() {
+        crate::native_test::Native::with_backend(size, "wgpu")
+    } else {
+        crate::native_test::Native::new(size)
+    };
+    send_settings(&mut app, Message::Resized(Size::new(820., 600.)));
+    let power = "effect-pause-on-battery";
+    let paused = "Preview · Glass paused on battery";
+    let mains = State {
+        ready: true,
+        ..State::default()
+    };
+    let battery = State {
+        on_battery: true,
+        ..mains
+    };
+    for (state, label) in [
+        (State::default(), "Preview · Waiting for desktop session"),
+        (mains, "Preview with sample data"),
+        (
+            State {
+                locked: true,
+                ..mains
+            },
+            "Preview · Desktop locked",
+        ),
+        (
+            State {
+                sleeping: true,
+                ..mains
+            },
+            "Preview · Desktop suspended",
+        ),
+        (battery, paused),
+    ] {
+        send_settings(&mut app, Message::Rain(Edit::Lifecycle(state)));
+        let line = native.text_bounds(app.settings_view(), label);
+        assert!(line.y > 0. && line.y + line.height < native.size.height);
+        assert_eq!(
+            native.try_bounds(app.settings_view(), power).is_some(),
+            state.on_battery
+        );
+        let tile = native.bounds(app.settings_view(), "widget-glass-prism");
+        assert!(tile.y + tile.height <= native.size.height, "{tile:?}");
+        assert!(native.overflowing_text(app.settings_view()).is_empty());
+    }
+    assert_eq!(Config::load().rain, start);
+    native.capture(app.settings_view(), &cosmic::Theme::dark(), "glass-battery");
+    native_click(&mut app, &mut native, power);
+    drive_wallpaper(&mut app);
+    let mut running = start.clone();
+    running.pause_on_battery = false;
+    assert_eq!(Config::load().rain, running);
+    assert!(native.text_all(app.settings_view(), paused).is_empty());
+    let recent = crate::desktop::DesktopStore::from_env()
+        .unwrap()
+        .recent_changes()
+        .unwrap();
+    let id = recent
+        .undo_id
+        .clone()
+        .expect("battery change can be undone");
+    let entry = recent.entries.iter().find(|item| item.id == id).unwrap();
+    assert_eq!(entry.title(), "Changed Pause on battery");
+    assert_eq!(support::change_page(entry), Page::WeatherEffects);
+    assert_eq!(entry.widget_names().as_deref(), Some("Pause on battery"));
+    let result = navigation::search("pause on battery")[0];
+    assert_eq!(result.anchor(), power);
+    send_settings(&mut app, Message::SearchResult(result));
+    drive_wallpaper(&mut app);
+    assert!(!app.rain.glass_editor);
+    assert!(native.try_bounds(app.settings_view(), power).is_some());
+    send_settings(&mut app, Message::Rain(Edit::Lifecycle(mains)));
+    app.support.local.recent = recent;
+    send_settings(&mut app, Message::Support(support::Message::OpenChange(id)));
+    drive_wallpaper(&mut app);
+    assert!(app.rain.glass_editor);
+    assert!(app.open_sections.contains("customize-widget-glass"));
+    assert!(native.try_bounds(app.settings_view(), power).is_some());
+    assert_eq!(Config::load().rain, running);
+    send_settings(&mut app, Message::UndoDesktop);
+    drive_wallpaper(&mut app);
+    assert_eq!(Config::load().rain, start);
+    send_settings(&mut app, Message::Rain(Edit::Lifecycle(mains)));
+    if !app.open_sections.contains("customize-widget-glass") {
+        native_click(&mut app, &mut native, "customize-widget-glass");
+    }
+    assert!(native.try_bounds(app.settings_view(), power).is_some());
+    send_settings(&mut app, Message::Rain(Edit::Lifecycle(battery)));
+    for target in [
+        FinishTarget::Saved(saved),
+        FinishTarget::Individual(Widget::Music),
+    ] {
+        app.rain.current_finish = target;
+        assert!(native.try_bounds(app.settings_view(), power).is_none());
+    }
+}
+
+#[test]
 fn glass_samples_compare_on_the_same_desktop_without_applying_a_finish() {
     if desktop_test_child(
         "glass_samples_compare_on_the_same_desktop_without_applying_a_finish",

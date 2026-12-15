@@ -190,7 +190,7 @@ pub struct Support {
 pub(in crate::settings) fn change_page(entry: &crate::desktop::store::activity::Summary) -> Page {
     use crate::desktop::Owner;
     use crate::desktop::store::activity::Cause;
-    if entry.is_widget_glass() && entry.cause == Cause::You {
+    if entry.effect_setting().is_some() && entry.cause == Cause::You {
         return Page::WeatherEffects;
     }
     match entry.cause {
@@ -332,6 +332,17 @@ impl Settings {
             return Task::none();
         };
         let page = change_page(entry);
+        if entry.effect_setting() == Some(crate::rain::BATTERY_LABEL)
+            && page == Page::WeatherEffects
+        {
+            let prefs = self.wallpaper.effect().unwrap_or(&self.config.rain);
+            let hit = if prefs.enabled && prefs.effect == crate::rain::Effect::Lens {
+                super::navigation::GLASS_POWER
+            } else {
+                super::navigation::EFFECT_POWER
+            };
+            return self.handle(AppMessage::SearchResult(hit));
+        }
         if entry.is_widget_glass() && page == Page::WeatherEffects {
             let edit = if crate::desktop::Owner::parse(&entry.owner) == Some(crate::desktop::Owner::Preferences) {
                 super::rain::Edit::OpenWidgetFinish(crate::drawer::Widget::Music)

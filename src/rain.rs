@@ -77,9 +77,23 @@ pub struct Preferences {
     pub quality: Quality,
     pub pause_on_battery: bool,
 }
+pub(crate) const GLASS_LABEL: &str = "Widget glass";
+pub(crate) const BATTERY_LABEL: &str = "Pause on battery";
+
 impl Preferences {
+    /// A single setting the wallpaper transaction can name in Save, Undo
+    /// and Changes. A larger edit must keep its encompassing description.
+    pub(crate) fn edit_label(&self, next: &Self) -> Option<&'static str> {
+        if self.pause_on_battery != next.pause_on_battery {
+            let mut changed = self.clone();
+            changed.pause_on_battery = next.pause_on_battery;
+            return (changed == *next).then_some(BATTERY_LABEL);
+        }
+        self.glass_edit_to(next).then_some(GLASS_LABEL)
+    }
+
     /// Whether this edit changes only the widget lens or its saved finishes.
-    pub(crate) fn glass_edit_to(&self, next: &Self) -> bool {
+    fn glass_edit_to(&self, next: &Self) -> bool {
         if self == next {
             return false;
         }

@@ -224,7 +224,8 @@ pub const WIDGET_GROUPS: &[&str] = &[
     "Activity",
     "Time of day",
     "Widget style",
-    "Widget glass",
+    crate::rain::GLASS_LABEL,
+    crate::rain::BATTERY_LABEL,
     "Wallpaper effects",
     "Widget arrangement",
     "Dock and panel style",
@@ -327,8 +328,8 @@ impl Summary {
             {
                 return format!("Undid a change to {one}");
             }
-            if self.is_widget_glass() {
-                return "Undid a change to Widget glass".into();
+            if let Some(label) = self.effect_setting() {
+                return format!("Undid a change to {label}");
             }
             return "Undid a desktop change".into();
         }
@@ -412,15 +413,31 @@ impl Summary {
             .filter(|item| item.valid())
             .map(ItemChange::title)
     }
+    pub fn effect_setting(&self) -> Option<&str> {
+        if let [setting] = self.widgets.as_slice()
+            && matches!(
+                Owner::parse(&self.owner),
+                Some(Owner::Wallpaper | Owner::Preferences)
+            )
+            && matches!(
+                setting.as_str(),
+                crate::rain::GLASS_LABEL | crate::rain::BATTERY_LABEL
+            )
+        {
+            Some(setting)
+        } else {
+            None
+        }
+    }
     pub fn is_widget_glass(&self) -> bool {
-        matches!(Owner::parse(&self.owner), Some(Owner::Wallpaper | Owner::Preferences))
-            && self.widgets.len() == 1
-            && self.widgets[0] == "Widget glass"
+        self.effect_setting() == Some(crate::rain::GLASS_LABEL)
     }
     /// The one or two widget setting groups a widget change touched.
     pub fn widget_names(&self) -> Option<String> {
-        if self.is_widget_glass() && self.action == Action::Changed {
-            return Some("Widget glass".into());
+        if self.action == Action::Changed
+            && let Some(label) = self.effect_setting()
+        {
+            return Some(label.to_owned());
         }
         if self.action != Action::Changed
             || self.cause == Cause::WallpaperColors
@@ -686,22 +703,24 @@ pub(super) fn summarize(file: &UndoFile, display: bool) -> Summary {
         if !fields.is_empty() || file.entries.is_empty() {
             areas.push("Widgets".into());
         }
-        let glass_only = matches!(Owner::parse(&file.owner), Some(Owner::Wallpaper | Owner::Preferences))
+        let effect = if matches!(Owner::parse(&file.owner), Some(Owner::Wallpaper | Owner::Preferences))
             && file.entries.is_empty()
             && fields.len() == 1
             && fields[0].pointer == "/rain"
-            && {
-                let field = fields[0];
-                let prefs = |value: Option<&serde_json::Value>| match value {
-                    None => Some(crate::rain::Preferences::default()),
-                    Some(v) => serde_json::from_value::<crate::rain::Preferences>(v.clone()).ok(),
-                };
-                prefs(field.before.as_ref())
-                    .zip(prefs(field.after.as_ref()))
-                    .is_some_and(|(before, after)| before.glass_edit_to(&after))
+        {
+            let field = fields[0];
+            let prefs = |value: Option<&serde_json::Value>| match value {
+                None => Some(crate::rain::Preferences::default()),
+                Some(v) => serde_json::from_value::<crate::rain::Preferences>(v.clone()).ok(),
             };
-        if glass_only {
-            widgets.push("Widget glass".into());
+            prefs(field.before.as_ref())
+                .zip(prefs(field.after.as_ref()))
+                .and_then(|(before, after)| before.edit_label(&after))
+        } else {
+            None
+        };
+        if let Some(label) = effect {
+            widgets.push(label.into());
         } else {
             for group in WIDGET_GROUPS {
                 if fields

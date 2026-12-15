@@ -154,6 +154,23 @@ impl Settings {
         // Keep the named adjustment button in the same layout slot as
         // the description folds away, including on individual finishes.
         let mut description = Vec::new();
+        // The sample is deliberately independent of session power. Explain
+        // why it can show glass when the actual desktop has suspended it.
+        // A saved finish might not be in use on any widget.
+        let state = self.rain.lifecycle;
+        let pause = if !enabled || id.is_some() {
+            None
+        } else if !state.ready {
+            Some("Preview · Waiting for desktop session")
+        } else if state.sleeping {
+            Some("Preview · Desktop suspended")
+        } else if state.locked {
+            Some("Preview · Desktop locked")
+        } else if state.on_battery && base.pause_on_battery {
+            Some("Preview · Glass paused on battery")
+        } else {
+            None
+        };
         if !customize {
             let hint = if enabled {
                 choices::description(p.glass.map(|g| g.mode)).to_owned()
@@ -168,8 +185,14 @@ impl Settings {
                 "Choose a finish below to turn on widget glass.".into()
             };
             description.push(label(hint, BODY, FG));
+        }
+        if let Some(reason) = pause {
+            description.push(label(reason, 12., self.settings_accent()));
+        } else if !customize && self.rain.finish_widget.is_none() {
+            description.push(label("Preview with sample data", 12., MUTED));
+        }
+        if !customize {
             if self.rain.finish_widget.is_none() {
-                description.push(label("Preview with sample data", 12., MUTED));
                 description.push(segmented_group(
                     [Widget::Music, Widget::Weather, Widget::Messages]
                         .into_iter()
@@ -317,6 +340,14 @@ impl Settings {
                 .on_press(Message::ToggleSection("customize-widget-glass"))
                 .into(),
             );
+        }
+        // This is one desktop preference for both kinds of effect. The
+        // individual and saved finish editors must never change it.
+        if target == FinishTarget::Shared
+            && enabled
+            && (customize || (state.ready && state.on_battery))
+        {
+            editor.push(super::rain::power_switch(base));
         }
         editor.extend(controls);
         let inspector = column::with_children(editor)

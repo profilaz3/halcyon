@@ -6,6 +6,23 @@ use crate::settings::rain::Edit;
 fn edit(e: Edit) -> Message {
     Message::Rain(e)
 }
+/// The shared glass inspector and Weather effects edit the same preference.
+pub(super) fn power_switch(prefs: &Preferences) -> Element<'static, Message> {
+    let next = prefs.clone();
+    field(
+        Some("Pause glass and weather effects on battery".into()),
+        Some(prefs.pause_on_battery),
+        detail_state(crate::rain::BATTERY_LABEL, "Glass and weather effects"),
+        container(toggler(prefs.pause_on_battery).on_toggle(move |pause| {
+            let mut next = next.clone();
+            next.pause_on_battery = pause;
+            edit(Edit::Set(next))
+        }))
+        .id(crate::settings::navigation::EFFECT_POWER.anchor())
+        .into(),
+    )
+}
+
 impl Settings {
     /// What the desktop shows for `p`, the same way it decides: the Weather
     /// widget's cached reading while Match the weather is on.
@@ -427,17 +444,6 @@ impl Settings {
                     self.settings_accent(),
                 ));
             }
-            let next = p.clone();
-            adjustments.push(switch(
-                "Pause on battery",
-                "",
-                p.pause_on_battery,
-                move |on| {
-                    let mut p = next.clone();
-                    p.pause_on_battery = on;
-                    edit(Edit::Set(p))
-                },
-            ));
             rows.push(self.disclosure(
                 "rain-adjust",
                 if effect == Effect::Rain {
@@ -458,6 +464,7 @@ impl Settings {
                 rows.push(label("Paused on battery", 12., MUTED));
             }
         }
+        rows.push(power_switch(p));
         container(group(None, rows))
             .id(cosmic::widget::Id::new("rain-controls"))
             .into()

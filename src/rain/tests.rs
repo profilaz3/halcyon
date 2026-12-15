@@ -12,6 +12,15 @@ fn glass_history_distinguishes_finishes_from_weather_effects() {
     assert!(lens.glass_edit_to(&Preferences { enabled: false, ..lens.clone() }));
     assert!(!lens.glass_edit_to(&Preferences { effect: Effect::Rain, ..lens.clone() }));
     assert!(!lens.glass_edit_to(&lens));
+    assert_eq!(original.edit_label(&lens), Some(GLASS_LABEL));
+    for effect in [original, lens] {
+        let mut battery = effect.clone();
+        battery.pause_on_battery = !effect.pause_on_battery;
+        assert_eq!(effect.edit_label(&battery), Some(BATTERY_LABEL));
+        assert_eq!(battery.edit_label(&effect), Some(BATTERY_LABEL));
+        battery.refraction = 12;
+        assert_eq!(effect.edit_label(&battery), None);
+    }
 }
 
 #[test]

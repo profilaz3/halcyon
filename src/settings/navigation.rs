@@ -140,6 +140,9 @@ impl Settings {
     pub(super) fn prepare_search_control(&mut self, hit: SearchHit) {
         match hit.open {
             SearchOpen::StarterLook(id) => self.preview_home_look(Some(id)),
+            SearchOpen::WidgetGlass if hit.anchor() == EFFECT_POWER.anchor() => {
+                self.open_sections.insert("customize-widget-glass");
+            }
             SearchOpen::Readability | SearchOpen::Transparency => {
                 self.material_target = crate::materials::Target::Widgets;
                 self.material_adjust = true;
@@ -568,6 +571,14 @@ pub(super) const WIDGET_GLASS: SearchHit = hit(
     false,
 )
 .open(SearchOpen::WidgetGlass);
+pub(super) const EFFECT_POWER: SearchHit = hit(
+    Page::WeatherEffects,
+    crate::rain::BATTERY_LABEL,
+    "pause glass on battery laptop power saving weather effects",
+    false,
+)
+.at("effect-pause-on-battery");
+pub(super) const GLASS_POWER: SearchHit = EFFECT_POWER.open(SearchOpen::WidgetGlass);
 pub(super) const WEATHER_EFFECTS: SearchHit = hit(
     Page::WeatherEffects,
     "Weather effects",
@@ -1052,6 +1063,7 @@ const SEARCH: &[SearchHit] = &[
     .section(BAR_ADVANCED),
     WEATHER_EFFECTS,
     WIDGET_GLASS,
+    EFFECT_POWER,
     HOME,
     hit(
         Page::WeatherEffects,
