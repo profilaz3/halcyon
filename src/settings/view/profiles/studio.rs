@@ -625,6 +625,16 @@ impl Settings {
         let mut items: Vec<Element<'_, Message>> = Vec::new();
         let writable = editor.writable() && !editor.busy() && !self.native_busy;
 
+        if editor.unavailable().is_some() {
+            items.push(unreadable_banner("looks-retry", edit(Edit::Retry)));
+        }
+        items.extend(super::super::windows::recovery_banner(
+            editor.recovery(),
+            editor.writable(),
+            edit(Edit::Recover),
+            edit(Edit::KeepRecovery),
+        ));
+
         // Name and description, edited where they show.
         let name = text_input("Name this look", &draft.profile.name)
             .id(cosmic::widget::Id::new("studio-name"))
@@ -1081,10 +1091,13 @@ impl Settings {
         let Some(draft) = &editor.studio else {
             return cosmic::widget::space().into();
         };
-        let ready = editor.can_apply()
-            && !self.native_busy
-            && !editor.theme_loading()
-            && editor.theme_problem().is_none();
+        // Review is where a blocked part can be inspected or excluded.
+        // Only the final confirmation requires a fully applicable plan.
+        let idle = !self.native_busy && !editor.busy();
+        let has_parts = !draft.profile.domains().is_empty();
+        let conflicts = !editor.conflicts().is_empty();
+        let blocked = editor.plan().is_some_and(ProfilePlan::has_blockers);
+        let can_review = has_parts && idle && editor.plan().is_some();
         let problem = self.page_error().unwrap_or_else(|| {
             editor.theme_problem().unwrap_or(if self.native_busy {
                 "Saving…"
@@ -1092,23 +1105,47 @@ impl Settings {
                 "Adjusting icons…"
             } else if editor.theme_loading() {
                 "Finding wallpaper colors…"
-            } else if draft.profile.domains().is_empty() {
+            } else if !has_parts {
                 "No parts chosen"
-            } else if !editor.can_apply() {
+            } else if editor.recovery().is_some() {
+                "Finish desktop recovery first"
+            } else if conflicts {
+                "Your desktop changed elsewhere"
+            } else if editor.stale() {
+                "Review this draft against your current desktop"
+            } else if blocked {
+                "Check which parts can be applied"
+            } else if editor.plan().is_none() {
+                "Desktop preview unavailable"
+            } else if !editor.writable() {
+                "Preview only"
+            } else if editor.selected_domains().is_empty() {
+                "Choose a part to apply"
+            } else if editor.plan().is_some_and(ProfilePlan::is_empty) {
                 "Matches your desktop"
             } else {
                 "Your desktop hasn’t changed yet"
             })
         });
-        let apply: Element<'_, Message> = if draft.reviewing {
+        let apply: Element<'_, Message> = if conflicts {
+            button::suggested("Review conflicts")
+                .id("review-preview-conflicts".into())
+                .on_press(Message::ReviewPreviewConflicts)
+                .into()
+        } else if draft.reviewing && !editor.stale() {
             button::suggested(self.apply_label())
                 .id("profiles-confirm".into())
-                .on_press_maybe(ready.then_some(edit(Edit::Apply)))
+                .on_press_maybe((idle && editor.can_apply()).then_some(edit(Edit::Apply)))
                 .into()
         } else {
-            button::suggested("Review and apply…")
+            let title = if draft.reviewing {
+                "Refresh preview"
+            } else {
+                "Review and apply…"
+            };
+            button::suggested(title)
                 .id(cosmic::widget::Id::new("studio-review"))
-                .on_press_maybe(ready.then(|| studio(Studio::Review(true))))
+                .on_press_maybe(can_review.then(|| studio(Studio::Review(true))))
                 .into()
         };
         let status = if self.page_error().is_some() {

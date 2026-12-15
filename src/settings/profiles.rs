@@ -1349,6 +1349,14 @@ impl ProfilesEditor {
         };
         self.loaded = Some(loaded);
     }
+    /// Refresh the baseline for an explicit review without writing any
+    /// settings. Retain conflicts for the person reviewing the draft.
+    fn review_current_desktop(&mut self) {
+        self.queue_theme_colors();
+        self.session_review = false;
+        self.notice = None;
+        self.refresh();
+    }
     /// Plans the selection against the current desktop and builds the
     /// preview from the same plan. Reads only.
     fn replan(&mut self) {
@@ -2367,12 +2375,7 @@ impl ProfilesEditor {
             Message::ResolveValueConflict(id, keep_preview) => {
                 self.resolve_value_conflict(&id, keep_preview)
             }
-            Message::Replan => {
-                self.queue_theme_colors();
-                self.session_review = false;
-                self.notice = None;
-                self.refresh();
-            }
+            Message::Replan => self.review_current_desktop(),
             Message::Retry => self.retry(),
             Message::Recover => return self.recover(true),
             Message::KeepRecovery => return self.recover(false),

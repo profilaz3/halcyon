@@ -1,5 +1,20 @@
 # Halcyon from first launch to a finished desktop
 
+[Compare the native screenshots](screenshots/atelier/README.md) · [Settings guide](DEVELOPMENT.md#settings)
+
+## Where to start
+
+The biggest friction came from guessing which choices would move things, change the whole desktop or take effect right away. The revised flow gives each of these tasks a clear entry point.
+
+| Goal | Route | What to expect |
+| --- | --- | --- |
+| Set up a new desktop | Get started → choose a look → bars → widgets → review | Try different setups before committing. The last step also explains startup and usage sharing. |
+| Change colors and wallpaper while keeping the layout | Home → try a look → hold to compare → Review changes | Uncheck the parts you want to keep. Violet Hour adds a plum and lilac palette and Prism glass. |
+| Design a reusable look | Appearance → Themes → Create a look… | Start with your desktop, change the glass, match the bars, then save a copy or review and apply. Separate widget finishes stay in charge. |
+| Tune the finish | Appearance → Materials → Widget glass | Compare real samples, try Music, Weather or Messages, and refine the selected finish. Widget lenses and native bar materials have different capabilities. |
+| Try a space on the panel | Desktop → Activity island | Play with the sample before adding it. The panel host is a separate choice and may require signing in again. |
+| Check a monitor or recover a change | Widgets → Identify, or Changes → Undo | See which screen you are editing. Undo applies to the desktop change as a whole. |
+
 ## What I tested
 
 I built the native app from source and launched Settings (`halcyon --settings`) with empty preferences. Halcyon has no account or sign-up step. I chose Slow morning, changed the bars, checked the widget choices, reviewed privacy, applied the setup and went to Home. I also visited 36 destinations at 820 × 600 and 1280 × 800 in isolated Wayland sessions with two virtual displays. The captures use a test desktop and sample data. Scores are design judgments based on these checks. There was no external user study.
@@ -22,7 +37,7 @@ The starting point was commit `06375b3e8`. The [earlier interaction review](DESK
 
 ## Verification
 
-Check first use, repeat use, cancel, Undo, existing preferences and the native shell fallback. Compare captures at both window sizes. Exercise the shader in software Vulkan and verify that still glass needs no idle animation.
+The notes follow the implementation passes, including the defects each one exposed. The final review below covers the complete build.
 
 ### First launch
 
@@ -52,7 +67,7 @@ The targeted navigation and monitor pass covered 13 tests, including 150% text s
 
 ### Widget optics
 
-Prism bends a thin band near the rounded edge and splits the colors of the scenery slightly there. The center stays aligned with the wallpaper. It uses the existing wallpaper pass and uniform allocation. A settled pane requests no animation and tracks no pointer. The light and dark backings follow the ink. Prism is optional and the old default, personal tints, corner choices and saved links are preserved. In **Appearance → Materials → Widget glass**, the two rows of choices include a one-line description of the selected effect.
+Prism bends a thin band near the rounded edge and splits the colors of the scenery slightly there. The center stays aligned with the wallpaper. It uses the existing wallpaper pass and uniform allocation. A settled pane requests no animation and tracks no pointer. The light and dark backings follow the ink. Prism is optional and the old default, personal tints, corner choices and saved links are preserved. In **Appearance → Materials → Widget glass**, the comparison strip has a one-line description of the selected effect.
 
 I reviewed Music, Focus and Messages on desert, ocean and evening backgrounds. The first pass washed out small text over sand. The revision darkens bright scenery under light text and lightens the backing for dark text. Eleven focused checks passed, followed by a stronger shader check at 100%, 150% and 200%. It compares straight and bent image samples, validates both backings and checks that the untouched wallpaper, flat face and idle frames remain stable.
 
@@ -201,3 +216,9 @@ A live desktop showed album art and transport controls where Home still said “
 The current finish used to lose its name when it matched a stock preset. Look studio now shows the name once, with “From my desktop” underneath. “Skip this part” leaves a saved look independent of the effect. Classic restores the original lens and leaves any stored personal finishes alone. The same six native reference images appear here and in Widget glass. The first pass let the wider specimens spill into the next tile. A pixel check now verifies a clear gutter at three window sizes. Eight focused checks passed, including undoing Classic, retaining personal finishes and recognizing an active Prism preset.
 
 Racing Orange now supplies warm gray window surfaces for both COSMIC variants. I previewed it over an existing teal theme, applied it in a separate COSMIC session and reverted it from Looks. The app preferences matched the original, including both widget positions.
+
+### Getting back to an unsaved look
+
+After a restart, changing a recovered Prism draft to Crystal left Review disabled. “Matches your desktop” was being used for every reason Apply might be unavailable. I reproduced it in COSMIC and in a native regression test. Review now refreshes a restored draft without writing anything. Only the final confirmation can apply it. A conflict opens the existing choice of current or previewed value. A blocked part can be inspected and left out. The footer checks for blocked parts without formatting the whole list of explanations on every frame.
+
+The regression test failed before this change. It passed after reopening the serialized draft, choosing Crystal, checking the unchanged file at review, applying and undoing. Seven focused tests passed. I also reopened the same real session draft from Themes and checked that Review was available and the app preferences were untouched.

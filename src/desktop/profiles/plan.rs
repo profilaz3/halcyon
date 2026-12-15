@@ -712,8 +712,12 @@ impl ProfilePlan {
             .chain(self.blocking.iter().cloned())
             .collect()
     }
+    /// The footer can check on each redraw without formatting every reason.
+    pub fn has_blockers(&self) -> bool {
+        !self.blocking.is_empty() || self.domains.iter().any(|part| !part.blocked.is_empty())
+    }
     pub fn can_apply(&self) -> bool {
-        !self.is_empty() && self.blocking_reasons().is_empty()
+        !self.is_empty() && !self.has_blockers()
     }
     pub fn patch(&self) -> &DesktopPatch {
         &self.patch

@@ -610,6 +610,11 @@ impl ProfilesEditor {
                 }
             }
             Edit::Review(on) => {
+                // A recovered draft needs an explicit review. Opening the
+                // review performs the same read-only refresh as Replan.
+                if on && self.stale() {
+                    self.review_current_desktop();
+                }
                 let draft = self.studio.as_mut().unwrap();
                 draft.reviewing = on;
                 draft.picking = None;

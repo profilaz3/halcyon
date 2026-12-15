@@ -409,6 +409,76 @@ fn themes_opens_studio_and_resumes_the_same_unsaved_look() {
 
 /// Keep the core choices, a live scene and local undo on the first screen.
 #[test]
+fn restored_studio_reviews_the_new_finish_before_it_can_apply() {
+    use crate::rain::GlassMode;
+    use profiles::studio::{Edit as Studio, Element as Part, Pick, Start};
+    if desktop_test_child(
+        "restored_studio_reviews_the_new_finish_before_it_can_apply",
+        DesktopEnv {
+            app_config: true,
+            fixture: true,
+            ..Default::default()
+        },
+    ) {
+        return;
+    }
+    let root = isolated_root();
+    let mut app = looks_desktop(&root);
+    let file = Config::path().unwrap();
+    let original = std::fs::read(&file).unwrap();
+    studio_send(&mut app, Studio::Start(Start::Plain));
+    studio_send(
+        &mut app,
+        Studio::Pick(Part::Weather, Pick::Glass(Some(GlassMode::Frosted))),
+    );
+    let owner = app.profiles.owner();
+    let parked = ron::to_string(&app.profiles.saved_previews()).unwrap();
+    app.profiles = profiles::ProfilesEditor::default();
+    app.profiles.open();
+    app.profiles
+        .restore_previews(ron::from_str(&parked).unwrap())
+        .unwrap();
+    assert!(app.profiles.enter(owner));
+    looks_drive(&mut app);
+    assert!(app.profiles.stale());
+    assert!(!app.profiles.can_apply());
+
+    let mut native = crate::native_test::Native::new(Size::new(820., 552.));
+    send_settings(&mut app, Message::Resized(Size::new(820., 600.)));
+    studio_send(
+        &mut app,
+        Studio::Pick(Part::Weather, Pick::Glass(Some(GlassMode::Crystal))),
+    );
+    assert!(!app.profiles.can_apply());
+    native_click(&mut app, &mut native, "studio-review");
+    looks_drive(&mut app);
+    assert!(app.profiles.studio.as_ref().unwrap().reviewing);
+    assert!(!app.profiles.stale());
+    assert!(app.profiles.can_apply());
+    assert_eq!(std::fs::read(&file).unwrap(), original);
+    native.capture(
+        app.settings_view(),
+        &cosmic::Theme::dark(),
+        "studio-resumed-review",
+    );
+    assert_eq!(
+        app.profiles.update(profiles::Message::Apply),
+        profiles::Outcome::Changed
+    );
+    let value: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    assert_eq!(value["rain"]["glass"]["mode"], "crystal");
+    assert_eq!(
+        app.profiles.update(profiles::Message::Undo),
+        profiles::Outcome::Changed
+    );
+    let previous: serde_json::Value = serde_json::from_slice(&original).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&std::fs::read(file).unwrap()).unwrap(),
+        previous
+    );
+}
+
+#[test]
 fn studio_first_screen_keeps_the_common_parts_and_save_in_reach() {
     use profiles::studio::{Edit as Studio, Element as Part, Start};
     if desktop_test_child(
