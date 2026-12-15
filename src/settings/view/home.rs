@@ -39,8 +39,12 @@ pub(in crate::settings) fn widget_page(widget: Widget) -> Page {
 }
 
 impl Settings {
-    /// The Desktop landing: your real desktop, large, with everything on it
-    /// one click away. Widgets are named right beside the picture.
+    /// The full display map and list want 254 + 414 px and a 16 px gutter.
+    pub(in crate::settings) fn compact_widget_list(&self) -> bool {
+        self.page == Page::Overview && self.content_width() < 684.
+    }
+
+    /// Keep the controls for editing widgets beside the desktop preview.
     pub(super) fn overview_page(&self) -> Element<'_, Message> {
         if self.canvas_visible() {
             return self.canvas_page();
@@ -77,8 +81,11 @@ impl Settings {
         // Your real wallpaper, bars and widgets; every object opens its editor.
         // Keep the preview and monitor controls together. Even a compact
         // window has room to show the first switches alongside the desktop.
-        let minimum = [254., 414.];
         let width = self.content_width();
+        // Opening the sidebar at 820 px leaves about 584 px for the page.
+        // Keep the switches beside the display even with the submenu open.
+        let compact = self.compact_widget_list();
+        let minimum = if compact { [204., 354.] } else { [254., 414.] };
         let inset = 2. * super::gallery::PREVIEW_INSET;
         let [sw, sh] = self.placement.screen();
         let height = if width >= minimum[0] + minimum[1] + 16. {
@@ -90,7 +97,7 @@ impl Settings {
                 256.
             };
             ((width - side - 16. - inset) * sh.max(1.) / sw.max(1.))
-                .clamp(128., (self.window.height - reserve).max(165.).min(440.))
+                .clamp(if compact { 104. } else { 128. }, (self.window.height - reserve).max(165.).min(440.))
         } else {
             (width * 0.4).clamp(165., self.preview_cap().max(185.) - inset)
         };
@@ -124,7 +131,7 @@ impl Settings {
             .into(),
             self.sample_note(
                 "home-sample-note",
-                Some("example widget content"),
+                Some("uses your layout"),
             ),
         ]).spacing(8);
         if self.displays.outputs().len() > 1 {
@@ -146,7 +153,9 @@ impl Settings {
             minimum,
             super::adaptive::Pattern::Scene,
         ));
-        column::with_children(parts).spacing(20).into()
+        column::with_children(parts)
+            .spacing(if compact { 12 } else { 20 })
+            .into()
     }
 
     /// The real wallpaper behind the shared placement editor. The backdrop

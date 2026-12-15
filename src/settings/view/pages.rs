@@ -197,7 +197,8 @@ impl Settings {
         ))
         .id(cosmic::widget::Id::new("widgets-behave"))
         .into();
-        container(column::with_children(vec![controls, daily, more, look, behave]).spacing(20))
+        let gap = if self.compact_widget_list() { 12 } else { 20 };
+        container(column::with_children(vec![controls, daily, more, look, behave]).spacing(gap))
             .id(cosmic::widget::Id::new("desktop-widgets"))
             .into()
     }
@@ -242,12 +243,16 @@ impl Settings {
         let on = self.config.widget_selected(widget);
         let status = self.widget_status(widget);
         let toggle = toggler(on).on_toggle(move |value| Message::Widget(widget, value));
-        // Keep the action, disclosure and switch columns aligned even
-        // when the switch's own label is the action.
+        // A compact sidebar leaves a narrower list. Keep room for the
+        // title and for recovery actions, with switches aligned at the end.
+        let compact = self.compact_widget_list();
+        let controls_width = if compact { 128. } else { 150. };
         let id = cosmic::widget::Id::new(format!("widget-toggle-{}", widget.key()));
         let controls: Element<'_, Message> = if on {
             row::with_children(vec![
-                container(status.button(widget, self.busy)).center_x(94.).into(),
+                container(status.button(widget, self.busy))
+                    .center_x(controls_width - 56.)
+                    .into(),
                 container(focus::control(
                     Some(format!("Show {}", widget.title())),
                     Some(on),
@@ -258,7 +263,7 @@ impl Settings {
             container(focus::control(
                 Some(format!("Show {}", widget.title())),
                 Some(on),
-                toggle.label("Show").width(150.).into(),
+                toggle.label("Show").width(controls_width).into(),
             )).id(id).into()
         };
         row::with_children(vec![
@@ -280,7 +285,7 @@ impl Settings {
             .width(Length::Fill)
             .on_press(Message::Page(crate::settings::navigation::widget_page(widget)))
             .into(),
-            container(slot(controls)).align_right(150.).into(),
+            container(slot(controls)).align_right(controls_width).into(),
         ])
         .spacing(10)
         .align_y(Alignment::Center)

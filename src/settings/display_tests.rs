@@ -138,6 +138,39 @@ fn monitor_pinning_native_selector_and_ambiguous_names() {
             &theme,
             &format!("monitor-settings-{}", width as u32),
         );
+        app.sidebar_menu = Some(Page::Overview);
+        full.capture(
+            app.settings_view(),
+            &theme,
+            &format!("monitor-submenu-{}", width as u32),
+        );
+        let automatic = full.bounds(app.settings_view(), "widget-display-auto");
+        let numbered = full.bounds(app.settings_view(), "widget-display-DP-2");
+        assert!(
+            (automatic.y - numbered.y).abs() <= 1.,
+            "{automatic:?} {numbered:?}"
+        );
+        let scene = full.bounds(app.settings_view(), "desktop-scene");
+        let controls = full.bounds(app.settings_view(), "widgets-show-all");
+        assert!(
+            scene.x + scene.width <= controls.x,
+            "{scene:?} {controls:?}"
+        );
+        for id in [
+            "monitor-preview-DP-1",
+            "monitor-preview-DP-2",
+            "widget-display-DP-2",
+            "widgets-show-all",
+            "widget-toggle-weather",
+            "widgets-setup",
+        ] {
+            let b = full.bounds(app.settings_view(), id);
+            assert!(
+                b.x >= 0. && b.x + b.width <= width && b.y >= 0. && b.y + b.height <= height - 48.,
+                "{id}: {b:?} must stay above the Undo bar in {width}x{height}"
+            );
+        }
+        app.sidebar_menu = None;
     }
     let _ = app.update(Message::WidgetDisplay(Some("DP-2".into())));
     let _ = app.update(Message::DisplayOutput(OutputEvent::Removed, b.clone()));

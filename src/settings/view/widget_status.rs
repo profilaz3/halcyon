@@ -24,6 +24,7 @@ impl Status {
             return cosmic::widget::space().width(0.).height(0.).into();
         };
         button::text(*verb)
+            .padding([6, 8])
             .id(cosmic::widget::Id::new(format!(
                 "widget-{id}-{}",
                 widget.key()
@@ -56,7 +57,11 @@ impl Settings {
         // on the page switch. Keep this line for the actual state.
         if !c.widget_selected(widget) {
             return Status::new(if widget == Widget::Glance {
-                "Combine Clock, Weather and Calendar"
+                if self.compact_widget_list() {
+                    "Clock, weather and calendar"
+                } else {
+                    "Combine Clock, Weather and Calendar"
+                }
             } else {
                 "Hidden"
             });
@@ -134,7 +139,7 @@ impl Settings {
             );
         }
         if !self.service_known {
-            return Status::new("Enabled · Checking widgets");
+            return Status::new("Checking widgets");
         }
         match presence {
             Some(Presence::WaitingForMusic) => return Status::new("Waiting for a track"),

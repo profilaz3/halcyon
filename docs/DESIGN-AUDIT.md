@@ -279,3 +279,9 @@ At 820 × 600 with 150% display scaling, **Set up later** landed on a Home pictu
 The panel illustration now gives priority to the widgets when space is tight. I repeated the checks with a dock, a top panel and a vertical panel. The widget positions and drag scale stay the same. The current desktop in Widgets uses the same live bar palette as Home. A preview of a proposed look still uses its own colors.
 
 The first screen now fits the reminder. **Hide reminder** removes it, and **Open guided setup** stays on Widgets even after the widgets start. I followed this route back to Welcome in the live window. The tests cover both running and stopped widgets. [See the second pass at 150% scale](screenshots/atelier/README.md#a-second-pass-at-150-scale).
+
+### Opening Widgets from the compact sidebar
+
+Launching Widgets directly leaves the compact rail closed. Clicking Widgets opens a submenu and takes another 112 pixels. That was enough to push the card list below the display map. At 820 × 600 the layout now fits both side by side with the menu open. The same row shows Auto and both numbered displays.
+
+I reviewed this with an update notice and an Undo bar present. The first pass still wrapped the second display onto another line. The regression now checks that both choices line up, that the first switches and Open guided setup stay above Undo, and that the map stays separate from the controls at both widths. Fifteen targeted checks passed.

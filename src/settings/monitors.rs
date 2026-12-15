@@ -221,7 +221,11 @@ impl Settings {
         });
         let mut controls: Vec<Element<'_, Message>> = vec![text::caption("Widget default").into()];
         for (number, title, value) in choices {
-            let name = number.map_or_else(|| title.clone(), |n| n.to_string());
+            let name = if value.is_none() && self.compact_widget_list() {
+                "Auto".to_owned()
+            } else {
+                number.map_or_else(|| title.clone(), |n| n.to_string())
+            };
             let chosen = self.displays.same_choice(value.as_deref(), preferred);
             let b = if chosen {
                 button::suggested(name)
