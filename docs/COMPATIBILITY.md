@@ -740,9 +740,13 @@ independent package-owned autostart bootstrap, not on the login panel path. It n
 next login after successful staging**, possibly the second login after the
 original package upgrade. Crash markers are never cleared. New/disabled/manual
 users are never automatically enabled or converted. Unsupported XDG layouts are
-blocked, not redirected into another user's state. Production Enable checks that
-`~/.local/bin` precedes `/usr/bin` in the session PATH before creating a lock or
-journal. A failed prerequisite explains the required PATH; no shell file is edited.
+blocked, not redirected into another user's state. Before creating a lock or
+journal, Enable checks that the session searches `~/.local/bin` before `/usr/bin`.
+On a fresh Pop!_OS 24.04 or 26.04 account, the stock Bash login adds the
+directory only once it exists. With the original profile and Bash configuration,
+an absent or empty directory and no local bin entry in PATH, Halcyon can stage
+the selector for the next sign-in. It never runs or edits shell files. A reversed
+PATH, unknown profile or different shell still requires the usual search order.
 
 Every selection change is a layer in the original checksum/mode-guarded
 installation chain. `halcyon-islands disable` unwinds these layers, then the
