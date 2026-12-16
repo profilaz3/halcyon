@@ -86,8 +86,10 @@ class RpmPolicy(unittest.TestCase):
     def test_family_selection_does_not_broaden_a_historical_catalog(self):
         for policy, supported in ((r.FEDORA_POLICY, ('1.10',)),
                                   (r.FEDORA43_POLICY, ('1.10', '1.11')),
-                                  (r.FEDORA44_POLICY, ('1.11',))):
-            for family in ('1.9', '1.10', '1.11', '1.12'):
+                                  (r.FEDORA44_V2_POLICY, ('1.11',)),
+                                  (r.FEDORA44_V3_POLICY, ('1.11',)),
+                                  (r.FEDORA44_POLICY, ('1.11', '1.12'))):
+            for family in ('1.9', '1.10', '1.11', '1.12', '1.13', '1.120'):
                 versions = {n: f'0:{family}.0-2.fc{policy["platform"]["version"]}' for n in ('cosmic-panel', *r.CORE)}
                 if family in supported:
                     self.assertEqual(r.family(versions, policy=policy)['policy'], policy['id'])
@@ -96,6 +98,18 @@ class RpmPolicy(unittest.TestCase):
         versions = {n: '0:1.11.0-2.fc44' for n in ('cosmic-panel', *r.CORE)}
         versions['cosmic-session'] = '0:1.10.0-2.fc44'
         with self.assertRaises(ValueError): r.family(versions, policy=r.FEDORA44_POLICY)
+
+    def test_fedora44_112_matches_the_probed_binary_and_requires_a_matched_session(self):
+        current = r.FEDORA44_POLICY
+        self.assertEqual(current['platform'], r.FEDORA44_V3_POLICY['platform'])
+        self.assertEqual(current['native_source'], r.FEDORA44_V3_POLICY['native_source'])
+        self.assertEqual(current['binary_sha256'], r.FEDORA44_V3_POLICY['binary_sha256'])
+        self.assertNotEqual(current['id'], r.FEDORA44_V3_POLICY['id'])
+        versions = {n: '0:1.12.0-2.fc44' for n in ('cosmic-panel', *r.CORE)}
+        self.assertEqual(r.family(versions, policy=current)['family'], '1.12')
+        for name in ('cosmic-panel', 'cosmic-session'):
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, 'unsupported_cosmic_family'):
+                r.family({**versions, name: '0:1.11.0-2.fc44'}, policy=current)
 
     def test_published_policies_still_verify_during_an_upgrade(self):
         # A user with Islands enabled has a generation staged by the installed

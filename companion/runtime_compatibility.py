@@ -44,8 +44,12 @@ POLICY = dict(DEB_V6_POLICY, version=7, id='cosmic-1.10-1.11-1.12-startup-v7',
     native_source=SHAPED_SOURCE, binary_sha256='9da8f2e5b579ad303a562a86eab1336c59a87e05f975c337e906aa87b38aea72')
 FEDORA43_POLICY = dict(FEDORA43_V3_POLICY, version=7, id='fedora43-cosmic-1.10-1.11-startup-v4',
     native_source=SHAPED_SOURCE, binary_sha256='fa51eb28df2c53500831497371bc1dddbf6800cc3849acc0a89d83009f3d4035')
-FEDORA44_POLICY = dict(FEDORA44_V2_POLICY, version=7, id='fedora44-cosmic-1.11-startup-v3',
+FEDORA44_V3_POLICY = dict(FEDORA44_V2_POLICY, version=7, id='fedora44-cosmic-1.11-startup-v3',
     native_source=SHAPED_SOURCE, binary_sha256='8cba78137fafa298450cacfd69a63d6ef9124548d1a63c3619b3e51e1c713c50')
+# This exact Fedora 44 build passed the native Wayland and panel checks on
+# 1.12. Keep the family list in already staged catalogs unchanged.
+FEDORA44_POLICY = dict(FEDORA44_V3_POLICY, id='fedora44-cosmic-1.11-1.12-startup-v4',
+    families=['1.11', '1.12'])
 # Policies of published releases, unchanged, so a generation staged by an
 # installed 0.5.x package still verifies while an upgrade replaces it.
 PUBLISHED_POLICY = dict(DEB_V5_POLICY, version=4, id='cosmic-1.10-1.11-startup-v4',
@@ -60,7 +64,7 @@ PUBLISHED_FEDORA44_POLICY = {**PUBLISHED_POLICY, 'id':'fedora44-cosmic-1.11-star
     'platform':{'id':'fedora','version':'44','architecture':'x86_64'},
     'binary_sha256':'070e0684c9cdce957d3033012d8b9fdd1d899d98db68122d4698c42f1b11ac5d'}
 POLICIES = (POLICY, FEDORA43_POLICY, FEDORA44_POLICY,
-            DEB_V6_POLICY, DEB_V5_POLICY, FEDORA43_V3_POLICY, FEDORA44_V2_POLICY,
+            DEB_V6_POLICY, DEB_V5_POLICY, FEDORA43_V3_POLICY, FEDORA44_V3_POLICY, FEDORA44_V2_POLICY,
             PUBLISHED_POLICY, FEDORA_POLICY, PUBLISHED_FEDORA43_POLICY, PUBLISHED_FEDORA44_POLICY)
 CORE = ('cosmic-comp', 'cosmic-session', 'cosmic-settings-daemon')
 

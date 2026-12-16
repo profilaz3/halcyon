@@ -6,9 +6,11 @@ The Pop!_OS policy v7 permits an Islands startup attempt on COSMIC **1.10, 1.11
 and 1.12**. The panel and session must have the same major and minor versions.
 A successful probe on a 1.12 desktop establishes that the host can load and
 bind its Wayland interfaces there. Hardware coverage and complete login tests
-remain limited to the evidence recorded below. The new Fedora 43 and 44
-builds retain their previous COSMIC family limits. Earlier generations are
-still recognized, including Pop v5 with its 1.11 limit and Pop v6 with 1.12.
+remain limited to the evidence recorded below. Fedora 43 supports COSMIC 1.10
+and 1.11. Fedora 44 supports 1.11 and 1.12 with its v4 catalog. The Fedora 44
+panel passed a native probe and nested desktop checks on COSMIC 1.12.0-2.fc44
+at 100% and 150% scale. Earlier generations keep their original limits,
+including Fedora 44 v2 and v3 with 1.11 and Pop v6 with 1.12.
 Updating COSMIC alone cannot change the policy in an installed generation.
 
 Startup still requires native interface checks, actual child-owned IPC

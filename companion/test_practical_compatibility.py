@@ -75,7 +75,7 @@ class Policy(unittest.TestCase):
         self.assertEqual(c.DEB_V6_POLICY['binary_sha256'], old['binary_sha256'])
         self.assertEqual(c.family(installed, policy=c.DEB_V6_POLICY)['family'], '1.12')
         for policy in c.POLICIES:
-            if policy not in (c.POLICY, c.DEB_V6_POLICY):
+            if policy not in (c.POLICY, c.DEB_V6_POLICY, c.FEDORA44_POLICY):
                 with self.subTest(policy=policy['id']), self.assertRaisesRegex(ValueError, 'unsupported_cosmic_family'):
                     c.family(installed, policy=policy)
         for panel, session in [('1.11.0', '1.12.0'), ('1.12.0', '1.11.0'),
@@ -87,7 +87,7 @@ class Policy(unittest.TestCase):
         patches = Path(__file__).parent / 'patches'
         for previous, current in ((c.DEB_V6_POLICY, c.POLICY),
                                   (c.FEDORA43_V3_POLICY, c.FEDORA43_POLICY),
-                                  (c.FEDORA44_V2_POLICY, c.FEDORA44_POLICY)):
+                                  (c.FEDORA44_V2_POLICY, c.FEDORA44_V3_POLICY)):
             self.assertEqual(previous['families'], current['families'])
             self.assertEqual(previous.get('platform'), current.get('platform'))
             for name, key in [('0001-dock-islands.patch', 'patch_sha256'),
