@@ -479,8 +479,8 @@
     },
     "startup_policy": {
       "const": {
-        "version": 6,
-        "id": "cosmic-1.10-1.11-1.12-startup-v6",
+        "version": 7,
+        "id": "cosmic-1.10-1.11-1.12-startup-v7",
         "families": [
           "1.10",
           "1.11",
@@ -489,12 +489,12 @@
         "assurance": "supported-family-probed-startup-not-hardware-qualification",
         "native_source": {
           "upstream": "ca20ce3185b3b4404f429d59d429c40b58a2ddef",
-          "patch_sha256": "9cc2f0c9a518f1d25b5f02822f1da3a1eff3a9cb21dc6aa3c850ff337c68bdde",
+          "patch_sha256": "f74397a0bec226f58e692b9efef6744ccf9ca1b77ee1b6d90d6a8c8c221b6cc7",
           "core_sha256": "181c76a7f9903a6e3212e123264d8503d26a3f2fccb681666256bc85ebe99546",
           "islands_sha256": "4428bc01b14ec266af1fd82735b0370a773b82c350ef6ebbedd9c2cec088be6c",
-          "penumbra_patch_sha256": "c65009b2b68854de092ea3f9b728b5ecb5a189490f816b60575916d85f70e9ae"
+          "penumbra_patch_sha256": "cd12418e77e137fdd4762706bcf974ecbc458bd612cddb1dce27c225c5eebfc8"
         },
-        "binary_sha256": "dd31de5c06e2585a3016b164da09ed615fec59301a5d33ef74e533cb97937584",
+        "binary_sha256": "9da8f2e5b579ad303a562a86eab1336c59a87e05f975c337e906aa87b38aea72",
         "protocol": 1,
         "runtime_probe": 1,
         "max_outputs": 32

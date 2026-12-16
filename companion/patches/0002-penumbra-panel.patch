@@ -547,7 +547,7 @@ index 0000000..dbdd099
 +    }
 +
 +    #[test]
-+    fn gap_suspends_the_gradient_even_when_maximizing_removes_the_gap() {
++    fn gap_still_suspends_the_gradient_while_maximized() {
 +        let saved = cosmic_panel_config::CosmicPanelConfig {
 +            anchor_gap: true,
 +            top_edge_gradient: Some(TopEdgeGradient::default()),
@@ -556,7 +556,7 @@ index 0000000..dbdd099
 +        assert!(saved.panel_gradient().is_none());
 +        let mut maximized = saved.clone();
 +        maximized.maximize();
-+        assert!(!maximized.anchor_gap);
++        assert!(maximized.anchor_gap);
 +        assert!(maximized.panel_gradient().is_none());
 +        let mut restored = saved;
 +        restored.anchor_gap = false;
@@ -1139,7 +1139,7 @@ index cf4df3c..02f0e75 100644
          }
      }
  }
-@@ -737,11 +793,29 @@ impl CosmicPanelConfig {
+@@ -737,10 +793,20 @@
          Config::new(&entry_name, VERSION)
      }
 
@@ -1154,19 +1154,10 @@ index cf4df3c..02f0e75 100644
 +    }
 +
      pub fn maximize(&mut self) {
-         if self.keep_style_on_maximize {
-             return;
+         // Maximizing can increase contrast, but must not move the applets,
+         // join the islands or stretch a compact dock across the output.
+-        if !self.keep_style_on_maximize {
++        if !self.keep_style_on_maximize && self.panel_gradient().is_none() {
+             self.opacity = 1.0;
          }
--        self.opacity = 1.0;
-+        // Maximizing removes the stock gap. Keep a gap-disabled gradient off
-+        // in this temporary configuration, and retain the user's opacity for
-+        // the gradient's maximize/restore fade.
-+        if self.anchor_gap {
-+            self.top_edge_gradient = None;
-+        }
-+        if self.panel_gradient().is_none() {
-+            self.opacity = 1.0;
-+        }
-         if self.autohide_enabled() {
-             return;
-         }
+     }

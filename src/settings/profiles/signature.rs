@@ -269,12 +269,37 @@ pub(super) enum Parts {
     Both(Option<Size>),
 }
 
+/// A cover illustrates horizontal bars. Keep side bars, hidden bars and
+/// unsupported configurations in the person's existing layout.
+pub(in crate::settings) fn can_shape_bar(bar: &PanelDraft) -> bool {
+    bar.installed() && bar.listed() && bar.anchor().known().is_some_and(|edge| edge.horizontal())
+}
+
+pub(in crate::settings) fn shape_for_cover(
+    bar: &PanelDraft,
+    style: &mut profiles::PanelLook,
+    islands_available: bool,
+) {
+    if !can_shape_bar(bar) {
+        return;
+    }
+    match bar.kind() {
+        PanelKind::Dock => cover_dock(style),
+        PanelKind::Panel => {
+            let groups = bar.islands().known().filter(|_| islands_available).cloned();
+            cover_panel(style, groups);
+        }
+    }
+}
+
 /// The same shapes are used by the cover renderer and the optional layout.
 /// No applet lists, display assignments, screen edges or visibility settings.
 pub(in crate::settings) fn cover_dock(dock: &mut profiles::PanelLook) {
     dock.extend = Some(false);
     dock.floating = Some(true);
     dock.margin = Some(9);
+    // Stock COSMIC also needs this to retain a compact floating silhouette.
+    dock.keep_style = Some(true);
 }
 
 pub(in crate::settings) fn cover_panel(
@@ -283,6 +308,7 @@ pub(in crate::settings) fn cover_panel(
 ) {
     panel.floating = Some(true);
     panel.margin = Some(6);
+    panel.keep_style = Some(true);
     panel.size = Some(PanelSize::XS);
     panel.padding = Some(1);
     panel.islands = islands.map(|mut groups| {
@@ -325,10 +351,7 @@ impl BarSpace {
             Anchor::Bottom => 3,
         };
         let mut shape = profiles::PanelLook::default();
-        match kind {
-            PanelKind::Dock => cover_dock(&mut shape),
-            PanelKind::Panel => cover_panel(&mut shape, None),
-        }
+        shape_for_cover(bar, &mut shape, false);
         let shaped = profiles::preview_panel_style(bar.clone(), &shape, false);
         let cover = Reservation::of(&shaped, name, before).map_or(planned, |(_, space)| space);
         Some(Self {
@@ -350,12 +373,10 @@ impl ProfilesEditor {
         if !self.included(domain) || !self.profile()?.has(domain) {
             return None;
         }
-        self.preview()?.bars.iter().find(|bar| {
-            bar.kind() == kind
-                && bar.installed()
-                && bar.listed()
-                && bar.anchor().known().is_some_and(|edge| edge.horizontal())
-        })
+        self.preview()?
+            .bars
+            .iter()
+            .find(|bar| bar.kind() == kind && can_shape_bar(bar))
     }
 
     pub fn offers_cover_bars(&self) -> bool {
@@ -418,16 +439,13 @@ impl ProfilesEditor {
         if !enabled {
             return;
         }
-        if self.cover_bar(PanelKind::Dock).is_some()
-            && let Some(dock) = &mut profile.dock
-        {
-            cover_dock(dock);
-        }
-        if let Some(bar) = self.cover_bar(PanelKind::Panel)
-            && let Some(panel) = &mut profile.panel
-        {
-            let islands = bar.islands().known().filter(|_| self.islands()).cloned();
-            cover_panel(panel, islands);
+        for (kind, style) in [
+            (PanelKind::Dock, &mut profile.dock),
+            (PanelKind::Panel, &mut profile.panel),
+        ] {
+            if let (Some(bar), Some(style)) = (self.cover_bar(kind), style) {
+                shape_for_cover(bar, style, self.islands());
+            }
         }
     }
     pub(in crate::settings) fn arrangement(&self) -> Option<Arrangement> {
@@ -694,7 +712,14 @@ mod tests {
             assert!(imported.widget_layout.is_some(), "{id}");
             assert_eq!(imported.widget_layout, profile.widget_layout, "{id}");
             assert_eq!(imported.wallpaper, profile.wallpaper, "{id}");
-            assert_eq!(imported.dock.unwrap().floating, Some(true), "{id}");
+            let dock = imported.dock.unwrap();
+            assert_eq!(dock.floating, Some(true), "{id}");
+            assert_eq!(dock.keep_style, Some(true), "{id}");
+            assert_eq!(
+                imported.panel.as_ref().unwrap().keep_style,
+                Some(true),
+                "{id}"
+            );
             let panel = imported.panel.unwrap().islands.unwrap();
             assert!(panel.enabled && panel.outputs.is_empty(), "{id}");
             assert_eq!(panel.placement, Placement::Together, "{id}");

@@ -14,9 +14,19 @@ Islands use native theme colors and opacity. The current release uses decorative
 
 The current `rounded_blur` capability is false. See [the decorative material notes](../docs/decorative-materials-025.md) for the rendering contract, including ordinary Standard bar layouts. The older [material integration contract](MATERIALS.md) describes historical 0.2.0 behavior.
 
+## Maximized windows
+
+The Islands host keeps each panel and dock at its configured length, gap,
+margin, corner radius and border width when windows maximize or return from
+fullscreen. **Keep style when maximized** also preserves transparency. A
+fullscreen application can still cover the bars, and auto-hide still works.
+Choosing a Compact or Islands shape in Settings or explicitly matching a
+desktop cover also sets COSMIC’s own style preference, so the shape survives
+when the stock panel is running.
+
 ## Compatibility and build
 
-The patch targets official cosmic-panel `ca20ce3185b3b4404f429d59d429c40b58a2ddef`. The Pop!_OS policy `cosmic-1.10-1.11-1.12-startup-v6` in `runtime_compatibility.py` allows a bounded startup attempt when panel and session match on 1.10, 1.11 or 1.12. Existing generations and Fedora packages retain their own policies. Packaging binds that policy, the native binary and the helper files into an immutable generation. The full historical exact-cohort catalog remains in source; current-policy packages carry its validated startup policy. See [the compatibility contract](../docs/COMPATIBILITY.md).
+The patch targets official cosmic-panel `ca20ce3185b3b4404f429d59d429c40b58a2ddef`. The Pop!_OS policy `cosmic-1.10-1.11-1.12-startup-v7` in `runtime_compatibility.py` allows a bounded startup attempt when panel and session match on 1.10, 1.11 or 1.12. Existing generations and Fedora packages retain their own policies. Packaging binds that policy, the native binary and the helper files into an immutable generation. The full historical exact-cohort catalog remains in source; current-policy packages carry its validated startup policy. See [the compatibility contract](../docs/COMPATIBILITY.md).
 
 Panel and session must share a supported family. Native loader/Wayland checks, configuration consistency and child-owned IPC readiness must pass; unknown families or failed checks select stock. Eligibility is not physical-hardware or full OS certification. New native binaries require fresh final-package acceptance rather than historical evidence. Halcyon and the companion retain separate libcosmic pins and lockfiles. The shared `dock-islands-core` crate contains only schema, IPC types and logical geometry.
 

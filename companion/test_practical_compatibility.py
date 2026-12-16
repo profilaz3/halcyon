@@ -1,5 +1,6 @@
 """Disposable real-procfs policy tests, NOT physical/native qualification."""
 import copy
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -70,16 +71,36 @@ class Policy(unittest.TestCase):
         old = next(p for p in c.POLICIES if p['id'] == 'cosmic-1.10-1.11-startup-v5')
         self.assertTrue(c.enabled({'startup_policy': old}))
         self.assertEqual(c.family(VERSIONS, policy=old)['family'], '1.11')
-        self.assertEqual(c.POLICY['native_source'], old['native_source'])
-        self.assertEqual(c.POLICY['binary_sha256'], old['binary_sha256'])
+        self.assertEqual(c.DEB_V6_POLICY['native_source'], old['native_source'])
+        self.assertEqual(c.DEB_V6_POLICY['binary_sha256'], old['binary_sha256'])
+        self.assertEqual(c.family(installed, policy=c.DEB_V6_POLICY)['family'], '1.12')
         for policy in c.POLICIES:
-            if policy != c.POLICY:
+            if policy not in (c.POLICY, c.DEB_V6_POLICY):
                 with self.subTest(policy=policy['id']), self.assertRaisesRegex(ValueError, 'unsupported_cosmic_family'):
                     c.family(installed, policy=policy)
         for panel, session in [('1.11.0', '1.12.0'), ('1.12.0', '1.11.0'),
                                ('1.13.0', '1.13.0'), ('1.120', '1.120'), ('1.12x', '1.12x')]:
             with self.subTest(panel=panel, session=session), self.assertRaisesRegex(ValueError, 'unsupported_cosmic_family'):
                 c.family({**installed, 'cosmic-panel': panel, 'cosmic-session': session}, policy=c.POLICY)
+
+    def test_geometry_builds_bind_both_patches_and_preserve_upgrade_generations(self):
+        patches = Path(__file__).parent / 'patches'
+        for previous, current in ((c.DEB_V6_POLICY, c.POLICY),
+                                  (c.FEDORA43_V3_POLICY, c.FEDORA43_POLICY),
+                                  (c.FEDORA44_V2_POLICY, c.FEDORA44_POLICY)):
+            self.assertEqual(previous['families'], current['families'])
+            self.assertEqual(previous.get('platform'), current.get('platform'))
+            for name, key in [('0001-dock-islands.patch', 'patch_sha256'),
+                              ('0002-penumbra-panel.patch', 'penumbra_patch_sha256')]:
+                digest = hashlib.sha256((patches / name).read_bytes()).hexdigest()
+                self.assertEqual(current['native_source'][key], digest)
+                self.assertNotEqual(previous['native_source'][key], digest)
+            for policy, other in [(previous, current), (current, previous)]:
+                manifest = dict(upstream=c.CONFIGURATION_SOURCE['upstream'], protocol=1,
+                                runtime_probe=1, binary_sha256=policy['binary_sha256'])
+                c.validate_bundle(manifest, {'startup_policy': policy})
+                with self.assertRaisesRegex(ValueError, 'startup_native_source_or_interface'):
+                    c.validate_bundle(manifest, {'startup_policy': other})
 
     def test_unknown_source_and_interface_never_inherit_family_permission(self):
         m=dict(upstream=c.CONFIGURATION_SOURCE['upstream'],binary_sha256=c.POLICY['binary_sha256'],runtime_probe=1,protocol=1)

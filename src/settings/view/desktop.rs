@@ -760,7 +760,7 @@ impl Settings {
         items.push(separator());
         items.push(self.desktop_switch(
             "Keep style when maximized",
-            "Otherwise the bar turns opaque and square",
+            "Keep the same transparency. On standard COSMIC, this also keeps the bar’s shape.",
             draft.keep_style(),
             Edit::KeepStyle,
         ));

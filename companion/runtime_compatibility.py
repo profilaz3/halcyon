@@ -25,16 +25,27 @@ DEB_V5_POLICY = dict(version=5, id='cosmic-1.10-1.11-startup-v5', families=['1.1
     protocol=1, runtime_probe=1, max_outputs=32)
 # The same pinned host passed its native Wayland probe and a nested
 # compositor exercise with Pop's 1.12 session. Only new bundles opt in.
-POLICY = dict(DEB_V5_POLICY, version=6, id='cosmic-1.10-1.11-1.12-startup-v6',
+DEB_V6_POLICY = dict(DEB_V5_POLICY, version=6, id='cosmic-1.10-1.11-1.12-startup-v6',
               families=['1.10', '1.11', '1.12'])
 # Separate native Fedora bytes, one policy per Fedora release. They grant
 # probed startup only.
-FEDORA43_POLICY = {**DEB_V5_POLICY, 'id':'fedora43-cosmic-1.10-1.11-startup-v3', 'families':['1.10','1.11'],
+FEDORA43_V3_POLICY = {**DEB_V5_POLICY, 'id':'fedora43-cosmic-1.10-1.11-startup-v3', 'families':['1.10','1.11'],
     'platform':{'id':'fedora','version':'43','architecture':'x86_64'},
     'binary_sha256':'95e8c8e5ebcf1927f503e04d45d28f4223eb24c44424f23ab4c9244197cb9ae4'}
-FEDORA44_POLICY = {**DEB_V5_POLICY, 'id':'fedora44-cosmic-1.11-startup-v2', 'families':['1.11'],
+FEDORA44_V2_POLICY = {**DEB_V5_POLICY, 'id':'fedora44-cosmic-1.11-startup-v2', 'families':['1.11'],
     'platform':{'id':'fedora','version':'44','architecture':'x86_64'},
     'binary_sha256':'eb763134b8161757bbe17f243c4a3d0a4d34df1b3e83b8a2f4d4794dcbcce069'}
+# Stable bar geometry and software redraws. Keep the previous manifests
+# readable for a staged upgrade, without admitting a cross-platform binary.
+SHAPED_SOURCE = dict(DEB_V6_POLICY['native_source'],
+    patch_sha256='f74397a0bec226f58e692b9efef6744ccf9ca1b77ee1b6d90d6a8c8c221b6cc7',
+    penumbra_patch_sha256='cd12418e77e137fdd4762706bcf974ecbc458bd612cddb1dce27c225c5eebfc8')
+POLICY = dict(DEB_V6_POLICY, version=7, id='cosmic-1.10-1.11-1.12-startup-v7',
+    native_source=SHAPED_SOURCE, binary_sha256='9da8f2e5b579ad303a562a86eab1336c59a87e05f975c337e906aa87b38aea72')
+FEDORA43_POLICY = dict(FEDORA43_V3_POLICY, version=7, id='fedora43-cosmic-1.10-1.11-startup-v4',
+    native_source=SHAPED_SOURCE, binary_sha256='fa51eb28df2c53500831497371bc1dddbf6800cc3849acc0a89d83009f3d4035')
+FEDORA44_POLICY = dict(FEDORA44_V2_POLICY, version=7, id='fedora44-cosmic-1.11-startup-v3',
+    native_source=SHAPED_SOURCE, binary_sha256='8cba78137fafa298450cacfd69a63d6ef9124548d1a63c3619b3e51e1c713c50')
 # Policies of published releases, unchanged, so a generation staged by an
 # installed 0.5.x package still verifies while an upgrade replaces it.
 PUBLISHED_POLICY = dict(DEB_V5_POLICY, version=4, id='cosmic-1.10-1.11-startup-v4',
@@ -48,7 +59,8 @@ PUBLISHED_FEDORA43_POLICY = {**FEDORA_POLICY, 'id':'fedora43-cosmic-1.10-1.11-st
 PUBLISHED_FEDORA44_POLICY = {**PUBLISHED_POLICY, 'id':'fedora44-cosmic-1.11-startup-v1', 'families':['1.11'],
     'platform':{'id':'fedora','version':'44','architecture':'x86_64'},
     'binary_sha256':'070e0684c9cdce957d3033012d8b9fdd1d899d98db68122d4698c42f1b11ac5d'}
-POLICIES = (POLICY, DEB_V5_POLICY, FEDORA43_POLICY, FEDORA44_POLICY,
+POLICIES = (POLICY, FEDORA43_POLICY, FEDORA44_POLICY,
+            DEB_V6_POLICY, DEB_V5_POLICY, FEDORA43_V3_POLICY, FEDORA44_V2_POLICY,
             PUBLISHED_POLICY, FEDORA_POLICY, PUBLISHED_FEDORA43_POLICY, PUBLISHED_FEDORA44_POLICY)
 CORE = ('cosmic-comp', 'cosmic-session', 'cosmic-settings-daemon')
 

@@ -2,12 +2,13 @@
 
 ## Supported-family startup
 
-The Pop!_OS policy v6 permits an Islands startup attempt on COSMIC **1.10, 1.11
+The Pop!_OS policy v7 permits an Islands startup attempt on COSMIC **1.10, 1.11
 and 1.12**. The panel and session must have the same major and minor versions.
 A successful probe on a 1.12 desktop establishes that the host can load and
 bind its Wayland interfaces there. Hardware coverage and complete login tests
-remain limited to the evidence recorded below. Fedora and previously staged
-generations retain their original policies, including the v5 limit of 1.11.
+remain limited to the evidence recorded below. The new Fedora 43 and 44
+builds retain their previous COSMIC family limits. Earlier generations are
+still recognized, including Pop v5 with its 1.11 limit and Pop v6 with 1.12.
 Updating COSMIC alone cannot change the policy in an installed generation.
 
 Startup still requires native interface checks, actual child-owned IPC
@@ -52,8 +53,8 @@ worker/Settings deadlines, and never starts, replaces or kills a host.
 Packages using this family startup policy contain the validated policy without
 the historical exact-cohort records. The complete historical catalog remains in
 the repository and corresponding source archive. This avoids parsing 25 MiB of
-historical attestation on each startup/status operation; the family policy,
-native binary pins, integrity checks and deadlines are unchanged. Packages with
+historical attestation on each startup or status operation. The smaller
+catalog retains the exact policy, binary pins and integrity checks. Packages with
 the legacy exact-cohort policy retain their complete catalog.
 
 ### COSMIC 1.12 desktop check
@@ -70,21 +71,50 @@ With the optional panel running, speckles appeared outside the Compact dock
 after moving it from a side to the top edge. With Settings closed, the
 installed host showed speckles on four of four moves. The stock dock and
 the Islands layout stayed clean.
-The [candidate redraw patch](../companion/candidates/compact-software-redraw.patch)
-clears the whole Compact bar on frames already requested by the software
-renderer. It adds no timer. Hardware rendering and full-length bars keep
-their existing damage tracking. All eight moves in the optimized candidate
-build were clean.
+The [Islands patch](../companion/patches/0001-dock-islands.patch) now clears
+the whole Compact bar on frames already requested by the software renderer.
+It adds no timer. Hardware rendering and full-length bars keep their existing
+damage tracking. To check for stale pixels, move the Compact dock from a side
+to the top and inspect the wallpaper on either side of the icons.
 
-To repeat the comparison, prepare two copies of the pinned source with
-`companion/build.py --prepare-only --with-penumbra`. Apply the candidate to
-one prepared tree with `patch -p1 --fuzz=0`. Use the same toolchain, build
-options and session settings. Put the panel at the top, alternate the
-Compact dock between a side and the top, and inspect the wallpaper on
-both sides of the icons.
-Repeat with Islands enabled and with the stock panel. The candidate stays
-outside the shipping patch set until a new native build has its own
-verified source, binary and package evidence.
+### Window state and native builds
+
+Maximizing a window may change contrast. It leaves both bars at their saved
+size, shape and position, even if the host starts while a window is maximized.
+To reproduce the comparison on a 1280 × 800 display, use a centered Islands
+panel, a Compact dock, rounded corners, gaps of 6 and 9 pixels, and turn
+**Keep style when maximized** off on both. Maximize a window, enter fullscreen,
+exit fullscreen and restore. Check the corners and empty margins after each
+transition. Repeat with the dock on each edge and with both bars grouped.
+
+The Pop build passed this comparison in a private COSMIC 1.12 session with
+software rendering. Fullscreen occupied the whole display. The panel and dock
+kept their original footprints on return. The normal and 150% scale checks
+also exercised Penumbra with real applets. The Fedora 43 and 44 builds passed
+the Wayland startup probe with each distribution’s own loader and libraries
+against that same compositor. This covers neither a Fedora desktop session
+nor hardware rendering. New final packages still need separate acceptance.
+
+For these three native builds, prepare the verified archive with
+`companion/build.py --prepare-only --with-penumbra` and Rust 1.93.0. Run
+`cargo vendor --locked --offline --versioned-dirs` against the prepared lock.
+Use isolated build roots with the source at `/src/panel`, vendored sources at
+`/src/vendor`, the matching Cargo source configuration in `/build/cargo` and
+the Rust toolchain at `/opt/rust`. Build on the target distribution.
+
+```sh
+cd /src/panel
+export CARGO_HOME=/build/cargo CARGO_TARGET_DIR=/build/target
+export PATH="/opt/rust/bin:/usr/bin:/bin"
+cargo build --locked --offline --release -p cosmic-panel-bin
+strip --strip-unneeded -o /build/cosmic-panel-islands /build/target/release/cosmic-panel
+sha256sum /build/cosmic-panel-islands
+```
+
+Verify the resulting binary and both source patch hashes against the
+platform policy in [runtime_compatibility.py](../companion/runtime_compatibility.py).
+Use the target distribution’s own strip tool. The Debian and Fedora tools
+can produce different bytes. Keep the RPM workflow’s original stripped ELF.
 
 ### Status and upgrades
 

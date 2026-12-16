@@ -874,7 +874,12 @@ impl DesktopEditor {
             Message::Size(size) => self.edit(|draft| draft.set_size(size)),
             Message::AutoHide(mode) => self.edit(|draft| draft.set_autohide(mode)),
             Message::Timing(timing, value) => self.edit(|draft| draft.set_timing(timing, value)),
-            Message::Floating(value) => self.edit(|draft| draft.set_floating(value)),
+            Message::Floating(value) => self.edit(|draft| {
+                if value {
+                    draft.set_keep_style(true);
+                }
+                draft.set_floating(value)
+            }),
             Message::Margin(value) => self.edit(|draft| draft.set_margin(value)),
             Message::Extend(value) => self.edit(|draft| draft.set_extend(value)),
             Message::Opacity(value) => self.edit(|draft| draft.set_opacity_percent(value)),
@@ -979,6 +984,10 @@ impl DesktopEditor {
                 self.edit(|d| {
                     if style != PanelStyle::Islands {
                         d.set_extend(style == PanelStyle::FullWidth);
+                    }
+                    if style != PanelStyle::FullWidth {
+                        // Keep the chosen shape on stock COSMIC and older hosts too.
+                        d.set_keep_style(true);
                     }
                     // The panel's edge-to-edge shape sits on the edge and its
                     // islands float; the dock keeps its own Floating choice.
@@ -1834,11 +1843,17 @@ mod tests {
         assert_eq!(editor.current().unwrap().extend(), Setting::Known(true));
         editor.update(Message::PanelStyle(PanelStyle::Islands));
         assert!(editor.current().unwrap().islands().known().unwrap().enabled);
+        assert_eq!(editor.current().unwrap().keep_style(), Setting::Known(true));
+        editor.update(Message::KeepStyle(false));
         editor.update(Message::PanelStyle(PanelStyle::Compact));
         let dock = editor.current().unwrap();
         assert!(!dock.islands().known().unwrap().enabled);
+        assert_eq!(dock.keep_style(), Setting::Known(true));
         assert_eq!(dock.extend(), Setting::Known(false));
         assert_eq!(dock.floating(), floating);
+        editor.update(Message::KeepStyle(false));
+        editor.update(Message::Floating(true));
+        assert_eq!(editor.current().unwrap().keep_style(), Setting::Known(true));
         // The panel: Compact keeps Floating, Full width sits on the edge.
         editor.update(Message::Select(PanelKind::Panel));
         editor.update(Message::PanelStyle(PanelStyle::Islands));
