@@ -303,26 +303,82 @@ const countText = r => `${fmt(r.value)} · ${fmt(r.count)}×`;
 const countCells = r => [r.name, fmt(r.value), fmt(r.count)];
 const detailsEmpty = body => empty(body, 'Shown once an installation on a version that sends these details reports.');
 
+// Always print counts alongside the visual proportions. There is no conversion
+// rate between GitHub file requests and installations sharing usage data.
+function releaseMetric(box, value, description, total, parts, note) {
+  const number = html('div', 'release-number');
+  number.append(html('strong', '', value), html('span', '', description));
+  const bar = html('div', 'release-bar'), key = html('div', 'release-key');
+  bar.setAttribute('aria-hidden', 'true');
+  for (const [amount, label, tone] of parts) {
+    if (amount && total) {
+      const fill = html('i', tone);
+      fill.style.width = (100 * amount / total) + '%';
+      bar.appendChild(fill);
+    }
+    const entry = html('span');
+    entry.append(html('i', tone), html('b', '', count(amount)), document.createTextNode(label));
+    key.appendChild(entry);
+  }
+  box.replaceChildren(number, bar, key, html('p', 'release-note', note));
+}
+
+function latestRelease() {
+  if (!$('c-latest')) return; // A cached page can briefly have the previous markup.
+  const latest = data.latest_release, w = seg().windows[state.range], a = w.adoption;
+  $('c-latest').hidden = !latest || !a;
+  if (!latest || !a) return; // Older cached summaries still support the journal.
+  const link = $('release-link');
+  link.textContent = 'Halcyon ' + latest.version + ' ↗';
+  link.href = 'https://github.com/profilaz3/halcyon/releases/tag/v' + encodeURIComponent(latest.version);
+  const stale = data.release_checked_at && data.release_checked_at.slice(0, 13) !== data.generated_at.slice(0, 13);
+  $('release-date').textContent = 'Released ' + fmtDay(latest.date) + (stale ? ' · GitHub refresh delayed' : '');
+  const period = !w.complete && data.history_start ? 'Since ' + fmtDay(data.history_start) : 'Last ' + state.range + ' days';
+  $('adoption-window').textContent = period + ' · ' + $('segment').selectedOptions[0].textContent;
+  const parts = [[a.upgraded, 'Upgraded', 'upgrade'], [a.first_seen, 'First seen on ' + latest.version, 'first']];
+  if (a.other) parts.push([a.other, 'Other history', 'other']);
+  const adoptionNote = !w.active ? 'No active installations reported with this filter.'
+    : !a.current ? 'No reports on this release yet. Daily reports can lag an update.'
+    : 'Based on the latest report from each active installation.';
+  releaseMetric($('adoption'), w.active ? pct(a.current / w.active) : '—',
+    count(a.current) + ' of ' + count(w.active) + ' active installations', w.active, parts, adoptionNote);
+
+  const d = data.installer_downloads;
+  $('package-table').replaceChildren();
+  if (!d || d.version !== latest.version) {
+    $('downloads').replaceChildren(html('p', 'release-note', 'Installer counts are unavailable for this release.'));
+    return;
+  }
+  const note = d.checks_incomplete ? 'Some checks are unverified. Unclassified downloads may include more automation.'
+    : 'Unclassified downloads can include bots, retries and automatic updates.';
+  releaseMetric($('downloads'), count(d.total), d.assets.length === 1 ? 'for one installer' : 'across ' + d.assets.length + ' installers', d.total,
+    [[d.checks, 'Release checks', 'checks'], [d.unclassified, 'Unclassified', 'unclassified']], note);
+  const breakdown = table(['Package', 'Total', 'Checks', 'Unclassified'],
+    d.assets.map(item => [item.label, count(item.total), count(item.checks), count(item.unclassified)]));
+  breakdown.querySelector('table').setAttribute('aria-label', 'GitHub installer downloads by package');
+  $('package-table').appendChild(breakdown);
+  if (stale) {
+    const asOf = new Date(d.checked_at).toLocaleString('en-GB', {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'UTC'});
+    $('downloads').appendChild(html('p', 'release-note', 'Last checked ' + asOf + ' UTC.'));
+  }
+}
+
 function kpis() {
   const s = seg(), w = s.windows[state.range];
   const tiles = [];
   const delta = (cur, prev) => prev ? cur / prev - 1 : null;
-  const partial = !w.complete && data.history_start ? `since ${fmtDay(data.history_start)}, when reporting began` : null;
+  const partial = !w.complete && data.history_start ? `Since ${fmtDay(data.history_start)}` : null;
   const currentDay = new Date().toISOString().slice(0, 10) === data.today;
   const allMethods = state.segment === 'all' ? '' : ' · all install methods';
-  tiles.push({label: `Active installations, last ${state.range} days`, value: fmt(w.active),
-    delta: delta(w.active, w.previous), vs: `previous ${state.range} days`, note: partial || 'not enough history to compare yet'});
+  tiles.push({label: `Active · ${state.range} days`, value: fmt(w.active),
+    delta: delta(w.active, w.previous), vs: `previous ${state.range} days`, note: partial || 'Distinct installations reporting'});
+  tiles.push({label: `New installations · ${state.range} days`, value: count(w.new),
+    delta: delta(w.new, w.previous_new), vs: `previous ${state.range} days`, note: 'First report in this period'});
   const lastDay = data.days.at(-1);
   tiles.push({label: currentDay ? 'Active yesterday' : 'Last completed day', value: s.yesterday === null ? 'n/a' : fmt(s.yesterday),
-    delta: s.week_earlier ? delta(s.yesterday, s.week_earlier) : null, vs: 'the same day a week earlier', note: lastDay ? `${fmtDay(lastDay)} · full UTC day` : 'No completed day yet'});
-  tiles.push({label: `New, last ${state.range} days`, value: fmt(w.new), delta: delta(w.new, w.previous_new), vs: `previous ${state.range} days`,
-    note: 'first report received in this period'});
-  tiles.push({label: 'Still active after 4 weeks', value: data.retention_4w === null ? 'n/a' : pct(data.retention_4w), delta: null,
-    note: (data.retention_4w === null ? 'needs five complete weeks of data' : 'of new installations, reporting in their fifth week') + allMethods});
-  const baseline = data.latest_release && data.latest_release.version === data.since_version;
-  tiles.push({label: 'On the latest version', value: s.latest_share === null ? 'n/a' : pct(s.latest_share), delta: null,
-    note: baseline ? `counting starts at ${data.since_version}; shown from the next release`
-      : data.latest_release ? `${data.latest_release.version}, released ${fmtDay(data.latest_release.date)}; last 7 days` : 'no release data yet'});
+    delta: s.week_earlier ? delta(s.yesterday, s.week_earlier) : null, vs: 'one week earlier', note: lastDay ? `${fmtDay(lastDay)} · full UTC day` : 'No completed day yet'});
+  tiles.push({label: '4-week retention', value: data.retention_4w === null ? 'n/a' : pct(data.retention_4w), delta: null,
+    note: (data.retention_4w === null ? 'Needs five complete weeks' : 'Active again in week five') + allMethods});
   const sharing = data.sharing, seen = sharing ? sharing.on + sharing.off : 0;
   tiles.push({label: 'Turned sharing off', value: seen ? pct(sharing.off / seen) : 'n/a', delta: null,
     note: (seen ? `${fmt(sharing.off)} of ${fmt(seen)} installations seen in 90 days` : 'no choices received yet') + allMethods});
@@ -350,7 +406,7 @@ const renderers = {
     picker.replaceChildren();
     for (let i = latest; i >= 0; i--) {
       const day = days[i], releases = day.releases.map(version => 'v' + version).join(', ');
-      const option = html('option', '', fmtDay(day.date) + (day.partial ? ' · partial' : '') + (releases ? ' · ' + releases : ''));
+      const option = html('option', '', fmtDay(day.date) + (releases ? ' · ' + releases : day.partial ? ' · partial' : ''));
       option.value = day.date;
       picker.appendChild(option);
     }
@@ -642,6 +698,7 @@ const renderers = {
 
 function renderAll() {
   if (!data) return;
+  latestRelease();
   kpis();
   for (const [id, fn] of Object.entries(renderers)) {
     const card = $(id), body = card.querySelector('.body');
@@ -707,10 +764,12 @@ async function refresh() {
     if (!response.ok) throw new Error(response.status === 503 ? 'The first numbers are being prepared. Check back within the hour.' : 'Could not load the numbers.');
     const summary = await response.json();
     if (!data || data.generated_at !== summary.generated_at) {
+      const initial = !data;
       data = summary;
       $('content').hidden = false;
       updateFilters();
       renderAll();
+      if (initial && location.hash === '#c-latest') $('c-latest')?.scrollIntoView();
     } else { kpis(); refreshJournalDate?.(); }
     const {current, delayed} = snapshotState(data);
     const status = $('status');

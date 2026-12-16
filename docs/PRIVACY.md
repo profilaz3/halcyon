@@ -240,6 +240,14 @@ installation's latest report. No installation token, hash or per-installation
 record is published. Counts are published exactly, without a minimum group
 size, so a group of one installation is visible as 1.
 
+The [latest release](https://halcyon-reports.profilaz3.workers.dev/#c-latest)
+shows how many active installations first reported on that version or previously
+reported an older one. It uses the same daily reports. Separately, the collector
+reads public GitHub download counters and publishing metadata to subtract known
+release checks. It sends no installation data to GitHub and never links a file
+request to an installation. Unclassified requests can include automated updates,
+bots and retries.
+
 ## Status, counts and retention after the collector upgrade
 
 The statistics use the existing daily reports; the move to Cloudflare added no

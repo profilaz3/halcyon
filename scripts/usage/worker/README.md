@@ -29,6 +29,59 @@ the selected install method that day. Only completed dates available for both
 releases can be compared. The separate time-to-half milestone includes
 installations running newer versions and covers all install methods.
 
+## How to read the latest release
+
+The [release card](https://halcyon-reports.profilaz3.workers.dev/#c-latest)
+uses two independent sources. There is no way to match a download to an
+installation or determine how many individual people downloaded a file.
+
+- **New installations** counts first activity reports in the selected period
+  across all versions. A reinstall or enabling sharing later can produce a
+  first report. The journal also breaks this out by day, including today.
+- **Release adoption** uses the latest report per active installation in the
+  selected 7, 30 or 90 days, grouped by its latest install method. The numerator
+  requires the exact stable version and excludes reports received before
+  publication. An earlier, lower version is evidence of an upgrade. A first
+  report on this version counts as first seen here. Other histories stay
+  separate. The JSON field is `by_segment[method].windows[days].adoption`.
+  The older `latest_share` field keeps its seven-day, version-or-newer semantics.
+- **GitHub downloads** counts the latest release's main DEB and Fedora RPMs
+  since publication. The usage filters do not apply to these counters. APT
+  serves packages separately. DNF can fetch the RPMs from GitHub. The
+  `installer_downloads` field is null when counters are unavailable.
+
+### Verification deductions
+
+The Worker only reads public metadata. It uses [GitHub release asset counters](https://docs.github.com/en/rest/releases/assets)
+and checks [successful publisher runs](https://github.com/profilaz3/halcyon/actions/workflows/apt-publish.yml)
+against the distribution manifest at each run's commit. The
+[prepare step](../../apt/live.py) fetches each pinned package once. The
+[RPM staging step](../../rpm/distribution.py) fetches each version 3 RPM
+again. The Worker checks the published RPM manifest against the pinned digest
+before crediting that extra request. Run IDs prevent repeat deductions. Replaced
+assets get new IDs and start fresh.
+
+The audited [0.9.0 release](https://github.com/profilaz3/halcyon/releases/tag/v0.9.0)
+provides the initial receipts in `src/downloads.js`. Only the successful
+attempt of [run 49866608141](https://github.com/profilaz3/halcyon/actions/runs/49866608141)
+is included. The first attempt timed out without a per-file log.
+
+| Verified request | Main DEB | Fedora 43 | Fedora 44 |
+| --- | ---: | ---: | ---: |
+| Published asset hash check | 1 | 1 | 1 |
+| Local RPM staging and staged DNF test | 0 | 2 | 2 |
+| Successful publisher run | 1 | 2 | 2 |
+| Public RPM verification and DNF test | 0 | 2 | 2 |
+| Total | 2 | 7 | 7 |
+
+Only add manual receipts backed by release evidence. Do not carry those totals
+forward to later versions. **Unclassified** is the remaining request count
+after verified deductions, including any unobserved checks, bots and retries.
+A release API outage keeps the previous snapshot and timestamp. The Worker
+processes up to 30 recent successful runs and four new commits per refresh.
+An unavailable proof, gap in run history or counter lag sets
+`checks_incomplete`. No schedule-based estimate is subtracted.
+
 ## Data
 
 `migrations/0001_initial.sql` defines five tables; `0002_features.sql` adds the schema 6 feature snapshot to `activity` and `0003_details.sql` the schema 7 details:
@@ -36,14 +89,15 @@ installations running newer versions and covers all install methods.
 - `installations`: one row per SHA-256 hashed token: reporting choice, first-use facts, latest activity.
 - `activity`: at most one row per installation and UTC day (version, package format, update channel, feature snapshot and schema 7 details as canonical JSON).
 - `daily`: anonymous totals per completed day, install method, metric and version, plus per-feature totals. Kept indefinitely.
-- `releases`, `meta`: GitHub release dates, the rollup watermark and the published summary.
+- `releases`, `meta`: GitHub release dates, public verification receipts, the rollup watermark and the published summary.
 
 Retention matches [PRIVACY.md](../../../docs/PRIVACY.md): activity older than 90
 days is deleted, opted-out rows expire 90 days after the status receipt,
 enabled rows 90 days after their last activity or choice, and old choice
 timestamps are cleared. Turning reporting off deletes that installation's
 activity immediately. The hourly cron applies retention, freezes completed days
-into `daily`, refreshes release dates once a day and rebuilds the summary.
+into `daily`, refreshes release and download metadata and rebuilds the summary.
+The first refresh of each UTC day also checks older releases.
 
 Publishing rules (`src/stats.js`): no identifier leaves the database. Every
 other count is published exactly, however small: countries, versions, install

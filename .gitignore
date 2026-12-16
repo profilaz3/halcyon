@@ -26,6 +26,7 @@ __pycache__/
 /packaging/licenses/MAGNIFYING_DOCK_LICENSES.txt
 
 # Credentials and local configuration never belong in the repository.
+/scripts/usage/worker/.wrangler/
 google-calendar-client.json
 *.secret
 .env

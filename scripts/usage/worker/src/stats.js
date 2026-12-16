@@ -4,6 +4,7 @@
 
 import {RETENTION_DAYS, WIDGETS, applyRetention, dayOf, isoDay} from './report.js';
 import {detailsSummary} from './details.js';
+import {REPO, installerSnapshot, metadata} from './downloads.js';
 
 export const FORMATS = ['deb', 'rpm', 'source', 'unknown'];
 export const SEGMENT_NAMES = {
@@ -39,7 +40,7 @@ const weekStart = week => week * 7 - 3;
 export async function loadActivity(db, fromDay) {
   const {results} = await db.prepare(`SELECT i.rowid AS n, a.day AS day, a.version AS version,
       a.package_format AS format, a.update_channel AS channel, a.features AS features, a.details AS details,
-      i.first_seen_day AS first, i.country AS country
+      i.first_seen_day AS first, i.first_version AS firstVersion, a.received_at AS received, i.country AS country
     FROM activity a JOIN installations i ON i.id = a.id
     WHERE a.day >= ? AND i.status = 'enabled' ORDER BY a.day`).bind(fromDay).all();
   return results;
@@ -140,24 +141,32 @@ async function getMeta(db, key) {
 const setMeta = (db, key, value) => db.prepare(`INSERT INTO meta (key, value) VALUES (?1, ?2)
   ON CONFLICT (key) DO UPDATE SET value = excluded.value`).bind(key, value);
 
-export async function refreshReleases(db, fetchImpl, today) {
-  if (await getMeta(db, 'releases_checked') === String(today)) return;
+export async function refreshReleases(db, fetchImpl, now) {
+  const previous = JSON.parse(await getMeta(db, 'release_feed'));
+  const checked = now.toISOString();
+  if (previous?.checked_at?.slice(0, 13) === checked.slice(0, 13)) return previous;
   try {
-    const response = await fetchImpl('https://api.github.com/repos/profilaz3/halcyon/releases?per_page=30', {
-      headers: {'User-Agent': 'halcyon-reports', 'Accept': 'application/vnd.github+json'},
-    });
-    if (!response.ok) return;
-    const list = await response.json();
-    const rows = list.filter(r => !r.draft && !r.prerelease && /^v?\d+\.\d+\.\d+$/.test(r.tag_name) && r.published_at)
-      .map(r => [r.tag_name.replace(/^v/, ''), dayOf(new Date(r.published_at))]);
+    // Refresh the history daily, and the smaller recent page between runs.
+    const size = previous?.checked_at?.slice(0, 10) === checked.slice(0, 10) ? 5 : 30;
+    const list = await (await metadata(fetchImpl, REPO + '/releases?per_page=' + size)).json();
+    const stable = list.filter(r => !r.draft && !r.prerelease && /^v?\d+\.\d+\.\d+$/.test(r.tag_name)
+        && Date.parse(r.published_at) <= now.getTime())
+      .sort((a, b) => compareVersions(b.tag_name.replace(/^v/, ''), a.tag_name.replace(/^v/, '')));
+    if (!stable.length) return previous;
+    const rows = stable.map(r => [r.tag_name.replace(/^v/, ''), dayOf(new Date(r.published_at))]);
+    const latest = stable[0];
+    const downloads = await installerSnapshot(latest, previous?.downloads, now, fetchImpl);
+    const feed = {version: rows[0][0], published_at: latest.published_at, checked_at: checked, downloads};
     await db.batch([
       db.prepare(`INSERT INTO releases (version, published_day)
         SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?) WHERE true
         ON CONFLICT (version) DO UPDATE SET published_day = excluded.published_day`).bind(JSON.stringify(rows)),
-      setMeta(db, 'releases_checked', String(today)),
+      setMeta(db, 'release_feed', JSON.stringify(feed)),
     ]);
+    return feed;
   } catch (_) {
-    // Release markers are decoration; a GitHub outage must not stop rollups.
+    // A GitHub outage must never block usage reports or erase the last snapshot.
+    return previous;
   }
 }
 
@@ -165,7 +174,7 @@ export async function refreshReleases(db, fetchImpl, today) {
 export async function maintain(db, now, {fetchImpl = fetch, since = DIRECT_SINCE} = {}) {
   const today = dayOf(now), oldest = today - RETENTION_DAYS + 1;
   await applyRetention(db, now);
-  await refreshReleases(db, fetchImpl, today);
+  const feed = await refreshReleases(db, fetchImpl, now);
   // Nothing before the first direct release counts, even a pre-release build.
   const released = await db.prepare('SELECT published_day FROM releases WHERE version = ?').bind(since).first('published_day');
   const floor = Math.max(oldest, released ?? oldest);
@@ -191,7 +200,7 @@ export async function maintain(db, now, {fetchImpl = fetch, since = DIRECT_SINCE
   // Choices of installations last seen on an older version stay out too;
   // one that turned sharing off before ever reporting has no version and counts.
   const direct = statuses.filter(s => s.version === null || isDirect(s.version, since));
-  const summary = buildSummary({rows, daily, releases, statuses: direct, now, since});
+  const summary = buildSummary({rows, daily, releases, statuses: direct, now, since, feed});
   await setMeta(db, 'summary', JSON.stringify(summary)).run();
   return summary;
 }
@@ -208,7 +217,7 @@ const COUNTRY_NAMES = (() => {
 })();
 const countryName = code => code === 'unknown' ? 'Unknown' : (COUNTRY_NAMES?.of(code) || code);
 
-export function buildSummary({rows, daily, releases, statuses, now, since = DIRECT_SINCE}) {
+export function buildSummary({rows, daily, releases, statuses, now, since = DIRECT_SINCE, feed = null}) {
   const today = dayOf(now), yesterday = today - 1, oldest = today - RETENTION_DAYS + 1;
   const activeDays = [...new Set(daily.filter(r => r.segment === 'all' && r.metric === 'active' && r.value > 0).map(r => r.day))];
   const historyStart = activeDays.length ? Math.min(...activeDays) : null;
@@ -218,23 +227,58 @@ export function buildSummary({rows, daily, releases, statuses, now, since = DIRE
   // First day covered by complete raw activity: windows before it are unknown.
   const rawStart = Math.max(oldest, historyStart ?? today);
 
-  const latestFormat = new Map();
-  for (const r of rows) latestFormat.set(r.n, r.format);
+  const lastReport = new Map();
+  for (const r of rows) lastReport.set(r.n, r);
   const inSegment = (segment, r) => segment === 'all' || r.format === segment;
   const installsIn = (segment, from, to) => {
     const ids = new Set();
-    for (const r of rows) if (r.day >= from && r.day <= to && (segment === 'all' || latestFormat.get(r.n) === segment)) ids.add(r.n);
+    for (const r of rows) if (r.day >= from && r.day <= to && (segment === 'all' || lastReport.get(r.n).format === segment)) ids.add(r.n);
     return ids;
   };
 
   const releaseList = releases.map(r => ({version: r.version, day: r.published_day}))
     .sort((a, b) => compareVersions(b.version, a.version));
   const latestRelease = releaseList[0] || null;
+  const source = feed && feed.version === latestRelease?.version ? feed : null;
+  // The most recent report wins, including a rollback or a change of package
+  // format. Compare exact versions, excluding pre-launch tests and newer builds.
+  const adopters = new Map();
+  if (latestRelease) {
+    const version = latestRelease.version;
+    const published = source && Date.parse(source.published_at);
+    const older = new Set();
+    for (const r of rows) {
+      if (r.version && r.version !== version && lastReport.get(r.n).version === version
+        && !older.has(r.n) && compareVersions(r.version, version) < 0) older.add(r.n);
+    }
+    for (const [id, r] of lastReport) {
+      if (r.version !== version || r.day < latestRelease.day
+        || (r.day === latestRelease.day && published && r.received && Date.parse(r.received) < published)) continue;
+      // The stored first version survives same-day replacements and the
+      // 90-day activity window. Never infer an upgrade from a missing day.
+      const first = r.firstVersion ?? (r.first === r.day ? r.version : null);
+      if (first === version) adopters.set(id, 'first_seen');
+      else if ((first && compareVersions(first, version) < 0) || older.has(id)) adopters.set(id, 'upgraded');
+      else adopters.set(id, 'other');
+    }
+  }
+  const adoptionIn = ids => {
+    if (!latestRelease) return null;
+    const counts = {current: 0, upgraded: 0, first_seen: 0, other: 0};
+    for (const id of ids) {
+      const category = adopters.get(id);
+      if (category) { counts.current++; counts[category]++; }
+    }
+    return counts;
+  };
 
   // Install method over the last 28 days decides which filters are offered.
   const recent = installsIn('all', today - 27, today);
   const formatCounts = new Map();
-  for (const n of recent) formatCounts.set(latestFormat.get(n), (formatCounts.get(latestFormat.get(n)) || 0) + 1);
+  for (const n of recent) {
+    const {format} = lastReport.get(n);
+    formatCounts.set(format, (formatCounts.get(format) || 0) + 1);
+  }
   const segments = ['all', ...FORMATS.filter(f => formatCounts.get(f))];
 
   const bySegment = {};
@@ -265,12 +309,12 @@ export function buildSummary({rows, daily, releases, statuses, now, since = DIRE
       const fresh = n => [...n].length;
       const newIn = (a, b) => {
         const ids = new Set();
-        for (const r of rows) if (r.first !== null && r.first >= a && r.first <= b && r.day === r.first && (segment === 'all' || latestFormat.get(r.n) === segment)) ids.add(r.n);
+        for (const r of rows) if (r.first !== null && r.first >= a && r.first <= b && r.day === r.first && (segment === 'all' || lastReport.get(r.n).format === segment)) ids.add(r.n);
         return ids.size;
       };
       const complete = from >= rawStart, prevComplete = prevFrom >= rawStart;
       windows[size] = {
-        active: fresh(current), complete,
+        active: fresh(current), complete, adoption: adoptionIn(current),
         previous: prevComplete ? installsIn(segment, prevFrom, from - 1).size : null,
         new: newIn(from, today), previous_new: prevComplete ? newIn(prevFrom, from - 1) : null,
       };
@@ -290,7 +334,7 @@ export function buildSummary({rows, daily, releases, statuses, now, since = DIRE
       channels.set(r.n, [r.format, r.channel]);
     }
     const tally = map => { const t = new Map(); for (const v of map.values()) t.set(v, (t.get(v) || 0) + 1); return t; };
-    for (const n of window28) method.set(n, latestFormat.get(n));
+    for (const n of window28) method.set(n, lastReport.get(n).format);
     let updates = null;
     const packaged = [...channels.values()].filter(([f]) => f === 'deb' || f === 'rpm');
     if (packaged.length) {
@@ -378,6 +422,8 @@ export function buildSummary({rows, daily, releases, statuses, now, since = DIRE
     days: days.map(isoDay),
     segments: segments.map(id => ({id, name: SEGMENT_NAMES[id]})),
     latest_release: latestRelease && {version: latestRelease.version, date: isoDay(latestRelease.day)},
+    release_checked_at: source?.checked_at ?? null,
+    installer_downloads: source?.downloads?.snapshot ?? null,
     releases: releaseStats,
     by_segment: bySegment,
     cohorts,
