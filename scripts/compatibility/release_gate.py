@@ -15,6 +15,11 @@ from version_policy import verify_main_package
 # deliberately independent of distribution.json and candidate-supplied policy.
 # New artifacts must pass verify() with the current policy and fresh approval.
 PUBLISHED_RELEASES = {
+    '61313c0312c4d09fb6a2fb9365c80b9bda8e0ba6730b8d8c29f2bea2a9b26e50': {
+        'release': '0.9.0',
+        'policy': 'cosmic-1.10-1.11-1.12-startup-v7',
+        'approval_sha256': 'ddc99301415a28695486a64c8b8d12b63e02344b908449bee0a33c450f853d52',
+    },
     'efa90c616031367813d6ff89c63aa13ced94ac4baea7a39e2eb51367ff645cf0': {
         'release': '0.8.5',
         'policy': 'cosmic-1.10-1.11-startup-v5',
