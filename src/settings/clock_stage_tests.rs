@@ -1042,9 +1042,8 @@ fn clock_stage_corner_resizes_the_clock_as_one_undo_step() {
                 native
                     .text_all(
                         app.settings_view(),
-                        "Drag the clock to move it, or drag its corner to resize. \
-                         With the keyboard, Tab selects the clock, arrow keys move it, \
-                         + and − resize it, and Esc cancels a drag."
+                        "Drag the clock to move it or its bottom-right corner to resize. Esc cancels a drag.\n\
+                         Tab selects the clock. Arrow keys move it. + and − resize it."
                     )
                     .len(),
                 1

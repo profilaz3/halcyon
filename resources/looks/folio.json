@@ -1,0 +1,51 @@
+{
+  "format": "desktop-cards-profile",
+  "version": 26,
+  "name": "Folio",
+  "description": "Olive ink, ivory paper and a quiet space for writing.",
+  "dock": {
+    "background": "Light",
+    "opacity": 0.91
+  },
+  "panel": {
+    "background": "Light",
+    "opacity": 0.94
+  },
+  "wallpaper": {
+    "background": {
+      "source": { "bundled": "folio" },
+      "fit": "fill"
+    }
+  },
+  "widget_style": {
+    "theme": "teal",
+    "appearance": {
+      "family": "paper",
+      "accent": [78, 96, 23],
+      "color_source": "custom",
+      "color_policy": "custom",
+      "wallpaper_colors": false,
+      "wallpaper_light": true,
+      "surface": "panel",
+      "opacity": 100,
+      "corner_radius": 16,
+      "border_opacity": 19
+    }
+  },
+  "appearance": {
+    "dark": {
+      "accent": "#CEE38F",
+      "background": "#1C2017",
+      "primary": "#262E20",
+      "secondary": "#36402C",
+      "outline": "#97A674"
+    },
+    "light": {
+      "accent": "#4E6017",
+      "background": "#FBF8EC",
+      "primary": "#F2EFDD",
+      "secondary": "#E6E4CF",
+      "outline": "#747B51"
+    }
+  }
+}

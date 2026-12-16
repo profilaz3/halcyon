@@ -1,6 +1,7 @@
 //! First-run setup with native, opaque theme-aware cards and controls.
 //! Illustrations are local samples; the existing wizard owns apply and rollback.
 use super::*;
+mod first_impression;
 mod widget_pages;
 use crate::desktop::panels::{AutoHide, PanelDraft, PanelKind};
 use crate::desktop::profiles::Preset;
@@ -11,11 +12,10 @@ const INK: Color = Color::from_rgb(0.95, 0.95, 1.);
 const SOFT: Color = Color::from_rgb(0.72, 0.72, 0.84);
 const LAVENDER: Color = Color::from_rgb(0.69, 0.63, 1.);
 const PRIMARY: Color = Color::from_rgb(0.60, 0.53, 0.98);
-const CARD: Color = Color::from_rgba(0.06, 0.07, 0.16, 0.84);
 const TILE: Color = Color::from_rgba(1., 1., 1., 0.05);
 const EDGE: Color = Color::from_rgba(1., 1., 1., 0.12);
-/// The step card's widest; the window's sides show the backdrop.
-const CARD_WIDTH: f32 = 1100.;
+/// Keep the action row close to the preview on large and portrait screens.
+const CARD_HEIGHT: f32 = 824.;
 /// One caption under every step's preview.
 const CAPTION: &str = "Preview with your choices";
 const DANGER: Color = Color::from_rgb(0.96, 0.58, 0.54);
@@ -25,13 +25,13 @@ fn go(message: Step) -> Message {
 }
 
 /// A wizard background, decoded once.
-fn backdrop(welcome: bool) -> Option<Handle> {
+pub(super) fn backdrop(welcome: bool) -> Option<Handle> {
     static WELCOME: std::sync::OnceLock<Option<Handle>> = std::sync::OnceLock::new();
     static BACKDROP: std::sync::OnceLock<Option<Handle>> = std::sync::OnceLock::new();
     let (cache, bytes): (_, &[u8]) = if welcome {
         (
             &WELCOME,
-            include_bytes!("../../../assets/wizard/welcome.jpg"),
+            include_bytes!("../../../assets/previews/halcyon-wing-welcome.jpg"),
         )
     } else {
         (
@@ -43,7 +43,9 @@ fn backdrop(welcome: bool) -> Option<Handle> {
         .get_or_init(|| {
             let image =
                 image::load_from_memory_with_format(bytes, image::ImageFormat::Jpeg).ok()?;
-            let rgba = image.to_rgba8();
+            // Keep the first upload within Iced's synchronous image budget.
+            // A welcome screen must not wait for a pointer event to appear.
+            let rgba = image.thumbnail(912, 570).into_rgba8();
             Some(Handle::from_rgba(
                 rgba.width(),
                 rgba.height(),
@@ -90,9 +92,7 @@ fn fill_box<'a>(
     radius: f32,
 ) -> cosmic::widget::Container<'a, Message, cosmic::Theme> {
     container(content).class(cosmic::theme::Container::custom(move |theme| {
-        let color = if color == CARD {
-            theme.cosmic().background(theme.transparent).base.into()
-        } else if color == TILE {
+        let color = if color == TILE {
             theme.current_container().component.base.into()
         } else if color == PRIMARY || color == LAVENDER {
             theme.cosmic().accent.base.into()
@@ -175,9 +175,9 @@ fn picked<'a>(selected: bool) -> Element<'a, Message> {
         icon::from_name("object-select-symbolic")
             .size(12)
             .icon()
-            .class(cosmic::theme::Svg::custom(|_| {
+            .class(cosmic::theme::Svg::custom(|theme| {
                 cosmic::iced::widget::svg::Style {
-                    color: Some(Color::from_rgb(0.04, 0.05, 0.1)),
+                    color: Some(theme.cosmic().on_accent_color().into()),
                 }
             })),
     )
@@ -213,11 +213,13 @@ fn picker<'a>(
             } else {
                 MUTED
             };
-            button::custom(label(title, 12., ink))
+            let corner = choices::corner(message.as_ref());
+            button::custom(choices::option(title, ink, corner))
+                .name(title)
                 .id(cosmic::widget::Id::new(id))
                 .class(nav_style(selected, accent))
                 .selected(selected)
-                .padding([6, 10])
+                .padding([6, if corner.is_some() { 5 } else { 10 }])
                 .on_press_maybe(message)
                 .into()
         })
@@ -243,39 +245,20 @@ fn wizard_dock_summary(bars: Bars) -> String {
     if bars.floating {
         parts.push("Floating".into());
     }
-    parts.push(
-        if bars.hides {
-            AutoHide::OnOverlap
-        } else {
-            AutoHide::Never
-        }
-        .title()
-        .into(),
-    );
+    parts.push(bars.visibility.title().into());
     parts.join(" · ")
 }
 
 impl Settings {
-    /// The panel's shape when it isn't Islands, as Shape on the Panel page
-    /// names it. Setup keeps whichever the panel has.
-    fn wizard_bar_shape(&self) -> &'static str {
-        let panel = self.desktop.draft(PanelKind::Panel);
-        let vertical = panel
-            .and_then(|draft| draft.anchor().known().copied())
-            .is_some_and(|anchor| !anchor.horizontal());
-        match panel.and_then(|draft| draft.extend().known().copied()) {
-            Some(false) => "Compact",
-            _ if vertical => "Full height",
-            _ => "Full width",
-        }
-    }
-
     fn wizard_host_summary(&self) -> &'static str {
         match self.panel_host() {
             Host::Running => {
                 "The Islands panel is running. Your floating groups can appear in this session."
             }
             Host::SignIn => "The Islands panel is ready. Sign out and back in when convenient.",
+            Host::Restoring => {
+                "COSMIC starts at your next sign-in. Your Islands layout will stay saved."
+            }
             Host::Switch => {
                 "Setup saves the layout. On the final screen, switch to the Islands panel to use it at your next sign-in."
             }
@@ -289,13 +272,14 @@ impl Settings {
     }
 
     /// The panel as setup would leave it.
-    fn wizard_panel_summary(&self, bars: Bars) -> String {
+    fn wizard_panel_summary(&self, wizard: &Wizard) -> String {
+        let bars = wizard.bars;
         format!(
             "{} · {} corners",
             if bars.islands {
                 "Islands"
             } else {
-                self.wizard_bar_shape()
+                wizard.panel_span
             },
             bars.panel_shape.title()
         )
@@ -306,10 +290,8 @@ impl Settings {
         use crate::desktop::islands::Installation;
         let installation = &self.desktop.islands.installation;
         let missing = !installation.installed() && !matches!(installation, Installation::Pending);
-        let caption = if installation.installed() {
-            "Available after you sign out and back in."
-        } else if missing {
-            "Needs the Islands panel, which isn’t installed."
+        let caption = if missing {
+            "The Islands panel isn’t installed."
         } else {
             "Checking for the Islands panel…"
         };
@@ -335,8 +317,8 @@ impl Settings {
         column::with_children(parts).spacing(4).into()
     }
 
-    /// The width inside the step card, beside its scroll bar.
-    /// The tallest a step's preview gets; every step shares it.
+    /// Keep the preview at the display aspect ratio as the sheet grows.
+    /// The inspector shares its widths with the Scene layout.
     fn wizard_preview_height(&self) -> f32 {
         let inner = self.wizard_inner_width();
         let left = inner - (inner * 0.40).clamp(340., 420.) - 16.;
@@ -347,28 +329,63 @@ impl Settings {
                 w.widget_plan(&self.config).snapshot.screen
             });
         (left * screen[1] / screen[0].max(1.))
-            .min((self.window.height - 300.).clamp(150., 340.))
+            .min((self.window.height - 300.).clamp(150., 420.))
             .floor()
     }
 
+    /// Vertical padding inside and outside the setup sheet.
+    fn wizard_padding(&self) -> (u16, u16) {
+        if self.window.height < 680. {
+            (8, 6)
+        } else {
+            (16, 16)
+        }
+    }
+
+    /// Window resize events include the COSMIC title bar. The sheet is also
+    /// capped when maximized, so its content gets only the remaining space.
+    fn wizard_inner_height(&self) -> f32 {
+        let (inner, outer) = self.wizard_padding();
+        let sheet = (self.window.height - 48. - 2. * f32::from(outer)).min(CARD_HEIGHT);
+        sheet - 2. * f32::from(inner)
+    }
+
+    fn compact_theme_picker(&self) -> bool {
+        self.wizard_inner_height() < 465.
+    }
+
+    fn wizard_card_width(&self) -> f32 {
+        // Match the welcome illustration on a roomy desktop. At laptop
+        // sizes retain space for the existing three- and four-column grid.
+        (self.window.width - 180.).clamp(1100., 1240.)
+    }
+
     fn wizard_inner_width(&self) -> f32 {
-        (self.window.width - 48.).min(CARD_WIDTH) - 44. - 18.
+        (self.window.width - 48.).min(self.wizard_card_width()) - 44. - 18.
     }
 
     pub(super) fn wizard_view<'a>(&'a self, wizard: &'a Wizard) -> Element<'a, Message> {
-        let view: Element<'a, Message> = container(if wizard.step == Screen::Welcome {
-            self.wizard_welcome(wizard)
+        // A clean Undo needs only confirmation and a choice. Keep failures
+        // and pending leave decisions in the regular card with their actions.
+        let restored = wizard.step == Screen::Done
+            && wizard.undone
+            && wizard.error.is_none()
+            && !wizard.leaving;
+        let illustrated = wizard.step == Screen::Welcome || restored;
+        let tint = if illustrated {
+            Some(Color::from_rgb8(92, 114, 207))
+        } else {
+            wizard.look.and_then(|id| {
+                let preset = self.profiles.presets().iter().find(|p| p.id == id)?;
+                super::profiles::profile_palette(&preset.profile).0
+            })
+        };
+        let view: Element<'a, Message> = container(if illustrated {
+            self.wizard_illustration(wizard)
         } else {
             self.wizard_card(wizard)
         })
-        .class(cosmic::theme::Container::custom(|theme| {
-            cosmic::iced::widget::container::Style {
-                background: Some(Background::Color(
-                    theme.cosmic().background(theme.transparent).base.into(),
-                )),
-                ..Default::default()
-            }
-        }))
+        .class(super::surfaces::setup_surround(tint))
         .width(Length::Fill)
         .height(Length::Fill)
         .into();
@@ -376,114 +393,6 @@ impl Settings {
             Message::Wizard(action) => go(wizard.rendered(action)),
             other => other,
         })
-    }
-
-    fn wizard_welcome<'a>(&'a self, wizard: &'a Wizard) -> Element<'a, Message> {
-        // Setup resumed with changes made: continue, or undo them.
-        let actions = if wizard.has_changes() {
-            vec![
-                primary(
-                    "Continue",
-                    "wizard-start",
-                    (!self.native_busy).then_some(go(Step::Start)),
-                ),
-                quiet("Forget choices", "wizard-cancel", go(Step::Cancel)),
-            ]
-        } else {
-            vec![
-                primary(
-                    "Get started",
-                    "wizard-start",
-                    (!self.native_busy).then_some(go(Step::Start)),
-                ),
-                quiet("Set up later", "wizard-leave", go(Step::Leave)),
-            ]
-        };
-        let intro = column::with_children(vec![
-            heading("Welcome to Halcyon", 32.),
-            words(
-                "Widgets, looks and wallpaper effects for your COSMIC desktop.",
-                17.,
-                INK,
-            ),
-            words(
-                "Set up your desktop in four short steps. Nothing changes until you press Apply at the end.",
-                15.,
-                SOFT,
-            ),
-            cosmic::iced::widget::space().height(14.).into(),
-            column::with_children(
-                [
-                    "Pick a look",
-                    "Dock and panel",
-                    "Your widgets",
-                    "Review",
-                ]
-                .into_iter()
-                .enumerate()
-                .map(|(index, line)| {
-                    row::with_children(vec![
-                        container(words((index + 1).to_string(), 12., INK))
-                            .width(24.)
-                            .height(24.)
-                            .center_x(24.)
-                            .center_y(24.)
-                            .class(cosmic::theme::Container::custom(|theme| {
-                                cosmic::iced::widget::container::Style {
-                                    background: Some(Background::Color(
-                                        theme.current_container().component.base.into(),
-                                    )),
-                                    border: Border {
-                                        radius: 12.0.into(),
-                                        ..Default::default()
-                                    },
-                                    ..Default::default()
-                                }
-                            }))
-                            .into(),
-                        words(line, 14., INK),
-                    ])
-                    .spacing(12)
-                    .align_y(Alignment::Center)
-                    .into()
-                })
-                .collect::<Vec<_>>(),
-            )
-            .spacing(10)
-            .into(),
-            cosmic::iced::widget::space().height(22.).into(),
-            row::with_children(actions)
-                .spacing(16)
-                .align_y(Alignment::Center)
-                .into(),
-        ])
-        .spacing(6);
-        // Keep the original welcome artwork separate from the setup previews.
-        // Contain preserves the complete bird and sunset at every window size;
-        // the decoded handle is shared across redraws and visits.
-        let artwork: Element<'a, Message> = match backdrop(true) {
-            Some(handle) => cosmic::widget::image(handle)
-                .width(Length::Fill)
-                .height(Length::Shrink)
-                .content_fit(cosmic::iced::ContentFit::Contain)
-                .border_radius(12.)
-                .into(),
-            None => cosmic::iced::widget::space().into(),
-        };
-        container(super::adaptive::columns(
-            container(artwork)
-                .id(cosmic::widget::Id::new("wizard-welcome-art"))
-                .width(Length::Fill)
-                .into(),
-            container(intro).padding([24, 0, 0, 0]).into(),
-            [320., 280.],
-            true,
-        ))
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .padding([24, 40])
-        .align_y(Alignment::Center)
-        .into()
     }
 
     fn wizard_card<'a>(&'a self, wizard: &'a Wizard) -> Element<'a, Message> {
@@ -501,64 +410,105 @@ impl Settings {
             Screen::Done => self.wizard_done(wizard),
             Screen::Welcome => cosmic::iced::widget::space().into(),
         };
-        let mut parts = vec![
-            row::with_children(vec![
-                container(words(
-                    if step == Screen::Done && wizard.undone {
-                        "Setup undone".to_string()
-                    } else if step == Screen::Done {
-                        "Setup finished".to_string()
-                    } else {
-                        format!("Step {} of 4", step.index().min(4))
+        let compact_theme = step == Screen::Look && self.compact_theme_picker();
+        let title = heading(
+            match step {
+                Screen::Look => "Choose a theme",
+                Screen::Bars => "Dock and panel",
+                Screen::Widgets | Screen::Arrange | Screen::Weather => "Your widgets",
+                Screen::Ready => "Review",
+                Screen::Done if wizard.undone => "Your desktop is back as it was",
+                Screen::Done => "Your desktop is ready",
+                Screen::Welcome => "Welcome",
+            },
+            if compact_theme { 22. } else { 26. },
+        );
+        let progress = container(words(
+            if step == Screen::Done && wizard.undone {
+                "Setup undone".to_string()
+            } else if step == Screen::Done {
+                "Setup finished".to_string()
+            } else {
+                format!("Step {} of 4", step.index().min(4))
+            },
+            13.,
+            LAVENDER,
+        ))
+        .id(cosmic::widget::Id::new("wizard-progress"));
+        let mut parts = if compact_theme {
+            vec![
+                row::with_children(vec![
+                    container(title).width(Length::Fill).into(),
+                    progress.into(),
+                    first_impression::progress(step),
+                ])
+                .align_y(Alignment::Center)
+                .spacing(14)
+                .into(),
+            ]
+        } else {
+            vec![
+                row::with_children(vec![
+                    progress.width(Length::Fill).into(),
+                    first_impression::progress(step),
+                ])
+                .align_y(Alignment::Center)
+                .into(),
+                title,
+                words(
+                    match step {
+                        Screen::Look
+                            if wizard.arrangement().is_some()
+                                && !wizard.offers_signature_layout() =>
+                        {
+                            "This screen fits the colors and wallpaper. Choose your own widgets next."
+                        }
+                        Screen::Look if wizard.arrangement().is_some() => {
+                            "Match cover includes the pictured widgets, dock and panel. Adjust them in the next steps."
+                        }
+                        Screen::Look => {
+                            "Pick colors and a wallpaper. You can also use the layout in the picture."
+                        }
+                        Screen::Bars => {
+                            "Changes to the dock and panel take effect when you finish setup."
+                        }
+                        Screen::Widgets | Screen::Arrange | Screen::Weather
+                            if wizard.widgets.signature =>
+                        {
+                            "Turn off the theme layout to choose your own widgets."
+                        }
+                        Screen::Arrange => "Drag widgets or use the arrows to change their order.",
+                        Screen::Widgets | Screen::Weather => {
+                            "Choose widgets, then use Order to rearrange them."
+                        }
+                        Screen::Ready => "You can undo this setup after applying it.",
+                        Screen::Done if wizard.undone => {
+                            "Your choices are saved. Edit them now or come back later."
+                        }
+                        Screen::Done => "Undo setup restores your previous desktop.",
+                        Screen::Welcome => "Make yourself at home.",
                     },
-                    12.,
+                    14.,
                     SOFT,
-                ))
-                .id(cosmic::widget::Id::new("wizard-progress"))
-                .width(Length::Fill)
-                .into(),
-            ])
-            .align_y(Alignment::Center)
-            .into(),
-            heading(
-                match step {
-                    Screen::Look => "Pick a look",
-                    Screen::Bars => "Dock and panel",
-                    Screen::Widgets | Screen::Arrange | Screen::Weather => "Your widgets",
-                    Screen::Ready => "Review",
-                    Screen::Done if wizard.undone => "Your desktop is back as it was",
-                    Screen::Done => "Your desktop is ready",
-                    Screen::Welcome => "Welcome",
-                },
-                26.,
-            ),
-            words(
-                match step {
-                    Screen::Look => {
-                        "A look sets your wallpaper, light or dark mode, COSMIC accent colors, dock and panel shape, and a set of widgets. You can change the dock, panel and widgets next."
-                    }
-                    Screen::Bars => "Keep your current dock and panel, or pick a new style.",
-                    Screen::Widgets | Screen::Arrange | Screen::Weather => {
-                        "Choose what appears on your desktop and in what order."
-                    }
-                    Screen::Ready => {
-                        "Nothing changes until you press Apply, and one Undo puts it all back."
-                    }
-                    Screen::Done if wizard.undone => {
-                        "Your choices are still here. Change them and apply again, or close setup and pick them up later."
-                    }
-                    Screen::Done => "Applied as one change. Undo setup puts it all back.",
-                    Screen::Welcome => "Make yourself at home.",
-                },
-                14.,
-                SOFT,
-            ),
+                ),
+            ]
+        };
+        parts.extend([
             cosmic::iced::widget::space().height(6.).into(),
-            scrollable(container(body).padding([0, 18, 12, 0]))
-                .id(cosmic::widget::Id::new("wizard-body"))
-                .height(Length::Fill)
-                .into(),
-        ];
+            scrollable(container(body).width(Length::Fill).padding([
+                0,
+                18,
+                if matches!(step, Screen::Ready | Screen::Bars | Screen::Done) {
+                    0
+                } else {
+                    12
+                },
+                0,
+            ]))
+            .id(cosmic::widget::Id::new("wizard-body"))
+            .height(Length::Fill)
+            .into(),
+        ]);
         // The reason a step cannot apply stays beside its action, outside the
         // scrollable preview. Give the person a way to correct it, keeping the draft.
         // On Choose widgets, Next stays disabled until the widgets fit;
@@ -566,6 +516,9 @@ impl Settings {
         let crowded = step == Screen::Widgets && placement_error.is_some();
         let placement_note = placement_error.as_ref().map(|error| {
             let fix = match step {
+                _ if wizard.widgets.signature => {
+                    "Turn off the theme layout in Your widgets or choose a larger display."
+                }
                 Screen::Widgets if wizard.widgets.grouped => "Remove a widget to continue.",
                 Screen::Widgets => "Remove a widget or turn on Combine to continue.",
                 _ => "Choose fewer widgets or another display.",
@@ -688,6 +641,11 @@ impl Settings {
                 )
                 .width(Length::FillPortion(2))
                 .into(),
+                if step == Screen::Look {
+                    self.wizard_theme_options(wizard)
+                } else {
+                    cosmic::widget::space().width(0).into()
+                },
                 container(right).align_x(Alignment::End).into(),
             ])
             // In line with the content, which leaves room for its scrollbar.
@@ -695,33 +653,67 @@ impl Settings {
             .align_y(Alignment::Center)
             .into(),
         );
-        let card = fill_box(
-            column::with_children(parts).spacing(4).into(),
-            CARD,
-            Color::TRANSPARENT,
-            18.,
-        )
-        .padding([16, 22])
-        .max_width(CARD_WIDTH)
-        .height(Length::Fill);
+        // A shared, centered frame keeps Next in one place from the
+        // first choice through Review, even on a maximized window.
+        let (inner, outer) = self.wizard_padding();
+        let card = container(column::with_children(parts).spacing(4))
+            .id("wizard-sheet")
+            .class(super::surfaces::setup_sheet())
+            .padding([inner, 22])
+            .width(Length::Fill)
+            .max_width(self.wizard_card_width())
+            .height(Length::Fill)
+            .max_height(CARD_HEIGHT);
         container(card)
             .width(Length::Fill)
             .height(Length::Fill)
-            .padding([16, 24])
+            .padding([outer, 24])
             .align_x(Alignment::Center)
+            .align_y(Alignment::Center)
+            .into()
+    }
+
+    fn wizard_theme_options<'a>(&'a self, wizard: &'a Wizard) -> Element<'a, Message> {
+        let options = if wizard.offers_signature_layout() {
+            let matching = wizard.uses_cover_bars() && wizard.widgets.signature;
+            let keeping = !wizard.uses_cover_bars() && !wizard.widgets.signature;
+            picker(
+                vec![
+                    (
+                        "Keep my layout",
+                        keeping,
+                        Some(go(Step::MatchTheme(false))),
+                        "wizard-layout-keep".into(),
+                    ),
+                    (
+                        "Match cover",
+                        matching,
+                        Some(go(Step::MatchTheme(true))),
+                        "wizard-layout-match".into(),
+                    ),
+                ],
+                self.settings_accent(),
+            )
+        } else {
+            let selection = self
+                .profiles
+                .presets()
+                .iter()
+                .find(|p| Some(p.id) == wizard.look)
+                .map_or("My current desktop", |p| p.profile.name.as_str());
+            words(format!("Selected · {selection}"), 13., SOFT)
+        };
+        container(options)
+            .padding([0, 14])
+            .id("wizard-selected-look")
             .into()
     }
 
     fn wizard_current_thumbnail<'a>(&'a self, height: f32) -> Element<'a, Message> {
         match self.profiles.home_image() {
-            Some(handle) => cosmic::widget::image(handle.clone())
-                .width(Length::Fill)
-                .height(height)
-                .content_fit(cosmic::iced::ContentFit::Cover)
-                .border_radius(8.)
-                .into(),
+            Some(handle) => super::gallery::cover(handle.clone(), Length::Fill, height, 7.),
             None => fill_box(
-                container(words("Your wallpaper", 12., SOFT))
+                container(icon::from_name("video-display-symbolic").size(32).icon())
                     .width(Length::Fill)
                     .height(height)
                     .center_x(Length::Fill)
@@ -737,104 +729,129 @@ impl Settings {
     }
 
     fn wizard_looks<'a>(&'a self, wizard: &'a Wizard) -> Element<'a, Message> {
-        let looks: Vec<&Preset> = self
-            .profiles
-            .presets()
-            .iter()
-            .filter(|preset| {
-                preset.id != crate::desktop::profiles::CLEAN && !preset.profile.appearance_only
-            })
-            .collect();
-        let columns = ((self.wizard_inner_width() + 12.) / 232.).floor().max(1.) as usize;
-        let tile_width = (self.wizard_inner_width() - (columns - 1) as f32 * 12.) / columns as f32;
-        let by_width = (tile_width - 14.) * 9. / 16.;
-        // Thumbnails keep the screen's shape, so they fill the tile width.
-        let thumb_height = by_width
-            .min((self.window.height - 430.).max(100.))
-            .clamp(96., 180.);
-        let tile = |preset: &'a Preset| -> Element<'a, Message> {
-            let selected = wizard.look == Some(preset.id);
-            button::custom(
-                column::with_children(vec![
-                    self.preset_thumbnail(preset, thumb_height),
-                    row::with_children(vec![
-                        container(words(preset.profile.name.clone(), 13., INK))
-                            .width(Length::Fill)
-                            .into(),
-                        picked(selected),
-                    ])
-                    .align_y(Alignment::Center)
-                    .into(),
-                    container(words(preset.description, 11., SOFT))
-                        .height(30.)
-                        .clip(true)
-                        .into(),
-                ])
-                .spacing(4),
-            )
-            .id(cosmic::widget::Id::new(format!(
-                "wizard-look-{}",
-                preset.id
-            )))
-            .class(button_style(
-                if selected {
-                    Color::from_rgba(0.60, 0.53, 0.98, 0.16)
-                } else {
-                    TILE
-                },
-                Color::from_rgba(1., 1., 1., 0.09),
-                if selected { LAVENDER } else { EDGE },
-                12.,
-            ))
-            .padding(7)
-            .width(tile_width)
-            .on_press(go(Step::Look(preset.id)))
-            .into()
+        use crate::desktop::profiles::STARTER_THEMES;
+        let presets = self.profiles.presets();
+        let width = self.wizard_inner_width();
+        let gap = if self.window.height < 620. { 6. } else { 10. };
+        // My desktop and all fourteen complete themes share one grid. Reserve
+        // the heading and footer first, including on a short laptop screen.
+        let columns = if width < 630. { 4 } else { 5 };
+        let rows = (STARTER_THEMES.len() + 1).div_ceil(columns) as f32;
+        let tile_width = (width + gap) / columns as f32 - gap;
+        let (chrome, caption, padding) = if self.compact_theme_picker() {
+            (90., 27., 3)
+        } else {
+            (142., 35., 4)
         };
-        let keep = button::custom(
-            column::with_children(vec![
-                self.wizard_current_thumbnail(thumb_height),
+        let row_height = (self.wizard_inner_height() - chrome + gap) / rows - gap;
+        let cover_height = ((tile_width - 2. * f32::from(padding)) * 9. / 16.)
+            .min(row_height - caption)
+            .clamp(41., 130.);
+        let setup_columns = ((width + gap) / 170.).floor().clamp(1., 4.) as usize;
+        let setup_height = ((width + gap) / setup_columns as f32 - gap - 8.) * 9. / 16.;
+
+        let tile = |preset: Option<&'a Preset>, full: bool| -> Element<'a, Message> {
+            let height = if full { cover_height } else { setup_height };
+            let selected = wizard.look == preset.map(|p| p.id);
+            let (id, name, description, picture, action) = match preset {
+                Some(p) => (
+                    p.id,
+                    p.profile.name.as_str(),
+                    if self.profiles.picture_missing(p.id) {
+                        super::profiles::PICTURE_MISSING
+                    } else {
+                        first_impression::caption(p.id)
+                    },
+                    self.preset_thumbnail(p, height),
+                    Step::Look(p.id),
+                ),
+                None => (
+                    "current",
+                    "My desktop",
+                    "Keep my colors, wallpaper and layout",
+                    self.wizard_current_thumbnail(height),
+                    Step::KeepCurrent,
+                ),
+            };
+            let title = text::body(name.to_string())
+                .size(if tile_width < 160. { 13 } else { 14 })
+                .font(cosmic::font::semibold());
+            let mut caption = column::with_capacity(2).push(
                 row::with_children(vec![
-                    container(words("My current desktop", 13., INK))
-                        .width(Length::Fill)
-                        .into(),
-                    picked(wizard.look.is_none()),
+                    container(title).width(Length::Fill).into(),
+                    picked(selected),
                 ])
                 .align_y(Alignment::Center)
-                .into(),
-                container(words(
-                    "Your wallpaper and widgets, as they are now.",
-                    11.,
-                    SOFT,
+                .spacing(3),
+            );
+            if !full || description == super::profiles::PICTURE_MISSING {
+                caption = caption.push(words(description, 12., SOFT));
+            }
+            let body = column::with_children(vec![
+                picture,
+                container(caption.spacing(2))
+                    .padding(if padding == 3 {
+                        [1, 4, 0, 4]
+                    } else {
+                        [4, 5, 2, 5]
+                    })
+                    .into(),
+            ]);
+            button::custom(body)
+                .name(name.to_owned())
+                .description(description)
+                .id(cosmic::widget::Id::new(format!("wizard-look-{id}")))
+                .class(super::profiles::tile_style(
+                    selected,
+                    self.settings_accent(),
                 ))
-                .height(30.)
-                .clip(true)
-                .into(),
-            ])
-            .spacing(4),
+                .selected(selected)
+                .padding(padding)
+                .width(Length::Fill)
+                .on_press(go(action))
+                .into()
+        };
+        let themes = STARTER_THEMES
+            .iter()
+            .filter_map(|id| presets.iter().find(|p| p.id == *id))
+            .map(|p| tile(Some(p), true));
+        let gallery = cosmic::iced::widget::Grid::with_children(
+            std::iter::once(tile(None, true)).chain(themes),
         )
-        .id(cosmic::widget::Id::new("wizard-look-current"))
-        .class(button_style(
-            if wizard.look.is_none() {
-                Color::from_rgba(0.60, 0.53, 0.98, 0.16)
-            } else {
-                TILE
-            },
-            Color::from_rgba(1., 1., 1., 0.09),
-            if wizard.look.is_none() {
-                LAVENDER
-            } else {
-                EDGE
-            },
-            12.,
-        ))
-        .padding(7)
-        .width(tile_width)
-        .on_press(go(Step::KeepCurrent))
-        .into();
-        let mut tiles = vec![keep];
-        tiles.extend(looks.iter().map(|preset| tile(preset)));
-        row::with_children(tiles).spacing(12).wrap().into()
+        .columns(columns)
+        .height(Length::Shrink)
+        .spacing(gap);
+
+        // Keep older setups available alongside, without mixing their
+        // automatic widget choices into the opt-in theme layouts.
+        const FIRST: [&str; 3] = ["halcyon", "calm", "evening"];
+        let older = FIRST
+            .iter()
+            .filter_map(|id| presets.iter().find(|p| p.id == *id))
+            .chain(presets.iter().filter(|p| {
+                !FIRST.contains(&p.id)
+                    && !STARTER_THEMES.contains(&p.id)
+                    && p.id != crate::desktop::profiles::CLEAN
+                    && !p.profile.appearance_only
+            }))
+            .map(|p| tile(Some(p), false));
+        let setups = cosmic::iced::widget::Grid::with_children(older)
+            .columns(setup_columns)
+            .height(Length::Shrink)
+            .spacing(gap);
+        column::with_children(vec![
+            gallery.into(),
+            row::with_children(vec![
+                text::heading("More setups").size(16).into(),
+                words("These include a widget layout.", 13., SOFT),
+            ])
+            .align_y(Alignment::Center)
+            .spacing(12)
+            .into(),
+            setups.into(),
+        ])
+        .spacing(14)
+        .into()
     }
 
     /// Keep the bars, or change them with the same rows as Settings, beside
@@ -842,40 +859,48 @@ impl Settings {
     fn wizard_bars<'a>(&'a self, wizard: &'a Wizard) -> Element<'a, Message> {
         let bars = wizard.bars;
         let keep = wizard.keep_bars && !wizard.has_bar_choices();
+        let starter = wizard
+            .look
+            .is_some_and(|id| crate::desktop::profiles::STARTER_THEMES.contains(&id));
+        let preset = wizard
+            .look
+            .and_then(|id| self.profiles.presets().iter().find(|p| p.id == id))
+            .filter(|p| p.profile.panel.is_some() || p.profile.dock.is_some());
+        let source = preset.map(|p| p.profile.name.as_str());
         let accent = self.settings_accent();
-        let mut controls = vec![picker(
-            vec![
-                (
-                    "Keep as they are",
-                    keep,
-                    Some(go(Step::KeepBars(true))),
-                    "wizard-bars-keep".into(),
-                ),
-                (
-                    "Change them",
-                    !keep,
-                    Some(go(Step::KeepBars(false))),
-                    "wizard-bars-custom".into(),
-                ),
-            ],
-            accent,
-        )];
+        let config = self.wizard_preview_config(wizard);
+        let custom = if wizard.offers_cover_bars() {
+            "Match theme bars"
+        } else if starter {
+            "Match theme colors"
+        } else if source.is_some() {
+            "Use look and edit"
+        } else {
+            "Customize"
+        };
+        let mut controls = vec![self.wizard_bar_choices(wizard, preset, &config, keep, custom)];
         if keep {
             controls.push(group(
-                Some("What you have now"),
+                None,
                 vec![
-                    detail("Panel", self.wizard_panel_summary(bars)),
+                    detail("Panel", self.wizard_panel_summary(wizard)),
                     detail("Dock", wizard_dock_summary(bars)),
                 ],
             ));
             controls.push(words(
-                "Nothing here changes. You can still adjust both later in Settings.",
+                match source {
+                    Some(name) if starter => format!(
+                        "Match the colors and transparency of {name} without changing the layout."
+                    ),
+                    Some(name) => format!("Start with the dock and panel from {name}."),
+                    None => "You can change both later in Desktop.".to_owned(),
+                },
                 12.,
                 SOFT,
             ));
         } else {
             let shapes = |current: Shape, part: &'static str, message: fn(Shape) -> Step| {
-                picker(
+                let options = picker(
                     Shape::ALL
                         .into_iter()
                         .map(|candidate| {
@@ -888,10 +913,16 @@ impl Settings {
                         })
                         .collect(),
                     accent,
-                )
+                );
+                row::with_children(vec![
+                    container(detail("Corners", "")).width(Length::Fill).into(),
+                    focus::control(Some("Corners".into()), None, options),
+                ])
+                .align_y(Alignment::Center)
+                .spacing(6)
+                .into()
             };
-            let islands_ready =
-                wizard.islands_available && self.desktop.islands.installation.installed();
+            let islands_ready = wizard.islands_available;
             // The same names as the Panel and Dock pages: Shape, Floating
             // and Visibility, each with that page's choices.
             controls.push(group(
@@ -899,11 +930,15 @@ impl Settings {
                 vec![
                     group_row(
                         "Shape",
-                        "Separate floating groups",
+                        if bars.islands {
+                            "Separate floating groups"
+                        } else {
+                            ""
+                        },
                         picker(
                             vec![
                                 (
-                                    self.wizard_bar_shape(),
+                                    wizard.panel_span,
                                     !bars.islands,
                                     Some(go(Step::Islands(false))),
                                     "wizard-panel-bar".into(),
@@ -918,11 +953,7 @@ impl Settings {
                             accent,
                         ),
                     ),
-                    group_row(
-                        "Corners",
-                        "",
-                        shapes(bars.panel_shape, "panel", Step::PanelShape),
-                    ),
+                    shapes(bars.panel_shape, "panel", Step::PanelShape),
                 ],
             ));
             if !islands_ready {
@@ -931,11 +962,7 @@ impl Settings {
             controls.push(group(
                 Some("Dock"),
                 vec![
-                    group_row(
-                        "Corners",
-                        "",
-                        shapes(bars.dock_shape, "dock", Step::DockShape),
-                    ),
+                    shapes(bars.dock_shape, "dock", Step::DockShape),
                     group_row(
                         "Floating",
                         "",
@@ -957,28 +984,24 @@ impl Settings {
                             accent,
                         ),
                     ),
-                    // Setup offers one of Visibility's choices; it is named
-                    // as on the Dock page, and Off keeps it always visible.
-                    group_row(
-                        AutoHide::OnOverlap.title(),
-                        "",
-                        picker(
-                            vec![
+                    picker(
+                        AutoHide::ALL
+                            .into_iter()
+                            .map(|mode| {
+                                let id = match mode {
+                                    AutoHide::Never => "wizard-dock-shown",
+                                    AutoHide::OnOverlap => "wizard-dock-hides",
+                                    AutoHide::Always => "wizard-dock-auto",
+                                };
                                 (
-                                    "On",
-                                    bars.hides,
-                                    Some(go(Step::Hides(true))),
-                                    "wizard-dock-hides".into(),
-                                ),
-                                (
-                                    "Off",
-                                    !bars.hides,
-                                    Some(go(Step::Hides(false))),
-                                    "wizard-dock-shown".into(),
-                                ),
-                            ],
-                            accent,
-                        ),
+                                    mode.title(),
+                                    bars.visibility == mode,
+                                    Some(go(Step::Visibility(mode))),
+                                    id.into(),
+                                )
+                            })
+                            .collect(),
+                        accent,
                     ),
                 ],
             ));
@@ -988,12 +1011,12 @@ impl Settings {
         }
         super::adaptive::columns(
             column::with_children(vec![
-                self.wizard_bars_preview(wizard),
+                self.wizard_bars_preview(wizard, &config),
                 words(
-                    if keep {
-                        "Your dock and panel now"
-                    } else {
-                        CAPTION
+                    match (keep, source) {
+                        (true, _) => "Current layout".to_owned(),
+                        (false, Some(name)) => format!("{name} · {CAPTION}"),
+                        _ => CAPTION.to_owned(),
                     },
                     12.,
                     SOFT,
@@ -1002,7 +1025,9 @@ impl Settings {
             .spacing(8)
             .align_x(Alignment::Center)
             .into(),
-            column::with_children(controls).spacing(12).into(),
+            column::with_children(controls)
+                .spacing(if self.window.height <= 660. { 6 } else { 12 })
+                .into(),
             [300., 340.],
             true,
         )
@@ -1011,77 +1036,164 @@ impl Settings {
     /// The dock and panel as the wizard's choices would leave them: the
     /// desktop's own bars, the chosen look's bar style on top, then this
     /// step's choices. Kept bars stay exactly as they are.
-    pub(super) fn wizard_bar_drafts(&self, wizard: &Wizard) -> Vec<PanelDraft> {
-        let installed = self.desktop.islands.installation.installed();
-        // The same order Apply uses: the look's dock and panel unless they
-        // are kept, then every value chosen here written over it.
+    pub(in crate::settings) fn wizard_bar_drafts(&self, wizard: &Wizard) -> Vec<PanelDraft> {
         let preset = wizard
             .look
-            .filter(|_| !wizard.keep_bars)
             .and_then(|id| self.profiles.presets().iter().find(|p| p.id == id));
-        let bars = wizard.bars;
-        let touched = wizard.bar_choices();
         PanelKind::ALL
             .into_iter()
             .filter_map(|kind| {
-                let mut draft = self.desktop.draft(kind)?.clone();
-                let style = preset.and_then(|preset| match kind {
-                    PanelKind::Dock => preset.profile.dock.as_ref(),
-                    PanelKind::Panel => preset.profile.panel.as_ref(),
-                });
-                if let Some(style) = style {
-                    draft = crate::desktop::profiles::preview_panel_style(draft, style, installed);
+                let draft = self.desktop.draft(kind)?.clone();
+                let mut bar = wizard.preview_bar(draft, preset);
+                if !wizard.keep_bars
+                    && let Some(preset) = preset
+                {
+                    // Resolve the actual variant for this picture only. Persisting
+                    // RGB instead would break COSMIC's choice of applet ink.
+                    super::profiles::preview_bar_color(&mut bar, &preset.profile);
                 }
-                match kind {
-                    PanelKind::Panel => {
-                        if touched.panel_shape {
-                            draft.set_radius(bars.panel_shape.radius());
-                        }
-                        if touched.islands && wizard.islands_available {
-                            let mut islands = draft.islands().known().cloned().unwrap_or_default();
-                            islands.enabled = bars.islands;
-                            islands.placement = dock_islands_core::Placement::Together;
-                            draft.set_islands(islands);
-                            draft.set_floating(bars.islands);
-                            draft.set_margin(if bars.islands { 6 } else { 0 });
-                        }
-                    }
-                    PanelKind::Dock => {
-                        if touched.dock_shape {
-                            draft.set_radius(bars.dock_shape.radius());
-                        }
-                        if touched.floating {
-                            draft.set_floating(bars.floating);
-                            draft.set_margin(if bars.floating { 6 } else { 0 });
-                        }
-                        if touched.hides {
-                            draft.set_autohide(if bars.hides {
-                                AutoHide::OnOverlap
-                            } else {
-                                AutoHide::Never
-                            });
-                        }
-                    }
-                }
-                Some(draft)
+                Some(bar)
             })
             .collect()
     }
 
+    /// Apply stages the fitted style and leaves widget selection and
+    /// placement to the wizard. Keep the same split in its pictures.
+    fn wizard_preview_config(&self, wizard: &Wizard) -> Config {
+        let Some(mut preset) = wizard
+            .look
+            .and_then(|id| self.profiles.presets().iter().find(|p| p.id == id).cloned())
+        else {
+            return self.config.clone();
+        };
+        preset.profile.widget_layout = None;
+        if crate::desktop::profiles::STARTER_THEMES.contains(&preset.id) {
+            crate::desktop::profiles::fit_starter_glass(&mut preset, &self.config);
+        }
+        if wizard.widgets.signature
+            && let Some(layout) = wizard.arrangement()
+        {
+            layout.align_clock(&mut preset.profile, true);
+        }
+        let mut config = super::profiles::preset_config(&self.config, &preset);
+        if self.profiles.picture_missing(preset.id) {
+            config.appearance.wallpaper_light = self.config.appearance.wallpaper_light;
+        }
+        config
+    }
+
     /// The wallpaper setup shows: the chosen look's, else the desktop's.
-    pub(super) fn wizard_wallpaper(&self, wizard: &Wizard) -> Option<Handle> {
+    pub(in crate::settings) fn wizard_wallpaper(&self, wizard: &Wizard) -> Option<Handle> {
         wizard
             .look
-            .and_then(|id| super::profiles::look_image(id))
+            .filter(|id| !self.profiles.picture_missing(id))
+            .and_then(|id| {
+                super::profiles::look_image(id).or_else(|| {
+                    let preset = self.profiles.presets().iter().find(|p| p.id == id)?;
+                    super::profiles::bundled_name(&preset.profile)
+                        .and_then(super::profiles::bundled_handle)
+                })
+            })
             .or_else(|| self.profiles.home_image().cloned())
             .or_else(|| backdrop(false))
     }
 
+    fn wizard_bar_style(&self, wizard: &Wizard, config: &Config) -> super::desktop::paint::Bars {
+        let installed = wizard.islands_available;
+        if wizard.keep_bars || wizard.look.is_none() {
+            super::desktop::paint::Bars::current(&self.config, installed, self.desktop.bar_colors)
+        } else {
+            super::desktop::paint::Bars::new(config, installed)
+        }
+    }
+
+    fn wizard_bar_choices<'a>(
+        &'a self,
+        wizard: &Wizard,
+        preset: Option<&Preset>,
+        config: &Config,
+        keep: bool,
+        custom: &'static str,
+    ) -> Element<'a, Message> {
+        use super::desktop::{miniature, paint};
+        let installed = wizard.islands_available;
+        let inline = self.window.height < 740.;
+        let height = if inline { 26. } else { 54. };
+        let wallpaper = self.wizard_wallpaper(wizard);
+        // The wallpaper is always the same on this step. Only the bars change.
+        let choice = |title, id, current: bool| {
+            let picture = if !current && preset.is_none() {
+                container(
+                    icon::from_name("preferences-system-symbolic")
+                        .size(22)
+                        .icon(),
+                )
+                .center_x(Length::Fill)
+                .center_y(height)
+                .into()
+            } else {
+                let paint = if current {
+                    paint::Bars::current(&self.config, installed, self.desktop.bar_colors)
+                } else {
+                    paint::Bars::new(config, installed)
+                };
+                let bars = PanelKind::ALL.into_iter().filter_map(|kind| {
+                    let draft = self.desktop.draft(kind)?;
+                    if current {
+                        return Some(miniature::Bar::from_draft(draft, paint));
+                    }
+                    let mut bar = if keep {
+                        wizard.look_bar(draft.clone(), preset)
+                    } else {
+                        wizard.preview_bar(draft.clone(), preset)
+                    };
+                    if let Some(preset) = preset {
+                        super::profiles::preview_bar_color(&mut bar, &preset.profile);
+                    }
+                    Some(miniature::Bar::from_draft(&bar, paint))
+                });
+                miniature::scene(wallpaper.clone(), height, bars)
+            };
+            let width = if inline {
+                Length::Fixed(40.)
+            } else {
+                Length::Fill
+            };
+            choices::illustrated(
+                title,
+                id,
+                keep == current,
+                Some(go(Step::KeepBars(current))),
+                container(picture).width(width).into(),
+                if inline && current {
+                    Length::FillPortion(3)
+                } else if inline {
+                    Length::FillPortion(4)
+                } else {
+                    Length::Fill
+                },
+                inline,
+            )
+        };
+        row::with_children(vec![
+            choice("Keep mine", "wizard-bars-keep", true),
+            choice(custom, "wizard-bars-custom", false),
+        ])
+        .spacing(6)
+        .into()
+    }
+
     /// The dock and panel close up on the chosen look's wallpaper, as they
     /// will look, each named so the picture reads at a glance.
-    fn wizard_bars_preview<'a>(&'a self, wizard: &'a Wizard) -> Element<'a, Message> {
-        let picture = self.wizard_bars_closeup(
+    fn wizard_bars_preview<'a>(
+        &'a self,
+        wizard: &'a Wizard,
+        config: &Config,
+    ) -> Element<'a, Message> {
+        let style = self.wizard_bar_style(wizard, config);
+        let picture = self.bars_sample(
             self.wizard_bar_drafts(wizard),
+            style,
             self.wizard_wallpaper(wizard),
             self.wizard_preview_height(),
         );
@@ -1181,14 +1293,21 @@ impl Settings {
         if applied.is_some() && wizard.bars.islands && !wizard.undone {
             parts.push(self.islands_activation_card());
         }
+        let mut preview = vec![
+            self.wizard_widget_preview(
+                wizard,
+                self.wizard_preview_height()
+                    .min((self.window.height - 366.).max(152.)),
+            ),
+            words("Your desktop now", 12., SOFT),
+        ];
         if applied.is_some_and(|applied| applied.changed) {
-            // Undo setup on this screen goes away when it closes; say where
-            // the way back lives afterwards.
-            parts.push(group(
+            // Keep the way back in view even after a long list of changes.
+            preview.push(group(
                 None,
                 vec![group_row(
                     "Changed your mind later?",
-                    "Undo this setup from Changes. You can also go back to your desktop from before Halcyon there.",
+                    "Use Changes to undo setup or restore your desktop from before Halcyon.",
                     button::standard("Show Changes")
                         .id("wizard-done-changes".into())
                         .on_press_maybe(
@@ -1221,13 +1340,10 @@ impl Settings {
             parts.push(group(Some("Later, if you like"), pending));
         }
         super::adaptive::columns(
-            column::with_children(vec![
-                self.wizard_widget_preview(wizard, self.wizard_preview_height()),
-                words("Your desktop now", 12., SOFT),
-            ])
-            .spacing(8)
-            .align_x(Alignment::Center)
-            .into(),
+            column::with_children(preview)
+                .spacing(8)
+                .align_x(Alignment::Center)
+                .into(),
             container(column::with_children(parts).spacing(8))
                 .id(cosmic::widget::Id::new("wizard-done"))
                 .width(Length::Fill)
@@ -1253,8 +1369,8 @@ impl Settings {
             })
             .unwrap_or_else(|| "My current desktop".into());
         let panel = format!(
-            "Panel: {}. Dock: {}",
-            self.wizard_panel_summary(bars),
+            "Panel · {}\nDock · {}",
+            self.wizard_panel_summary(wizard),
             wizard_dock_summary(bars)
         );
         let city = wizard
@@ -1272,7 +1388,7 @@ impl Settings {
             )
         };
         let mut choices = vec![
-            summary("Look", look, Screen::Look),
+            summary(wizard.look_label(), look, Screen::Look),
             summary(
                 "Dock and panel",
                 if wizard.keep_bars && !wizard.has_bar_choices() {
@@ -1296,11 +1412,22 @@ impl Settings {
             choices.push(summary(
                 "Weather city",
                 if wizard.city.is_none() && self.config.location.is_none() {
-                    "Not chosen. Preview shows sample weather.".into()
+                    "No city selected · Sample forecast".into()
                 } else {
                     city
                 },
                 Screen::Widgets,
+            ));
+        }
+        if crate::settings::wizard::new_edge_menu(&self.config) {
+            choices.push(group_row(
+                "Show edge menu handle",
+                "Open widget shortcuts from the right edge",
+                container(
+                    toggler(wizard.show_edge_handle).on_toggle(|on| go(Step::ShowEdgeHandle(on))),
+                )
+                .id(cosmic::widget::Id::new("wizard-edge-handle"))
+                .into(),
             ));
         }
         let mut parts = vec![group(Some("Your choices"), choices)];
@@ -1310,28 +1437,31 @@ impl Settings {
         let mut running = Vec::new();
         if !wizard.widgets.active().is_empty() {
             running.push(group_row(
-                "Start at sign-in",
-                "Widgets come back each time you sign in",
+                "Start Halcyon at sign-in",
+                "",
                 container(toggler(wizard.startup).on_toggle(|on| go(Step::Startup(on))))
                     .id(cosmic::widget::Id::new("wizard-startup"))
                     .into(),
             ));
         }
         running.push(self.usage_control());
-        parts.push(group(Some("Sign-in and privacy"), running));
+        // The privacy switch used to sit below the fixed Apply button
+        // on a small laptop. Give it a permanent home beneath the preview.
+        let privacy = group(Some("Sign-in and privacy"), running);
         let projected = wizard.widgets.config(&self.config);
         let pending = crate::settings::wizard::follow_up::Task::ALL
             .into_iter()
-            .filter(|task| task.needed(&projected, self.calendar.connection.connected()))
+            // The editable city row already explains missing weather.
+            .filter(|task| {
+                *task != crate::settings::wizard::follow_up::Task::Weather
+                    && task.needed(&projected, self.calendar.connection.connected())
+            })
             .map(|task| task.title())
             .collect::<Vec<_>>();
         if !pending.is_empty() {
             parts.push(
                 container(words(
-                    format!(
-                        "Later, if you like: {}. You can find these under Widgets.",
-                        pending.join(" · ")
-                    ),
+                    format!("Finish later in Widgets · {}", pending.join(" · ")),
                     12.,
                     SOFT,
                 ))
@@ -1339,14 +1469,17 @@ impl Settings {
                 .into(),
             );
         }
+        // Reserve the heading and footer plus the full sign-in and privacy
+        // group, including wrapped lines at the minimum two-column width.
+        let height = self
+            .wizard_preview_height()
+            .min((self.wizard_inner_height() - 400.).max(108.));
         super::adaptive::columns(
-            column::with_children(vec![
-                self.wizard_widget_preview(wizard, self.wizard_preview_height()),
-                words(CAPTION, 12., SOFT),
-            ])
-            .spacing(8)
-            .align_x(Alignment::Center)
-            .into(),
+            column::with_children(vec![self.wizard_widget_preview(wizard, height), privacy])
+                .spacing(8)
+                .align_x(Alignment::Center)
+                .width(Length::Fill)
+                .into(),
             column::with_children(parts).spacing(8).into(),
             [300., 340.],
             true,

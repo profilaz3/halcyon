@@ -52,9 +52,21 @@ fn messages_widget_is_off_until_chosen_and_says_what_to_do() {
         assert!(native.duplicate_ids(app.settings_view()).is_empty());
         native.text_bounds(
             app.settings_view(),
-            "Sample · your phone’s newest conversations show here, through KDE Connect.",
+            "Sample · your texts never appear in this preview.",
         );
         native.text_bounds(app.settings_view(), "Show message text");
+        native.text_bounds(
+            app.settings_view(),
+            "Works even when the desktop widget is off.",
+        );
+        let scope = native.text_bounds(
+            app.settings_view(),
+            "Applies to both the widget and the activity island.",
+        );
+        assert!(
+            scope.y + scope.height <= size.height,
+            "privacy scope {scope:?} at {size:?}"
+        );
         native.text_bounds(app.settings_view(), "Sam Rivera");
         for (theme, shade) in [
             (cosmic::Theme::light(), "light"),

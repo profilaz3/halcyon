@@ -46,15 +46,18 @@ impl Settings {
             static SAMPLE: std::sync::OnceLock<(Vec<crate::tiles::Tile>, crate::tiles::State)> =
                 std::sync::OnceLock::new();
             let (tiles, state) = SAMPLE.get_or_init(crate::tiles::sample);
-            sections.push(self.sample_note("tiles-sample", Some("add a tile below")));
+            sections
+                .push(self.sample_note("tiles-sample", Some("choose a JSON file or enter a URL.")));
             let mut cfg = self.config.clone();
             cfg.tiles.tiles = tiles.clone();
-            cards::tiles(
-                state,
-                tiles,
-                &cfg,
-                Some(cards::size(Widget::Tiles, &cfg)),
-                None,
+            // Leave space for the first source even on a short screen. Keep
+            // the live preview at its actual size once there is data.
+            let sample_size = cards::size(Widget::Tiles, &cfg);
+            let card = cards::tiles(state, tiles, &cfg, Some(sample_size), None);
+            super::sample::fit_sized(
+                card,
+                sample_size,
+                (self.window.height - 410.).clamp(164., 290.),
             )
         } else {
             cards::tiles(&editor.preview, saved, &self.config, size, None)
@@ -101,15 +104,21 @@ impl Settings {
                 .into(),
             );
         }
-        if list.is_empty() {
-            list.push(label("No tiles yet. Add one below.", 13., MUTED));
-        }
-        sections.push(self.search_target("tiles-list", group(Some("Your tiles"), list)));
+        list.push(self.search_target(
+            "tiles-show-updated",
+            switch(
+                "Show last update",
+                "Show how long ago each tile was read. Warnings always appear.",
+                self.config.tiles.show_updated,
+                |value| Message::Tools(Edit::Option(Widget::Tiles, "show_updated", value.into())),
+            ),
+        ));
+        let list = self.search_target("tiles-list", group(Some("Your tiles"), list));
 
         let draft = &editor.draft;
         let mut form = vec![group_row(
             "Start from",
-            "Fills the form; choose the file yourself",
+            "Fill in the display settings, then choose a source",
             segmented(
                 crate::tiles::TEMPLATES
                     .iter()
@@ -119,11 +128,11 @@ impl Settings {
                 accent,
             ),
         )];
-        form.push(group_row(
+        form.push(group_row_state(
             "Source",
-            "A JSON file another program writes, or a web address that answers with JSON",
+            "Use JSON without sign-in. Keep keys and passwords out of URLs.",
             row::with_children(vec![
-                text_input("/home/you/status.json or https://…", &draft.source)
+                text_input("File path or URL", &draft.source)
                     .id("tile-source".into())
                     .on_input(|s| edit(Tile::Source(s)))
                     .on_submit(|_| edit(Tile::ReadSource))
@@ -146,10 +155,10 @@ impl Settings {
         match &editor.fields {
             Some((_, Err(problem))) => form.push(label(problem.clone(), 13., WARN)),
             Some((_, Ok(fields))) if fields.is_empty() => {
-                form.push(label("It holds no single values to show.", 13., WARN));
+                form.push(label("No text or numbers found in this JSON.", 13., WARN));
             }
             Some((_, Ok(fields))) => {
-                let mut rows = vec![label("Fields it holds", 13., MUTED)];
+                let mut rows = vec![label("Choose a field", 13., MUTED)];
                 for (index, (path, value)) in fields.iter().take(LISTED).enumerate() {
                     let chosen = draft.field == *path;
                     rows.push(
@@ -186,7 +195,7 @@ impl Settings {
         }
         form.push(group_row(
             "Field",
-            "Names joined by dots; a number picks a place in a list",
+            "Choose a field after reading the source, or type a path like build.result",
             input("tile-field", "build.result", &draft.field, Tile::Field),
         ));
         form.push(group_row(
@@ -252,9 +261,7 @@ impl Settings {
         form.push(
             row::with_children(vec![
                 container(label(
-                    "Halcyon reads sources only while the widget shows and never runs them. \
-                     They stay on this computer, out of shared Looks. Sign-in isn’t supported, \
-                     so don’t use an address with a key in it.",
+                    "The widget refreshes only while visible. Halcyon never runs source files or includes sources in shared looks.",
                     12.,
                     MUTED,
                 ))
@@ -269,7 +276,13 @@ impl Settings {
             .align_y(Alignment::Center)
             .into(),
         );
-        sections.push(self.search_target("tiles-add", group(Some("Add a tile"), form)));
+        let add = self.search_target("tiles-add", group(Some("Add a tile"), form));
+        // New users need a source first. Once populated, lead with saved tiles.
+        sections.extend(if saved.is_empty() {
+            [add, list]
+        } else {
+            [list, add]
+        });
         self.widget_template(Widget::Tiles, "Data tiles", Some(preview), sections)
     }
 }

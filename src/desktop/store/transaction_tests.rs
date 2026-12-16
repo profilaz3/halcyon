@@ -237,6 +237,38 @@ fn owned_apply_survives_restart_and_undo_restores_exact_bytes_once() {
 }
 
 #[test]
+fn undo_after_an_islands_choice_removes_only_the_sections_the_look_created() {
+    let case = Case::new("owned-section-undo");
+    let store = case.store();
+    let mut expected = case.json();
+    // An intentionally empty section must survive, even after it held values.
+    expected["widget_sizes"] = json!({});
+    config::write_config_text(&case.config, Some(&config::config_text(&expected).unwrap()))
+        .unwrap();
+    let mut look = WidgetPatch::new();
+    for (pointer, value) in [
+        ("/glance/enabled", json!(false)),
+        ("/widget_sizes/clock", json!([368, 194])),
+        ("/widget_positions/clock", json!([0.32, 0.7])),
+        ("/clock/italic", json!(true)),
+        ("/moments/day/clock/italic", json!(true)),
+    ] {
+        look.set(pointer, None, Some(value)).unwrap();
+    }
+    let change = store
+        .apply_owned(&DesktopPatch::new(), Some(&look), Owner::Profile, "Look")
+        .unwrap();
+    let mut current = case.json();
+    current["islands_offer_dismissed"] = true.into();
+    current["clock"]["future"] = json!({});
+    config::write_config_text(&case.config, Some(&config::config_text(&current).unwrap())).unwrap();
+    store.undo_latest(&change.id).unwrap();
+    expected["islands_offer_dismissed"] = true.into();
+    expected["clock"] = json!({"future": {}});
+    assert_eq!(case.json(), expected);
+}
+
+#[test]
 fn undo_keeps_newer_unrelated_settings_and_refuses_touched_ones() {
     let case = Case::new("owned-external");
     let (patch, widget) = case.patch();

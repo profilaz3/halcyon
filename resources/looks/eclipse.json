@@ -1,0 +1,63 @@
+{
+  "format": "desktop-cards-profile",
+  "version": 26,
+  "name": "Eclipse",
+  "description": "An icy blue horizon with midnight bars and clear glass.",
+  "dock": {
+    "background": "Dark",
+    "opacity": 0.62
+  },
+  "panel": {
+    "background": "Dark",
+    "opacity": 0.7
+  },
+  "wallpaper": {
+    "background": {
+      "source": { "bundled": "eclipse" },
+      "fit": "fill"
+    }
+  },
+  "widget_style": {
+    "theme": "ocean",
+    "appearance": {
+      "family": "dark_glass",
+      "accent": [137, 223, 255],
+      "color_source": "custom",
+      "color_policy": "custom",
+      "wallpaper_colors": false,
+      "wallpaper_light": false,
+      "surface": "panel",
+      "opacity": 37,
+      "corner_radius": 28,
+      "border_opacity": 10
+    },
+    "rain": {
+      "enabled": true,
+      "effect": "lens",
+      "glass": {
+        "mode": "crystal",
+        "blur": 3,
+        "frost": 0,
+        "tint": 5,
+        "color": null,
+        "opacity": 37
+      }
+    }
+  },
+  "appearance": {
+    "dark": {
+      "accent": "#89DFFF",
+      "background": "#0B1028",
+      "primary": "#141E3F",
+      "secondary": "#202E55",
+      "outline": "#658FCE"
+    },
+    "light": {
+      "accent": "#1454A8",
+      "background": "#F2F7FF",
+      "primary": "#E8EEFB",
+      "secondary": "#DCE5FB",
+      "outline": "#496AA4"
+    }
+  }
+}

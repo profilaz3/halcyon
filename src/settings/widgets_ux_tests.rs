@@ -87,7 +87,7 @@ fn capture(app: &Settings, native: &mut Native, name: &str) {
 }
 
 /// WID-07: the Widgets page has a Look group whose rows say how widgets
-/// look now and open the section that sets each: Glass and transparency
+/// look now and open the section that sets each: Materials
 /// for widgets, the widget font with the other fonts, and the day and night
 /// styles on Time of day. The Clock's Same as widgets opens the font too.
 #[test]
@@ -125,10 +125,9 @@ fn wid07_the_widgets_page_links_to_how_widgets_look() {
     for (id, title, value) in [
         (
             "widgets-look-glass",
-            "Glass and transparency",
+            "Materials",
             glass.as_str(),
         ),
-        ("widgets-look-lens", "Widget glass", "Off"),
         ("widgets-look-font", "Widget font", "Match style"),
         ("widgets-look-styles", "Day and night styles", "Off"),
     ] {
@@ -147,7 +146,7 @@ fn wid07_the_widgets_page_links_to_how_widgets_look() {
     let behave = native.bounds(app.settings_view(), "widgets-behave");
     assert!(look.y + look.height <= behave.y, "{look:?} {behave:?}");
     capture(&app, &mut native, "wid07-widgets-look");
-    // The font opens Fonts and icons at the widget font.
+    // The font opens Colors & typography at the widget font.
     click(&mut app, &mut native, "widgets-look-font");
     assert_eq!(app.page, Page::DesktopAppearance);
     assert_eq!(
@@ -159,9 +158,8 @@ fn wid07_the_widgets_page_links_to_how_widgets_look() {
     click(&mut app, &mut native, "widgets-look-glass");
     assert_eq!(app.page, Page::Appearance);
     assert_eq!(app.material_target, crate::materials::Target::Widgets);
-    // Widget glass opens its own editor, not the effects list.
-    super::tests::send_settings(&mut app, Message::Page(Page::Overview));
-    click(&mut app, &mut native, "widgets-look-lens");
+    // A single Materials row leads to glass without a second competing destination.
+    click(&mut app, &mut native, "material-glass-editor");
     assert_eq!(app.page, Page::WeatherEffects);
     assert!(app.rain.glass_editor);
     // The styles open Time of day ready for widget styles.
@@ -395,6 +393,34 @@ fn wid11_previews_say_sample_and_weather_shows_the_desktops_reading() {
     native.bounds(app.settings_view(), "glance-sample-note");
 }
 
+#[test]
+fn music_gives_one_next_step_and_switches_to_the_live_player() {
+    if child("music_gives_one_next_step_and_switches_to_the_live_player") {
+        return;
+    }
+    use crate::tools::{cards::recipe::paused_sample, music::Feed};
+    let (mut app, mut native) = open(Page::Music);
+    let prompt = "Play a track to see it here and choose a player.";
+    app.tools.feed = Some(Feed::Players(Vec::new()));
+    native.text_bounds(app.settings_view(), prompt);
+    native.bounds(app.settings_view(), "music-sample-note");
+    app.tools.feed = Some(Feed::Unavailable("offline".into()));
+    assert!(native.text_all(app.settings_view(), prompt).is_empty());
+    native.text_bounds(
+        app.settings_view(),
+        "Can’t reach the desktop session bus. Media controls are unavailable.",
+    );
+    app.tools.feed = Some(paused_sample().0.clone());
+    assert!(
+        native
+            .try_bounds(app.settings_view(), "music-sample-note")
+            .is_none()
+    );
+    native.text_bounds(app.settings_view(), "Player");
+    native.text_bounds(app.settings_view(), "Automatic");
+    assert!(native.text_all(app.settings_view(), prompt).is_empty());
+}
+
 /// Background services watches what you choose: a service, a system
 /// service, a container or a port, checked before it is saved and at most
 /// six; each can be removed again (ADR 0014).
@@ -457,14 +483,44 @@ fn data_tiles_are_added_from_the_fields_a_file_holds() {
         super::tests::send_settings(app, Message::Tools(Edit::Tile(message)))
     };
     let shown = native.all_text(app.settings_view());
-    assert!(shown.iter().any(|t| t == "Sample · add a tile below"), "{shown:?}");
+    assert!(
+        shown
+            .iter()
+            .any(|t| t == "Sample · choose a JSON file or enter a URL."),
+        "{shown:?}"
+    );
+    assert!(!shown.iter().any(|t| t.contains("No tiles yet")));
+    let source = native.bounds(app.settings_view(), "tile-source");
+    let list = native.bounds(app.settings_view(), "tiles-list");
+    assert!(
+        source.y < list.y,
+        "show the first step before saved-tile options"
+    );
+    native.text_bounds(
+        app.settings_view(),
+        "Use JSON without sign-in. Keep keys and passwords out of URLs.",
+    );
+    let small = Size::new(820., 552.);
+    super::tests::send_settings(&mut app, Message::Resized(small));
+    let mut compact = Native::new(small);
+    let input = compact.bounds(app.settings_view(), "tile-source");
+    assert!(
+        input.y + input.height <= small.height,
+        "first source below the fold: {input:?}"
+    );
+    super::tests::send_settings(&mut app, Message::Resized(SIZE));
     // The file is read once and its fields offered, with what each holds.
     send(&mut app, Tile::Source(file.display().to_string()));
     send(&mut app, Tile::ReadSource);
     super::tests::native_reveal(&app, &mut native, "tile-field-0");
     let shown = native.all_text(app.settings_view());
     for text in [
-        "Fields it holds", "disk.used_percent", "71.5", "disk.health", "good", "uptime_days",
+        "Choose a field",
+        "disk.used_percent",
+        "71.5",
+        "disk.health",
+        "good",
+        "uptime_days",
     ] {
         assert!(shown.iter().any(|t| t == text), "{text} in {shown:?}");
     }
@@ -483,8 +539,15 @@ fn data_tiles_are_added_from_the_fields_a_file_holds() {
     assert_eq!((saved[0].unit.as_str(), saved[0].every), ("%", 60));
     // The preview reads the saved tile instead of the sample.
     let shown = native.all_text(app.settings_view());
-    assert!(!shown.iter().any(|t| t == "Sample · add a tile below"));
+    assert!(
+        !shown
+            .iter()
+            .any(|t| t == "Sample · choose a JSON file or enter a URL.")
+    );
     assert!(shown.iter().any(|t| t == "71.5"), "{shown:?}");
+    let source = native.bounds(app.settings_view(), "tile-source");
+    let list = native.bounds(app.settings_view(), "tiles-list");
+    assert!(list.y < source.y, "saved tiles come first once available");
     let described = "Progress bar · nas.json · disk.used_percent · every 1 min";
     assert!(shown.iter().any(|t| t == described), "{shown:?}");
     // Refused: no name, a relative path and an empty range.

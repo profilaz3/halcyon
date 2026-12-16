@@ -26,8 +26,16 @@ pub struct Panes {
     pub pointer: Option<[f32; 2]>,
     pub radius: f32,
     pub theme_accent: [u8; 3],
+    /// Dark ink needs a light transmitting face on a dark wallpaper.
+    pub light_face: bool,
+    /// Only desktop panes have a widget and a logical output height.
+    /// Reuse measured rectangles while animating optics.
+    pub owners: Vec<(crate::drawer::Widget, f32)>,
+    pub transition: Option<Box<crate::widget_style::transition::Look>>,
 }
 const MAX_PANES: usize = 16;
+// rect, optics, tint, shape, mode contributions (see Pane in rain.wgsl).
+const PANE_FLOATS: usize = 5 * 4;
 pub struct Scene {
     pub pixels: Pixels,
     resources: Mutex<Option<Resources>>,
@@ -55,6 +63,16 @@ impl std::fmt::Debug for Scene {
         self.pixels.fmt(f)
     }
 }
+impl Panes {
+    pub fn for_theme(config: &crate::config::Config) -> Self {
+        Self {
+            theme_accent: config.widget_theme_accent(),
+            light_face: crate::widget_style::luminance(config.palette().foreground) < 0.35,
+            ..Self::default()
+        }
+    }
+}
+
 impl Scene {
     pub fn new(pixels: Pixels) -> Arc<Self> {
         Arc::new(Self {
@@ -69,6 +87,16 @@ impl Scene {
     }
     pub fn set_panes(&self, panes: Panes) {
         *self.panes.lock().unwrap() = panes;
+    }
+    pub fn set_transition(&self, frame: Option<&crate::widget_style::transition::Look>) {
+        let mut panes = self.panes.lock().unwrap();
+        if panes.owners.is_empty() {
+            return;
+        }
+        match frame {
+            Some(look) => **panes.transition.get_or_insert_with(|| Box::new(*look)) = *look,
+            None => panes.transition = None,
+        }
     }
     pub fn set_pointer(&self, at: Option<[f32; 2]>) {
         self.panes.lock().unwrap().pointer = at;
@@ -372,6 +400,9 @@ pub struct Primitive {
 /// At most eight seconds of frames are replayed before a fixed-time capture.
 const WARMUP: usize = 240;
 pub struct Pipeline {
+    // Two renderer instances can give unrelated devices the same numeric
+    // ID. The bind groups and texture views belong to this pipeline alone.
+    identity: Arc<()>,
     background_format: wgpu::TextureFormat,
     params: wgpu::BindGroupLayout,
     textures: wgpu::BindGroupLayout,
@@ -391,7 +422,7 @@ pub struct Pipeline {
     sampler: wgpu::Sampler,
 }
 struct Resources {
-    device: wgpu::Device,
+    pipeline: Arc<()>,
     _background: wgpu::Texture,
     uniform: wgpu::Buffer,
     panes: Option<Panes>,
@@ -723,6 +754,7 @@ impl shader::Pipeline for Pipeline {
             ..Default::default()
         });
         Self {
+            identity: Arc::new(()),
             background_format,
             params,
             textures,
@@ -789,7 +821,7 @@ impl Resources {
         let view = background.create_view(&Default::default());
         let uniform = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("Rain uniforms"),
-            size: (UNIFORM + 16 + 64 * MAX_PANES) as u64,
+            size: (UNIFORM + 16 + size_of::<f32>() * PANE_FLOATS * MAX_PANES) as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -836,7 +868,7 @@ impl Resources {
         let nothing = nothing.create_view(&Default::default());
         let fields = Fields::new(device, pipeline, &view, &nothing, size, effect);
         Self {
-            device: device.clone(),
+            pipeline: pipeline.identity.clone(),
             _background: background,
             uniform,
             panes: None,
@@ -1129,7 +1161,7 @@ impl shader::Primitive for Primitive {
                         .is_some_and(|f| f.glass.is_some())
                 }));
         if slot.as_ref().is_none_or(|r| {
-            r.device != *device
+            !Arc::ptr_eq(&r.pipeline, &pipeline.identity)
                 || r.rain != (effect == Effect::Rain)
                 || r.custom_glass != custom_glass
         }) {
@@ -1292,25 +1324,45 @@ impl shader::Primitive for Primitive {
                 r.pane_scale = scale;
                 r.panes = Some(panes.clone());
                 let [x, y] = panes.pointer.unwrap_or([-1.; 2]);
-                let header = [1., panes.radius, x, y];
-                let mut data = Vec::with_capacity(4 + count * 16);
+                let light_face = panes.transition.as_ref().map_or(panes.light_face, |frame| {
+                    crate::widget_style::luminance(frame.card.foreground) < 0.35
+                });
+                let header = [if light_face { 2. } else { 1. }, panes.radius, x, y];
+                let mut data = Vec::with_capacity(4 + count * PANE_FLOATS);
                 data.extend(header);
                 for (i, rect) in panes.rects.iter().take(count).enumerate() {
                     data.extend(rect);
-                    if let Some((glass, bend, radius)) = panes.finishes.get(i).copied().flatten() {
+                    let mut finish = panes.finishes.get(i).copied().flatten();
+                    // Shape.x is 0 for inherited, 1 for a fixed pane and 2
+                    // for blended optics. Reuse the existing uniform block.
+                    let mut source = 1.;
+                    let mut weights = [0.; 4];
+                    if let Some(frame) = &panes.transition
+                        && let Some(&(widget, height)) = panes.owners.get(i)
+                    {
+                        let pane = frame.for_widget(widget);
+                        if let Some(glass) = pane.glass {
+                            let radius = glass.radius.map_or(frame.radius, f32::from) / height;
+                            finish = Some((Some(glass), pane.bend, radius));
+                            weights = pane.weights;
+                            source = 2.;
+                        }
+                    }
+                    if let Some((glass, bend, radius)) = finish {
                         let (optics, tint) = glass_optics(
                             glass,
-                            panes.theme_accent,
+                            panes.transition.as_ref().map_or(panes.theme_accent, |frame| frame.accent),
                             scale,
                             pipeline.background_format.is_srgb(),
                         );
                         data.extend(optics);
                         data.extend([tint[0], tint[1], tint[2], scale]);
                         let local = (panes.local_mask >> i) & 1;
-                        data.extend([1., radius, f32::from(bend) / 100., local as f32]);
+                        data.extend([source, radius, f32::from(bend) / 100., local as f32]);
                     } else {
                         data.extend([0.; 12]);
                     }
+                    data.extend(weights);
                 }
                 let bytes = floats(data.into_iter());
                 queue.write_buffer(&r.uniform, UNIFORM as u64, &bytes);
@@ -1342,7 +1394,12 @@ impl shader::Primitive for Primitive {
         let Some(r) = slot.as_mut() else {
             return;
         };
-        if r.bounds.width <= 0. || r.bounds.height <= 0. || clip.width == 0 || clip.height == 0 {
+        if !Arc::ptr_eq(&r.pipeline, &pipeline.identity)
+            || r.bounds.width <= 0.
+            || r.bounds.height <= 0.
+            || clip.width == 0
+            || clip.height == 0
+        {
             return;
         }
         self.scene.mark_drawn();
@@ -1479,6 +1536,7 @@ fn glass_optics(
             super::GlassMode::Polished => 2.,
             super::GlassMode::Frosted => 3.,
             super::GlassMode::Crystal => 4.,
+            super::GlassMode::Prism => 5.,
         };
         let [r, g, b] = glass.color.unwrap_or_else(|| accent);
         let color = cosmic::iced::Color::from_rgb8(r, g, b);

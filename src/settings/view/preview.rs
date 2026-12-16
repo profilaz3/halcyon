@@ -2,9 +2,58 @@
 //! the cached wallpaper is decoded by the existing background worker.
 use super::*;
 
+pub(super) const CARD_PAD: u16 = 14;
+
 impl Settings {
+    pub(super) fn widget_preview_stage<'a>(
+        &'a self,
+        widget: Widget,
+        card: Element<'a, Message>,
+    ) -> Element<'a, Message> {
+        // A preview beside its controls needs the column's wallpaper crop,
+        // including when a larger text size changes the available width.
+        let beside =
+            widget == Widget::Markets || (widget == Widget::Music && self.music_beside_controls());
+        self.widget_stage(widget, card, beside.then_some(360.))
+    }
+    /// A thumbnail column can be wider than the actual card. Limit its
+    /// refraction to the card while using the entire column to crop the photo.
+    pub(super) fn widget_stage<'a>(
+        &'a self,
+        widget: Widget,
+        card: Element<'a, Message>,
+        column_limit: Option<f32>,
+    ) -> Element<'a, Message> {
+        let (card, strip): (Element<'a, Message>, _) = match column_limit {
+            Some(card_limit) => (
+                container(container(card).max_width(card_limit))
+                    .center_x(Length::Fill)
+                    .into(),
+                profiles::Strip::Column { card_limit },
+            ),
+            None => (
+                card,
+                profiles::Strip::Page {
+                    width: self.content_width(),
+                },
+            ),
+        };
+        let glass = self.profiles.home_image().and_then(|handle| {
+            profiles::card_layer(handle, &self.config, widget, strip, CARD_PAD as f32)
+        });
+        // Keep the card in one stable slot when a finish is turned on or
+        // the wallpaper arrives. Media and note controls retain their state.
+        let underlay = glass.unwrap_or_else(|| cosmic::widget::space().into());
+        let card = cosmic::iced::widget::Stack::new()
+            .push(card)
+            .push_under(underlay);
+        self.preview_stage(match strip {
+            profiles::Strip::Page { .. } => container(card).max_width(420.).into(),
+            profiles::Strip::Column { .. } => card.into(),
+        })
+    }
     pub(super) fn preview_stage<'a>(&self, card: Element<'a, Message>) -> Element<'a, Message> {
-        container(self.preview_stage_padded(card, 14))
+        container(self.preview_stage_padded(card, CARD_PAD))
             .id(cosmic::widget::Id::new("widget-preview-stage"))
             .width(Length::Fill)
             .into()

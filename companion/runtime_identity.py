@@ -594,6 +594,18 @@ def running_identity(catalog, proc=Path('/proc'), session=None, uid=None, sysroo
     return result
 
 
+def _display_session(process: Path, values: dict, uid: int, session: str) -> bool:
+    kind = values.get(b'XDG_SESSION_TYPE')
+    if kind == b'wayland':
+        return True
+    # The Pop!_OS live desktop starts COSMIC from a tty login. Only accept its
+    # compositor's session ID if its systemd login scope independently agrees.
+    if kind != b'tty' or values.get(b'XDG_SESSION_DESKTOP') != b'COSMIC':
+        return False
+    scope = f'0::/user.slice/user-{uid}.slice/session-{session}.scope'.encode('ascii')
+    return _proc_bytes(process / 'cgroup').splitlines() == [scope]
+
+
 def recover_session_environment(env=None, *, proc=Path('/proc'), compositor=Path('/usr/bin/cosmic-comp')):
     """Recover missing login metadata from this display's compositor peer.
 
@@ -635,7 +647,7 @@ def recover_session_environment(env=None, *, proc=Path('/proc'), compositor=Path
             session = values.get(b'XDG_SESSION_ID', b'').decode('ascii')
             if (not re.fullmatch(r'[A-Za-z0-9_-]{1,128}', session)
                     or b'COSMIC' not in values.get(b'XDG_CURRENT_DESKTOP', b'').split(b':')
-                    or values.get(b'XDG_SESSION_TYPE') != b'wayland'
+                    or not _display_session(process, values, uid, session)
                     or Path(os.fsdecode(values.get(b'XDG_RUNTIME_DIR', b''))).resolve(strict=True) != runtime
                     or _stat(process) != before
                     or (process/'exe').resolve(strict=True) != compositor.resolve(strict=True)):

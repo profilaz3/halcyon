@@ -1,6 +1,6 @@
 //! Islands and Blend into wallpaper both need the Islands panel. This is the
 //! single place that says whether it is running and, if not, the one next step.
-//! Diagnostics and rechecks live in App settings › Updates, not here.
+//! Full diagnostics live in App settings › Updates.
 use super::*;
 use crate::desktop::islands::{CompatibilityStatus, Installation, Provenance};
 use crate::settings::updates::Message as Update;
@@ -20,6 +20,8 @@ pub(in crate::settings) enum Host {
     Switch,
     /// Prepared; it starts after signing out and back in.
     SignIn,
+    /// The Islands process still serves this session, but COSMIC starts next.
+    Restoring,
     /// The last attempt failed with this reason.
     Failed(&'static str),
     /// Nothing here can fix it; Troubleshooting explains.
@@ -55,8 +57,17 @@ impl Settings {
         {
             return Host::Failed(error.label());
         }
+        // The process that answers today and the panel registered for the
+        // next session can differ. Never infer a switch from a manual install
+        // or a pending package probe.
         if self.desktop.islands.compatible {
-            return Host::Running;
+            if !islands::can_enable(installation) {
+                return Host::Running;
+            }
+            return match &state.phase {
+                Phase::Failed(error) => Host::Failed(error.label()),
+                _ => Host::Restoring,
+            };
         }
         let checking = self.installation_busy
             || self.updates.identity.is_none()
@@ -92,7 +103,7 @@ impl Settings {
                         .identity
                         .as_ref()
                         .and_then(|id| id.islands_activation_notice())
-                        .unwrap_or("The Islands panel doesn’t match this Halcyon. Update or reinstall Halcyon."),
+                        .unwrap_or("Switching panels requires a verified Halcyon package."),
                 ),
             };
         }
@@ -121,22 +132,34 @@ impl Settings {
         })
     }
 
-    /// The one next step toward the Islands panel, or None once it runs.
-    /// `lead` says what asked for it, e.g. "Islands use".
-    pub(super) fn host_step(&self, lead: &str) -> Option<Element<'_, Message>> {
-        self.host_instructions(&format!("{lead} the Islands panel instead of the COSMIC one. It takes over the next time you sign in."))
+    /// Home, first run and Activity share the same switch as Panel and Dock.
+    /// Changing hosts leaves both bars' shapes and applets intact.
+    pub(in crate::settings) fn islands_activation_card(&self) -> Element<'_, Message> {
+        container(self.islands_panel_switch())
+            .id("islands-activation")
+            .padding([12, 16])
+            .width(Length::Fill)
+            .class(cosmic::theme::Container::Card)
+            .into()
     }
 
-    /// The same activation state and actions on both entry pages. The applet
-    /// has its own placement state, independent of which panel is running.
-    pub(in crate::settings) fn islands_activation_card(&self) -> Element<'_, Message> {
+    pub(in crate::settings) fn islands_panel_switch(&self) -> Element<'_, Message> {
         let host = self.panel_host();
         let (status, tint) = match &host {
             Host::Running => ("Active", READY),
-            Host::Switch => ("Available", self.settings_accent()),
-            Host::SignIn => ("Sign-in needed", self.settings_accent()),
+            Host::Switch => ("Off", MUTED),
+            Host::SignIn => ("On at next sign-in", self.settings_accent()),
+            Host::Restoring => ("Off at next sign-in", self.settings_accent()),
             Host::Checking => ("Checking", MUTED),
             Host::Switching => ("Preparing", MUTED),
+            Host::Unavailable(_) if self.opened_islands_setup() => {
+                if matches!(self.desktop.islands.installation, Installation::Absent) {
+                    ("Not installed", WARN)
+                } else {
+                    ("Unavailable", WARN)
+                }
+            }
+            Host::Unavailable(_) if self.optional_islands_panel() => ("Optional", MUTED),
             Host::Failed(_) | Host::Unavailable(_) => ("Needs attention", WARN),
         };
         // Echo the floating panel groups using the user's accent in either theme.
@@ -158,7 +181,27 @@ impl Settings {
                 .into()
         };
         let mark = row::with_children(vec![segment(6), segment(16), segment(6)]).spacing(3);
-        let mut header = row::with_children(vec![
+        let instructions = self.host_instructions(host);
+        if self.page.bar().is_some() && self.window.height < 560. && self.content_width() >= 630. {
+            // At 854 × 480 the window decorations take another 48 px.
+            // Keep the action alongside the status, above the fold.
+            let title = row::with_children(vec![mark.into(), label("Islands panel", 15., FG)])
+                .spacing(8)
+                .align_y(Alignment::Center);
+            let heading = column::with_children(vec![title.into(), pill(status, tint)]).spacing(3);
+            return container(
+                row::with_children(vec![
+                    heading.into(),
+                    container(instructions).width(Length::Fill).into(),
+                ])
+                .align_y(Alignment::Center)
+                .spacing(18),
+            )
+            .id("panel-host")
+            .width(Length::Fill)
+            .into();
+        }
+        let header = row::with_children(vec![
             mark.into(),
             container(label("Islands panel", 17., FG))
                 .width(Length::Fill)
@@ -167,26 +210,36 @@ impl Settings {
         ])
         .spacing(10)
         .align_y(Alignment::Center);
-        if matches!(host, Host::Running) && self.page == Page::Home && self.wizard.is_none() {
-            header = header
-                .push(button::text("Panel layout").on_press(Message::Page(Page::DesktopPanel)))
-                .push(
-                    button::text("Activity island").on_press(Message::Page(Page::ActivityIsland)),
-                );
-        }
-        let mut body = column::with_children(vec![header.into()]).spacing(8);
-        if let Some(step) = self.host_instructions("Use the Islands panel for floating groups. Activity island also works on the standard top panel.") {
-            body = body.push(step);
-        }
-        container(body)
-            .id("islands-activation")
-            .padding([12, 16])
+        container(column::with_children(vec![header.into(), instructions]).spacing(6))
+            .id(cosmic::widget::Id::new("panel-host"))
             .width(Length::Fill)
-            .class(cosmic::theme::Container::Card)
             .into()
     }
 
-    fn host_instructions(&self, switch_hint: &str) -> Option<Element<'_, Message>> {
+    // The applet works independently of the optional panel. Show its
+    // installation details only when someone explicitly opens panel setup.
+    fn opened_islands_setup(&self) -> bool {
+        self.page == Page::ActivityIsland
+            && self.search_selected == Some(crate::settings::navigation::ISLANDS_PANEL)
+    }
+
+    fn optional_islands_panel(&self) -> bool {
+        if self.page != Page::ActivityIsland || self.opened_islands_setup() {
+            return false;
+        }
+        let installation = &self.desktop.islands.installation;
+        // A source build can't change the packaged panel. That doesn't
+        // stop the applet working on the standard panel.
+        matches!(installation, Installation::Absent)
+            || (islands::can_enable(installation)
+                && self
+                    .updates
+                    .identity
+                    .as_ref()
+                    .is_some_and(|id| !id.can_manage_islands()))
+    }
+
+    fn host_instructions(&self, host: Host) -> Element<'_, Message> {
         // Updates holds the panel's checks and fixes; the link says so, and
         // lines up with the text above it.
         let help = || -> Element<'_, Message> {
@@ -196,10 +249,42 @@ impl Settings {
                 .on_press(Message::AppSettingsPage(AppSettingsPage::Updates))
                 .into()
         };
-        let rows: Vec<Element<'_, Message>> = match self.panel_host() {
-            Host::Running => return None,
-            Host::Checking => vec![label("Checking the Islands panel…", 12., MUTED)],
-            Host::Switching => vec![label(
+        let installation = &self.desktop.islands.installation;
+        let verified = self.panel_verified() && !self.installation_busy;
+        let can_disable = verified && islands::can_disable(installation);
+        let activity_page = self.page == Page::ActivityIsland;
+        let turn_off = || -> Element<'_, Message> {
+            button::standard(if activity_page {
+                "Turn off Islands"
+            } else {
+                "Turn off"
+            })
+            .id("disable-islands".into())
+            .on_press(update(Panel::Disable))
+            .into()
+        };
+        match host {
+            Host::Running => {
+                let caption = label(
+                    "Turn off to use COSMIC at next sign-in. Your layout stays saved.",
+                    12.,
+                    MUTED,
+                );
+                if can_disable {
+                    split(caption, turn_off())
+                } else if self.installation_busy || self.updates.identity.is_none() {
+                    label("Checking the Islands panel…", 12., MUTED)
+                } else {
+                    let notice = label("This panel is managed outside Halcyon.", 12., MUTED);
+                    if self.page == Page::General {
+                        notice
+                    } else {
+                        split(notice, help())
+                    }
+                }
+            }
+            Host::Checking => label("Checking the Islands panel…", 12., MUTED),
+            Host::Switching => label(
                 if self.updates.islands.phase == Phase::Disabling {
                     "Restoring the COSMIC panel for your next sign-in…"
                 } else {
@@ -207,93 +292,126 @@ impl Settings {
                 },
                 12.,
                 MUTED,
-            )],
-            Host::Switch => vec![
-                label(switch_hint.to_owned(), 12., MUTED),
-                actions({
-                    let mut buttons = vec![
-                        (if self.wizard.is_some() {
-                            button::suggested("Finish and switch at next sign-in")
-                        } else if self.page == Page::ActivityIsland {
-                            button::standard("Switch at next sign-in")
-                        } else {
-                            button::suggested("Switch at next sign-in")
-                        })
-                        .id("enable-islands".into())
-                        .on_press(update(Panel::Enable))
-                        .into(),
-                    ];
-                    if self.page == Page::Home && self.wizard.is_none() {
-                        buttons.push(
-                            button::text("Keep standard panel")
-                                .id("keep-standard-panel".into())
-                                .on_press(Message::KeepStandardPanel)
-                                .into(),
-                        );
-                    }
-                    buttons
-                }),
-            ],
-            Host::SignIn => {
-                let mut buttons = vec![
-                    button::suggested("Sign out now")
-                        .id("sign-out-islands".into())
-                        .on_press(Message::SignOut)
-                        .into(),
-                ];
-                if islands::can_disable(&self.desktop.islands.installation) && self.panel_verified()
+            ),
+            Host::Switch => {
+                let hint = if activity_page {
+                    "Activity island works on either panel. Turn on for floating groups at next sign-in."
+                } else if self.page.bar().is_some()
+                    && self
+                        .desktop
+                        .current()
+                        .and_then(|d| d.islands().known().map(|s| !s.enabled))
+                        == Some(true)
                 {
+                    "Choose Islands under Shape. Turn on for next sign-in."
+                } else {
+                    "Use floating groups and wallpaper blending from your next sign-in."
+                };
+                let mut buttons = vec![
+                    (if self.wizard.is_some() {
+                        button::suggested("Finish and switch at next sign-in")
+                    } else {
+                        button::standard(if activity_page {
+                            "Turn on Islands"
+                        } else {
+                            "Turn on"
+                        })
+                    })
+                    .id("enable-islands".into())
+                    .on_press(update(Panel::Enable))
+                    .into(),
+                ];
+                if self.page == Page::Home && self.wizard.is_none() {
                     buttons.push(
-                        button::text("Undo")
+                        button::text("Keep standard panel")
+                            .id("keep-standard-panel".into())
+                            .on_press(Message::KeepStandardPanel)
+                            .into(),
+                    );
+                }
+                split(label(hint, 12., MUTED), actions(buttons))
+            }
+            Host::SignIn | Host::Restoring => {
+                let restoring = host == Host::Restoring;
+                let mut buttons = vec![];
+                if restoring && verified && islands::can_enable(installation) {
+                    buttons.push(
+                        button::text("Undo switch")
+                            .id("enable-islands".into())
+                            .on_press(update(Panel::Enable))
+                            .into(),
+                    );
+                } else if !restoring && can_disable {
+                    buttons.push(
+                        button::text("Undo switch")
                             .id("disable-islands".into())
                             .on_press(update(Panel::Disable))
                             .into(),
                     );
                 }
-                vec![
-                    row::with_children(vec![
-                        dot(READY, 8.),
-                        label("Ready. Sign out and back in to see it.", 12., FG),
-                    ])
-                    .spacing(8)
-                    .align_y(Alignment::Center)
-                    .into(),
-                    actions(buttons),
-                ]
+                buttons.push(
+                    button::standard("Sign out…")
+                        .id("sign-out-islands".into())
+                        .on_press(Message::SignOut)
+                        .into(),
+                );
+                let hint = if restoring {
+                    "Islands is still running. COSMIC returns at your next sign-in."
+                } else {
+                    "COSMIC is still running. Sign out and back in to start Islands."
+                };
+                split(label(hint, 12., FG), actions(buttons))
             }
             Host::Failed(reason) => {
-                let installation = &self.desktop.islands.installation;
                 let retry = match &self.updates.islands.phase {
-                    Phase::DisableFailed(_)
-                        if self.panel_verified() && islands::can_disable(installation) =>
-                    {
-                        Panel::Disable
-                    }
-                    Phase::Failed(_)
-                        if self.panel_verified() && islands::can_enable(installation) =>
-                    {
+                    Phase::DisableFailed(_) if can_disable => Panel::Disable,
+                    Phase::Failed(_) if verified && islands::can_enable(installation) => {
                         Panel::Enable
                     }
                     _ => Panel::Recheck,
                 };
-                vec![banner(
-                    reason,
-                    WARN,
-                    vec![
-                        button::standard("Try again")
-                            .id("retry-islands".into())
-                            .on_press(update(retry))
-                            .into(),
-                    ],
-                )]
+                let mut buttons = vec![
+                    button::standard("Try again")
+                        .id("retry-islands".into())
+                        .on_press(update(retry.clone()))
+                        .into(),
+                ];
+                if can_disable && !matches!(retry, Panel::Disable) {
+                    buttons.push(turn_off());
+                }
+                banner(reason, WARN, buttons)
             }
-            Host::Unavailable(reason) => vec![label(reason, 12., MUTED), actions(vec![help()])],
-        };
-        Some(
-            container(column::with_children(rows).spacing(8))
-                .id(cosmic::widget::Id::new("panel-host"))
-                .width(Length::Fill)
-                .into(),
-        )
+            Host::Unavailable(_) if self.optional_islands_panel() => split(
+                label("Activity island works on the standard top panel. Floating groups need the Islands panel.", 12., MUTED),
+                button::text("Panel setup")
+                    .id("activity-panel-setup".into())
+                    .on_press(Message::SearchResult(
+                        crate::settings::navigation::ISLANDS_PANEL,
+                    ))
+                    .into(),
+            ),
+            Host::Unavailable(reason) => {
+                let mut buttons = vec![];
+                if self.opened_islands_setup() {
+                    buttons.push(
+                        button::standard("Check again")
+                            .id("islands-check-setup".into())
+                            .on_press(update(Panel::Recheck))
+                            .into(),
+                    );
+                }
+                if can_disable {
+                    buttons.push(turn_off());
+                }
+                if self.page != Page::General {
+                    buttons.push(help());
+                }
+                if buttons.is_empty() {
+                    label(reason, 12., MUTED)
+                } else {
+                    split(label(reason, 12., MUTED), actions(buttons))
+                }
+            }
+        }
     }
 }

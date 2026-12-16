@@ -99,7 +99,11 @@ pub(super) fn view<'a>(
                                 MEASURING.into()
                             },
                             m.cpu_temperature.map(|value| format!("{value:.0}°C")),
-                            if hot { HOT } else { p.foreground },
+                            if hot {
+                                crate::widget_style::warning_ink(HOT)
+                            } else {
+                                p.foreground
+                            },
                             p,
                         ),
                     ),

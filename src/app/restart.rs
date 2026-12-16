@@ -49,6 +49,7 @@ pub(super) fn input(message: &Message) -> bool {
             | Message::DrawerToggle
             | Message::FocusCommand(_)
             | Message::WidgetMenu(_)
+            | Message::CheckoutMenu(_)
             | Message::WidgetMenuPick(_)
             | Message::Tool(_)
     )

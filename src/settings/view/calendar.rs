@@ -110,13 +110,17 @@ impl Settings {
         if editor.busy {
             rows.push(detail_state(
                 if editor.pending.is_some() {
-                    "Finish signing in in your browser"
+                    "Finish sign-in in your browser"
                 } else if editor.connecting {
                     "Preparing Google sign-in…"
                 } else {
                     "Updating Calendar settings…"
                 },
-                if editor.pending.is_some() { "Complete sign-in in a normal browser, such as Firefox or Chrome. You can paste the sign-in link into another browser." } else { "" },
+                if editor.pending.is_some() {
+                    "If the page won’t open, copy the link into another browser."
+                } else {
+                    ""
+                },
             ));
             let mut actions = vec![];
             if editor.pending.is_some() {
@@ -142,7 +146,7 @@ impl Settings {
             }
             rows.push(row::with_children(actions).spacing(8).wrap().into());
         } else if editor.confirm_disconnect {
-            rows.push(detail_state("Disconnect on this computer?", "This removes the app’s cached events. Your original calendars and events stay unchanged."));
+            rows.push(detail_state("Disconnect on this computer?", "Removes cached events from this computer. Your calendars and events stay with your provider."));
             rows.push(
                 row::with_children(vec![
                     button::standard("Keep connected")
@@ -282,7 +286,7 @@ impl Settings {
         } else if editor.connection.cleanup_pending() {
             rows.push(detail_state(
                 "Disconnected on this computer",
-                "Your cached events were removed. Finish removing the saved sign-in from the system keyring before connecting again.",
+                "Cached events removed. Clear the saved sign-in from your system keyring to reconnect.",
             ));
             rows.push(
                 button::suggested("Finish disconnecting")
@@ -295,18 +299,9 @@ impl Settings {
             || !editor.folder_found.is_empty()
             || editor.holidays_form
             || editor.chooser
+            || editor.subscription_form
         {
             rows.push(label("Halcyon only reads your events.", 12., MUTED));
-        } else if editor.subscription_form {
-            rows.push(label(
-                if editor.client_ready {
-                    "Halcyon only reads your events. Sign in to Google, or paste a link from any calendar app."
-                } else {
-                    "Halcyon only reads your events. Paste the private link from your calendar app."
-                },
-                12.,
-                MUTED,
-            ));
         }
         if !editor.busy && !editor.confirm_disconnect && !editor.connection.cleanup_pending() {
             // Adding replaces a Google sign-in, as a calendar link always has.
@@ -341,7 +336,11 @@ impl Settings {
                         .into(),
                     vec![],
                 ));
-                let mut link_notes = vec![];
+                let mut link_notes = vec![label(
+                    "Saved in your system keyring. Anyone with a private link may be able to read this calendar.",
+                    12.,
+                    MUTED,
+                )];
                 if crate::calendar::plain_local(&editor.subscription_url.0, false) {
                     link_notes.push(label(PLAIN_HTTP, 12., MUTED));
                 }
@@ -405,7 +404,6 @@ impl Settings {
                         button::text("Cancel")
                             .on_press(message(Account::SubscriptionForm(false)))
                             .into(),
-                        self.help("calendar-subscription-privacy", "Private link", "Saved in your system keyring. Halcyon reads events directly from the provider. Anyone with a private link may be able to read that calendar."),
                     ])
                     .spacing(8)
                     .align_y(Alignment::Center)
@@ -476,9 +474,13 @@ impl Settings {
                 }
                 // One suggested button at a time: Google's, when it is there.
                 let add = if connected || google {
-                    button::standard("Add calendar…")
+                    button::standard(if google {
+                        "Other calendars…"
+                    } else {
+                        "Add calendar…"
+                    })
                 } else {
-                    button::suggested("Add calendar…")
+                    button::suggested("Choose source…")
                 };
                 actions.push(slot(
                     add.id(cosmic::widget::Id::new("calendar-add-open"))
@@ -490,7 +492,7 @@ impl Settings {
                     rows.push(actions.into());
                     if full {
                         rows.push(label(
-                            "You have eight calendars, the most Halcyon shows. Remove one to add another.",
+                            "You’ve reached the limit of eight calendars. Remove one to add another.",
                             12.,
                             MUTED,
                         ));
@@ -501,10 +503,10 @@ impl Settings {
                     rows.push(split(
                         detail_state(
                             "Add a calendar",
-                            if google {
-                                "Sign in to Google, or add one from an account, a link or a file"
-                            } else {
-                                "From an online account, a CalDAV server, a link or a file"
+                            match (google, editor.offers_system()) {
+                                (true, _) => "Halcyon can read your events but can’t change them.",
+                                (false, true) => "Read-only access via Online Accounts, CalDAV, a link or a file.",
+                                (false, false) => "Read-only access via CalDAV, a link or a file.",
                             },
                         ),
                         actions.into(),
@@ -512,7 +514,7 @@ impl Settings {
                 }
             }
         }
-        group(Some("Calendars"), rows)
+        group(None, rows)
     }
     /// The kinds of calendar to add, one row each, in place of the button.
     fn calendar_add_chooser(&self, replaces: bool) -> Vec<Element<'_, Message>> {
@@ -560,10 +562,10 @@ impl Settings {
         let find = ready.then_some(message(Account::FindCalendars));
         let mut rows: Vec<Element<'_, Message>> = vec![detail_state(
             "CalDAV account",
-            "Works with iCloud, Fastmail, Nextcloud, mailbox.org and other CalDAV servers.",
+            "Use your calendar provider’s server address.",
         )];
         let mut server_notes = vec![label(
-            "For example caldav.icloud.com, caldav.fastmail.com or https://cloud.example.com/remote.php/dav",
+            "For example, caldav.icloud.com or caldav.fastmail.com",
             12.,
             MUTED,
         )];
@@ -602,7 +604,7 @@ impl Settings {
                 .on_submit_maybe(find.clone().map(|find| move |_| find.clone()))
                 .into(),
             vec![label(
-                "Use an app password if your provider offers one. Google Calendar needs its sign in or a calendar link instead.",
+                "Use an app password if available. For Google Calendar, use Google sign-in or a calendar link.",
                 12.,
                 MUTED,
             )],
@@ -781,7 +783,7 @@ impl Settings {
                 self.help(
                     "calendar-holidays-privacy",
                     "Where holidays come from",
-                    "Holiday calendars are public files kept by Thunderbird. Halcyon downloads them from thunderbird.net like any calendar link.",
+                    "Halcyon downloads public holiday calendars from thunderbird.net.",
                 ),
             ])
             .spacing(8)
@@ -833,9 +835,16 @@ impl Settings {
         ];
         if self.calendar.publisher_help {
             if !self.calendar.client_ready {
-                rows.push(label("Google sign-in is not configured in this build. You can use a calendar link without setting it up.", 12., MUTED));
+                rows.push(label(
+                    "This build has no Google sign-in. You can still add a calendar link.",
+                    12.,
+                    MUTED,
+                ));
             }
-            rows.push(detail("For the app publisher or a personal build", "Register a Google Desktop app with the Calendar API enabled. Users of a configured release only need the Connect button."));
+            rows.push(detail(
+                "For the app publisher or a personal build",
+                "Register a Google desktop app and enable the Calendar API.",
+            ));
             rows.push(
                 row::with_children(vec![
                     button::standard("Import Google app JSON…")

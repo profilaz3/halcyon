@@ -84,6 +84,13 @@ impl Presentation {
             // text-only clock the same translucent backing as the other cards.
             style.surface.value = Surface::Solid(backing);
             style.padding.value = 16;
+            // Small date and period labels can disappear into a bright
+            // wallpaper. Give them more of the time's ink as the pane clears.
+            style.muted.value = crate::widget_style::tint(
+                style.ink.value,
+                style.muted.value,
+                (1. - backing.a).clamp(0., 1.),
+            );
         }
         if grouped {
             // The group owns its surface and ink; Clock owns face and type.
@@ -106,7 +113,7 @@ impl Presentation {
         }
         Self {
             preferences: config.clock,
-            body_ink: crate::widget_style::semantic(style.muted.value),
+            body_ink: style.muted.value,
             style,
             legacy_bearing: config.moment_appearance().family.is_none()
                 && config.moment_clock().weight.is_none()
@@ -421,6 +428,43 @@ fn period_size(clock_size: f32) -> f32 {
 }
 
 impl Presentation {
+    /// Fit the pointer target to the face. Keep the unused sides of a
+    /// transparent clock free for desktop icons, even on a wide card.
+    pub(super) fn face_zone(
+        self,
+        origin: [f32; 2],
+        width: f32,
+        size: f32,
+        viewport: [f32; 2],
+    ) -> Option<[u32; 4]> {
+        let height = self.face_height(size);
+        let face = self.style.clock_face.value;
+        let font = self.style.display.value;
+        let period = if self.preferences.format_24h {
+            0.
+        } else {
+            6. + measure("PM", period_size(size), self.style.body.value)
+        };
+        let taken = match face {
+            _ if face.dial() => height,
+            ClockFace::Stacked => measure("00", size, font) + period,
+            ClockFace::Words => faces::widest_words(font) * size / 100.,
+            ClockFace::Split if self.carries_date() => width,
+            _ => measure("00:00", size, font) + period,
+        };
+        let w = (taken + 4.).min(width);
+        let shift = match self.preferences.alignment {
+            ClockAlignment::Left => 0.,
+            ClockAlignment::Center => (width - w) / 2.,
+            ClockAlignment::Right => width - w,
+        };
+        crate::widget_presentation::input_rect(
+            [origin[0] + shift, origin[1]],
+            [w, height],
+            viewport,
+        )
+    }
+
     /// The height the face takes at `size`, its date below not included.
     pub fn face_height(self, size: f32) -> f32 {
         faces::metrics(self.style.clock_face.value).em * size
@@ -577,6 +621,18 @@ impl Presentation {
     }
 }
 impl Frame {
+    pub(super) fn menu_zone(&self) -> Option<[u32; 4]> {
+        let g = self.geometry;
+        if !matches!(self.presentation.style.surface.value, Surface::None) {
+            return crate::widget_presentation::input_rect([0., 0.], g.viewport, g.viewport);
+        }
+        self.presentation.face_zone(
+            [g.padding, self.face_rows()[0]],
+            g.content_width,
+            g.face_size,
+            g.viewport,
+        )
+    }
     pub(super) fn face_rows(&self) -> [f32; 2] {
         let g = self.geometry;
         let face = self.presentation.face_height(g.face_size);

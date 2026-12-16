@@ -30,6 +30,7 @@ pub enum Message {
     PenumbraMaximizedOpacity(u8),
     Radius(u32),
     RadiusChoice(u32),
+    FollowTheme(panels::Dimension),
     Spacing(u32),
     Padding(u32),
     Output(Output),
@@ -50,6 +51,9 @@ pub enum Message {
     Overview(bool),
     /// Add an installed applet to the selected bar's usual region.
     AddToBar(String),
+    /// The Activity island page edits only its own applet, independent
+    /// of the panel host and the floating groups saved for either bar.
+    ActivityApplet(bool),
     Remove(Slot),
     Step(Slot, i32),
     DragStart(Slot),
@@ -141,13 +145,35 @@ pub enum Notice {
 pub const ITEMS_HOLD: std::time::Duration = std::time::Duration::from_millis(1500);
 
 /// Saved, but Islands didn't take the new layout yet.
-pub const ISLANDS_PENDING: &str = "Saved, but the panel didn’t pick up the new layout. It shows \
-     after you log out and back in. Undo is available.";
+pub const ISLANDS_PENDING: &str =
+    "Layout saved. Check the Islands panel if your changes aren’t visible.";
+
+/// A saved-layout prompt belongs to that particular change. A global Undo
+/// or a newer edit can retire it without navigating away from the page.
+pub(super) fn refresh_undo_with_notice(
+    undo: &mut Option<LatestChange>,
+    notice: &mut Option<Notice>,
+    latest: Option<LatestChange>,
+) {
+    if undo.as_ref().map(|change| &change.id) != latest.as_ref().map(|change| &change.id)
+        && notice.as_ref().is_some_and(Notice::suggests_islands_setup)
+    {
+        *notice = None;
+    }
+    *undo = latest;
+}
 
 /// Separates an error's sentence from its technical text.
 const DETAILS: char = '\u{1F}';
 
 impl Notice {
+    pub(super) fn suggests_islands_setup(&self) -> bool {
+        matches!(self, Self::Warning(text) if matches!(
+            text.as_str(),
+            ISLANDS_PENDING | crate::desktop::profiles::ISLANDS_LATER
+        ))
+    }
+
     /// A plain sentence, with the technical text kept for Details.
     pub fn failed(error: &impl crate::desktop::UserMessage) -> Self {
         let message = error.user_message();
@@ -187,14 +213,57 @@ impl Notice {
     }
 }
 
+/// The colors COSMIC pairs with its native light and dark applet ink.
+/// Read them with the panel snapshot, including on external theme changes.
+#[derive(Clone, Copy, Default)]
+pub(super) struct BarColors {
+    dark: Option<[f32; 3]>,
+    light: Option<[f32; 3]>,
+}
+
+impl BarColors {
+    fn keys() -> [ConfigKey; 2] {
+        use crate::desktop::appearance::{ThemeVariant, theme::theme_key};
+        [ThemeVariant::Dark, ThemeVariant::Light].map(|variant| theme_key(variant, "background"))
+    }
+
+    fn load(store: &DesktopStore) -> Self {
+        let keys = Self::keys();
+        let Ok(snapshot) = store.load(&keys) else {
+            return Self::default();
+        };
+        let [dark, light] = keys.map(|key| {
+            let container = snapshot
+                .effective(&key)?
+                .decode::<cosmic::cosmic_theme::Container>()
+                .ok()?;
+            let base = container.base;
+            let rgb = [base.red, base.green, base.blue];
+            rgb.iter().all(|v| (0.0..=1.0).contains(v)).then_some(rgb)
+        });
+        Self { dark, light }
+    }
+
+    pub(super) fn resolve(self, background: &Background) -> Option<[f32; 3]> {
+        match background {
+            Background::Light => self.light,
+            Background::Dark => self.dark,
+            _ => None,
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct DesktopEditor {
+    pub(super) bar_colors: BarColors,
     pub islands: islands::State,
     pub penumbra_supported: bool,
     store: Option<Result<DesktopStore, String>>,
     drafts: BTreeMap<PanelKind, PanelDraft>,
     pub selected: PanelKind,
     pub catalog: AppletCatalog,
+    /// Looks needs the local applet artwork, without a bar draft or a host check.
+    preview_icons_loaded: bool,
     pub outputs: Vec<String>,
     /// The persistent latest change, when this page made it.
     undo: Option<LatestChange>,
@@ -290,12 +359,14 @@ fn item_edit<'a>(
 impl DesktopEditor {
     pub fn display_snapshot(&self) -> Self {
         Self {
+            bar_colors: self.bar_colors,
             islands: self.islands.display_snapshot(),
             penumbra_supported: self.penumbra_supported,
             store: self.store.clone(),
             drafts: self.drafts.clone(),
             selected: self.selected,
             catalog: self.catalog.clone(),
+            preview_icons_loaded: self.preview_icons_loaded,
             outputs: self.outputs.clone(),
             undo: self.undo.clone(),
             elsewhere: self.elsewhere.clone(),
@@ -411,7 +482,7 @@ impl DesktopEditor {
             let current = self
                 .draft(kind)
                 .ok_or("The current dock or top bar cannot be read")?;
-            draft.refresh(current.clone().into_snapshot());
+            draft.refresh_from(current.clone());
             if restored.insert(kind, draft).is_some() {
                 return Err("The saved dock and top bar draft repeats an entry".into());
             }
@@ -423,6 +494,12 @@ impl DesktopEditor {
 
     pub fn opened(&self) -> bool {
         self.store.is_some()
+    }
+    pub fn preview_icons(&mut self, store: &DesktopStore) {
+        if !self.opened() && !self.preview_icons_loaded {
+            self.catalog = Self::catalog_for(store);
+            self.preview_icons_loaded = true;
+        }
     }
     fn catalog_for(store: &DesktopStore) -> AppletCatalog {
         let applications = store
@@ -571,6 +648,7 @@ impl DesktopEditor {
         PanelKind::ALL
             .into_iter()
             .flat_map(PanelDraft::keys)
+            .chain(BarColors::keys())
             .map(|key| store.user_path(&key))
             .filter(|path| path.parent().is_some_and(std::path::Path::is_dir))
             .collect()
@@ -598,19 +676,18 @@ impl DesktopEditor {
                 .map(|latest| (latest.owner, latest.label.clone()));
             let undo = latest.filter(|latest| latest.owner == Owner::DockPanel);
             self.recovery = recovery;
-            self.undo = undo;
+            refresh_undo_with_notice(&mut self.undo, &mut self.notice, undo);
         }
     }
     /// Re-reads both panels. `rebase` drops edits (after Apply/Undo).
     fn reload(&mut self, rebase: bool) {
-        if self.store().is_none() {
-            return;
-        }
+        let Some(store) = self.store() else { return };
+        self.bar_colors = BarColors::load(store);
         self.refresh_recovery();
         for kind in PanelKind::ALL {
             match self.load(kind) {
                 Ok(fresh) => match self.drafts.get_mut(&kind) {
-                    Some(draft) if !rebase => draft.refresh(snapshot_of(fresh)),
+                    Some(draft) if !rebase => draft.refresh_from(fresh),
                     _ => {
                         self.drafts.insert(kind, fresh);
                     }
@@ -683,9 +760,39 @@ impl DesktopEditor {
             .and_then(|from| self.name_item_edit(from, &regions));
         self.items_from = from;
         // One restart for the lot: wait for the next edit before applying.
-        if self.dirty() {
-            self.items_due = Some(std::time::Instant::now() + ITEMS_HOLD);
+        self.items_due = self.dirty().then(|| std::time::Instant::now() + ITEMS_HOLD);
+    }
+
+    fn activity_applet(&mut self, add: bool) {
+        use crate::activity_island::APPLET_ID;
+        let Some(panel) = self
+            .current()
+            .filter(|p| p.kind() == PanelKind::Panel && p.listed())
+        else {
+            return;
+        };
+        if add && (!self.catalog.known(APPLET_ID) || !self.can_place_applet(APPLET_ID)) {
+            return;
         }
+        // Resolve the identifier at dispatch. A stale slot must never
+        // remove a different applet after a panel edit or a second click.
+        if !panel
+            .applets()
+            .known()
+            .is_some_and(|r| r.contains(APPLET_ID) != add)
+        {
+            return;
+        }
+        self.edit_applets(|regions| {
+            if add {
+                return Some(regions.add(Region::Center, APPLET_ID));
+            }
+            for entries in [&mut regions.start, &mut regions.center, &mut regions.end] {
+                entries.retain(|entry| entry != APPLET_ID);
+            }
+            None
+        });
+        self.picker = None;
     }
     /// Item edits wait to apply together.
     pub fn items_held(&self) -> bool {
@@ -767,7 +874,12 @@ impl DesktopEditor {
             Message::Size(size) => self.edit(|draft| draft.set_size(size)),
             Message::AutoHide(mode) => self.edit(|draft| draft.set_autohide(mode)),
             Message::Timing(timing, value) => self.edit(|draft| draft.set_timing(timing, value)),
-            Message::Floating(value) => self.edit(|draft| draft.set_floating(value)),
+            Message::Floating(value) => self.edit(|draft| {
+                if value {
+                    draft.set_keep_style(true);
+                }
+                draft.set_floating(value)
+            }),
             Message::Margin(value) => self.edit(|draft| draft.set_margin(value)),
             Message::Extend(value) => self.edit(|draft| draft.set_extend(value)),
             Message::Opacity(value) => self.edit(|draft| draft.set_opacity_percent(value)),
@@ -783,6 +895,7 @@ impl DesktopEditor {
             Message::Radius(value) | Message::RadiusChoice(value) => {
                 self.edit(|draft| draft.set_radius(value))
             }
+            Message::FollowTheme(metric) => self.edit(|draft| draft.follow_theme(metric)),
             Message::Spacing(value) => self.edit(|draft| draft.set_spacing(value)),
             Message::Padding(value) => self.edit(|draft| draft.set_padding(value)),
             Message::Output(output) => {
@@ -852,6 +965,8 @@ impl DesktopEditor {
                 {
                     return None;
                 }
+                // New panels use the shared centered default. Enabling a
+                // previously configured bar retains its saved placement.
                 let first_islands = islands == Some(dock_islands_core::Settings::default());
                 let want = style == PanelStyle::Islands;
                 if islands.as_ref().is_some_and(|s| s.enabled != want) {
@@ -865,17 +980,14 @@ impl DesktopEditor {
                     if enabled != Some(want) {
                         return None;
                     }
-                    if panel && style == PanelStyle::Islands && first_islands {
-                        // Separate defaults to left/centre/right; retain every
-                        // saved island position and the dock's independent style.
-                        self.island_edit(islands::Edit::Placement(
-                            dock_islands_core::Placement::Separate,
-                        ));
-                    }
                 }
                 self.edit(|d| {
                     if style != PanelStyle::Islands {
                         d.set_extend(style == PanelStyle::FullWidth);
+                    }
+                    if style != PanelStyle::FullWidth {
+                        // Keep the chosen shape on stock COSMIC and older hosts too.
+                        d.set_keep_style(true);
                     }
                     // The panel's edge-to-edge shape sits on the edge and its
                     // islands float; the dock keeps its own Floating choice.
@@ -929,6 +1041,7 @@ impl DesktopEditor {
                 }
             }
             Message::MagnifyingDock(_) => {}
+            Message::ActivityApplet(add) => self.activity_applet(add),
             Message::AddToBar(id) | Message::Add(_, id) if !self.can_place_applet(&id) => {}
             Message::AddToBar(id) => {
                 let region = self.usual_region();
@@ -1695,13 +1808,18 @@ mod tests {
         editor.update(Message::PanelStyle(PanelStyle::Islands));
         let s = editor.current().unwrap().islands().known().unwrap().clone();
         assert!(s.enabled);
-        assert_eq!(s.placement, dock_islands_core::Placement::Separate);
+        assert_eq!(s.placement, dock_islands_core::Placement::Together);
+        assert_eq!(
+            s.default_layout.together.position,
+            dock_islands_core::BASIS / 2
+        );
         assert!(
             editor.can_apply(),
             "installed settings remain manageable without a running host"
         );
         let mut saved = s;
-        saved.placement = dock_islands_core::Placement::Together;
+        saved.placement = dock_islands_core::Placement::Separate;
+        saved.default_layout.together.position = 1200;
         saved.layout_mut("DP-1").separate.positions = [200, 4100, 8500];
         editor.edit(|d| d.set_islands(saved.clone()));
         editor.update(Message::PanelStyle(PanelStyle::FullWidth));
@@ -1725,11 +1843,17 @@ mod tests {
         assert_eq!(editor.current().unwrap().extend(), Setting::Known(true));
         editor.update(Message::PanelStyle(PanelStyle::Islands));
         assert!(editor.current().unwrap().islands().known().unwrap().enabled);
+        assert_eq!(editor.current().unwrap().keep_style(), Setting::Known(true));
+        editor.update(Message::KeepStyle(false));
         editor.update(Message::PanelStyle(PanelStyle::Compact));
         let dock = editor.current().unwrap();
         assert!(!dock.islands().known().unwrap().enabled);
+        assert_eq!(dock.keep_style(), Setting::Known(true));
         assert_eq!(dock.extend(), Setting::Known(false));
         assert_eq!(dock.floating(), floating);
+        editor.update(Message::KeepStyle(false));
+        editor.update(Message::Floating(true));
+        assert_eq!(editor.current().unwrap().keep_style(), Setting::Known(true));
         // The panel: Compact keeps Floating, Full width sits on the edge.
         editor.update(Message::Select(PanelKind::Panel));
         editor.update(Message::PanelStyle(PanelStyle::Islands));
@@ -1882,6 +2006,28 @@ mod tests {
         editor.update(Message::Undo);
         assert_eq!(fixture.read(DOCK, "anchor"), None);
         assert!(!editor.can_undo());
+    }
+
+    #[test]
+    fn panel_setup_hint_tracks_the_saved_layout_through_refresh_and_external_undo() {
+        let fixture = Fixture::new("editor-layout-hint");
+        let mut editor = editor(&fixture);
+        editor.update(Message::Anchor(Anchor::Left));
+        editor.update(Message::Apply);
+        let hint = Notice::Warning(ISLANDS_PENDING.into());
+        editor.notice = Some(hint.clone());
+        editor.refresh();
+        assert_eq!(editor.notice, Some(hint));
+
+        let mut other = DesktopEditor {
+            store: Some(Ok(fixture.store())),
+            ..Default::default()
+        };
+        other.reload(true);
+        other.update(Message::Undo);
+        assert_eq!(fixture.read(DOCK, "anchor"), None);
+        editor.refresh();
+        assert!(editor.notice.is_none());
     }
 
     #[test]

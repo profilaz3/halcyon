@@ -1074,6 +1074,26 @@ fn config_text(fixture: &Fixture) -> String {
 }
 
 #[test]
+fn home_themes_are_switchable_without_opting_into_a_layout() {
+    let (fixture, store) = desk("automation-home-themes");
+    let before = fixture.tree();
+    let choices = switchable_presets()
+        .map(|preset| (ProfileRef::Preset(preset.id.into()), preset.profile.name))
+        .collect::<Vec<_>>();
+    assert_eq!(find_look(&choices, "halcyon").unwrap().1, "Everyday");
+    for id in profiles::STARTER_THEMES {
+        let target = ProfileRef::Preset(id.into());
+        let (by_id, name) = find_look(&choices, id).unwrap();
+        assert_eq!(by_id, target, "{id}");
+        assert_eq!(find_look(&choices, &name).unwrap().0, target, "{name}");
+        let profile = super::run::load(&store, &target, &name).unwrap();
+        assert!(profile.widget_style.is_some(), "{id}");
+        assert!(profile.widget_layout.is_none(), "{id}");
+    }
+    assert_eq!(fixture.tree(), before);
+}
+
+#[test]
 fn scheduled_preset_keeps_applied_design_choices_and_rejects_damaged_design() {
     use crate::desktop::store::{DesktopPatch, WidgetPatch};
     let (fixture, store) = desk("automation-applied-design");
@@ -1258,6 +1278,46 @@ fn a_moved_wallpaper_leaves_out_only_that_part() {
     assert_eq!(line.what, "Couldn’t apply Evening");
     assert_eq!(line.cause, "Scheduled for 19:00");
     assert!(line.why.unwrap().contains("gone.png"));
+}
+
+#[test]
+fn a_live_theme_writer_is_busy_and_does_not_need_recovery() {
+    use crate::desktop::store::Fault;
+    use std::sync::{Arc, Barrier};
+
+    let (_fixture, store) = desk("automation-active-writer");
+    let installed = Installed::discover(&store);
+    let target = ProfileRef::Preset("evening".into());
+    let switch = || run(&store, &installed, &target, "Glass", &Default::default());
+    let published = Arc::new(Barrier::new(2));
+    let resume = Arc::new(Barrier::new(2));
+    let writer = store.clone();
+    writer.inject(Some(Fault::PauseAfterEpoch(
+        published.clone(),
+        resume.clone(),
+    )));
+    let saving = std::thread::spawn(move || {
+        run(
+            &writer,
+            &Installed::discover(&writer),
+            &ProfileRef::Preset("evening".into()),
+            "Glass",
+            &Default::default(),
+        )
+    });
+    published.wait();
+    // A synchronous caller must return immediately. A worker may instead
+    // wait for the writer and proceed once its journal has gone away.
+    let busy = crate::config::with_nonblocking_locks(switch);
+    resume.wait();
+    let saved = saving.join().unwrap();
+    assert!(matches!(saved, Ran::Applied { .. }), "{saved:?}");
+    assert!(
+        matches!(&busy, Ran::Failed(reason) if reason.contains("Desktop settings are busy")),
+        "{busy:?}"
+    );
+    assert!(store.pending_recovery().unwrap().is_none());
+    assert_eq!(switch(), Ran::AlreadySet);
 }
 
 #[test]

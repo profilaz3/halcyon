@@ -794,22 +794,50 @@ async fn project_command_launches_with_checkout_path_and_working_directory() {
     use cosmic::iced::futures::StreamExt;
     let checkout = std::env::temp_dir().join(format!("halcyon checkout $; {}", std::process::id()));
     std::fs::create_dir(&checkout).unwrap();
-    let (mut cards, _) = Cards::init(Core::default(), Config {
-        enabled_widgets: vec![],
-        project_open_command: "/usr/bin/ln -s {path} opened".into(),
-        ..Default::default()
+    let (mut cards, _) = Cards::init(
+        Core::default(),
+        Config {
+            enabled_widgets: vec![],
+            project_open_command: "/usr/bin/false".into(),
+            project_open_commands: [("atlas".into(), "/usr/bin/ln -s {path} opened".into())].into(),
+            ..Default::default()
+        },
+    );
+    let path = checkout.to_str().unwrap();
+    let main = self::checkout("/projects/atlas", "main", 0);
+    let mut other = self::checkout("/other/atlas", "main", 0);
+    other.repository_id = "other".into();
+    cards.projects = Some(ProjectsData {
+        updated_at: Local::now().to_rfc3339(),
+        projects: vec![main, self::checkout(path, "dev", 1), other],
     });
-    let task = cards.update(Message::OpenCheckout(checkout.to_str().unwrap().into()));
+    assert_eq!(
+        cards.checkout_command("/projects/atlas"),
+        cards.checkout_command(path)
+    );
+    assert_eq!(cards.checkout_command("/other/atlas"), "/usr/bin/false");
+    cards
+        .config
+        .project_open_commands
+        .insert("other".into(), String::new());
+    assert_eq!(cards.checkout_command("/other/atlas"), "");
+    let task = cards.update(Message::OpenCheckout(path.into()));
     let mut stream = cosmic::iced::runtime::task::into_stream(task).unwrap();
     let mut completed = false;
     while let Some(action) = stream.next().await {
-        if let cosmic::iced::runtime::Action::Output(cosmic::Action::App(Message::ControlFinished(_, result))) = action {
+        if let cosmic::iced::runtime::Action::Output(cosmic::Action::App(
+            Message::ControlFinished(_, result),
+        )) = action
+        {
             result.unwrap();
             completed = true;
         }
     }
     assert!(completed);
-    assert_eq!(std::fs::read_link(checkout.join("opened")).unwrap(), checkout);
+    assert_eq!(
+        std::fs::read_link(checkout.join("opened")).unwrap(),
+        checkout
+    );
     std::fs::remove_dir_all(checkout).unwrap();
 }
 
@@ -838,6 +866,81 @@ fn resume_work_button_targets_the_branch_and_respects_the_switch() {
             .try_bounds(cards.full_projects(), "resume-checkout:/repo/main")
             .is_none()
     );
+    cards
+        .config
+        .project_open_commands
+        .insert("atlas".into(), "code {path}".into());
+    let mut menu = Native::new(Size::new(520., 360.));
+    let point = menu
+        .bounds(cards.full_projects(), "project-checkout:/repo/worktree")
+        .center();
+    menu.capture_hover(
+        cards.full_projects(),
+        &cosmic::Theme::dark(),
+        point,
+        "project-launcher-hint",
+    );
+    menu.capture_hover(
+        cards.full_projects(),
+        &cosmic::Theme::light(),
+        point,
+        "project-launcher-hint-light",
+    );
+    // A row intercepts the card's right-click, opening exactly one menu.
+    let (messages, _) = menu.event(
+        cards.with_menu(Widget::Projects, cards.full_projects()),
+        Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)),
+        point,
+    );
+    assert!(
+        matches!(&messages[..], [Message::CheckoutMenu(path)] if path == "/repo/worktree"),
+        "{messages:?}"
+    );
+    let _ = cards.update(messages[0].clone());
+    let mut popup = Native::new(Size::new(220., 350.));
+    for id in [
+        "project-menu-files",
+        "project-menu-path",
+        "widget-menu-settings",
+        "widget-menu-hide",
+    ] {
+        popup.bounds(cards.widget_menu_view(Widget::Projects), id);
+    }
+    assert!(
+        popup
+            .try_bounds(
+                cards.widget_menu_view(Widget::Projects),
+                "project-menu-resume"
+            )
+            .is_none()
+    );
+    let _ = cards.close_widget_menu();
+    assert!(cards.menu_checkout.is_none());
+    let reader = cosmic::iced::window::Id::unique();
+    cards.reading_window = Some((reader, Widget::Projects));
+    let previous = POINTER.lock().unwrap().replace((reader, point));
+    let _ = cards.update(messages[0].clone());
+    *POINTER.lock().unwrap() = previous;
+    let mut popup = Native::new(Size::new(220., 120.));
+    let view = || cards.widget_menu_view(Widget::Projects);
+    assert!(popup.try_bounds(view(), "widget-menu-hide").is_none());
+    let copy = popup.bounds(view(), "project-menu-path");
+    assert!(popup.bounds(view(), "widget-menu-settings").y + 36. <= popup.size.height);
+    popup.capture(view(), &cosmic::Theme::dark(), "project-launcher-menu");
+    let mut actions = Vec::new();
+    for event in [
+        mouse::Event::ButtonPressed(mouse::Button::Left),
+        mouse::Event::ButtonReleased(mouse::Button::Left),
+    ] {
+        actions.extend(popup.event(view(), Event::Mouse(event), copy.center()).0);
+    }
+    assert!(matches!(
+        &actions[..],
+        [Message::WidgetMenuPick(layout::MenuPick::ProjectPath)]
+    ));
+    let _ = cards.update(actions[0].clone());
+    assert!(cards.menu.is_none());
+    cards.reading_window = None;
     cards.config.project_resume_enabled = true;
     assert!(native.duplicate_ids(cards.full_projects()).is_empty());
     for path in ["/repo/main", "/repo/worktree"] {
@@ -901,6 +1004,20 @@ async fn resume_work_opens_editor_and_terminal_in_the_selected_checkout() {
     let disabled = cards.resume_checkout(path.clone());
     assert!(cosmic::iced::runtime::task::into_stream(disabled).is_none());
     cards.config = Config::save_changes(serde_json::json!({"project_resume_enabled": true})).unwrap();
+    cards.projects = Some(ProjectsData {
+        updated_at: Local::now().to_rfc3339(),
+        projects: vec![self::checkout(&path, "dev", 1)],
+    });
+    cards.config.project_open_commands.insert("atlas".into(), "code {path}".into());
+    let automatic = cards.update(Message::ResumeCheckout(path.clone()));
+    assert!(cards.resume_picker.is_none());
+    assert!(cosmic::iced::runtime::task::into_stream(automatic).is_some());
+    cards.config.project_open_command = "code {path}".into();
+    cards.config.project_open_commands.insert("atlas".into(), String::new());
+    let _ = cards.update(Message::ResumeCheckout(path.clone()));
+    assert!(cards.resume_picker.is_none());
+    cards.config.project_open_command.clear();
+    cards.config.project_open_commands.clear();
     let _ = cards.update(Message::ResumeCheckout(path.clone()));
     assert!(cards.resume_picker.is_some());
     assert!(!checkout.join("code.args").exists());

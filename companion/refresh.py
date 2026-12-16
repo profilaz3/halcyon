@@ -110,11 +110,58 @@ def stage_installed_update(home, installed_bundle, *, session=None, fixture=Fals
         return response('blocked', 'unsafe_installation')
 
 
-def require_selector_path(home):
+# Pop!_OS 24.04 and 26.04 ship the same /etc/skel files. start-cosmic runs
+# the login shell. Its stock .profile prepends ~/.local/bin *if it exists*.
+# A new user's first selector creates that directory for the next login.
+_POP_LOGIN_FILES = {
+    '.profile': (807, '28b4a453b68dde64f814e94bab14ee651f4f162e15dd9920490aa1d49f05d2a4'),
+    '.bashrc': (3771, '342099da4dd28c394d3f8782d90d7465cb2eaa611193f8f378d6918261cb9bb8'),
+}
+
+
+def _stock_file(path: Path, size: int, sha256: str) -> bool:
+    info = path.lstat()
+    if not stat.S_ISREG(info.st_mode) or info.st_size != size:
+        return False
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, 'rb') as stream:
+        info = os.fstat(fd)
+        return (stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid()
+                and not info.st_mode & 0o022 and info.st_size == size
+                and hashlib.sha256(stream.read(size + 1)).hexdigest() == sha256)
+
+
+def _stock_login_adds_bin(home: Path) -> bool:
+    """Recognize the default COSMIC login without sourcing or editing shell files."""
+    from runtime_compatibility import os_release
+    if (str(home) != os.environ.get('HOME') or os.pathsep in str(home)
+            or os.environ.get('SHELL') not in ('/usr/bin/bash', '/bin/bash')
+            or 'COSMIC' not in os.environ.get('XDG_CURRENT_DESKTOP', '').split(':')):
+        return False
+    try:
+        system = os_release()
+        if system.get('ID') != 'pop' or system.get('VERSION_ID') not in ('24.04', '26.04'):
+            return False
+        if any(os.path.lexists(home / name) for name in ('.bash_profile', '.bash_login')):
+            return False
+        directory = install.safe_path(home, '.local/bin')
+        if directory.exists() and (not directory.is_dir() or any(directory.iterdir())):
+            return False
+        return all(_stock_file(home / name, *identity)
+                   for name, identity in _POP_LOGIN_FILES.items())
+    except (OSError, ValueError):
+        return False
+
+
+def require_selector_path(home: Path) -> None:
     paths = os.environ.get('PATH', '').split(os.pathsep)
     local = str(home / '.local/bin')
-    if local not in paths or '/usr/bin' not in paths or paths.index(local) > paths.index('/usr/bin'):
-        raise ValueError('The session PATH must put ~/.local/bin before /usr/bin')
+    if '/usr/bin' in paths:
+        if local in paths and paths.index(local) < paths.index('/usr/bin'):
+            return
+        if local not in paths and _stock_login_adds_bin(home):
+            return
+    raise ValueError('The session PATH must put ~/.local/bin before /usr/bin')
 
 
 def stage_locked(home, library, *, session=None, fixture=False, boundary=lambda _: None, enable=False):

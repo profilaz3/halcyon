@@ -11,6 +11,7 @@ mod ux_regressions;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(super) enum SearchOpen {
+    StarterLook(&'static str),
     WidgetGlass,
     #[default]
     None,
@@ -137,9 +138,16 @@ impl SearchHit {
 
 impl Settings {
     pub(super) fn prepare_search_control(&mut self, hit: SearchHit) {
-        if matches!(hit.open, SearchOpen::Readability | SearchOpen::Transparency) {
-            self.material_target = crate::materials::Target::Widgets;
-            self.material_adjust = true;
+        match hit.open {
+            SearchOpen::StarterLook(id) => self.preview_home_look(Some(id)),
+            SearchOpen::WidgetGlass if hit.anchor() == EFFECT_POWER.anchor() => {
+                self.open_sections.insert("customize-widget-glass");
+            }
+            SearchOpen::Readability | SearchOpen::Transparency => {
+                self.material_target = crate::materials::Target::Widgets;
+                self.material_adjust = true;
+            }
+            _ => {}
         }
     }
 }
@@ -309,7 +317,7 @@ const WINDOW_DETAILS: &str = "Corners, outline color and shadows";
 pub(super) const WIDGET_READABILITY: SearchHit = hit(
     Page::Appearance,
     "Easier to read",
-    "widget readability contrast readable bright busy wallpaper small text",
+    "widget readability contrast readable bright wallpaper small text on busy wallpapers daily overview",
     true,
 )
 .at("contrast-assist")
@@ -323,7 +331,7 @@ pub(super) const WEATHER_LOCATION: SearchHit = hit(
     false,
 )
 .open(SearchOpen::City);
-/// The folded theme colors on Fonts and icons, where a style's window
+/// The folded theme colors on Colors & typography, where a style's window
 /// background can be set by hand. Appearance's Window tone links here. It
 /// stays out of the search index: its toggle's name carries an arrow.
 pub(super) const ADVANCED_THEME_COLORS: SearchHit =
@@ -339,10 +347,17 @@ pub(super) const DOCK_HIDE_TIMING: SearchHit = hit(
 .at("dock-timing")
 .bar(PanelKind::Dock)
 .section(BAR_ADVANCED);
+pub(super) const HOME: SearchHit = hit(
+    Page::Home,
+    "Home",
+    "home overview start everything whole desktop picture parts",
+    false,
+)
+.names_page();
 pub(super) const LOOKS: SearchHit = hit(
     Page::DesktopProfiles,
     "Looks",
-    "setups profiles presets starter looks saved calm evening focus workbench paper rose clean desktop presentation welcome rain snow fog weather mix combine import share file save current export backup start workspace choose apps launch",
+    "setups profiles presets starter looks saved keep my constellation constellations cosmic colors and wallpaper calm evening focus workbench paper rose clean desktop presentation welcome rain snow fog weather mix combine import share file save current export backup start workspace choose apps launch",
     false,
 )
 .names_page();
@@ -356,13 +371,10 @@ pub(super) const STARTUP: SearchHit = hit(
 .names_page();
 /// The featured style gallery leads these same destinations in the Appearance directory.
 pub(super) const APPEARANCE_PAGES: &[(Page, &str)] = &[
-    (Page::DesktopWallpaper, "Pictures, colors and slideshows"),
-    (Page::WeatherEffects, "Rain, snow, fog and cloud shadows"),
-    (
-        Page::Appearance,
-        "Glass finishes for widgets, dock and panel",
-    ),
-    (Page::DesktopAppearance, "Typefaces and app icon themes"),
+    (Page::Appearance, "Glass, tint and corners"),
+    (Page::DesktopAppearance, "Accent, fonts and icons"),
+    (Page::DesktopWallpaper, "Picture, color or slideshow"),
+    (Page::WeatherEffects, "Rain, snow, fog and clouds"),
 ];
 
 /// The Desktop submenu follows the same order as its directory.
@@ -407,7 +419,7 @@ pub(super) const fn wallpaper_blend(bar: PanelKind) -> SearchHit {
 pub(super) const ISLANDS_PANEL: SearchHit = hit(
     Page::ActivityIsland,
     "Islands panel",
-    "enable islands activate reinstall setup switch sign out sign in",
+    "enable disable islands turn on turn off activate reinstall setup switch back standard cosmic panel sign out sign in",
     false,
 )
 .at("islands-activation");
@@ -416,11 +428,25 @@ pub(super) const RESUME_WORK: SearchHit =
 pub(super) const ACTIVITY_ISLAND: SearchHit = hit(
     Page::ActivityIsland,
     "Activity island",
-    "activity pill island capsule notifications do not disturb dnd camera microphone privacy bluetooth devices battery low battery device connected headphones meetings music media style dark theme shelf files drop tray",
+    "activity pill island add remove from panel capsule notifications do not disturb dnd camera microphone privacy bluetooth devices battery low battery device connected headphones meetings music media style dark theme shelf files drop tray",
     false,
 )
 .names_page()
 .at("activity-island");
+pub(super) const ACCENT_COLOR: SearchHit = hit(
+    Page::Themes,
+    "Accent color",
+    "accent colour colors highlight buttons wallpaper custom keep fixed suggestions",
+    false,
+)
+.at("appearance-accent");
+pub(super) const KEEP_WALLPAPER_COLOR: SearchHit = hit(
+    Page::Themes,
+    "Keep a wallpaper color",
+    "fixed accent swatches suggestions pick picture colour",
+    false,
+)
+.at("appearance-wallpaper-color");
 pub(super) const WIDGET_STYLE: SearchHit = hit(
     Page::Themes,
     "Widget style",
@@ -430,14 +456,14 @@ pub(super) const WIDGET_STYLE: SearchHit = hit(
 .at("widget-style-picker");
 pub(super) const SEE_THROUGH: SearchHit = hit(
     Page::Appearance,
-    "Glass and transparency",
-    "see-through widgets transparent transparency see through opacity clear glass frosted",
+    "Materials",
+    "glass and transparency see-through widgets widget finish transparent transparency see through opacity clear glass frosted materials",
     false,
 )
 .names_page()
 .at("material-scope")
 .open(SearchOpen::Transparency);
-/// The dock’s own see-through slider, which Glass and transparency links to.
+/// The dock’s own see-through slider, which Materials links to.
 pub(super) const DOCK_SEE_THROUGH: SearchHit = hit(
     Page::DesktopDock,
     "See-through",
@@ -446,7 +472,15 @@ pub(super) const DOCK_SEE_THROUGH: SearchHit = hit(
 )
 .at("native-bar-opacity")
 .bar(crate::desktop::panels::PanelKind::Dock);
-/// Blur behind frosted windows, which Glass and transparency links to.
+pub(super) const PANEL_SEE_THROUGH: SearchHit = hit(
+    Page::DesktopPanel,
+    "See-through",
+    "panel transparent transparency opacity glass see through",
+    false,
+)
+.at("native-bar-opacity")
+.bar(crate::desktop::panels::PanelKind::Panel);
+/// Blur behind frosted windows, which Materials links to.
 pub(super) const WINDOW_BLUR: SearchHit = hit(
     Page::DesktopWindows,
     "Frosted surfaces and blur",
@@ -460,7 +494,7 @@ pub(super) const WINDOW_BLUR: SearchHit = hit(
 pub(super) const PRIVACY: SearchHit = hit(
     Page::General,
     "Share usage data",
-    "privacy usage reporting anonymous telemetry statistics crashes system",
+    "privacy usage sharing reporting anonymous telemetry statistics crashes system daily reports opt out",
     false,
 )
 .destination(AppSettingsPage::Privacy);
@@ -517,10 +551,14 @@ pub(super) const GET_MORE_ICONS: SearchHit = hit(
     "download install icon packs themes papirus tela pling",
     false,
 )
-.at("appearance-icons");
+.at("icons-get-more");
 pub(super) const WEATHER_LAYOUT: SearchHit = hit(
-    Page::Weather, "Widget layout", "weather classic outlook art forecast range compare saved design", false,
-).at("weather-layout");
+    Page::Weather,
+    "Widget layout",
+    "weather classic outlook art forecast range compare larger smaller previews saved design",
+    false,
+)
+.at("weather-layout");
 pub(super) const LOCAL_FOLDER: SearchHit = hit(
     Page::Folder, "Local folder", "folder widget choose recent files thumbnails directory", false,
 );
@@ -533,10 +571,18 @@ pub(super) const DOCK_MAGNIFICATION: SearchHit = hit(
 pub(super) const WIDGET_GLASS: SearchHit = hit(
     Page::WeatherEffects,
     "Widget glass",
-    "edit widget glass smoked polished crystal frosted blur liquid lens tint color shape corner radius",
+    "edit widget glass smoked polished crystal frosted prism refraction shader blur liquid lens tint color shape corner radius saved finishes",
     false,
 )
 .open(SearchOpen::WidgetGlass);
+pub(super) const EFFECT_POWER: SearchHit = hit(
+    Page::WeatherEffects,
+    crate::rain::BATTERY_LABEL,
+    "pause glass on battery laptop power saving weather effects",
+    false,
+)
+.at("effect-pause-on-battery");
+pub(super) const GLASS_POWER: SearchHit = EFFECT_POWER.open(SearchOpen::WidgetGlass);
 pub(super) const WEATHER_EFFECTS: SearchHit = hit(
     Page::WeatherEffects,
     "Weather effects",
@@ -615,10 +661,27 @@ const SEARCH: &[SearchHit] = &[
     hit(
         Page::Themes,
         "Themes",
-        "ready-made colors colours deep purple rainy lake theme",
+        "styles and looks style ready-made colors colours deep purple rainy lake theme",
         false,
-    ),
+    ).names_page(),
     WIDGET_STYLE,
+    hit(Page::Themes, "Create a look…", "look studio start design your own theme make custom looks resume", false)
+        .at("theme-create-look"),
+    hit(Page::Home, "Halcyon", "starter theme look wallpaper halcyon wing feather violet midnight lilac glass crystal dark signature indigo github readme", false).at("appearance-look-halcyon-wing").open(SearchOpen::StarterLook("halcyon-wing")),
+    hit(Page::Home, "Sunwake", "starter theme look wallpaper morning planning sunrise sailboat peach coral glass light calendar clock", false).at("appearance-look-sunwake").open(SearchOpen::StarterLook("sunwake")),
+    hit(Page::Home, "Folio", "starter theme look wallpaper notes timer focus writing paper ivory sage olive light", false).at("appearance-look-folio").open(SearchOpen::StarterLook("folio")),
+    hit(Page::Home, "B Side", "starter theme look wallpaper vinyl ruby red records music listening album playback turntable black dark", false).at("appearance-look-b-side").open(SearchOpen::StarterLook("b-side")),
+    hit(Page::Home, "Treeline", "starter theme look wallpaper forest green mint mountain system devices battery status trees dark glass", false).at("appearance-look-treeline").open(SearchOpen::StarterLook("treeline")),
+    hit(Page::Home, "Eclipse", "starter theme look wallpaper space planet orbit stars night horizon minimal clean clock dark blue", false).at("appearance-look-eclipse").open(SearchOpen::StarterLook("eclipse")),
+    hit(Page::Home, "Blue Orbit", "starter theme look wallpaper cobalt crystal navy glass blue dark", false).at("appearance-look-blue-orbit").open(SearchOpen::StarterLook("blue-orbit")),
+    hit(Page::Home, "Rose Silk", "starter theme look wallpaper pink soft light rose pastel frosted glass", false).at("appearance-look-rose-silk").open(SearchOpen::StarterLook("rose-silk")),
+    hit(Page::Home, "Inkstone", "starter theme look wallpaper grey gray graphite charcoal silver moon monochrome black smoked dark", false).at("appearance-look-inkstone").open(SearchOpen::StarterLook("inkstone")),
+    hit(Page::Home, "Lemon Coast", "starter theme look wallpaper coast summer white blue paper bright light sea lemon yellow", false).at("appearance-look-lemon-coast").open(SearchOpen::StarterLook("lemon-coast")),
+    hit(Page::Home, "Racing Orange", "starter look wallpaper graphite", false).at("appearance-look-racing-orange").open(SearchOpen::StarterLook("racing-orange")),
+    hit(Page::Home, "Tidal Jade", "starter look wallpaper jade frosted sea", false).at("appearance-look-tidal-jade").open(SearchOpen::StarterLook("tidal-jade")),
+    hit(Page::Home, "Dune Paper", "starter look wallpaper light cream", false).at("appearance-look-dune-paper").open(SearchOpen::StarterLook("dune-paper")),
+    hit(Page::Home, "Violet Hour", "starter look wallpaper plum lilac evening", false).at("appearance-look-violet-hour").open(SearchOpen::StarterLook("violet-hour")),
+    hit(Page::Themes, "Color palettes", "ready made palettes", false),
     hit(Page::Themes, "Mica Slate", "windows 11 fluent blue graphite style", false)
         .open(SearchOpen::Styles).at("preset-theme-mica-slate"),
     hit(Page::Themes, "Tape Deck", "hifi stereo amber charcoal instruments style", false)
@@ -627,13 +690,8 @@ const SEARCH: &[SearchHit] = &[
         .open(SearchOpen::Styles).at("preset-theme-porcelain"),
     hit(Page::Themes, "Blueprint", "drafting cyan square ink blue style", false)
         .open(SearchOpen::Styles).at("preset-theme-blueprint"),
-    hit(
-        Page::Themes,
-        "Accent color",
-        "accent colour colors highlight buttons wallpaper custom",
-        false,
-    )
-    .at("appearance-accent"),
+    ACCENT_COLOR,
+    KEEP_WALLPAPER_COLOR,
     hit(
         Page::Themes,
         "Use these colors in apps",
@@ -778,8 +836,8 @@ const SEARCH: &[SearchHit] = &[
     .at("canvas-start"),
     hit(
         Page::Calendar,
-        "Calendars",
-        "calendar today tomorrow meetings join highlights add link",
+        "Add a calendar",
+        "calendars today tomorrow meetings join highlights add link source file account",
         false,
     ),
     hit(
@@ -824,16 +882,16 @@ const SEARCH: &[SearchHit] = &[
     hit(
         Page::Music,
         "Player",
-        "music audio media player artwork progress",
+        "music audio media player artwork progress show music from automatic recent app",
         false,
     ),
     hit(
         Page::Music,
         "Animation",
-        "music audio visualizer visualiser radial bars orbit dots pulse rings around the cover",
+        "music audio visualizer visualiser",
         false,
     )
-    .at("music-visualizers"),
+    .at("music-spectrum"),
     hit(
         Page::Music,
         "Bars along the bottom",
@@ -864,6 +922,8 @@ const SEARCH: &[SearchHit] = &[
     )
     .names_page(),
     DEVICES,
+    hit(Page::Devices, "Hide device names", "battery bluetooth privacy", false)
+        .at("devices-hide-names"),
     MESSAGES,
     MESSAGES_TEXT,
     hit(
@@ -876,6 +936,8 @@ const SEARCH: &[SearchHit] = &[
     LOCAL_FOLDER,
     hit(Page::Folder, "Show hidden files", "dotfiles folder visibility", false),
     DATA_TILES,
+    hit(Page::Tiles, "Show last update", "data tiles last updated timestamp age", false)
+        .at("tiles-show-updated"),
     hit(Page::Tiles, "Your tiles", "data tiles list remove", false).at("tiles-list"),
     hit(Page::Tiles, "Add a tile", "data tile json file field template gauge progress graph", false)
         .at("tiles-add"),
@@ -920,14 +982,7 @@ const SEARCH: &[SearchHit] = &[
     MARKETS_WATCHLIST,
     hit(Page::Markets, "Twelve Data", "provider api key connection", false),
     DOCK_SEE_THROUGH,
-    hit(
-        Page::DesktopPanel,
-        "See-through",
-        "panel transparent transparency opacity glass see through",
-        false,
-    )
-    .at("native-bar-opacity")
-    .bar(PanelKind::Panel),
+    PANEL_SEE_THROUGH,
     hit(
         Page::DesktopAppearance,
         "Text size",
@@ -937,7 +992,7 @@ const SEARCH: &[SearchHit] = &[
     hit(
         Page::General,
         "Set up again",
-        "setup wizard onboarding first run start over welcome tour again",
+        "setup setting up wizard onboarding first run start over welcome tour again",
         false,
     ),
     hit(
@@ -948,10 +1003,10 @@ const SEARCH: &[SearchHit] = &[
     ),
     hit(
         Page::DesktopAppearance,
-        "Fonts and icons",
+        "Colors & typography",
         // No singular "font": typed, it matches this page's own name, so it
         // opens the page before rows that say Font.
-        "desktop fonts typeface typography interface fixed width icons icon theme",
+        "desktop colors colours fonts and icons typeface typography interface fixed width icons icon theme",
         false,
     )
     .names_page()
@@ -1022,13 +1077,8 @@ const SEARCH: &[SearchHit] = &[
     .section(BAR_ADVANCED),
     WEATHER_EFFECTS,
     WIDGET_GLASS,
-    hit(
-        Page::Home,
-        "Home",
-        "home overview start everything whole desktop picture parts",
-        false,
-    )
-    .names_page(),
+    EFFECT_POWER,
+    HOME,
     hit(
         Page::WeatherEffects,
         "Moving effect",
@@ -1139,7 +1189,7 @@ const SEARCH: &[SearchHit] = &[
     hit(
         Page::General,
         "Updates",
-        "updates installation version islands addon add-on diagnostics check",
+        "updates installation guide version islands addon add-on diagnostics check package manager system updater source unknown",
         false,
     )
     .names_page()
@@ -1165,6 +1215,8 @@ const SEARCH: &[SearchHit] = &[
 /// names. `search_finds_every_title_the_pages_draw` fails when a page draws
 /// a title that neither this table nor the results above hold.
 const ROWS: &[SearchHit] = &[
+    hit(Page::ActivityIsland, "Activity presets", "Essential Balanced Everything sources", false).at("island-profiles"),
+    hit(Page::ActivityIsland, "Try the island", "playground demo preview music meeting notification file transfer", false).at("island-playground"),
     hit(Page::ActivityIsland, "Battery", "", false).at("island-row-battery"),
     hit(Page::ActivityIsland, "Bluetooth devices", "", false).at("island-row-bluetooth"),
     hit(Page::ActivityIsland, "Brief automatic reveals", "", false).at("island-row-reveals"),
@@ -1229,7 +1281,6 @@ const ROWS: &[SearchHit] = &[
     hit(Page::Builder, "Save without using it", "", false),
     hit(Page::Builder, "Size", "", false),
     hit(Page::Builder, "Type", "", false),
-    hit(Page::Calendar, "Add a calendar", "", false),
     hit(Page::Calendar, "All-day events", "", false),
     hit(Page::Calendar, "Calendar colors", "", false),
     hit(Page::Calendar, "Hide event details", "", false),
@@ -1240,6 +1291,8 @@ const ROWS: &[SearchHit] = &[
     hit(Page::Calendar, "Sync and sign-in setup", "", false),
     hit(Page::Calendar, "Tomorrow", "", false),
     hit(Page::Clock, "24-hour time", "clock format 12-hour", false).at("clock-time-format"),
+    hit(Page::Clock, "Pass clicks through clock faces", "click-through right click edit menu pointer mouse glance", false)
+        .at("clock-click-through"),
     hit(Page::Clock, "Alignment", "", false),
     hit(Page::Clock, "Font", "typeface clock font", false),
     SCENE_COVERS_CLOCK,
@@ -1274,6 +1327,9 @@ const ROWS: &[SearchHit] = &[
     hit(Page::DesktopAppearance, "Match style", "", false),
     WIDGET_FONT,
     hit(Page::DesktopAutomation, "Set times and screens", "", false),
+    hit(Page::DesktopAutomation, "At sunrise or sunset", "solar dawn dusk", false).at("automation-add-solar"),
+    hit(Page::DesktopAutomation, "At a set time", "schedule day hour fixed time", false).at("automation-add-time"),
+    hit(Page::DesktopAutomation, "When a display connects", "screen monitor plug in display rule", false).at("automation-add-display"),
     DAY_AND_NIGHT_STYLES,
     hit(Page::DesktopAutomation, "What changes", "", false),
     hit(Page::DesktopAutomation, "Where you are", "", false),
@@ -1415,8 +1471,7 @@ const ROWS: &[SearchHit] = &[
     hit(Page::General, "Report a problem", "", false).destination(AppSettingsPage::Help),
     hit(Page::General, "Running in the background", "", false).destination(AppSettingsPage::Help),
     hit(Page::General, "This window", "", false).destination(AppSettingsPage::Interface),
-    hit(Page::General, "Running", "", false).destination(AppSettingsPage::Operation),
-    hit(Page::General, "Set up again", "", false).destination(AppSettingsPage::Operation),
+    hit(Page::General, "Background service", "start stop widgets schedules running", false).destination(AppSettingsPage::Operation),
     hit(
         Page::General,
         "Stop using Halcyon",
@@ -1425,18 +1480,12 @@ const ROWS: &[SearchHit] = &[
     )
     .at("stop-using")
     .destination(AppSettingsPage::Operation),
-    hit(Page::General, "Setting up", "", false).destination(AppSettingsPage::Operation),
     hit(Page::General, "Start when you sign in", "", false).destination(AppSettingsPage::Operation),
-    hit(Page::General, "Outside usage reports", "privacy local data stays on computer", false).destination(AppSettingsPage::Privacy),
     hit(Page::General, "Privacy policy", "", false).destination(AppSettingsPage::Privacy),
-    hit(Page::General, "Sharing", "", false).destination(AppSettingsPage::Privacy),
-    hit(Page::General, "Widget contents and accounts", "calendar notes projects markets stocks weather privacy", false).destination(AppSettingsPage::Privacy),
-    hit(Page::General, "Get ready for your own designs", "", false).destination(AppSettingsPage::Updates),
+    hit(Page::General, "Connected services", "widget contents and accounts calendar notes projects markets stocks weather privacy local data stays on computer outside usage reports", false).destination(AppSettingsPage::Privacy),
+    hit(Page::General, "Custom widget designs", "get ready for your own designs review update builder", false).destination(AppSettingsPage::Updates),
     hit(Page::General, "Islands panel", "", false).destination(AppSettingsPage::Updates),
-    hit(Page::General, "More about this version", "", false).destination(AppSettingsPage::Updates),
-    hit(Page::General, "This version", "", false).destination(AppSettingsPage::Updates),
-    hit(Page::General, "Updates come from your system", "", false).destination(AppSettingsPage::Updates),
-    hit(Page::General, "Version", "", false).destination(AppSettingsPage::Updates),
+    hit(Page::General, "Version", "this version more about", false).destination(AppSettingsPage::Updates),
     hit(Page::Glance, "Background", "", false),
     hit(Page::Glance, "Clock font", "", false),
     hit(Page::Glance, "Font", "", false),
@@ -1449,7 +1498,7 @@ const ROWS: &[SearchHit] = &[
     hit(Page::Music, "Album art", "", false),
     hit(Page::Music, "Album lighting", "album-lit glass artwork tint glow", false).at("music-album-light"),
     hit(Page::Music, "Light the card with the album cover", "reflection", false).at("music-album-light"),
-    hit(Page::Music, "Around the cover", "", false),
+    hit(Page::Music, "Player style", "around the cover circular player card radial bars orbit dots pulse rings visualizer visualiser", false).at("music-visualizers"),
     hit(Page::Music, "Card", "", false),
     hit(Page::Messages, "Show in activity island", "panel phone sms", false),
     hit(Page::Messages, "Your phone", "kde connect pair", false),
@@ -1459,10 +1508,12 @@ const ROWS: &[SearchHit] = &[
     hit(Page::Notes, "Card size", "", false),
     NOTE_PAGES,
     hit(Page::Notes, "Your note", "", false),
-    hit(Page::Overview, "Set up your desktop", "", false),
-    hit(Page::Overview, "Show widgets", "", false),
+    hit(Page::Overview, "Set up your desktop", "open guided setup first run onboarding wizard", false).at("guided-setup"),
+    hit(Page::Overview, "More widgets", "show widget list", false).at("widgets-more"),
+    hit(Page::Overview, "Show widgets", "find my widget locate missing hidden lost stopped", false).at("widgets-show-all"),
     hit(Page::PendingChanges, "Unfinished changes", "", false).names_page(),
     RESUME_WORK,
+    hit(Page::Projects, "Per-project apps", "project launcher by repository override default app checkout worktree folder command", false).at("project-apps"),
     hit(Page::Projects, "Open with", "project checkout launcher editor VS Code VSCodium Zed Cursor Sublime COSMIC Text Editor Neovim Lazygit terminal custom command file manager", false).at("project-open-with"),
     hit(Page::Projects, "Add a folder", "", false),
     hit(Page::Projects, "How often it updates", "", false),
@@ -1516,6 +1567,14 @@ const ROWS: &[SearchHit] = &[
 pub(super) fn all_search_hits() -> &'static [SearchHit] {
     index()
 }
+/// Put the real text field in view on a new or already open Weather page.
+pub(super) fn focus_city() -> Task<Message> {
+    Task::batch([
+        reveal("weather-city"),
+        cosmic::widget::text_input::focus(cosmic::widget::Id::new("weather-city")),
+    ])
+}
+
 /// The Weather page's city search, as its search result opens it: the
 /// field shown, scrolled to and focused.
 pub(super) fn city_hit() -> SearchHit {
@@ -1540,26 +1599,84 @@ pub(super) fn probe(
 /// Row titles that are not settings, and why search leaves them out.
 #[cfg(test)]
 pub(super) const NOT_INDEXED: &[(&str, &str)] = &[
+    ("Accent color", "the type page shortcut opens the indexed accent palette on Themes"),
     ("Choose widget style", "cross-page shortcut to the indexed Widget style picker"),
+    ("Dock › See-through", "Materials links to DOCK_SEE_THROUGH, indexed at the slider"),
+    ("Panel › See-through", "Materials links to PANEL_SEE_THROUGH, indexed at the slider"),
+    ("Windows › Frosted surfaces and blur", "Materials links to WINDOW_BLUR, indexed in Windows"),
     ("Bars and menus", "desktop directory heading"),
-    ("Halcyon", "service name shown while Running and startup checks its state"),
-    ("Workspace", "directory heading for windows, desktop icons and accessibility"),
-    ("Style", "directory heading for styles, glass, fonts and icons"),
-    ("Background", "directory heading for Wallpaper and Weather effects"),
-    ("Desktop", "a heading on Wallpaper over Icons on the desktop, which has its own result"),
-    ("Clock type", "a part of the day’s own value; search opens the Clock setting"),
-    ("Clock weight", "a part of the day’s own value; search opens the Clock setting"),
-    ("Clock italic", "a part of the day’s own value; search opens the Clock setting"),
-    ("Clock background", "a part of the day’s own value; search opens the Clock setting"),
-    ("Widget look", "a part of the day’s own value; search opens Glass and transparency"),
-    ("Style default", "a choice in the glass picker; “glass” finds it"),
-    ("Layout", "a section of the widget builder; “layout” opens Arrange widgets"),
-    ("Size and place", "on every widget’s Position tab; the widget’s name finds it"),
-    ("Move or resize", "on every widget page; the widget’s name finds it"),
-    ("Widget font", "also the Widgets page's link to the row on Fonts and icons, which search opens"),
-    ("Day and night styles", "the Widgets page's link to Time of day, which search finds"),
-    ("Widget glass", "the Widgets page's link to the glass editor, which search opens"),
-    ("Make your own design", "a link on every widget page; “Widget builder” finds it"),
+    (
+        "Workspace",
+        "directory heading for windows, desktop icons and accessibility",
+    ),
+    (
+        "Style",
+        "directory heading for styles, glass, fonts and icons",
+    ),
+    (
+        "Background",
+        "directory heading for Wallpaper and Weather effects",
+    ),
+    (
+        "Desktop",
+        "a heading on Wallpaper over Icons on the desktop, which has its own result",
+    ),
+    (
+        "Clock type",
+        "a part of the day’s own value; search opens the Clock setting",
+    ),
+    (
+        "Clock weight",
+        "a part of the day’s own value; search opens the Clock setting",
+    ),
+    (
+        "Clock italic",
+        "a part of the day’s own value; search opens the Clock setting",
+    ),
+    (
+        "Clock background",
+        "a part of the day’s own value; search opens the Clock setting",
+    ),
+    (
+        "Widget look",
+        "a part of the day’s own value; search opens Materials",
+    ),
+    (
+        "Style default",
+        "a choice in the glass picker; “glass” finds it",
+    ),
+    (
+        "Layout",
+        "a section of the widget builder; “layout” opens Arrange widgets",
+    ),
+    (
+        "Size and place",
+        "on every widget’s Position tab; the widget’s name finds it",
+    ),
+    (
+        "Move or resize",
+        "on every widget page; the widget’s name finds it",
+    ),
+    (
+        "Widget font",
+        "also the Widgets page's link to the row on Colors & typography, which search opens",
+    ),
+    (
+        "Day and night styles",
+        "the Widgets page's link to Time of day, which search finds",
+    ),
+    (
+        "Widget glass",
+        "the Widgets page's link to the glass editor, which search opens",
+    ),
+    (
+        "Text on busy wallpapers",
+        "Daily overview links to Easier to read in Materials. Search opens that switch directly.",
+    ),
+    (
+        "Make your own design",
+        "a link on every widget page; “Widget builder” finds it",
+    ),
     ("More in COSMIC Settings", "a link out of Halcyon"),
     ("Dock and panel", "Appearance's link to the bars' See-through; “see-through” finds it"),
     ("Dock and panel hide timing", "Accessibility's link to the dock's Hide timing, which search opens itself"),
@@ -1581,7 +1698,10 @@ pub(super) const NOT_INDEXED: &[(&str, &str)] = &[
         "a line under Using the island, which search finds",
     ),
     ("Esc", "a line under Using the island, which search finds"),
-    ("Before Halcyon", "a group in the Changes list, which follows your history"),
+    (
+        "Restore",
+        "a group in Changes with separate desktop and wallpaper actions",
+    ),
     ("Changed Daily overview", "an entry in the Changes list"),
     ("Wallpaper from before Halcyon", "an entry in the Changes list"),
     ("Nothing to recover", "shown only when there is nothing to list"),
@@ -1722,6 +1842,14 @@ pub fn find(query: &str) -> Matches {
     let mut seen = std::collections::HashSet::new();
     query.retain(|word| seen.insert(word.clone()));
     let phrase = query.join(" ");
+    // Renaming a destination must not steal common shortcuts. More specific
+    // phrases such as “desktop icons” still go through ordinary ranking.
+    let shortcut = match phrase.as_str() {
+        "font" | "fonts" | "icons" | "fonts icons" | "colors type" => Some(Page::DesktopAppearance),
+        "glass" | "glass transparency" | "transparency" => Some(Page::Appearance),
+        "styles looks" => Some(Page::Themes),
+        _ => None,
+    };
     let mut complete = Vec::new();
     let mut some = Vec::new();
     for (index, entry) in index().iter().copied().enumerate() {
@@ -1784,13 +1912,19 @@ pub fn find(query: &str) -> Matches {
                 relevance += 6;
             }
         }
+        // A word in a category title should not crowd out actual controls.
+        // For example, every font row now also belongs to Colors & typography.
+        let category_only = !named && !entry.names_page && page.len() > 1
+            && !query.iter().any(|word| terms.contains(word));
         let rank = (
             Reverse(found),
+            !(entry.names_page && shortcut == Some(entry.page)),
             // Typing a page's name, not a synonym of it, opens that page.
             !names_page,
             corrections,
             aliases,
             prefixes,
+            category_only,
             Reverse(relevance),
             // On a tie, a hand-written result before a row title.
             index >= SEARCH.len(),
@@ -1853,6 +1987,8 @@ const STOP_WORDS: &[&str] = &[
 
 /// Phrases people type for something the screens name in other words.
 const PHRASES: &[(&str, &str)] = &[
+    ("widget colors", "accent color"),
+    ("widget colours", "accent color"),
     ("time zone", "timezone"),
     ("sign in", "signin"),
     ("log in", "signin"),
@@ -2279,6 +2415,9 @@ mod tests {
                 assert_eq!(app.app_settings_page, renamed.app_destination());
             }
             match renamed.open {
+                SearchOpen::StarterLook(id) => {
+                    assert_eq!(app.home_edit.shown().map(|look| look.id), Some(id));
+                }
                 SearchOpen::WidgetGlass => assert!(app.rain.glass_editor),
                 SearchOpen::City => assert!(app.city_editing),
                 SearchOpen::Effects => assert!(app.system_appearance.effects),
@@ -2381,6 +2520,44 @@ mod tests {
     }
 
     #[test]
+    fn search_finds_starter_looks_time_rules_and_surface_controls() {
+        for (query, anchor) in [
+            ("look studio", "theme-create-look"),
+            ("halcyon", "appearance-look-halcyon-wing"),
+            ("halcyon wing", "appearance-look-halcyon-wing"),
+            ("sunwake", "appearance-look-sunwake"),
+            ("folio", "appearance-look-folio"),
+            ("b side", "appearance-look-b-side"),
+            ("treeline", "appearance-look-treeline"),
+            ("eclipse", "appearance-look-eclipse"),
+            ("blue orbit", "appearance-look-blue-orbit"),
+            ("rose silk", "appearance-look-rose-silk"),
+            ("inkstone", "appearance-look-inkstone"),
+            ("lemon coast", "appearance-look-lemon-coast"),
+            ("violet hour", "appearance-look-violet-hour"),
+            ("racing orange", "appearance-look-racing-orange"),
+            ("tidal jade", "appearance-look-tidal-jade"),
+            ("dune paper", "appearance-look-dune-paper"),
+            ("At a set time", "automation-add-time"),
+            ("When a display connects", "automation-add-display"),
+            ("At sunrise or sunset", "automation-add-solar"),
+            ("more widgets", "widgets-more"),
+        ] {
+            assert_eq!(search(query)[0].anchor(), anchor, "{query}");
+        }
+        assert_eq!(search("prism")[0].open, SearchOpen::WidgetGlass);
+        for (query, hit) in [
+            ("Dock › See-through", DOCK_SEE_THROUGH),
+            ("Panel › See-through", PANEL_SEE_THROUGH),
+            ("Windows › Frosted surfaces and blur", WINDOW_BLUR),
+        ] {
+            let first = search(query)[0];
+            assert_eq!(first.page, hit.page, "{query}");
+            assert_eq!(first.anchor(), hit.anchor(), "{query}");
+        }
+    }
+
+    #[test]
     fn search_ranks_specific_controls_and_common_page_options_first() {
         assert_eq!(search("memory usage")[0].label, "Memory");
         // A page’s own name opens the page, ahead of the rows on it.
@@ -2399,7 +2576,8 @@ mod tests {
         let update = search("calendar update")[0];
         assert_eq!((update.page, update.label), (Page::Calendar, "Update every"));
         let colors = search("colors");
-        assert_eq!(colors[0].label, "Use these colors in apps");
+        assert_eq!(colors[0].page, Page::DesktopAppearance);
+        assert!(colors.iter().any(|hit| hit.label == "Use these colors in apps"));
         assert!(colors.iter().any(|hit| hit.label == "Accent color"));
         assert!(colors.iter().any(|hit| hit.page == Page::DesktopWallpaper));
         assert_eq!(colors, search("colors"));
@@ -2407,6 +2585,15 @@ mod tests {
 
     #[test]
     fn renamed_settings_are_found_by_their_new_and_old_names() {
+        for (query, page) in [
+            ("glass and transparency", Page::Appearance),
+            ("styles and looks", Page::Themes),
+            ("fonts and icons", Page::DesktopAppearance),
+            ("desktop icons", Page::DesktopIcons),
+            ("widget colors", Page::Themes),
+        ] {
+            assert_eq!(search(query)[0].page, page, "{query}");
+        }
         // The shortcuts page comes before the keys listed on Accessibility.
         for query in ["shortcuts", "keyboard shortcuts", "Keyboard Shortcuts"] {
             let hit = search(query)[0];
@@ -2530,6 +2717,35 @@ mod tests {
             ("onboarding", Page::General, Some(AppSettingsPage::Operation)),
             ("start over", Page::General, Some(AppSettingsPage::Operation)),
             ("first run", Page::General, Some(AppSettingsPage::Operation)),
+            (
+                "Background service",
+                Page::General,
+                Some(AppSettingsPage::Operation),
+            ),
+            (
+                "Connected services",
+                Page::General,
+                Some(AppSettingsPage::Privacy),
+            ),
+            (
+                "widget contents and accounts",
+                Page::General,
+                Some(AppSettingsPage::Privacy),
+            ),
+            ("opt out", Page::General, Some(AppSettingsPage::Privacy)),
+            (
+                "Custom widget designs",
+                Page::General,
+                Some(AppSettingsPage::Updates),
+            ),
+            (
+                "update source",
+                Page::General,
+                Some(AppSettingsPage::Updates),
+            ),
+            ("guided setup", Page::Overview, None),
+            ("Add a calendar", Page::Calendar, None),
+            ("automatic player", Page::Music, None),
             ("check for updates", Page::General, Some(AppSettingsPage::Updates)),
             ("update", Page::General, Some(AppSettingsPage::Updates)),
             ("add widget", Page::Overview, None),
@@ -2740,6 +2956,7 @@ pub(super) struct Route {
     bar: crate::desktop::panels::PanelKind,
     arranging: bool,
     glass_editor: bool,
+    search_home_look: Option<&'static str>,
     saved_collection: bool,
     setup_review: Option<super::profiles::Selection>,
     report: Option<String>,
@@ -2849,6 +3066,7 @@ impl Settings {
             bar: self.desktop.selected,
             arranging: self.arranging,
             glass_editor: self.rain.glass_editor,
+            search_home_look: self.home_edit.look.as_ref().map(|look| look.id),
             saved_collection: self.profiles.saved_collection,
             setup_review: (self.page == Page::DesktopProfiles && self.profiles.review_open())
                 .then(|| self.profiles.selection().clone()),
@@ -2902,10 +3120,10 @@ impl Settings {
             Page::General if self.app_settings_page == AppSettingsPage::WhatsNew => {
                 Some(AppSettingsPage::Updates.tab_title().into())
             }
-            Page::General
-                if self.support.report.is_some()
-                    || self.app_settings_page != AppSettingsPage::Home =>
-            {
+            Page::General if self.support.report.is_some() => {
+                Some(AppSettingsPage::Help.tab_title().into())
+            }
+            Page::General if self.app_settings_page != AppSettingsPage::Home => {
                 Some(Page::General.nav_title().into())
             }
             Page::DesktopProfiles
@@ -3015,8 +3233,14 @@ impl Settings {
                 .desktop
                 .update(super::desktop::Message::Select(route.bar));
         }
+        // A named result can change the preview without leaving Home.
+        // Back to results, then Escape, should uncover the original picture.
+        if route.page == Page::Home && (route.search_open || !route.query.trim().is_empty()) {
+            self.preview_home_look(route.search_home_look);
+        }
         self.search_query = route.query;
-        self.search_open = route.search_open;
+        self.search_open =
+            self.collapsed_rail() && (route.search_open || !self.search_query.trim().is_empty());
         self.profiles.saved_collection = route.saved_collection;
         self.page_scroll
             .insert(route.page.key().into(), route.scroll);
@@ -3031,7 +3255,7 @@ impl Settings {
             ),
         ])
     }
-    pub(super) fn focus_sidebar_item(id: impl Into<cosmic::widget::Id>) -> Task<Message> {
+    pub(super) fn focus_button(id: impl Into<cosmic::widget::Id>) -> Task<Message> {
         cosmic::widget::button::focus(id.into()).chain(cosmic::iced::runtime::task::effect(
             cosmic::iced::runtime::Action::widget(FocusReveal::default()),
         ))
@@ -3044,7 +3268,7 @@ impl Settings {
             Some(root) if self.rail() => format!("nav-{}", root.key()),
             _ => format!("submenu-{key}"),
         };
-        task.chain(Self::focus_sidebar_item(id))
+        task.chain(Self::focus_button(id))
     }
 
     /// A root click always opens that root's stable landing, from the top.
@@ -3160,12 +3384,7 @@ impl Settings {
             }
             KeptTarget::Note => self.handle(Message::Page(Page::Notes)),
             KeptTarget::Page(page) => self.handle(Message::Page(page)),
-            KeptTarget::SetupChoices => {
-                self.setup_kept = false;
-                self.wizard = Some(super::open_wizard());
-                self.desktop.read_for_preview();
-                Task::none()
-            }
+            KeptTarget::SetupChoices => self.handle(Message::OpenWizard),
         }
     }
     /// Everything that is waiting. Leaving never applies or discards these.
@@ -3253,7 +3472,7 @@ impl Settings {
         }
         if self.system_appearance.dirty() {
             push(
-                "Fonts and icons",
+                "Colors & typography",
                 Page::Themes,
                 false,
                 KeptTarget::Page(Page::DesktopAppearance),
@@ -3324,6 +3543,9 @@ impl Settings {
         if self.page.edits_wallpaper() && self.wallpaper.preview_open() {
             return UndoTarget::Preview(self.wallpaper.can_undo_step().then_some("wallpaper edit"));
         }
+        if self.page == Page::DesktopProfiles && let Some(draft) = &self.profiles.studio {
+            return UndoTarget::Preview(draft.can_undo().then_some("look edit"));
+        }
         if preview_kind(self.page).is_some() && self.profiles.review_open() {
             return UndoTarget::Preview(self.profiles.step_label());
         }
@@ -3341,6 +3563,11 @@ impl Settings {
         }
     }
     pub(super) fn undo_preview_step(&mut self) -> Task<Message> {
+        if self.page == Page::DesktopProfiles && self.profiles.studio.is_some() {
+            return self.update_profiles(super::profiles::Message::Studio(
+                super::profiles::studio::Edit::Undo,
+            ));
+        }
         if self.page.edits_bars() && self.desktop.items_held() {
             self.desktop.update(super::desktop::Message::Discard);
             self.status = "Undid the item change".into();

@@ -1,5 +1,6 @@
 """Disposable real-procfs policy tests, NOT physical/native qualification."""
 import copy
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -42,13 +43,13 @@ class Policy(unittest.TestCase):
         # Use the real catalog format to exercise policy validation itself.
         from bundle_contract import CATALOG
         catalog['format']=CATALOG
-        catalog['startup_policy']['families'].append('1.12')
+        catalog['startup_policy']['families'].append('1.13')
         with self.assertRaisesRegex(ValueError,'unsupported_startup_policy'):
             release_catalog(catalog)
 
     def test_release_families_not_vm_device_or_package_attestation(self):
         for gpu in ('AMD','Intel','NVIDIA','virtio'):
-            for release in ('1.10','1.11'):
+            for release in ('1.10','1.11','1.12'):
                 versions={**VERSIONS,'cosmic-panel':release+'.9~future-rebuild', 'cosmic-session':release+'.0~other-rebuild'}
                 # These unrelated variables are never consulted by the policy.
                 with patch('runtime_identity.drm_device_snapshot',side_effect=AssertionError('no GPU attestation')), patch('runtime_identity.installed_identity',side_effect=AssertionError('no archive audit')), patch('platform.release',return_value=gpu+'-different-kernel'):
@@ -58,6 +59,49 @@ class Policy(unittest.TestCase):
         for value in ('1.9.0','1.12.0','2.0.0','garbage','1.110.0'):
             with self.assertRaises(ValueError):c.family({**VERSIONS,'cosmic-panel':value})
         with self.assertRaises(ValueError):c.family({**VERSIONS,'cosmic-session':'1.10.0'})
+    def test_pop_noble_112_needs_a_matched_pair_and_a_new_generation(self):
+        installed = {
+            'cosmic-panel': '1.12.0~1796686839~24.04~5e11c96',
+            'cosmic-session': '1.12.0~1796620792~24.04~3b7be8f',
+            'cosmic-comp': '0.1~1796756579~24.04~aef7e8b',
+            'cosmic-settings-daemon': '1.12.0~1796664427~24.04~ce59aed',
+        }
+        self.assertEqual(c.family(installed, policy=c.POLICY)['family'], '1.12')
+        # The v5 launcher and installed RPM generations retain their exact scope.
+        old = next(p for p in c.POLICIES if p['id'] == 'cosmic-1.10-1.11-startup-v5')
+        self.assertTrue(c.enabled({'startup_policy': old}))
+        self.assertEqual(c.family(VERSIONS, policy=old)['family'], '1.11')
+        self.assertEqual(c.DEB_V6_POLICY['native_source'], old['native_source'])
+        self.assertEqual(c.DEB_V6_POLICY['binary_sha256'], old['binary_sha256'])
+        self.assertEqual(c.family(installed, policy=c.DEB_V6_POLICY)['family'], '1.12')
+        for policy in c.POLICIES:
+            if policy not in (c.POLICY, c.DEB_V6_POLICY, c.FEDORA44_POLICY):
+                with self.subTest(policy=policy['id']), self.assertRaisesRegex(ValueError, 'unsupported_cosmic_family'):
+                    c.family(installed, policy=policy)
+        for panel, session in [('1.11.0', '1.12.0'), ('1.12.0', '1.11.0'),
+                               ('1.13.0', '1.13.0'), ('1.120', '1.120'), ('1.12x', '1.12x')]:
+            with self.subTest(panel=panel, session=session), self.assertRaisesRegex(ValueError, 'unsupported_cosmic_family'):
+                c.family({**installed, 'cosmic-panel': panel, 'cosmic-session': session}, policy=c.POLICY)
+
+    def test_geometry_builds_bind_both_patches_and_preserve_upgrade_generations(self):
+        patches = Path(__file__).parent / 'patches'
+        for previous, current in ((c.DEB_V6_POLICY, c.POLICY),
+                                  (c.FEDORA43_V3_POLICY, c.FEDORA43_POLICY),
+                                  (c.FEDORA44_V2_POLICY, c.FEDORA44_V3_POLICY)):
+            self.assertEqual(previous['families'], current['families'])
+            self.assertEqual(previous.get('platform'), current.get('platform'))
+            for name, key in [('0001-dock-islands.patch', 'patch_sha256'),
+                              ('0002-penumbra-panel.patch', 'penumbra_patch_sha256')]:
+                digest = hashlib.sha256((patches / name).read_bytes()).hexdigest()
+                self.assertEqual(current['native_source'][key], digest)
+                self.assertNotEqual(previous['native_source'][key], digest)
+            for policy, other in [(previous, current), (current, previous)]:
+                manifest = dict(upstream=c.CONFIGURATION_SOURCE['upstream'], protocol=1,
+                                runtime_probe=1, binary_sha256=policy['binary_sha256'])
+                c.validate_bundle(manifest, {'startup_policy': policy})
+                with self.assertRaisesRegex(ValueError, 'startup_native_source_or_interface'):
+                    c.validate_bundle(manifest, {'startup_policy': other})
+
     def test_unknown_source_and_interface_never_inherit_family_permission(self):
         m=dict(upstream=c.CONFIGURATION_SOURCE['upstream'],binary_sha256=c.POLICY['binary_sha256'],runtime_probe=1,protocol=1)
         catalog=dict(startup_policy=copy.deepcopy(c.POLICY))

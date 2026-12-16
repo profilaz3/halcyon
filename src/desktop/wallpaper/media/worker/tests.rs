@@ -45,6 +45,11 @@ async fn fb09_cold_worker_matches_the_existing_renderer_without_config_writes() 
         started.elapsed()
     );
     assert_eq!(actual, expected);
+    assert_eq!((actual.width, actual.height), SETTINGS_SCENE);
+    assert!(
+        actual.rgba.len() < 2 * 1024 * 1024,
+        "upload in the first frame"
+    );
     let thumb = thumbnail(picture.clone(), cancel.clone()).await.unwrap();
     let Preview::Ready(expected_thumb) = crate::desktop::wallpaper::media::thumbnail(&picture)
     else {

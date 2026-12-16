@@ -625,11 +625,11 @@ impl Cards {
             .filter_map(|s| Some((s.id, s.output.handle.clone(), s.image.clone()?)))
             .collect();
         let only_local = self.rain.local_lenses_only || !self.rain.widget_glass();
-        let theme_accent = self.config.widget_theme_accent();
+        let surface = gpu::Panes::for_theme(&self.config);
         for (rain_id, output, scene) in scenes {
             let mut panes = gpu::Panes {
-                theme_accent,
-                ..Default::default()
+                transition: self.motion.look().copied().map(Box::new),
+                ..surface.clone()
             };
             for widget in Widget::ALL {
                 if (only_local && !self.config.rain.finishes.local.contains_key(&widget))
@@ -706,9 +706,9 @@ impl Cards {
                     ));
                 }
                 let prefs = &self.config.rain;
-                let optics = if let Some(mode) = prefs.finishes.local.get(&widget) {
+                let optics = if let Some(glass) = prefs.finishes.individual(widget) {
                     panes.local_mask |= 1 << panes.rects.len();
-                    Some((Some(crate::rain::Glass::default().preset(*mode)), prefs.refraction))
+                    Some((Some(glass), prefs.refraction))
                 } else {
                     prefs.finishes.linked(widget).map(|f| (f.glass, f.refraction))
                 };
@@ -716,6 +716,7 @@ impl Cards {
                     let _card = crate::widget_style::for_card(widget);
                     (glass, bend, crate::widget_style::corner_radius(&self.config) / full[1])
                 }));
+                panes.owners.push((widget, full[1]));
                 panes.rects.push([
                     (at[0] + inset[0]) / full[0],
                     (at[1] + inset[1]) / full[1],
@@ -725,6 +726,15 @@ impl Cards {
                 panes.radius = crate::widget_style::corner_radius(&self.config) / full[1];
             }
             scene.set_panes(panes);
+        }
+    }
+    /// Frames change only the existing pane uniforms. Keep the wallpaper,
+    /// layer surfaces, input regions, lens pointer and pane geometry intact.
+    pub(super) fn refresh_transition_panes(&self) {
+        for surface in &self.rain.surfaces {
+            if let Some(scene) = &surface.image {
+                scene.set_transition(self.motion.look());
+            }
         }
     }
     fn sync_lens_pointer(&self) {

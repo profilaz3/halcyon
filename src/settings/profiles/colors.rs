@@ -111,6 +111,13 @@ impl ProfilesEditor {
         }
         let options = profiles::PlanOptions {
             islands_off: self.islands_off,
+            // Widgets or a floating dock alone must leave custom panel groups alone.
+            center_panel: self.cover_shape(PanelKind::Panel)
+                && selected.contains(&Domain::Panel)
+                && profile
+                    .panel
+                    .as_ref()
+                    .is_some_and(|bar| bar.islands.is_some()),
         };
         let mut plan = profiles::plan_with(store, &self.installed, profile, &selected, options);
         if let Some(mode) = self.color_options.mode

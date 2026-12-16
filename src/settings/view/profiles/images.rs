@@ -4,7 +4,7 @@ use std::sync::OnceLock;
 
 include!(concat!(env!("OUT_DIR"), "/gallery.rs"));
 
-/// Native stills for the three theme covers. Decoding is deferred until displayed.
+/// Native stills for the starter theme covers. Decoding is deferred until displayed.
 pub(super) fn starter_cover(id: &str) -> Option<Handle> {
     macro_rules! cover {
         ($name:literal) => {{
@@ -23,9 +23,20 @@ pub(super) fn starter_cover(id: &str) -> Option<Handle> {
         }};
     }
     Some(match id {
+        "halcyon-wing" => cover!("halcyon-wing"),
+        "sunwake" => cover!("sunwake"),
+        "folio" => cover!("folio"),
+        "b-side" => cover!("b-side"),
+        "treeline" => cover!("treeline"),
+        "eclipse" => cover!("eclipse"),
+        "blue-orbit" => cover!("blue-orbit"),
+        "rose-silk" => cover!("rose-silk"),
+        "inkstone" => cover!("inkstone"),
+        "lemon-coast" => cover!("lemon-coast"),
         "racing-orange" => cover!("racing-orange"),
         "tidal-jade" => cover!("tidal-jade"),
         "dune-paper" => cover!("dune-paper"),
+        "violet-hour" => cover!("violet-hour"),
         _ => return None,
     })
 }

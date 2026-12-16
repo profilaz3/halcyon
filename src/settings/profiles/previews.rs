@@ -310,6 +310,44 @@ impl ProfilesEditor {
         }
         self.replan_retained();
     }
+    /// A layout edit, a parked review and an Undo step can each hold a
+    /// frozen copy of the same preset. Restore just the two values omitted
+    /// by fitted() while its wallpaper was unavailable.
+    pub(super) fn restore_preset_pictures(&mut self, restored: &BTreeSet<&str>) {
+        let restore = |selection: &Selection, draft: &mut Option<Profile>| {
+            let (Selection::Preset(id), Some(draft)) = (selection, draft) else {
+                return;
+            };
+            if !restored.contains(id) || draft.wallpaper.is_some() {
+                return;
+            }
+            let Some(preset) = self.presets.iter().find(|p| p.id == *id) else {
+                return;
+            };
+            draft.wallpaper = preset.profile.wallpaper.clone();
+            let ink = "/appearance/wallpaper_light";
+            if let Some(light) = preset
+                .profile
+                .widget_style
+                .as_ref()
+                .and_then(|s| s.pointer(ink))
+                && let Some(value) = draft.widget_style.as_mut().and_then(|s| s.pointer_mut(ink))
+            {
+                *value = light.clone();
+            }
+        };
+        restore(&self.selection, &mut self.theme_override);
+        for step in &mut self.steps {
+            restore(&step.selection, &mut step.theme_override);
+        }
+        for review in &mut self.parked {
+            restore(&review.selection, &mut review.theme_override);
+            for step in &mut review.steps {
+                restore(&step.selection, &mut step.theme_override);
+            }
+        }
+    }
+
     /// Records the review as it was before an edit, if the edit changed it.
     pub(super) fn record_step(&mut self, before: PreviewStep) {
         let same = before.selection == self.selection

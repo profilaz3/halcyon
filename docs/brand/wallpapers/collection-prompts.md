@@ -1,0 +1,35 @@
+# Five desktop wallpapers
+
+Halcyon used the built-in OpenAI image generation tool in Codex (`image_gen`) on 15 December 2026 to create these backgrounds from the text prompts below. The tool returned 1672 × 941 PNGs. The packaged JPEGs use a centered 2560 × 1440 crop after Lanczos scaling, quality 93 and 4:4:4 sampling. The thumbnails are 320 × 180.
+
+Halcyon draws the widgets, dock and panel separately. The [cover renderer](../../../src/settings/view/profiles/cover_capture.rs) uses sample data and the [layout planner](../../../src/settings/profiles/signature.rs) that places the widgets in Settings. See the [running desktops](../../screenshots/presets/README.md).
+
+## Sunwake
+
+[Wallpaper](../../../assets/wallpapers/sunwake.jpg) · [Thumbnail](../../../assets/previews/sunwake-thumb.png) · [Gallery cover](../../../assets/previews/sunwake-cover.jpg) · [Theme](../../../resources/looks/sunwake.json)
+
+> Use case: illustration-story. Produce a finished premium wide 16:9 desktop wallpaper, full bleed art and no interface. A very quiet morning on a Japanese inland sea imagined as beautiful modern woodblock travel illustration with broad screenprinted layers and restrained washi grain. Airy pale apricot to warm cream sky over gently rippling pale salmon water; offset bright vermilion circular rising sun about 12% of canvas width centered at 68% across, 39% down, with a slender shimmering broken reflection below it. A tiny lone sailboat under the sun for scale. Mist-soft blue-grey island headlands overlapping from the right edge and a deep petrol pine-covered headland in the very lower right, rich graphic silhouettes, crisp shapes. Calm horizon near 60% height. The left third stays mostly luminous open peach sky and calm water for desktop widgets. Perfectly composed, restrained, elegant, high resolution, no border, no frame, no Japanese lettering, no seal, no people, no text, no logo, no icons or mockup.
+
+## Folio
+
+[Wallpaper](../../../assets/wallpapers/folio.jpg) · [Thumbnail](../../../assets/previews/folio-thumb.png) · [Gallery cover](../../../assets/previews/folio-cover.jpg) · [Theme](../../../resources/looks/folio.json)
+
+> Use case: stylized-concept. A refined original 16:9 landscape desktop wallpaper for a high-end stationery atelier. Art-directed sculptural macro still life ONLY of broad beautiful unprinted thick artist paper sheets, no objects. On the LEFT half, interleaved sweeping paper curls form an elegant asymmetric crest; one sheet of rich muted olive green, a pale sage-grey sheet, honey ochre undersheet and two warm ivory sheets with subtly fibrous tactile surfaces. Smooth rounded bends juxtaposed with long precise diagonal edges. Soft real deep contact shadows, angled morning sunlight from upper left shows the elegant thickness and subtle grain. Composition extends off the bottom left. Right 45% is a generously open unbroken buttery cream background with soft subtle gradation and just a hint of shadow bottom right, negative space. Light-mode, sophisticated, minimal graphic abstraction, high resolution real studio photography with physically beautiful materials, premium industrial design, distinctive and dimensional. Borderless, no book, no stamps, no type, no writing, absolutely no text, logos, icons, people, interface, or frame.
+
+## B Side
+
+[Wallpaper](../../../assets/wallpapers/b-side.jpg) · [Thumbnail](../../../assets/previews/b-side-thumb.png) · [Gallery cover](../../../assets/previews/b-side-cover.jpg) · [Theme](../../../resources/looks/b-side.json)
+
+> Use case: stylized-concept. Design a full-bleed wide 16:9 premium desktop background inspired by listening to a record late at night. Dramatic ultra-macro almost straight-down studio photograph of an enormous black vinyl record, glossy lacquer with stunning finely resolved concentric grooves, cropped by the top and right edges. Its deep vermilion red-orange blank center label is near the upper right, at 81% width 14% height, partly cropped by the top. A beautiful luminous blade of coral-red to fuchsia light rakes across a narrow wedge of the satin grooves toward mid left with subtle ruby and burgundy atmospheric falloff. A razor reflection on the circular outer rim. Asymmetrical, iconic, minimal, rich dark luxurious blacks and plum shadows. Most of lower third and left lower half must be spacious very dark near-black aubergine with slight soft wine gradient. Sophisticated album sleeve photography. No text at all, no writing or logo on the record, no graphics or lettering, no turntable or needle, no people, no desktop UI, no border, no frame.
+
+## Treeline
+
+[Wallpaper](../../../assets/wallpapers/treeline.jpg) · [Thumbnail](../../../assets/previews/treeline-thumb.png) · [Gallery cover](../../../assets/previews/treeline-cover.jpg) · [Theme](../../../resources/looks/treeline.json)
+
+> Use case: photorealistic-natural. An exceptional, quietly cinematic ultra-wide 16:9 landscape wallpaper, high-end alpine forest photography. Layers of steep dark fir-covered ridges receding diagonally in the Pacific Northwest at dawn after rain. The luminous soft sage mist winds like a ribbon through the trees toward a misty jagged mountain peak with narrow streaks of silvery morning sun in the upper LEFT third. An intricate silhouette of tall firs breaking through rolling fog. Forest greens, cool dark jade and blue-black, mint-jade reflected light, subtle warm highlights on distant peaks. Compose for a dark desktop with the right third a large quiet deep green slope, falling into soft velvety shadow, while the eye follows fog and light up toward the left. Moody, detailed, balanced and calm, restrained saturation, premium medium format print, no overprocessing. No buildings, no people, no text, no logo, no icons, no borders, absolutely no interface, only the wallpaper.
+
+## Eclipse
+
+[Wallpaper](../../../assets/wallpapers/eclipse.jpg) · [Thumbnail](../../../assets/previews/eclipse-thumb.png) · [Gallery cover](../../../assets/previews/eclipse-cover.jpg) · [Theme](../../../resources/looks/eclipse.json)
+
+> Use case: stylized-concept. An iconic serene 16:9 landscape premium operating system wallpaper art. Low orbit over the huge gently curved horizon of a dark indigo planet. The planet fills only the bottom third. A precise razor thin electric icy cyan atmospheric halo traces the curve, glowing blue into violet near a single delicate white-blue dawn at the far right portion of the arc (70% across). Exquisite wisps of luminous deep blue cloud texture just visible below the horizon on the dark planet, like the grain of polished lapis. Upper two thirds blissfully clean and almost black midnight ink navy outer space with just a few extremely fine scattered tiny unintrusive stars. Especially clean and dark in the middle for a large digital clock later. Minimal and transcendental, a sublime real-feeling optical phenomenon, rich deep blues and clean tonal gradients. No other planets, no city lights, no dramatic rays, no large sun, no lens flares, no nebulae, no text at all, no clock, no logo, no user interface, no borders. High resolution wallpaper alone.

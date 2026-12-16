@@ -1,6 +1,6 @@
 //! Cancellable, bounded scene decoding. The short-lived child starts before
 //! migrations/toolkit initialization and never writes preferences or cache files.
-use super::{Pixels, Preview, SCENE};
+use super::{Pixels, Preview, SETTINGS_SCENE};
 use crate::desktop::wallpaper::{BgEntry, BgSource};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -76,7 +76,16 @@ pub(crate) async fn package_image(
             }
             child.wait().await.ok()?.success().then_some(bytes)
         };
-        let result = tokio::select! {biased; _=&mut gone=>None,_=cancel.changed()=>None,result=tokio::time::timeout(wall_clock(Duration::from_secs(4),false),run)=>timed(result)};
+        // Like the other image workers, only real work gets the debug-build
+        // allowance. The deliberately stalled child tests the shipped limit.
+        let stalled = cfg!(test) && std::env::var_os("HALCYON_PACKAGE_WORKER_STALL").is_some();
+        let deadline = wall_clock(Duration::from_secs(4), stalled);
+        let result = tokio::select! {
+            biased;
+            _ = &mut gone => None,
+            _ = cancel.changed() => None,
+            result = tokio::time::timeout(deadline, run) => timed(result),
+        };
         if result.is_none() {
             let _ = child.kill().await;
             let _ = child.wait().await;
@@ -479,7 +488,10 @@ async fn run_owned(
             let width = stdout.read_u32_le().await.ok()?;
             let height = stdout.read_u32_le().await.ok()?;
             let bounds = match kind {
-                Kind::Scene => SCENE,
+                // The public PNG worker renders the full export. Only the
+                // backdrop used in Settings needs a first-frame GPU upload.
+                Kind::Scene if shared => super::SCENE,
+                Kind::Scene => SETTINGS_SCENE,
                 Kind::Thumbnail => super::THUMB,
                 Kind::Wallpaper(size) => (size[0], size[1]),
             };
@@ -525,7 +537,11 @@ async fn run_owned(
 
 pub(crate) fn pixels(entry: &BgEntry) -> Option<Pixels> {
     match &entry.source {
-        BgSource::Color(color) => Some(super::render_color(color, SCENE.0, SCENE.1)),
+        BgSource::Color(color) => Some(super::render_color(
+            color,
+            SETTINGS_SCENE.0,
+            SETTINGS_SCENE.1,
+        )),
         BgSource::Path(path) => {
             let picture = if path.is_dir() {
                 super::scan_folder(path).ok()?.first.into_iter().next()?
@@ -538,8 +554,8 @@ pub(crate) fn pixels(entry: &BgEntry) -> Option<Pixels> {
             Some(super::fit_preview(
                 &pixels,
                 &entry.scaling_mode,
-                SCENE.0,
-                SCENE.1,
+                SETTINGS_SCENE.0,
+                SETTINGS_SCENE.1,
             ))
         }
     }

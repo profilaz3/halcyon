@@ -238,7 +238,9 @@ impl Cards {
             return Task::none();
         }
         self.tools.music_shown = shown;
-        Task::batch(self.sync_tool_surfaces())
+        // Only the arrival or departure of a player affects findability.
+        // Playback progress never republishes the desktop geometry.
+        Task::batch(self.sync_tool_surfaces()).chain(self.publish_widget_layout())
     }
 
     pub(super) fn current_player(&self) -> Option<&music::Player> {

@@ -227,7 +227,7 @@ def project_title(root):
     return ' '.join(word[0].upper() + word[1:] for word in re.split(r'[-_\s]+', name) if word)
 
 
-def repository(path, sockets, deadline=None):
+def project_identity(path, deadline=None):
     path = path.resolve()
     root, identity = path, str(path)
     try:
@@ -251,8 +251,14 @@ def repository(path, sockets, deadline=None):
     except (OSError, subprocess.SubprocessError, ValueError):
         pass
     title = project_title(root)
-    result = {'path': str(path), 'name': title, 'title': title, 'repository_id': identity,
-              'group': root.parent.name, 'error': False, 'servers': []}
+    return {'path': str(path), 'name': title, 'title': title, 'repository_id': identity,
+            'group': root.parent.name}
+
+
+def repository(path, sockets, deadline=None):
+    result = project_identity(path, deadline)
+    path = Path(result['path'])
+    result['error'] = False
     try:
         raw, git_dir = status(path, deadline=deadline)
         result.update(parse_status(raw))
@@ -269,7 +275,7 @@ def repository(path, sockets, deadline=None):
     return result
 
 
-def scan(roots=None, budget=SCAN_BUDGET):
+def scan(roots=None, budget=SCAN_BUDGET, *, list_only=False):
     deadline = time.monotonic() + budget
     # CLI callers may still use the config default. The app passes its immutable
     # request inputs instead of asking this process to re-read mutable settings.
@@ -286,6 +292,11 @@ def scan(roots=None, budget=SCAN_BUDGET):
     # ss and walking process metadata on every refresh of an empty widget.
     if not paths:
         return {'updated_at': datetime.now(timezone.utc).isoformat(), 'projects': []}
+    if list_only:
+        # Settings needs repository identities, not working-tree or process status.
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            projects = list(pool.map(lambda path: project_identity(path, deadline), paths))
+        return {'projects': projects}
     sockets = listeners(deadline=min(deadline, time.monotonic() + 1))
     with ThreadPoolExecutor(max_workers=4) as pool:
         projects = list(pool.map(lambda path: repository(path, sockets, deadline=deadline), paths))
@@ -308,14 +319,15 @@ def read_roots(stream):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--roots-stdin', action='store_true')
+    parser.add_argument('--list-only', action='store_true')
     parser.add_argument('--budget-seconds', type=float, default=SCAN_BUDGET)
     args = parser.parse_args()
     if not 0 < args.budget_seconds <= SCAN_BUDGET:
         parser.error('Budget must be between 0 and 20 seconds')
     if args.roots_stdin:
         roots = read_roots(sys.stdin.buffer)
-        result = scan(roots, budget=args.budget_seconds)
+        result = scan(roots, budget=args.budget_seconds, list_only=args.list_only)
         result['requested_roots'] = roots
     else:
-        result = scan(budget=args.budget_seconds)
+        result = scan(budget=args.budget_seconds, list_only=args.list_only)
     print(json.dumps(result))

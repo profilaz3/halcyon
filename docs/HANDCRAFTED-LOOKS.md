@@ -5,19 +5,36 @@ Halcyon's built-in looks come from two places: a few looks written in code
 files in `resources/looks/`. Adding a look of the second kind needs no code.
 You make it in the Look studio, export it, drop the file in, and build.
 
-## 1. Make the look in the Look studio
+If a theme also needs an optional widget arrangement, see
+[Desktop composition](DESKTOP-COMPOSITION.md) for placement, panel grouping and
+the screen sizes to check. A theme file alone keeps the user's layout.
 
-1. Open Settings, then Looks.
-2. Choose ⋯ and then **New look from my desktop**, or **New plain look**.
-   To start from a look that already ships, select it and choose
-   **Edit a copy in studio…**.
-3. Pick each part by its picture: wallpaper, weather, panel, dock, windows,
-   colors, font, icons, widget style, widget layout and desktop icons. Every
-   picker offers your desktop's version, every look's version and the part's
-   own simple choices. The preview on top shows the draft; nothing on your
-   desktop changes until you choose **Review and apply…** and then Apply.
-4. Name the look and give it a one-line description at the top. The
-   description is what people read under the look's picture in the gallery.
+## 1. Make a look in Look studio
+
+1. Open **Appearance → Edit theme → Create a look…** to start from your desktop.
+   **Resume look** takes you back to unfinished work. For a blank canvas,
+   open **Appearance → Browse & save looks → Create a look… → A blank look**.
+   To adapt a built-in desktop setup, open it and choose
+   **Make a look from this…**.
+2. Choose a wallpaper, colors and a widget style. Open **Glass & weather**
+   to try a finish. **Prism** bends the wallpaper along the edges of the
+   widgets. A personal finish on a widget still takes priority.
+3. Choose **Match bars to widgets** to coordinate the dock and panel with
+   the light or dark tone of the widgets. This also adjusts their opacity.
+   The exact colors come from the COSMIC palettes. Open **Panel** to group
+   the existing applets with **Use Islands** on a compatible host.
+4. Check the preview. For a look that leaves other people's arrangements
+   alone, start blank and leave **Widget layout** out. **From my desktop**
+   includes the selected part. **Skip this part** leaves it out.
+5. Enter a name and short description. **Save to my looks** keeps a copy
+   in **Your looks** without changing the desktop. To try it now, use
+   **Review and apply…**, check the included parts and confirm. Undo puts
+   back the previous setup.
+
+The [Sea Glass walkthrough](screenshots/atelier/README.md#build-your-own-look)
+shows a saved look in the library, its review and the running desktop.
+For personal use you can stop here. The next sections cover adding a look
+to a build of Halcyon.
 
 ### Icons: theme, shape and folders
 
@@ -100,6 +117,39 @@ the tests fail on, a file that:
 
 `resources/looks/harbor.json` is a complete example.
 
+### Offering a look on Home
+
+**Desktop themes** is a selection of looks that preserve the existing layout.
+Use [Blue Orbit](../resources/looks/blue-orbit.json) as a reference. Choose
+the wallpaper, widget finish, appearance and the two bars. Limit each bar
+to background and opacity. Leave applets, edges, widget positions, weather
+locations and shortcuts with the person who set them up.
+
+The display order lives in [STARTER_THEMES](../src/desktop/profiles/presets.rs).
+The first entry is the wide Halcyon card. The older `halcyon` ID still means
+Everyday. The violet wing uses `halcyon-wing`. The command line, Edge menu
+and Time of day [share a catalog](../src/automation/mod.rs) that names it
+**Halcyon Wing** so existing `halcyon --look halcyon` shortcuts still open
+Everyday. Every theme in this collection also needs an
+[optional arrangement](../src/settings/profiles/signature.rs). Keep suggested
+positions in that planner so automatic changes only restyle the desktop.
+Test each arrangement in Review and first-run setup, including a short
+screen, portrait mode and a saved draft. See [five worked
+examples](screenshots/presets/README.md).
+
+Give each wallpaper a quiet area for text, a thumbnail and a light or dark
+classification. Check the latter against the real image. Use the
+[native cover renderer](../src/settings/view/profiles/cover_capture.rs)
+to draw the arrangement. Keep sample content and pins inside the example.
+**Keep my layout** should show the user’s arrangement. **Match cover**
+should preview the proposed widgets and shapes with the user’s applets.
+Test the result with Islands both on and off.
+
+Check a light to dark switch and its reverse. Try a finish with a lens
+followed by a solid one. Apply, then use Changes to undo. Check that the
+original materials and bar geometry come back. See the [desktop captures
+and checks](screenshots/studio/README.md).
+
 ## Editing a shipped look
 
 Select it on Looks and choose **Edit a copy in studio…**. Change what you
@@ -108,29 +158,27 @@ copy the new file over the old one in `resources/looks/`.
 
 ## Adding a ready-made theme
 
-A theme is the appearance part of a look: a widget style in its own colors,
-with its own dock and panel and the COSMIC light and dark palettes. Built-in
-themes ship as data files in `resources/themes/`, and they appear on
-Appearance under **Themes**, above the styles. Choosing one applies it
-exactly as it was saved: unlike choosing a style, it doesn't keep the
-desktop's own color or bar changes.
+A theme holds the appearance part of a look. It includes a widget style,
+its colors, dock and panel settings and the COSMIC light and dark palettes.
+Built-in themes ship as data files in `resources/themes/` and appear under
+**Appearance → Edit theme → Color palettes**. Choosing one applies the saved
+colors and bar settings.
 
-1. Make the theme on Appearance: choose a style, a color, the mode and the
-   dock and panel you want, and save it as a theme (**Save current style…** under
-   **Your saved styles**). Saved themes are files in
+1. Choose the style, colors, mode, dock and panel settings you want.
+   Go to **Appearance → Edit theme** and select **Save current style…** under
+   **Your saved styles**. Saved themes are files in
    `$XDG_DATA_HOME/halcyon/profiles/`.
 2. Copy it to `resources/themes/<id>.json`. The file name is the theme's
    stable ID (lowercase letters, digits and single hyphens); the app knows
    it as `theme-<id>`, so it can't take a style's name such as `soft`.
 3. Edit the copy:
-   - add a short `"description"` (it shows under the tile, so keep it to a
-     few words) and set `"version"` to 21, the first version with
-     descriptions;
-   - keep the color: under `widget_style.appearance`, set `"color_policy"`
-     to `"custom"` and `"wallpaper_colors"` to `false`. A theme that follows
-     the wallpaper would look different on every desktop, so the app
-     refuses it;
-   - remove `"wallpaper_light"`; it describes the wallpaper of the computer
+   - Add a short `"description"` (it shows under the tile, so keep it to a
+     few words). Descriptions require `"version"` 21 or later. Keep a
+     higher version if the saved file already uses one.
+   - Under `widget_style.appearance`, set `"color_policy"` to `"custom"`
+     and `"wallpaper_colors"` to `false`. Built-in themes use a fixed color
+     so they look consistent across desktops.
+   - Remove `"wallpaper_light"`. It describes the wallpaper of the computer
      the theme was saved on.
 4. Build and run the tests. The tests in `src/desktop/profiles/themes.rs`
    check every file: it parses, it holds appearance only, it chooses a

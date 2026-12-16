@@ -982,6 +982,29 @@ impl DesktopStore {
         self.transact(patch, None, Operation::Apply, Record::Keep)
             .map(|committed| committed.change)
     }
+    /// Acknowledging first run is bookkeeping. Journal the single flag like
+    /// any other config write, but leave the user's last Undo intact.
+    pub(crate) fn acknowledge_setup(&self) -> Result<(), String> {
+        let path = self
+            .app_config()
+            .ok_or("Configuration directory unavailable")?;
+        let value = config::parse_config_text(config::read_config_text(path)?.as_deref())?;
+        let before = widget::get(&value, "/onboarded");
+        let seen = Some(serde_json::Value::Bool(true));
+        if before != seen {
+            let mut changed = WidgetPatch::new();
+            changed.set("/onboarded", before, seen)?;
+            self.transact(
+                &DesktopPatch::new(),
+                Some(&changed),
+                Operation::Apply,
+                Record::Keep,
+            )
+            .map_err(|error| error.to_string())?;
+        }
+        Ok(())
+    }
+
     /// Restores the values from before `change`, unless a touched key has
     /// changed since; then nothing is written. (In-memory Undo; the pages
     /// use the persistent `undo_latest`.)
@@ -1383,12 +1406,10 @@ impl DesktopStore {
         if patch.keys().any(|key| {
             key.namespace() == dock_islands_core::NAMESPACE
                 || key.namespace() == dock_islands_core::material::NAMESPACE
-        }) && !super::islands::Installation::for_write(self).installed()
-        {
-            return Err(DesktopError::Io(
-                "The Islands panel isn’t installed. Your saved Islands preferences were kept."
-                    .into(),
-            ));
+        }) {
+            super::islands::Installation::for_write(self)
+                .require_installed()
+                .map_err(|message| DesktopError::Io(message.into()))?;
         }
         if let Some(expected) = patch.epoch_guard {
             if self.restore_epoch()? != expected {
@@ -1916,6 +1937,7 @@ impl DesktopStore {
                 for (pointer, entry) in patch.changes() {
                     widget::put(&mut value, pointer, entry.desired.clone()).map_err(invalid)?;
                 }
+                patch.restore_absent_parents(&mut value).map_err(invalid)?;
                 // Values the file already held that this version can't use
                 // stay as they are; what the patch writes must be valid.
                 config::check_config_change(&current, &value).map_err(invalid)?;
@@ -2086,6 +2108,23 @@ impl DesktopStore {
         }
         unrestored.reverse();
         unrestored
+    }
+
+    /// Before planning a theme switch, distinguish a live writer's journal
+    /// from one left behind after a crash. The writer holds the desktop lock
+    /// from before publication through removal. Never call under that lock.
+    pub(crate) fn switch_needs_recovery(&self) -> Result<bool, DesktopError> {
+        // Most switches have no journal. Avoid opening a lock file or
+        // creating desktop state for a read-only check in that case.
+        if !self
+            .journal_path()
+            .try_exists()
+            .map_err(|error| io_error("Could not check the change journal", error))?
+        {
+            return Ok(false);
+        }
+        let _writer = self.lock()?;
+        Ok(self.pending_recovery()?.is_some())
     }
 
     /// The journal of an interrupted change, if any. Reads only. Version 1

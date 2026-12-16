@@ -736,6 +736,42 @@ fn recovered_preset_selection_requires_review_and_preserves_included_parts() {
 }
 
 #[test]
+fn home_picture_tracks_the_preview_display_and_reuses_decoded_wallpapers() {
+    use crate::desktop::wallpaper::{self, BgColor, BgEntry, BgSource};
+    let desk = Desk::new("preview-on-secondary");
+    fs::write(desk.fixture.0.join("outputs"), "eDP-1\nDP-1\n").unwrap();
+    desk.fixture
+        .user(wallpaper::NAMESPACE, "same-on-all", "false");
+    desk.fixture
+        .user(wallpaper::NAMESPACE, "backgrounds", r#"["DP-1"]"#);
+    for (output, key, rgb) in [
+        ("all", "all", [0.1, 0.2, 0.3]),
+        ("DP-1", "output.DP-1", [0.8, 0.3, 0.2]),
+    ] {
+        let entry = BgEntry::new(output, BgSource::Color(BgColor::Single(rgb)));
+        desk.fixture
+            .user(wallpaper::NAMESPACE, key, &ron::to_string(&entry).unwrap());
+    }
+    let mut editor = desk.editor();
+    let original = desk.desktop();
+    assert!(editor.show_home_output(Some("DP-1"), false));
+    assert_eq!(editor.home_entry().unwrap().output, "DP-1");
+    let job = editor.take_jobs().pop().unwrap();
+    editor.update(job.run());
+    let external = editor.home_image().unwrap().clone();
+    assert!(!editor.show_home_output(Some("DP-1"), false));
+    assert!(editor.show_home_output(Some("eDP-1"), false));
+    assert_eq!(editor.home_entry().unwrap().output, "all");
+    let job = editor.take_jobs().pop().unwrap();
+    editor.update(job.run());
+    assert_ne!(editor.home_image(), Some(&external));
+    assert!(editor.show_home_output(Some("DP-1"), false));
+    assert_eq!(editor.home_image(), Some(&external));
+    assert!(editor.take_jobs().is_empty());
+    assert_eq!(original, desk.desktop());
+}
+
+#[test]
 fn home_snapshot_and_late_wallpaper_leave_preset_plan_and_desktop_untouched() {
     let desk = Desk::new("home-snapshot");
     let background = |color: &str| {
@@ -805,26 +841,6 @@ fn finish_theme(editor: &mut ProfilesEditor) {
     }
 }
 
-/// Apply as the app runs it: a look with shaped icons builds them off the
-/// UI thread first and applies when they are ready.
-fn apply_look(editor: &mut ProfilesEditor) -> Outcome {
-    let outcome = editor.update(Message::Apply);
-    let jobs = editor.take_icon_jobs();
-    if jobs.is_empty() {
-        return outcome;
-    }
-    assert_eq!(
-        outcome,
-        Outcome::None,
-        "nothing is written before the icons"
-    );
-    assert!(editor.adjusting_icons() && !editor.can_apply());
-    let mut last = Outcome::None;
-    for job in jobs {
-        last = editor.update(job.run());
-    }
-    last
-}
 #[test]
 fn shared_theme_preview_variations_reset_and_undo_use_one_transaction() {
     let desk = Desk::new("shared-theme-journey");
@@ -3291,7 +3307,7 @@ fn looks_islands_come_on_with_the_panel_part_and_stay_as_now_without_it() {
             .find(|part| part.domain == Domain::Panel)
             .unwrap();
         assert_eq!(
-            panel.changes.iter().any(|c| c == "Panel Islands on"),
+            panel.changes.iter().any(|c| c == "Panel shape: Islands"),
             !enabled
         );
         // Without it, the panel stays exactly as it is now.
@@ -3301,7 +3317,7 @@ fn looks_islands_come_on_with_the_panel_part_and_stay_as_now_without_it() {
         // And Apply writes what was shown; Undo restores the panel.
         editor.update(Message::Include(Domain::Panel, true));
         let before = looks_settings(&desk);
-        assert_eq!(apply_look(&mut editor), Outcome::Changed);
+        assert_eq!(editor.update(Message::Apply), Outcome::Changed);
         let applied =
             crate::desktop::panels::PanelDraft::load(&desk.store(), PanelKind::Panel).unwrap();
         assert!(applied.islands().known().unwrap().enabled);
@@ -3382,7 +3398,7 @@ fn looks_apply_writes_only_the_chosen_parts_and_undo_restores_them() {
         editor.apply_domains(),
         BTreeSet::from([Domain::Appearance, Domain::WidgetStyle])
     );
-    assert_eq!(apply_look(&mut editor), Outcome::Changed);
+    assert_eq!(editor.update(Message::Apply), Outcome::Changed);
     let latest = editor.latest().cloned().unwrap();
     assert_eq!(
         change_domains(&latest),
@@ -3405,6 +3421,22 @@ fn looks_apply_writes_only_the_chosen_parts_and_undo_restores_them() {
 }
 
 #[test]
+fn cold_icon_cache_applies_the_reviewed_parts_and_undo_in_one_step() {
+    let desk = looks_desk("cold-icon-apply");
+    let mut editor = desk.editor();
+    select_look(&mut editor, "calm");
+    editor.update(Message::Include(Domain::Wallpaper, false));
+    let before = looks_settings(&desk);
+    let build = editor.plan().unwrap().icon_build().unwrap().clone();
+    assert!(!build.ready());
+    assert_eq!(editor.update(Message::Apply), Outcome::Changed);
+    assert!(build.ready());
+    assert!(!change_domains(editor.latest().unwrap()).contains(&Domain::Wallpaper));
+    assert_eq!(editor.update(Message::Undo), Outcome::Changed);
+    assert_eq!(looks_settings(&desk), before);
+}
+
+#[test]
 fn leaving_appearance_out_keeps_the_current_icon_shape_in_the_preview() {
     use crate::desktop::icon_packs::overlay::{SLOTS, Shape};
     let desk = looks_desk("looks-icon-shape");
@@ -3414,7 +3446,7 @@ fn leaving_appearance_out_keeps_the_current_icon_shape_in_the_preview() {
     let planned = editor.preview().unwrap().icons.clone().unwrap();
     assert_eq!(planned.shape, Shape::Circle);
     assert!(planned.tint);
-    assert_eq!(apply_look(&mut editor), Outcome::Changed);
+    assert_eq!(editor.update(Message::Apply), Outcome::Changed);
     assert!(
         SLOTS.contains(
             &desk

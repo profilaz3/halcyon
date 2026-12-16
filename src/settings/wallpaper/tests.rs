@@ -399,12 +399,102 @@ fn automatic_colors_apply_rechecks_a_picture_replaced_before_watcher_delivery() 
 }
 
 #[test]
+fn wallpaper_only_the_current_picture_gets_detail_and_the_thumbnail_stays_unchanged() {
+    let fixture = seeded("wallpaper-detail");
+    let current = fixture.0.join("home/current.png");
+    let other = fixture.0.join("backgrounds/cosmic/a.png");
+    let picture = image::RgbaImage::from_fn(1440, 810, |x, y| {
+        image::Rgba([(x % 251) as u8, (y % 151) as u8, ((x + y) % 251) as u8, 255])
+    });
+    for path in [&current, &other] {
+        picture.save(path).unwrap();
+    }
+    let mut editor = WallpaperEditor::with_store(fixture.store());
+    drive(&mut editor);
+    editor.update(Message::Tab(Tab::Cosmic));
+    drive(&mut editor);
+    let (key, pixels) = editor.detail.as_ref().unwrap();
+    assert_eq!(key.0, current);
+    assert_eq!((pixels.width, pixels.height), media::SETTINGS_SCENE);
+    assert_eq!(
+        editor.thumbs.get(key).unwrap().preview,
+        media::thumbnail(&current)
+    );
+    assert_eq!(
+        editor.thumbs.get(&editor.keys[&other]).unwrap().preview,
+        media::thumbnail(&other)
+    );
+    let Handle::Rgba { width, height, .. } = editor.picture([1920., 1080.]).unwrap() else {
+        panic!("expected preview pixels")
+    };
+    assert_eq!((width, height), (640, 360));
+    editor.update(Message::Select(Pick::Image(other.clone())));
+    let interim = editor
+        .picture([1920., 1080.])
+        .expect("the existing thumbnail stays visible");
+    drive(&mut editor);
+    assert_eq!(editor.detail.as_ref().unwrap().0.0, other);
+    assert_ne!(interim.id(), editor.picture([1920., 1080.]).unwrap().id());
+    editor.update(Message::Select(Pick::Color(blue())));
+    drive(&mut editor);
+    assert!(editor.detail.is_none());
+    assert!(editor.take_jobs().is_empty());
+}
+
+#[test]
+fn wallpaper_fit_respects_the_display_and_reuses_the_texture() {
+    let fixture = seeded("wallpaper-aspect");
+    let mut editor = WallpaperEditor::with_store(fixture.store());
+    drive(&mut editor);
+    editor.update(Message::Fit(FitChoice::Fit));
+    editor.update(Message::FitColor("#123456".into()));
+    drive(&mut editor);
+    let portrait = editor.picture([1080., 1920.]).unwrap();
+    assert_eq!(portrait.id(), editor.picture([540., 960.]).unwrap().id());
+    let Handle::Rgba {
+        width,
+        height,
+        pixels,
+        ..
+    } = &portrait
+    else {
+        panic!("expected pixels")
+    };
+    assert_eq!((*width, *height), (180, 320));
+    let border = &[0x12, 0x34, 0x56, 255];
+    assert_eq!(&pixels[..4], border);
+    assert_eq!(&pixels[pixels.len() - 4..], border);
+    let middle = pixels.len() / 2;
+    assert_ne!(&pixels[middle..middle + 4], border);
+    let landscape = editor.picture([1920., 1080.]).unwrap();
+    assert_ne!(portrait.id(), landscape.id());
+    let Handle::Rgba {
+        width,
+        height,
+        pixels,
+        ..
+    } = landscape
+    else {
+        panic!("expected pixels")
+    };
+    assert_eq!((width, height), (320, 180));
+    assert_ne!(&pixels[..4], border);
+    for fit in [FitChoice::Fill, FitChoice::Stretch] {
+        editor.update(Message::Fit(fit));
+        let Handle::Rgba { pixels, .. } = editor.picture([1080., 1920.]).unwrap() else {
+            panic!("expected pixels")
+        };
+        assert_ne!(&pixels[..4], border, "{fit:?}");
+    }
+}
+
+#[test]
 fn wallpaper_colors_refresh_when_the_picture_changes_in_place() {
     let fixture = seeded("wallpaper-replaced-picture");
     let mut editor = WallpaperEditor::with_store(fixture.store());
     drive(&mut editor);
     let before = editor.suggestion().unwrap().clone();
-    let preview = editor.shown().handle.clone();
+    let preview = editor.picture([1920., 1080.]);
     let path = fixture.0.join("home/current.png");
     png(&path, [20, 150, 140]);
     // A deterministic version change even on a coarse timestamp filesystem.
@@ -417,7 +507,7 @@ fn wallpaper_colors_refresh_when_the_picture_changes_in_place() {
         "colors follow the new pixels"
     );
     assert_ne!(
-        editor.shown().handle,
+        editor.picture([1920., 1080.]),
         preview,
         "preview follows the new pixels"
     );
@@ -864,7 +954,7 @@ fn preview_and_analysis_write_nothing() {
         .as_ref()
         .unwrap();
     assert_eq!((scan.images, scan.others), (2, 1));
-    assert!(editor.shown().folder && editor.shown().handle.is_some());
+    assert!(editor.shown().folder && editor.picture([1920., 1080.]).is_some());
     assert!(editor.suggestion().is_some_and(|s| !s.swatches.is_empty()));
     editor.update(Message::SuggestAccent);
     assert!(editor.accent_dirty());
@@ -894,12 +984,12 @@ fn selecting_bundled_tile_drafts_shared_source_with_installed_path() {
     let installed = fixture.0.join("pictures/Desktop Cards/teal.jpg");
     assert_eq!(source(&editor), BgSource::Path(installed));
     assert!(
-        editor.shown().handle.is_some(),
+        editor.picture([1920., 1080.]).is_some(),
         "preview from the bundled thumbnail"
     );
     assert!(editor.can_apply());
     // A bundled wallpaper that isn't installed is shown as missing; Apply
-    // waits and Reinstall goes to the controller.
+    // waits and Check pictures goes to the controller.
     editor.update(Message::Select(Pick::Bundled("amber".into())));
     drive(&mut editor);
     assert!(!editor.can_apply());
@@ -916,7 +1006,7 @@ fn selecting_bundled_tile_drafts_shared_source_with_installed_path() {
             .any(|tile| tile.pick == Pick::Bundled("amber".into()) && tile.missing)
     );
     assert_eq!(
-        editor.update(Message::Reinstall),
+        editor.update(Message::CheckPictures),
         Outcome::Controller(vec!["wallpapers-install".into()])
     );
     editor.update(Message::Select(Pick::Bundled("unknown".into())));
@@ -1184,6 +1274,7 @@ fn stale_async_results_are_ignored() {
             height: 1,
             rgba: vec![1, 2, 3, 255],
         }),
+        None,
     ));
     assert!(editor.thumbs.map.keys().all(|key| key.0 != stray));
     // A picture that changed while it was decoded is decoded again.
@@ -1395,7 +1486,7 @@ fn collection_changes_write_only_the_collection_file() {
             .any(|tile| tile.pick == Pick::Folder(fixture.0.join("slides")))
     );
     assert_eq!(
-        editor.update(Message::Reinstall),
+        editor.update(Message::CheckPictures),
         Outcome::None,
         "refused in preview"
     );
@@ -1728,10 +1819,13 @@ fn missing_current_background_is_truthful_and_does_not_block() {
     let mut editor = WallpaperEditor::with_store(fixture.store());
     drive(&mut editor);
     assert_eq!(editor.shown().note, Some(media::MISSING));
-    assert!(editor.shown().handle.is_none(), "no healthy preview");
+    assert!(
+        editor.picture([1920., 1080.]).is_none(),
+        "no healthy preview"
+    );
     assert!(
         editor.shown().warning && editor.shown().bundled,
-        "Reinstall"
+        "Check pictures"
     );
     let tile = Tile {
         pick: Pick::Bundled("amber".into()),
@@ -2621,7 +2715,10 @@ fn refresh_keeps_a_checked_folder_and_rescans_only_a_changed_one() {
     assert_eq!(editor.source_problem(), None);
     let shown = editor.shown().image.clone();
     assert_eq!(shown, Some(folder.join("000.png")));
-    assert!(editor.shown().handle.is_some(), "the preview shows");
+    assert!(
+        editor.picture([1920., 1080.]).is_some(),
+        "the preview shows"
+    );
     assert_eq!(editor.shown().note, None);
 
     // cosmic-bg rewrites its state with the same content, and the watch
@@ -2631,7 +2728,10 @@ fn refresh_keeps_a_checked_folder_and_rescans_only_a_changed_one() {
         editor.update(Message::Refresh);
         assert_eq!(editor.source_problem(), None, "no banner on a recheck");
         assert_eq!(editor.shown().image, shown);
-        assert!(editor.shown().handle.is_some(), "no Loading… on a recheck");
+        assert!(
+            editor.picture([1920., 1080.]).is_some(),
+            "no Loading… on a recheck"
+        );
         let ran = drive_bounded(&mut editor);
         assert!(
             !ran.iter().any(|job| matches!(job, Job::Scan { .. })),
@@ -2672,7 +2772,7 @@ fn refresh_keeps_a_checked_folder_and_rescans_only_a_changed_one() {
     assert_eq!(editor.scan(&folder).unwrap().as_ref().unwrap().images, 173);
     assert_eq!(editor.source_problem(), None);
     assert_eq!(editor.shown().image, shown);
-    assert!(editor.shown().handle.is_some());
+    assert!(editor.picture([1920., 1080.]).is_some());
 }
 
 /// A recheck of a folder that disappeared reports it, and one whose

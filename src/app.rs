@@ -24,8 +24,10 @@ mod devbox;
 mod display_tests;
 mod edge;
 mod edge_compact;
+pub(crate) use edge_compact::handle as edge_menu_handle;
 mod glance;
 mod monitors;
+mod motion;
 mod recipe;
 mod restart;
 #[cfg(test)]
@@ -155,9 +157,12 @@ mod settings_preview;
 pub(crate) use edge::{
     availability as edge_availability, item_icon as edge_item_icon, item_title as edge_item_title,
 };
+#[cfg(test)]
+pub(crate) use settings_preview::settings_weather_preview;
 pub(crate) use settings_preview::{
-    SettingsSamples, settings_devbox_preview, settings_projects_preview, settings_weather_preview,
-    settings_weather_preview_at, settings_weather_preview_sized, settings_weather_reading_sized,
+    SettingsSamples, settings_calendar_preview_at, settings_devbox_preview,
+    settings_devbox_preview_at, settings_projects_preview, settings_weather_preview_at,
+    settings_weather_preview_sized, settings_weather_reading_sized,
 };
 #[cfg(test)]
 mod calendar_display_tests;
@@ -249,6 +254,7 @@ pub enum Message {
     Arrange,
     ResetLayout,
     LayoutPress(Widget),
+    LocateWidget(Widget),
     PinHighlightExpired(Instant),
     LayoutResizePress(Widget),
     LayoutSelect(Widget),
@@ -371,7 +377,7 @@ pub enum Message {
     PeekPage(usize),
     PeekInside,
     PeekEscape(window::Id),
-    PeekFrame,
+    TransitionFrame,
     /// A click on an edge strip: the menu opens at once, on its display.
     EdgeClick(window::Id),
     /// The pointer onto or off an edge strip.
@@ -413,6 +419,7 @@ pub enum Message {
     CloseReading,
     /// Open the widget’s context menu.
     WidgetMenu(Widget),
+    CheckoutMenu(String),
     WidgetMenuPick(layout::MenuPick),
     WidgetSettings(Widget),
     SetWidgetVisible(Widget, bool),
@@ -463,9 +470,10 @@ pub struct Cards {
     arrange_display: Option<String>,
     pending_arrange: Option<crate::displays::WlOutput>,
     /// The widget the next Arrange opens with picked.
-    arrange_pick: Option<Widget>,
+    arrange_pick: Option<(Widget, finish_menu::Size)>,
     pending_pin: Option<Widget>,
     pin_highlight: Option<(Widget, Instant)>,
+    motion: motion::Motion,
     widget_outputs: Vec<Option<crate::displays::Output>>,
     extra_probes: Vec<monitors::Probe>,
     display_positions: std::collections::BTreeMap<String, [f32; 2]>,
@@ -568,6 +576,7 @@ pub struct Cards {
     notice: Option<Notice>,
     /// The open widget menu: its popup and the widget it's for.
     menu: Option<(window::Id, Widget)>,
+    menu_checkout: Option<layout::MenuCheckout>,
     finish_menu: finish_menu::State,
     interacting_tool: Option<Widget>,
     recovery_details: bool,
@@ -624,6 +633,7 @@ impl cosmic::Application for Cards {
             arrange_pick: None,
             pending_pin: None,
             pin_highlight: None,
+            motion: Default::default(),
             widget_outputs: Vec::new(),
             extra_probes: Vec::new(),
             display_positions: Default::default(),
@@ -702,6 +712,7 @@ impl cosmic::Application for Cards {
             edge: Default::default(),
             notice: None,
             menu: None,
+            menu_checkout: None,
             finish_menu: Default::default(),
             interacting_tool: None,
             recovery_details: false,
@@ -741,9 +752,9 @@ impl cosmic::Application for Cards {
         if self.config.rain.wanted() || self.peek.is_some() {
             subscriptions.push(crate::rain::lifecycle::watch().map(Message::RainLifecycle));
         }
-        if self.peek.as_ref().is_some_and(|p| p.entering) {
+        if self.motion.active() || self.peek.as_ref().is_some_and(|p| p.entering) {
             subscriptions.push(
-                cosmic::iced::time::every(Duration::from_millis(16)).map(|_| Message::PeekFrame),
+                cosmic::iced::time::every(Duration::from_millis(16)).map(|_| Message::TransitionFrame),
             );
         }
         if self.config.rain.wanted() {
@@ -1009,6 +1020,7 @@ impl cosmic::Application for Cards {
         text::body("").into()
     }
     fn view_window(&self, id: window::Id) -> Element<'_, Message> {
+        let _frame = self.transition_scope();
         if let Some(peek) = &self.peek
             && peek.id == id
         {
@@ -1036,6 +1048,11 @@ impl cosmic::Application for Cards {
     }
 
     fn update(&mut self, msg: Message) -> Task<Message> {
+        // Presentation frames cannot perform IO, rebuild a surface, or
+        // wake providers. The short frame subscription ends at the target.
+        if matches!(msg, Message::TransitionFrame) {
+            return self.handle_update(msg);
+        }
         // Card surfaces are rebuilt at most once per update, for its final
         // geometry: two rebuilds at once race, and the second creation is
         // refused, leaving a surface with a stale size and input region.
@@ -1073,6 +1090,7 @@ impl cosmic::Application for Cards {
         let previous_pins = pinned(&self.config);
         let outer = !self.updating;
         let input = restart::input(&msg);
+        let placement = outer.then(|| self.before_layout_change(&msg)).flatten();
         self.updating = true;
         // Include watcher/timer/command dispatches: any synchronous writer
         // reached while Arrange owns input must refuse contended locks.
@@ -1085,6 +1103,7 @@ impl cosmic::Application for Cards {
             return task;
         }
         self.updating = false;
+        self.after_layout_change(placement);
         if input {
             self.restart.at = None;
         }
@@ -1409,6 +1428,9 @@ impl Cards {
     }
     fn publish_display_state(&self) -> Task<Message> {
         let mut snapshot = crate::layout_state::read(&self.config);
+        for item in &mut snapshot.widgets {
+            item.presence = None;
+        }
         snapshot.display = Some(crate::layout_state::DisplayState {
             output: self
                 .selected_output
@@ -1548,8 +1570,11 @@ impl Cards {
                 self.apply_config(config)
             }
             Message::DesktopPaletteChanged => {
+                let before = crate::widget_style::transition::Look::read(&self.config);
                 if let Err(error) = self.config.refresh_desktop_palette() {
                     eprintln!("Keeping last valid desktop colors: {error}");
+                } else if self.system_animations {
+                    self.motion.to_look(before, &self.config, Instant::now());
                 }
                 self.capture_if_changed()
             }
@@ -1761,7 +1786,7 @@ impl Cards {
             }
             Message::ArrangePick(display, widget) => {
                 self.pending_pin = None;
-                self.arrange_pick = Some(widget);
+                self.arrange_pick = Some((widget, finish_menu::Size::Move));
                 let task = match display {
                     Some(display) => self.arrange_on_display(display),
                     None => self.arrange(),
@@ -1771,6 +1796,7 @@ impl Cards {
                 task
             }
             Message::ResetLayout => self.reset_layout(),
+            Message::LocateWidget(widget) => self.locate_widget(widget),
             Message::PinHighlightExpired(deadline) => {
                 if self
                     .pin_highlight
@@ -1888,11 +1914,8 @@ impl Cards {
                     Task::none()
                 }
             }
-            Message::PeekFrame => {
-                if let Some(p) = &mut self.peek {
-                    p.entering = self.config.settings_animations
-                        && p.started.elapsed() < Duration::from_millis(116);
-                }
+            Message::TransitionFrame => {
+                self.transition_frame(Instant::now());
                 Task::none()
             }
             Message::DrawerToggle => self.drawer_toggle(),
@@ -2006,23 +2029,21 @@ impl Cards {
                     };
                 }
                 if self.menu.is_some_and(|(menu, _)| menu == id) {
-                    if self.finish_menu.open && key == cosmic::iced::keyboard::Key::Named(cosmic::iced::keyboard::key::Named::Tab) {
-                        use cosmic::iced::advanced::widget::operation::{focusable, scoped};
-                        return if modifiers.shift() {
-                            cosmic::iced::runtime::task::widget(scoped("music-finish-controls".into(), focusable::focus_previous()))
-                        } else {
-                            cosmic::iced::runtime::task::widget(scoped("music-finish-controls".into(), focusable::focus_next()))
-                        };
-                    }
-                    if matches!(
-                        key,
-                        cosmic::iced::keyboard::Key::Named(
-                            cosmic::iced::keyboard::key::Named::Escape
-                        )
-                    ) {
-                        return self.close_widget_menu();
-                    }
-                    return Task::none();
+                    use cosmic::iced::advanced::widget::operation::{focusable, scoped};
+                    use cosmic::iced::keyboard::{Key, key::Named};
+                    let back = match key {
+                        Key::Named(Named::Escape) => return self.close_widget_menu(),
+                        Key::Named(Named::Tab) => modifiers.shift(),
+                        Key::Named(Named::ArrowUp) if !self.finish_menu.open => true,
+                        Key::Named(Named::ArrowDown) if !self.finish_menu.open => false,
+                        _ => return Task::none(),
+                    };
+                    let scope = finish_menu::SCOPE.into();
+                    return if back {
+                        cosmic::iced::runtime::task::widget(scoped(scope, focusable::focus_previous()))
+                    } else {
+                        cosmic::iced::runtime::task::widget(scoped(scope, focusable::focus_next()))
+                    };
                 }
                 match drawer::DrawerKey::from_key(&key, modifiers) {
                     Some(key) if id == self.ids[2] => self.drawer_key(key),
@@ -2076,11 +2097,18 @@ impl Cards {
                 }
                 if self.menu.is_some_and(|(menu, _)| menu == id) {
                     self.menu = None;
+                    self.menu_checkout = None;
                     self.finish_menu.close();
                 }
                 Task::none()
             }
-            Message::WidgetMenu(widget) => self.open_widget_menu(widget),
+            Message::WidgetMenu(widget) => self.open_widget_menu(widget, None),
+            Message::CheckoutMenu(path) => {
+                if self.layout_editor.active {
+                    return Task::none();
+                }
+                self.open_widget_menu(Widget::Projects, Some(path))
+            }
             Message::WidgetMenuPick(pick) => self.widget_menu_pick(pick),
             Message::WidgetSettings(widget) if self.layout_editor.active => {
                 self.layout_settings(widget)
@@ -2332,7 +2360,7 @@ impl Cards {
             Message::ResumeCheckout(path) => self.resume_checkout(path),
             Message::ResumeWithEditor(command) => self.resume_with_editor(command),
             Message::OpenCheckout(path) => {
-                let template = self.config.project_open_command.trim();
+                let template = self.checkout_command(&path).trim();
                 if template.is_empty() {
                     return self.launch("xdg-open", vec![path]);
                 }
@@ -2429,7 +2457,9 @@ impl Cards {
                     && self.folder_shown().as_ref() == Some(&listing.source)
                     && self.config.folder.show_hidden == listing.show_hidden
                 {
+                    let before = self.source_needs_setup(Widget::Folder);
                     self.tools.folder = listing;
+                    return self.publish_setup_change(Widget::Folder, before);
                 }
                 Task::none()
             }
@@ -2464,8 +2494,9 @@ impl Cards {
                 if self.provider_visible(Widget::Markets)
                     && state.source.as_ref().is_some_and(|p| p.feed_key() == self.config.markets.feed_key())
                 {
+                    let before = self.source_needs_setup(Widget::Markets);
                     self.tools.markets = state;
-                    return self.market_alerts();
+                    return Task::batch([self.market_alerts(), self.publish_setup_change(Widget::Markets, before)]);
                 }
                 return Task::none();
             }
@@ -2477,12 +2508,13 @@ impl Cards {
                 return Task::none();
             }
             Message::Messages(state) => {
+                let before = self.source_needs_setup(Widget::Messages);
                 self.tools.messages = if self.messages_demand() {
                     state
                 } else {
                     crate::messages::State::default()
                 };
-                self.capture_if_changed()
+                Task::batch([self.capture_if_changed(), self.publish_setup_change(Widget::Messages, before)])
             }
             Message::MusicArt(url, result) => {
                 let task = self.music_art(url, result);
@@ -2507,12 +2539,21 @@ impl Cards {
                 } else {
                     Task::none()
                 };
+                // The move buttons use compact row indices. Retire the menu
+                // if a monitor change would give an index a different meaning.
+                let targets = self.menu.map(|(_, widget)| (widget, self.menu_displays(widget)));
                 self.displays.update(event, output);
+                let close_menu = if targets.is_some_and(|(w, old)| old != self.menu_displays(w)) {
+                    self.close_widget_menu()
+                } else {
+                    Task::none()
+                };
                 let (count, largest) = self.displays.summary();
                 crate::usage::system::displays(count, largest);
                 let migration = self.reconcile_output();
                 Task::batch([
                     migration,
+                    close_menu,
                     close_peek,
                     self.automation_displays(),
                     self.identity_scan(),
@@ -2621,9 +2662,7 @@ fn label<'a>(value: impl Into<String>, size: f32, color: Color) -> Element<'a, M
         .size(size.max(crate::widget_style::META))
         .line_height(1.25)
         .font(crate::widget_style::font())
-        .class(cosmic::theme::Text::Color(crate::widget_style::semantic(
-            color,
-        )))
+        .class(cosmic::theme::Text::Color(color))
         .into()
 }
 fn timestamp_text(
@@ -2666,7 +2705,7 @@ fn timestamp<'a>(
         timestamp_text(value, failed, Local::now(), format_24h),
         9.,
         if failed {
-            Color::from_rgb8(233, 192, 124)
+            crate::widget_style::warning()
         } else {
             p.muted
         },
@@ -3072,14 +3111,17 @@ impl Cards {
         if !self.calendar_home {
             return vec![self.selected_day];
         }
-        if self.config.calendar_show_week {
+        Self::overview_days(&self.config, today)
+    }
+    fn overview_days(config: &Config, today: NaiveDate) -> Vec<NaiveDate> {
+        if config.calendar_show_week {
             return (0..7).map(|offset| today + Days::days(offset)).collect();
         }
         let mut days = Vec::new();
-        if self.config.calendar_show_today {
+        if config.calendar_show_today {
             days.push(today);
         }
-        if self.config.calendar_show_tomorrow {
+        if config.calendar_show_tomorrow {
             days.push(today + Days::days(1));
         }
         days
@@ -3428,27 +3470,27 @@ impl Cards {
         }
         (176. + rows.iter().sum::<f32>() + rows.len().saturating_sub(1) as f32 * 3.).ceil()
     }
-    fn calendar_card(&self) -> Element<'_, Message> {
-        let _card = crate::widget_style::for_card(Widget::Calendar);
-        if let Some(recipe) = &self.config.recipes.calendar {
-            return self.recipe_calendar(recipe);
-        }
-        let _style = crate::widget_style::scope(&self.config);
-        let p = self.config.palette();
-        let now = Local::now();
-        let today = now.date_naive();
-        let days = self.calendar_days(today);
-        let display_day = days.first().copied().unwrap_or(self.selected_day);
-        let heading = if self.calendar_home && self.config.calendar_show_week {
+    /// Use the live week strip in miniature desktop previews, without an account
+    /// or any access to the person's calendar.
+    fn calendar_header(
+        config: &Config,
+        today: NaiveDate,
+        days: &[NaiveDate],
+        selected_day: NaiveDate,
+        home: bool,
+    ) -> Element<'static, Message> {
+        let p = config.palette();
+        let display_day = days.first().copied().unwrap_or(selected_day);
+        let heading = if home && config.calendar_show_week {
             "Next 7 days".into()
-        } else if self.calendar_home && days.len() != 1 {
+        } else if home && days.len() != 1 {
             "Calendar".into()
-        } else if self.calendar_home && days.first() == Some(&(today + Days::days(1))) {
+        } else if home && days.first() == Some(&(today + Days::days(1))) {
             "Tomorrow".into()
-        } else if self.selected_day == today {
+        } else if selected_day == today {
             "Today".into()
         } else {
-            self.selected_day.format("%A").to_string()
+            selected_day.format("%A").to_string()
         };
         let mut rows = vec![spread(
             label(heading, 23., p.foreground),
@@ -3458,9 +3500,9 @@ impl Cards {
             label(week_label(display_day), 11., p.muted),
             row::with_children(vec![
                 action(
-                    if self.config.calendar_show_today
-                        && !self.config.calendar_show_tomorrow
-                        && !self.config.calendar_show_week
+                    if config.calendar_show_today
+                        && !config.calendar_show_tomorrow
+                        && !config.calendar_show_week
                     {
                         "Today"
                     } else {
@@ -3479,10 +3521,10 @@ impl Cards {
         rows.push(
             row::with_children((0..7).map(|offset| {
                 let day = start + Days::days(offset);
-                let selected = if self.calendar_home {
+                let selected = if home {
                     days.contains(&day)
                 } else {
-                    day == self.selected_day
+                    day == selected_day
                 };
                 let color = if selected {
                     p.foreground
@@ -3532,8 +3574,27 @@ impl Cards {
             .spacing(3)
             .into(),
         );
-        let header = container(column::with_children(rows).spacing(8).width(Length::Fill))
-            .height(Length::Fixed(100.));
+        container(column::with_children(rows).spacing(8).width(Length::Fill))
+            .height(Length::Fixed(100.))
+            .into()
+    }
+    fn calendar_card(&self) -> Element<'_, Message> {
+        let _card = crate::widget_style::for_card(Widget::Calendar);
+        if let Some(recipe) = &self.config.recipes.calendar {
+            return self.recipe_calendar(recipe);
+        }
+        let _style = crate::widget_style::scope(&self.config);
+        let p = self.config.palette();
+        let now = Local::now();
+        let today = now.date_naive();
+        let days = self.calendar_days(today);
+        let header = Self::calendar_header(
+            &self.config,
+            today,
+            &days,
+            self.selected_day,
+            self.calendar_home,
+        );
         let explicit = self.explicit_size(Widget::Calendar).is_some();
         let limit = self.card_height(Widget::Calendar);
         let summarized = self.calendar_natural_height() > limit;
@@ -3615,7 +3676,7 @@ impl Cards {
                     let state = event.meeting_state_at(now, self.config.meeting_notice_minutes);
                     let highlighted = matches!(state, MeetingState::Soon(_) | MeetingState::Live);
                     let color = if matches!(state, MeetingState::Soon(_)) {
-                        Color::from_rgb8(245, 190, 107)
+                        crate::widget_style::warning_ink(Color::from_rgb8(245, 190, 107))
                     } else {
                         p.accent
                     };
@@ -3659,9 +3720,7 @@ impl Cards {
                                 .size(PLACE_SIZE)
                                 .line_height(1.25)
                                 .font(crate::widget_style::font())
-                                .class(cosmic::theme::Text::Color(crate::widget_style::semantic(
-                                    p.muted,
-                                )))
+                                .class(cosmic::theme::Text::Color(p.muted))
                                 .width(Length::Fill)
                                 .wrapping(cosmic::iced::advanced::text::Wrapping::None)
                                 .ellipsize(cosmic::iced::advanced::text::Ellipsize::End(
@@ -3804,7 +3863,7 @@ impl Cards {
             .width(Length::Fill)
             .height(if explicit { Length::Fill } else { Length::Shrink });
         card_frame(
-            column::with_children(vec![header.into(), agenda.into(), footer.into()])
+            column::with_children(vec![header, agenda.into(), footer.into()])
                 .spacing(10)
                 .height(if explicit {
                     Length::Fill

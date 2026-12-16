@@ -143,9 +143,8 @@ pub const NEEDS_ACCOUNT: &str = "Needs a free GitHub account";
 const NEW_ISSUE: &str = "https://github.com/profilaz3/halcyon/issues/new";
 /// Well under the address length browsers and GitHub accept.
 const MAX_ISSUE_URL: usize = 6000;
-/// The new-issue page with the previewed report already in its text, when
-/// the address stays short enough. Nothing is sent: GitHub shows the issue
-/// for review before anyone submits it.
+/// Opening the URL shares the report with GitHub when it fits in the query.
+/// The user still chooses whether to publish the issue.
 pub fn issue_url(report: &str) -> String {
     let Ok(mut url) = reqwest::Url::parse(NEW_ISSUE) else {
         return NEW_ISSUE.into();
@@ -157,6 +156,15 @@ pub fn issue_url(report: &str) -> String {
         NEW_ISSUE.into()
     }
 }
+/// Use the same encoded URL limit as the action, including for non-ASCII text.
+pub(super) fn issue_hint(report: &str) -> &'static str {
+    if issue_url(report) == NEW_ISSUE {
+        "This report is too long to include in a link. Opening a draft copies it for you to paste into GitHub."
+    } else {
+        "Opening a draft sends this report to GitHub and copies it to your clipboard. You choose whether to post."
+    }
+}
+
 /// Which changes the Changes page lists.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Filter {
@@ -190,7 +198,7 @@ pub struct Support {
 pub(in crate::settings) fn change_page(entry: &crate::desktop::store::activity::Summary) -> Page {
     use crate::desktop::Owner;
     use crate::desktop::store::activity::Cause;
-    if entry.is_widget_glass() && entry.cause == Cause::You {
+    if entry.effect_setting().is_some() && entry.cause == Cause::You {
         return Page::WeatherEffects;
     }
     match entry.cause {
@@ -227,6 +235,41 @@ pub(in crate::settings) fn owner_page(
         Some(Owner::Recovery) | None => Page::Changes,
     }
 }
+fn named_choice(label: &str) -> Option<String> {
+    // A name in quotes, then how it was applied, if not by hand:
+    // "Profile “Calm”", "Look “Calm” (automatic)", "Look “Calm” (edge menu)".
+    let quoted = |prefix: &str| {
+        let (name, how) = label.strip_prefix(prefix)?.rsplit_once('”')?;
+        matches!(how, "" | " (automatic)" | " (edge menu)").then_some((name, how))
+    };
+    if let Some((name, how)) = quoted("Profile “").or_else(|| quoted("Look “")) {
+        return Some(format!("look “{name}”{how}"));
+    }
+    if let Some((name, how)) = quoted("Style “") {
+        return Some(format!("style “{name}”{how}"));
+    }
+    None
+}
+
+/// Use the same local name as Undo only for that exact record. The
+/// content-free history stays generic when the Undo label is unavailable.
+pub(in crate::settings) fn change_headline(
+    entry: &crate::desktop::store::activity::Summary,
+    latest: Option<&(crate::desktop::Owner, String, String)>,
+) -> String {
+    use crate::desktop::store::activity::{Action, Applied};
+    if entry.action == Action::Changed
+        && let Some((crate::desktop::Owner::Profile, label, id)) = latest
+        && id == &entry.id
+        && entry.applied.is_some()
+        && entry.applied == Applied::of_label(label)
+        && let Some(name) = named_choice(label)
+    {
+        return format!("Applied {name}");
+    }
+    entry.headline()
+}
+
 /// What a recorded change is called beside its Undo, in the middle of a
 /// sentence: the Changes page's own words when they name one setting or
 /// widget, a look or style by its name, else the record's label.
@@ -235,17 +278,8 @@ pub(in crate::settings) fn change_name(
     label: &str,
 ) -> String {
     use crate::desktop::store::activity::Summary;
-    // A name in quotes, then how it was applied, if not by hand:
-    // "Profile “Calm”", "Look “Calm” (automatic)", "Look “Calm” (edge menu)".
-    let quoted = |prefix: &str| {
-        let (name, how) = label.strip_prefix(prefix)?.rsplit_once('”')?;
-        matches!(how, "" | " (automatic)" | " (edge menu)").then_some((name, how))
-    };
-    if let Some((name, how)) = quoted("Profile “").or_else(|| quoted("Look “")) {
-        return format!("look “{name}”{how}");
-    }
-    if let Some((name, how)) = quoted("Style “") {
-        return format!("style “{name}”{how}");
+    if let Some(name) = named_choice(label) {
+        return name;
     }
     if label == "Style changes" {
         return "style changes".into();
@@ -306,6 +340,17 @@ impl Settings {
             return Task::none();
         };
         let page = change_page(entry);
+        if entry.effect_setting() == Some(crate::rain::BATTERY_LABEL)
+            && page == Page::WeatherEffects
+        {
+            let prefs = self.wallpaper.effect().unwrap_or(&self.config.rain);
+            let hit = if prefs.enabled && prefs.effect == crate::rain::Effect::Lens {
+                super::navigation::GLASS_POWER
+            } else {
+                super::navigation::EFFECT_POWER
+            };
+            return self.handle(AppMessage::SearchResult(hit));
+        }
         if entry.is_widget_glass() && page == Page::WeatherEffects {
             let edit = if crate::desktop::Owner::parse(&entry.owner) == Some(crate::desktop::Owner::Preferences) {
                 super::rain::Edit::OpenWidgetFinish(crate::drawer::Widget::Music)
@@ -358,6 +403,8 @@ impl Settings {
         let mut components = vec![];
         let (state, health) = if !self.service_known {
             ("Not checked", Unknown)
+        } else if self.service.standalone {
+            ("Running outside the service", Healthy)
         } else if self.service.running {
             ("On", Healthy)
         } else if self.service.startup {
@@ -376,7 +423,14 @@ impl Settings {
             Host::Running => ("Running", Healthy),
             Host::Checking => ("Checking…", Unknown),
             Host::Switching => ("Getting ready…", Unknown),
-            Host::Switch => ("Not in use. Choose Islands under Panel › Shape", Neutral),
+            Host::Switch => (
+                "Off. Turn on the Islands panel under Panel or Dock",
+                Neutral,
+            ),
+            Host::Restoring => (
+                "COSMIC starts at your next sign-in. Your layout stays saved",
+                Attention,
+            ),
             Host::SignIn => ("Ready. Sign out and back in to start it", Attention),
             Host::Failed(reason) => (reason, Attention),
             Host::Unavailable(reason) => (
@@ -409,19 +463,15 @@ impl Settings {
             health,
             action: Calendar,
         });
-        let (state, health) = if matches!(self.updates.check, Check::Failed(_)) {
-            ("Last update check failed", Attention)
-        } else if matches!(self.updates.check, Check::Available(_)) {
-            ("Update available", Attention)
-        } else if self
-            .updates
-            .identity
-            .as_ref()
-            .is_some_and(|i| i.can_check())
-        {
-            ("Your system keeps it up to date", Healthy)
-        } else {
-            ("Comes from your system", Neutral)
+        let (state, health) = match self.updates.check {
+            Check::Failed(_) => ("Last update check failed", Attention),
+            Check::Available(_) => ("Update available", Attention),
+            Check::Checking => ("Checking…", Unknown),
+            Check::Current => ("Up to date", Healthy),
+            Check::NotChecked => (
+                self.updates.source_label().unwrap_or("Not checked"),
+                Neutral,
+            ),
         };
         components.push(Component {
             name: "Updates",

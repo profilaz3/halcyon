@@ -407,7 +407,38 @@ fn material_native_chooser_adjust_reset_and_undo() {
             &cosmic::Theme::dark(),
             &format!("materials-before-{}", size.width),
         );
-        // Compare the four finish specimens directly, without a second scene.
+        for id in ["material-widget-preview", "material-bars-preview"] {
+            let b = native.bounds(app.settings_view(), id);
+            assert!(b.width > 240. && b.height >= 120., "{id} {b:?}");
+        }
+        let saved_style = app.config.appearance;
+        app.config.appearance.family = Some(crate::desktop_theme::Family::Soft);
+        app.config.appearance.accent = Some([64, 196, 190]);
+        let mut clear = app.config.clone();
+        clear.materials.widgets = Some(crate::materials::Finish::new(Kind::Clear));
+        let visible = 100 - (clear.palette().background.a * 100.).round() as u8;
+        assert!(visible < 38, "this palette must need extra ink contrast");
+        let caption =
+            native.text_bounds(app.settings_view(), &format!("38% base · {visible}% here"));
+        let tile = native.bounds(app.settings_view(), "material-clear");
+        let first = native.bounds(app.settings_view(), "material-none");
+        assert!(
+            tile.contains(caption.center()) && tile.height == first.height,
+            "{caption:?} {tile:?}"
+        );
+        assert!(tile.height <= 140., "{tile:?}");
+        native.capture(
+            app.settings_view(),
+            &cosmic::Theme::dark(),
+            &format!("materials-contrast-{}", size.width),
+        );
+        app.config.appearance = saved_style;
+        let first = native.bounds(app.settings_view(), "material-none");
+        let last = native.bounds(app.settings_view(), "material-liquid");
+        assert_eq!(first.y, last.y, "compare every base finish side by side");
+        assert!(last.x + last.width <= size.width);
+        assert!(first.width >= 124. && first.height <= 140., "{first:?}");
+        // The comparison stays on the page, without a separate scene toggle.
         assert!(
             native
                 .try_bounds(app.settings_view(), "scene-toggle")
@@ -416,6 +447,11 @@ fn material_native_chooser_adjust_reset_and_undo() {
         for kind in Kind::ALL {
             click(&mut native, &mut app, &format!("material-{}", kind.key()));
             assert_eq!(Config::load().materials.shared.unwrap().kind, kind);
+            let tile = native.bounds(app.settings_view(), &format!("material-{}", kind.key()));
+            assert_eq!(
+                tile.height, first.height,
+                "selection moved the {kind:?} card"
+            );
             native.capture(
                 app.settings_view(),
                 &cosmic::Theme::dark(),
@@ -534,8 +570,24 @@ fn material_native_chooser_adjust_reset_and_undo() {
         }
         click(&mut native, &mut app, "material-smoked");
         assert_eq!(Config::load().materials.dock.unwrap().kind, Kind::Smoked);
+        assert!(native.try_bounds(app.settings_view(), "material-widget-preview").is_none());
+        super::tests::native_reveal(&app, &mut native, "material-bars-preview");
+        native.capture(app.settings_view(), &cosmic::Theme::dark(), &format!("materials-dock-{}", size.width));
         click(&mut native, &mut app, "material-reset");
         assert!(Config::load().materials.dock.is_none());
+        // A style may increase opacity for legibility. Keep the requested
+        // amount, but explain why it looks less transparent on this card.
+        app.material_target = Target::Widgets;
+        app.config.appearance.family = Some(crate::desktop_theme::Family::Soft);
+        let mut finish = crate::materials::Finish::new(Kind::Clear);
+        finish.opacity = Some(10);
+        app.config.materials.widgets = Some(finish);
+        let visible = 100 - (app.config.palette().background.a * 100.).round() as u8;
+        assert!(visible < 90);
+        native.text_bounds(
+            app.settings_view(),
+            &format!("90% · {visible}% for text contrast"),
+        );
     }
 }
 

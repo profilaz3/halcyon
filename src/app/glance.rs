@@ -570,6 +570,28 @@ impl Cards {
         }
         rects
     }
+    /// A clock-only overview has no forecast or agenda to right-click.
+    /// Keep its menu independent of the ordinary button hit areas.
+    pub(super) fn glance_clock_menu_zone(&self) -> Option<[u32; 4]> {
+        if self.config.clock.click_through
+            || !self.config.glance.enabled
+            || !self.config.glance.show_clock
+        {
+            return None;
+        }
+        let size = self.glance_size();
+        let padding = self.glance_padding();
+        if self.glance_needs_compact_header(size[1]) {
+            return crate::widget_presentation::input_rect([padding; 2], [76., 32.], size);
+        }
+        super::clock::Presentation::grouped(&self.config, self.glance_palette()).face_zone(
+            [padding; 2],
+            self.glance_clock_width(size[0]),
+            self.glance_clock_size(),
+            size,
+        )
+    }
+
     fn glance_clock(&self) -> Element<'_, Message> {
         super::clock::Presentation::grouped(&self.config, self.glance_palette()).face(
             crate::widget_style::resolver::ClockReading::at(
@@ -841,7 +863,7 @@ impl Cards {
         let state = event.meeting_state_at(Local::now(), self.config.meeting_notice_minutes);
         let highlighted = matches!(state, MeetingState::Soon(_) | MeetingState::Live);
         let color = if matches!(state, MeetingState::Soon(_)) {
-            crate::widget_style::semantic(Color::from_rgb8(245, 190, 107))
+            crate::widget_style::warning_ink(Color::from_rgb8(245, 190, 107))
         } else {
             p.accent
         };

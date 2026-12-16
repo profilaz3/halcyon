@@ -119,6 +119,12 @@ fn monitor_pinning_native_selector_and_ambiguous_names() {
         app.config.setup_dismissed = true;
         let _ = app.update(Message::Resized(cosmic::iced::Size::new(width, height)));
         let mut full = crate::native_test::Native::new(cosmic::iced::Size::new(width, height));
+        let first = full.bounds(app.settings_view(), "monitor-preview-DP-1");
+        let second = full.bounds(app.settings_view(), "monitor-preview-DP-2");
+        assert!(!first.intersects(&second), "{first:?} {second:?}");
+        for target in [first, second] {
+            assert!(target.width > 40. && target.height >= 36. && target.x + target.width <= width);
+        }
         let button = full.bounds(app.settings_view(), "widget-display-DP-2");
         assert!(
             button.x >= 0.
@@ -132,6 +138,39 @@ fn monitor_pinning_native_selector_and_ambiguous_names() {
             &theme,
             &format!("monitor-settings-{}", width as u32),
         );
+        app.sidebar_menu = Some(Page::Overview);
+        full.capture(
+            app.settings_view(),
+            &theme,
+            &format!("monitor-submenu-{}", width as u32),
+        );
+        let automatic = full.bounds(app.settings_view(), "widget-display-auto");
+        let numbered = full.bounds(app.settings_view(), "widget-display-DP-2");
+        assert!(
+            (automatic.y - numbered.y).abs() <= 1.,
+            "{automatic:?} {numbered:?}"
+        );
+        let scene = full.bounds(app.settings_view(), "desktop-scene");
+        let controls = full.bounds(app.settings_view(), "widgets-show-all");
+        assert!(
+            scene.x + scene.width <= controls.x,
+            "{scene:?} {controls:?}"
+        );
+        for id in [
+            "monitor-preview-DP-1",
+            "monitor-preview-DP-2",
+            "widget-display-DP-2",
+            "widgets-show-all",
+            "widget-toggle-weather",
+            "widgets-setup",
+        ] {
+            let b = full.bounds(app.settings_view(), id);
+            assert!(
+                b.x >= 0. && b.x + b.width <= width && b.y >= 0. && b.y + b.height <= height - 48.,
+                "{id}: {b:?} must stay above the Undo bar in {width}x{height}"
+            );
+        }
+        app.sidebar_menu = None;
     }
     let _ = app.update(Message::WidgetDisplay(Some("DP-2".into())));
     let _ = app.update(Message::DisplayOutput(OutputEvent::Removed, b.clone()));
@@ -158,6 +197,35 @@ fn monitor_pinning_native_selector_and_ambiguous_names() {
     ));
     assert!(app.displays.status(None).contains("cannot be pinned"));
     native.capture(app.display_selector(), &theme, "monitor-selector-ambiguous");
+    // Identify counts ambiguous connectors and unnamed outputs. The next
+    // display must have the same number on the map, the switch and the label.
+    let _ = app.update(Message::DisplayOutput(
+        OutputEvent::Created(Some(info(Some("DP-4"), (1600, 900)))),
+        wire.output(4),
+    ));
+    let saved = std::fs::read(Config::path().unwrap()).unwrap();
+    let _ = app.update(Message::MonitorPreview("DP-4".into()));
+    assert_eq!(std::fs::read(Config::path().unwrap()).unwrap(), saved);
+    let mut map = crate::native_test::Native::new(cosmic::iced::Size::new(372., 500.));
+    let target = map.bounds(app.monitor_overview(), "monitor-preview-DP-4");
+    let pin = map.bounds(app.monitor_overview(), "widget-display-DP-4");
+    for i in 0..3 {
+        let id = format!("monitor-unavailable-{i}");
+        let disabled = map.bounds(app.monitor_overview(), &id);
+        assert!(!target.intersects(&disabled));
+    }
+    for expected in [target, pin] {
+        assert!(
+            map.text_all(app.monitor_overview(), "4")
+                .iter()
+                .any(|b| expected.contains(b.center()))
+        );
+    }
+    map.capture(app.monitor_overview(), &theme, "monitor-numbering");
+    let _ = app.update(Message::IdentifyDisplays);
+    assert!(app.identified_displays[3].1.starts_with("4 · "));
+    let _ = app.update(Message::IdentifyDisplays);
+    assert_eq!(app.identified_displays.len(), 4);
     let _ = app.update(Message::WidgetDisplay(Some("DP-1".into())));
     assert!(app.error);
 }

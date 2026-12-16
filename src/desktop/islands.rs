@@ -34,6 +34,9 @@ pub static RULES: [KeyRule; 2] = [
     },
 ];
 
+pub(crate) const MISSING: &str = "The Islands panel isn’t installed. Reinstall Halcyon, \
+    then choose “Turn on” in Panel.";
+
 #[derive(Debug, PartialEq)]
 enum InactiveReason {
     NotInstalled,
@@ -45,14 +48,12 @@ enum InactiveReason {
 impl InactiveReason {
     fn message(&self) -> &'static str {
         match self {
-            Self::NotInstalled => {
-                "The Islands panel isn’t installed. Reinstall Halcyon from the same place you got it, then sign out and back in. The standard dock and panel remain available."
-            }
+            Self::NotInstalled => MISSING,
             Self::Disabled => {
-                "The Islands panel is turned off. Run halcyon-islands enable, then sign out and back in."
+                "The Islands panel is off. Choose “Turn on” in Panel, then sign out and back in."
             }
             Self::CosmicChanged => {
-                "The Islands panel needs an update for this COSMIC version. Update Halcyon, run halcyon-islands enable, then sign out and back in. Your saved layout is kept."
+                "The Islands panel needs an update for this COSMIC version. Update Halcyon, then check Panel. Your layout stays saved."
             }
             Self::Failed => {
                 "The Islands panel stopped unexpectedly, so the standard panel was selected. See the Islands troubleshooting guide before turning it on again."
@@ -188,6 +189,55 @@ impl Client {
         }
         let path = Self::socket_path(store)?;
         Self::connect_at(&path, || inactive_message(store))
+    }
+
+    /// Display hint for the pinned host's geometry only. Never open IPC or
+    /// launch the package probe in layout or use this to authorize a write.
+    pub(super) fn geometry_hint(store: &DesktopStore) -> bool {
+        if Installation::on_native_thread() && Installation::needs_worker(store) {
+            let state = Installation::discover(store);
+            if !matches!(state, Installation::Pending) {
+                return state.running();
+            }
+        }
+        // The launcher can fall back to stock after a crash. A socket file
+        // can survive that exit, so it alone does not identify the renderer.
+        Self::socket_path(store).is_ok_and(|path| Self::listening_at(&path))
+    }
+
+    fn listening_at(path: &std::path::Path) -> bool {
+        if !std::fs::symlink_metadata(path)
+            .is_ok_and(|m| m.file_type().is_socket() && m.uid() == unsafe { libc::geteuid() })
+        {
+            return false;
+        }
+        // Only used outside the cached Settings view, and only if the user
+        // has a companion socket. Bound the local lookup and make no connection.
+        let Ok(table) = std::fs::File::open("/proc/net/unix") else {
+            return false;
+        };
+        let mut rows = BufReader::new(table.take(1024 * 1024));
+        let mut line = Vec::new();
+        let bytes = path.as_os_str().as_encoded_bytes();
+        while let Ok(n) = rows.read_until(b'\n', &mut line) {
+            if n == 0 {
+                break;
+            }
+            // The seven fields before Path include the socket flags.
+            // Check the full path, including spaces, and SO_ACCEPTCON.
+            if let Some(prefix) = line.strip_suffix(b"\n").and_then(|s| s.strip_suffix(bytes))
+                && prefix.ends_with(b" ")
+            {
+                let mut fields = prefix
+                    .split(u8::is_ascii_whitespace)
+                    .filter(|f| !f.is_empty());
+                if fields.nth(3) == Some(b"00010000".as_slice()) && fields.count() == 3 {
+                    return true;
+                }
+            }
+            line.clear();
+        }
+        false
     }
 
     fn socket_path(store: &DesktopStore) -> Result<PathBuf, String> {
@@ -663,10 +713,33 @@ mod tests {
         ] {
             let message = reason.message();
             assert!(message.starts_with("The Islands panel "), "{message}");
-            for old in ["log out", "login", "add-on", "Islands is "] {
+            for old in [
+                "log out",
+                "login",
+                "add-on",
+                "Islands is ",
+                "Switch at next sign-in",
+                "halcyon-islands enable",
+            ] {
                 assert!(!message.contains(old), "{message}");
             }
         }
+    }
+
+    #[test]
+    fn geometry_hint_ignores_a_socket_left_by_a_stopped_panel() {
+        let dir = Fixture::new("panel-socket");
+        let path = dir.0.join("active host.sock");
+        let socket = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        assert!(Client::listening_at(&path));
+        socket.set_nonblocking(true).unwrap();
+        assert_eq!(
+            socket.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+        drop(socket);
+        assert!(path.exists());
+        assert!(!Client::listening_at(&path));
     }
 
     #[test]
@@ -811,7 +884,7 @@ mod tests {
 #[cfg(test)]
 mod installation_tests {
     use super::*;
-    use crate::desktop::store::tests::Fixture;
+    use crate::desktop::store::{UserMessage, tests::Fixture};
     #[test]
     fn task2_absent_islands_cannot_write_even_a_disabled_sidecar() {
         let f = Fixture::new("absent-islands-write");
@@ -822,10 +895,13 @@ mod installation_tests {
             None,
             Some(RawValue::encode(&Settings::default()).unwrap()),
         );
-        assert!(
-            store.apply(&patch).is_err(),
-            "leftovers/default settings must not install a sidecar"
-        );
+        let absent = store.apply(&patch).unwrap_err().user_message();
+        assert!(absent.contains("Reinstall Halcyon"), "{absent}");
+        assert!(!store.user_path(&key(PanelKind::Dock)).exists());
+        std::fs::write(f.0.join("islands-installation.json"), b"{}").unwrap();
+        let pending = store.apply(&patch).unwrap_err().user_message();
+        assert!(pending.contains("Try again"), "{pending}");
+        assert!(!pending.contains("Reinstall"), "{pending}");
         assert!(!store.user_path(&key(PanelKind::Dock)).exists());
     }
 }

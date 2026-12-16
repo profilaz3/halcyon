@@ -119,6 +119,46 @@ fn imported_path(profile: &Profile) -> &std::path::Path {
         _ => panic!("not a local immutable asset"),
     }
 }
+
+#[test]
+fn packages_exported_by_085_still_open_with_their_original_assets_and_credits() {
+    // Exported by 0.8.5. Regenerating with today's encoder would also
+    // regenerate the fingerprints that an upgrade must continue to accept.
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("src/desktop/profiles/testdata/v085/packages");
+    let mut versions = std::collections::BTreeSet::new();
+    let mut images = 0;
+    for name in [
+        "00-halcyon.halcyon",
+        "own-picture.halcyon",
+        "derived.halcyon",
+    ] {
+        let path = dir.join(name);
+        let bytes = fs::read(&path).unwrap();
+        let package = Package::parse(&bytes).unwrap_or_else(|err| panic!("{path:?} {err}"));
+        versions.insert(package.version);
+        let fixture = Fixture::new("085-pack");
+        let store = fixture.store();
+        let id = package.import(&store).unwrap();
+        let local = ProfileLibrary::new(&store).load(&id).unwrap();
+        assert_eq!(local.package.as_ref(), Some(&package.origin));
+        assert_eq!(local.name, package.profile.name);
+        if let Some(picture) = &package.wallpaper {
+            images += 1;
+            assert_eq!(
+                digest(&fs::read(imported_path(&local)).unwrap()),
+                picture.sha256
+            );
+        }
+        let (copy, _) = Package::build(&local, package.wallpaper.is_some(), credits()).unwrap();
+        assert_eq!(copy.origin.parent.as_ref(), Some(&package.origin.identity));
+        Package::parse(&copy.encode().unwrap()).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+    }
+    assert_eq!(versions, [1, 2].into());
+    assert_eq!(images, 2);
+}
+
 #[test]
 fn fb18_package_roundtrip_is_independent_of_source_and_keeps_credits_through_undo() {
     let source_root = Fixture::new("fb18-source");

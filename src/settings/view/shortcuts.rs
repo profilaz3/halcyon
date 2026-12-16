@@ -124,6 +124,12 @@ fn matches(row: &Row, filter: Filter, query: &str) -> bool {
 }
 
 impl Settings {
+    fn show_first_shortcut(&self, rows: &[Row]) -> bool {
+        self.shortcuts.filter == Filter::Custom
+            && self.shortcuts.search.trim().is_empty()
+            && rows.iter().all(|row| row.builtin())
+    }
+
     pub(super) fn shortcuts_page(&self) -> Element<'_, Message> {
         let accent = self.settings_accent();
         let editor = &self.shortcuts;
@@ -149,30 +155,19 @@ impl Settings {
             return column::with_children(items).spacing(14).into();
         };
         let rows = draft.rows();
-        items.push(
-            column::with_children(vec![
-                // The main action sits top right, beside the title.
-                split(
-                    heading("Keyboard shortcuts", ""),
-                    row::with_children(vec![
-                        store_pill(editor.store(), accent),
-                        button::standard("Add shortcut")
-                            .leading_icon(icon::from_name("list-add-symbolic").size(14))
-                            .on_press_maybe(
-                                (!editor.busy() && draft.custom_problem().is_none())
-                                    .then_some(edit(Edit::Add)),
-                            )
-                            .into(),
-                    ])
-                    .spacing(10)
-                    .align_y(Alignment::Center)
-                    .into(),
-                ),
-                label("Keys for windows, workspaces and your favorite apps.", 13., MUTED),
-            ])
-            .spacing(4)
-            .into(),
-        );
+        // On an empty list the primary action belongs with its explanation.
+        // Keep Add in the header on every other tab, including search results.
+        let mut tools = row::with_children(vec![store_pill(editor.store(), accent)])
+            .spacing(10).align_y(Alignment::Center);
+        if !self.show_first_shortcut(&rows) && editor.form.is_none() {
+            tools = tools.push(
+                button::standard("Add shortcut")
+                    .leading_icon(icon::from_name("list-add-symbolic").size(14))
+                    .on_press_maybe((!editor.busy() && draft.custom_problem().is_none())
+                        .then_some(edit(Edit::Add))),
+            );
+        }
+        items.push(split(heading("Keyboard shortcuts", ""), tools.into()));
         if let Some(banner) = recovery_banner(
             editor.recovery(),
             editor.writable(),
@@ -200,14 +195,14 @@ impl Settings {
         }
         if draft.base_paused().is_err() {
             items.push(banner(
-                "Paused commands can’t be read. They are kept as they are; pausing and resuming are off.",
+                "Halcyon can’t read paused commands. Pause and resume are unavailable. Your commands are unchanged.",
                 WARN,
                 Vec::new(),
             ));
         }
         if !draft.duplicates().is_empty() {
             items.push(banner(
-                "Some combinations are listed more than once; COSMIC uses the last copy. Remove the extra copy to edit shortcuts.",
+                "COSMIC uses the last entry for each shortcut. Remove duplicates to edit shortcuts.",
                 WARN,
                 Vec::new(),
             ));
@@ -260,13 +255,12 @@ impl Settings {
     fn shortcut_list<'a>(&'a self, rows: &[Row]) -> Element<'a, Message> {
         let editor = &self.shortcuts;
         let query = editor.search.trim().to_lowercase();
-        let mine = rows.iter().any(|row| !row.builtin());
         // Search is global within shortcuts, even when the custom tab is
         // selected; built-ins should remain easy to find from the default view.
         // With none of your own yet, the tab says so first, and the
         // built-in ones follow under their own heading, so the page never
         // opens on nothing and never passes them off as yours.
-        let empty = query.is_empty() && editor.filter == Filter::Custom && !mine;
+        let empty = self.show_first_shortcut(rows);
         let filter = if !query.is_empty() || empty {
             Filter::All
         } else {
@@ -280,16 +274,19 @@ impl Settings {
         if !query.is_empty() {
             items.push(label("Results across all shortcuts", CAPTION, MUTED));
         }
-        if empty {
+        if empty && editor.form.is_none() {
             items.push(
                 container(group(
                     None,
                     vec![split(
-                        detail_state(
-                            "No shortcuts of your own yet",
-                            "Open an app or run a command with keys you choose.",
-                        ),
-                        button::standard("Add shortcut")
+                        row::with_children(vec![
+                            icon::from_name("input-keyboard-symbolic").size(32).icon().into(),
+                            detail_state(
+                                "No shortcuts of your own yet",
+                                "Choose keys to open an app or run a command.",
+                            ),
+                        ]).spacing(14).align_y(Alignment::Center).padding([10, 0]).into(),
+                        button::suggested("Add shortcut")
                             .id(cosmic::widget::Id::new("shortcuts-add-first"))
                             .leading_icon(icon::from_name("list-add-symbolic").size(14))
                             .on_press_maybe(

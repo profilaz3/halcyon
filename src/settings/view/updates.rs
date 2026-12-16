@@ -10,7 +10,6 @@ impl Settings {
         let mut content = Vec::new();
         let mut addons = Vec::new();
         let mut actions = Vec::new();
-        let mut links = Vec::new();
         let action =
             |title: &'static str, id: &'static str, message: Update| -> Element<'_, Message> {
                 button::standard(title)
@@ -31,7 +30,17 @@ impl Settings {
                     .as_deref()
                     .unwrap_or(&identity.running_version);
                 content.push(group_row("Version", "", label(main, 14., MUTED)));
-                content.push(detail_state(summary.title.clone(), summary.detail.clone()));
+                // The status changes with the package, check result and version.
+                // Search opens Updates itself for these live values.
+                content.push(
+                    column::with_children(vec![
+                        value_text(summary.title.clone(), BODY, FG),
+                        label(summary.detail, CAPTION, MUTED),
+                    ])
+                    .spacing(3)
+                    .width(Length::Fill)
+                    .into(),
+                );
                 if summary.restart {
                     actions.push(
                         button::suggested("Restart Settings")
@@ -40,8 +49,8 @@ impl Settings {
                             .into(),
                     );
                 }
-                // Islands and Blend turn on in Panel. This is where
-                // to look when the Islands panel won't start.
+                // Keep the same switch and next-sign-in state here as on
+                // the bars. Diagnostics are specific to Updates.
                 addons.extend(self.panel_troubleshooting());
                 if let Check::Failed(error) = &self.updates.check
                     && summary.title != "Update check failed"
@@ -101,21 +110,21 @@ impl Settings {
                             "updates-releases",
                             Update::Releases,
                         ));
-                        links.push(action(
+                        actions.push(action(
                             "Installation guide",
                             "updates-information",
                             Update::Information,
                         ));
                     }
                     UpdateChannel::Source => {
-                        links.push(action(
+                        actions.push(action(
                             "Release information",
                             "updates-releases",
                             Update::Releases,
                         ));
                     }
-                    _ => links.push(action(
-                        "Details",
+                    _ => actions.push(action(
+                        "Installation guide",
                         "updates-information",
                         Update::Information,
                     )),
@@ -139,7 +148,7 @@ impl Settings {
         }
         // This version's notes ship with it; an available update's are online.
         if matches!(self.updates.check, Check::Available(_)) && self.updates.notes_url().is_some() {
-            links.push(
+            actions.push(
                 button::text("What’s in the update ↗")
                     .on_press(Message::Updates(Update::Notes))
                     .into(),
@@ -148,37 +157,27 @@ impl Settings {
         if let Some(error) = &self.updates.store_error {
             content.push(label(error, 12., MUTED));
         }
-        // What to do next gets its own row; reading about the version is apart.
+        // Keep the actions together and let them wrap on a narrow screen.
         if !actions.is_empty() {
             content.push(
-                row::with_children(actions)
+                row::with_children(actions.into_iter().map(slot))
                     .spacing(8)
                     .align_y(Alignment::Center)
                     .wrap()
                     .into(),
             );
         }
-        if !links.is_empty() {
-            content.push(group_row(
-                "More about this version",
-                "",
-                row::with_children(links)
-                    .spacing(8)
-                    .align_y(Alignment::Center)
-                    .into(),
-            ));
-        }
-        if let Some(release) = crate::settings::release_notes::current() {
+        if crate::settings::release_notes::current().is_some() {
             content.push(self.link_row_state(
                 "What’s new",
-                format!("New in {}", release.version),
+                "",
                 Message::AppSettingsPage(AppSettingsPage::WhatsNew),
                 "updates-whats-new".into(),
             ));
         }
-        let mut groups = vec![group(Some("This version"), content)];
+        let mut groups = vec![group(None, content)];
         if !addons.is_empty() {
-            groups.push(group(Some("Islands panel"), addons));
+            groups.push(group(None, addons));
         }
         // Before the update: get ready; afterwards: save a copy.
         groups.push(self.design_section(Some("Widgets")));
@@ -252,24 +251,14 @@ impl Settings {
 
     /// Status in plain words, then the tools for when it won't start.
     fn panel_troubleshooting(&self) -> Vec<Element<'_, Message>> {
-        use super::desktop::host::Host;
-        use crate::settings::updates::islands::{self, Message as Panel};
+        use crate::settings::updates::islands::Message as Panel;
         let installation = &self.desktop.islands.installation;
-        let status = match self.panel_host() {
-            Host::Running => "Running. Islands and Blend into wallpaper are available.",
-            Host::Checking => "Checking…",
-            Host::Switching => "Getting ready for your next sign-in…",
-            Host::Switch => "Off. Choose Islands in Dock and panel to use it.",
-            Host::SignIn => "Starts the next time you sign in.",
-            Host::Failed(reason) | Host::Unavailable(reason) => reason,
-        };
-        let mut rows = vec![self.link_row_state(
-            "Status",
-            status,
-            Message::OpenBar(crate::desktop::panels::PanelKind::Panel),
-            "updates-open-panel".into(),
-        )];
+        let mut rows = vec![self.islands_panel_switch()];
         let mut tools = vec![
+            button::text("Panel settings")
+                .id("updates-open-panel".into())
+                .on_press(Message::OpenBar(crate::desktop::panels::PanelKind::Panel))
+                .into(),
             button::text("Check again")
                 .id("check-islands".into())
                 .on_press_maybe(
@@ -291,25 +280,6 @@ impl Settings {
                 .into(),
         );
         rows.push(row::with_children(tools).spacing(8).wrap().into());
-        if islands::can_disable(installation)
-            && self
-                .updates
-                .identity
-                .as_ref()
-                .is_some_and(|id| id.can_enable_islands())
-        {
-            rows.push(group_row(
-                "Go back to the COSMIC panel",
-                "From your next sign-in. Your Islands layout is kept.",
-                button::standard("Switch back")
-                    .id("disable-islands".into())
-                    .on_press_maybe(
-                        (!self.updates.islands.busy())
-                            .then_some(Message::Updates(Update::Islands(Panel::Disable))),
-                    )
-                    .into(),
-            ));
-        }
         rows
     }
 }

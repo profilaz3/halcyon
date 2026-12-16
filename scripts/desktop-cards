@@ -33,6 +33,15 @@ LEGACY_WALLPAPERS = USER_DIR / 'Pictures/Desktop Cards'
 WALLPAPERS = INSTALLED_WALLPAPERS if INSTALLED_WALLPAPERS.is_dir() else LEGACY_WALLPAPERS
 THEMES = {'lavender': 'Quiet lavender', 'amber': 'Warm amber', 'teal': 'Night teal',
           'ocean': 'Ocean blue', 'rose': 'Rose', 'graphite': 'Graphite'}
+# The package builders and source installer use this same offline inventory.
+# Ridge's PNG must match its depth reference.
+BUNDLED = {name: name + '.jpg' for name in (
+    *THEMES, 'halcyon-wing', 'sunwake', 'folio', 'b-side', 'treeline', 'eclipse',
+    'blue-orbit', 'rose-silk', 'inkstone', 'lemon-coast', 'halcyon-night', 'halcyon-calm',
+    'halcyon-evening', 'halcyon-focus', 'halcyon-workbench', 'halcyon-paper', 'halcyon-rose',
+    'halcyon-rain', 'halcyon-snow', 'halcyon-fog', 'racing-orange',
+)}
+BUNDLED['halcyon-ridge'] = 'halcyon-ridge.png'
 SERVICE = 'halcyon.service'
 WIDGETS = {'calendar': 'Calendar — today and meeting links', 'projects': 'Projects — branches and servers',
            'devbox': 'System monitor — CPU, memory, disk, network and GPU', 'weather': 'Weather — current conditions and forecast',
@@ -113,23 +122,27 @@ def edit_config(change):
         raise RuntimeError(result.stderr.strip() or 'Could not update widget design.')
     return data
 
-def wallpaper_file(name):
-    """A built-in wallpaper's file: `<name>.jpg`, or the old `<name>-4k.png`."""
-    if WALLPAPERS == INSTALLED_WALLPAPERS:
-        return WALLPAPERS / f'{name}.jpg'
-    return WALLPAPERS / f'{name}-4k.png'
+def _picture_present(path):
+    try:
+        return path.is_file() and path.stat().st_size > 0
+    except OSError:
+        return False
 
-def bundled_wallpaper(name):
-    """The built-in wallpaper; they come with Halcyon and aren't copied anywhere."""
-    path = wallpaper_file(name)
-    if not path.is_file():
-        raise RuntimeError('The built-in wallpapers are missing. Reinstall Halcyon to restore them.')
+def wallpaper_file(name):
+    """Resolve the same filenames as the native wallpaper picker."""
+    path = WALLPAPERS / BUNDLED[name]
+    if WALLPAPERS == LEGACY_WALLPAPERS and not _picture_present(path):
+        for size in ('4k', '1080p'):
+            legacy = WALLPAPERS / f'{name}-{size}.png'
+            if _picture_present(legacy):
+                return legacy
     return path
 
 def install_bundled_wallpapers():
-    missing = [name for name in THEMES if not wallpaper_file(name).is_file()]
+    paths = map(wallpaper_file, BUNDLED)
+    missing = [path.name for path in paths if not _picture_present(path)]
     if missing:
-        raise RuntimeError('The built-in wallpapers are missing. Reinstall Halcyon to restore them.')
+        raise RuntimeError('Reinstall Halcyon to restore these wallpapers: ' + ', '.join(missing))
     print(f'The built-in wallpapers are installed in {WALLPAPERS}')
 
 def helper(*args, failure):

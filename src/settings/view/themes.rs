@@ -74,12 +74,10 @@ impl Settings {
             selected: false,
         }
     }
-    /// The wallpaper's lively hues, besides the one "From wallpaper" uses.
-    fn wallpaper_hues(&self) -> Vec<[u8; 3]> {
-        self.profiles
-            .suggestion()
-            .map(|s| s.accents.iter().skip(1).take(3).copied().collect())
-            .unwrap_or_default()
+    // A fixed copy of the dominant accent is useful even when the
+    // wallpaper only has one hue. “From wallpaper” keeps following it.
+    fn wallpaper_hues(&self) -> &[[u8; 3]] {
+        self.profiles.wallpaper_accents()
     }
     fn choice(&self, look: &Look) -> Choice {
         if look.auto {
@@ -112,14 +110,17 @@ impl Settings {
         }
     }
 
-    /// Shared entry point from Widgets and the individual bar inspectors.
-    pub(super) fn widget_style_link(&self, id: &'static str) -> Element<'_, Message> {
+    pub(super) fn shared_style_name(&self) -> &str {
         let appearance = &self.config.appearance;
-        let name = themes::applied_named(appearance).map_or_else(
+        themes::applied_named(appearance).map_or_else(
             || appearance.family.unwrap_or(Family::Soft).title(),
             |preset| preset.profile.name.as_str(),
-        );
-        let _scope = crate::widget_style::scope(&self.config);
+        )
+    }
+
+    /// Shared entry point from Widgets and the individual bar inspectors.
+    pub(super) fn widget_style_link(&self, id: &'static str) -> Element<'_, Message> {
+        let name = self.shared_style_name();
         let palette = self.config.palette();
         let radius = crate::widget_style::corner_radius(&self.config).min(12.);
         let sample = container(
@@ -164,12 +165,38 @@ impl Settings {
     pub(super) fn themes_page(&self) -> Element<'_, Message> {
         let editor = &self.profiles;
         let look = self.look();
+        let resume = editor
+            .parked()
+            .iter()
+            .any(|draft| draft.kind == crate::settings::profiles::previews::PreviewKind::Setup);
+        let action = if resume {
+            Message::Page(Page::DesktopProfiles)
+        } else {
+            use crate::settings::profiles::studio::{Edit as Studio, Start};
+            edit(Edit::Studio(Studio::Start(Start::Desktop)))
+        };
+        let create = button::standard(if resume {
+            "Resume look"
+        } else {
+            "Create a look…"
+        })
+        .id("theme-create-look".into())
+        .on_press_maybe(
+            (!editor.busy() && !self.native_busy && (resume || editor.writable()))
+                .then_some(action),
+        );
         let mut rows = vec![split(
             heading(
-                "Styles and Looks",
-                "Choose a widget style, then shape your dock and panel.",
+                "Themes",
+                "Styles and colors apply immediately. Use Undo to go back.",
             ),
-            super::windows::store_pill(editor.store(), self.settings_accent()),
+            row::with_children(vec![
+                super::windows::store_pill(editor.store(), self.settings_accent()),
+                create.into(),
+            ])
+            .align_y(Alignment::Center)
+            .spacing(8)
+            .into(),
         )];
         // Like Looks: say so plainly, keep the raw error under Details in
         // the footer, and offer a way on.
@@ -185,29 +212,49 @@ impl Settings {
         ));
         rows.push(self.appearance_styles(&look));
         let scene = self.theme_stage(&look);
+        let wide = self.content_width() >= 660.;
+        // The palette specimens and the live desktop have a similar aspect
+        // ratio. Keep them beside each other. A layout or recovery control
+        // should never stretch just one of these columns.
+        if wide && !themes::named().is_empty() {
+            let palettes = self.appearance_themes((self.content_width() - 16.) / 2.);
+            rows.push(
+                row::with_children(vec![
+                    container(scene).width(Length::FillPortion(1)).into(),
+                    container(palettes).width(Length::FillPortion(1)).into(),
+                ])
+                .spacing(16)
+                .align_y(Alignment::Center)
+                .into(),
+            );
+        } else {
+            rows.push(scene);
+            if !themes::named().is_empty() {
+                rows.push(self.appearance_themes(self.content_width()));
+            }
+        }
+
         let mut bars = vec![
-            self.subpage_row("Dock layout", "Size, position and behavior", Page::DesktopDock, "style-dock-layout"),
-            self.subpage_row("Panel layout", "Position, spacing and applets", Page::DesktopPanel, "style-panel-layout"),
+            self.subpage_row(
+                "Dock layout",
+                "Size, position and behavior",
+                Page::DesktopDock,
+                "style-dock-layout",
+            ),
+            self.subpage_row(
+                "Panel layout",
+                "Position, spacing and applets",
+                Page::DesktopPanel,
+                "style-panel-layout",
+            ),
         ];
+        if wide {
+            bars = vec![row::with_children(bars).spacing(32).into()];
+        }
         if let Some(row) = self.style_bars_row() {
             bars.insert(0, row);
         }
-        let layouts = group(Some("Dock and panel"), bars);
-        rows.push(if self.content_width() >= 660. {
-            row::with_children(vec![
-                container(scene).width(Length::FillPortion(1)).into(),
-                container(layouts).width(Length::FillPortion(1)).into(),
-            ])
-            .spacing(16)
-            .into()
-        } else {
-            column::with_children(vec![scene, layouts])
-                .spacing(12)
-                .into()
-        });
-        if !themes::named().is_empty() {
-            rows.push(self.appearance_themes());
-        }
+        rows.push(group(Some("Dock and panel"), bars));
         rows.push(self.appearance_color(&look));
         rows.push(self.appearance_surfaces());
         rows.push(self.appearance_windows());
@@ -293,6 +340,14 @@ impl Settings {
 
     /// A look as a small picture and its name; choosing it opens it in
     /// Looks, where it is reviewed before it applies.
+    pub(super) fn look_action(&self, id: &'static str) -> Message {
+        if self.page == Page::Home && crate::desktop::profiles::STARTER_THEMES.contains(&id) {
+            Message::HomeEdit(crate::settings::home_edit::Input::Theme(id))
+        } else {
+            Message::TryPreset(id)
+        }
+    }
+
     fn look_tile<'a>(
         &'a self,
         preset: &'a crate::desktop::profiles::Preset,
@@ -311,10 +366,10 @@ impl Settings {
         container(
             button::custom(column::with_children(parts).spacing(6))
                 .name(format!("Preview {}", preset.profile.name))
-                .class(tile_style(false, self.settings_accent()))
+                .class(tile_style(self.home_edit.look.as_ref().is_some_and(|look| look.id == preset.id), self.settings_accent()))
                 .padding(8)
                 .width(Length::Fill)
-                .on_press(Message::TryPreset(preset.id)),
+                .on_press(self.look_action(preset.id)),
         )
         .id(cosmic::widget::Id::new(format!(
             "appearance-look-{}",
@@ -324,74 +379,69 @@ impl Settings {
         .into()
     }
 
-    pub(super) fn starter_themes(&self, beside_preview: bool) -> Element<'_, Message> {
-        use crate::desktop::profiles::{STARTER_THEMES, built_in_looks};
-
-        let width = ((self.content_width() - 24.) / 3.).floor();
-        let tiles = STARTER_THEMES.into_iter().filter_map(|id| {
-            let preset = built_in_looks().iter().find(|preset| preset.id == id)?;
-            if !beside_preview {
-                return Some(self.look_tile(preset, width));
-            }
-            let picture = self.gallery_tile(id, 92., 54., || self.preset_thumbnail(preset, 54.));
-            let caption = column::with_children(vec![
-                label(preset.profile.name.clone(), 15., FG),
-                label(
-                    if self.profiles.picture_missing(id) {
-                        super::profiles::PICTURE_MISSING
-                    } else {
-                        preset.description
-                    },
-                    CAPTION,
-                    MUTED,
-                ),
-            ])
-            .width(Length::Fill)
-            .spacing(3);
-            Some(
-                button::custom(
-                    row::with_children(vec![picture, caption.into()])
-                        .spacing(10)
-                        .align_y(Alignment::Center),
-                )
-                .class(tile_style(false, self.settings_accent()))
-                .id(cosmic::widget::Id::new(format!("appearance-look-{id}")))
-                .name(format!("Preview {}", preset.profile.name))
-                .width(Length::Fill)
-                .padding(8)
-                .on_press(Message::TryPreset(id))
-                .into(),
-            )
-        });
-        let gallery: Element<_> = if beside_preview {
-            column::with_children(tiles).spacing(8).into()
+    /// Keep every theme within reach beside the picture. On larger
+    /// desktops the first card takes the spare column in the first row.
+    pub(super) fn starter_themes(&self, alongside: Option<f32>) -> Element<'_, Message> {
+        use crate::desktop::profiles::STARTER_THEMES;
+        let area = self.content_width();
+        let width = if alongside.is_some() {
+            (area - 14.) / 3.
         } else {
-            row::with_children(tiles).spacing(10).into()
+            area
         };
-        column::with_children(vec![
-            split(
-                section_title("Starter looks", "Preview a wallpaper and matching style."),
-                button::text("Browse all looks")
+        let gap = if width < 300. { 5. } else { 7. };
+        let columns = ((width + gap) / (105. + gap)).floor().clamp(1., 4.) as usize;
+        let rows = STARTER_THEMES.len().div_ceil(columns);
+        let tile = (width + gap) / columns as f32 - gap;
+        let height = alongside.map_or(88., |h| {
+            ((h - 40. + gap) / rows as f32 - gap).clamp(44., 142.)
+        });
+        let span = 1 + rows * columns - STARTER_THEMES.len();
+        let (first, rest) = STARTER_THEMES.split_at(1 + columns - span);
+        let mut top = row::with_children(Vec::with_capacity(first.len())).spacing(gap);
+        for (i, &id) in first.iter().enumerate() {
+            let units = if i == 0 { span } else { 1 };
+            let width = units as f32 * (tile + gap) - gap;
+            if let Some(card) =
+                self.theme_shortcut(id, width, height, width >= 196. && height >= 76.)
+            {
+                top = top.push(container(card).width(width));
+            }
+        }
+        let tiles = rest
+            .iter()
+            .filter_map(|&id| self.theme_shortcut(id, tile, height, false));
+        let gallery = cosmic::iced::widget::Grid::with_children(tiles)
+            .columns(columns)
+            .height(Length::Shrink)
+            .spacing(gap);
+        column::with_capacity(3)
+            .push(split(
+                text::heading("Try a look").size(16).into(),
+                button::custom(text::body("All looks"))
+                    .name("Browse all looks")
+                    .class(cosmic::theme::Button::Text)
+                    .padding([6, 8])
                     .id("home-looks".into())
                     .on_press(Message::Page(Page::DesktopProfiles))
                     .into(),
-            ),
-            gallery,
-        ])
-        .spacing(8)
-        .into()
+            ))
+            .push(top)
+            .push(gallery)
+            .spacing(gap)
+            .into()
     }
 
     /// The ready-made themes: a style in its own colors. Choosing one
     /// applies it at once; the dock and panel keep their shape.
-    fn appearance_themes(&self) -> Element<'_, Message> {
-        let (_, tile) = self.tile_grid();
+    fn appearance_themes(&self, width: f32) -> Element<'_, Message> {
+        let tile = ((width - 12.) / 2.).floor().min(288.);
         let tiles: Vec<Element<'_, Message>> = themes::named()
             .iter()
             .map(|preset| self.theme_tile(preset, tile))
             .collect();
         column::with_children(vec![
-            section_title("Themes", "Colors for widgets, windows, the dock and panel"),
+            section_title("Color palettes", "Colors for widgets, windows, the dock and panel"),
             row::with_children(tiles)
                 .spacing(10)
                 .wrap()
@@ -432,20 +482,23 @@ impl Settings {
             .map(|family| self.style_tile(family, look, tile))
             .collect();
         let items = vec![
-            self.search_target("widget-style-picker", split(
-                section_title(
-                    "Widget style",
-                    "Choose the shape, type and finish. Your dock and panel keep their layout.",
+            self.search_target(
+                "widget-style-picker",
+                split(
+                    section_title(
+                        "Widget style",
+                        "Styles change widget shapes, fonts and finishes. Your layout stays in place.",
+                    ),
+                    button::text(if all {
+                        "Show fewer".to_string()
+                    } else {
+                        format!("Show all {}", Family::ALL.len())
+                    })
+                    .id(cosmic::widget::Id::new("appearance-all-styles"))
+                    .on_press(Message::ToggleSection("appearance-all-styles"))
+                    .into(),
                 ),
-                button::text(if all {
-                    "Show fewer".to_string()
-                } else {
-                    format!("Show all {}", Family::ALL.len())
-                })
-                .id(cosmic::widget::Id::new("appearance-all-styles"))
-                .on_press(Message::ToggleSection("appearance-all-styles"))
-                .into(),
-            )),
+            ),
             row::with_children(tiles)
                 .spacing(10)
                 .wrap()
@@ -730,7 +783,7 @@ impl Settings {
             .filter(|_| self.material_target == Target::Shared)
             .or(shared);
         let mut rows = vec![self.link_row_state(
-            "Glass and transparency",
+            "Materials",
             self.finish_summary(finish),
             Message::Page(Page::Appearance),
             "appearance-surfaces".into(),
@@ -768,7 +821,7 @@ impl Settings {
         group(Some("Surfaces"), rows)
     }
 
-    /// Density in apps. Fonts and icons have their own sidebar entry.
+    /// Density in apps. Colors & typography have their own sidebar entry.
     fn appearance_windows(&self) -> Element<'_, Message> {
         let accent = self.settings_accent();
         let mut rows = Vec::new();
@@ -1332,7 +1385,7 @@ impl Settings {
                     .spacing(4)
                     .align_y(Alignment::Center)
                     .into(),
-                    line(preset.description, 12., MUTED),
+                    label(preset.description, 12., MUTED),
                 ])
                 .spacing(6),
             )
@@ -1403,7 +1456,7 @@ impl Settings {
     }
 
     /// One color choice: from the wallpaper (it follows changes), one of
-    /// its other hues, the style's own color, or a custom one; then the
+    /// its fixed hues, the style's own color, or a custom one; then the
     /// optional matching wallpaper.
     fn look_colors(&self, look: &Look) -> Vec<Element<'_, Message>> {
         let family = look.family;
@@ -1445,25 +1498,6 @@ impl Settings {
             edit(Edit::ThemeColors(true)),
             "theme-color-wallpaper".into(),
         )];
-        for (index, hue) in self.wallpaper_hues().into_iter().enumerate() {
-            let [r, g, b] = hue;
-            chips.push(
-                cosmic::widget::tooltip(
-                    chip(
-                        dot(tone::color(hue), 16.),
-                        choice == Choice::Hue(index),
-                        edit(Edit::ThemeAccent(hue)),
-                        format!("theme-color-hue-{index}"),
-                    ),
-                    text::body(format!(
-                        "Another color from your wallpaper · #{r:02X}{g:02X}{b:02X}"
-                    ))
-                    .size(12),
-                    cosmic::widget::tooltip::Position::Top,
-                )
-                .into(),
-            );
-        }
         chips.push(chip(
             named(
                 Some(family.map_or_else(
@@ -1534,6 +1568,50 @@ impl Settings {
                     .into(),
             ),
         )];
+        let hues = self.wallpaper_hues();
+        if !hues.is_empty() {
+            let swatches = hues.iter().enumerate().map(|(index, &hue)| {
+                let [r, g, b] = hue;
+                let title = hue_name(hue);
+                let label = if hues.iter().any(|&h| h != hue && hue_name(h) == title) {
+                    format!("#{r:02X}{g:02X}{b:02X}")
+                } else {
+                    title.to_owned()
+                };
+                cosmic::widget::tooltip(
+                    chip(
+                        named(Some(hue), label),
+                        choice == Choice::Hue(index),
+                        edit(Edit::ThemeAccent(hue)),
+                        format!("theme-color-hue-{index}"),
+                    ),
+                    text::body(format!("Keep {title} · #{r:02X}{g:02X}{b:02X} when the wallpaper changes")).size(12),
+                    cosmic::widget::tooltip::Position::Top,
+                ).into()
+            });
+            rows.push(self.search_target(
+                "appearance-wallpaper-color",
+                split(
+                    detail_state("Keep a wallpaper color", "Stays the same if you change the picture"),
+                    row::with_children(swatches.collect::<Vec<_>>())
+                        .spacing(6).wrap().vertical_spacing(6).into(),
+                ),
+            ));
+        } else if self.search_selected == Some(crate::settings::navigation::KEEP_WALLPAPER_COLOR) {
+            // The source can be neutral or still loading. Search should
+            // land on an explanation even when there are no swatches.
+            rows.push(self.search_target(
+                "appearance-wallpaper-color",
+                detail_state(
+                    "Keep a wallpaper color",
+                    if neutral {
+                        "This picture has no strong colors. Choose Custom above to set your own."
+                    } else {
+                        "No suggestions available yet. Choose Custom above to set your own color."
+                    },
+                ),
+            ));
+        }
         if let Some(text) = &self.profiles.custom {
             let target = crate::settings::color_well::Target::ThemeCustom;
             rows.push(
@@ -1557,6 +1635,30 @@ impl Settings {
             }
         }
         rows
+    }
+}
+
+/// Short color names help distinguish the swatches without relying on
+/// color vision. Hue is perceptual, using the same OKLCH space as analysis.
+fn hue_name(rgb: [u8; 3]) -> &'static str {
+    let color = tone::lch(rgb);
+    if color.c < tone::NEUTRAL {
+        return "Gray";
+    }
+    match color.h.to_degrees().rem_euclid(360.) as u16 {
+        12..=36 => "Red",
+        37..=64 => "Orange",
+        65..=86 => "Amber",
+        87..=112 => "Yellow",
+        113..=132 => "Lime",
+        133..=161 => "Green",
+        162..=193 => "Teal",
+        194..=219 => "Cyan",
+        220..=244 => "Sky",
+        245..=268 => "Blue",
+        269..=291 => "Violet",
+        292..=323 => "Purple",
+        _ => "Pink",
     }
 }
 

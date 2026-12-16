@@ -17,6 +17,7 @@ use super::{focus, music, notes};
 use crate::config::{Config, Palette};
 use crate::drawer::Widget;
 use crate::recipes::Part;
+use crate::widget_style::warning;
 use cosmic::Element;
 use cosmic::iced::advanced::text as advanced_text;
 use cosmic::iced::{Alignment, Background, Border, Color, Font, Length};
@@ -70,7 +71,6 @@ pub enum Action {
 pub const NOTE_EDITOR: &str = "desktop-cards-note-editor";
 
 const PADDING: u16 = crate::widget_style::PADDING;
-const WARN: Color = Color::from_rgb(233. / 255., 192. / 255., 124. / 255.);
 
 /// The card's logical size on the desktop.
 pub fn size(widget: Widget, config: &Config) -> [f32; 2] {
@@ -116,9 +116,7 @@ fn label<'a, M: 'a>(value: impl Into<String>, size: f32, color: Color) -> Elemen
         .size(size.max(crate::widget_style::META))
         .line_height(1.25)
         .font(font())
-        .class(cosmic::theme::Text::Color(crate::widget_style::semantic(
-            color,
-        )))
+        .class(cosmic::theme::Text::Color(color))
         .into()
 }
 /// One line, cut with an ellipsis.
@@ -131,9 +129,7 @@ fn line<'a, M: 'a>(value: impl Into<String>, size: f32, color: Color) -> Element
         .ellipsize(advanced_text::Ellipsize::End(
             advanced_text::EllipsizeHeightLimit::Lines(1),
         ))
-        .class(cosmic::theme::Text::Color(crate::widget_style::semantic(
-            color,
-        )))
+        .class(cosmic::theme::Text::Color(color))
         .into()
 }
 fn light<'a, M: 'a>(value: impl Into<String>, size: f32, color: Color) -> Element<'a, M> {
@@ -144,9 +140,7 @@ fn light<'a, M: 'a>(value: impl Into<String>, size: f32, color: Color) -> Elemen
             weight: cosmic::iced::font::Weight::Light,
             ..font()
         })
-        .class(cosmic::theme::Text::Color(crate::widget_style::semantic(
-            color,
-        )))
+        .class(cosmic::theme::Text::Color(color))
         .into()
 }
 /// A card title, the same size and ink as the Weather and Projects titles.
@@ -504,13 +498,24 @@ pub fn music_visualized<'a, M: Clone + 'static>(
     let _style = crate::widget_style::scope(config);
     let p = config.palette();
     let [width, height] = dimensions.unwrap_or_else(|| size(Widget::Music, config));
-    let sleeve = (height - f32::from(PADDING) * 2.).clamp(84., 164.);
     let act = |action: Action, allowed: bool| on.filter(|_| allowed).map(|on| on(action));
     let live: &[music::Player] = match view.feed {
         Some(music::Feed::Players(players)) => players,
         _ => &[],
     };
     let players = live.len();
+    // Reserve a stable column for the title and playback controls. When
+    // more than one source is available, switching to one can show Auto.
+    // Reserve it up front so the transport stays put during a switch.
+    let inset = f32::from(PADDING) * 2.;
+    let details = if players > 1 || view.manually_selected {
+        224.
+    } else {
+        198.
+    };
+    let sleeve = (height - inset)
+        .min(width - inset - 16. - details)
+        .min(164.);
     // Nothing loaded now, but something played earlier: name it and offer
     // to resume it, unless the bus itself is the problem.
     let last = view.last.filter(|_| match (view.feed, view.player) {
@@ -521,7 +526,10 @@ pub fn music_visualized<'a, M: Clone + 'static>(
     let live_track = matches!((view.feed, view.player), (Some(music::Feed::Players(_)), Some(_)));
     let cover = view.art.filter(|_| last.is_some() || live_track);
     // Keep the wide layout stable while a player's new cover is loading.
-    let wide = width >= 440. && height >= 130. && config.music.show_artwork && last.is_none()
+    let wide = sleeve >= 84.
+        && height >= 130.
+        && config.music.show_artwork
+        && last.is_none()
         && (cover.is_some() || view.player.is_some_and(|p| p.art_url.is_some()));
     let content: Element<'a, M> = match (view.feed, view.player, last) {
         (_, _, Some(last)) => last_played(last, live, view.art, config, on, p),
@@ -575,7 +583,13 @@ pub fn music_visualized<'a, M: Clone + 'static>(
                 press(
                     line(
                         title,
-                        if wide { 21. } else { 15. },
+                        if !wide {
+                            15.
+                        } else if width < 440. {
+                            18.
+                        } else {
+                            21.
+                        },
                         if player.has_track() {
                             p.foreground
                         } else {
@@ -596,7 +610,7 @@ pub fn music_visualized<'a, M: Clone + 'static>(
                         subtitle
                     },
                     11.,
-                    if view.problem { WARN } else { p.muted },
+                    if view.problem { warning() } else { p.muted },
                 ),
             ])
             .spacing(3)
@@ -875,14 +889,8 @@ fn last_played<'a, M: Clone + 'static>(
 /// A note line with its inline Markdown set: bold, italic and code runs in
 /// one paragraph, cut after `lines`. A line without any stays plain text,
 /// which, unlike rich text, reports its words to accessibility and tests.
-fn note_paragraph<'a, M: 'a>(
-    value: &str,
-    size: f32,
-    lines: usize,
-    color: Color,
-) -> Element<'a, M> {
+fn note_paragraph<'a, M: 'a>(value: &str, size: f32, lines: usize, ink: Color) -> Element<'a, M> {
     use cosmic::iced::font::{Style, Weight};
-    let ink = crate::widget_style::semantic(color);
     let base = font();
     let spans = notes::spans(value);
     if spans.iter().all(|(emphasis, _)| *emphasis == notes::Emphasis::Plain) {
@@ -1056,7 +1064,7 @@ pub(crate) fn designed_notes<'a, M: Clone + 'a>(
             }),
             crate::widget_style::SECONDARY,
             if view.problem.is_some() {
-                WARN
+                warning()
             } else {
                 p.muted
             },
@@ -1084,12 +1092,9 @@ pub(crate) fn designed_notes<'a, M: Clone + 'a>(
         .filter(|pages| pages.len() > 1)
         .unwrap_or_default();
     let page_count = pages.len();
-    let shown_page = pages.get(view.page.min(page_count.saturating_sub(1))).cloned();
-    let on_page = |index: usize| {
-        shown_page
-            .as_ref()
-            .is_none_or(|page| page.lines.contains(&index))
-    };
+    let page = view.page.min(page_count.saturating_sub(1));
+    let shown_page = pages.get(page);
+    let on_page = |index: usize| shown_page.is_none_or(|page| page.lines.contains(&index));
     let (done, total) = view
         .note
         .as_ref()
@@ -1108,9 +1113,9 @@ pub(crate) fn designed_notes<'a, M: Clone + 'a>(
         .fold((0, 0), |(done, total), checked| {
             (done + usize::from(checked), total + 1)
         });
-    let title = shown_page.as_ref().map_or("Notes", |page| page.title);
+    let title = shown_page.map_or("Notes", |page| page.title);
     let mut paging: Vec<Element<'a, M>> = Vec::new();
-    if let Some(page) = (page_count > 1).then_some(view.page.min(page_count - 1)) {
+    if page_count > 1 {
         paging.push(control(
             "go-previous-symbolic",
             14,
@@ -1176,7 +1181,7 @@ pub(crate) fn designed_notes<'a, M: Clone + 'a>(
     let mut footer = None;
     let mut overflow = false;
     match view.note {
-        Err(reason) => body.push(label(reason.to_string(), 12., WARN)),
+        Err(reason) => body.push(label(reason.to_string(), 12., warning())),
         Ok(note) if note.text.trim().is_empty() => {
             body.push(label("Nothing here yet.", 13., p.muted));
             body.push(chip(
@@ -1294,7 +1299,7 @@ pub(crate) fn designed_notes<'a, M: Clone + 'a>(
         note.push(label(
             problem.to_string(),
             crate::widget_style::SECONDARY,
-            WARN,
+            warning(),
         ));
     } else if view.discarded {
         note.push(
@@ -1584,6 +1589,69 @@ mod tests {
     use crate::native_test::Native;
     use cosmic::iced::{Event, Point, Size, mouse};
     use std::collections::HashMap;
+    #[test]
+    fn music_uses_medium_width_for_art_without_squeezing_playback() {
+        let config = Config::default();
+        let now = Instant::now();
+        let player = recipe::sample_player(now);
+        let art = recipe::sample_art();
+        for (width, players, manual, expected) in [
+            (320., 1, false, 44.),
+            (334., 1, false, 84.),
+            (342., 1, false, 92.),
+            (342., 2, false, 44.),
+            (342., 2, true, 44.),
+            (360., 2, false, 84.),
+            (360., 2, true, 84.),
+            (408., 1, false, 136.),
+            (440., 2, true, 136.),
+        ] {
+            let feed = music::Feed::Players(vec![player.clone(); players]);
+            let mut native = Native::new(Size::new(width, 172.));
+            let card = || {
+                music(
+                    MusicView {
+                        feed: Some(&feed),
+                        player: Some(&player),
+                        art: Some(art),
+                        now,
+                        manually_selected: manual,
+                        problem: false,
+                        last: None,
+                    },
+                    &config,
+                    Some(std::convert::identity::<Action> as fn(Action) -> Action),
+                    Some([width, 172.]),
+                )
+            };
+            let cover = native.bounds(card(), "music-artwork");
+            assert_eq!(cover.width, expected, "{width} manual {manual}");
+            assert_eq!(cover.width, cover.height);
+            for id in ["music-previous", "music-next", "music-progress"] {
+                let b = native.bounds(card(), id);
+                assert!(
+                    b.x >= 0. && b.x + b.width <= width && b.y + b.height <= 172.,
+                    "{b:?}"
+                );
+                if expected > 44. {
+                    assert!(b.x >= cover.x + cover.width, "{id}: {cover:?}, {b:?}");
+                }
+            }
+            if manual {
+                let auto = native.bounds(card(), "music-auto");
+                assert!(
+                    auto.x + auto.width <= width && auto.width >= 30.,
+                    "{auto:?}"
+                );
+            }
+            native.capture(
+                card(),
+                &cosmic::Theme::dark(),
+                &format!("music-adaptive-{width}-{players}-{manual}"),
+            );
+        }
+    }
+
     #[test]
     fn album_light_is_visible_beyond_the_cover_on_both_renderers() {
         use crate::native_test::Native;

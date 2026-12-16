@@ -1,6 +1,6 @@
 [package]
 name = "cosmic-ext-halcyon"
-version = "0.8.5"
+version = "0.9.0"
 description = "Desktop widgets and themes for COSMIC"
 homepage = "https://github.com/profilaz3/halcyon"
 repository = "https://github.com/profilaz3/halcyon"
@@ -39,7 +39,9 @@ cosmic = { package = "libcosmic", git = "https://github.com/pop-os/libcosmic", d
 # patched iced as below, so no new crates are compiled.
 iced_accessibility = { git = "https://github.com/profilaz3/iced", rev = "22c073b9e305d1d4738fd21547763cfcdf852b74" }
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["raw_value"] }
+# Undo compares saved positions exactly. Parsing a journal must preserve the
+# same floating-point value that was serialized into the widget settings.
+serde_json = { version = "1", features = ["raw_value", "float_roundtrip"] }
 toml = "0.8"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
 tokio = { version = "1", features = ["time", "macros", "sync", "net", "process", "io-util"] }

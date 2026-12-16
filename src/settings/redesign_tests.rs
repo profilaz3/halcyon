@@ -619,8 +619,9 @@ fn polish_privacy_discloses_activity_and_opt_out_status_in_view() {
     send_settings(&mut app, Message::AppSettingsPage(AppSettingsPage::Privacy));
     let mut native = crate::native_test::Native::new(size);
     for label in [
+        crate::settings::view::USAGE_CHOICE,
         crate::settings::view::USAGE_SHARED,
-        "Usage reports exclude their contents. Connected services receive the information they need, such as a city for weather or stock symbols for quotes.",
+        "Weather sends searches and coordinates to Open-Meteo. Markets sends symbols to your quote provider. These connections work even when usage sharing is off.",
     ] {
         let bounds = native.text_bounds(app.settings_view(), label);
         assert!(
@@ -855,18 +856,31 @@ fn setups_collection_comparison_and_keyboard_back_are_local_and_reachable() {
             &cosmic::Theme::dark(),
             &format!("setups-explore-{}", size.width),
         );
-        let first = native.bounds(app.settings_view(), "preset-tidal");
-        let second = native.bounds(app.settings_view(), "preset-paper-studio");
+        let [featured, first, second] = [0, 1, 2].map(|i| {
+            let id = crate::desktop::profiles::STARTER_THEMES[i];
+            native.bounds(app.settings_view(), &format!("preset-{id}"))
+        });
         assert!(
-            second.x > first.x + first.width && first.y == second.y,
-            "two real cards fit: {first:?}/{second:?}"
+            featured.width >= first.width + second.width
+                && featured.y >= 0.
+                && featured.y + featured.height < first.y,
+            "the signature card spans the alternatives: {featured:?}/{first:?}"
+        );
+        assert!(
+            second.x > first.x + first.width
+                && first.y == second.y
+                && second.y + second.height <= size.height,
+            "two complete alternatives fit: {first:?}/{second:?}"
         );
         assert!(
             first.width >= 240. && first.y >= 0. && first.y + first.height <= size.height,
             "the whole first choice fits without scrolling: {first:?}"
         );
-        for id in crate::desktop::profiles::discovery::CURATED
+        assert!(second.y < native.bounds(app.settings_view(), "preset-tidal").y);
+        assert!(native.duplicate_ids(app.settings_view()).is_empty());
+        for id in crate::desktop::profiles::STARTER_THEMES
             .into_iter()
+            .chain(crate::desktop::profiles::discovery::CURATED)
             .chain(["halcyon", "focus", "paper", "rose", "calm", "evening"])
         {
             native_click(&mut app, &mut native, &format!("preset-{id}"));
@@ -1622,7 +1636,7 @@ fn islands_shape_shows_one_step_then_layout_controls() {
     native_reveal(&app, &mut native, "enable-islands");
     native.text_bounds(
         app.settings_view(),
-        "Islands use the Islands panel instead of the COSMIC one. It takes over the next time you sign in.",
+        "Use floating groups and wallpaper blending from your next sign-in.",
     );
     native.text_bounds(
         app.settings_view(),
@@ -1640,14 +1654,24 @@ fn islands_shape_shows_one_step_then_layout_controls() {
         &cosmic::Theme::dark(),
         "panel-shape-islands-switch",
     );
+    // At the next sign-in both the runtime and the registration are on.
+    // A response with the registration still off is a pending return to COSMIC.
+    app.desktop.islands.installation = Installation::Installed {
+        provenance: Provenance::Package,
+        enabled: true,
+        compatible: Some(true),
+        status: Some(CompatibilityStatus::Ready),
+        diagnostics: String::new(),
+    };
     app.desktop.islands.compatible = true;
     app.desktop.penumbra_supported = true;
-    native_reveal(&app, &mut native, "islands-arrange");
+    native_reveal(&app, &mut native, "disable-islands");
     assert!(
         native
-            .try_bounds(app.settings_view(), "panel-host")
+            .try_bounds(app.settings_view(), "enable-islands")
             .is_none()
     );
+    native_reveal(&app, &mut native, "islands-arrange");
     native.text_bounds(app.settings_view(), "Keep islands together");
     native_reveal(&app, &mut native, "penumbra-gradient");
     native.capture(
@@ -1655,6 +1679,81 @@ fn islands_shape_shows_one_step_then_layout_controls() {
         &cosmic::Theme::dark(),
         "panel-shape-islands-running",
     );
+}
+
+#[test]
+fn centered_islands_action_keeps_the_personal_order_and_applies_once() {
+    let name = "centered_islands_action_keeps_the_personal_order_and_applies_once";
+    if desktop_test_child(
+        name,
+        DesktopEnv {
+            app_config: true,
+            fixture: true,
+            ..Default::default()
+        },
+    ) {
+        return;
+    }
+    use crate::desktop::panels::PanelKind;
+    use dock_islands_core::{Placement, Settings as Islands};
+    let root = isolated_root();
+    let key = crate::desktop::islands::key(PanelKind::Panel);
+    let mut spread = Islands {
+        enabled: true,
+        gap: 18,
+        placement: Placement::Separate,
+        ..Default::default()
+    };
+    spread.default_layout.together.order.swap(0, 1);
+    spread.default_layout.together.position = 8010;
+    spread.default_layout.separate.positions = [110, 4120, 9210];
+    seed(
+        &root.join("cosmic-root/config/cosmic"),
+        &[(
+            key.namespace(),
+            key.key(),
+            &ron::to_string(&spread).unwrap(),
+        )],
+    );
+    let mut app = open_isolated_editor(&root);
+    let store = app.desktop.store().unwrap().clone();
+    crate::desktop::islands::fixture_installed(store.fixture_root().unwrap());
+    send_settings(
+        &mut app,
+        Message::DesktopEditor(desktop::Message::Select(PanelKind::Panel)),
+    );
+    app.desktop.islands.installation = crate::desktop::islands::Installation::discover(&store);
+    app.desktop.islands.compatible = true;
+    let center = "islands-center-group";
+    let size = Size::new(820., 600.);
+    send_settings(&mut app, Message::Resized(size));
+    let mut native = crate::native_test::Native::new(size);
+    native_reveal(&app, &mut native, center);
+    assert!(native.duplicate_ids(app.settings_view()).is_empty());
+    assert!(native.overflowing_text(app.settings_view()).is_empty());
+    native.capture(
+        app.settings_view(),
+        &cosmic::Theme::dark(),
+        "panel-before-centering",
+    );
+    native_click(&mut app, &mut native, center);
+    let mut expected = spread.clone();
+    expected.placement = Placement::Together;
+    expected.default_layout.together.position = dock_islands_core::BASIS / 2;
+    let saved = std::fs::read_to_string(store.user_path(&key)).unwrap();
+    assert_eq!(ron::from_str::<Islands>(&saved).unwrap(), expected);
+    app.desktop.islands.compatible = true;
+    native_reveal(&app, &mut native, "islands-arrange");
+    assert!(native.try_bounds(app.settings_view(), center).is_none());
+    native.capture(
+        app.settings_view(),
+        &cosmic::Theme::dark(),
+        "panel-after-centering",
+    );
+    let latest = store.latest_change().unwrap().unwrap();
+    store.undo_latest(&latest.id).unwrap();
+    let restored = std::fs::read_to_string(store.user_path(&key)).unwrap();
+    assert_eq!(ron::from_str::<Islands>(&restored).unwrap(), spread);
 }
 
 /// Islands moved on screen rename the Items to match, so the first heading is

@@ -8,9 +8,12 @@ pub enum GlassMode {
     Polished,
     Frosted,
     Crystal,
+    Prism,
 }
 impl GlassMode {
-    pub const ALL: [Self; 4] = [Self::Smoked, Self::Polished, Self::Crystal, Self::Frosted];
+    pub const ALL: [Self; 5] = [
+        Self::Smoked, Self::Polished, Self::Crystal, Self::Frosted, Self::Prism,
+    ];
 
     pub fn title(self) -> &'static str {
         match self {
@@ -18,6 +21,7 @@ impl GlassMode {
             Self::Polished => "Polished",
             Self::Frosted => "Frosted",
             Self::Crystal => "Crystal",
+            Self::Prism => "Prism",
         }
     }
 }
@@ -51,6 +55,10 @@ impl Default for Glass {
 }
 impl Glass {
     pub fn preset(self, mode: GlassMode) -> Self {
+        if mode == GlassMode::Prism {
+            // Keep a custom tint and corner choice when changing the optics.
+            return Self { mode, frost: 1, blur: 3, tint: 5, opacity: 32, ..self };
+        }
         if mode == GlassMode::Crystal {
             return Self { mode, frost: 0, blur: 0, tint: 3, opacity: 30, ..self };
         }
@@ -84,6 +92,22 @@ impl Glass {
 mod tests {
     use super::*;
     use crate::rain::Preferences;
+
+    #[test]
+    fn prism_is_opt_in_round_trips_and_sleeps_without_pointer_tracking() {
+        let original = Glass { color: Some([155, 128, 221]), radius: Some(17), ..Glass::default() };
+        let prism = original.preset(GlassMode::Prism);
+        assert_eq!(prism.color, original.color);
+        assert_eq!(prism.radius, original.radius);
+        assert_eq!(Glass::default().preset(GlassMode::Prism).color, None);
+        prism.validate().unwrap();
+        assert_eq!(serde_json::to_value(prism).unwrap()["mode"], "prism");
+        let p = Preferences { enabled: true, effect: crate::rain::Effect::Lens, glass: Some(prism), ..Default::default() };
+        let read: Preferences = serde_json::from_value(serde_json::to_value(p).unwrap()).unwrap();
+        assert_eq!(read.active_glass(), Some(prism));
+        assert!(!read.animates() && !read.reflects_pointer());
+        assert_eq!(Glass::default().mode, GlassMode::Polished);
+    }
 
     #[test]
     fn widget_glass_preferences_read_old_lenses_and_validate_edits() {
@@ -130,6 +154,9 @@ pub struct FinishLibrary {
     /// Independent quick finishes. The shared finish and named links survive an override.
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub local: std::collections::BTreeMap<crate::drawer::Widget, GlassMode>,
+    /// Only non-preset edits live here. Older local mode names still round-trip.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub tuning: std::collections::BTreeMap<crate::drawer::Widget, Glass>,
     pub entries: std::collections::BTreeMap<u32, NamedFinish>,
     pub links: std::collections::BTreeMap<crate::drawer::Widget, u32>,
 }
@@ -144,7 +171,25 @@ pub struct NamedFinish {
 
 impl FinishLibrary {
     pub fn is_empty(&self) -> bool {
-        self.entries.is_empty() && self.links.is_empty() && self.local.is_empty()
+        self.entries.is_empty() && self.links.is_empty() && self.local.is_empty() && self.tuning.is_empty()
+    }
+
+    pub fn individual(&self, widget: crate::drawer::Widget) -> Option<Glass> {
+        let mode = *self.local.get(&widget)?;
+        Some(self.tuning.get(&widget).copied().filter(|g| g.mode == mode)
+            .unwrap_or_else(|| Glass::default().preset(mode)))
+    }
+
+    pub fn set_individual(&mut self, widget: crate::drawer::Widget, glass: Option<Glass>) {
+        self.tuning.remove(&widget);
+        if let Some(glass) = glass {
+            self.local.insert(widget, glass.mode);
+            if glass != Glass::default().preset(glass.mode) {
+                self.tuning.insert(widget, glass);
+            }
+        } else {
+            self.local.remove(&widget);
+        }
     }
 
     pub fn valid_name(&self, name: &str, excluding: Option<u32>) -> bool {
@@ -213,6 +258,9 @@ impl FinishLibrary {
     pub fn validate(&self) -> Result<(), String> {
         if self.entries.len() > 32 || self.links.values().any(|id| !self.entries.contains_key(id)) {
             return Err("Invalid glass finish library or widget assignment".into());
+        }
+        for glass in self.tuning.values() {
+            glass.validate()?;
         }
         for (&id, finish) in &self.entries {
             if id == 0 || !self.valid_name(&finish.name, Some(id)) || finish.refraction > 100 {

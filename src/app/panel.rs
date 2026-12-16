@@ -442,6 +442,7 @@ impl Cards {
         let display_changed = self.config.widget_display != cfg.widget_display
             || self.config.widget_monitors != cfg.widget_monitors;
         let visibility_changed = self.config.widgets_visible != cfg.widgets_visible;
+        self.motion.change_look(&self.config, &cfg, self.system_animations, now);
         let old_edge = std::mem::replace(&mut self.config, cfg).edge_menu;
         if visibility_changed {
             self.arrange_visibility_changed();
@@ -615,6 +616,7 @@ impl Cards {
                     },
                 )
             }
+            "locate" => Widget::parse(value["widget"].as_str()?).map(Message::LocateWidget),
             "reset-layout" => Some(Message::ResetLayout),
             // Settings › Calendar reached the calendar again, after an unlock
             // or a new sign-in.

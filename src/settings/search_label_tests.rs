@@ -33,6 +33,7 @@ fn search_results_use_the_words_on_their_screens() {
             // page with the service running, before the desktop editor opens.
             send_settings(&mut app, Message::Page(hit.page));
             send_settings(&mut app, Message::Service(Ok(ServiceState {
+                standalone: false,
                 running: true,
                 startup: false,
             })));
@@ -64,7 +65,7 @@ fn search_result_paths_never_repeat_a_step() {
         }
         assert!(!steps.contains(&hit.label), "{} · {crumb}", hit.label);
     }
-    assert_eq!(navigation::WIDGET_GLASS.crumb(), "Appearance › Glass and transparency");
+    assert_eq!(navigation::WIDGET_GLASS.crumb(), "Appearance › Materials");
     let crumb = |query: &str, label: &str| {
         navigation::search(query)
             .into_iter()
@@ -72,7 +73,7 @@ fn search_result_paths_never_repeat_a_step() {
             .unwrap_or_else(|| panic!("{query} finds no {label}"))
             .crumb()
     };
-    assert_eq!(crumb("dark", "Mode"), "Appearance › Styles and Looks");
+    assert_eq!(crumb("dark", "Mode"), "Appearance › Themes");
     assert_eq!(
         crumb("dock spacing", "Spacing"),
         "Desktop › Dock › Corners, spacing and timing"

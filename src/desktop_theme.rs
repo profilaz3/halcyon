@@ -1263,10 +1263,16 @@ impl Config {
         })
     }
     pub fn wallpaper_palette(&self) -> Palette {
+        if let Some(frame) = crate::widget_style::transition::current(|look| look.wallpaper) {
+            return frame;
+        }
         self.theme_roles()
             .map_or_else(|| self.palette().on_wallpaper(), |r| r.wallpaper)
     }
     pub fn surface_palette(&self) -> Palette {
+        if let Some(frame) = crate::widget_style::transition::current(|look| look.surface) {
+            return frame;
+        }
         self.theme_roles().map_or_else(
             || {
                 let mut p = self.palette();
@@ -1281,6 +1287,11 @@ impl Config {
     /// Whether At a glance draws a panel: its own choice without a widget
     /// style, or when it keeps its own background; otherwise the style's.
     pub fn glance_panel(&self) -> bool {
+        // The readability switch promises backing even when Daily overview
+        // has its own transparent style. Leave that preference untouched.
+        if self.appearance.contrast_assist {
+            return true;
+        }
         let own = self.glance.style == crate::config::GlanceStyle::Panel;
         match self.theme_roles() {
             Some(roles) if !self.glance.own_background => !roles.transparent,

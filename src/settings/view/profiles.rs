@@ -18,7 +18,9 @@ use cosmic::widget::responsive;
 mod cover_capture;
 mod discovery;
 mod glass;
-pub(super) use glass::glass_layer;
+pub(super) use glass::{Strip, card_layer, clock_layer, glass_layer};
+mod library;
+pub(super) use library::palette as profile_palette;
 mod looks;
 /// Reasons shown before the rest is counted.
 mod mix;
@@ -31,16 +33,66 @@ fn edit(message: Edit) -> Message {
     Message::Profiles(message)
 }
 
+/// Show the actual side and distribution of the widgets without having to
+/// decode the wallpaper a second time or put private content on a button.
+fn layout_picture(
+    screen: [f32; 2],
+    widgets: impl Iterator<Item = ([f32; 2], [f32; 2])>,
+    accent: Color,
+    groups: bool,
+) -> Element<'static, Message> {
+    let rect = |x: f32, y: f32, w: f32, h: f32, ink| {
+        pin(fill(
+            cosmic::widget::space().into(),
+            ink,
+            Color::TRANSPARENT,
+            0.,
+            1.5,
+        )
+        .width(w)
+        .height(h))
+        .position(Point::new(x, y))
+        .into()
+    };
+    let mut layers = vec![
+        fill(
+            cosmic::widget::space().into(),
+            Color::from_rgba(0., 0., 0., 0.22),
+            Color { a: 0.42, ..accent },
+            1.,
+            4.,
+        )
+        .width(38)
+        .height(24)
+        .into(),
+    ];
+    if groups {
+        for (x, w) in [(10., 4.), (15., 8.), (24., 4.)] {
+            layers.push(rect(x, 2., w, 2., accent));
+        }
+    }
+    if crate::layout::valid_size(screen) {
+        for ([x, y], [w, h]) in widgets {
+            let width = (30. * w / screen[0]).clamp(4., 30.);
+            let height = (14. * h / screen[1]).clamp(3., 14.);
+            layers.push(rect(
+                4. + (30. * x / screen[0]).clamp(0., 30. - width),
+                6. + (14. * y / screen[1]).clamp(0., 14. - height),
+                width,
+                height,
+                accent,
+            ));
+        }
+    }
+    stack(layers).width(38).height(24).into()
+}
+
 /// A selectable tile: a quiet outline, or the accent when selected.
 pub(super) fn tile_style(selected: bool, _accent: Color) -> cosmic::theme::Button {
-    let style = move |theme: &cosmic::Theme, focused: bool, hovered: bool| {
+    tactile_button(move |theme, focused| {
         let component = &theme.current_container().component;
         cosmic::widget::button::Style {
-            background: Some(Background::Color(if hovered {
-                component.hover.into()
-            } else {
-                component.base.into()
-            })),
+            background: Some(Background::Color(component.base.into())),
             border_color: if selected {
                 theme.cosmic().accent.base.into()
             } else {
@@ -52,17 +104,11 @@ pub(super) fn tile_style(selected: bool, _accent: Color) -> cosmic::theme::Butto
             outline_color: theme.cosmic().accent.base.into(),
             ..Default::default()
         }
-    };
-    cosmic::theme::Button::Custom {
-        active: Box::new(move |focused, theme| style(theme, focused, false)),
-        hovered: Box::new(move |focused, theme| style(theme, focused, true)),
-        pressed: Box::new(move |focused, theme| style(theme, focused, true)),
-        disabled: Box::new(move |theme| style(theme, false, false)),
-    }
+    })
 }
 
 /// The bundled wallpaper a starter look shows, by palette name.
-fn bundled_name(profile: &crate::desktop::profiles::Profile) -> Option<&str> {
+pub(in crate::settings) fn bundled_name(profile: &crate::desktop::profiles::Profile) -> Option<&str> {
     match profile
         .wallpaper
         .as_ref()?
@@ -76,17 +122,45 @@ fn bundled_name(profile: &crate::desktop::profiles::Profile) -> Option<&str> {
     }
 }
 mod images;
+pub(super) fn starter_cover(id: &str) -> Option<cosmic::widget::image::Handle> {
+    images::starter_cover(id)
+}
 /// A look's tile when Halcyon's pictures aren't installed.
 pub(in crate::settings) const PICTURE_MISSING: &str = "Picture not installed";
 pub(super) fn look_image(id: &str) -> Option<cosmic::widget::image::Handle> {
     images::look(id)
 }
-fn bundled_handle(name: &str) -> Option<cosmic::widget::image::Handle> {
+pub(in crate::settings) fn bundled_handle(name: &str) -> Option<cosmic::widget::image::Handle> {
     images::bundled(name)
 }
 
+/// Resolve the native Light or Dark bar variant for a self-contained look
+/// illustration. Keep the saved variant so COSMIC also selects the right
+/// applet foreground, including after a day/night switch.
+pub(in crate::settings) fn preview_bar_color(
+    bar: &mut crate::desktop::panels::PanelDraft,
+    profile: &crate::desktop::profiles::Profile,
+) {
+    use crate::desktop::appearance::{ColorRole, ThemeVariant};
+    use crate::desktop::panels::Background;
+    let variant = match bar.background().known() {
+        Some(Background::Light) => ThemeVariant::Light,
+        Some(Background::Dark) => ThemeVariant::Dark,
+        _ => return,
+    };
+    if let Some(color) = profile
+        .appearance
+        .as_ref()
+        .and_then(|appearance| appearance.variant(variant))
+        .and_then(|values| values.background.as_ref())
+        .and_then(|choice| choice.color(ColorRole::Background).ok().flatten())
+    {
+        bar.set_background(Background::Color([color.red, color.green, color.blue]));
+    }
+}
+
 /// Pure preset projection for the chooser. Sparse records retain unmentioned settings.
-fn preset_config(config: &Config, preset: &Preset) -> Config {
+pub(in crate::settings) fn preset_config(config: &Config, preset: &Preset) -> Config {
     fn merge(base: &mut serde_json::Value, patch: &serde_json::Value) {
         if let (Some(base), Some(patch)) = (base.as_object_mut(), patch.as_object()) {
             for (key, value) in patch {
@@ -229,8 +303,29 @@ fn reasons(lines: &[String]) -> String {
     text
 }
 
-/// One widget card on the miniature: the card palette and style, a sample
-/// title and placeholder lines; never the user's own data.
+/// A review can be as narrow as 248 px. Give the explanation the full
+/// width and allow the actions to flow underneath it.
+fn review_warning<'a>(
+    message: impl Into<String>,
+    actions: Vec<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    let mut rows = vec![label(message, 13., WARN)];
+    if !actions.is_empty() {
+        rows.push(row::with_children(actions).spacing(8).wrap().into());
+    }
+    frame(
+        column::with_children(rows)
+            .spacing(10)
+            .width(Length::Fill)
+            .into(),
+        Color { a: 0.10, ..WARN },
+        Color { a: 0.35, ..WARN },
+        12,
+    )
+}
+
+/// A private-data-free desktop miniature. Render at the original logical
+/// dimensions before scaling, so responsive controls and artwork fit.
 pub(in crate::settings) fn card<'a>(
     widget: Widget,
     size: [f32; 2],
@@ -247,17 +342,18 @@ pub(in crate::settings) fn card_at<'a>(
     scale: f32,
     now: Option<chrono::DateTime<chrono::Local>>,
 ) -> Element<'a, Message> {
+    let _card = crate::widget_style::for_card(widget);
+    let scale = if scale.is_finite() && scale > 0. {
+        scale
+    } else {
+        1.
+    };
     if matches!(
         widget,
         Widget::Calendar | Widget::Devbox | Widget::Music | Widget::Focus
     ) && let Some(recipe) =
         crate::recipes::Kind::from_widget(widget).and_then(|kind| config.recipes.get(kind))
     {
-        let scale = if scale.is_finite() && scale > 0. {
-            scale
-        } else {
-            1.
-        };
         let source = [(size[0] / scale).max(1.), (size[1] / scale).max(1.)];
         return super::sample::thumbnail(
             crate::app::settings_recipe_preview_at(
@@ -272,16 +368,29 @@ pub(in crate::settings) fn card_at<'a>(
             size,
         );
     }
-    if matches!(widget, Widget::Clock | Widget::Weather) {
-        let scale = if scale.is_finite() && scale > 0. {
-            scale
-        } else {
-            1.
-        };
-        let source = crate::widget_presentation::viewport(
-            [size[0] / scale, size[1] / scale],
-            crate::widget_presentation::metrics(widget).natural,
+    let source = crate::widget_presentation::viewport(
+        [size[0] / scale, size[1] / scale],
+        match widget {
+            Widget::Clock | Widget::Weather => crate::widget_presentation::metrics(widget).natural,
+            _ => crate::layout::minimum_size(widget),
+        },
+    );
+    if widget == Widget::Calendar {
+        let sample = crate::app::settings_calendar_preview_at(
+            config,
+            source[1],
+            now.unwrap_or_else(chrono::Local::now),
         );
+        return super::sample::thumbnail(sample.map(|_| Message::Preview), source, size);
+    }
+    if widget == Widget::Devbox {
+        let sample = crate::app::settings_devbox_preview_at(config, source[1]);
+        return super::sample::thumbnail(sample.map(|_| Message::Preview), source, size);
+    }
+    if let Some(card) = super::sample::example_tool(widget, config, source) {
+        return super::sample::thumbnail(card, source, size);
+    }
+    if matches!(widget, Widget::Clock | Widget::Weather) {
         let preview = match (widget, now) {
             (Widget::Clock, Some(now)) => {
                 crate::app::settings_clock_preview_at(config, source, now.naive_local())
@@ -294,11 +403,8 @@ pub(in crate::settings) fn card_at<'a>(
         return super::sample::thumbnail(preview, source, size);
     }
     // At a glance can keep its own background under a widget style.
-    let transparent = if widget == Widget::Glance {
-        !config.glance_panel()
-    } else {
-        widget == Widget::Clock || config.transparent_widgets()
-    };
+    debug_assert_eq!(widget, Widget::Glance);
+    let transparent = !config.glance_panel();
     let palette = if transparent {
         config.wallpaper_palette()
     } else {
@@ -319,7 +425,7 @@ pub(in crate::settings) fn card_at<'a>(
     };
     let background = if transparent {
         Color::TRANSPARENT
-    } else if widget == Widget::Glance && config.appearance.family.is_none() {
+    } else if config.appearance.family.is_none() {
         Color {
             a: if style.contrast_assist {
                 palette
@@ -345,21 +451,10 @@ pub(in crate::settings) fn card_at<'a>(
     let radius = (f32::from(style.corner_radius) * scale)
         .max(0.)
         .min((size[1] / 3.).max(0.));
-    // The same example events as the Calendar page, at the same times.
-    let soon = now.unwrap_or_else(chrono::Local::now);
-    let at = |minutes: i64| {
-        crate::config::time_of_day(
-            &(soon + chrono::Duration::minutes(minutes)),
-            config.clock.format_24h,
-        )
-    };
-    let first_event = format!("{}  Design review", at(9));
-    let second_event = format!("{}  Project planning", at(80));
     let temperature = format!("{:.0}°", config.weather.degrees(21.).round());
     let temperature_line = format!("{temperature} · Partly cloudy");
-    let (title, detail) = match widget {
-        Widget::Clock => ("09:41", "Monday, October 19"),
-        Widget::Glance if config.glance.show_clock => (
+    let (title, detail) = if config.glance.show_clock {
+        (
             "09:41",
             if config.glance.show_weather {
                 temperature_line.as_str()
@@ -370,40 +465,20 @@ pub(in crate::settings) fn card_at<'a>(
             } else {
                 ""
             },
-        ),
-        Widget::Glance if config.glance.show_weather => (temperature.as_str(), "Partly cloudy"),
-        Widget::Glance => ("Today", "10:00 Design review"),
-        Widget::Weather => (temperature.as_str(), "Partly cloudy"),
-        Widget::Calendar => ("Today", first_event.as_str()),
-        Widget::Devbox => ("CPU 26%", "Memory 8.2 / 32 GB"),
-        Widget::Projects => ("Atlas", "main · 2 changes"),
-        Widget::Music => ("Now playing", "Artist · Album"),
-        Widget::Focus => ("25:00", "Focus"),
-        Widget::Notes => ("Notes", "Plan the next release"),
-        Widget::Devices => ("80%", "Headphones"),
-        Widget::Messages => ("Sam Rivera", "Running late"),
-        Widget::Folder => ("Recent files", "Folder"),
-        Widget::Markets => ("AAPL", "Example stock chart"),
-        Widget::Tiles => ("Server", "All systems normal"),
-    };
-    let main_size = if matches!(widget, Widget::Clock | Widget::Glance | Widget::Weather) {
-        (52. * scale).clamp(4., 32.)
+        )
+    } else if config.glance.show_weather {
+        (temperature.as_str(), "Partly cloudy")
     } else {
-        (34. * scale).clamp(4., 18.)
+        ("Today", "10:00 Design review")
     };
+    let main_size = (52. * scale).clamp(4., 32.);
     let secondary_size = (26. * scale).clamp(3.8, 14.);
     let pad = (18. * scale).clamp(1., 12.);
     let font = config
         .theme_roles()
-        .map_or(cosmic::iced::Font::DEFAULT, |r| {
-            if widget == Widget::Clock || widget == Widget::Glance {
-                r.clock
-            } else {
-                r.body
-            }
-        });
+        .map_or(cosmic::iced::Font::DEFAULT, |r| r.clock);
     let gap = (6. * scale).max(1.);
-    let mut used = main_size * 1.25;
+    let used = main_size * 1.25;
     let available = (size[1] - pad * 2.).max(0.);
     let mut content = vec![
         text::body(title.to_string())
@@ -415,41 +490,6 @@ pub(in crate::settings) fn card_at<'a>(
     ];
     if available >= used + gap + secondary_size * 1.25 {
         content.push(line(detail.to_string(), secondary_size, palette.muted));
-        used += gap + secondary_size * 1.25;
-    }
-    // The large scene should read like a desktop, not a collection of empty
-    // blocks. Keep illustrative content bounded and omit it from small tiles.
-    if size[0] >= 130. && size[1] >= 110. {
-        let extra: &[&str] = match widget {
-            Widget::Calendar => &[],
-            Widget::Devbox => &[
-                "Disk       166 / 512 GB",
-                "Network    2.4 MB/s",
-                "Uptime     3h 21m",
-            ],
-            Widget::Projects => &["●  Development server", "Last edited today"],
-            Widget::Notes => &["[ ] Review the details", "[ ] Make something good"],
-            _ => &[],
-        };
-        let extra: Vec<String> = if widget == Widget::Calendar {
-            vec![second_event.clone(), "Tomorrow  Team check-in".into()]
-        } else {
-            extra.iter().map(|line| (*line).to_string()).collect()
-        };
-        // Calendar lines are one list, so no break after the first.
-        let separator = if widget == Widget::Calendar {
-            0.
-        } else {
-            (12. * scale).max(3.)
-        };
-        let room = (available - used - gap - separator).max(0.);
-        let count = (room / (gap + secondary_size * 1.25)).floor() as usize;
-        if count > 0 && !extra.is_empty() {
-            content.push(cosmic::widget::space().height(separator).into());
-            for value in extra.into_iter().take(count) {
-                content.push(line(value, secondary_size, palette.muted));
-            }
-        }
     }
     container(column::with_children(content).spacing(gap))
         .width(size[0].max(1.))
@@ -489,14 +529,21 @@ pub(super) fn schematic_window_with<'a>(
     size: [f32; 2],
     buttons: usize,
 ) -> Element<'a, Message> {
-    window_sample(preview, size, [buttons >= 3, buttons >= 2], false)
+    window_sample(preview, size, [buttons >= 3, buttons >= 2], SampleApp::Files)
 }
 
-fn window_sample<'a>(
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum SampleApp {
+    Files,
+    Notes,
+    Photos,
+}
+
+pub(super) fn window_sample<'a>(
     preview: Preview,
     [width, height]: [f32; 2],
     title_controls: [bool; 2],
-    document: bool,
+    app: SampleApp,
 ) -> Element<'a, Message> {
     let pad = (width * 0.04).clamp(2., 8.);
     let ink = color(preview.on_background);
@@ -509,17 +556,14 @@ fn window_sample<'a>(
             })).into()
     };
     let icon_size = (height * 0.12).clamp(6., 14.) as u16;
-    let mut header = vec![glyph(
-        if document {
-            "text-x-generic-symbolic"
-        } else {
-            "folder-symbolic"
-        },
-        icon_size,
-        title_ink,
-    )];
+    let (name, symbol) = match app {
+        SampleApp::Files => ("Files", "folder-symbolic"),
+        SampleApp::Notes => ("Notes", "text-x-generic-symbolic"),
+        SampleApp::Photos => ("Photos", "image-x-generic-symbolic"),
+    };
+    let mut header = vec![glyph(symbol, icon_size, title_ink)];
     if width >= 86. {
-        header.push(line(if document { "Notes" } else { "Files" }, 10., title_ink));
+        header.push(line(name, 10., title_ink));
     }
     header.push(cosmic::widget::space().width(Length::Fill).into());
     if width >= 105. {
@@ -543,8 +587,16 @@ fn window_sample<'a>(
         .padding([2., pad])
         .width(Length::Fill);
     let mut body = Vec::new();
-    if document {
-        for (fraction, tone) in [(0.52, accent), (0.83, ink), (0.70, ink), (0.42, ink)] {
+    if app == SampleApp::Photos {
+        let h = (height - 22. - 1.3 * pad).clamp(10., 75.);
+        let thumbs = ["halcyon-calm", "halcyon-paper", "halcyon-evening"]
+            .into_iter().filter_map(bundled_handle).map(|image| {
+                super::gallery::cover(image, Length::FillPortion(1), h, 4.)
+            });
+        body.push(row::with_children(thumbs).spacing(5).width(Length::Fill).into());
+    } else if app == SampleApp::Notes {
+        for (fraction, tone) in [(0.52, accent), (0.83, ink), (0.70, ink), (0.42, ink)]
+            .into_iter().take(if height < 54. { 2 } else { 4 }) {
             let tone = Color {
                 a: tone.a * 0.55,
                 ..tone
@@ -610,7 +662,7 @@ fn window_sample<'a>(
             .into(),
     ]);
     container(content)
-        .padding((preview.outline_width as f32).clamp(0., 1.))
+        .padding((preview.outline_width as f32).clamp(0., 3.))
         .width(width.max(1.))
         .height(height.max(1.))
         .clip(true)
@@ -620,7 +672,7 @@ fn window_sample<'a>(
                 icon_color: Some(ink),
                 border: Border {
                     color: color(preview.outline),
-                    width: (preview.outline_width as f32).clamp(0., 1.),
+                    width: (preview.outline_width as f32).clamp(0., 3.),
                     radius: radius.into(),
                 },
                 ..Default::default()
@@ -685,7 +737,7 @@ impl Settings {
             && let Some(name) = editor.profile().and_then(bundled_name)
             && crate::desktop::wallpaper::bundled_name(name).is_some()
         {
-            config.appearance.wallpaper_light = name == "halcyon-paper";
+            config.appearance.wallpaper_light = crate::desktop::wallpaper::bundled_light(name);
         }
         let accent = config.palette().accent;
         let mut bars = preview.bars.clone();
@@ -695,7 +747,20 @@ impl Settings {
                 bar.autohide().known() != Some(&crate::desktop::panels::AutoHide::Always)
             });
         }
-        if let Some(appearance) = &preview.appearance {
+        // Leaving Appearance unchecked keeps the live palettes for both
+        // bars, even when a look changes one bar's layout or opacity.
+        let planned_colors = !current
+            && editor.included(Domain::Appearance)
+            && editor
+                .profile()
+                .is_some_and(|look| look.has(Domain::Appearance));
+        let installed = self.desktop.islands.installation.installed();
+        let bar_style = if !planned_colors {
+            super::desktop::paint::Bars::current(&config, installed, self.desktop.bar_colors)
+        } else {
+            super::desktop::paint::Bars::new(&config, installed)
+        };
+        if planned_colors && let Some(appearance) = &preview.appearance {
             for bar in &mut bars {
                 use crate::desktop::panels::Background as BarBackground;
                 let variant = match bar.background().known() {
@@ -708,7 +773,16 @@ impl Settings {
                 bar.set_background(BarBackground::Color([c.red, c.green, c.blue]));
             }
         }
-        let layout = scene_geometry(self.placement.preview_snapshot().clone(), &config);
+        let mut snapshot = self.placement.preview_snapshot().clone();
+        let layout = if !current && editor.signature_selected() {
+            let area = editor.signature_area(&snapshot, false);
+            snapshot.screen = area.size;
+            let mut projected = scene_geometry(snapshot, &config);
+            area.preview(&mut projected);
+            projected
+        } else {
+            scene_geometry(snapshot, &config)
+        };
         let screen_size = layout.screen;
         // An active COSMIC window shows the planned window colors and its
         // outline, which a theme now coordinates too.
@@ -844,7 +918,6 @@ impl Settings {
                 background,
             ];
             let bar_refs: Vec<&crate::desktop::panels::PanelDraft> = bars.iter().collect();
-            let insets = super::desktop::preview::edge_insets(&bar_refs, scale);
             let widget_areas: Vec<looks::Rect> = layout
                 .widgets
                 .iter()
@@ -858,15 +931,25 @@ impl Settings {
                     )
                 })
                 .collect();
+            let bar_scale = super::desktop::preview::bar_scale(
+                &bar_refs,
+                screen,
+                scale,
+                widget_areas.iter().copied(),
+            );
+            let insets = super::desktop::preview::edge_insets(&bar_refs, bar_scale);
             layers.extend(glass_layer(picture, &config, &layout, screen));
             let mut icon_area = None;
             let mut window_area = None;
             if looks {
                 layers.extend(looks::weather_layers(&config.rain, screen));
-                if let Some(icons) = preview
-                    .desktop_icons
-                    .as_ref()
-                    .and_then(|draft| draft.config().known().copied())
+                // Starter themes leave desktop files and icon placement alone.
+                // Match Home instead of inventing a folder and a document in Review.
+                if !self.previewing_starter_theme()
+                    && let Some(icons) = preview
+                        .desktop_icons
+                        .as_ref()
+                        .and_then(|draft| draft.config().known().copied())
                 {
                     // The Projects folder in the look's folder tint.
                     let folder = preview
@@ -975,6 +1058,7 @@ impl Settings {
             let mut avoid = widget_areas.clone();
             avoid.extend(icon_area);
             if looks
+                && (!self.previewing_starter_theme() || self.sample_windows)
                 && let Some((pair, area)) = looks::window_pair(
                     &preview,
                     insets,
@@ -987,17 +1071,20 @@ impl Settings {
                 layers.push(pair);
                 window_area = Some(area);
             }
-            layers.extend(super::desktop::preview::bars_on_output(
-                self.desktop.islands.installation.installed(),
-                bars.iter().collect(),
-                &editor.installed.applets,
-                None,
-                screen,
-                scale,
-                accent,
-                &|kind| own(Page::of_bar(kind)).then_some(Message::OpenBar(kind)),
-                self.placement.display.as_deref().unwrap_or(""),
-            ));
+            layers.extend(
+                super::desktop::preview::bars_on_output(
+                    bar_style,
+                    bar_refs.clone(),
+                    &self.desktop.catalog,
+                    None,
+                    screen,
+                    bar_scale,
+                    accent,
+                    &|kind| own(Page::of_bar(kind)).then_some(Message::OpenBar(kind)),
+                    self.placement.display.as_deref().unwrap_or(""),
+                )
+                .layers,
+            );
             if let Some(domain) = highlight {
                 let ring = self.settings_accent();
                 let bands = super::desktop::preview::bar_bands(
@@ -1005,7 +1092,7 @@ impl Settings {
                     &self.desktop.catalog,
                     &bar_refs,
                     screen,
-                    scale,
+                    bar_scale,
                 );
                 for area in looks::part_areas(
                     domain,
@@ -1065,7 +1152,8 @@ impl Settings {
         // Family specimens stay legible while the actual selection's backdrop
         // is loading or changing. The larger preview uses the planned desktop.
         if let Some(family) = crate::desktop::profiles::themes::family(&preset.profile) {
-            config.appearance.wallpaper_light = family == crate::desktop_theme::Family::Paper;
+            config.appearance.wallpaper_light = bundled_name(&preset.profile)
+                .map_or_else(|| family.light(), crate::desktop::wallpaper::bundled_light);
         }
         config
     }
@@ -1195,7 +1283,7 @@ impl Settings {
                         bar_fill.r, bar_fill.g, bar_fill.b,
                     ]));
                     let rendered = super::desktop::preview::bars(
-                        installed,
+                        super::desktop::paint::Bars::new(&config, installed),
                         vec![&draft],
                         applets,
                         None,
@@ -1285,30 +1373,87 @@ impl Settings {
 
     pub(super) fn preset_tile<'a>(&'a self, preset: &'a Preset) -> Element<'a, Message> {
         let selected = *self.profiles.selection() == Selection::Preset(preset.id);
+        if preset.id == crate::desktop::profiles::SIGNATURE
+            && self.page == Page::DesktopProfiles
+            && let Some(art) = bundled_name(&preset.profile).and_then(bundled_handle)
+        {
+            let missing = self.profiles.picture_missing(preset.id);
+            let note = if missing {
+                PICTURE_MISSING
+            } else if self.profiles.last_applied() == Some(Selection::Preset(preset.id)) {
+                "Last applied"
+            } else {
+                "Crystal glass and lilac accents"
+            };
+            let width = self.content_width() - 6.;
+            let picture = super::gallery::postcard(
+                preset,
+                art,
+                width,
+                (width * 0.16).clamp(96., 158.),
+                missing,
+                Some(note),
+            );
+            return button::custom(picture)
+                .name(format!("Preview {}", preset.profile.name))
+                .description(note)
+                .id(cosmic::widget::Id::new(format!("preset-{}", preset.id)))
+                .class(tile_style(selected, self.settings_accent()))
+                .selected(selected)
+                .padding(2)
+                .width(Length::Fill)
+                .on_press(edit(Edit::Select(Selection::Preset(preset.id))))
+                .into();
+        }
+        // On a short page keep a pair of complete alternatives under the
+        // featured look. Leave the full artwork intact beside its caption.
+        let compact = self.page == Page::DesktopProfiles
+            && self.window.height > 0.
+            && self.window.height < 720.
+            && crate::desktop::profiles::STARTER_THEMES.contains(&preset.id);
+        const CAPTION_GAP: f32 = 10.;
+        const CAPTION_WIDTH: f32 = 124.;
+        let inner_width = self.tile_width() - 24.;
+        let image_width = if compact {
+            // Leave room for “Racing Orange” and its caption even at the
+            // four-column breakpoint. Contain keeps the whole cover visible.
+            (inner_width / 2.).min((inner_width - CAPTION_GAP - CAPTION_WIDTH).max(80.))
+        } else {
+            inner_width
+        };
         let thumbnail = self.preset_thumbnail(
             preset,
             if self.page == Page::Themes {
                 76.
             } else {
-                ((self.tile_width() - 24.) * 9. / 16.).round()
+                (image_width * 9. / 16.).round()
             },
         );
-        let mut parts = vec![
-            thumbnail.into(),
-            row::with_children(vec![
-                container(line(
-                    preset.profile.name.clone(),
-                    if self.page == Page::Themes { 15. } else { 20. },
-                    FG,
-                ))
-                .width(Length::Fill)
-                .into(),
-                label(if selected { "✓" } else { "" }, 12., self.settings_accent()),
-            ])
+        let mut title = row::with_children(Vec::with_capacity(3))
+            .push(
+                container(
+                    text::body(preset.profile.name.clone())
+                        .size(if self.page == Page::Themes || compact {
+                            15
+                        } else {
+                            17
+                        })
+                        .font(cosmic::font::semibold()),
+                )
+                .width(Length::Fill),
+            )
             .spacing(6)
-            .align_y(Alignment::Center)
-            .into(),
-        ];
+            .align_y(Alignment::Center);
+        if selected {
+            title = title.push(label("✓", 14., self.settings_accent()));
+        } else if !compact
+            && self.page != Page::Themes
+            && crate::desktop::profiles::STARTER_THEMES.contains(&preset.id)
+            && let Some(colors) = super::gallery::starter_palette(preset)
+        {
+            title = title.push(super::gallery::palette_dots(colors, 13));
+        }
+        let mut parts = vec![title.into()];
         if self.page != Page::Themes {
             // The look applied last says so instead of its occasion, and
             // one whose picture isn't installed says that.
@@ -1321,7 +1466,29 @@ impl Settings {
                 label(crate::desktop::profiles::occasion(preset.id), 13., MUTED)
             });
         }
-        button::custom(column::with_children(parts).spacing(8))
+        let body: Element<'a, Message> = if compact {
+            if let Some(colors) = super::gallery::starter_palette(preset) {
+                parts.push(super::gallery::palette_dots(colors, 11));
+            }
+            row::with_children(vec![
+                container(thumbnail)
+                    .width(image_width)
+                    .height((inner_width / 2. * 9. / 16.).round())
+                    .align_y(Alignment::Center)
+                    .into(),
+                column::with_children(parts)
+                    .spacing(4)
+                    .width(Length::Fill)
+                    .into(),
+            ])
+            .spacing(CAPTION_GAP)
+            .align_y(Alignment::Center)
+            .into()
+        } else {
+            parts.insert(0, thumbnail);
+            column::with_children(parts).spacing(8).into()
+        };
+        button::custom(body)
             .id(cosmic::widget::Id::new(format!("preset-{}", preset.id)))
             .class(tile_style(selected, self.settings_accent()))
             .selected(selected)
@@ -1583,8 +1750,12 @@ impl Settings {
             )))
             .on_press(edit(Edit::StyleMenu(id.clone())))
             .apply(|control| super::tip::tip(control, "Manage saved style"));
+        let identity = match &entry.profile {
+            Ok(profile) => library::identity(profile, self.settings_accent()),
+            Err(_) => label(name.to_owned(), 16., FG),
+        };
         let mut rows = vec![split(
-            label(name.to_owned(), 16., FG),
+            identity,
             row::with_children(vec![apply.into(), more.into()])
                 .spacing(6)
                 .into(),
@@ -1635,6 +1806,141 @@ impl Settings {
                 if crate::desktop::profiles::STARTER_THEMES.contains(id))
     }
 
+    fn cover_choices(
+        &self,
+        layout: crate::settings::profiles::signature::Arrangement,
+        area: crate::settings::profiles::signature::Area,
+    ) -> Element<'_, Message> {
+        let editor = &self.profiles;
+        let current = self.placement.preview_snapshot();
+        let mine = !editor.signature_selected() && !editor.cover_bars_selected();
+        let matching = editor.matches_cover();
+        let accent = self.settings_accent();
+        let original = current
+            .widgets
+            .iter()
+            .filter(|g| Widget::parse(&g.key).is_some_and(|w| self.config.widget_visible(w)))
+            .map(|g| (g.position, g.size));
+        let proposed = layout.placements(area.size).unwrap_or_default();
+        let buttons = [
+            super::choices::illustrated(
+                "Keep my layout",
+                "cover-keep",
+                mine,
+                (!mine).then(|| edit(Edit::MatchCover(None))),
+                layout_picture(current.screen, original, accent, false),
+                Length::Fill,
+                true,
+            ),
+            super::choices::illustrated(
+                "Match cover",
+                "cover-match",
+                matching,
+                (!matching && !proposed.is_empty())
+                    .then(|| edit(Edit::MatchCover(Some(area.size)))),
+                layout_picture(
+                    area.size,
+                    proposed.into_iter().map(|(_, p, s)| (p, s)),
+                    accent,
+                    editor.offers_cover_islands(),
+                ),
+                Length::Fill,
+                true,
+            ),
+        ];
+        row::with_children(buttons).spacing(8).into()
+    }
+
+    /// Setting a shape is reversible with the look. Replacing the session's
+    /// panel is independent and always requires an explicit decision.
+    fn look_panel_step(&self) -> Option<Element<'_, Message>> {
+        if !self
+            .profiles
+            .plan()?
+            .domains
+            .iter()
+            .any(|part| part.needs_islands)
+        {
+            return None;
+        }
+        let caption = match self.panel_host() {
+            Host::Running => return None,
+            Host::Switch => "Islands is off. Your groups will be saved.",
+            Host::Restoring => "COSMIC starts next time. Your Islands layout stays saved.",
+            Host::SignIn => "Your floating groups will appear at the next sign-in.",
+            Host::Checking => "Checking whether the Islands panel is available…",
+            Host::Switching => "Preparing the panel for your next sign-in…",
+            Host::Unavailable(_) if !self.profiles.islands() => {
+                "Without Islands, your panel keeps its standard shape."
+            }
+            Host::Failed(_) | Host::Unavailable(_) => "Your saved groups need the Islands panel.",
+        };
+        Some(split(
+            label(caption, 12., MUTED),
+            button::text("Panel setup")
+                .id("review-islands-setup".into())
+                .on_press(Message::SearchResult(
+                    crate::settings::navigation::ISLANDS_PANEL,
+                ))
+                .into(),
+        ))
+    }
+
+    /// Keep prerequisites visible even when the Islands panel also needs
+    /// attention. These shortcuts leave the review open and never add accounts
+    /// or pick a city on the user's behalf.
+    fn cover_widget_step(&self) -> Option<Element<'_, Message>> {
+        use crate::settings::wizard::follow_up::Task;
+        if !self.profiles.signature_selected() {
+            return None;
+        }
+        let layout = self.profiles.arrangement()?;
+        let widgets = layout.widgets();
+        let setup = if widgets.contains(&Widget::Weather) && self.config.location.is_none() {
+            Some((
+                "Weather needs a city for your forecast.",
+                Task::Weather.action(),
+                "review-weather-city",
+                Message::SearchResult(crate::settings::navigation::WEATHER_LOCATION),
+            ))
+        } else if widgets.contains(&Widget::Calendar) && !self.calendar.connection.connected() {
+            Some((
+                "Connect a calendar to see your events.",
+                Task::Calendar.action(),
+                "review-calendar",
+                Message::Page(Page::Calendar),
+            ))
+        } else {
+            None
+        };
+        let hint = if self.config.multi_monitor() {
+            "Replaces the layout on all saved displays. Undo restores it."
+        } else if !self.config.widgets_visible {
+            "Widgets stay hidden. You can show them after applying."
+        } else if self.widgets_stopped() {
+            "Widgets are stopped. You can start them after applying."
+        } else if let Some((explanation, ..)) = setup {
+            explanation
+        } else if widgets.contains(&Widget::Music) {
+            "Music appears when a track is loaded."
+        } else {
+            return None;
+        };
+        let hint = label(hint, 12., MUTED);
+        Some(if let Some((_, title, id, message)) = setup {
+            split(
+                hint,
+                button::text(title)
+                    .id(id.into())
+                    .padding([2, 0])
+                    .on_press(message)
+                    .into(),
+            )
+        } else {
+            hint
+        })
+    }
+
     /// The selection: miniature, name and actions, parts to include, what
     /// blocks it, missing components and (on demand) every change.
     fn selection_scene(&self) -> Element<'_, Message> {
@@ -1643,9 +1949,23 @@ impl Settings {
         let looks = self.page == Page::DesktopProfiles;
         // Leave room for navigation, the setup title, comparison controls,
         // caption and fixed actions in the minimum-height native window.
+        let panel_step = self.look_panel_step();
+        let widget_step = self.cover_widget_step();
+        let reserved = if looks && self.previewing_starter_theme() {
+            // Reserve the layout picker and caption above the action bar.
+            match (panel_step.is_some(), widget_step.is_some()) {
+                (true, true) => 425.,
+                (true, false) => 397.,
+                (false, _) => 376.,
+            }
+        } else if looks {
+            430.
+        } else {
+            390.
+        };
         let height = self
             .stage_height()
-            .min((self.window.height - if looks { 430. } else { 390. }).max(160.));
+            .min((self.window.height - reserved).max(160.));
         let now = editor.showing_now();
         let mut content = Vec::new();
         let choices = row::with_children(vec![
@@ -1670,7 +1990,16 @@ impl Settings {
         ])
         .spacing(6)
         .into();
-        content.push(choices);
+        if looks
+            && self.previewing_starter_theme()
+            && editor
+                .preview()
+                .is_some_and(|preview| preview.appearance.is_some())
+        {
+            content.push(split(choices, self.sample_windows_button()));
+        } else {
+            content.push(choices);
+        }
         let shown = editor.preview().map(|preview| {
             if now {
                 comparison_current(preview, editor.plan())
@@ -1703,12 +2032,43 @@ impl Settings {
                     .into(),
             );
             if looks && self.previewing_starter_theme() {
-                content.push(label(
-                    "Choose Now to compare with your desktop. Your widgets, dock and panel keep their layout.",
-                    12.,
-                    MUTED,
-                ));
-                return column::with_children(content).spacing(12).into();
+                let matching = editor.profile().and_then(|p| self.review_layout(p));
+                if let Some((layout, area)) = matching {
+                    content.push(self.cover_choices(layout, area));
+                }
+                if panel_step.is_some() || widget_step.is_some() {
+                    content.extend(panel_step);
+                    content.extend(widget_step);
+                } else if editor.signature_selected() {
+                    content.push(label(
+                        "Only the selected parts change. Undo restores your layout.",
+                        12.,
+                        MUTED,
+                    ));
+                } else if editor.cover_bars_selected() {
+                    content.push(label(
+                        "Your widgets, apps and screen edges stay in place.",
+                        12.,
+                        MUTED,
+                    ));
+                } else if let Some((layout, _)) = matching {
+                    let names = layout.names(" & ");
+                    let description = if editor.offers_cover_islands() {
+                        format!("{names} · Floating bars with centered Islands")
+                    } else if editor.offers_cover_bars() {
+                        format!("{names} · Floating bars")
+                    } else {
+                        names
+                    };
+                    content.push(label(format!("Cover · {description}"), 12., MUTED));
+                } else {
+                    content.push(label(
+                        "Your widgets, dock and panel stay in place. Select Now to compare.",
+                        12.,
+                        MUTED,
+                    ));
+                }
+                return column::with_children(content).spacing(8).into();
             }
             if looks && let (Some(preview), Some(profile)) = (&shown, editor.profile()) {
                 let config = preview
@@ -1757,15 +2117,16 @@ impl Settings {
                     .collect();
                 content.push(label(
                     if now {
-                        "Your desktop now. Release or choose With this look to compare.".to_string()
+                        "Your current desktop. Release or select With this look to compare."
+                            .to_string()
                     } else if kept.is_empty() {
                         format!(
-                            "Everything here comes from {}. Outlined: set by the look. Press and hold the picture to see your desktop now.",
+                            "Outlined items come from {}. Hold the preview to see your desktop.",
                             profile.name
                         )
                     } else {
                         format!(
-                            "Kept as on your desktop now: {}. Press and hold the picture to compare.",
+                            "Unchanged · {}. Hold the preview to compare.",
                             kept.join(", ")
                         )
                     },
@@ -2059,26 +2420,7 @@ impl Settings {
             12.,
             MUTED,
         ));
-        // A built-in picture that isn't installed: the same job as Get
-        // more pictures on Wallpaper brings it, then the look applies with it.
-        let picture_missing = match selection {
-            Selection::Preset(id) => editor.picture_missing(id),
-            _ => bundled_name(profile).is_some_and(|name| {
-                !crate::desktop::wallpaper::bundled_path(&editor.bundled_dir(), name).is_file()
-            }),
-        };
-        if picture_missing {
-            items.push(banner(
-                crate::desktop::profiles::PICTURE_NOT_INSTALLED.to_string(),
-                WARN,
-                vec![
-                    button::standard("Get the pictures")
-                        .id(cosmic::widget::Id::new("look-get-pictures"))
-                        .on_press_maybe((writable && !self.busy).then_some(Message::GetPictures))
-                        .into(),
-                ],
-            ));
-        }
+        let mut review = self.plan_attention();
 
         if editor.mix.is_none()
             && let Some(origin) = &profile.composition
@@ -2160,14 +2502,16 @@ impl Settings {
             } else if !self.desktop.islands.installation.installed() {
                 "The standard panel is used until Islands is installed and enabled."
             } else if preview_panel.and_then(|p| p.islands().known().cloned()).is_some_and(|s| !s.enabled) {
-                "This panel stays standard; the arrangement is saved for when you turn Islands on."
+                "The panel stays standard. Your arrangement is saved for later."
             } else {
-                "Islands come on with Panel. Your applets and display-specific arrangements are kept."
+                "Your applets and display-specific arrangements stay in place."
             }, 12., MUTED));
         }
-        let mut review = Vec::new();
         if !profile.appearance_only {
             review.push(self.parts(profile, accent));
+        }
+        if !self.previewing_starter_theme() || !self.scene_open() {
+            review.extend(self.look_panel_step());
         }
         review.extend(self.plan_states());
         review.extend(items);
@@ -2206,7 +2550,33 @@ impl Settings {
         )
     }
 
-    /// Only actual capture domains are offered. Counts and restrictions come
+    fn review_layout(
+        &self,
+        profile: &crate::desktop::profiles::Profile,
+    ) -> Option<(
+        crate::settings::profiles::signature::Arrangement,
+        crate::settings::profiles::signature::Area,
+    )> {
+        let layout = self.profiles.arrangement()?;
+        let area = self
+            .profiles
+            .signature_area(self.placement.preview_snapshot(), true);
+        (layout.fits(area) || profile.has(Domain::WidgetLayout)).then_some((layout, area))
+    }
+
+    fn parts_count(&self, profile: &crate::desktop::profiles::Profile) -> (usize, usize) {
+        let editor = &self.profiles;
+        let domains = profile.domains();
+        let selected = domains.iter().filter(|d| editor.included(**d)).count();
+        let layout = !profile.has(Domain::WidgetLayout) && self.review_layout(profile).is_some();
+        let bars = editor.offers_cover_bars();
+        (
+            selected + usize::from(bars && editor.cover_bars_selected()),
+            domains.len() + usize::from(layout) + usize::from(bars),
+        )
+    }
+
+    /// Selected themes also offer an opt-in widget layout. Counts and restrictions come
     /// from the same plan that gates Apply; an omitted domain stays untouched.
     /// Each part is a chip with what the look sets in it; pointing at one
     /// rings that part in the preview.
@@ -2217,36 +2587,45 @@ impl Settings {
     ) -> Element<'a, Message> {
         let editor = &self.profiles;
         let plan = editor.plan();
-        let domains = profile.domains();
-        let on_count = domains.iter().filter(|d| editor.included(**d)).count();
+        let arrangement = self.review_layout(profile);
+        let optional = arrangement.is_some();
+        let mut domains = profile.domains();
+        let (on_count, total) = self.parts_count(profile);
+        if optional && !profile.has(Domain::WidgetLayout) {
+            domains.push(Domain::WidgetLayout);
+        }
         let mut rows = vec![
             row::with_children(vec![
                 container(self.help(
                     "setup-include",
                     "Parts to apply",
-                    "Turn off a part to keep it as it is on your desktop now. The preview and Apply change only the parts that are on.",
+                    "Only selected parts change. Turn a part off to keep its current settings.",
                 ))
                 .width(Length::Fill)
                 .into(),
-                label(format!("{on_count} of {}", domains.len()), 12., MUTED),
+                label(format!("{on_count} of {total}"), 12., MUTED),
             ])
             .align_y(Alignment::Center)
             .into(),
         ];
-        if !self.previewing_starter_theme() {
+        let shortcuts = looks::part_choices(&domains, editor.installed.constellations);
+        if self.page == Page::DesktopProfiles
+            && self.previewing_starter_theme()
+            && editor.installed.constellations
+            && profile.has(Domain::Appearance)
+            && profile.has(Domain::Wallpaper)
+            && let Selection::Preset(id) = editor.selection()
+            && let Some(preset) = editor.presets().iter().find(|p| p.id == *id)
+        {
+            rows.insert(0, self.constellation_choices(preset));
+        } else if !self.previewing_starter_theme() && shortcuts.len() > 1 {
             use crate::settings::profiles::Parts;
-            let offers_constellation = editor.installed.constellations
-                && domains
+            let choices = shortcuts.into_iter();
+            let current = choices.clone().find(|choice| {
+                domains
                     .iter()
-                    .any(|domain| !Parts::KeepConstellation.includes(*domain))
-                && domains
-                    .iter()
-                    .any(|domain| Parts::KeepConstellation.includes(*domain));
-            let choices = Parts::ALL
-                .into_iter()
-                .filter(|choice| *choice != Parts::KeepConstellation || offers_constellation);
-            let current =
-                looks::matching_parts(profile, choices.clone(), |domain| editor.included(domain));
+                    .all(|d| choice.includes(*d) == editor.included(*d))
+            });
             rows.push(
                 row::with_children(
                     choices
@@ -2282,25 +2661,21 @@ impl Settings {
         // On a short window each chip is one line, so every part shows
         // without scrolling.
         let short = self.window.height > 0. && self.window.height < 760.;
+        let paired = short && optional && editor.offers_cover_bars();
+        let mut layout_buttons = Vec::new();
         let mut chips = Vec::new();
-        for domain in domains {
-            let on = editor.included(domain);
-            let part = plan.and_then(|plan| plan.domains.iter().find(|p| p.domain == domain));
-            let blocked = on && part.is_some_and(|part| !part.blocked.is_empty());
-            let note = if on {
-                looks::part_note(profile, domain)
-            } else {
-                "Keeps yours".to_string()
-            };
-            let chip = button::custom(
+        let make_chip = |title: &'static str, symbol: &'static str, note: String, on, blocked| {
+            let compact = paired && note.is_empty();
+            button::custom(
                 row::with_children(vec![
-                    icon::from_name(looks::part_icon(domain))
-                        .size(18)
-                        .icon()
-                        .into(),
-                    if short {
+                    icon::from_name(symbol).size(18).icon().into(),
+                    if note.is_empty() {
+                        container(label(title, 13., if on { FG } else { MUTED }))
+                            .width(Length::Fill)
+                            .into()
+                    } else if short {
                         row::with_children(vec![
-                            label(domain.title(), 13., if on { FG } else { MUTED }),
+                            label(title, 13., if on { FG } else { MUTED }),
                             container(super::desktop::line(
                                 note,
                                 11.,
@@ -2315,7 +2690,7 @@ impl Settings {
                         .into()
                     } else {
                         column::with_children(vec![
-                            label(domain.title(), 13., if on { FG } else { MUTED }),
+                            label(title, 13., if on { FG } else { MUTED }),
                             super::desktop::line(note, 11., if blocked { WARN } else { MUTED }),
                         ])
                         .spacing(1)
@@ -2335,29 +2710,128 @@ impl Settings {
                         .into()
                     },
                 ])
-                .spacing(10)
+                .spacing(if compact { 6 } else { 10 })
                 .align_y(Alignment::Center),
             )
-            .class(tile_style(on, accent))
+            .class(nav_style(on, accent))
             .selected(on)
-            .padding(if short { [5, 10] } else { [6, 10] })
+            .padding(if compact {
+                [5, 7]
+            } else if short {
+                [5, 10]
+            } else {
+                [6, 10]
+            })
             .width(Length::Fill)
+        };
+        for domain in domains {
+            let matching = arrangement.filter(|_| domain == Domain::WidgetLayout);
+            let on = profile.has(domain) && editor.included(domain);
+            let part = plan.and_then(|plan| plan.domains.iter().find(|p| p.domain == domain));
+            let blocked = on && part.is_some_and(|part| !part.blocked.is_empty());
+            let note = if let Some((layout, _)) = matching {
+                if short {
+                    layout.names(", ")
+                } else if on {
+                    format!("Replaces layout with {}", layout.names(" & "))
+                } else {
+                    format!("Optional · {}", layout.names(" & "))
+                }
+            } else if on && part.is_some_and(|p| p.center_panel) {
+                "Centered Islands".to_owned()
+            } else if on && part.is_some_and(|p| p.keeps_islands) {
+                "Keeps your groups".to_owned()
+            } else if on && part.is_some_and(|p| p.recheck_components) {
+                if matches!(domain, Domain::Panel | Domain::Dock) {
+                    "Keeps your applets".into()
+                } else {
+                    "Available parts only".into()
+                }
+            } else if on {
+                looks::part_note(profile, domain)
+            } else {
+                "Keeps yours".to_string()
+            };
+            let pair_widget = paired && matching.is_some() && !blocked;
+            let chip = make_chip(
+                if pair_widget {
+                    "Widgets"
+                } else {
+                    domain.title()
+                },
+                looks::part_icon(domain),
+                if pair_widget { String::new() } else { note },
+                on,
+                blocked,
+            )
             .id(cosmic::widget::Id::new(format!(
                 "setup-include-{}",
                 format!("{domain:?}").to_lowercase()
             )))
-            .name(format!(
-                "{}: {}",
-                domain.title(),
-                if on { "applies" } else { "keeps yours" }
-            ))
-            .on_press(edit(Edit::Include(domain, !on)));
-            chips.push(
-                cosmic::widget::mouse_area(chip)
-                    .on_enter(edit(Edit::Highlight(Some(domain))))
-                    .on_exit(edit(Edit::Highlight(None)))
-                    .into(),
+            .name(if let Some((layout, _)) = matching {
+                if on {
+                    "Widget layout, selected. Keep my current layout instead".to_string()
+                } else {
+                    format!(
+                        "Widget layout, optional. Replace my layout with {}",
+                        layout.names(" and ")
+                    )
+                }
+            } else if part.is_some_and(|p| p.center_panel) {
+                "Panel, selected. Applies colors and centers Islands".to_string()
+            } else if part.is_some_and(|p| p.keeps_islands) {
+                format!("{}, selected. Keeps your groups", domain.title())
+            } else {
+                format!(
+                    "{}: {}",
+                    domain.title(),
+                    if on { "applies" } else { "keeps yours" }
+                )
+            })
+            .on_press(edit(if let Some((_, area)) = matching {
+                Edit::SignatureLayout((!on).then_some(area.size))
+            } else {
+                Edit::Include(domain, !on)
+            }));
+            let chip = cosmic::widget::mouse_area(chip)
+                .on_enter(edit(Edit::Highlight(Some(domain))))
+                .on_exit(edit(Edit::Highlight(None)))
+                .into();
+            if pair_widget {
+                layout_buttons.push(chip);
+            } else {
+                chips.push(chip);
+            }
+        }
+        if editor.offers_cover_bars() {
+            let on = editor.cover_bars_selected();
+            let note = if !layout_buttons.is_empty() {
+                ""
+            } else if editor.offers_cover_islands() && (!on || editor.centers_panel()) {
+                "Floating · Centered Islands"
+            } else {
+                "Floating"
+            };
+            layout_buttons.push(
+                make_chip(
+                    "Bar shapes",
+                    "video-display-symbolic",
+                    note.into(),
+                    on,
+                    false,
+                )
+                .id("setup-include-bar-shapes".into())
+                .name(if on {
+                    "Bar shapes, selected. Restore my bar shapes"
+                } else {
+                    "Use the cover’s floating bars"
+                })
+                .on_press(edit(Edit::CoverBars(!on)))
+                .into(),
             );
+        }
+        if !layout_buttons.is_empty() {
+            chips.push(row::with_children(layout_buttons).spacing(6).into());
         }
         rows.push(
             column::with_children(chips)
@@ -2375,21 +2849,46 @@ impl Settings {
 
     /// Blockers, overlapping drafts, a stale preview and missing components
     /// stay visible; every change is listed on demand.
-    pub(super) fn plan_states(&self) -> Vec<Element<'_, Message>> {
+    fn plan_attention(&self) -> Vec<Element<'_, Message>> {
         let editor = &self.profiles;
         let mut items = Vec::new();
         let Some(plan) = editor.plan() else {
             return Vec::new();
         };
         if editor.stale() {
-            items.push(banner(
+            items.push(review_warning(
                 "Review the current changes before applying.",
-                WARN,
                 vec![
                     button::standard("Review changes")
                         .on_press(edit(Edit::Replan))
                         .into(),
                 ],
+            ));
+        }
+        // A saved look still names its missing picture, so its existing
+        // blocker can offer both actions. A preset can keep the wallpaper
+        // without a blocker and still needs a way to check again.
+        let picture_missing = match editor.selection() {
+            Selection::Preset(id) => editor.picture_missing(id),
+            _ => editor.profile().and_then(bundled_name).is_some_and(|name| {
+                !crate::desktop::wallpaper::bundled_present(&editor.bundled_dir(), name)
+            }),
+        };
+        let blocked_picture = picture_missing
+            && plan
+                .domains
+                .iter()
+                .any(|part| part.domain == Domain::Wallpaper && !part.blocked.is_empty());
+        let check_pictures = || {
+            button::standard("Check again")
+                .id(cosmic::widget::Id::new("look-get-pictures"))
+                .on_press_maybe((editor.writable() && !self.busy).then_some(Message::CheckPictures))
+                .into()
+        };
+        if picture_missing && !blocked_picture {
+            items.push(review_warning(
+                crate::desktop::profiles::PICTURE_NOT_INSTALLED,
+                vec![check_pictures()],
             ));
         }
         let blocked = plan.blocking_reasons();
@@ -2399,18 +2898,23 @@ impl Settings {
             let mut actions: Vec<Element<'_, Message>> = Vec::new();
             // A vertical bar over Islands: one explicit choice turns
             // Islands off for that bar and applies the look.
-            if plan.blocking.is_empty()
-                && plan
+            if plan.only_islands_conflicts() {
+                let mut sides = plan
                     .domains
                     .iter()
-                    .filter(|part| !part.blocked.is_empty())
-                    .all(|part| part.islands_conflict)
-            {
+                    .filter(|part| part.islands_conflict)
+                    .map(|part| part.domain);
+                let action = match (sides.next(), sides.next()) {
+                    (Some(Domain::Panel), None) => "Apply with a side panel",
+                    (Some(Domain::Dock), None) => "Apply with a side dock",
+                    _ => "Apply with side bars",
+                };
                 actions.push(
-                    button::suggested(format!("Turn off Islands and apply {}", plan.name))
+                    button::suggested(action)
                         .id(cosmic::widget::Id::new("looks-islands-off"))
                         .on_press_maybe(
-                            (!self.native_busy).then_some(edit(Edit::ApplyWithoutIslands)),
+                            (!self.native_busy && editor.can_apply_with_side_bars())
+                                .then_some(edit(Edit::ApplyWithoutIslands)),
                         )
                         .into(),
                 );
@@ -2420,20 +2924,68 @@ impl Settings {
                     .iter()
                     .filter(|part| !part.blocked.is_empty() && others)
                     .map(|part| {
-                        button::standard(format!("Leave out {}", part.domain.title()))
+                        let title = match part.domain {
+                            Domain::Panel if part.islands_conflict => "Keep my panel".into(),
+                            Domain::Dock if part.islands_conflict => "Keep my dock".into(),
+                            _ => format!("Leave out {}", part.domain.title()),
+                        };
+                        button::standard(title)
+                            .id(cosmic::widget::Id::new(format!(
+                                "look-leave-out-{}",
+                                part.domain.key()
+                            )))
                             .on_press(edit(Edit::Include(part.domain, false)))
                             .into()
                     }),
             );
-            items.push(banner(reasons(&blocked), WARN, actions));
+            if blocked_picture {
+                actions.push(check_pictures());
+            }
+            items.push(review_warning(reasons(&blocked), actions));
         }
+        items
+    }
+
+    fn plan_states(&self) -> Vec<Element<'_, Message>> {
+        let editor = &self.profiles;
+        let Some(plan) = editor.plan() else {
+            return Vec::new();
+        };
+        let mut items = Vec::new();
         let warnings: Vec<String> = plan
             .domains
             .iter()
             .flat_map(|part| part.warnings.iter().cloned())
             .collect();
-        // One line for missing components; the rest is in details.
-        if let Some(first) = warnings.first() {
+        // Don't clip names of missing fonts, icon packs or applets. After
+        // installing them, recheck this same selection without reopening it.
+        if plan.domains.iter().any(|part| part.recheck_components) {
+            let mut rows = vec![
+                split(
+                    label("Unavailable here", 13., FG),
+                    button::text("Check again")
+                        .id("look-check-components".into())
+                        .on_press_maybe(
+                            (!self.native_busy && !editor.busy())
+                                .then_some(edit(Edit::CheckComponents)),
+                        )
+                        .into(),
+                ),
+                label(reasons(&warnings), 12., MUTED),
+            ];
+            if plan.domains.iter().any(|part| part.missing_icon_theme) {
+                rows.push(
+                    button::text("Find icon packs")
+                        .id("look-find-icons".into())
+                        .padding([3, 0])
+                        .on_press(Message::SearchResult(
+                            crate::settings::navigation::GET_MORE_ICONS,
+                        ))
+                        .into(),
+                );
+            }
+            items.push(section(rows));
+        } else if let Some(first) = warnings.first() {
             let mut parts = vec![
                 container(line(first.clone(), 12., WARN))
                     .width(Length::Fill)
@@ -2449,7 +3001,7 @@ impl Settings {
                     .into(),
             );
         }
-        if blocked.is_empty() && plan.is_empty() {
+        if !plan.has_blockers() && warnings.is_empty() && plan.is_empty() {
             items.push(label("Already matches your desktop.", 12., MUTED));
         }
         if plan.domains.iter().any(|part| {
@@ -2516,9 +3068,14 @@ impl Settings {
             .and_then(|p| p.islands().known().cloned())
             .is_some_and(|s| s.enabled)
         {
-            "Islands layout · your applet groups"
+            match self.panel_host() {
+                Host::Running => "Islands layout · your applet groups",
+                Host::SignIn => "Islands at next sign-in",
+                Host::Restoring => "Standard panel at next sign-in",
+                _ => "Saved Islands layout",
+            }
         } else {
-            "Standard panel · Islands is off"
+            "Standard bar shape"
         }
     }
 
@@ -2527,15 +3084,7 @@ impl Settings {
             return self.package_page(package);
         }
         if self.profiles.studio.is_some() && self.page == Page::DesktopProfiles {
-            return column::with_children(vec![
-                heading(
-                    "Look studio",
-                    "Make a look part by part. Your desktop stays as it is until you apply.",
-                ),
-                self.studio_page(),
-            ])
-            .spacing(16)
-            .into();
+            return self.studio_page();
         }
         let editor = &self.profiles;
         let accent = self.settings_accent();
@@ -2558,19 +3107,19 @@ impl Settings {
             vec![split(
                 heading(
                     "Looks",
-                    "A look sets your wallpaper, style, widgets, dock and panel together.",
+                    "Preview a look, then choose which parts to apply.",
                 ),
                 // Two ways to a look of your own: save the desktop as it
                 // is, or make one in the studio. Importing waits behind ⋯.
                 row::with_children(vec![
-                    button::suggested("Save my desktop as a look")
+                    button::standard("Save current desktop…")
                         .id(cosmic::widget::Id::new("setup-save-current"))
                         .on_press_maybe(
                             (editor.writable() && !editor.busy())
                                 .then_some(edit(Edit::Name(Some(NameAction::Capture)))),
                         )
                         .into(),
-                    button::standard("Make a look…")
+                    button::suggested("Create a look…")
                         .id(cosmic::widget::Id::new("looks-make"))
                         .on_press(Message::ToggleHelp("looks-make"))
                         .into(),
@@ -2586,7 +3135,7 @@ impl Settings {
             )]
         };
         if !reviewing {
-            items.extend(self.widgets_stopped_banner(true));
+            items.extend(self.look_widgets_banner());
         }
         // Make a look: the studio from your desktop or from a blank look,
         // or a look put together from parts of others. A look of the
@@ -2692,21 +3241,21 @@ impl Settings {
             .filter(|entry| entry.profile.as_ref().map_or(true, |p| !p.appearance_only))
             .map(|entry| {
                 let last = last_applied.as_ref() == Some(&Selection::Saved(entry.id.clone()));
-                let (name, description) = match &entry.profile {
-                    Ok(profile) if last => (profile.name.clone(), "Last applied"),
-                    Ok(profile) => (profile.name.clone(), "Saved look"),
-                    Err(_) => (
-                        "Look that can’t be read".to_string(),
+                let mut items = match &entry.profile {
+                    Ok(profile) => vec![library::identity(profile, self.settings_accent())],
+                    Err(_) => vec![detail_state(
+                        "Look that can’t be read",
                         "Open it to remove it",
-                    ),
+                    )],
                 };
+                if last && entry.profile.is_ok() {
+                    items.push(pill("Last applied", self.settings_accent()));
+                }
+                items.push(icon::from_name("go-next-symbolic").size(16).icon().into());
                 button::custom(
-                    row::with_children(vec![
-                        detail_state(name, description),
-                        icon::from_name("go-next-symbolic").size(16).icon().into(),
-                    ])
-                    .spacing(12)
-                    .align_y(Alignment::Center),
+                    row::with_children(items)
+                        .spacing(12)
+                        .align_y(Alignment::Center),
                 )
                 .id(cosmic::widget::Id::new(format!(
                     "saved-look-{}",
@@ -2725,6 +3274,7 @@ impl Settings {
     /// Every built-in look as a picture; choosing one opens its preview.
     fn looks_gallery(&self) -> Element<'_, Message> {
         let editor = &self.profiles;
+        use crate::desktop::profiles::STARTER_THEMES;
         let mut ids: Vec<&str> = crate::desktop::profiles::discovery::CURATED.to_vec();
         for id in ["halcyon", "focus", "paper", "rose", "calm", "evening"] {
             if !ids.contains(&id) {
@@ -2740,14 +3290,31 @@ impl Settings {
                 .collect::<Vec<_>>(),
         );
         ids.push(crate::desktop::profiles::CLEAN);
-        let tiles = ids
-            .into_iter()
-            .filter_map(|id| editor.presets().iter().find(|p| p.id == id))
-            .map(|preset| self.preset_tile(preset))
-            .collect::<Vec<_>>();
+        let [signature, others @ ..] = STARTER_THEMES;
+        let gallery = |ids: Vec<&str>| {
+            let tiles = ids
+                .into_iter()
+                .filter_map(|id| editor.presets().iter().find(|p| p.id == id))
+                .map(|preset| self.preset_tile(preset))
+                .collect::<Vec<_>>();
+            row::with_children(tiles).spacing(16).wrap().into()
+        };
+        // Lead with the reversible visual changes. Layout replacements
+        // remain easy to compare, but their scope is explicit before a click.
+        ids.retain(|id| !STARTER_THEMES.contains(id));
+        let section = |title: &'static str, hint: &'static str| {
+            split(text::heading(title).into(), label(hint, 13., MUTED))
+        };
         column::with_children(vec![
-            text::heading("Built-in looks").into(),
-            row::with_children(tiles).spacing(16).wrap().into(),
+            section(
+                "Desktop themes",
+                "Wallpaper and style · Optional widgets and bar shapes",
+            ),
+            gallery(vec![signature]),
+            gallery(others.to_vec()),
+            cosmic::widget::space().height(4).into(),
+            section("Desktop setups", "Can rearrange widgets, dock and panel"),
+            gallery(ids),
         ])
         .spacing(8)
         .into()
@@ -2813,14 +3380,11 @@ impl Settings {
             .filter(|_| self.page == Page::DesktopProfiles && editor.mix.is_none())
         {
             Some(profile) if !profile.appearance_only => {
-                let total = profile.domains().len();
-                let on = profile
-                    .domains()
-                    .into_iter()
-                    .filter(|domain| editor.included(*domain))
-                    .count();
+                let (on, total) = self.parts_count(profile);
+                let all_included = profile.domains().into_iter().all(|d| editor.included(d));
                 match (on, total) {
-                    (on, total) if on == total && self.previewing_starter_theme() => "Apply theme".into(),
+                    _ if all_included && editor.signature_selected() => "Apply with widgets".into(),
+                    _ if all_included && self.previewing_starter_theme() => "Apply theme".into(),
                     (_, 1) => "Apply look".into(),
                     (on, total) if on == total => format!("Apply all {total} parts"),
                     (on, total) => format!("Apply {on} of {total} parts"),
@@ -2859,8 +3423,6 @@ impl Settings {
         let problem = self.page_error().unwrap_or_else(|| {
             editor.theme_problem().unwrap_or(if self.native_busy {
                 "Saving…"
-            } else if editor.adjusting_icons() {
-                "Adjusting icons…"
             } else if editor.theme_loading() {
                 "Finding wallpaper colors…"
             } else if !editor.conflicts().is_empty() {
@@ -3014,37 +3576,52 @@ mod image_tests {
 
     #[test]
     fn fb13_illustrative_readings_never_leave_partial_lines_in_short_cards() {
-        use cosmic::iced::{Rectangle, Size, advanced::widget::Operation};
-        use std::sync::{Arc, Mutex};
-        struct Texts(Arc<Mutex<Vec<Rectangle>>>);
-        impl Operation for Texts {
-            fn traverse(&mut self, f: &mut dyn FnMut(&mut dyn Operation)) {
-                f(self);
-            }
-            fn text(&mut self, _: Option<&cosmic::widget::Id>, bounds: Rectangle, _: &str) {
-                self.0.lock().unwrap().push(bounds);
-            }
-        }
+        use crate::native_test::Native;
+        use cosmic::iced::Size;
+
         for (size, scale) in [([180., 113.], 0.5), ([240., 180.], 2. / 3.)] {
-            let config = Config::default();
-            let mut native = crate::native_test::Native::new(Size::new(size[0], size[1]));
-            let bounds = Arc::new(Mutex::new(Vec::new()));
-            native.operate(
-                card(Widget::Devbox, size, &config, scale),
-                Box::new(Texts(bounds.clone())),
-            );
-            let bounds = bounds.lock().unwrap();
-            assert!(bounds.len() >= 3, "title, detail and at least one reading");
-            for rect in bounds.iter() {
+            // Thumbnails are inert and deliberately expose no child operations.
+            // Check the real card at the logical size the thumbnail lays out.
+            let mut config = Config::default();
+            let [width, height] = size.map(|n| n / scale);
+            let mut source = Native::new(Size::new(width, height));
+            let view = |height| crate::app::settings_devbox_preview_at(&config, height);
+            let readings = source.placed_text(view(height));
+            assert!(readings.len() >= 3);
+            for name in ["CPU", "Memory", "Disk"] {
                 assert!(
-                    rect.y >= 0. && rect.y + rect.height <= size[1],
-                    "{size:?}: {rect:?}"
-                );
-                assert!(
-                    rect.height >= 1.25 * (26. * scale).min(14.) - 0.01,
-                    "partial line: {rect:?}"
+                    readings.iter().any(|(s, _)| s == name),
+                    "{size:?}: missing {name}"
                 );
             }
+            assert!(source.scrollables(view(height)).is_empty());
+            // Compare each shared label against an uncropped card. Each row
+            // uses its own font size and has to fit in its entirety.
+            source.size.height = 520.;
+            let full = source.placed_text(view(520.));
+            // Empty text nodes draw indicator tracks and spacers, not readings.
+            for (name, rect) in readings.iter().filter(|(name, _)| !name.is_empty()) {
+                assert!(rect.height > 0., "hidden {name}");
+                assert!(
+                    rect.y >= 0. && (rect.y + rect.height) * scale <= size[1] + 0.01,
+                    "{name} at {size:?}: {rect:?}"
+                );
+                if let Some((_, reference)) = full.iter().find(|(s, _)| s == name) {
+                    assert!(
+                        rect.height + 0.01 >= reference.height,
+                        "partial {name}: {rect:?}"
+                    );
+                }
+            }
+            let mut tile = Native::new(Size::new(size[0], size[1]));
+            let draw = |config: &Config| card(Widget::Devbox, size, config, scale);
+            let before = tile.render(draw(&config), &cosmic::Theme::dark());
+            config.devbox.cpu = false;
+            let after = tile.render(draw(&config), &cosmic::Theme::dark());
+            assert!(
+                before.iter().zip(&after).filter(|(a, b)| a != b).count() > 100,
+                "the rendered thumbnail must reflect the visible metrics"
+            );
         }
     }
 
@@ -3153,6 +3730,7 @@ mod image_tests {
             .unwrap();
         let candidate = crate::settings::profiles::Preview {
             bars: vec![PanelDraft::from_snapshot(PanelKind::Dock, snapshot.clone())],
+            bar_space: Vec::new(),
             appearance: None,
             config: Some(config.clone()),
             desktop_icons: None,

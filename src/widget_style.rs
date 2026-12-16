@@ -4,6 +4,7 @@ use crate::config::Palette;
 use cosmic::iced::{Color, Font};
 pub mod clock_fonts;
 pub mod resolver;
+pub(crate) mod transition;
 
 pub const PADDING: u16 = 18;
 pub const TITLE: f32 = 18.;
@@ -104,14 +105,15 @@ pub fn for_glass_preview(glass: Option<crate::rain::Glass>) -> CardScope {
     CardScope(CARD.replace(Some(CardFinish::Preview(glass))))
 }
 pub fn selected_glass(config: &crate::config::Config) -> Option<crate::rain::Glass> {
+    if let Some(glass) = transition::glass() { return glass; }
     let widget = match CARD.get() {
         Some(CardFinish::Preview(glass)) => return glass,
         Some(CardFinish::Widget(widget)) => Some(widget),
         None => None,
     };
     let p = &config.rain;
-    if let Some(mode) = widget.and_then(|w| p.finishes.local.get(&w)) {
-        return Some(crate::rain::Glass::default().preset(*mode));
+    if let Some(glass) = widget.and_then(|w| p.finishes.individual(w)) {
+        return Some(glass);
     }
     if !p.enabled || p.effect != crate::rain::Effect::Lens {
         return None;
@@ -415,18 +417,19 @@ pub fn presentation(
         crate::desktop_theme::font_installed,
     )
 }
-pub fn semantic(color: Color) -> Color {
-    CONTEXT.get().map_or(color, |r| {
-        // Existing event notices, stale state and errors retain their semantic
-        // hue, with ink appropriate to Paper and transparent widgets.
-        if color.r > 0.75 && color.g > 0.5 && color.g < 0.82 && color.b < 0.55 {
-            r.warning
-        } else if color.r > 0.7 && color.g < 0.5 && color.b < 0.6 {
-            r.error
-        } else {
-            color
-        }
-    })
+/// Only the producer of a notice knows that its ink is a warning or
+/// an error. Ordinary text and icons must keep their resolved palette,
+/// including orange, gold and red accents.
+pub fn warning() -> Color {
+    warning_ink(Color::from_rgb8(233, 192, 124))
+}
+
+pub fn warning_ink(fallback: Color) -> Color {
+    CONTEXT.get().map_or(fallback, |roles| roles.warning)
+}
+
+pub fn error_ink(fallback: Color) -> Color {
+    CONTEXT.get().map_or(fallback, |roles| roles.error)
 }
 
 /// A highlight over a transparent card is a translucent ink layer. Mixing
@@ -789,6 +792,7 @@ pub fn radius(value: u16) -> f32 {
     if let Some(radius) = GLASS.get().and_then(|g| g.radius) {
         return f32::from(radius);
     }
+    if let Some(radius) = transition::current(|look| look.radius) { return radius; }
     let radius = f32::from(value.min(32));
     if MATERIAL
         .get()

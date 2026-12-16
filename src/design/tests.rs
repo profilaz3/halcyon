@@ -288,3 +288,31 @@ fn architecture_local_design_ownership_stays_separate_from_export_scope() {
         );
     }
 }
+
+#[test]
+fn undoing_a_look_keeps_the_oldest_format_that_fits_the_remaining_widgets() {
+    let mut doc = Document::from_legacy(&json!({})).unwrap();
+    let original = doc.bytes().unwrap();
+    for (pointer, version) in [
+        ("/recipes/clock", 2),
+        ("/recipes/calendar", 3),
+        ("/recipes/music", 4),
+    ] {
+        doc.put_legacy(pointer, Some(Value::Null)).unwrap();
+        assert_eq!(doc.version, version);
+    }
+    doc.put_legacy("/rain", Some(json!(crate::rain::Preferences::default())))
+        .unwrap();
+    assert_eq!(doc.version, 5);
+    for (pointer, version) in [
+        ("/rain", 4),
+        ("/recipes/music", 3),
+        ("/recipes/calendar", 2),
+        ("/recipes/clock", 1),
+    ] {
+        doc.put_legacy(pointer, None).unwrap();
+        assert_eq!(doc.version, version);
+        assert_eq!(Document::parse(&doc.bytes().unwrap()).unwrap(), doc);
+    }
+    assert_eq!(doc.bytes().unwrap(), original);
+}

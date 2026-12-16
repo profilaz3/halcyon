@@ -40,7 +40,7 @@ pub(super) fn fill<'a>(
         }
     }))
 }
-fn swatch<'a>(value: Color, size: u16) -> Element<'a, Message> {
+pub(super) fn swatch<'a>(value: Color, size: u16) -> Element<'a, Message> {
     fill(
         cosmic::iced::widget::space()
             .width(size)
@@ -122,7 +122,7 @@ impl Settings {
         let accent = self.appearance_accent();
         let editor = &self.system_appearance;
         split(
-            heading("Fonts and icons", "Used by COSMIC apps. Text size follows display scaling."),
+            heading("Colors & typography", "Desktop accent, widget text and COSMIC fonts."),
             super::windows::store_pill(editor.store(), accent),
         )
     }
@@ -176,7 +176,7 @@ impl Settings {
             );
             items.push(banner(
                 format!(
-                    "Can’t apply: this version doesn’t recognize part of {names}. It is kept as it is; discard these edits to continue."
+                    "Halcyon doesn’t recognize part of {names}. Discard these edits to keep your current settings."
                 ),
                 ERROR,
                 vec![
@@ -192,13 +192,37 @@ impl Settings {
                 .width(Length::Fill)
                 .into(),
         );
-        items.push(self.search_target("appearance-fonts", self.appearance_type(draft)));
-        items.push(self.search_target("appearance-icons", self.icon_section()));
-        // Mode and colors live in Appearance; window details stay here,
-        // folded away.
-        if self.color_well.is_some() {
+        let palette = self.config.palette();
+        let reaches = if self.config.appearance.sync_colors {
+            "Widgets, dock, panel and apps"
+        } else { "Widgets, dock and panel" };
+        let current = container(cosmic::widget::space())
+            .width(26).height(26)
+            .class(cosmic::theme::Container::custom(move |_| cosmic::iced::widget::container::Style {
+                background: Some(palette.accent.into()),
+                border: Border { radius: 13.into(), ..Default::default() },
+                ..Default::default()
+            }));
+        let mut accents = vec![current.into(), detail_state("Accent color", reaches)];
+        let hues = self.profiles.wallpaper_accents();
+        if !hues.is_empty() {
+            accents.push(label("From wallpaper", 12., MUTED));
+            accents.push(row::with_children(hues.iter().map(|&rgb| {
+                swatch(crate::desktop_theme::tone::color(rgb), 16)
+            }).collect::<Vec<_>>()).spacing(5).into());
+        }
+        let accent = self.link(
+            row::with_children(accents).spacing(12).align_y(Alignment::Center)
+                .width(Length::Fill).into(),
+            Message::SearchResult(crate::settings::navigation::ACCENT_COLOR),
+            "colors-accent".into(),
+        );
+        items.push(group(None, vec![accent]));
+        if editor.advanced_colors || self.color_well.is_some() {
             items.push(self.search_target("appearance-colors", self.appearance_colors(draft)));
         }
+        items.push(self.search_target("appearance-fonts", self.appearance_type(draft)));
+        items.push(self.search_target("appearance-icons", self.icon_section()));
         items.push(group(
             None,
             vec![
@@ -710,7 +734,7 @@ impl Settings {
         let islands = &self.desktop.islands;
         if islands.installation.running() && islands.availability_message().is_none() {
             (
-                "Your dock and panel can be frosted with Islands. Choose Frosted in Glass and transparency.",
+                "Your dock and panel can be frosted with Islands. Choose Frosted in Materials.",
                 "Choose",
                 Message::SearchResult(crate::settings::navigation::SEE_THROUGH),
             )

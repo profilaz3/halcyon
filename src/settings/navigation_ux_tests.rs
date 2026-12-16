@@ -510,9 +510,9 @@ fn structure_accessibility_and_app_settings_routes() {
     assert_eq!(Page::parse("general"), Page::General);
     let mut app = app(Page::Overview);
     for width in [820., 1280.] {
-        let size = Size::new(width, 800.);
+        let size = Size::new(width, if width <= 820. { 600. } else { 800. });
         send_settings(&mut app, Message::Resized(size));
-        let mut native = Native::new(size);
+        let mut native = Native::new(Size::new(width, size.height - 48.));
         click(&mut app, &mut native, "nav-desktop-controls");
         click(&mut app, &mut native, "desktop-motion");
         assert_eq!(app.page, Page::DesktopMotion);
@@ -529,6 +529,23 @@ fn structure_accessibility_and_app_settings_routes() {
         }
         click(&mut app, &mut native, "nav-general");
         assert_eq!(app.page, Page::General);
+        let viewport = native.bounds(app.settings_view(), "settings-viewport");
+        let last = native.bounds(app.settings_view(), "app-settings-help");
+        assert!(last.y + last.height <= viewport.y + viewport.height);
+        native.text_bounds(
+            app.settings_view(),
+            concat!("Halcyon ", env!("CARGO_PKG_VERSION")),
+        );
+        for (enabled, text) in [(false, "Usage reporting off"), (true, "Usage reporting on")] {
+            app.usage_enabled = enabled;
+            native.text_bounds(app.settings_view(), text);
+            assert!(
+                native
+                    .text_all(app.settings_view(), "Nothing is shared")
+                    .is_empty()
+            );
+        }
+        app.usage_enabled = false;
         // The landing no longer repeats Accessibility.
         assert!(
             native
@@ -627,15 +644,15 @@ fn on13_running_and_startup_says_whether_halcyon_is_on() {
         for (running, title, detail, action, name) in [
             (
                 true,
-                "Halcyon is running",
-                "Widgets, colors and schedules are active.",
+                "Background service",
+                "Running · Manages widgets, colors and schedules",
                 "Stop",
                 "running",
             ),
             (
                 false,
-                "Halcyon is stopped",
-                "Nothing on your desktop is managed.",
+                "Background service",
+                "Stopped · Start it to run widgets and schedules",
                 "Start",
                 "stopped",
             ),
@@ -752,7 +769,7 @@ fn on16_sample_events_say_they_are_samples() {
     if isolated("settings::navigation::ux_regressions::on16_sample_events_say_they_are_samples") {
         return;
     }
-    let note = "Sample · connect a calendar to see your events.";
+    let note = "Sample";
     let mut app = app(Page::Calendar);
     app.calendar.connection = crate::calendar::Connection::default();
     for size in [Size::new(820., 600.), Size::new(1280., 800.)] {
@@ -795,10 +812,14 @@ fn on16_sample_events_say_they_are_samples() {
         app.calendar.chooser = false;
         app.calendar.client_ready = false;
     }
-    // Connected: real events, no note.
+    // A connected calendar still uses fictional events in the editor.
     app.calendar.connection.backend = crate::calendar::Backend::Subscription;
     app.calendar.connection.account = "Calendar links".into();
     let size = Size::new(1280., 800.);
     let mut native = Native::new(size);
-    assert!(native.text_all(app.settings_view(), note).is_empty());
+    native.text_bounds(
+        app.settings_view(),
+        "Sample · your events appear on your desktop.",
+    );
+    native.bounds(app.settings_view(), "calendar-sample-note");
 }

@@ -615,9 +615,11 @@ mod tests {
         config.clock.surface = Some(crate::widget_style::resolver::ClockSurface::None);
         let (mut cards, _) = Cards::init(Core::default(), config);
         let _wire = cards.test_output_ready();
+        let menu = cards.card_input_rects(Widget::Clock);
+        assert!(!menu.is_empty());
         cards.depth.complete(cards.depth.id, Some(lit()));
         assert!(cards.depth_view().is_some());
-        assert!(cards.card_input_rects(Widget::Clock).is_empty());
+        assert_eq!(cards.card_input_rects(Widget::Clock), menu);
         cards.layout_editor.active = true;
         assert!(cards.depth_view().is_none());
         let _ = cards.depth_sync();

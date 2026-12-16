@@ -53,6 +53,11 @@ class PackageTests(unittest.TestCase):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("stub " + name + "\n")
             path.chmod(0o600)
+        # Use the real offline inventory. A missing source file must still be
+        # required even when the packager scans an incomplete checkout.
+        shutil.copyfile(builder.REPO / "scripts/desktop-cards", repo / "scripts/desktop-cards")
+        for picture in (builder.REPO / "assets/wallpapers").glob("*.jpg"):
+            (repo / "assets/wallpapers" / picture.name).write_bytes(b"wallpaper")
         self.binary = self.root / "halcyon"
         self.binary.write_text("#!/bin/sh\nexit 0\n")
         self.client = self.root / "client.json"
@@ -91,7 +96,7 @@ class PackageTests(unittest.TestCase):
             self.assertIn("usr/lib/cosmic-ext-halcyon/journal.py", members)
             self.assertNotIn("usr/lib/cosmic-ext-halcyon/refresh.py", members)
             self.assertNotIn("usr/lib/cosmic-ext-halcyon/install.py", members)
-            self.assertIn("usr/share/backgrounds/halcyon/scene.jpg", members)
+            self.assertIn("usr/share/backgrounds/halcyon/racing-orange.jpg", members)
             self.assertIn("usr/lib/systemd/user/halcyon.service", members)
             self.assertIn("usr/share/doc/cosmic-ext-halcyon/THIRD_PARTY_LICENSES.txt", members)
             changelog = archive.extractfile(members["usr/share/doc/cosmic-ext-halcyon/changelog.gz"]).read()
@@ -137,6 +142,22 @@ class PackageTests(unittest.TestCase):
         self.args.wallpapers.mkdir()
         with self.assertRaisesRegex(ValueError, "no <name>.jpg"):
             builder.build(self.args)
+
+    def test_partial_wallpaper_override_cannot_ship_a_broken_look(self):
+        self.args.wallpapers = builder.REPO / "assets/wallpapers-jpg"
+        with self.assertRaisesRegex(ValueError, "treeline.jpg"):
+            self.build()
+        self.assertFalse(self.args.out.exists() and list(self.args.out.glob("*.deb")))
+
+    def test_catalog_fails_closed_on_missing_or_empty_source_art(self):
+        picture = builder.REPO / "assets/wallpapers/halcyon-wing.jpg"
+        picture.unlink()
+        with self.assertRaisesRegex(ValueError, "halcyon-wing.jpg"):
+            self.build()
+        picture.touch()
+        with self.assertRaisesRegex(ValueError, "halcyon-wing.jpg"):
+            self.build()
+        self.assertFalse(list(self.args.out.glob("*.deb")))
 
     def test_release_version_matches_cargo_before_any_archive_is_created(self):
         for version in ("0.1.1", "0.1.0-1", "0.1.0~ci7"):
@@ -214,7 +235,9 @@ class UnitTests(unittest.TestCase):
             binary = root / "halcyon"
             binary.write_text("#!/bin/sh\nexit 0\n")
             with contextlib.redirect_stderr(io.StringIO()):
-                builder.stage_application(root / "payload", binary, [], None, builder.PACKAGE)
+                art = builder.REPO / "assets/wallpapers"
+                builder.stage_application(root / "payload", binary, list(art.glob("*.jpg")),
+                                          None, builder.PACKAGE)
             unit = (root / "payload/usr/lib/systemd/user/halcyon.service").read_text()
         service = {}
         section = None

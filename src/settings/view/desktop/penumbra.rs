@@ -14,7 +14,7 @@ impl Settings {
             // Not available and off: one row that says why, with the way
             // forward on the right, instead of a switch that does nothing.
             Setting::Known(_) if !supported && !enabled => {
-                controls.push(self.penumbra_setup(draft, true));
+                controls.push(self.penumbra_setup(true));
             }
             Setting::Known(_) => controls.push(split(
                 detail("Blend into wallpaper", "The background fades into the picture behind it"),
@@ -27,7 +27,7 @@ impl Settings {
             Setting::Unsupported(raw) => controls.push(field("Blend into wallpaper", kept(&raw))),
         }
         if !supported && enabled {
-            controls.push(self.penumbra_setup(draft, false));
+            controls.push(self.penumbra_setup(false));
         }
         if let Some(effect) = effect {
             controls.push(
@@ -75,16 +75,11 @@ impl Settings {
         )
     }
 
-    /// Why blending isn't available yet. The Islands panel provides it; when
-    /// Islands already asks for that panel, its step under Shape is the only
-    /// one, so this just points there. As `titled`, it is the feature's row.
-    fn penumbra_setup(&self, draft: &PanelDraft, titled: bool) -> Element<'_, Message> {
-        let islands = draft.islands().known().is_some_and(|s| s.enabled);
-        const TITLE: &str = "Blend into wallpaper";
-        const ABOUT: &str = "The background fades into the picture behind it";
+    /// The switch is always under Shape, even on a plain bar.
+    fn penumbra_setup(&self, titled: bool) -> Element<'_, Message> {
         let note = |text: &'static str| -> Element<'_, Message> {
             if titled {
-                detail_state(TITLE, text)
+                detail_state("Blend into wallpaper", text)
             } else {
                 label(text, 12., MUTED)
             }
@@ -94,27 +89,13 @@ impl Settings {
                 "The Islands panel needs an update for this. Update Halcyon, then sign out and back in.",
             );
         }
-        if islands {
-            return split(
-                note("Wallpaper blending uses the Islands panel."),
-                button::text("Open panel setup")
-                    .on_press(Message::SearchResult(crate::settings::navigation::ISLANDS_PANEL))
-                    .into(),
-            );
-        }
-        let Some(step) = self.host_step("This uses") else {
-            return if titled {
-                detail(TITLE, ABOUT)
-            } else {
-                label(ABOUT, 12., MUTED)
-            };
-        };
-        if titled {
-            column::with_children(vec![detail(TITLE, ABOUT), step])
-                .spacing(8)
-                .into()
-        } else {
-            step
-        }
+        split(
+            note("Wallpaper blending uses the Islands panel."),
+            button::text("Open panel setup")
+                .on_press(Message::SearchResult(
+                    crate::settings::navigation::ISLANDS_PANEL,
+                ))
+                .into(),
+        )
     }
 }

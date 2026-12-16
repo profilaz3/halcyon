@@ -15,7 +15,10 @@
 // - full-resolution composition: the beads the condensation allows under
 //   this frame's drops, sharp wallpaper refracted through each drop, fogged
 //   glass between them, rim shading and highlights.
-struct Pane { rect: vec4<f32>, optics: vec4<f32>, tint: vec4<f32>, shape: vec4<f32> };
+struct Pane {
+    rect: vec4<f32>, optics: vec4<f32>, tint: vec4<f32>, shape: vec4<f32>,
+    weights: vec4<f32>, // smoked, polished, crystal, prism when shape.x == 2
+};
 struct Params {
     frame: vec4<f32>, // aspect, time, intensity, particle size (display scale for dry lenses)
     motion: vec4<f32>, // speed, wind, mist, refraction
@@ -24,7 +27,7 @@ struct Params {
     atmosphere: vec4<f32>, // rain: elapsed seconds, field texel, detail; others: opacity, height, softness
     tint: vec4<f32>, // rgb; w: one output pixel in UV height
     behind: vec4<f32>, // where the picture behind the glass lies, in UV; none when empty
-    pane: vec4<f32>, // masked, rounded radius in output heights
+    pane: vec4<f32>, // unmasked / dark / light face, radius in output heights, pointer
     surfaces: array<Pane, 16>, // normalized origin and extent
 };
 @group(0) @binding(0) var<uniform> p: Params;
@@ -612,9 +615,16 @@ fn hourly_blend() -> f32 { return smoothstep(PERIOD-BLEND,PERIOD,p.frame.y); }
                 var reflection = 0.;
                 var rim = vec3(0.);
                 var transmission = 1.;
-                if optics.x == 2. {
+                // Blend the physical contributions, not integer mode ids.
+                // The single scene sample path and cached blur levels are shared.
+                let changing = linked && saved.shape.x == 2.;
+                let smoked = select(select(0., 1., optics.x == 1.), saved.weights.x, changing);
+                let polished = select(select(0., 1., optics.x == 2.), saved.weights.y, changing);
+                let crystal = select(select(0., 1., optics.x == 4.), saved.weights.z, changing);
+                let prism = select(select(0., 1., optics.x == 5.), saved.weights.w, changing);
+                if polished > 0. {
                     let lip = 1. - smoothstep(0., 12., depth);
-                    uv = clamp(uv - normal / aspect * px * lip * 21. * bend, vec2(0.), vec2(1.));
+                    uv = clamp(uv - normal / aspect * px * lip * 21. * bend * polished, vec2(0.), vec2(1.));
                     let key = max(dot(normal, normalize(vec2(-0.7, -0.5))), 0.);
                     reflection = exp(-pow((depth - 1.15) / 0.8, 2.)) * key * key;
                     if all(p.pane.zw >= v.rect.xy) && all(p.pane.zw <= v.rect.xy + v.rect.zw) {
@@ -622,7 +632,7 @@ fn hourly_blend() -> f32 { return smoothstep(PERIOD-BLEND,PERIOD,p.frame.y); }
                         reflection += lip * 0.22 * exp(-dot(delta, delta) * 3.);
                     }
                 }
-                if optics.x == 4. {
+                if crystal > 0. {
                     let logical_px = px * select(p.frame.w, saved.tint.w, local);
                     let width = min(0.26 * min(half_size.x, half_size.y), 12. * logical_px + 0.42 * radius);
                     if -distance < width {
@@ -631,7 +641,7 @@ fn hourly_blend() -> f32 { return smoothstep(PERIOD-BLEND,PERIOD,p.frame.y); }
                         let slope = 1. + distance / width;
                         let cosine = sqrt(max(0., 1. - slope * slope));
                         let ray = refract(vec3(0., 0., -1.), vec3(normal * slope, cosine), 1. / 1.5);
-                        uv = clamp(uv + (ray.xy / -ray.z) / aspect * (1.55 * width * bend), vec2(0.), vec2(1.));
+                        uv = clamp(uv + (ray.xy / -ray.z) / aspect * (1.55 * width * bend * crystal), vec2(0.), vec2(1.));
 
                         // The bevel reflects scenery across its nearest edge. A tight
                         // catchlight and a softer reflection both take their hue from it.
@@ -661,9 +671,54 @@ fn hourly_blend() -> f32 { return smoothstep(PERIOD-BLEND,PERIOD,p.frame.y); }
                         transmission -= 0.18 * slope * slope;
                     }
                 }
+                // Prism rolls into a curved edge with continuous slope on the flat
+                // side. Dispersion and reflected scenery are confined to that
+                // shoulder. A static lens has no time or pointer dependency.
+                var spectrum = vec2(0.);
+                var caustic = vec3(0.);
+                var polish = 0.;
+                if prism > 0. {
+                    let logical_px = px * select(p.frame.w, saved.tint.w, local);
+                    let width = min(0.36 * min(half_size.x, half_size.y), 14. * logical_px + 0.32 * radius);
+                    if -distance < width {
+                        let roll = smoothstep(-width, 0., distance);
+                        // Keep the bend continuous across the diagonal of a square corner.
+                        let soft = max(abs(q) - half_size + max(width, radius), vec2(0.));
+                        let n = sign(q) * soft / max(length(soft), 1e-6);
+                        let slope = roll * 0.94;
+                        let cosine = sqrt(1. - slope * slope);
+                        let ray = refract(vec3(0., 0., -1.), vec3(n * slope, cosine), 1. / 1.51);
+                        let displacement = ray.xy / (-ray.z * aspect) * width * bend;
+                        uv = clamp(uv + displacement * (1.72 * prism), vec2(0.), vec2(1.));
+                        spectrum = n / aspect * logical_px * (1.8 * roll * bend);
+                        polish = roll * prism;
+
+                        // Two soft catches of light on opposing arcs. Use the actual
+                        // neighborhood to color the reflection even on a black desktop.
+                        let view = (v.uv - v.rect.xy) / v.rect.zw;
+                        let key = max(0., dot(n, vec2(-0.60, -0.80)));
+                        let fill = max(0., dot(n, vec2(0.48, 0.877)));
+                        let a = view - vec2(0.18, 0.09);
+                        let b = view - vec2(0.87, 0.92);
+                        let arcs = key * exp(-5. * dot(a,a)) + 0.72 * fill * exp(-7. * dot(b,b));
+                        let outside_uv = v.uv + n / aspect * (-distance + width * (0.2 + roll));
+                        let outside = scene_at(clamp(outside_uv, vec2(0.), vec2(1.)), 1.5);
+                        let depth_px = -distance / logical_px;
+                        // A directional glint starts at the silhouette and tapers
+                        // into a broad colored reflection. A separated inner line
+                        // makes rounded corners look like a second border.
+                        let glint = exp(-depth_px * 0.87);
+                        let soft_light = arcs * roll * roll;
+                        let reflected = mix(outside, tint, 0.22 * optics.w);
+                        let peak = max(max(reflected.r, reflected.g), reflected.b);
+                        let hue = (reflected + 0.035) / (peak + 0.035);
+                        caustic = reflected * (0.24 * roll + 0.20 * soft_light)
+                            + hue * (0.13 * soft_light + 0.75 * arcs * glint);
+                    }
+                }
                 // Sample cached mipmaps at a footprint proportional to the blur radius.
                 // Only the scenery is filtered; the widget draws its content separately.
-                let blur = optics.z;
+                let blur = optics.z * (1. - 0.82 * polish);
                 var color = clean;
                 if blur > 0. {
                     let lod = max(0., log2(max(1., blur * px * f32(textureDimensions(background).y))));
@@ -673,17 +728,33 @@ fn hourly_blend() -> f32 { return smoothstep(PERIOD-BLEND,PERIOD,p.frame.y); }
                 } else if any(uv != v.uv) {
                     color = scene_at(uv, 0.);
                 }
+                if polish > 0. && bend > 0. {
+                    // The green channel follows the central ray. Only the edge
+                    // needs two more samples. Keep a user's heavy blur intact.
+                    let lod = max(0., log2(max(1., blur * px * f32(textureDimensions(background).y))));
+                    let red = scene_at(clamp(uv + spectrum, vec2(0.), vec2(1.)), lod).r;
+                    let blue = scene_at(clamp(uv - spectrum, vec2(0.), vec2(1.)), lod).b;
+                    color = mix(color, vec3(red, color.g, blue), 0.72 * polish);
+                }
                 let luminance = dot(color, vec3(0.213, 0.715, 0.072));
                 color = mix(color, vec3(luminance * 0.6 + 0.25), optics.y);
                 color = mix(color, tint, optics.w);
-                if optics.x == 1. { color *= 0.75; }
-                if optics.x == 4. {
+                color *= 1. - 0.25 * smoked;
+                if crystal > 0. {
                     // Neutral-density glass keeps the texture of bright scenery visible
                     // behind pale type. Reflected light uses the remaining headroom.
-                    color *= transmission * 0.68 / (1. + 0.16 * luminance);
-                    color += (1. - color) * rim;
+                    let glass = color * transmission * 0.68 / (1. + 0.16 * luminance);
+                    color = mix(color, glass + (1. - glass) * rim, crystal);
                 }
-                color += color * (1. - color) * reflection;
+                if prism > 0. {
+                    // Compress bright scenery behind light text. With dark ink
+                    // use a pale face that admits the wallpaper's color.
+                    let dark = color * (0.93 - 0.15 * polish) / (1. + 0.94 * luminance);
+                    let light = mix(color, vec3(1.), 0.59 - 0.15 * polish);
+                    let glass = select(dark, light, p.pane.x == 2.);
+                    color = mix(color, glass + (1. - glass) * caustic, prism);
+                }
+                color += color * (1. - color) * reflection * polished;
                 return vec4(mix(clean, color, smoothstep(0., 1., depth)), 1.);
             }
             // A clear core and a thicker curved shoulder. The two reflections

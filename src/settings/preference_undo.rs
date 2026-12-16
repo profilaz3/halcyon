@@ -110,6 +110,7 @@ fn message_scope(config: &Config, message: &Message) -> Vec<String> {
         }
         Message::ClockFormat(_) => add(&["clock", "format_24h"]),
         Message::ClockDate(_) => add(&["clock", "show_date"]),
+        Message::ClockClickThrough(_) => add(&["clock", "click_through"]),
         Message::WeatherLayout(_) => add(&["weather", "layout"]),
         Message::WeatherOutlookPart(part, _) => add(&["weather", part.key()]),
         Message::WeatherDewPoint(_) => add(&["weather", "show_dew_point"]),
@@ -139,6 +140,13 @@ fn message_scope(config: &Config, message: &Message) -> Vec<String> {
             add(&["project_roots"]);
         }
         Message::SidebarSlide(_) => add(&["sidebar_slide"]),
+        Message::ActivityProfile(profile) => {
+            for (key, was, to) in profile.fields(&config.activity_island) {
+                if was != to {
+                    add(&["activity_island", key]);
+                }
+            }
+        }
         Message::ActivityPreference(key, _) => add(&["activity_island", key]),
         Message::ActivityAppRule(..) => add(&["activity_island", "app_rules"]),
         Message::ActivityLead(_) => add(&["activity_island", "lead_minutes"]),
@@ -162,7 +170,17 @@ impl Settings {
     /// Capture before dispatch: debounce handlers consume their pending list,
     /// and drag handlers clear their source when finishing.
     pub(super) fn preference_scope(&self, message: &Message) -> Vec<String> {
-        let mut fields = message_scope(&self.config, message);
+        let mut fields = if self.selected_project().is_some()
+            && matches!(
+                message,
+                Message::ResetProjectApp | Message::SaveProjectCommand
+                    | Message::ChooseProjectLauncher(Some(_))
+            )
+        {
+            vec![pointer(&["project_open_commands"])]
+        } else {
+            message_scope(&self.config, message)
+        };
         if let Message::EdgeMenu(edit) = message {
             if let Some(key) = super::edge_menu::scope(&self.edge_menu, edit) {
                 fields.push(pointer(&["edge_menu", key]));
@@ -174,7 +192,8 @@ impl Settings {
                 fields.push(pointer(&["edge_menu", "items"]));
             }
         }
-        if matches!(message, Message::Placement(super::placement::Message::Save)) {
+        if matches!(message, Message::Placement(super::placement::Message::Save)
+            | Message::HomeEdit(super::home_edit::Input::Release(Some(_)))) {
             fields.extend(self.placement.changed_fields());
         }
         if matches!(message, Message::DragDrop) {

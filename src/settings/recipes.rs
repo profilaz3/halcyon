@@ -304,7 +304,7 @@ impl Editor {
                 let path = Config::path().ok_or("No settings directory")?;
                 if !crate::design::storage::managed(&path) {
                     return Err(
-                        "Get your widgets ready first: “Get ready…” in App settings › Updates."
+                        "Choose Review update under App settings › Updates › Custom widget designs."
                             .into(),
                     );
                 }

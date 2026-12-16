@@ -284,7 +284,429 @@ fn comfort_ink_contrast(pixels: &[u8], width: f32, area: cosmic::iced::Rectangle
         .fold(1., f32::max)
 }
 
-/// Look Studio's tile captions read in a light theme, not only a dark one.
+#[test]
+fn studio_matches_a_glass_look_and_groups_the_panel_without_moving_applets() {
+    use profiles::studio::{Edit as Studio, Start};
+    if desktop_test_child(
+        "studio_matches_a_glass_look_and_groups_the_panel_without_moving_applets",
+        DesktopEnv {
+            app_config: true,
+            fixture: true,
+            ..Default::default()
+        },
+    ) {
+        return;
+    }
+    let root = isolated_root();
+    let mut app = looks_desktop(&root);
+    let original = fixture_files(&root.join("cosmic-root"));
+    let file = std::fs::read(Config::path().unwrap()).unwrap();
+    looks_select(&mut app, "violet-hour");
+    studio_send(&mut app, Studio::Start(Start::Selected));
+    let profile = app.profiles.studio.as_ref().unwrap().profile.clone();
+    let size = Size::new(820., 552.);
+    send_settings(&mut app, Message::Resized(Size::new(820., 600.)));
+    let mut native = crate::native_test::Native::with_backend(
+        size,
+        if std::env::var_os("HALCYON_RAIN_GPU_TEST").is_some() {
+            "wgpu"
+        } else {
+            "tiny-skia"
+        },
+    );
+    let action = native.bounds(app.settings_view(), "studio-match-bars");
+    assert!(action.y + action.height < size.height - 36., "{action:?}");
+    native_click(&mut app, &mut native, "studio-match-bars");
+    let edited = &app.profiles.studio.as_ref().unwrap().profile;
+    assert_ne!(edited.dock, profile.dock);
+    assert_ne!(edited.panel, profile.panel);
+    assert_eq!(edited.widget_layout, profile.widget_layout);
+    assert_eq!(edited.widget_style, profile.widget_style);
+    assert!(!app.profiles.studio_bar_action().unwrap().1);
+    native_click(&mut app, &mut native, "preview-undo");
+    assert_eq!(app.profiles.studio.as_ref().unwrap().profile, profile);
+    native_click(&mut app, &mut native, "studio-redo");
+    native_click(&mut app, &mut native, "studio-tile-panel");
+    assert_eq!(app.profiles.highlight, None);
+    assert_eq!(app.profiles.studio_panel_grouped(), Some(false));
+    native_click(&mut app, &mut native, "studio-panel-islands");
+    assert_eq!(app.profiles.studio_panel_grouped(), Some(true));
+    native.capture(
+        app.settings_view(),
+        &cosmic::Theme::dark(),
+        "studio-grouped",
+    );
+    native_click(&mut app, &mut native, "studio-picker-done");
+    native.capture(
+        app.settings_view(),
+        &cosmic::Theme::dark(),
+        "studio-matched",
+    );
+    native_click(&mut app, &mut native, "studio-review");
+    assert!(app.profiles.studio.as_ref().unwrap().reviewing);
+    native.capture(
+        app.settings_view(),
+        &cosmic::Theme::light(),
+        "studio-matched-review",
+    );
+    assert_eq!(std::fs::read(Config::path().unwrap()).unwrap(), file);
+    assert_eq!(fixture_files(&root.join("cosmic-root")), original);
+}
+
+#[test]
+fn themes_opens_studio_and_resumes_the_same_unsaved_look() {
+    use profiles::studio::Edit as Studio;
+    if desktop_test_child(
+        "themes_opens_studio_and_resumes_the_same_unsaved_look",
+        DesktopEnv {
+            app_config: true,
+            fixture: true,
+            ..Default::default()
+        },
+    ) {
+        return;
+    }
+    let root = isolated_root();
+    let mut app = looks_desktop(&root);
+    let original = fixture_files(&root.join("cosmic-root"));
+    let file = std::fs::read(Config::path().unwrap()).unwrap();
+    for (width, height) in [(820., 600.), (1280., 800.)] {
+        send_settings(&mut app, Message::Resized(Size::new(width, height)));
+        send_settings(&mut app, Message::Page(Page::Themes));
+        looks_drive(&mut app);
+        let size = Size::new(width, height - 48.);
+        let mut native = crate::native_test::Native::new(size);
+        let b = native.bounds(app.settings_view(), "theme-create-look");
+        assert!(
+            b.x >= app.sidebar_width() && b.x + b.width <= width && b.y < 128.,
+            "{b:?}"
+        );
+        let target = if width == 820. {
+            "Create a look…"
+        } else {
+            "Resume look"
+        };
+        native.text_bounds(app.settings_view(), target);
+        native.capture(
+            app.settings_view(),
+            &cosmic::Theme::dark(),
+            &format!("themes-build-{width}"),
+        );
+        native_click(&mut app, &mut native, "theme-create-look");
+        assert_eq!(app.page, Page::DesktopProfiles);
+        let draft = app.profiles.studio.as_ref().expect("studio should open");
+        if width == 820. {
+            assert_eq!(draft.profile.name, "My look");
+            studio_send(&mut app, Studio::Name("Quiet harbor".into()));
+        } else {
+            assert_eq!(draft.profile.name, "Quiet harbor");
+            assert!(draft.can_undo());
+        }
+    }
+    assert_eq!(std::fs::read(Config::path().unwrap()).unwrap(), file);
+    assert_eq!(fixture_files(&root.join("cosmic-root")), original);
+}
+
+/// Keep the core choices, a live scene and local undo on the first screen.
+#[test]
+fn saved_looks_show_their_own_description_and_open_the_right_review() {
+    use crate::desktop::profiles::{ProfileLibrary, SourceLook};
+    if desktop_test_child(
+        "saved_looks_show_their_own_description_and_open_the_right_review",
+        DesktopEnv {
+            app_config: true,
+            fixture: true,
+            ..Default::default()
+        },
+    ) {
+        return;
+    }
+    let root = isolated_root();
+    let mut app = looks_desktop(&root);
+    let mut look = app
+        .profiles
+        .presets()
+        .iter()
+        .find(|p| p.id == "violet-hour")
+        .unwrap()
+        .profile
+        .clone();
+    let store = app.profiles.store().unwrap().clone();
+    let library = ProfileLibrary::new(&store);
+    look.name = "Night train".into();
+    look.description = Some("Soft purple windows and Prism glass".into());
+    let id = library.create(&look).unwrap();
+    let key = format!("saved-look-{}", id.as_str());
+    look.name = "At home".into();
+    look.description = Some("A quiet space ".repeat(11).trim().to_owned());
+    // A private wallpaper that is offline must not be read or named by the shelf.
+    let bg = look
+        .wallpaper
+        .as_mut()
+        .unwrap()
+        .background
+        .as_mut()
+        .unwrap();
+    bg.source = Some(SourceLook::Image(root.join("absent-private-photo.png")));
+    let other = library.create(&look).unwrap();
+    app.profiles.refresh();
+    looks_drive(&mut app);
+    let original = std::fs::read(Config::path().unwrap()).unwrap();
+    for (width, height) in [(820., 600.), (1280., 800.)] {
+        send_settings(&mut app, Message::Resized(Size::new(width, height)));
+        let mut native = crate::native_test::Native::new(Size::new(width, height - 48.));
+        native.scroll(app.settings_view(), "settings-content", 0.);
+        let b = native.bounds(app.settings_view(), &key);
+        let other = native.bounds(
+            app.settings_view(),
+            &format!("saved-look-{}", other.as_str()),
+        );
+        assert!(
+            b.width > 450. && b.height >= 45. && b.height <= 72.,
+            "{b:?}"
+        );
+        assert!(
+            (other.height - b.height).abs() < 1.,
+            "long label {other:?} vs {b:?}"
+        );
+        assert!(native.duplicate_ids(app.settings_view()).is_empty());
+        native.text_bounds(app.settings_view(), "Soft purple windows and Prism glass");
+        assert!(
+            !native
+                .all_text(app.settings_view())
+                .iter()
+                .any(|text| text.contains("absent-private"))
+        );
+        comfort_tones(&mut native, &app, &format!("saved-looks-{width}"));
+        native_click(&mut app, &mut native, &key);
+        looks_drive(&mut app);
+        assert_eq!(
+            app.profiles.selection(),
+            &profiles::Selection::Saved(id.clone())
+        );
+        assert_eq!(app.profiles.profile().unwrap().name, "Night train");
+        native_click(&mut app, &mut native, "profiles-discard");
+    }
+    assert_eq!(std::fs::read(Config::path().unwrap()).unwrap(), original);
+}
+
+#[test]
+fn studio_review_keeps_the_selected_finish_and_both_bars_in_view() {
+    use profiles::studio::{Edit as Studio, Element as Part, Pick, Start};
+    if desktop_test_child(
+        "studio_review_keeps_the_selected_finish_and_both_bars_in_view",
+        DesktopEnv {
+            app_config: true,
+            fixture: true,
+            ..Default::default()
+        },
+    ) {
+        return;
+    }
+    let root = isolated_root();
+    let mut app = looks_desktop(&root);
+    let original = fixture_files(&root.join("cosmic-root"));
+    let file = std::fs::read(Config::path().unwrap()).unwrap();
+    studio_send(&mut app, Studio::Start(Start::Plain));
+    studio_send(
+        &mut app,
+        Studio::Pick(
+            Part::Weather,
+            Pick::Glass(Some(crate::rain::GlassMode::Prism)),
+        ),
+    );
+    studio_send(&mut app, Studio::MatchBars);
+    let mut native = crate::native_test::Native::new(Size::new(820., 552.));
+    send_settings(&mut app, Message::Resized(Size::new(820., 600.)));
+    native_click(&mut app, &mut native, "studio-review");
+    looks_drive(&mut app);
+    native_click(&mut app, &mut native, "looks-parts-colors");
+    looks_drive(&mut app);
+    assert!(app.profiles.included(Domain::WidgetStyle));
+    assert!(!app.profiles.included(Domain::Dock));
+    assert!(!app.profiles.included(Domain::Panel));
+    for (width, height) in [(820., 600.), (1280., 800.), (820., 600.)] {
+        let size = Size::new(width, height - 48.);
+        send_settings(&mut app, Message::Resized(Size::new(width, height)));
+        native.size = size;
+        native.scroll(app.settings_view(), "settings-content", 0.);
+        let preview = native.bounds(app.settings_view(), "studio-preview");
+        let apply = native.bounds(app.settings_view(), "profiles-confirm");
+        for id in [
+            "setup-include-dock",
+            "setup-include-panel",
+            "setup-include-widgetstyle",
+        ] {
+            let item = native.bounds(app.settings_view(), id);
+            assert!(
+                item.x >= preview.x + preview.width
+                    && item.x + item.width <= size.width
+                    && item.y >= 0.
+                    && item.y + item.height < apply.y,
+                "{id} at {size:?}: {item:?}, {preview:?}, {apply:?}"
+            );
+        }
+        native.text_bounds(app.settings_view(), "Prism glass");
+        assert!(native.duplicate_ids(app.settings_view()).is_empty());
+        comfort_tones(&mut native, &app, &format!("studio-three-parts-{width}"));
+    }
+    native_click(&mut app, &mut native, "studio-review-back");
+    assert!(!app.profiles.studio.as_ref().unwrap().reviewing);
+    assert_eq!(std::fs::read(Config::path().unwrap()).unwrap(), file);
+    assert_eq!(fixture_files(&root.join("cosmic-root")), original);
+}
+
+#[test]
+fn restored_studio_reviews_the_new_finish_before_it_can_apply() {
+    use crate::rain::GlassMode;
+    use profiles::studio::{Edit as Studio, Element as Part, Pick, Start};
+    if desktop_test_child(
+        "restored_studio_reviews_the_new_finish_before_it_can_apply",
+        DesktopEnv {
+            app_config: true,
+            fixture: true,
+            ..Default::default()
+        },
+    ) {
+        return;
+    }
+    let root = isolated_root();
+    let mut app = looks_desktop(&root);
+    let file = Config::path().unwrap();
+    let original = std::fs::read(&file).unwrap();
+    studio_send(&mut app, Studio::Start(Start::Plain));
+    studio_send(
+        &mut app,
+        Studio::Pick(Part::Weather, Pick::Glass(Some(GlassMode::Frosted))),
+    );
+    let owner = app.profiles.owner();
+    let parked = ron::to_string(&app.profiles.saved_previews()).unwrap();
+    app.profiles = profiles::ProfilesEditor::default();
+    app.profiles.open();
+    app.profiles
+        .restore_previews(ron::from_str(&parked).unwrap())
+        .unwrap();
+    assert!(app.profiles.enter(owner));
+    looks_drive(&mut app);
+    assert!(app.profiles.stale());
+    assert!(!app.profiles.can_apply());
+
+    let mut native = crate::native_test::Native::new(Size::new(820., 552.));
+    send_settings(&mut app, Message::Resized(Size::new(820., 600.)));
+    studio_send(
+        &mut app,
+        Studio::Pick(Part::Weather, Pick::Glass(Some(GlassMode::Crystal))),
+    );
+    assert!(!app.profiles.can_apply());
+    native_click(&mut app, &mut native, "studio-review");
+    looks_drive(&mut app);
+    assert!(app.profiles.studio.as_ref().unwrap().reviewing);
+    assert!(!app.profiles.stale());
+    assert!(app.profiles.can_apply());
+    assert_eq!(std::fs::read(&file).unwrap(), original);
+    native.text_bounds(app.settings_view(), "Crystal glass");
+    for shortcut in profiles::Parts::ALL {
+        assert!(
+            native
+                .try_bounds(app.settings_view(), shortcut.id())
+                .is_none()
+        );
+    }
+    native.capture(
+        app.settings_view(),
+        &cosmic::Theme::dark(),
+        "studio-resumed-review",
+    );
+    assert_eq!(
+        app.profiles.update(profiles::Message::Apply),
+        profiles::Outcome::Changed
+    );
+    let value: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    assert_eq!(value["rain"]["glass"]["mode"], "crystal");
+    assert_eq!(
+        app.profiles.update(profiles::Message::Undo),
+        profiles::Outcome::Changed
+    );
+    let previous: serde_json::Value = serde_json::from_slice(&original).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&std::fs::read(file).unwrap()).unwrap(),
+        previous
+    );
+}
+
+#[test]
+fn studio_first_screen_keeps_the_common_parts_and_save_in_reach() {
+    use profiles::studio::{Edit as Studio, Element as Part, Start};
+    if desktop_test_child(
+        "studio_first_screen_keeps_the_common_parts_and_save_in_reach",
+        DesktopEnv { app_config: true, fixture: true, ..Default::default() },
+    ) {
+        return;
+    }
+    let root = isolated_root();
+    let mut app = looks_desktop(&root);
+    looks_send(&mut app, profiles::Message::Select(profiles::Selection::Current));
+    let original = std::fs::read(Config::path().unwrap()).unwrap();
+    studio_send(&mut app, Studio::Start(Start::Plain));
+    for (width, height) in [(820., 600.), (1024., 720.), (1280., 800.)] {
+        send_settings(&mut app, Message::Resized(Size::new(width, height)));
+        let size = Size::new(width, height - 48.);
+        let mut native = crate::native_test::Native::new(size);
+        native.scroll(app.settings_view(), "settings-content", 0.);
+        comfort_tones(&mut native, &app, &format!("studio-first-{width}"));
+        let preview = native.bounds(app.settings_view(), "studio-preview");
+        for id in ["studio-name", "studio-save", "studio-tile-wallpaper", "studio-tile-weather",
+            "studio-tile-dock", "studio-tile-panel"] {
+            let b = native.bounds(app.settings_view(), id);
+            assert!(b.x >= app.sidebar_width() && b.x + b.width <= size.width + 1.
+                && b.y >= 0. && b.y + b.height <= size.height - 40.,
+                "{id} at {size:?}: {b:?}");
+            if id.starts_with("studio-tile") {
+                assert!(b.x >= preview.x + preview.width && b.width >= 142., "{id} {b:?}, {preview:?}");
+            }
+        }
+        assert!(native.duplicate_ids(app.settings_view()).is_empty());
+        native_click(&mut app, &mut native, "studio-tile-weather");
+        assert_eq!(app.profiles.studio.as_ref().unwrap().picking, Some(Part::Weather));
+        native.capture(app.settings_view(), &cosmic::Theme::dark(), &format!("studio-glass-{width}"));
+        let choices = app.profiles.studio_choices();
+        assert_eq!(choices.iter().filter(|c| c.selected).count(), 1);
+        let index = choices
+            .iter()
+            .position(|c| {
+                c.pick == profiles::studio::Pick::Glass(Some(crate::rain::GlassMode::Prism))
+            })
+            .unwrap();
+        let prism = format!("studio-choice-weather-{index}");
+        let b = native.bounds(app.settings_view(), &prism);
+        assert!(b.y >= 0. && b.y + b.height <= size.height - 40., "Prism at {size:?}: {b:?}");
+        // A wide lens image once painted across the gutter between cards.
+        // Check the actual image at the top and caption levels of the gap.
+        let rgba = native.render(app.settings_view(), &cosmic::Theme::dark());
+        let pixel = |y: f32| {
+            let i = ((y as usize) * width as usize + (b.x - 5.) as usize) * 4;
+            &rgba[i..i + 4]
+        };
+        let gutter = pixel(b.y + b.height - 23.);
+        for y in [b.y + 22., b.y + 45., b.y + 72.] {
+            assert_eq!(pixel(y), gutter, "glass escaped its inset at {size:?}, {y}");
+        }
+        native_click(&mut app, &mut native, &prism);
+        let changed = app.profiles.studio.as_ref().unwrap().profile.clone();
+        assert!(!changed.domains().is_empty());
+        assert!(app.profiles.studio.as_ref().unwrap().can_undo());
+        native_click(&mut app, &mut native, "preview-undo");
+        assert!(app.profiles.studio.as_ref().unwrap().profile.domains().is_empty());
+        send_settings(&mut app, Message::KeyboardUndo(true));
+        assert_eq!(app.profiles.studio.as_ref().unwrap().profile, changed);
+        send_settings(&mut app, Message::KeyboardUndo(false));
+        assert!(app.profiles.studio.as_ref().unwrap().profile.domains().is_empty());
+        native_click(&mut app, &mut native, "studio-picker-done");
+        assert!(app.profiles.studio.as_ref().unwrap().picking.is_none());
+    }
+    assert_eq!(std::fs::read(Config::path().unwrap()).unwrap(), original);
+}
+
 #[test]
 fn studio_tile_captions_are_readable_in_light_and_dark() {
     use profiles::studio::{Edit as Studio, Start};

@@ -1,15 +1,44 @@
-//! Edit Music against the actual desktop. Each write owns just the selected widgets.
+//! Per-widget quick edits. The popup keeps its grab while moving between panes.
+//! Changes share the desktop's ordered writer and only own the fields they touch.
 use super::*;
-use crate::rain::GlassMode;
-use cosmic::iced::platform_specific::shell::commands::popup::set_size;
-
-use cosmic::widget::{button, checkbox, column, container, row, scrollable, text};
+use crate::rain::{Glass, GlassMode};
 use std::collections::BTreeSet;
+
+mod content;
+mod view;
+
+pub(super) const SCOPE: &str = "widget-edit-controls";
+pub(super) const WIDTH: u32 = 340;
+pub(super) const HEIGHT: u32 = 382;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Tab {
+    #[default]
+    Appearance,
+    Content,
+    Layout,
+    Tune,
+    Share,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Size {
+    Small,
+    Medium,
+    Large,
+    Auto,
+    Custom,
+    Move,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Edit {
     Open,
+    Tab(Tab),
     Choose(Option<GlassMode>),
+    Tune(Glass),
+    Toggle(&'static str),
+    Size(Size),
     Share,
     Target(Widget, bool),
     Apply,
@@ -20,15 +49,32 @@ pub enum Edit {
 
 #[derive(Clone, Debug)]
 pub struct Change {
-    before: Vec<(Widget, Option<GlassMode>)>,
-    after: Option<GlassMode>,
+    source: Widget,
+    update: Update,
+}
+
+#[derive(Clone, Debug)]
+enum Update {
+    Glass {
+        before: Vec<(Widget, Option<Glass>)>,
+        after: Option<Glass>,
+    },
+    Field {
+        key: &'static str,
+        before: bool,
+    },
 }
 
 impl Change {
     fn matches(&self, config: &Config) -> bool {
-        self.before
-            .iter()
-            .all(|(w, _)| config.rain.finishes.local.get(w).copied() == self.after)
+        match &self.update {
+            Update::Glass { before, after } => before
+                .iter()
+                .all(|(w, _)| config.rain.finishes.individual(*w) == *after),
+            Update::Field { key, before } => content::fields(config, self.source)
+                .iter()
+                .any(|f| f.key == *key && f.value != *before && f.available),
+        }
     }
 
     pub(super) fn save(&self, undo: bool) -> Result<Config, String> {
@@ -36,38 +82,44 @@ impl Change {
         let value = crate::config::patch_config(&path, |value| {
             let current: Config =
                 serde_json::from_value(value.clone()).map_err(|e| e.to_string())?;
-            let mut local = current.rain.finishes.local;
-            for &(widget, previous) in &self.before {
-                let (expected, next) = if undo {
-                    (self.after, previous)
-                } else {
-                    (previous, self.after)
-                };
-                if local.get(&widget).copied() != expected {
-                    return Err(format!(
-                        "The finish on {} changed elsewhere.",
-                        widget.title()
-                    ));
+            match &self.update {
+                Update::Field { key, before } => {
+                    let Some(field) = content::fields(&current, self.source)
+                        .into_iter()
+                        .find(|f| f.key == *key && f.value == (*before != undo) && f.available)
+                    else {
+                        return Err("The content changed elsewhere.".into());
+                    };
+                    field.write(value, self.source, !field.value);
                 }
-                match next {
-                    Some(mode) => {
-                        local.insert(widget, mode);
+                Update::Glass { before, after } => {
+                    let mut library = current.rain.finishes;
+                    for &(widget, previous) in before {
+                        let (expected, next) = if undo {
+                            (*after, previous)
+                        } else {
+                            (previous, *after)
+                        };
+                        if library.individual(widget) != expected {
+                            return Err(format!(
+                                "The finish on {} changed elsewhere.",
+                                widget.title()
+                            ));
+                        }
+                        if let Some(glass) = next {
+                            glass.validate()?;
+                        }
+                        library.set_individual(widget, next);
                     }
-                    None => {
-                        local.remove(&widget);
+                    if library.is_empty() {
+                        if let Some(rain) = value.get_mut("rain").and_then(|v| v.as_object_mut()) {
+                            rain.remove("finishes");
+                        }
+                    } else {
+                        value["rain"]["finishes"] =
+                            serde_json::to_value(library).map_err(|e| e.to_string())?;
                     }
                 }
-            }
-            if local.is_empty() {
-                if let Some(lib) = value
-                    .pointer_mut("/rain/finishes")
-                    .and_then(|v| v.as_object_mut())
-                {
-                    lib.remove("local");
-                }
-            } else {
-                value["rain"]["finishes"]["local"] =
-                    serde_json::to_value(local).map_err(|e| e.to_string())?;
             }
             Ok(())
         })?;
@@ -78,14 +130,18 @@ impl Change {
 #[derive(Default)]
 pub(super) struct State {
     pub(super) open: bool,
-    sharing: bool,
+    /// Align the narrower menu to the edge of the popup nearest its owner.
+    pub(super) align: Option<Alignment>,
+    tab: Tab,
     targets: BTreeSet<Widget>,
     pub(super) undo: Option<Change>,
 }
+
 impl State {
     pub(super) fn close(&mut self) {
         self.open = false;
-        self.sharing = false;
+        self.align = None;
+        self.tab = Tab::Appearance;
         self.targets.clear();
     }
 }
@@ -95,53 +151,52 @@ fn msg(edit: Edit) -> Message {
 }
 
 impl Cards {
-    fn finish_targets(&self) -> impl Iterator<Item = Widget> + '_ {
-        let local = &self.config.rain.finishes.local;
-        let music = local.get(&Widget::Music);
-        Widget::ALL.into_iter().filter(move |w| {
-            *w != Widget::Music && self.tool_shown(*w) && (music.is_none() || local.get(w) != music)
-        })
+    fn finish_targets(&self, source: Widget) -> impl Iterator<Item = Widget> + '_ {
+        let library = &self.config.rain.finishes;
+        let glass = library.individual(source);
+        Widget::ALL
+            .into_iter()
+            .filter(move |w| *w != source && self.tool_shown(*w) && library.individual(*w) != glass)
     }
-    pub(super) fn edit_music_finish(&mut self, widget: Widget, edit: Edit) -> Task<Message> {
-        let Some((popup, Widget::Music)) = self.menu else {
+
+    pub(super) fn edit_widget(&mut self, widget: Widget, edit: Edit) -> Task<Message> {
+        let Some((_, owner)) = self.menu else {
             return Task::none();
         };
-        if widget != Widget::Music || (!self.finish_menu.open && edit != Edit::Open) {
+        if owner != widget || (!self.finish_menu.open && !matches!(edit, Edit::Open | Edit::Done)) {
             return Task::none();
         }
-        let local = &self.config.rain.finishes.local;
-        let music = local.get(&Widget::Music).copied();
+        let library = &self.config.rain.finishes;
+        let glass = library.individual(widget);
+        let sharing = self.finish_menu.tab == Tab::Share;
         let make = |targets: Vec<Widget>, after| Change {
-            before: targets
-                .into_iter()
-                .map(|w| (w, local.get(&w).copied()))
-                .filter(|(_, old)| *old != after)
-                .collect(),
-            after,
+            source: widget,
+            update: Update::Glass {
+                before: targets
+                    .into_iter()
+                    .map(|w| (w, library.individual(w)))
+                    .filter(|(_, old)| *old != after)
+                    .collect(),
+                after,
+            },
         };
         let (change, undo) = match edit {
             Edit::Open => {
                 self.finish_menu.open = true;
-                return set_size(popup, 278, 244);
+                self.finish_menu.tab = Tab::Appearance;
+                return Task::none();
             }
             Edit::Done => return self.close_widget_menu(),
-            Edit::Share if music.is_some() => {
-                self.finish_menu.sharing = true;
+            Edit::Tab(tab) => {
+                self.finish_menu.tab = tab;
                 self.finish_menu.targets.clear();
-                return set_size(
-                    popup,
-                    278,
-                    106 + 27 * self.finish_targets().count().min(7) as u32,
-                );
+                return Task::none();
             }
-            Edit::Back => {
-                self.finish_menu.sharing = false;
-                self.finish_menu.targets.clear();
-                return set_size(popup, 278, 244);
+            Edit::Share if glass.is_some() => {
+                return self.edit_widget(widget, Edit::Tab(Tab::Share));
             }
-            Edit::Target(w, selected)
-                if self.finish_menu.sharing && w != Widget::Music && self.tool_shown(w) =>
-            {
+            Edit::Back => return self.edit_widget(widget, Edit::Tab(Tab::Appearance)),
+            Edit::Target(w, selected) if sharing && self.finish_targets(widget).any(|t| t == w) => {
                 if selected {
                     self.finish_menu.targets.insert(w);
                 } else {
@@ -149,25 +204,46 @@ impl Cards {
                 }
                 return Task::none();
             }
-            Edit::Choose(mode) if !self.finish_menu.sharing => {
-                (make(vec![Widget::Music], mode), false)
+            Edit::Choose(mode) if !sharing => (
+                make(vec![widget], mode.map(|m| Glass::default().preset(m))),
+                false,
+            ),
+            Edit::Tune(next) if !sharing => (make(vec![widget], Some(next)), false),
+            Edit::Toggle(key) => {
+                let Some(field) = content::fields(&self.config, widget)
+                    .into_iter()
+                    .find(|f| f.key == key && f.available)
+                else {
+                    return Task::none();
+                };
+                (
+                    Change {
+                        source: widget,
+                        update: Update::Field {
+                            key,
+                            before: field.value,
+                        },
+                    },
+                    false,
+                )
             }
-            Edit::Apply if self.finish_menu.sharing && music.is_some() => {
+            Edit::Size(preset) => {
+                let close = self.close_widget_menu();
+                return close.chain(self.arrange_from_menu(widget, preset));
+            }
+            Edit::Apply if sharing && glass.is_some() => {
                 let targets = self
-                    .finish_menu
-                    .targets
-                    .iter()
-                    .copied()
-                    .filter(|w| self.tool_shown(*w))
+                    .finish_targets(widget)
+                    .filter(|w| self.finish_menu.targets.contains(w))
                     .collect();
-                (make(targets, music), false)
+                (make(targets, glass), false)
             }
             Edit::Undo => {
                 let Some(change) = self
                     .finish_menu
                     .undo
                     .clone()
-                    .filter(|c| c.matches(&self.config))
+                    .filter(|c| c.source == widget && c.matches(&self.config))
                 else {
                     return Task::none();
                 };
@@ -175,138 +251,29 @@ impl Cards {
             }
             _ => return Task::none(),
         };
-        if self.config_writes.pending != 0 || change.before.is_empty() {
+        if self.config_writes.pending != 0
+            || matches!(&change.update, Update::Glass { before, .. } if before.is_empty())
+        {
             return Task::none();
         }
-        let resize = if self.finish_menu.sharing {
-            self.finish_menu.sharing = false;
+        if sharing {
+            self.finish_menu.tab = Tab::Appearance;
             self.finish_menu.targets.clear();
-            set_size(popup, 278, 244)
+        }
+        let label = if matches!(change.update, Update::Field { .. }) {
+            "Widget content"
         } else {
-            Task::none()
+            "Widget finish"
         };
-        let save = self.save_config_later(
-            "Widget finish",
+        self.save_config_later(
+            label,
             config_writes::Failure::notice(
-                "Couldn’t change the finish",
-                "Your previous finish is still in place.",
+                "Couldn’t change the widget",
+                "Your previous settings are still in place.",
                 None,
             ),
             Some(config_writes::AfterWrite::Finish(change.clone(), undo)),
             move || change.save(undo),
-        );
-        Task::batch([resize, save])
-    }
-
-    pub(super) fn music_finish_view(&self) -> Element<'_, Message> {
-        let mode = self.config.rain.finishes.local.get(&Widget::Music).copied();
-        let ready = self.config_writes.pending == 0;
-        let content = if self.finish_menu.sharing {
-            let mut targets = column::with_capacity(Widget::ALL.len()).spacing(5);
-            for w in self.finish_targets() {
-                targets = targets.push(
-                    checkbox(self.finish_menu.targets.contains(&w))
-                        .label(w.title())
-                        .on_toggle(move |on| msg(Edit::Target(w, on))),
-                );
-            }
-            let count = self.finish_menu.targets.len();
-            column::with_children(vec![
-                text::title4(format!(
-                    "Use {} on…",
-                    mode.map_or("finish", GlassMode::title)
-                ))
-                .into(),
-                scrollable(targets).height(Length::Fill).into(),
-                row::with_children(vec![
-                    button::text("Back").on_press(msg(Edit::Back)).into(),
-                    button::suggested(if count == 0 {
-                        "Apply finish".to_owned()
-                    } else {
-                        format!("Apply to {count}")
-                    })
-                    .on_press_maybe((ready && count > 0).then_some(msg(Edit::Apply)))
-                    .into(),
-                ])
-                .spacing(6)
-                .into(),
-            ])
-        } else {
-            let mut presets = Vec::new();
-            for pair in GlassMode::ALL.chunks(2) {
-                let buttons = pair.iter().map(|&m| {
-                    let selected = mode == Some(m);
-                    button::custom(container(text::body(m.title())).center_x(Length::Fill))
-                        .name(m.title())
-                        .selected(selected)
-                        .padding([6, 8])
-                        .class(if selected {
-                            cosmic::theme::Button::Suggested
-                        } else {
-                            cosmic::theme::Button::Standard
-                        })
-                        .id(format!("music-finish-{}", m.title().to_lowercase()).into())
-                        .width(Length::Fill)
-                        .on_press_maybe(ready.then_some(msg(Edit::Choose(Some(m)))))
-                        .into()
-                });
-                presets.push(
-                    row::with_children(buttons)
-                        .width(Length::Fill)
-                        .spacing(6)
-                        .into(),
-                );
-            }
-            let mut body = column::with_children(vec![
-                row::with_children(vec![
-                    container(text::title4("Music finish"))
-                        .width(Length::Fill)
-                        .into(),
-                    text::caption("Music only").into(),
-                ])
-                .align_y(Alignment::Center)
-                .into(),
-                column::with_children(presets).spacing(5).into(),
-                button::text(if mode.is_none() {
-                    "Following widget style"
-                } else {
-                    "Follow widget style"
-                })
-                .on_press_maybe((ready && mode.is_some()).then_some(msg(Edit::Choose(None))))
-                .into(),
-            ]);
-            body = body.push(
-                button::text("Use on other widgets…").on_press_maybe(
-                    (ready && mode.is_some() && self.finish_targets().next().is_some())
-                        .then_some(msg(Edit::Share)),
-                ),
-            );
-            let mut footer = row::with_capacity(3).spacing(8);
-            if let Some(change) = self
-                .finish_menu
-                .undo
-                .as_ref()
-                .filter(|c| c.matches(&self.config))
-            {
-                let label = if change.before.iter().any(|(w, _)| *w != Widget::Music) {
-                    "Undo copy"
-                } else {
-                    "Undo"
-                };
-                footer = footer
-                    .push(button::text(label).on_press_maybe(ready.then_some(msg(Edit::Undo))));
-            }
-            footer = footer
-                .push(cosmic::widget::space().width(Length::Fill))
-                .push(button::standard("Done").on_press(msg(Edit::Done)));
-            body.push(footer)
-        };
-        container(content.spacing(6))
-            .id("music-finish-controls")
-            .padding(12)
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .class(cosmic::theme::Container::Dropdown)
-            .into()
+        )
     }
 }

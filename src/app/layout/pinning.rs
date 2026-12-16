@@ -142,13 +142,29 @@ impl Cards {
         }
     }
 
+    /// Locate only an existing surface. A stale request must never show,
+    /// create, move, pin or reconfigure a widget.
+    pub(in crate::app) fn locate_widget(&mut self, widget: Widget) -> Task<Message> {
+        if !self.config.widget_selected(widget) || !self.output_known {
+            return Task::none();
+        }
+        let widget = self.config.widget_host(widget);
+        if self.layout_editor.active
+            || self.presence(widget, self.placed_position(widget))
+                != Some(crate::layout_state::Presence::Shown)
+        {
+            return Task::none();
+        }
+        self.highlight_pin(widget)
+    }
+
     fn highlight_pin(&mut self, widget: Widget) -> Task<Message> {
         let duration = std::time::Duration::from_millis(1250);
         let deadline = Instant::now() + duration;
         let previous = self.clear_pin_highlight();
         self.pin_highlight = Some((widget, deadline));
         Task::batch([
-            previous.chain(set_layer(self.widget_id(widget), Layer::Top)),
+            previous.chain(set_layer(self.surface_of(widget), Layer::Top)),
             cosmic::task::future(async move {
                 tokio::time::sleep(duration).await;
                 Message::PinHighlightExpired(deadline)
@@ -160,7 +176,7 @@ impl Cards {
         if let Some((widget, _)) = self.pin_highlight.take()
             && self.interacting_tool != Some(widget)
         {
-            return set_layer(self.widget_id(widget), Layer::Bottom);
+            return set_layer(self.surface_of(widget), Layer::Bottom);
         }
         Task::none()
     }
@@ -226,7 +242,11 @@ impl Cards {
         let radius = crate::widget_style::corner_radius(&self.config);
         let deadline = self
             .pin_highlight
-            .filter(|_| self.config.material_motion && self.layout_editor.pinning.is_none())
+            .filter(|_| {
+                self.config.material_motion
+                    && self.config.settings_animations
+                    && self.layout_editor.pinning.is_none()
+            })
             .map(|(_, d)| d);
         let outline = cosmic::iced::widget::canvas(PinOutline {
             accent,
@@ -295,6 +315,100 @@ mod tests {
     use crate::activity_island::bridge::{Command, Event};
     use crate::displays::test_support::isolated;
     use cosmic::Application;
+
+    #[test]
+    fn locate_widget_targets_the_real_card_without_changing_the_layout() {
+        if isolated(
+            "app::layout::pinning::tests::locate_widget_targets_the_real_card_without_changing_the_layout",
+        ) {
+            return;
+        }
+        let config = Config::save_changes(serde_json::json!({
+            "widgets_visible":true, "enabled_widgets":["clock","projects","devbox","weather","calendar"],
+            "glance":{"enabled":false},"music":{"enabled":true},"notes":{"enabled":false},
+        })).unwrap();
+        let saved = std::fs::read(Config::path().unwrap()).unwrap();
+        let (mut cards, _) = Cards::init(Core::default(), config);
+        use crate::displays::{
+            OutputEvent,
+            test_support::{Wire, info},
+        };
+        let wire = Wire::new();
+        cards.displays.update(
+            OutputEvent::Created(Some(info(Some("DP-2"), (1920, 1080)))),
+            wire.output(1),
+        );
+        cards.selected_output = cards.displays.selected(None).cloned();
+        cards.output_known = true;
+        cards.screen_size = [1920., 1080.];
+        assert!(!cards.custom_layout());
+        let locate = |w: Widget| {
+            Cards::command(&serde_json::json!({"action":"locate","widget":w.key()})).unwrap()
+        };
+        assert!(Cards::command(&serde_json::json!({"action":"locate"})).is_none());
+        assert!(
+            Cards::command(&serde_json::json!({"action":"locate","widget":"unknown"})).is_none()
+        );
+        for widget in [Widget::Music, Widget::Notes] {
+            let _ = cards.update(locate(widget));
+            assert!(cards.pin_highlight.is_none());
+        }
+        cards.config.messages.enabled = true;
+        cards.tools.messages = crate::messages::State::NoSms {
+            phone: "Personal test phone".into(),
+        };
+        let state = cards.layout_snapshot();
+        let item = |key: &str| {
+            state
+                .widgets
+                .iter()
+                .find(|item| item.key == key)
+                .unwrap()
+                .presence
+        };
+        assert_eq!(
+            item("messages"),
+            Some(crate::layout_state::Presence::NeedsSetup)
+        );
+        assert_eq!(
+            item("music"),
+            Some(crate::layout_state::Presence::WaitingForMusic)
+        );
+        assert!(
+            !serde_json::to_string(&state)
+                .unwrap()
+                .contains("Personal test phone")
+        );
+        cards.config.messages.enabled = false;
+        let theme = cosmic::Theme::dark();
+        let mut native = crate::native_test::Native::new(cosmic::iced::Size::new(424., 984.));
+        let before = native.render(cards.desktop_widgets(), &theme);
+        let _ = cards.update(locate(Widget::Projects));
+        let (_, deadline) = cards.pin_highlight.unwrap();
+        assert_eq!(
+            cards.surface_of(Widget::Projects),
+            cards.widget_id(Widget::Weather)
+        );
+        assert_eq!(cards.card_surface(Widget::Weather).layer, Layer::Top);
+        assert_eq!(cards.card_surface(Widget::Clock).layer, Layer::Bottom);
+        let after = native.render(cards.desktop_widgets(), &theme);
+        assert!(before != after);
+        native.capture(cards.desktop_widgets(), &theme, "widget-locate-in-column");
+        let _ = cards.update(locate(Widget::Clock));
+        let (_, latest) = cards.pin_highlight.unwrap();
+        let _ = cards.update(Message::PinHighlightExpired(deadline));
+        assert_eq!(cards.pin_highlight, Some((Widget::Clock, latest)));
+        let _ = cards.update(Message::PinHighlightExpired(latest));
+        assert!(cards.pin_highlight.is_none());
+        assert_eq!(cards.card_surface(Widget::Clock).layer, Layer::Bottom);
+        assert!(native.render(cards.desktop_widgets(), &theme) == before);
+        cards.config.glance.enabled = true;
+        cards.config.glance.show_clock = true;
+        let _ = cards.update(locate(Widget::Clock));
+        assert_eq!(cards.pin_highlight.map(|(w, _)| w), Some(Widget::Glance));
+        assert!(!cards.layout_editor.active);
+        assert_eq!(std::fs::read(Config::path().unwrap()).unwrap(), saved);
+    }
 
     #[test]
     fn pin_from_island_is_cancellable_persistent_and_idempotent() {

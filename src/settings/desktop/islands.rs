@@ -7,6 +7,7 @@ use dock_islands_core::{Handle, Layout, Placement, Request, Response, Section, S
 pub enum Edit {
     Enabled(bool),
     Placement(Placement),
+    CenterGroup,
     Gap(u16),
     GapText(String),
     GapFinished,
@@ -356,6 +357,11 @@ impl DesktopEditor {
                 self.set_island_draft(|s| s.placement = mode);
                 self.islands.group = false;
             }
+            Edit::CenterGroup => {
+                let output = self.island_output();
+                self.set_island_draft(|s| crate::desktop::panels::center_island_group(s, &output));
+                self.islands.group = false;
+            }
             Edit::Gap(gap) => {
                 self.set_island_draft(|s| s.gap = gap.min(64));
                 self.islands.gap_text = None;
@@ -509,7 +515,7 @@ impl DesktopEditor {
                 if mode == Placement::Together
                     && let Handle::Island(id) = handle
                 {
-                    let present = preview_lengths(d).map(|length| length > 0.);
+                    let present = preview_lengths(d, &self.catalog).map(|length| length > 0.);
                     let steps = match edit {
                         Edit::End(false) => -3,
                         Edit::End(true) => 3,
@@ -521,7 +527,7 @@ impl DesktopEditor {
                 } else {
                     let measured = self.islands.geometry.as_ref();
                     let natural = measured.map_or_else(
-                        || preview_lengths(d),
+                        || preview_lengths(d, &self.catalog),
                         |l| l.spans.map(|s| s.map_or(0., |s| s.length)),
                     );
                     let layout = dock_islands_core::resolve(
@@ -575,8 +581,13 @@ impl DesktopEditor {
         Ok(())
     }
 }
-pub fn preview_lengths(draft: &PanelDraft) -> [f64; 3] {
-    let regions = draft.applets().known().cloned().unwrap_or_default();
+/// Natural length before the running panel supplies a measurement.
+/// Measure the icons people see, including pins in either app list.
+pub fn preview_lengths(draft: &PanelDraft, catalog: &AppletCatalog) -> [f64; 3] {
+    let applets = draft.applets();
+    let Some(regions) = applets.known() else {
+        return [0.; 3];
+    };
     let size = draft
         .size()
         .known()
@@ -585,12 +596,33 @@ pub fn preview_lengths(draft: &PanelDraft) -> [f64; 3] {
         .thickness() as f64;
     let padding = draft.padding().known().copied().unwrap_or(4) as f64;
     let spacing = draft.spacing().known().copied().unwrap_or(4) as f64;
+    let horizontal = draft
+        .anchor()
+        .known()
+        .is_none_or(|anchor| anchor.horizontal());
     Region::ALL.map(|r| {
-        let n = regions.list(r).len();
+        let n: usize = regions
+            .list(r)
+            .iter()
+            .map(|id| catalog.preview_slots(id))
+            .sum();
         if n == 0 {
             0.
         } else {
-            n as f64 * size + (n - 1) as f64 * spacing + padding * 2.
+            // A resting Activity island fills a track title, not one square.
+            let activity = if horizontal {
+                regions
+                    .list(r)
+                    .iter()
+                    .filter(|id| *id == crate::activity_island::APPLET_ID)
+                    .count()
+            } else {
+                0
+            };
+            (n - activity) as f64 * size
+                + activity as f64 * f64::from(crate::activity_island::COMPACT_WIDTH)
+                + (n - 1) as f64 * spacing
+                + padding * 2.
         }
     })
 }
@@ -668,8 +700,7 @@ impl DesktopEditor {
 }
 /// The Islands panel is missing; it ships with Halcyon, so this is the one
 /// way to get it.
-pub(in crate::settings) const MISSING: &str = "The Islands panel isn’t installed on this system. \
-     Reinstall Halcyon from the same place you got it, then sign out and back in.";
+pub(in crate::settings) use crate::desktop::islands::MISSING;
 impl State {
     /// Installation is the background worker's observation, independent of a
     /// per-user generation or live socket. Prefer it to legacy IPC diagnostics
@@ -681,18 +712,19 @@ impl State {
             | Installation::Installed {
                 status: Some(CompatibilityStatus::Checking),
                 ..
-            } => Some(
-                "Checking Islands compatibility. The standard dock and panel remain available.",
-            ),
+            } => Some("Checking Islands compatibility…"),
             Installation::Absent => Some(MISSING),
             Installation::Installed {
                 compatible: Some(false),
                 ..
             } => Some(
-                "The Islands panel is installed but unavailable for this desktop. The standard dock and panel remain available. See App settings › Updates for details.",
+                "The Islands panel is installed but unavailable on this desktop. See App settings › Updates.",
             ),
+            Installation::Installed { enabled: false, .. } if self.compatible => {
+                Some("Islands is running now. The standard panel returns at your next sign-in.")
+            }
             Installation::Installed { enabled: false, .. } => Some(
-                "The Islands panel is installed but disabled. Choose Islands in Dock and panel to use it. The standard dock and panel remain available.",
+                "The Islands panel is installed but disabled. Choose “Turn on” in panel setup.",
             ),
             Installation::Installed {
                 status: Some(CompatibilityStatus::LogoutRequired),
@@ -752,6 +784,15 @@ mod runtime_tests {
             status: Some("Install and enable the Islands add-on to use this style.".into()),
             ..Default::default()
         };
+        state.compatible = true;
+        state.installation = installed(false, None, CompatibilityStatus::Disabled);
+        assert!(
+            state
+                .availability_message()
+                .unwrap()
+                .contains("standard panel returns")
+        );
+        state.compatible = false;
         for (observation, expected) in [
             (
                 installed(false, Some(false), CompatibilityStatus::Disabled),
@@ -903,6 +944,26 @@ mod order_tests {
         assert_eq!(reset.outputs["HDMI-A-1"].together.order, Section::ALL);
         assert_eq!(reset.default_layout, s.default_layout);
         assert!(reset.validate().is_ok());
+    }
+
+    #[test]
+    fn centered_islands_target_an_existing_display_without_overwriting_the_others() {
+        let mut s = Settings {
+            enabled: true,
+            placement: Placement::Separate,
+            ..Default::default()
+        };
+        s.default_layout.together.position = 1200;
+        s.layout_mut("DP-1").together.position = 8500;
+        s.layout_mut("DP-2").together.position = 900;
+        let mut expected = s.clone();
+        expected.placement = Placement::Together;
+        expected.layout_mut("DP-1").together.position = dock_islands_core::BASIS / 2;
+        crate::desktop::panels::center_island_group(&mut s, "DP-1");
+        assert_eq!(s, expected);
+        crate::desktop::panels::center_island_group(&mut s, "DP-3");
+        expected.default_layout.together.position = dock_islands_core::BASIS / 2;
+        assert_eq!(s, expected);
     }
 
     #[test]

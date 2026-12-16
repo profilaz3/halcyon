@@ -229,11 +229,12 @@ impl Settings {
         let width = (frame / ratio.max(1.)).round();
         let height = (width * ratio).round();
         let shown = editor.shown();
-        let picture: Element<'_, Message> = match &shown.handle {
+        let handle = editor.picture(screen);
+        let picture: Element<'_, Message> = match &handle {
             Some(handle) => cosmic::widget::image(handle.clone())
                 .width(Length::Fill)
                 .height(height)
-                .content_fit(cosmic::iced::ContentFit::Cover)
+                .content_fit(cosmic::iced::ContentFit::Fill)
                 .border_radius(12.)
                 .into(),
             // No picture: the soft wash every desktop preview falls back to,
@@ -267,7 +268,7 @@ impl Settings {
             }))
             .into(),
         };
-        let picture = if let Some(rain) = self.rain_preview(height) {
+        let picture = if let Some(rain) = self.rain_preview(height, handle.as_ref()) {
             cosmic::iced::widget::Stack::with_children(vec![picture, rain]).into()
         } else {
             picture
@@ -281,7 +282,7 @@ impl Settings {
         ];
         // Only cards that are on the desktop; never panels or a dock.
         if width >= 160.
-            && shown.handle.is_some()
+            && handle.is_some()
             && !self.config.glance.enabled
             && self.config.widgets_visible
             && self.config.data_visible(Widget::Clock)
@@ -467,7 +468,7 @@ impl Settings {
     pub(super) fn wallpaper_header(&self) -> Element<'_, Message> {
         // Choose picture… sits with the pictures, not up here.
         split(
-            heading("Wallpaper", "The picture behind your windows and widgets."),
+            heading("Wallpaper", ""),
             store_pill(self.wallpaper.store(), self.wallpaper_accent()),
         )
     }
@@ -661,8 +662,8 @@ impl Settings {
             );
             if bundled_missing {
                 actions.push(
-                    button::standard("Reinstall bundled wallpapers")
-                        .on_press_maybe(editor.writable().then(|| edit(Edit::Reinstall)))
+                    button::standard("Check pictures")
+                        .on_press_maybe(editor.writable().then(|| edit(Edit::CheckPictures)))
                         .into(),
                 );
             }
@@ -671,11 +672,11 @@ impl Settings {
         // An unchanged missing background warns; Apply isn't held back.
         if editor.shown().warning {
             let mut actions = Vec::new();
-            // The Halcyon tab has its own Reinstall banner.
+            // Featured has its own check action.
             if editor.shown().bundled && editor.tab != Tab::Bundled {
                 actions.push(
-                    button::standard("Reinstall bundled wallpapers")
-                        .on_press_maybe(editor.writable().then(|| edit(Edit::Reinstall)))
+                    button::standard("Check pictures")
+                        .on_press_maybe(editor.writable().then(|| edit(Edit::CheckPictures)))
                         .into(),
                 );
             }
@@ -750,7 +751,7 @@ impl Settings {
         let mut items: Vec<Element<'_, Message>> = vec![split(
             heading(
                 "Weather effects",
-                "Rain, snow, fog and cloud shadows that play over your wallpaper.",
+                "Animate your wallpaper or match the Weather widget.",
             ),
             store_pill(editor.store(), self.wallpaper_accent()),
         )];
@@ -766,42 +767,48 @@ impl Settings {
             items.push(label("Reading wallpaper settings…", 12., MUTED));
             return column::with_children(items).spacing(14).into();
         }
-        // The same picture Wallpaper shows, playing what the desktop plays.
-        let width = (self.content_width() * 0.4).clamp(220., 400.);
-        let preview: Element<'_, Message> = container(self.wallpaper_preview(width))
+        // Keep the picture in view and the picker under the pointer when
+        // selecting another effect adds or removes its adjustment controls.
+        let content = self.content_width();
+        let width = (content - (content * 0.4).clamp(366., 420.) - 24.).clamp(224., 640.);
+        let preview = container(self.wallpaper_preview(width))
             .id(cosmic::widget::Id::new("desktop-scene"))
-            .width(width)
-            .into();
-        let wallpaper = group(
+            .center_x(Length::Fill);
+        let p = editor.effect().unwrap_or(&self.config.rain);
+        let related = group(
             None,
-            vec![self.subpage_row(
-                "Wallpaper",
-                "The picture the weather plays over",
-                Page::DesktopWallpaper,
-                "weather-open-wallpaper",
-            )],
+            vec![
+                super::rain::power_switch(p),
+                self.subpage_row(
+                    "Wallpaper",
+                    "The picture the weather plays over",
+                    Page::DesktopWallpaper,
+                    "weather-open-wallpaper",
+                ),
+            ],
         );
-        // With no effect running the controls are two rows, which fit
-        // beside the picture; a running effect has its options below.
-        let effect_on = editor.effect().unwrap_or(&self.config.rain).enabled;
-        let mut side = Vec::new();
-        if !effect_on {
-            side.push(self.rain_controls());
+        let mut stage = vec![preview.into()];
+        if let Some(reason) = self.effect_paused() {
+            stage.push(
+                row::with_children(vec![
+                    icon::from_name("media-playback-pause-symbolic")
+                        .size(14)
+                        .icon()
+                        .into(),
+                    label(reason, 12., MUTED),
+                ])
+                .spacing(6)
+                .align_y(Alignment::Center)
+                .into(),
+            );
         }
-        side.push(wallpaper);
-        items.push(
-            row::with_children(vec![
-                preview,
-                container(column::with_children(side).spacing(12))
-                    .width(Length::Fill)
-                    .into(),
-            ])
-            .spacing(20)
-            .into(),
-        );
-        if effect_on {
-            items.push(self.rain_controls());
-        }
+        stage.push(related);
+        items.push(adaptive::columns(
+            column::with_children(stage).spacing(12).into(),
+            self.rain_controls(),
+            [224., 366.],
+            true,
+        ));
         column::with_children(items).spacing(20).into()
     }
 
@@ -869,8 +876,8 @@ impl Settings {
         if tab == Tab::Yours {
             tiles.push(self.add_tile("Add folder", "folder-new-symbolic", Edit::AddFolder, width));
         }
-        // Featured pictures that aren’t installed wait behind “Get more
-        // pictures”; the one in use stays so its ring and warning show.
+        // Group missing files behind one check. Keep the current picture
+        // visible so its selection ring and warning still make sense.
         let in_use = |tile: &Tile| {
             let source = tile.source(editor.bundled_dir());
             editor.current() == Some(&source)
@@ -887,7 +894,6 @@ impl Settings {
             }
             tiles.push(self.wallpaper_tile(tile, enabled, width));
         }
-        let shown = tiles.len();
         items.push(
             row::with_children(tiles)
                 .spacing(gap)
@@ -899,17 +905,13 @@ impl Settings {
             Tab::Bundled if not_installed > 0 => {
                 items.push(split(
                     label(
-                        if shown == 0 {
-                            "Halcyon’s pictures aren’t installed yet.".to_string()
-                        } else {
-                            format!("{not_installed} more aren’t installed yet.")
-                        },
+                        "Reinstall Halcyon to restore missing pictures, then check again.",
                         12.,
                         MUTED,
                     ),
                     container(
-                        button::standard(format!("Get more pictures ({not_installed})"))
-                            .on_press_maybe(editor.writable().then(|| edit(Edit::Reinstall))),
+                        button::standard(format!("Check pictures ({not_installed})"))
+                            .on_press_maybe(editor.writable().then(|| edit(Edit::CheckPictures))),
                     )
                     .id(cosmic::widget::Id::new("wallpaper-get-more"))
                     .into(),
@@ -952,33 +954,69 @@ impl Settings {
     }
 
     fn wallpaper_fit<'a>(&'a self, entry: &BgEntry, enabled: bool) -> Vec<Element<'a, Message>> {
-        let accent = self.wallpaper_accent();
+        use cosmic::iced::ContentFit;
         let editor = &self.wallpaper;
         let choice = match entry.scaling_mode {
             ScalingMode::Zoom => FitChoice::Fill,
             ScalingMode::Fit(_) => FitChoice::Fit,
             ScalingMode::Stretch => FitChoice::Stretch,
         };
-        let mut rows = vec![split(
-            label("Picture size", 14., FG),
-            segmented(
-                [
-                    ("Fill", FitChoice::Fill),
-                    ("Fit", FitChoice::Fit),
-                    ("Stretch", FitChoice::Stretch),
-                ]
-                .into_iter()
-                .map(|(title, value)| {
-                    (
-                        title.to_string(),
-                        choice == value,
-                        enabled.then(|| edit(Edit::Fit(value))),
-                    )
-                })
-                .collect(),
-                accent,
+        // A square scene in a wide frame shows cropping, letterboxing and
+        // distortion even when the user's own image fits the screen exactly.
+        let sun = profiles::bundled_handle("sunwake").expect("bundled Sunwake thumbnail");
+        let pictures = [
+            ("Fill", "wallpaper-fill", FitChoice::Fill, ContentFit::Cover),
+            ("Fit", "wallpaper-fit", FitChoice::Fit, ContentFit::Contain),
+            (
+                "Stretch",
+                "wallpaper-stretch",
+                FitChoice::Stretch,
+                ContentFit::Fill,
             ),
-        )];
+        ];
+        let height = 52.;
+        let sizes = pictures.map(|(title, id, value, fit)| {
+            // Clip Fit to the square source too. The image renderer can
+            // otherwise paint the uncropped sides into the letterbox.
+            let width = if value == FitChoice::Fit {
+                Length::Fixed(height)
+            } else {
+                Length::Fill
+            };
+            let picture = cosmic::widget::image(sun.clone())
+                .crop(cosmic::iced::Rectangle {
+                    x: 130,
+                    y: 0,
+                    width: 180,
+                    height: 180,
+                })
+                .width(width)
+                .height(height)
+                .border_radius(if value == FitChoice::Fit { 0. } else { 5. })
+                .content_fit(fit);
+            let frame = container(gallery::clipped_picture(picture.into(), width, height))
+                .center_x(Length::Fill)
+                .height(height)
+                .class(cosmic::theme::Container::custom(|_| {
+                    cosmic::iced::widget::container::Style {
+                        background: Some(Color::BLACK.into()),
+                        border: Border::default().rounded(5.),
+                        ..Default::default()
+                    }
+                }));
+            choices::tile(
+                title,
+                id,
+                choice == value,
+                enabled.then(|| edit(Edit::Fit(value))),
+                frame.into(),
+                Length::Fill,
+            )
+        });
+        let strip = container(row::with_children(sizes).spacing(6))
+            .width(Length::Fill)
+            .max_width(368.);
+        let mut rows = vec![split(label("Picture size", 14., FG), strip.into())];
         if let ScalingMode::Fit(color) = entry.scaling_mode {
             let background = self.config.palette().background;
             let palette = hex([background.r, background.g, background.b]);

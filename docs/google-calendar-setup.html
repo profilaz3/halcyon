@@ -1,31 +1,82 @@
 <!doctype html>
-<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Google Calendar setup · Halcyon</title>
-<style>body{color:#e7e6ed;background:#17171d;font:16px/1.65 system-ui,sans-serif;margin:0}main{max-width:760px;margin:48px auto;padding:0 24px 56px}h1,h2{line-height:1.2}h1{font-size:36px}h2{margin-top:36px;font-size:23px}a{color:#a9dcce}code{background:#25252e;padding:3px 5px;border-radius:4px;overflow-wrap:anywhere}li{margin:12px 0}.note{padding:18px 22px;background:#25252e;border-radius:14px}small{color:#b8b6c6}</style>
-<main><small>HALCYON · CONNECTIONS</small><h1>Your calendar, on your desktop.</h1>
-<p>In a configured release, open <b>Settings → Widgets → Calendar</b>, click <b>Connect Google Calendar</b> and approve access in your browser. Choose the calendars to display. You can switch accounts or disconnect from the same page.</p>
-<p>Halcyon reads events and meeting links; it cannot create, change or delete events. Your Google password is entered only on Google's website. The app stores its connection in your system keyring and caches event titles, times, descriptions, locations and links in private local files.</p>
-<div class="note"><b>If this build says sign-in is unavailable</b><br>The publisher must register a Google app before sharing the release. Ordinary users should not need to create a Google Cloud project. For your own personal build, you can perform the registration below yourself.</div>
-<h2>Calendar links (0.3.0 development)</h2>
-<p>Open <b>Settings → Widgets → Calendar → Add calendar… → Calendar link</b>. Give the calendar a name and paste its HTTPS or webcal subscription link. Add up to eight feeds, then select which ones appear. This connection is read-only and works without Google OAuth configuration.</p>
-<p>For Google Calendar, use <b>Settings → Settings for my calendars → Integrate calendar → Secret address in iCal format</b>. Work or school administrators may disable this address. <a href="https://support.google.com/calendar/answer/37648">Google’s instructions</a>.</p>
-<p>The link is a credential: keep it private. Halcyon saves it in your system keyring and fetches the feed directly from its provider. No Halcyon server receives it. A subscription connection replaces the current Google connection on this computer; you can use several subscription calendars together, or several calendars from one Google account.</p>
-<p>Recurring events, all-day events, exclusions and moved/cancelled occurrences are supported. Feeds must use UTC, local floating times or standard IANA time zones. Custom time-zone definitions, recurrence ranges such as THISANDFUTURE and oversized feeds report an error and keep the previous agenda. CalDAV accounts, local .ics files and folders, public holidays and feeds with a username and password are added from Settings; see CALENDAR.md.</p>
-<h2>Using the agenda</h2>
-<p>Today and Tomorrow work in both the Calendar widget and compact At a glance. Click an event title for details; Join opens its meeting link. Earlier reveals finished events. Enable <b>Hide event details</b> to show Busy while keeping times visible. Existing events remain available when a refresh fails.</p>
-<h2>One-time publisher setup</h2>
-<ol><li>Open the <a href="https://console.cloud.google.com/">Google Cloud console</a>. Create or select a project owned by the publisher. Enable the <b>Google Calendar API</b>.</li>
-<li>Configure Google Auth Platform: app name, support contact, audience and consent information. Choose an audience that includes your intended users. An internal Workspace app is limited to its organization; an external app can support users outside it. During testing, add the intended accounts as test users.</li>
-<li>Request these scopes: <code>openid</code>, <code>email</code>, <code>https://www.googleapis.com/auth/calendar.events.readonly</code> and <code>https://www.googleapis.com/auth/calendar.calendarlist.readonly</code>. Follow Google's publishing and verification requirements for your audience and requested scopes before a public release.</li>
-<li>Create an OAuth client with application type <b>Desktop app</b>. Download its JSON file. A Web application or service-account JSON file will not work.</li>
-<li>For a local build, open Calendar settings, expand <b>Advanced → Google sign-in setup…</b> and select <b>Import Google app JSON…</b>. For a packaged release, pass <code>--google-oauth-client /path/to/desktop-client.json</code> to <code>scripts/install.py</code>. This installs the publisher configuration beside the app; users then get the Connect button.</li>
-<li>Test sign-in and reconnect with an ordinary user account. A Workspace administrator may restrict third-party apps even when Google's consent screen is configured correctly.</li></ol>
-<p>The desktop client configuration identifies the publisher; it is not a user's access token. The app uses a system-browser sign-in, a random localhost callback port, state validation and PKCE. It never uses an embedded login browser.</p>
-<h2>If connection fails</h2><ul>
-<li><b>Browser did not open:</b> choose Open sign-in page or Copy sign-in link, then use Firefox, Chrome, Edge, Zen or another normal browser on this computer. Finish before the five-minute timeout.</li>
-<li><b>Keyring unavailable or locked:</b> start or unlock a Secret Service-compatible keyring, such as GNOME Keyring or KWallet. Halcyon does not fall back to saving tokens in plain text.</li>
-<li><b>Access denied:</b> approve both Calendar permissions. For a test release, confirm the account is an allowed test user. For work accounts, ask the administrator whether this app is allowed.</li>
-<li><b>Expired connection:</b> select Reconnect. Offline updates keep the last saved agenda and show that it is saved data.</li>
-<li><b>Disconnect:</b> removes this app's saved connection and cached events on this computer. Your Google events remain unchanged. To remove the app's Google grant as well, use <a href="https://myaccount.google.com/connections">Google account connections</a>.</li></ul>
-<h2>Existing installations</h2><p>An installation that already used the local Workspace integration keeps that connection during the upgrade. A fresh installation does not borrow another app's Google credentials. Disconnecting an existing Workspace connection removes Halcyon' access to it without modifying the other app's credentials.</p>
-<p><a href="https://developers.google.com/identity/protocols/oauth2/native-app">Google: OAuth for desktop apps</a> · <a href="https://developers.google.com/workspace/calendar/api/auth">Calendar authorization scopes</a></p></main></html>
+<style>
+  :root {color-scheme:light dark; --ink:#20242c; --paper:#f8f9fb; --tint:#e7f2ef; --accent:#11695e; --line:#ccd5d8}
+  @media (prefers-color-scheme:dark) {
+    :root {--ink:#e7e6ed; --paper:#17171d; --tint:#213331; --accent:#a9dcce; --line:#383d44}
+  }
+  body {background:var(--paper); color:var(--ink); margin:0; font:16px/1.55 system-ui,sans-serif}
+  main {max-width:44rem; margin:auto; padding:clamp(1.25rem,5vw,3.5rem) 1.25rem 4rem}
+  h1,h2,summary {line-height:1.28; text-wrap:balance}
+  h1 {font-size:clamp(1.85rem,5vw,2.4rem); margin:.3rem 0 1rem}
+  h2 {font-size:1.28rem; margin:1.8rem 0 .4rem}
+  p,ol,ul {margin:.65rem 0 1rem}
+  ol,ul {padding-left:1.35rem}
+  li {margin:.45rem 0; padding-left:.25rem}
+  small,a,li::marker {color:var(--accent)}
+  small {font-weight:650}
+  aside {padding:1rem 1.15rem; background:var(--tint); border-radius:14px}
+  details {border-top:1px solid var(--line); padding:1rem 0}
+  summary {cursor:pointer; font-weight:650}
+  details[open] summary {margin-bottom:1rem}
+  code {font-size:.93em; overflow-wrap:anywhere}
+  :focus-visible {outline:2px solid var(--accent); outline-offset:4px}
+</style>
+</head>
+<body>
+<main>
+<small>Halcyon · Calendar</small>
+<h1>Connect Google Calendar</h1>
+<p>Open <b>Settings → Widgets → Calendar</b>. Halcyon can read events and meeting links. You still edit events in Google Calendar.</p>
+<aside>If you see <b>Connect Google Calendar</b>, select it, approve access in your browser and pick the calendars to show. If the button is missing, use a private calendar link below.</aside>
+
+<h2>Use a private calendar link</h2>
+<p><strong>Already signed in with Google?</strong> Adding a link replaces that connection on this computer. Your events stay in Google Calendar.</p>
+<ol>
+  <li>In Google Calendar on the web, open <b>Settings</b> and select a calendar under <b>Settings for my calendars</b>.</li>
+  <li>Under <b>Integrate calendar</b>, copy <b>Secret address in iCal format</b>. Keep it private. Anyone with the link can read the calendar.</li>
+  <li>In Halcyon, select <b>Choose source…</b>. If Google sign-in is available, use <b>Other calendars…</b>. For an existing connection, use <b>Add calendar…</b>.</li>
+  <li>Choose <b>Calendar link</b>, enter a name, paste the link and select <b>Add calendar</b>. Unlock your system keyring if asked.</li>
+</ol>
+<p>Work or school accounts may hide this link. If available, choose <b>Online Accounts</b> from the same list to use a calendar connected to your system. <a href="https://support.google.com/calendar/answer/37648">Google’s calendar link guide</a></p>
+
+<h2>Show events on your desktop</h2>
+<p>Turn on <b>Show on desktop</b> or <b>Show in Daily overview</b>. To keep times visible and replace titles with “Busy”, turn on <b>Hide event details</b>.</p>
+
+<details>
+  <summary>Connection problems</summary>
+  <ul>
+    <li><b>Browser didn’t open.</b> Select <b>Open sign-in page</b> or <b>Copy sign-in link</b>. Finish in a browser on this computer within five minutes.</li>
+    <li><b>Keyring locked.</b> Unlock your system keyring. Halcyon needs a Secret Service keyring such as GNOME Keyring or KWallet to store the connection.</li>
+    <li><b>Access denied.</b> Approve both calendar permissions. For a test build, check that your account is a test user. An administrator may restrict work accounts.</li>
+    <li><b>Sign-in expired.</b> Choose <b>Reconnect</b>. If a refresh fails, the last saved events remain available.</li>
+    <li><b>Link failed.</b> Use the iCal address, including its private part. Halcyon accepts HTTPS and webcal links. Oversized feeds and unsupported recurrence rules or time zones can prevent a refresh.</li>
+  </ul>
+</details>
+<details>
+  <summary>What Halcyon saves and how to disconnect</summary>
+  <p>Halcyon keeps links and sign-in tokens in your system keyring. It reads feeds directly from the provider and caches event titles, times, descriptions, locations and links in private files on this computer. Enter your Google password only on Google’s website.</p>
+  <p>Choose <b>Disconnect</b> to remove the local connection and cached events. To also revoke Google sign-in, visit <a href="https://myaccount.google.com/connections">Google account connections</a>. If someone else saw your private calendar link, reset it in Google Calendar.</p>
+  <p>Upgrades preserve existing Workspace connections. Disconnecting removes Halcyon’s access and leaves the other app’s credentials alone.</p>
+</details>
+<details id="publisher">
+  <summary>Set up Google sign-in for a personal build or release</summary>
+  <p>Only the person building or publishing Halcyon needs these steps. Calendar links work without a Google Cloud project.</p>
+  <ol>
+    <li>In the <a href="https://console.cloud.google.com/">Google Cloud console</a>, create or select a project owned by the publisher and enable the <b>Google Calendar API</b>.</li>
+    <li>Configure the app name, support contact, audience and consent information in Google Auth Platform. Internal Workspace apps are limited to their organization. Add test accounts while testing.</li>
+    <li>Request <code>openid</code>, <code>email</code>, <code>https://www.googleapis.com/auth/calendar.events.readonly</code> and <code>https://www.googleapis.com/auth/calendar.calendarlist.readonly</code>. Follow Google’s publishing and verification requirements before release.</li>
+    <li>Create a <b>Desktop app</b> OAuth client and download its JSON file.</li>
+    <li>For a personal build, open <b>Calendar → Sync and sign-in setup → Google sign-in setup…</b> and select <b>Import Google app JSON…</b>. For a packaged installation, pass <code>--google-oauth-client /path/to/desktop-client.json</code> to <code>scripts/install.py</code>.</li>
+    <li>Test sign-in and reconnection with a regular user account.</li>
+  </ol>
+  <p>The client configuration identifies the publisher. Halcyon uses the system browser, a random localhost callback port, state validation and PKCE.</p>
+  <p><a href="https://developers.google.com/identity/protocols/oauth2/native-app">Desktop OAuth</a> · <a href="https://developers.google.com/workspace/calendar/api/auth">Calendar authorization scopes</a></p>
+</details>
+</main>
+</body>
+</html>

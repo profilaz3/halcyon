@@ -429,6 +429,29 @@ pub struct ColumnCard {
 /// The least a list that scrolls keeps while other cards need the room.
 pub const PROJECTS_LEAST: f32 = 150.;
 
+impl ColumnCard {
+    /// The running desktop and the first preview must give up space in
+    /// the same order, even before the first measurements are published.
+    pub fn automatic(widget: Widget, height: f32, empty_weather: bool) -> Self {
+        let wanted = if widget == Widget::Projects {
+            height.min(300.)
+        } else {
+            height
+        };
+        let least = match widget {
+            Widget::Projects => wanted.min(PROJECTS_LEAST),
+            // The title and city shortcut fit in a short Weather card.
+            Widget::Weather if empty_weather => 96.,
+            _ => wanted,
+        };
+        Self {
+            widget,
+            wanted,
+            least,
+        }
+    }
+}
+
 /// Budgets the right-column card heights. When the column is too tall for
 /// `available`, cards that scroll or have little to show shrink first,
 /// toward their least; only when none of them has room left to give does

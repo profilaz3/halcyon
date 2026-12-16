@@ -121,6 +121,15 @@ fn reveal(app: &mut Settings, native: &mut Native, id: &str) {
 }
 
 fn click(app: &mut Settings, native: &mut Native, id: &str) {
+    // Older setups follow the complete desktop themes in the gallery.
+    // Only these require scrolling. Test theme buttons at their actual positions.
+    if let Some(look) = id.strip_prefix("wizard-look-") {
+        if look == "current" {
+            native.scroll(app.settings_view(), "wizard-body", 0.);
+        } else if !crate::desktop::profiles::STARTER_THEMES.contains(&look) {
+            reveal(app, native, id);
+        }
+    }
     let bounds = native.bounds(app.settings_view(), id);
     assert!(
         bounds.x >= 0.
@@ -265,6 +274,20 @@ fn onboarding_full_display_explains_and_recovers_without_discarding_choices() {
         assert!(app.wizard.is_none());
         assert!(app.setup_kept);
         assert!(!Config::load().notes.enabled);
+
+        // Explicit Resume returns to the editable review straight away. An
+        // automatic restart can still show the receipt until it is dismissed.
+        super::tests::send_settings(
+            &mut app,
+            Message::ResumeKept(super::navigation::KeptTarget::SetupChoices),
+        );
+        assert_eq!(step(&app), wizard::Step::Ready);
+        let draft = &app.wizard.as_ref().unwrap().widgets;
+        assert!(draft.pending && draft.selected(Widget::Notes));
+        assert!(!draft.selected(Widget::Clock));
+        assert!(!Config::load().notes.enabled);
+        drop(app);
+        wizard::Wizard::forget(&crate::desktop::DesktopStore::from_env().unwrap());
     }
 }
 
@@ -401,19 +424,26 @@ fn rendering_probe() {
 #[test]
 #[ignore]
 fn gpu_images_draw_on_a_fresh_renderer() {
+    use crate::desktop::wallpaper::media::SETTINGS_SCENE;
     use cosmic::iced::widget::image as native_image;
-    for (side, rgb) in [(64, [220, 30, 40]), (2048, [30, 160, 60])] {
-        let pixels: Vec<u8> = std::iter::repeat_n([rgb[0], rgb[1], rgb[2], 255], side * side)
-            .flatten()
-            .collect();
-        let handle = native_image::Handle::from_rgba(side as u32, side as u32, pixels);
+    for ((width, height), rgb, attempts) in [
+        ((64, 64), [220, 30, 40], 1),
+        (SETTINGS_SCENE, [74, 120, 185], 1),
+        ((2048, 2048), [30, 160, 60], 50),
+    ] {
+        let pixels: Vec<u8> =
+            std::iter::repeat_n([rgb[0], rgb[1], rgb[2], 255], (width * height) as usize)
+                .flatten()
+                .collect();
+        let handle = native_image::Handle::from_rgba(width, height, pixels);
         let mut native = Native::with_backend(Size::new(128., 128.), "wgpu");
         assert_eq!(native.renderer_name(), "wgpu");
         let theme = cosmic::Theme::dark();
         let drawn = |p: &[u8; 4]| p[..3].iter().zip(rgb).all(|(&a, b)| a.abs_diff(b) <= 2);
         let mut center = [0; 4];
-        // Large images can upload in the background; give them a few frames.
-        for _ in 0..50 {
+        // Settings scenes must draw even when there is no follow-up input.
+        // Only the full atlas layer has to wait for a background upload.
+        for _ in 0..attempts {
             let view: cosmic::Element<'_, Message> =
                 native_image(handle.clone()).width(128.).height(128.).into();
             let frame = native.render(view, &theme);
@@ -426,7 +456,7 @@ fn gpu_images_draw_on_a_fresh_renderer() {
         }
         assert!(
             drawn(&center),
-            "{side}x{side} image drew {center:?}, expected {rgb:?}"
+            "{width}x{height} image drew {center:?}, expected {rgb:?}"
         );
     }
 }
@@ -481,6 +511,7 @@ fn every_screen_fits_and_cancel_puts_the_desktop_back() {
             "wizard-dock-attached",
             "wizard-dock-shown",
             "wizard-dock-hides",
+            "wizard-dock-auto",
         ] {
             let bounds = native.bounds(app.settings_view(), id);
             assert!(
@@ -511,7 +542,7 @@ fn every_screen_fits_and_cancel_puts_the_desktop_back() {
         click(&mut app, &mut native, "wizard-next");
         assert_eq!(step(&app), wizard::Step::Ready);
         // WID-04: a first setup shows where the edge menu is, and says so.
-        let edge_line = "Edge menu: a handle in the middle of the screen edge";
+        let edge_line = "Edge menu: a handle on the right edge";
         assert!(
             app.wizard
                 .as_ref()
@@ -558,7 +589,17 @@ fn every_screen_fits_and_cancel_puts_the_desktop_back() {
                 .try_bounds(app.settings_view(), "wizard-undo")
                 .is_none()
         );
-        native.bounds(app.settings_view(), "wizard-close");
+        let art = native.bounds(app.settings_view(), "wizard-restored-art");
+        let choice = native.text_bounds(app.settings_view(), "Saved choice · After hours");
+        assert!(art.contains(choice.center()));
+        for id in ["wizard-close", "wizard-change-choices"] {
+            let button = native.bounds(app.settings_view(), id);
+            assert!(
+                art.contains(button.center()) && button.y + button.height < choice.y,
+                "{id}: {button:?}"
+            );
+        }
+        assert!(native.overflowing_text(app.settings_view()).is_empty());
         shot(&app, &mut native, "7-undone");
         let config = Config::load();
         assert_eq!(
@@ -574,6 +615,9 @@ fn every_screen_fits_and_cancel_puts_the_desktop_back() {
         click(&mut app, &mut native, "wizard-change-choices");
         assert_eq!(step(&app), wizard::Step::Ready);
         assert!(!app.wizard.as_ref().unwrap().undone);
+        let draft = app.wizard.as_ref().unwrap();
+        assert_eq!(draft.bars.dock_shape, wizard::Shape::Rounded);
+        assert!(draft.bar_choices().dock_shape && draft.bar_choices().hides);
         assert!(
             app.wizard
                 .as_ref()
@@ -602,13 +646,17 @@ fn finishing_keeps_the_look_and_skip_leaves_the_desktop_alone() {
         return;
     }
     seed_desktop();
+    assert!(
+        open_setup_at_launch(),
+        "new profiles get setup automatically"
+    );
     let size = Size::new(1020., 760.);
     let (mut app, mut native) = open(size);
     // FIRST-12: the welcome says what Halcyon is. FIRST-11: and leaving
     // uses the same words as every other step.
     native.text_bounds(
         app.settings_view(),
-        "Widgets, looks and wallpaper effects for your COSMIC desktop.",
+        "Choose a desktop theme, then make the dock, panel and widgets your own.",
     );
     native.text_bounds(app.settings_view(), "Set up later");
     click(&mut app, &mut native, "wizard-leave");
@@ -617,6 +665,10 @@ fn finishing_keeps_the_look_and_skip_leaves_the_desktop_alone() {
     // offering setup.
     assert!(!Config::load().onboarded);
     assert!(app.needs_setup());
+    assert!(
+        !open_setup_at_launch(),
+        "Set up later should go to Home next time"
+    );
     assert_eq!(Config::load().appearance.family, None);
     assert_eq!(
         user(DOCK, "border_radius"),
@@ -626,6 +678,11 @@ fn finishing_keeps_the_look_and_skip_leaves_the_desktop_alone() {
 
     let (mut app, mut native) = open(size);
     click(&mut app, &mut native, "wizard-start");
+    assert!(
+        open_setup_at_launch(),
+        "a new unfinished setup still resumes"
+    );
+    reveal(&mut app, &mut native, "wizard-look-focus");
     click(&mut app, &mut native, "wizard-look-focus");
     for _ in 0..3 {
         click(&mut app, &mut native, "wizard-next");
@@ -633,9 +690,21 @@ fn finishing_keeps_the_look_and_skip_leaves_the_desktop_alone() {
     assert_eq!(step(&app), wizard::Step::Ready);
     click(&mut app, &mut native, "wizard-apply");
     assert_eq!(step(&app), wizard::Step::Done);
+    let store = crate::desktop::actions::history_store().unwrap();
+    let setup = store.latest_change().unwrap().unwrap();
     click(&mut app, &mut native, "wizard-finish");
     assert!(app.wizard.is_none());
     assert_eq!(app.page, Page::Overview);
+    assert_eq!(store.latest_change().unwrap().unwrap().id, setup.id);
+    assert!(
+        matches!(
+            app.profiles.home_entry().map(|entry| &entry.source),
+            Some(crate::desktop::wallpaper::BgSource::Path(path))
+                if path.file_stem().is_some_and(|stem| stem == "halcyon-focus")
+        ),
+        "Home must show the wallpaper just applied, got {:?}",
+        app.profiles.home_entry()
+    );
     let config = Config::load();
     assert_eq!(
         config.appearance.family,
@@ -645,8 +714,28 @@ fn finishing_keeps_the_look_and_skip_leaves_the_desktop_alone() {
     assert!(config.widget_visible(crate::drawer::Widget::Clock));
     assert!(!config.widget_visible(crate::drawer::Widget::Devbox));
     assert!(!config.glance.enabled && !config.glance.show_calendar);
-    // Finished setup isn't offered again on Home.
+    // Finished setup isn't offered again, even after undoing the look.
     assert!(!app.needs_setup());
+    assert!(config.onboarded);
+    super::tests::send_settings(&mut app, Message::Page(Page::Changes));
+    native.text_bounds(app.settings_view(), "Applied look “Deep work”");
+    let summary = &app.support.local.recent.entries[0];
+    assert!(summary.title().starts_with("Applied a look · "));
+    assert_eq!(support::change_headline(summary, None), "Applied a look");
+    let other = (
+        crate::desktop::Owner::Profile,
+        "Look “Other”".into(),
+        "different".into(),
+    );
+    assert_eq!(
+        support::change_headline(summary, Some(&other)),
+        "Applied a look"
+    );
+    store.undo_latest(&setup.id).unwrap();
+    let restored = Config::load();
+    assert_eq!(restored.appearance.family, None);
+    assert!(restored.onboarded);
+    assert_eq!(user(DOCK, "border_radius"), None);
 }
 
 #[test]
@@ -669,11 +758,13 @@ fn an_untouched_dock_and_panel_step_keeps_the_persons_own_setup() {
     own("border_radius", "0");
     let (mut app, mut native) = open(Size::new(1020., 760.));
     let bars = app.wizard.as_ref().unwrap().bars;
-    assert!(bars.hides, "the step shows their dock as it is");
+    assert_eq!(bars.visibility, crate::desktop::panels::AutoHide::Always);
     assert_eq!(bars.dock_shape, wizard::Shape::Square);
     click(&mut app, &mut native, "wizard-start");
     click(&mut app, &mut native, "wizard-next");
     assert_eq!(step(&app), wizard::Step::Bars);
+    let text = native.all_text(app.settings_view());
+    assert!(text.iter().any(|s| s.contains("Auto-hide")), "{text:?}");
     click(&mut app, &mut native, "wizard-next");
     assert_eq!(step(&app), wizard::Step::Widgets);
     assert_eq!(user(DOCK, "autohide").as_deref(), Some("Always"));
@@ -749,7 +840,14 @@ fn cancel_undoes_setup_after_a_city_and_after_reopening() {
     };
     let _ = app.update(Message::Resized(size));
     assert!(app.setup_kept && app.offers_setup());
-    native.text_bounds(app.settings_view(), "Finish setting up your desktop");
+    native.text_bounds(app.settings_view(), "Resume setup");
+    assert!(
+        native
+            .all_text(app.settings_view())
+            .iter()
+            .any(|line| line.contains("saved for later")),
+        "Home must explain that the setup is saved"
+    );
     super::tests::native_click(&mut app, &mut native, "setup-resume");
     let wizard = app.wizard.as_ref().unwrap();
     assert_eq!(wizard.city.as_ref().unwrap().name, "Belgrade");
@@ -765,6 +863,155 @@ fn cancel_undoes_setup_after_a_city_and_after_reopening() {
     assert!(Config::load().location.is_none());
     assert_eq!(Config::load().appearance.family, None);
     assert!(app.kept_previews().is_empty());
+}
+
+#[test]
+fn setup_auto_hide_survives_apply_reopen_undo_and_reapply() {
+    if child("setup_auto_hide_survives_apply_reopen_undo_and_reapply") {
+        return;
+    }
+    use crate::desktop::panels::AutoHide;
+    seed_desktop();
+    let size = Size::new(820., 552.);
+    let (mut app, mut native) = open(size);
+    for id in [
+        "wizard-start",
+        "wizard-look-evening",
+        "wizard-next",
+        "wizard-bars-custom",
+        "wizard-dock-rounded",
+        "wizard-dock-auto",
+        "wizard-next",
+        "wizard-next",
+    ] {
+        click(&mut app, &mut native, id);
+    }
+    assert_eq!(step(&app), wizard::Step::Ready);
+    assert_eq!(user(DOCK, "autohide"), None);
+    let expected = app.wizard.as_ref().unwrap().widgets.active();
+    assert_eq!(expected, [Widget::Clock, Widget::Music]);
+    drop(app);
+    let (mut app, mut native) = open(size);
+    let check = |app: &Settings, native: &mut Native| {
+        assert_eq!(step(app), wizard::Step::Ready);
+        let wizard = app.wizard.as_ref().unwrap();
+        assert_eq!(wizard.bars.visibility, AutoHide::Always);
+        assert_eq!(wizard.bars.dock_shape, wizard::Shape::Rounded);
+        assert_eq!(wizard.widgets.active(), expected);
+        assert!(wizard.widgets.pending);
+        assert!(!wizard.widgets.customized);
+        assert!(
+            native
+                .all_text(app.settings_view())
+                .iter()
+                .any(|line| line.contains("Auto-hide"))
+        );
+    };
+    check(&app, &mut native);
+    click_worker(&mut app, &mut native, "wizard-apply");
+    assert_eq!(user(DOCK, "autohide").as_deref(), Some("Always"));
+    drop(app);
+    let (mut app, mut native) = open(size);
+    assert_eq!(step(&app), wizard::Step::Done);
+    assert!(
+        native
+            .all_text(app.settings_view())
+            .iter()
+            .any(|line| line.contains("auto-hide"))
+    );
+    click_worker(&mut app, &mut native, "wizard-undo");
+    assert_eq!(user(DOCK, "autohide"), None);
+    assert_eq!(user(DOCK, "border_radius"), None);
+    click(&mut app, &mut native, "wizard-change-choices");
+    check(&app, &mut native);
+    click(&mut app, &mut native, "wizard-back");
+    assert_eq!(step(&app), wizard::Step::Widgets);
+    click(&mut app, &mut native, "wizard-next");
+    check(&app, &mut native);
+    click_worker(&mut app, &mut native, "wizard-apply");
+    assert_eq!(user(DOCK, "autohide").as_deref(), Some("Always"));
+    assert_eq!(user(DOCK, "border_radius").as_deref(), Some("12"));
+    click_worker(&mut app, &mut native, "wizard-undo");
+    assert_eq!(user(DOCK, "autohide"), None);
+}
+
+#[test]
+fn review_back_skips_old_completion_entries_and_resets_edit_shortcuts() {
+    if child("review_back_skips_old_completion_entries_and_resets_edit_shortcuts") {
+        return;
+    }
+    seed_desktop();
+    let size = Size::new(820., 552.);
+    let (mut app, mut native) = open(size);
+    for id in ["wizard-start", "wizard-next", "wizard-next", "wizard-next"] {
+        click(&mut app, &mut native, id);
+    }
+    assert_eq!(step(&app), wizard::Step::Ready);
+    drop(app);
+
+    // Earlier versions left Ready and Done in history after Change choices.
+    let store = crate::desktop::DesktopStore::from_env().unwrap();
+    let path = store.state_file("setup-wizard.json").unwrap();
+    let mut saved: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    saved["visited"] = json!(["welcome", "look", "bars", "widgets", "ready", "done"]);
+    std::fs::write(&path, saved.to_string()).unwrap();
+    let (mut app, mut native) = open(size);
+    let before = wizard::widgets::raw().unwrap();
+    super::tests::send_settings(&mut app, Message::Back);
+    assert_eq!(step(&app), wizard::Step::Widgets);
+    click(&mut app, &mut native, "wizard-next");
+    super::tests::send_settings(
+        &mut app,
+        Message::Wizard(wizard::Message::Show(wizard::Step::Look)),
+    );
+    // Leaving a one-off edit must not skip Widgets on a later normal Next.
+    for expected in [
+        wizard::Step::Ready,
+        wizard::Step::Widgets,
+        wizard::Step::Bars,
+    ] {
+        click(&mut app, &mut native, "wizard-back");
+        assert_eq!(step(&app), expected);
+    }
+    click(&mut app, &mut native, "wizard-next");
+    assert_eq!(step(&app), wizard::Step::Widgets);
+    assert_eq!(wizard::widgets::raw().unwrap(), before);
+}
+
+#[test]
+fn switching_looks_preserves_only_explicit_bar_edits() {
+    if child("switching_looks_preserves_only_explicit_bar_edits") {
+        return;
+    }
+    seed_desktop();
+    let path = desktop_root().join("config/cosmic").join(PANEL).join("v1");
+    std::fs::create_dir_all(&path).unwrap();
+    std::fs::write(path.join("border_radius"), "0").unwrap();
+    let (mut app, mut native) = open(Size::new(820., 552.));
+    let original = app.wizard.as_ref().unwrap().bars;
+    assert_eq!(original.panel_shape, wizard::Shape::Square);
+    click(&mut app, &mut native, "wizard-start");
+    click(&mut app, &mut native, "wizard-look-calm");
+    click(&mut app, &mut native, "wizard-next");
+    click(&mut app, &mut native, "wizard-bars-custom");
+    let automatic = app.wizard.as_ref().unwrap().bars;
+    assert_ne!(original.panel_shape, automatic.panel_shape);
+    click(&mut app, &mut native, "wizard-dock-rounded");
+    click(&mut app, &mut native, "wizard-back");
+    click(&mut app, &mut native, "wizard-look-current");
+    let with_edit = |mut bars: wizard::Bars| {
+        bars.dock_shape = wizard::Shape::Rounded;
+        bars
+    };
+    assert_eq!(app.wizard.as_ref().unwrap().bars, with_edit(original));
+    click(&mut app, &mut native, "wizard-look-calm");
+    assert_eq!(app.wizard.as_ref().unwrap().bars, with_edit(automatic));
+    click(&mut app, &mut native, "wizard-next");
+    click(&mut app, &mut native, "wizard-bars-keep");
+    assert_eq!(app.wizard.as_ref().unwrap().bars, original);
+    assert_eq!(user(PANEL, "border_radius").as_deref(), Some("0"));
+    assert_eq!(user(DOCK, "border_radius"), None);
 }
 
 #[test]
@@ -931,6 +1178,7 @@ fn onboarding_widgets_stage_resume_apply_once_and_cancel_without_losing_content(
     let store = crate::desktop::DesktopStore::from_env().unwrap();
     let state = std::fs::read_to_string(store.state_file("setup-wizard.json").unwrap()).unwrap();
     assert!(!state.contains("/private/projects") && !state.contains("Zagreb"));
+    let draft = serde_json::to_value(&app.wizard.as_ref().unwrap().widgets).unwrap();
     let expected = app.wizard.as_ref().unwrap().widget_plan(&app.config);
     assert!(expected.error.is_none(), "{:?}", expected.error);
     native.capture(
@@ -962,6 +1210,30 @@ fn onboarding_widgets_stage_resume_apply_once_and_cancel_without_losing_content(
         after, baseline,
         "one receipt restores selection and geometry exactly"
     );
+
+    // Undo restored the real desktop. Reopening should still offer the exact
+    // grouping and order the person had chosen before pressing Apply.
+    drop(app);
+    let (mut app, mut native) = open(size);
+    click(&mut app, &mut native, "wizard-change-choices");
+    let wizard = app.wizard.as_ref().unwrap();
+    assert_eq!(serde_json::to_value(&wizard.widgets).unwrap(), draft);
+    assert_eq!(wizard.widgets.active()[0], Widget::Notes);
+    super::tests::send_settings(&mut app, Message::Back);
+    assert_eq!(step(&app), wizard::Step::Arrange);
+    click(&mut app, &mut native, "wizard-next");
+    assert_eq!(step(&app), wizard::Step::Ready);
+    let unchanged = wizard::widgets::raw().unwrap();
+    assert_eq!(
+        unchanged.get("enabled_widgets"),
+        baseline.get("enabled_widgets")
+    );
+    click(&mut app, &mut native, "wizard-apply");
+    assert_eq!(step(&app), wizard::Step::Done);
+    let reapplied = Config::load();
+    assert!(reapplied.glance.enabled && reapplied.notes.enabled);
+    assert_eq!(reapplied.widget_positions, saved.widget_positions);
+    click(&mut app, &mut native, "wizard-undo");
 }
 
 #[test]
@@ -1258,6 +1530,57 @@ fn onboarding_widgets_worker_serializes_apply_and_queued_back() {
 }
 
 #[test]
+fn reopened_setup_uses_connected_displays_before_the_first_click() {
+    if child("reopened_setup_uses_connected_displays_before_the_first_click") {
+        return;
+    }
+    use super::tests::send_settings;
+    use crate::displays::{
+        OutputEvent,
+        test_support::{Wire, info},
+    };
+    seed_desktop();
+    let (mut app, _) = open(Size::new(820., 552.));
+    let wire = Wire::new();
+    for (id, name, size) in [(1, "A", (820, 600)), (2, "B", (1024, 768))] {
+        let _ = app.update(Message::DisplayOutput(
+            OutputEvent::Created(Some(info(Some(name), size))),
+            wire.output(id),
+        ));
+    }
+    send_settings(
+        &mut app,
+        Message::Wizard(wizard::Message::Show(wizard::Step::Widgets)),
+    );
+    // Both a saved draft and the general setup button work without a hotplug event.
+    for (reopen, display, size) in [
+        (
+            Message::ResumeKept(super::navigation::KeptTarget::SetupChoices),
+            "B",
+            [1024., 768.],
+        ),
+        (Message::OpenWizard, "A", [820., 600.]),
+    ] {
+        send_settings(&mut app, Message::Wizard(wizard::Message::KeepForLater));
+        assert!(app.wizard.is_none() && app.setup_kept);
+        // Leaving first use records that setup was acknowledged. From here,
+        // resuming and switching previews must leave all preferences untouched.
+        let before = wizard::widgets::raw().unwrap();
+        send_settings(&mut app, reopen);
+        assert_eq!(step(&app), wizard::Step::Widgets);
+        assert_eq!(app.wizard.as_ref().unwrap().displays.outputs().len(), 2);
+        send_settings(
+            &mut app,
+            Message::Wizard(wizard::Message::WidgetDisplay(Some(display.into()))),
+        );
+        let wizard = app.wizard.as_ref().unwrap();
+        assert_eq!(wizard.widgets.display.as_deref(), Some(display));
+        assert_eq!(wizard.widget_plan(&app.config).snapshot.screen, size);
+        assert_eq!(wizard::widgets::raw().unwrap(), before);
+    }
+}
+
+#[test]
 fn onboarding_widgets_reorders_multiple_displays_in_one_transaction() {
     if child("onboarding_widgets_reorders_multiple_displays_in_one_transaction") {
         return;
@@ -1303,6 +1626,11 @@ fn onboarding_widgets_reorders_multiple_displays_in_one_transaction() {
             Some(plan.positions[key])
         );
     }
+    let _ = app.update(Message::Wizard(wizard::Message::UndoSetup));
+    let _ = app.update(Message::Wizard(wizard::Message::Show(wizard::Step::Ready)));
+    let wizard = app.wizard.as_ref().unwrap();
+    assert_eq!(wizard.widgets.display.as_deref(), Some("B"));
+    assert_eq!(wizard.widget_plan(&app.config).positions, plan.positions);
 }
 
 #[test]
@@ -1409,6 +1737,60 @@ fn auditfix_complete_native(app: &mut Settings, task: Task<Message>) {
     for message in messages {
         let _ = app.update(message);
     }
+}
+
+#[test]
+fn setup_position_follows_the_pending_dock_before_apply() {
+    if child("setup_position_follows_the_pending_dock_before_apply") {
+        return;
+    }
+    seed_desktop();
+    let system = desktop_root().join("system/cosmic");
+    for (key, value) in [
+        ("anchor", "Left"),
+        ("size", "M"),
+        ("padding", "4"),
+        ("margin", "0"),
+        ("autohide", "Always"),
+    ] {
+        std::fs::write(system.join(DOCK).join("v1").join(key), value).unwrap();
+    }
+    std::fs::write(system.join(PANEL).join("v1/expand_to_edges"), "false").unwrap();
+    Config::save_changes(json!({"enabled_widgets":["clock"],"glance":{"enabled":false}})).unwrap();
+    use crate::desktop::panels::AutoHide;
+    use wizard::Message as Step;
+    let size = Size::new(820., 552.);
+    let (mut app, _) = open(size);
+    let x = |app: &Settings| {
+        let plan = app.wizard.as_ref().unwrap().widget_plan(&app.config);
+        plan.snapshot
+            .widgets
+            .iter()
+            .find(|g| g.key == "clock")
+            .unwrap()
+            .position[0]
+    };
+    for action in [
+        Step::Start,
+        Step::Show(wizard::Step::Arrange),
+        Step::SetupWidgetOrder,
+    ] {
+        let _ = app.update(Message::Wizard(action));
+    }
+    let hidden = x(&app);
+    assert_eq!(app.wizard.as_ref().unwrap().panel_span, "Compact");
+    let _ = app.update(Message::Wizard(Step::Visibility(AutoHide::Never)));
+    assert_eq!(x(&app), 88., "space for the visible dock before Apply");
+    let _ = app.update(Message::Wizard(Step::Floating(true)));
+    assert_eq!(x(&app), 94., "the staged margin is counted too");
+    assert_eq!(user(DOCK, "autohide"), None);
+    assert_eq!(user(DOCK, "margin"), None);
+    drop(app);
+    let (mut app, _) = open(size);
+    assert_eq!(x(&app), 94., "same preview after reopening");
+    let _ = app.update(Message::Wizard(Step::KeepBars(true)));
+    assert_eq!(x(&app), hidden);
+    assert!(hidden < 88.);
 }
 
 #[test]
@@ -2038,10 +2420,7 @@ fn on07_on08_bars_and_review(size: Size) {
         click(&mut app, &mut native, "wizard-next");
         assert_eq!(step(&app), wizard::Step::Bars);
         let _ = app.update(Message::Wizard(wizard::Message::KeepBars(false)));
-        native.text_bounds(
-            app.settings_view(),
-            "Needs the Islands panel, which isn’t installed.",
-        );
+        native.text_bounds(app.settings_view(), "The Islands panel isn’t installed.");
         let missing = crate::settings::desktop::islands::MISSING;
         assert!(native.text_all(app.settings_view(), missing).is_empty());
         reveal(&mut app, &mut native, "wizard-islands-why");
@@ -2108,9 +2487,10 @@ fn on03_look_names_style_and_accent(size: Size) {
     let (mut app, mut native) = open(size);
     click(&mut app, &mut native, "wizard-start");
     assert_eq!(step(&app), wizard::Step::Look);
+    native.text_bounds(app.settings_view(), "Choose a theme");
     native.text_bounds(
         app.settings_view(),
-        "A look sets your wallpaper, light or dark mode, COSMIC accent colors, dock and panel shape, and a set of widgets. You can change the dock, panel and widgets next.",
+        "Pick colors and a wallpaper. You can also use the layout in the picture.",
     );
     reveal(&mut app, &mut native, "wizard-look-calm");
     click(&mut app, &mut native, "wizard-look-calm");
@@ -2233,16 +2613,16 @@ fn on04_done_points_to_changes(size: Size) {
     native.text_bounds(app.settings_view(), "Changed your mind later?");
     native.text_bounds(
         app.settings_view(),
-        "Undo this setup from Changes. You can also go back to your desktop from before Halcyon there.",
+        "Use Changes to undo setup or restore your desktop from before Halcyon.",
     );
     // Done has Finish where the other steps have Next.
     native.scroll(app.settings_view(), "wizard-body", 0.);
     let footer = native.bounds(app.settings_view(), "wizard-finish");
     let bounds = native.bounds(app.settings_view(), "wizard-done-changes");
-    let overflow = bounds.y + bounds.height - (footer.y - 60.);
-    if overflow > 0. {
-        native.scroll(app.settings_view(), "wizard-body", overflow);
-    }
+    assert!(
+        bounds.y + bounds.height < footer.y,
+        "recovery is visible: {bounds:?} vs {footer:?}"
+    );
     for (theme, name) in &themes {
         native.capture(
             app.settings_view(),
@@ -2435,10 +2815,12 @@ fn h6_apply_starts_the_widgets_and_closing_the_ending_finishes_setup() {
     let apply = |app: &mut Settings, native: &mut Native, look: &str| {
         app.service_known = true;
         app.service = ServiceState {
+            standalone: false,
             running: false,
             startup: false,
         };
         click(app, native, "wizard-start");
+        reveal(app, native, &format!("wizard-look-{look}"));
         click(app, native, &format!("wizard-look-{look}"));
         for _ in 0..3 {
             click(app, native, "wizard-next");
@@ -2474,4 +2856,972 @@ fn h6_apply_starts_the_widgets_and_closing_the_ending_finishes_setup() {
     assert_eq!(wizard.step, wizard::Step::Done);
     assert!(wizard.undone);
     native.text_bounds(app.settings_view(), "Your desktop is back as it was");
+    native.bounds(app.settings_view(), "wizard-restored-art");
+    // A failure while saving the draft must remain readable and actionable.
+    let mut app = app;
+    app.wizard.as_mut().unwrap().error = Some("Could not save the setup choices".into());
+    native.bounds(app.settings_view(), "wizard-step-error");
+    native.bounds(app.settings_view(), "wizard-close");
+    assert!(
+        native
+            .try_bounds(app.settings_view(), "wizard-restored-art")
+            .is_none()
+    );
+}
+
+/// A 600px window can have just 552px below the native title bar.
+/// The setup actions and data choice cannot depend on scrolling to the end.
+#[test]
+fn switching_looks_replaces_only_automatic_widget_choices() {
+    if child("switching_looks_replaces_only_automatic_widget_choices") {
+        return;
+    }
+    seed_desktop();
+    let (mut app, _) = open(Size::new(820., 552.));
+    let widgets = |app: &Settings| app.wizard.as_ref().unwrap().widgets.clone();
+    let choose = |app: &mut Settings, id| {
+        let _ = app.update(Message::Wizard(wizard::Message::Look(id)));
+        assert!(app.wizard.as_ref().unwrap().error.is_none());
+    };
+    let original = widgets(&app);
+    choose(&mut app, "evening");
+    assert!(widgets(&app).selected(Widget::Music));
+    choose(&mut app, "calm");
+    let calm = widgets(&app);
+    assert!(calm.selected(Widget::Notes) && !calm.selected(Widget::Music));
+    assert!(calm.pending && !calm.customized && !calm.can_undo());
+    let _ = app.update(Message::Wizard(wizard::Message::KeepCurrent));
+    assert_eq!(widgets(&app).active(), original.active());
+    assert!(!widgets(&app).pending);
+
+    choose(&mut app, "calm");
+    for (id, wallpaper) in [
+        ("racing-orange", "racing-orange"),
+        ("tidal-jade", "halcyon-calm"),
+        ("halcyon-wing", "halcyon-wing"),
+        ("blue-orbit", "blue-orbit"),
+        ("rose-silk", "rose-silk"),
+        ("inkstone", "inkstone"),
+        ("lemon-coast", "lemon-coast"),
+        ("dune-paper", "halcyon-paper"),
+        ("violet-hour", "halcyon-evening"),
+    ] {
+        choose(&mut app, id);
+        let shown = app.wizard_wallpaper(app.wizard.as_ref().unwrap()).unwrap();
+        assert_eq!(
+            shown.id(),
+            view::profiles::bundled_handle(wallpaper).unwrap().id(),
+            "{id}"
+        );
+        assert!(!widgets(&app).pending, "{id}");
+    }
+    assert_eq!(widgets(&app).active(), original.active());
+    assert!(
+        !widgets(&app).pending,
+        "a color-only look must not rearrange widgets"
+    );
+
+    choose(&mut app, "calm");
+    let _ = app.update(Message::Wizard(wizard::Message::Widget(Widget::Music)));
+    let mine = widgets(&app);
+    assert!(mine.customized && mine.selected(Widget::Music));
+    choose(&mut app, "evening");
+    assert_eq!(widgets(&app).active(), mine.active());
+    let _ = app.update(Message::Wizard(wizard::Message::UseSetupWidgets));
+    assert!(!widgets(&app).customized);
+    choose(&mut app, "calm");
+    assert_eq!(widgets(&app).active(), calm.active());
+}
+
+#[test]
+fn edge_handle_is_a_previewed_first_run_choice_and_can_be_left_alone() {
+    if child("edge_handle_is_a_previewed_first_run_choice_and_can_be_left_alone") {
+        return;
+    }
+    seed_desktop();
+    let (mut app, mut native) = open(Size::new(820., 552.));
+    click(&mut app, &mut native, "wizard-start");
+    click(&mut app, &mut native, "wizard-look-calm");
+    click(&mut app, &mut native, "wizard-next");
+    click(&mut app, &mut native, "wizard-bars-custom");
+    click(&mut app, &mut native, "wizard-next");
+    click(&mut app, &mut native, "wizard-next");
+    assert_eq!(step(&app), wizard::Step::Ready);
+    assert!(
+        native
+            .try_bounds(app.settings_view(), "wizard-followups")
+            .is_none(),
+        "the weather city is already named in the editable summary"
+    );
+    let handle = native.bounds(app.settings_view(), "preview-edge-handle");
+    assert!(handle.width >= 2. && handle.height > 36., "{handle:?}");
+    let toggle = native.bounds(app.settings_view(), "wizard-edge-handle");
+    let apply = native.bounds(app.settings_view(), "wizard-apply");
+    assert!(
+        toggle.y + toggle.height < apply.y,
+        "{toggle:?} vs {apply:?}"
+    );
+    click(&mut app, &mut native, "wizard-edge-handle");
+    assert!(!app.wizard.as_ref().unwrap().show_edge_handle);
+    assert!(
+        native
+            .try_bounds(app.settings_view(), "preview-edge-handle")
+            .is_none()
+    );
+    let summary = app.wizard.as_ref().unwrap().summary_lines(&app.config);
+    assert!(!summary.iter().any(|s| s.starts_with("Edge menu")));
+    assert!(
+        summary.iter().any(|s| s.starts_with("Panel")),
+        "{summary:?}"
+    );
+    assert!(Config::load().edge_menu.is_default());
+    click(&mut app, &mut native, "wizard-apply");
+    assert_eq!(step(&app), wizard::Step::Done);
+    assert!(Config::load().edge_menu.is_default());
+}
+
+#[test]
+fn compact_setup_fits_the_last_dock_choice_and_explains_islands() {
+    if child("compact_setup_fits_the_last_dock_choice_and_explains_islands") {
+        return;
+    }
+    seed_desktop();
+    let size = Size::new(820., 552.);
+    let (mut app, mut native) = open(size);
+    app.desktop.islands.installation = crate::desktop::islands::Installation::Absent;
+    click(&mut app, &mut native, "wizard-start");
+    click(&mut app, &mut native, "wizard-look-calm");
+    click(&mut app, &mut native, "wizard-next");
+    click(&mut app, &mut native, "wizard-bars-custom");
+    let last = native.bounds(app.settings_view(), "wizard-dock-hides");
+    let next = native.bounds(app.settings_view(), "wizard-next");
+    assert!(last.y + last.height + 12. <= next.y, "{last:?} vs {next:?}");
+    click(&mut app, &mut native, "wizard-islands-why");
+    native.text_bounds(
+        app.settings_view(),
+        crate::settings::desktop::islands::MISSING,
+    );
+}
+
+#[test]
+fn changing_gallery_columns_keeps_buttons_and_the_selected_look() {
+    if child("changing_gallery_columns_keeps_buttons_and_the_selected_look") {
+        return;
+    }
+    seed_desktop();
+    let (mut app, mut native) = open(Size::new(820., 552.));
+    click(&mut app, &mut native, "wizard-start");
+    click(&mut app, &mut native, "wizard-look-calm");
+    // Reuse one widget tree. Bounds alone do not draw a button's saved state.
+    for (w, h) in [
+        (820., 552.),
+        (1280., 752.),
+        (847., 592.),
+        (1024., 652.),
+        (820., 552.),
+    ] {
+        native.size = Size::new(w, h);
+        let _ = app.update(Message::Resized(native.size));
+        let _ = native.render(app.settings_view(), &cosmic::Theme::dark());
+        native.text_bounds(app.settings_view(), "Selected · Slow morning");
+    }
+    click(&mut app, &mut native, "wizard-look-current");
+    assert!(app.wizard.as_ref().unwrap().look.is_none());
+}
+
+#[test]
+fn signature_setup_uses_each_assigned_screen_and_keeps_other_sizes() {
+    if child("signature_setup_uses_each_assigned_screen_and_keeps_other_sizes") {
+        return;
+    }
+    use crate::displays::{
+        OutputEvent,
+        test_support::{Wire, info},
+    };
+    seed_desktop();
+    Config::save_changes(json!({
+        "enabled_widgets":["clock"], "glance":{"enabled":false},
+        "widget_display":"A",
+        "widget_monitors":{"notes":{"display":"B"}, "music":{"display":"B"}},
+        "monitor_layouts":{"notes":{"A":{"position":[0.12,0.7],"size":[318.,204.]}}},
+        "widget_sizes":{"music":[360.,210.]}
+    }))
+    .unwrap();
+    let before = wizard::widgets::raw().unwrap();
+    let (mut app, _) = open(Size::new(820., 600.));
+    let wire = Wire::new();
+    for (id, output, size) in [(1, "A", (1920, 1080)), (2, "B", (720, 1280))] {
+        let _ = app.update(Message::DisplayOutput(
+            OutputEvent::Created(Some(info(Some(output), size))),
+            wire.output(id),
+        ));
+    }
+    for message in [
+        wizard::Message::Look("halcyon-wing"),
+        wizard::Message::Show(wizard::Step::Widgets),
+        wizard::Message::SignatureLayout(true),
+        wizard::Message::WidgetDisplay(Some("B".into())),
+    ] {
+        let _ = app.update(Message::Wizard(message));
+    }
+    let plan = app.wizard.as_ref().unwrap().widget_plan(&app.config);
+    assert!(plan.error.is_none(), "{:?}", plan.error);
+    assert_eq!(plan.sizes.len(), 3);
+    assert_eq!(plan.sizes["music"][0], plan.sizes["notes"][0]);
+    assert_ne!(plan.sizes["music"][0], plan.sizes["devbox"][0]);
+    assert!(plan.positions["music"][1] < plan.positions["notes"][1]);
+    let _ = app.update(Message::Wizard(wizard::Message::ApplyAll));
+    assert_eq!(step(&app), wizard::Step::Done);
+    let applied = Config::load();
+    for (key, display) in [("devbox", "A"), ("music", "B"), ("notes", "B")] {
+        let record = &applied.monitor_layouts[key][display];
+        assert_eq!(record.size, Some(plan.sizes[key]));
+        assert_eq!(record.position, Some(plan.positions[key]));
+    }
+    assert_eq!(
+        applied.monitor_layouts["notes"]["A"].size,
+        Some([318., 204.])
+    );
+    assert_eq!(applied.widget_sizes["music"], [360., 210.]);
+    let _ = app.update(Message::Wizard(wizard::Message::UndoSetup));
+    assert_eq!(wizard::widgets::raw().unwrap(), before);
+}
+
+#[test]
+fn theme_matching_leaves_vertical_bars_on_their_edges() {
+    if child("theme_matching_leaves_vertical_bars_on_their_edges") {
+        return;
+    }
+    use crate::desktop::panels::{Anchor, PanelKind};
+    seed_desktop();
+    crate::desktop::islands::fixture_installed(&desktop_root());
+    for (name, edge) in [(DOCK, "Left"), (PANEL, "Right")] {
+        let dir = desktop_root().join("system/cosmic").join(name).join("v1");
+        for (key, value) in [
+            ("anchor", edge),
+            ("anchor_gap", "false"),
+            ("margin", "1"),
+            ("keep_style_on_maximize", "false"),
+        ] {
+            std::fs::write(dir.join(key), value).unwrap();
+        }
+    }
+    let (mut app, mut frame) = open(Size::new(1100., 760.));
+    for id in [
+        "wizard-start",
+        "wizard-look-violet-hour",
+        "wizard-layout-match",
+        "wizard-next",
+    ] {
+        click(&mut app, &mut frame, id);
+    }
+    let setup = app.wizard.as_ref().unwrap();
+    assert!(setup.uses_cover_bars() && setup.widgets.signature);
+    assert!(!setup.bars.islands && !setup.bars.floating);
+    let drafts = app.wizard_bar_drafts(setup);
+    assert_eq!(drafts.len(), 2);
+    for bar in drafts {
+        let edge = match bar.kind() {
+            PanelKind::Dock => Anchor::Left,
+            PanelKind::Panel => Anchor::Right,
+        };
+        assert_eq!(bar.anchor().known(), Some(&edge));
+        assert_eq!(bar.keep_style().known(), Some(&false));
+        assert_eq!(bar.floating().known(), Some(&false));
+    }
+    for id in ["wizard-next", "wizard-next"] {
+        click(&mut app, &mut frame, id);
+    }
+    let _ = app.update(Message::Wizard(wizard::Message::ApplyAll));
+    assert_eq!(
+        step(&app),
+        wizard::Step::Done,
+        "{:?}",
+        app.wizard.as_ref().unwrap().error
+    );
+    for name in [PANEL, DOCK] {
+        for key in ["anchor", "margin", "anchor_gap", "keep_style_on_maximize"] {
+            assert_eq!(user(name, key), None, "{name} · {key}");
+        }
+    }
+}
+
+#[test]
+fn theme_picker_stages_resumes_and_undoes_bars_and_widgets_together() {
+    if child("theme_picker_stages_resumes_and_undoes_bars_and_widgets_together") {
+        return;
+    }
+    use crate::desktop::panels::{PanelDraft, PanelKind};
+    use wizard::{Message as Edit, Step};
+    seed_desktop();
+    crate::desktop::islands::fixture_installed(&desktop_root());
+    Config::save_changes(json!({
+        "enabled_widgets":["clock"], "glance":{"enabled":false},
+        "widget_positions":{"clock":[0.06,0.92]}, "private_setting":{"keep":true}
+    }))
+    .unwrap();
+    let store = crate::desktop::DesktopStore::from_env().unwrap();
+    let before = wizard::widgets::raw().unwrap();
+    let keys = [
+        "expand_to_edges",
+        "anchor_gap",
+        "margin",
+        "keep_style_on_maximize",
+        "plugins_center",
+        "plugins_wings",
+    ];
+    let originals = || [PANEL, DOCK].map(|name| keys.map(|key| user(name, key)));
+    let bars = originals();
+    let size = Size::new(820., 552.);
+    let (mut app, mut frame) = open(size);
+    click(&mut app, &mut frame, "wizard-start");
+    assert_eq!(step(&app), Step::Look);
+    let theme = controls_theme(&app.config);
+    for id in crate::desktop::profiles::STARTER_THEMES {
+        click(&mut app, &mut frame, &format!("wizard-look-{id}"));
+        let selected = app.wizard.as_ref().unwrap();
+        assert!(selected.keep_bars && !selected.widgets.signature);
+        let custom = selected.widgets.active();
+        click(&mut app, &mut frame, "wizard-layout-match");
+        let setup = app.wizard.as_ref().unwrap();
+        assert!(setup.uses_cover_bars() && setup.widgets.signature, "{id}");
+        assert_eq!(
+            setup.widgets.active(),
+            setup.arrangement().unwrap().widgets()
+        );
+        assert!(
+            frame.overflowing_text(app.settings_view()).is_empty(),
+            "{id}"
+        );
+        assert_eq!(originals(), bars);
+        assert_eq!(wizard::widgets::raw().unwrap(), before, "{id}");
+        if id == "halcyon-wing" {
+            frame.capture(app.settings_view(), &theme, "themes-match-820");
+        }
+        click(&mut app, &mut frame, "wizard-layout-keep");
+        let setup = app.wizard.as_ref().unwrap();
+        assert!(setup.keep_bars && !setup.uses_cover_bars() && !setup.widgets.signature);
+        assert_eq!(setup.widgets.active(), custom);
+    }
+    click(&mut app, &mut frame, "wizard-layout-match");
+    click(&mut app, &mut frame, "wizard-look-halcyon-wing");
+    click(&mut app, &mut frame, "wizard-next");
+    assert_eq!(step(&app), Step::Bars);
+    drop(app);
+    let (mut app, mut frame) = open(size);
+    assert_eq!(step(&app), Step::Bars);
+    assert!(app.wizard.as_ref().unwrap().uses_cover_bars());
+    click(&mut app, &mut frame, "wizard-bars-keep");
+    assert!(app.wizard.as_ref().unwrap().keep_bars);
+    frame.text_bounds(app.settings_view(), "Match theme bars");
+    click(&mut app, &mut frame, "wizard-bars-custom");
+    let setup = app.wizard.as_mut().unwrap();
+    assert!(setup.uses_cover_bars() && setup.widgets.signature);
+    setup.installation_changed(false);
+    assert!(!setup.bars.islands);
+    setup.installation_changed(true);
+    assert!(setup.bars.islands);
+    let setup = app.wizard.as_ref().unwrap();
+    assert_eq!(setup.widgets.active(), profiles::signature::WIDGETS);
+    assert!(setup.islands_available);
+    let preview = app.wizard_bar_drafts(setup);
+    assert_eq!(preview.len(), 2);
+    for bar in &preview {
+        assert_eq!(bar.keep_style().known(), Some(&true));
+        assert_eq!(bar.floating().known(), Some(&true));
+        if bar.kind() == PanelKind::Dock {
+            assert_eq!(bar.extend().known(), Some(&false));
+        } else {
+            assert!(bar.islands().known().unwrap().enabled);
+        }
+    }
+    frame.capture(app.settings_view(), &theme, "themes-bars-820");
+    for page in [Step::Widgets, Step::Ready] {
+        click(&mut app, &mut frame, "wizard-next");
+        assert_eq!(step(&app), page);
+        frame.capture(app.settings_view(), &theme, &format!("themes-{page:?}-820"));
+    }
+    assert_eq!(originals(), bars);
+    assert_eq!(wizard::widgets::raw().unwrap(), before);
+    let _ = app.update(Message::Wizard(Edit::ApplyAll));
+    assert_eq!(
+        step(&app),
+        Step::Done,
+        "{:?}",
+        app.wizard.as_ref().unwrap().error
+    );
+    for bar in preview {
+        let applied = PanelDraft::load(&store, bar.kind()).unwrap();
+        assert_eq!(bar.keep_style(), applied.keep_style());
+        assert_eq!(bar.extend(), applied.extend());
+        assert_eq!(bar.floating(), applied.floating());
+        assert_eq!(bar.margin(), applied.margin());
+        assert_eq!(bar.islands(), applied.islands());
+    }
+    let _ = app.update(Message::Wizard(Edit::UndoSetup));
+    assert_eq!(originals(), bars);
+    assert_eq!(wizard::widgets::raw().unwrap(), before);
+}
+
+#[test]
+fn signature_setup_preserves_my_choices_and_applies_the_preview_as_one_change() {
+    if child("signature_setup_preserves_my_choices_and_applies_the_preview_as_one_change") {
+        return;
+    }
+    seed_desktop();
+    Config::save_changes(json!({
+        "enabled_widgets":["clock"], "glance":{"enabled":false},
+        "widget_sizes":{"clock":[240.,150.],"notes":[360.,210.]},
+        "widget_positions":{"clock":[0.03,0.9]}, "unknown":{"preserved":true}
+    }))
+    .unwrap();
+    let store = crate::desktop::DesktopStore::from_env().unwrap();
+    let before = wizard::widgets::raw().unwrap();
+    let (mut app, mut native) = open(Size::new(1280., 800.));
+    for id in [
+        "wizard-start",
+        "wizard-look-halcyon-wing",
+        "wizard-next",
+        "wizard-bars-custom",
+        "wizard-next",
+    ] {
+        click(&mut app, &mut native, id);
+    }
+    let switch = "wizard-signature-layout";
+    assert_eq!(step(&app), wizard::Step::Widgets);
+    assert!(!app.wizard.as_ref().unwrap().widgets.signature);
+    let _ = app.update(Message::Wizard(wizard::Message::Widget(Widget::Focus)));
+    let choices = app.wizard.as_ref().unwrap().widgets.active();
+    assert!(choices.contains(&Widget::Focus));
+    click(&mut app, &mut native, switch);
+    assert!(app.wizard.as_ref().unwrap().widgets.signature);
+    assert_eq!(
+        app.wizard.as_ref().unwrap().widgets.active(),
+        profiles::signature::WIDGETS
+    );
+    let restored =
+        wizard::Wizard::resume(&store, false, wizard::Bars::starter(false), true).unwrap();
+    assert!(restored.widgets.signature);
+    click(&mut app, &mut native, switch);
+    assert_eq!(app.wizard.as_ref().unwrap().widgets.active(), choices);
+    for (w, h) in [(820., 552.), (1280., 800.)] {
+        native.size = Size::new(w, h);
+        let _ = app.update(Message::Resized(native.size));
+        let control = native.bounds(app.settings_view(), switch);
+        assert!(control.y + control.height <= h, "{control:?}");
+        assert!(native.overflowing_text(app.settings_view()).is_empty());
+        click(&mut app, &mut native, switch);
+        assert!(native.overflowing_text(app.settings_view()).is_empty());
+        native.capture(
+            app.settings_view(),
+            &cosmic::Theme::dark(),
+            &format!("signature-setup-{w}"),
+        );
+        if w < 1000. {
+            click(&mut app, &mut native, switch);
+        }
+    }
+    let plan = app.wizard.as_ref().unwrap().widget_plan(&app.config);
+    assert_eq!(plan.error, None);
+    assert_eq!(plan.sizes.len(), 3);
+    assert_eq!(plan.positions.len(), 3);
+    assert_eq!(before, wizard::widgets::raw().unwrap());
+    click(&mut app, &mut native, "wizard-next");
+    assert_eq!(step(&app), wizard::Step::Ready);
+    let _ = app.update(Message::Wizard(wizard::Message::ApplyAll));
+    let wizard = app.wizard.as_ref().unwrap();
+    assert!(wizard.error.is_none(), "{:?}", wizard.error);
+    assert_eq!(step(&app), wizard::Step::Done);
+    let applied = Config::load();
+    assert_eq!(applied.enabled_widgets, ["devbox"]);
+    assert!(applied.widgets_visible && applied.notes.enabled && applied.music.enabled);
+    assert_eq!(applied.widget_sizes["clock"], [240., 150.]);
+    assert_eq!(applied.widget_positions["clock"], [0.03, 0.9]);
+    for widget in profiles::signature::WIDGETS {
+        let key = widget.key();
+        assert_eq!(applied.widget_sizes[key], plan.sizes[key]);
+        assert_eq!(applied.widget_positions[key], plan.positions[key]);
+    }
+    let _ = app.update(Message::Wizard(wizard::Message::UndoSetup));
+    assert_eq!(wizard::widgets::raw().unwrap(), before);
+    let _ = app.update(Message::Wizard(wizard::Message::Show(
+        wizard::Step::Widgets,
+    )));
+    assert!(app.wizard.as_ref().unwrap().widgets.signature);
+    let _ = app.update(Message::Wizard(wizard::Message::Look("blue-orbit")));
+    let wizard = app.wizard.as_ref().unwrap();
+    assert!(wizard.offers_signature_layout() && !wizard.widgets.signature);
+    assert_eq!(wizard.widgets.active(), choices);
+}
+
+#[test]
+fn side_layout_wizard_respects_keep_bars_and_undoes_the_centered_group() {
+    if child("side_layout_wizard_respects_keep_bars_and_undoes_the_centered_group") {
+        return;
+    }
+    use crate::desktop::panels::{PanelDraft, PanelKind};
+    use dock_islands_core::{Placement, Settings as Islands};
+    use wizard::{Message as Edit, Step};
+    seed_desktop();
+    crate::desktop::islands::fixture_installed(&desktop_root());
+    let key = crate::desktop::islands::key(PanelKind::Panel);
+    let path = desktop_root()
+        .join("config/cosmic")
+        .join(key.namespace())
+        .join("v1")
+        .join(key.key());
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let mut original = Islands {
+        enabled: true,
+        placement: Placement::Separate,
+        gap: 21,
+        ..Default::default()
+    };
+    original.default_layout.together.position = 3200;
+    let mut centered = original.clone();
+    centered.placement = Placement::Together;
+    centered.default_layout.together.position = dock_islands_core::BASIS / 2;
+    std::fs::write(&path, ron::to_string(&original).unwrap()).unwrap();
+    let store = crate::desktop::DesktopStore::from_env().unwrap();
+    let panel = || PanelDraft::load(&store, PanelKind::Panel).unwrap();
+    let before = wizard::widgets::raw().unwrap();
+    let size = Size::new(820., 552.);
+    let (mut app, mut frame) = open(size);
+    let _ = app.update(Message::Wizard(Edit::Show(Step::Look)));
+    click(&mut app, &mut frame, "wizard-look-folio");
+    let _ = app.update(Message::Wizard(Edit::Show(Step::Widgets)));
+    click(&mut app, &mut frame, "wizard-signature-layout");
+    let preset = crate::desktop::profiles::preset("folio");
+    for keep in [true, false, true, false] {
+        let _ = app.update(Message::Wizard(Edit::KeepBars(keep)));
+        let setup = app.wizard.as_ref().unwrap();
+        let preview = setup.preview_bar(panel(), preset.as_ref());
+        assert_eq!(
+            preview.islands().known(),
+            Some(if keep { &original } else { &centered })
+        );
+        assert!(frame.overflowing_text(app.settings_view()).is_empty());
+        assert_eq!(panel().islands().known(), Some(&original));
+        assert_eq!(wizard::widgets::raw().unwrap(), before);
+    }
+    drop(app);
+    let (mut app, _) = open(size);
+    let _ = app.update(Message::Wizard(Edit::Show(Step::Ready)));
+    let summary = app.wizard.as_ref().unwrap().summary_lines(&app.config);
+    assert!(summary.iter().any(|line| line.contains("centered Islands")));
+    let _ = app.update(Message::Wizard(Edit::ApplyAll));
+    assert_eq!(step(&app), Step::Done);
+    assert_eq!(panel().islands().known(), Some(&centered));
+    assert_ne!(wizard::widgets::raw().unwrap(), before);
+    let _ = app.update(Message::Wizard(Edit::UndoSetup));
+    assert_eq!(panel().islands().known(), Some(&original));
+    assert_eq!(wizard::widgets::raw().unwrap(), before);
+}
+
+#[test]
+fn optional_layouts_resume_by_theme_then_apply_and_undo_as_one_change() {
+    if child("optional_layouts_resume_by_theme_then_apply_and_undo_as_one_change") {
+        return;
+    }
+    use crate::config::ClockAlignment;
+    use wizard::{Message as Edit, Step};
+    seed_desktop();
+    Config::save_changes(json!({
+        "enabled_widgets":["clock","calendar","weather"],
+        "glance":{"enabled":true,"initialized":true,"show_clock":true,"show_calendar":true},
+        "clock":{"alignment":"right","format_24h":false},
+        "widget_positions":{"weather":[0.2,0.4]},
+        "widget_sizes":{"weather":[350.,240.]},
+        "project_roots":["/private/projects"]
+    }))
+    .unwrap();
+    let before = wizard::widgets::raw().unwrap();
+    let size = Size::new(820., 552.);
+    let (mut app, mut frame) = open(size);
+    for id in crate::desktop::profiles::STARTER_THEMES {
+        let layout = profiles::signature::Arrangement::for_theme(id).unwrap();
+        let expected = layout.widgets();
+        let _ = app.update(Message::Wizard(Edit::Show(Step::Look)));
+        click(&mut app, &mut frame, &format!("wizard-look-{id}"));
+        let _ = app.update(Message::Wizard(Edit::Show(Step::Widgets)));
+        let draft = &app.wizard.as_ref().unwrap().widgets;
+        let previous = draft.active();
+        assert!(!draft.signature && draft.grouped);
+        click(&mut app, &mut frame, "wizard-signature-layout");
+        let draft = &app.wizard.as_ref().unwrap().widgets;
+        assert_eq!(draft.active(), expected, "{id}");
+        assert_eq!(draft.names(draft.active()).len(), expected.len());
+        assert!(
+            frame.overflowing_text(app.settings_view()).is_empty(),
+            "{id}"
+        );
+        frame.capture(
+            app.settings_view(),
+            &cosmic::Theme::dark(),
+            &format!("setup-layout-{id}"),
+        );
+        if id == "halcyon-wing" {
+            // A draft saved before the bar option existed only chose widgets.
+            let store = crate::desktop::DesktopStore::from_env().unwrap();
+            let path = store.state_file("setup-wizard.json").unwrap();
+            let mut saved: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+            saved.as_object_mut().unwrap().remove("keep_before_cover");
+            std::fs::write(&path, serde_json::to_vec(&saved).unwrap()).unwrap();
+        }
+        drop(app);
+        (app, frame) = open(size);
+        assert!(!app.wizard.as_ref().unwrap().offers_cover_bars());
+        assert_eq!(step(&app), Step::Widgets);
+        assert_eq!(
+            app.wizard.as_ref().unwrap().widgets.active(),
+            expected,
+            "{id}"
+        );
+        click(&mut app, &mut frame, "wizard-signature-layout");
+        assert_eq!(
+            app.wizard.as_ref().unwrap().widgets.active(),
+            previous,
+            "{id}"
+        );
+        click(&mut app, &mut frame, "wizard-signature-layout");
+        let plan = app.wizard.as_ref().unwrap().widget_plan(&app.config);
+        assert_eq!(plan.error, None, "{id}");
+        assert_eq!(plan.sizes.len(), expected.len(), "{id}");
+        assert_eq!(wizard::widgets::raw().unwrap(), before);
+        let _ = app.update(Message::Wizard(Edit::Show(Step::Ready)));
+        let _ = app.update(Message::Wizard(Edit::ApplyAll));
+        assert_eq!(
+            step(&app),
+            Step::Done,
+            "{id} {:?}",
+            app.wizard.as_ref().unwrap().error
+        );
+        let saved = Config::load();
+        assert!(saved.widgets_visible && !saved.glance.enabled);
+        for widget in Widget::ALL {
+            assert_eq!(
+                saved.widget_selected(widget),
+                expected.contains(&widget),
+                "{id} {widget:?}"
+            );
+        }
+        for w in expected {
+            assert_eq!(saved.widget_sizes[w.key()], plan.sizes[w.key()]);
+            assert_eq!(saved.widget_positions[w.key()], plan.positions[w.key()]);
+        }
+        assert_eq!(
+            saved.clock.alignment,
+            match id {
+                "sunwake" | "eclipse" => ClockAlignment::Left,
+                "inkstone" | "tidal-jade" => ClockAlignment::Center,
+                _ => ClockAlignment::Right,
+            }
+        );
+        assert!(!saved.clock.format_24h);
+        if !expected.contains(&Widget::Weather) {
+            assert_eq!(saved.widget_sizes["weather"], [350., 240.]);
+        }
+        assert_eq!(saved.project_roots, ["/private/projects"]);
+        let _ = app.update(Message::Wizard(Edit::UndoSetup));
+        assert_eq!(wizard::widgets::raw().unwrap(), before, "{id}");
+    }
+}
+
+#[test]
+fn theme_gallery_fits_short_native_windows() {
+    if child("theme_gallery_fits_short_native_windows") {
+        return;
+    }
+    seed_desktop();
+    // COSMIC 1.12 gave a 1280 × 800 desktop this 852 × 480 first window.
+    // The title bar leaves 432 logical pixels for the actual setup sheet.
+    let (mut app, mut frame) = open(Size::new(852., 432.));
+    let theme = controls_theme(&app.config);
+    for w in [640., 852.] {
+        frame.size = Size::new(w, 432.);
+        let _ = app.update(Message::Resized(Size::new(w, 480.)));
+        frame.capture(app.settings_view(), &theme, &format!("welcome-{w}"));
+        assert!(
+            frame.overflowing_text(app.settings_view()).is_empty(),
+            "welcome at {w}"
+        );
+    }
+    click(&mut app, &mut frame, "wizard-start");
+    click(&mut app, &mut frame, "wizard-look-halcyon-wing");
+    for (w, h) in [
+        (640., 480.),
+        (700., 528.),
+        (740., 480.),
+        (820., 552.),
+        (852., 480.),
+        (1280., 685.),
+        (1920., 1032.),
+    ] {
+        frame.size = Size::new(w, h - 48.);
+        let _ = app.update(Message::Resized(Size::new(w, h)));
+        frame.capture(app.settings_view(), &theme, &format!("gallery-{w}"));
+        let body = frame.bounds(app.settings_view(), "wizard-body");
+        let overflow = frame.overflowing_text(app.settings_view());
+        assert!(overflow.is_empty(), "gallery at {w} × {h}: {overflow:?}");
+        for id in [
+            "wizard-layout-match",
+            "wizard-layout-keep",
+            "wizard-next",
+            "wizard-leave-ask",
+        ] {
+            let b = frame.bounds(app.settings_view(), id);
+            assert!(
+                b.y >= body.y + body.height
+                    && b.y + b.height <= frame.size.height
+                    && b.x >= 0.
+                    && b.x + b.width <= w,
+                "{id} at {w} × {h}: {b:?} and {body:?}"
+            );
+        }
+        if w >= 740. {
+            let last = frame.bounds(app.settings_view(), "wizard-look-violet-hour");
+            assert!(
+                last.y + last.height <= body.y + body.height,
+                "at {w} × {h}: {last:?} in {body:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn first_use_surfaces_themes_that_preserve_layout_and_names_the_bar_source() {
+    if child("first_use_surfaces_themes_that_preserve_layout_and_names_the_bar_source") {
+        return;
+    }
+    seed_desktop();
+    let (mut app, mut native) = open(Size::new(820., 552.));
+    click(&mut app, &mut native, "wizard-start");
+    let before = wizard::widgets::raw().unwrap();
+    let active = app.wizard.as_ref().unwrap().widgets.active();
+    for (w, h) in [
+        (820., 552.),
+        (1920., 1080.),
+        (1280., 800.),
+        (1366., 768.),
+        (1280., 720.),
+        (820., 600.),
+        (820., 552.),
+    ] {
+        // The real window's title bar occupies the first 48 logical pixels.
+        native.size = Size::new(w, h - 48.);
+        let _ = app.update(Message::Resized(Size::new(w, h)));
+        let body = native.bounds(app.settings_view(), "wizard-body");
+        for &id in &crate::desktop::profiles::STARTER_THEMES {
+            let card = native.bounds(app.settings_view(), &format!("wizard-look-{id}"));
+            assert!(
+                card.height >= 56.
+                    && card.y >= body.y
+                    && card.y + card.height <= body.y + body.height,
+                "{id} at {w} × {h}: {card:?} in {body:?}"
+            );
+        }
+        assert!(native.overflowing_text(app.settings_view()).is_empty());
+    }
+    click(&mut app, &mut native, "wizard-look-violet-hour");
+    native.text_bounds(app.settings_view(), "Violet Hour");
+    assert_eq!(app.wizard.as_ref().unwrap().widgets.active(), active);
+    click(&mut app, &mut native, "wizard-next");
+    assert!(app.wizard.as_ref().unwrap().keep_bars);
+    native.text_bounds(app.settings_view(), "Match theme colors");
+    click(&mut app, &mut native, "wizard-bars-custom");
+    native.text_bounds(
+        app.settings_view(),
+        "Violet Hour · Preview with your choices",
+    );
+    assert!(!app.wizard.as_ref().unwrap().keep_bars);
+    let drafts = app.wizard_bar_drafts(app.wizard.as_ref().unwrap());
+    assert_eq!(drafts.len(), 2);
+    for bar in drafts {
+        let Some(crate::desktop::panels::Background::Color(rgb)) =
+            bar.background().known().cloned()
+        else {
+            panic!("the preview did not use Violet Hour");
+        };
+        assert_eq!(rgb.map(|v| (v * 255.).round() as u8), [0x1B, 0x18, 0x25]);
+    }
+    assert_eq!(wizard::widgets::raw().unwrap(), before);
+    assert_eq!(user(DOCK, "opacity"), None);
+    native.capture(app.settings_view(), &cosmic::Theme::dark(), "violet-bars");
+    click(&mut app, &mut native, "wizard-bars-keep");
+    assert!(app.wizard.as_ref().unwrap().keep_bars);
+}
+
+#[test]
+fn maximized_setup_centers_the_preview_and_keeps_the_actions_together() {
+    if child("maximized_setup_centers_the_preview_and_keeps_the_actions_together") {
+        return;
+    }
+    seed_desktop();
+    let full = Size::new(1920., 1032.);
+    let (mut app, mut native) = open(full);
+    click(&mut app, &mut native, "wizard-start");
+    let sheet = native.bounds(app.settings_view(), "wizard-sheet");
+    assert!((sheet.center().y - full.height / 2.).abs() < 1.);
+    assert!((sheet.center().x - full.width / 2.).abs() < 1.);
+    assert!(sheet.height <= 840. && sheet.width >= 1200., "{sheet:?}");
+    let first = native.bounds(app.settings_view(), "wizard-look-current");
+    let fifth = native.bounds(app.settings_view(), "wizard-look-b-side");
+    let theme = native.bounds(app.settings_view(), "wizard-look-blue-orbit");
+    assert_eq!(first.y, fifth.y, "large gallery lost a column");
+    assert!(fifth.x + fifth.width > sheet.x + sheet.width - 60.);
+    assert!(
+        theme.y > fifth.y + fifth.height,
+        "the second row should clear the first"
+    );
+    assert!(sheet.contains(theme.center()));
+    click(&mut app, &mut native, "wizard-look-evening");
+    let next = native.bounds(app.settings_view(), "wizard-next");
+    for name in ["looks", "bars", "widgets", "review"] {
+        let id = if name == "review" {
+            "wizard-apply"
+        } else {
+            "wizard-next"
+        };
+        let action = native.bounds(app.settings_view(), id);
+        assert!(
+            (action.center().y - next.center().y).abs() < 2.,
+            "{name}: {action:?}"
+        );
+        assert!(sheet.contains(action.center()));
+        if name == "bars" {
+            let picture = native.bounds(app.settings_view(), "wizard-bars-preview");
+            assert!(picture.height >= 390., "{picture:?}");
+        }
+        native.capture(
+            app.settings_view(),
+            &cosmic::Theme::dark(),
+            &format!("wide-{name}"),
+        );
+        if name == "review" {
+            let text = native.text_bounds(app.settings_view(), view::USAGE_SHARED);
+            assert!(text.y + text.height < action.y);
+            native.capture(
+                app.settings_view(),
+                &cosmic::Theme::light(),
+                "wide-review-light",
+            );
+        } else {
+            click(&mut app, &mut native, id);
+        }
+    }
+    for size in [Size::new(820., 552.), Size::new(980., 1400.), full] {
+        native.size = size;
+        let _ = app.update(Message::Resized(size));
+        let apply = native.bounds(app.settings_view(), "wizard-apply");
+        let frame = native.bounds(app.settings_view(), "wizard-sheet");
+        assert!((frame.center().y - size.height / 2.).abs() < 1.);
+        assert!(frame.contains(apply.center()) && apply.y + apply.height < size.height);
+        assert_eq!(step(&app), wizard::Step::Ready);
+    }
+    assert!(Config::load().appearance.family.is_none());
+}
+
+#[test]
+fn first_run_review_fits_the_disclosure_below_the_title_bar() {
+    if child("first_run_review_fits_the_disclosure_below_the_title_bar") {
+        return;
+    }
+    seed_desktop();
+    let (mut app, mut native) = open(Size::new(1280., 800.));
+    click(&mut app, &mut native, "wizard-start");
+    click(&mut app, &mut native, "wizard-look-calm");
+    for _ in 0..3 {
+        click(&mut app, &mut native, "wizard-next");
+    }
+    assert_eq!(step(&app), wizard::Step::Ready);
+    // The window reports its full size. Only the area below the COSMIC
+    // header is allocated to Settings, including around the padding change.
+    for (width, height) in [
+        (820., 600.),
+        (820., 679.),
+        (820., 680.),
+        (1024., 720.),
+        (1280., 720.),
+        (1280., 800.),
+        (1366., 768.),
+        (1920., 1080.),
+    ] {
+        let _ = app.update(Message::Resized(Size::new(width, height)));
+        let mut native = Native::new(Size::new(width, height - 48.));
+        let body = native.bounds(app.settings_view(), "wizard-body");
+        let disclosure = native.text_bounds(app.settings_view(), view::USAGE_SHARED);
+        assert!(
+            disclosure.y >= body.y && disclosure.y + disclosure.height <= body.y + body.height,
+            "{width}×{height}: {disclosure:?} outside {body:?}"
+        );
+    }
+}
+
+#[test]
+fn first_run_uses_the_full_gallery_and_keeps_both_switches_above_apply() {
+    if child("first_run_uses_the_full_gallery_and_keeps_both_switches_above_apply") {
+        return;
+    }
+    seed_desktop();
+    for (width, height) in [(820., 552.), (1024., 674.), (1280., 752.)] {
+        let (mut app, mut native) = open(Size::new(width, height));
+        let art = native.bounds(app.settings_view(), "wizard-welcome-art");
+        for id in ["wizard-start", "wizard-leave"] {
+            let b = native.bounds(app.settings_view(), id);
+            assert!(
+                art.contains(b.center()) && b.y + b.height < height,
+                "{id}: {b:?}"
+            );
+        }
+        native.capture(
+            app.settings_view(),
+            &cosmic::Theme::light(),
+            &format!("welcome-light-{width}"),
+        );
+        click(&mut app, &mut native, "wizard-start");
+        let first = native.bounds(app.settings_view(), "wizard-look-current");
+        let last = native.bounds(app.settings_view(), "wizard-look-b-side");
+        assert_eq!(first.y, last.y, "gallery lost a column at {width}");
+        assert!(
+            last.x + last.width > width - 147.,
+            "gallery left a blank gutter at {width}"
+        );
+        click(&mut app, &mut native, "wizard-look-calm");
+        native.text_bounds(app.settings_view(), "Selected · Slow morning");
+        for _ in 0..3 {
+            click(&mut app, &mut native, "wizard-next");
+        }
+        assert_eq!(step(&app), wizard::Step::Ready);
+        let apply = native.bounds(app.settings_view(), "wizard-apply");
+        for id in ["wizard-startup", "share-usage-data"] {
+            let b = native.bounds(app.settings_view(), id);
+            assert!(
+                b.y > 0. && b.y + b.height < apply.y,
+                "{id}: {b:?} / {apply:?}"
+            );
+        }
+        let choice = native.text_bounds(app.settings_view(), view::USAGE_CHOICE);
+        let disclosure = native.text_bounds(app.settings_view(), view::USAGE_SHARED);
+        assert!(
+            choice.y > 0. && choice.y + choice.height <= disclosure.y + 1.,
+            "the reporting choice must stay with its disclosure at {width}: {choice:?} / {disclosure:?}"
+        );
+        assert!(
+            disclosure.y + disclosure.height < apply.y - 12.,
+            "truncated disclosure at {width}: {disclosure:?} / {apply:?}"
+        );
+        native.capture(
+            app.settings_view(),
+            &cosmic::Theme::dark(),
+            &format!("setup-review-{width}"),
+        );
+        native.capture(
+            app.settings_view(),
+            &cosmic::Theme::light(),
+            &format!("setup-review-light-{width}"),
+        );
+        assert!(Config::load().appearance.family.is_none());
+        let _ = app.update(Message::Wizard(wizard::Message::Cancel));
+    }
 }

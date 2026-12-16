@@ -170,3 +170,31 @@ fn foundation_panel_uses_surface_ink_and_readability_overrides_no_surface() {
         "saved intent must not change"
     );
 }
+
+#[test]
+fn glass_clock_date_gains_contrast_on_a_clear_finish() {
+    use crate::rain::{Glass, GlassMode};
+    for family in [
+        crate::desktop_theme::Family::Soft,
+        crate::desktop_theme::Family::Paper,
+    ] {
+        let mut config = Config::default();
+        config.appearance.family = Some(family);
+        let mut glass = Glass::default().preset(GlassMode::Crystal);
+        glass.opacity = 25;
+        config
+            .rain
+            .finishes
+            .set_individual(Widget::Clock, Some(glass));
+        let _card = crate::widget_style::for_card(Widget::Clock);
+        let p = config.palette();
+        let shown = Presentation::new(&config);
+        let before = crate::widget_style::ratio(p.muted, p.background);
+        let after = crate::widget_style::ratio(shown.body_ink, p.background);
+        assert!(
+            after >= before && after >= 4.5,
+            "{family:?} {before} {after}"
+        );
+        assert_eq!(config.rain.finishes.individual(Widget::Clock), Some(glass));
+    }
+}

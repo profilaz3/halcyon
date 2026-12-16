@@ -48,9 +48,9 @@ pub fn apply_from(
     finish: Option<Finish>,
     expected: Option<crate::materials::Materials>,
 ) -> Result<(), String> {
-    let installed = super::islands::Installation::discover(store).installed();
-    if matches!(target, Target::Dock | Target::Panel) && !installed {
-        return Err("The Islands panel isn’t installed".into());
+    let installation = super::islands::Installation::discover(store);
+    if matches!(target, Target::Dock | Target::Panel) {
+        installation.require_installed()?;
     }
     if let Some(f) = finish {
         f.validate()?;
@@ -80,7 +80,7 @@ pub fn apply_from(
     }
     let mut patch = DesktopPatch::new();
     for (bar, name) in [(Target::Dock, "Dock"), (Target::Panel, "Panel")] {
-        if !installed {
+        if !installation.installed() {
             continue;
         }
         if target != Target::Shared && target != bar {

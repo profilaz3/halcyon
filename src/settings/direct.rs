@@ -38,6 +38,7 @@ pub(super) fn completion(message: &Message) -> Option<Message> {
             if matches!(
                 edit,
                 Dock::RadiusChoice(_)
+                    | Dock::FollowTheme(_)
                     | Dock::Anchor(_)
                     | Dock::Size(_)
                     | Dock::AutoHide(_)
@@ -52,6 +53,7 @@ pub(super) fn completion(message: &Message) -> Option<Message> {
                     | Dock::Islands(
                         desktop::islands::Edit::Enabled(_)
                             | desktop::islands::Edit::Placement(_)
+                            | desktop::islands::Edit::CenterGroup
                             | desktop::islands::Edit::Done
                             | desktop::islands::Edit::End(_)
                             | desktop::islands::Edit::Move(_)
@@ -162,6 +164,8 @@ pub(super) fn completion(message: &Message) -> Option<Message> {
 }
 pub(super) fn label(message: &Message) -> String {
     match message {
+        Message::ActivityProfile(_) => "Activity island sources",
+        Message::HomeEdit(super::home_edit::Input::Release(_)) => "Move widget",
         Message::Rain(_) => "Wallpaper effect",
         Message::EdgeMenu(_) => "Edge menu",
         Message::Moment(_) => "Time of day",
@@ -185,6 +189,12 @@ pub(super) fn label(message: &Message) -> String {
             desktop::Message::Radius(_) | desktop::Message::RadiusChoice(_) => "Corners",
             desktop::Message::Spacing(_) => "Between items",
             desktop::Message::Padding(_) => "Inner padding",
+            desktop::Message::FollowTheme(crate::desktop::panels::Dimension::Corners) => {
+                "Use theme corners"
+            }
+            desktop::Message::FollowTheme(crate::desktop::panels::Dimension::Padding) => {
+                "Use theme padding"
+            }
             desktop::Message::Background(_) => "Background",
             desktop::Message::KeepStyle(_) => "Keep style when maximized",
             desktop::Message::Output(_) => "Show on display",
@@ -217,6 +227,7 @@ pub(super) fn label(message: &Message) -> String {
         | Message::ClockAlignment(_)
         | Message::ClockFormat(_)
         | Message::ClockDate(_)
+        | Message::ClockClickThrough(_)
         | Message::ClockVertical(_)
         | Message::ClockDepth(_)
         | Message::ClockLighting(_)
@@ -245,9 +256,11 @@ impl Settings {
 /// committed with the value; a no-op choice records only its intent metadata.
 pub(super) fn property(app: &Settings, message: &Message) -> u64 {
     match message {
-        Message::DesktopEditor(desktop::Message::Apply | desktop::Message::RadiusChoice(_)) => {
-            app.native_property
-        }
+        Message::DesktopEditor(
+            desktop::Message::Apply
+            | desktop::Message::RadiusChoice(_)
+            | desktop::Message::FollowTheme(_),
+        ) => app.native_property,
         Message::DesktopEditor(desktop::Message::Background(_)) => {
             native_bar_property(app.desktop.selected, "background")
         }
@@ -303,6 +316,7 @@ pub(super) fn bar_property(
         desktop::Message::Opacity(_) => "opacity",
         desktop::Message::Radius(_) | desktop::Message::RadiusChoice(_) => "border_radius",
         desktop::Message::Padding(_) => "padding",
+        desktop::Message::FollowTheme(metric) => metric.name(),
         desktop::Message::Spacing(_) => "spacing",
         _ => return 0,
     };

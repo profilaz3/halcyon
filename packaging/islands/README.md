@@ -4,19 +4,26 @@ The package contains a panel payload, a versioned local compatibility catalog,
 read-only diagnostics and a user-session bootstrap. Installation never enables
 Islands or restarts a bar. No package script writes a user home.
 
-**Halcyon supports attempted startup on COSMIC 1.10 and 1.11.** GPU and kernel
-versions do not need to match the test VM. Package integrity, native interfaces,
-configured applets and startup readiness are checked, with stock-panel fallback
-on failure. The recorded complete-session test used COSMIC 1.11 with software
-rendering; physical GPUs and a complete 1.10 session are not validated.
+**New Pop!_OS bundles can start Islands on COSMIC 1.10, 1.11 or 1.12.**
+The panel and session must belong to the same supported family. Halcyon
+checks the installed host, native interfaces and startup readiness. It
+reports applet problems separately and falls back to the standard panel
+if startup fails. Previously installed bundles and Fedora packages retain
+their own compatibility policies.
 
-From 0.5, install the Halcyon package and open **Settings → Dock and panel**.
-Set **Shape** to **Islands** (or turn on **Blend into wallpaper**), choose
-**Switch at next sign-in**, then sign out and back in when convenient. No
-additional package download is needed. **App settings → Updates → Switch back**
-restores the COSMIC panel without changing your saved bar styles or layouts.
+The complete session test used COSMIC 1.11 with software rendering. Testing
+on 1.12 covered the native probe and a nested desktop. Full hardware login
+on 1.12 remains unverified.
 
-For diagnostics or terminal management, run as your desktop user:
+Open **Panel** or **Dock**. Choose **Islands** under **Shape**, select
+**Turn on**, then sign out and back in when convenient. **Turn off** restores
+the standard COSMIC panel at the next sign-in and keeps your saved bar styles
+and layouts. **Undo switch** cancels a pending change before you sign out.
+The same controls appear on **Activity island** and in **App settings → Updates**.
+Activity island itself works on the standard top panel. On **Activity island**,
+use **Add Activity island** or **Remove from panel** to change the applet alone.
+
+Run these commands as your desktop user for diagnostics or terminal management.
 
 ```sh
 halcyon-islands status --json

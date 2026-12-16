@@ -6,7 +6,7 @@
 //! arrangement's save, one Undo step each.
 use super::*;
 use crate::desktop::wallpaper::BgEntry;
-use crate::desktop::wallpaper::media::{Pixels, SCENE};
+use crate::desktop::wallpaper::media::{Pixels, SETTINGS_SCENE};
 #[cfg(test)]
 use cosmic::iced::Color;
 use cosmic::iced::Point;
@@ -24,7 +24,7 @@ pub(crate) const FIT_ELSEWHERE: &str = "Doesn’t tuck in here. The green band s
 /// The widest the stage gets; a wider window only adds margin around it.
 pub(super) const MAX_WIDTH: f32 = 600.;
 /// The longer side of the wallpaper picture behind the stage.
-const BACKDROP: f32 = 1280.;
+const BACKDROP: f32 = SETTINGS_SCENE.0 as f32;
 /// How long the pointer rests mid-drag before the lit clock is drawn again.
 const SETTLE: Duration = Duration::from_millis(160);
 
@@ -335,7 +335,11 @@ pub(super) fn backdrop_size(screen: [f32; 2]) -> [u32; 2] {
     } else {
         [BACKDROP * aspect, BACKDROP]
     };
-    size.map(|v| (v.round() as u32).max(1))
+    // Keep portrait and square screens within the same first-frame upload
+    // budget as the common 16:9 scene. Always preserve the screen shape.
+    let budget = (SETTINGS_SCENE.0 * SETTINGS_SCENE.1) as f32;
+    let factor = (budget / (size[0] * size[1])).sqrt().min(1.);
+    size.map(|v| ((v * factor).round() as u32).max(1))
 }
 /// Below this, the stage says the clock is hard to read where it sits.
 pub(super) const LOW_CONTRAST: f32 = 3.;
@@ -648,7 +652,8 @@ impl Settings {
             .clock_stage_entry()
             .map(|entry| (entry, backdrop_size(screen)))
             .filter(|(entry, size)| {
-                *size != [SCENE.0, SCENE.1] || self.profiles.home_entry() != Some(entry)
+                *size != [SETTINGS_SCENE.0, SETTINGS_SCENE.1]
+                    || self.profiles.home_entry() != Some(entry)
             });
         let key = backdrop
             .as_ref()
@@ -1072,10 +1077,19 @@ mod tests {
     /// the picture where the desktop does, relative to the screen.
     #[test]
     fn backdrop_matches_the_desktop_for_every_scaling_mode() {
-        assert_eq!(backdrop_size([1920., 1080.]), [1280, 720]);
-        assert_eq!(backdrop_size([2560., 1600.]), [1280, 800]);
-        assert_eq!(backdrop_size([1080., 1920.]), [720, 1280]);
-        assert_eq!(backdrop_size([0., 0.]), [1280, 720]);
+        assert_eq!(backdrop_size([1920., 1080.]), [960, 540]);
+        assert_eq!(backdrop_size([2560., 1600.]), [911, 569]);
+        assert_eq!(backdrop_size([1080., 1920.]), [540, 960]);
+        assert_eq!(backdrop_size([0., 0.]), [960, 540]);
+        assert_eq!(backdrop_size([1024., 1024.]), [720, 720]);
+        for aspect in 1..=500 {
+            let screen = [aspect as f32, 100.];
+            let [w, h] = backdrop_size(screen);
+            assert!(w * h * 4 < 2 * 1024 * 1024);
+            assert!(
+                (w as f32 * screen[1] - h as f32 * screen[0]).abs() <= (screen[0] + screen[1]) / 2.
+            );
+        }
         // A 4:3 picture with a white centre column and a black edge.
         let mut picture = black(400, 300);
         for y in 0..300 {

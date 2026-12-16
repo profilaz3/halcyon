@@ -13,7 +13,7 @@
       <li>Desktop setups with wallpaper, colors, widget layout and optional Islands compositions.</li>
       <li>Clock, date, weather, system monitor, calendar, projects, music, notes
       and focus timer widgets with adjustable placement and sizing.</li>
-      <li>Thirteen widget styles, from soft cards and frosted glass to outlines,
+      <li>Widget styles range from soft cards and frosted glass to outlines,
       paper and terminal, with a matching dock and panel.</li>
       <li>Review included parts before applying a setup, and undo eligible changes
       without overwriting unrelated edits.</li>
@@ -43,6 +43,14 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.9.0" date="2026-12-16">
+      <description><ul>
+        <li>Browse 14 themes at first launch. Keep your layout or try the widgets and bars shown on the cover.</li>
+        <li>Build a look with a live preview and adjust Prism glass on individual widgets.</li>
+        <li>Preview the Activity island, undo a pending panel switch and keep the shape of Islands when windows maximize.</li>
+        <li>Choose an editor or terminal for each repository in Projects.</li>
+      </ul></description>
+    </release>
     <release version="0.8.5" date="2026-12-07">
       <description><ul>
         <li>Open Activity island views with more room and keep them anchored as their contents change.</li>

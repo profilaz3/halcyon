@@ -1,5 +1,5 @@
-//! The Look studio: the draft's live preview on top, one picture per part
-//! below, and a picture grid for each part's choices.
+//! The Look studio keeps the draft next to its most common edits. Each
+//! picture opens a picker without committing changes to the desktop.
 use super::*;
 use crate::desktop::appearance::ThemeVariant;
 use crate::desktop::panels::PanelKind;
@@ -72,8 +72,65 @@ fn centered<'a>(content: Element<'a, Message>, size: [f32; 2]) -> Element<'a, Me
         .into()
 }
 
-fn rain_of(profile: &Profile) -> Option<crate::rain::Preferences> {
-    serde_json::from_value(profile.widget_style.as_ref()?.pointer("/rain")?.clone()).ok()
+/// Hold the reference image and pane geometry constant between finishes.
+/// Stock presets share renderer captures with the Glass page, even when
+/// the preset came from the desktop. Custom glass uses a live 360 px source.
+/// The large desktop scene above the picker uses the actual wallpaper.
+fn glass_specimen<'a>(mut config: Config, mut prefs: crate::rain::Preferences,
+    size: [f32; 2]) -> Element<'a, Message> {
+    use crate::layout_state::{Snapshot, WidgetGeometry};
+    if prefs
+        .glass
+        .is_none_or(|g| g == crate::rain::Glass::default().preset(g.mode))
+    {
+        let still = super::super::widget_glass::still(prefs.glass.map(|g| g.mode));
+        // The reference is 216 × 104. With Cover the GPU path paints
+        // outside a 16:9 tile. Fit the whole sample into the inset.
+        return cosmic::widget::image(still)
+            .width(size[0])
+            .height(size[1])
+            .content_fit(cosmic::iced::ContentFit::Fill)
+            .border_radius(6.)
+            .into();
+    }
+    static BACKDROP: std::sync::OnceLock<Handle> = std::sync::OnceLock::new();
+    let image = BACKDROP.get_or_init(|| {
+        let pixels = ::image::load_from_memory(include_bytes!("../../../../assets/looks/evening-wallpaper.jpg"))
+            .expect("bundled glass preview wallpaper")
+            .thumbnail(360, 220).into_rgba8();
+        Handle::from_rgba(pixels.width(), pixels.height(), pixels.into_raw())
+    });
+    // No private widget data or local overrides in the reference pane.
+    prefs.finishes = Default::default();
+    config.rain = prefs;
+    config.widgets_visible = true;
+    config.glance.enabled = false;
+    config.enabled_widgets = vec![Widget::Weather.key().into()];
+    let scale = size[0] / 360.;
+    let screen = size.map(|n| n / scale);
+    let pane = [screen[0] * 0.68, screen[1] * 0.66];
+    let layout = Snapshot {
+        estimated: false,
+        screen,
+        monitors: Default::default(), widget_displays: Default::default(),
+        display: None, output: None,
+        widgets: vec![WidgetGeometry {
+            key: Widget::Weather.key().into(),
+            size: pane,
+            position: [(screen[0] - pane[0]) / 2., (screen[1] - pane[1]) / 2.],
+            presence: None, natural_size: None, natural_height: None,
+        }],
+    };
+    let mut layers = vec![picture(Some(image.clone()), size)];
+    layers.extend(super::glass_layer(Some(image), &config, &layout, size));
+    let p = config.palette();
+    let sample = fill(
+        label("09:41", (size[1] * 0.26).clamp(16., 32.), p.foreground),
+        p.background, Color { a: 0.18, ..p.accent }, 1.,
+        crate::widget_style::corner_radius(&config) * scale,
+    ).center_x(pane[0] * scale).center_y(pane[1] * scale);
+    layers.push(centered(sample.into(), size));
+    stack(layers).width(size[0]).height(size[1]).clip(true).into()
 }
 
 fn font_of(profile: &Profile) -> Option<&str> {
@@ -94,8 +151,8 @@ fn bundled_title(name: &str) -> Option<&'static str> {
 
 impl Settings {
     fn studio_tile_width(&self) -> f32 {
-        let available = (self.content_width() - 2.).max(200.);
-        let count = ((available + 12.) / (176. + 12.)).floor().clamp(2., 5.);
+        let available = (self.content_width() - 12.).max(160.);
+        let count = ((available + 12.) / (176. + 12.)).floor().clamp(1., 5.);
         ((available - (count - 1.) * 12.) / count).floor()
     }
 
@@ -155,9 +212,13 @@ impl Settings {
         match part {
             Part::Wallpaper => layers.push(picture(wallpaper, size)),
             Part::Weather => {
+                let rain =
+                    looks::profile_effect(profile).unwrap_or_else(|| self.config.rain.clone());
+                if rain.enabled && rain.effect == crate::rain::Effect::Lens {
+                    return glass_specimen(config, rain, size);
+                }
                 layers.push(picture(base, size));
                 layers.push(shade(size, 0.28));
-                let rain = rain_of(profile).unwrap_or_else(|| config.rain.clone());
                 if rain.enabled {
                     layers.extend(looks::weather_layers(&rain, size));
                 } else {
@@ -192,17 +253,23 @@ impl Settings {
                     ));
                 } else {
                     // Larger than to scale, so the bar reads in a thumbnail.
-                    layers.extend(super::super::desktop::preview::bars_on_output(
-                        self.desktop.islands.installation.installed(),
-                        bars,
-                        &editor.installed.applets,
-                        None,
-                        size,
-                        scale * 3.,
-                        config.palette().accent,
-                        &|_| None,
-                        self.placement.display.as_deref().unwrap_or(""),
-                    ));
+                    layers.extend(
+                        super::super::desktop::preview::bars_on_output(
+                            super::super::desktop::paint::Bars::new(
+                                &config,
+                                self.desktop.islands.installation.installed(),
+                            ),
+                            bars,
+                            &self.desktop.catalog,
+                            None,
+                            size,
+                            scale * 3.,
+                            config.palette().accent,
+                            &|_| None,
+                            self.placement.display.as_deref().unwrap_or(""),
+                        )
+                        .layers,
+                    );
                 }
             }
             Part::Windows => {
@@ -397,18 +464,10 @@ impl Settings {
                 .and_then(bundled_title)
                 .unwrap_or("Your picture")
                 .into(),
-            Part::Weather => match rain_of(profile) {
-                Some(rain) if rain.enabled => crate::settings::profiles::studio::WEATHER
-                    .iter()
-                    .find(|(id, _)| {
-                        serde_json::to_value(rain.effect)
-                            .ok()
-                            .is_some_and(|v| v.as_str() == Some(id))
-                    })
-                    .map(|(_, title)| (*title).to_string())
-                    .unwrap_or_else(|| "On".into()),
-                _ => "No effect".into(),
-            },
+            Part::Weather => looks::profile_effect(profile)
+                .as_ref()
+                .map(looks::finish_name)
+                .unwrap_or_else(|| "No effect".into()),
             Part::Colors => {
                 let style = profile.widget_style.as_ref();
                 let follows = style
@@ -481,6 +540,15 @@ impl Settings {
                         .unwrap_or_default()
                 }
             }
+            Part::Panel
+                if profile
+                    .panel
+                    .as_ref()
+                    .and_then(|bar| bar.islands.as_ref())
+                    .is_some_and(|s| s.enabled) =>
+            {
+                "Islands".into()
+            }
             Part::Panel => note(Domain::Panel),
             Part::Dock => note(Domain::Dock),
             Part::WidgetStyle => note(Domain::WidgetStyle),
@@ -500,7 +568,8 @@ impl Settings {
         on_press: Option<Message>,
         width: f32,
     ) -> Element<'a, Message> {
-        let mut head = vec![container(label(title, 13., FG)).width(Length::Fill).into()];
+        let name = format!("{title}, {line}");
+        let mut head = vec![container(label(title, 14., FG)).width(Length::Fill).into()];
         if selected {
             head.push(
                 icon::from_name("object-select-symbolic")
@@ -526,6 +595,8 @@ impl Settings {
             .spacing(6),
         )
         .class(tile_style(selected, self.settings_accent()))
+        .name(name)
+        .selected(selected)
         .padding(8)
         .width(width)
         .id(cosmic::widget::Id::new(id))
@@ -541,6 +612,16 @@ impl Settings {
         let accent = self.settings_accent();
         let mut items: Vec<Element<'_, Message>> = Vec::new();
         let writable = editor.writable() && !editor.busy() && !self.native_busy;
+
+        if editor.unavailable().is_some() {
+            items.push(unreadable_banner("looks-retry", edit(Edit::Retry)));
+        }
+        items.extend(super::super::windows::recovery_banner(
+            editor.recovery(),
+            editor.writable(),
+            edit(Edit::Recover),
+            edit(Edit::KeepRecovery),
+        ));
 
         // Name and description, edited where they show.
         let name = text_input("Name this look", &draft.profile.name)
@@ -565,18 +646,10 @@ impl Settings {
         } else {
             "Save to my looks"
         };
-        let can_save = writable && (draft.dirty() || draft.saved().is_none());
+        let has_parts = !draft.profile.domains().is_empty();
+        let can_save = writable && has_parts && (draft.dirty() || draft.saved().is_none());
         let actions = row::with_children(vec![
             label(state, 12., MUTED),
-            cosmic::widget::space().width(Length::Fill).into(),
-            button::icon(icon::from_name("edit-undo-symbolic").size(16))
-                .id(cosmic::widget::Id::new("studio-undo"))
-                .on_press_maybe(draft.can_undo().then(|| studio(Studio::Undo)))
-                .apply(|control| super::super::tip::tip(control, "Undo")),
-            button::icon(icon::from_name("edit-redo-symbolic").size(16))
-                .id(cosmic::widget::Id::new("studio-redo"))
-                .on_press_maybe(draft.can_redo().then(|| studio(Studio::Redo)))
-                .apply(|control| super::super::tip::tip(control, "Redo")),
             if draft.dirty() || draft.saved().is_none() {
                 button::suggested(save_label)
             } else {
@@ -593,11 +666,23 @@ impl Settings {
         ])
         .spacing(6)
         .align_y(Alignment::Center);
-        items.push(
-            column::with_children(vec![name.into(), description.into(), actions.into()])
-                .spacing(8)
-                .into(),
-        );
+        let title = if draft.reviewing {
+            heading(
+                "Review your look",
+                "Choose what to apply. Undo restores your previous desktop.",
+            )
+        } else if !has_parts {
+            heading(
+                "Look studio",
+                "Choose a part to start. Everything else stays as it is.",
+            )
+        } else {
+            heading(
+                "Look studio",
+                "Try changes here before applying them to your desktop.",
+            )
+        };
+        items.push(split(title, actions.into()));
         if draft.menu {
             items.push(self.studio_menu(writable));
         }
@@ -634,25 +719,95 @@ impl Settings {
             None => {}
         }
 
-        // The draft, large, with the part under the pointer ringed.
-        let height = self
-            .stage_height()
-            .min((self.window.height - 420.).max(180.))
-            .min(self.content_width() * 0.5);
-        items.push(match editor.preview() {
-            Some(preview) => self.profile_scene(preview.clone(), height, false, false),
-            None => label("Reading your desktop…", 12., MUTED),
-        });
-
+        let available = (self.content_width() - 12.).max(220.);
+        let side_by_side = available >= 595.;
+        let preview_width = if side_by_side { ((available - 16.) * 0.46).floor() } else { available };
+        let picture = |height: f32| {
+            let scene = match editor.preview() {
+                Some(preview) => self.profile_scene(preview.clone(), height, false, false),
+                None => label("Reading your desktop…", 12., MUTED),
+            };
+            container(scene).width(Length::Fill).id("studio-preview").into()
+        };
         if draft.reviewing {
-            items.push(self.studio_review(accent));
+            // Leave the parts list in view while comparing the picture.
+            // The adaptive columns keep one scroll owner during a resize.
+            let height = ((available - 16.) * 0.32)
+                .clamp(144., (self.window.height - 344.).clamp(160., 380.));
+            let preview = column::with_children(vec![
+                picture(height),
+                split(
+                    super::super::desktop::line(draft.profile.name.clone(), 14., FG),
+                    button::standard("Back to editing")
+                        .id(cosmic::widget::Id::new("studio-review-back"))
+                        .on_press(studio(Studio::Review(false)))
+                        .into(),
+                ),
+            ])
+            .width(Length::Fill)
+            .spacing(8);
+            let mut review = self.plan_attention();
+            if let Some(profile) = editor.profile() {
+                review.push(self.parts(profile, accent));
+            }
+            review.extend(self.plan_states());
+            items.push(super::super::adaptive::columns(
+                preview.into(),
+                column::with_children(review)
+                    .width(Length::Fill)
+                    .spacing(12)
+                    .into(),
+                [228., 310.],
+                false,
+            ));
         } else if let Some(part) = draft.picking {
-            items.push(self.studio_picker(part));
+            let height = self.preview_cap().clamp(124., 156.);
+            items.push(self.studio_picker(part, picture(height)));
         } else {
-            items.push(self.studio_tiles());
+            // The identity fields take up the space under the preview. The
+            // first four parts stay in view even at 820 × 600.
+            let primary = [Part::Wallpaper, Part::Weather, Part::Dock, Part::Panel];
+            let right = if side_by_side { available - preview_width - 16. } else { available };
+            let cols = if right < 300. { 1. } else { 2. };
+            let width = ((right - (cols - 1.) * 12.) / cols).floor();
+            let thumb_height = ((width - 16.) * 0.49).clamp(72., 148.);
+            let height = (2. * thumb_height + 38.).min(preview_width * 0.72);
+            let identity = column::with_children(vec![picture(height), name.into(), description.into()])
+                .spacing(8).width(preview_width);
+            let choices = self.studio_tiles(primary, width, thumb_height);
+            if side_by_side {
+                items.push(row::with_children(vec![identity.into(), choices])
+                    .spacing(16).align_y(Alignment::Start).into());
+            } else {
+                items.extend([identity.into(), choices]);
+            }
+            let title = text::heading("Widgets, colors and desktop").size(16);
+            if let Some((caption, available)) = editor.studio_bar_action() {
+                let apply = button::standard(caption)
+                    .id("studio-match-bars".into())
+                    .on_press_maybe(
+                        (available && !editor.busy() && !self.native_busy)
+                            .then_some(studio(Studio::MatchBars)),
+                    );
+                items.push(split(
+                    title.into(),
+                    super::super::tip::tip(
+                        apply,
+                        "Match light or dark and adjust transparency. Keep the applets and layout.",
+                    ),
+                ));
+            } else {
+                items.push(title.into());
+            }
+            let width = self.studio_tile_width();
+            items.push(self.studio_tiles(
+                Part::ALL.into_iter().filter(|part| !primary.contains(part)),
+                width, ((width - 16.) * 0.52).round(),
+            ));
         }
-        container(column::with_children(items).spacing(16))
+        container(column::with_children(items).spacing(14))
             .id(cosmic::widget::Id::new("studio"))
+            .width(Length::Fill)
             .into()
     }
 
@@ -778,13 +933,12 @@ impl Settings {
         }
     }
 
-    fn studio_tiles(&self) -> Element<'_, Message> {
+    fn studio_tiles(&self, parts: impl IntoIterator<Item = Part>, width: f32, height: f32) -> Element<'_, Message> {
         let editor = &self.profiles;
         let draft = editor.studio.as_ref().unwrap();
-        let width = self.studio_tile_width();
-        let size = [width - 16., ((width - 16.) * 0.5625).round()];
+        let size = [width - 16., height];
         let backdrop = self.studio_backdrop();
-        let tiles = Part::ALL
+        let tiles = parts
             .into_iter()
             .map(|part| {
                 let thumb = self.studio_thumb(
@@ -810,24 +964,20 @@ impl Settings {
                     .into()
             })
             .collect::<Vec<Element<'_, Message>>>();
-        column::with_children(vec![
-            label(
-                "Choose each part by picture. Nothing on your desktop changes until you apply.",
-                12.,
-                MUTED,
-            ),
-            row::with_children(tiles).spacing(12).wrap().into(),
-        ])
-        .spacing(10)
-        .into()
+        row::with_children(tiles).spacing(12)
+            .width(Length::Fill).wrap().vertical_spacing(12).into()
     }
 
-    fn studio_picker(&self, part: Part) -> Element<'_, Message> {
+    fn studio_picker<'a>(
+        &'a self,
+        part: Part,
+        preview: Element<'a, Message>,
+    ) -> Element<'a, Message> {
         let editor = &self.profiles;
         let draft = editor.studio.as_ref().unwrap();
         let width = self.studio_tile_width();
         let size = [width - 16., ((width - 16.) * 0.5625).round()];
-        let mut items: Vec<Element<'_, Message>> = vec![split(
+        let mut controls = vec![split(
             column::with_children(vec![
                 text::heading(format!("Choose {}", part.title().to_lowercase())).into(),
                 label(self.studio_summary(part, &draft.profile), 12., MUTED),
@@ -839,8 +989,22 @@ impl Settings {
                 .on_press(studio(Studio::Open(None)))
                 .into(),
         )];
+        if part == Part::Weather {
+            controls.push(label("Use one effect at a time. Glass follows your accent. Personal widget finishes take priority.", 13., MUTED));
+        }
+        if part == Part::Panel
+            && let Some(grouped) = self.profiles.studio_panel_grouped()
+        {
+            controls.push(group_row(
+                "Use Islands",
+                "Group the existing panel applets",
+                container(toggler(grouped).on_toggle(|on| studio(Studio::PanelIslands(on))))
+                    .id(cosmic::widget::Id::new("studio-panel-islands"))
+                    .into(),
+            ));
+        }
         if matches!(part, Part::Font | Part::Icons) {
-            items.push(
+            controls.push(
                 text_input(
                     if part == Part::Font {
                         "Find a font…"
@@ -854,6 +1018,8 @@ impl Settings {
                 .into(),
             );
         }
+        let details = column::with_children(controls).width(Length::Fill).spacing(10).into();
+        let mut items = vec![super::super::adaptive::columns(preview, details, [235., 295.], true)];
         let backdrop = self.studio_backdrop();
         let choices = editor
             .studio_choices()
@@ -870,14 +1036,36 @@ impl Settings {
                 } else {
                     editor.studio_icons()
                 };
-                let thumb = self.studio_thumb(
-                    part,
-                    &choice.profile,
-                    choice.preview.as_ref(),
-                    icons,
-                    wallpaper,
-                    size,
-                );
+                let thumb = match choice.pick {
+                    Pick::Leave => {
+                        let locked = icon::from_name("changes-prevent-symbolic")
+                            .symbolic(true)
+                            .size(24)
+                            .icon()
+                            .class(cosmic::theme::Svg::custom(|_| {
+                                cosmic::iced::widget::svg::Style {
+                                    color: Some(Color::WHITE),
+                                }
+                            }));
+                        stack(vec![
+                            picture(wallpaper, size),
+                            shade(size, 0.52),
+                            centered(locked.into(), size),
+                        ])
+                        .width(size[0])
+                        .height(size[1])
+                        .clip(true)
+                        .into()
+                    }
+                    _ => self.studio_thumb(
+                        part,
+                        &choice.profile,
+                        choice.preview.as_ref(),
+                        icons,
+                        wallpaper,
+                        size,
+                    ),
+                };
                 self.studio_tile(
                     thumb,
                     choice.title.clone(),
@@ -897,63 +1085,65 @@ impl Settings {
         column::with_children(items).spacing(12).into()
     }
 
-    fn studio_review(&self, accent: Color) -> Element<'_, Message> {
-        let editor = &self.profiles;
-        let mut items: Vec<Element<'_, Message>> = vec![split(
-            column::with_children(vec![
-                text::heading("Review and apply").into(),
-                label(
-                    "Choose which parts go to your desktop. Undo stays available after.",
-                    12.,
-                    MUTED,
-                ),
-            ])
-            .spacing(2)
-            .into(),
-            button::standard("Back to editing")
-                .id(cosmic::widget::Id::new("studio-review-back"))
-                .on_press(studio(Studio::Review(false)))
-                .into(),
-        )];
-        if let Some(profile) = editor.profile() {
-            items.push(self.parts(profile, accent));
-        }
-        items.extend(self.plan_states());
-        column::with_children(items).spacing(16).into()
-    }
-
     /// The footer while the studio is open.
     pub(super) fn studio_actions(&self) -> Element<'_, Message> {
         let editor = &self.profiles;
         let Some(draft) = &editor.studio else {
             return cosmic::widget::space().into();
         };
-        let ready = editor.can_apply()
-            && !self.native_busy
-            && !editor.theme_loading()
-            && editor.theme_problem().is_none();
+        // Review is where a blocked part can be inspected or excluded.
+        // Only the final confirmation requires a fully applicable plan.
+        let idle = !self.native_busy && !editor.busy();
+        let has_parts = !draft.profile.domains().is_empty();
+        let conflicts = !editor.conflicts().is_empty();
+        let blocked = editor.plan().is_some_and(ProfilePlan::has_blockers);
+        let can_review = has_parts && idle && editor.plan().is_some();
         let problem = self.page_error().unwrap_or_else(|| {
             editor.theme_problem().unwrap_or(if self.native_busy {
                 "Saving…"
-            } else if editor.adjusting_icons() {
-                "Adjusting icons…"
             } else if editor.theme_loading() {
                 "Finding wallpaper colors…"
-            } else if !editor.can_apply() {
+            } else if !has_parts {
+                "No parts chosen"
+            } else if editor.recovery().is_some() {
+                "Finish desktop recovery first"
+            } else if conflicts {
+                "Your desktop changed elsewhere"
+            } else if editor.stale() {
+                "Review this draft against your current desktop"
+            } else if blocked {
+                "Check which parts can be applied"
+            } else if editor.plan().is_none() {
+                "Desktop preview unavailable"
+            } else if !editor.writable() {
+                "Preview only"
+            } else if editor.selected_domains().is_empty() {
+                "Choose a part to apply"
+            } else if editor.plan().is_some_and(ProfilePlan::is_empty) {
                 "Matches your desktop"
             } else {
                 "Your desktop hasn’t changed yet"
             })
         });
-        let apply: Element<'_, Message> = if draft.reviewing {
+        let apply: Element<'_, Message> = if conflicts {
+            button::suggested("Review conflicts")
+                .id("review-preview-conflicts".into())
+                .on_press(Message::ReviewPreviewConflicts)
+                .into()
+        } else if draft.reviewing && !editor.stale() {
             button::suggested(self.apply_label())
                 .id("profiles-confirm".into())
-                .on_press_maybe(ready.then_some(edit(Edit::Apply)))
+                .on_press_maybe((idle && editor.can_apply()).then_some(edit(Edit::Apply)))
                 .into()
         } else {
-            button::suggested("Review and apply…")
+            let title = if draft.reviewing {
+                "Refresh preview"
+            } else {
+                "Review and apply…"
+            };
+            button::suggested(title)
                 .id(cosmic::widget::Id::new("studio-review"))
-                .on_press_maybe(ready.then(|| studio(Studio::Review(true))))
+                .on_press_maybe(can_review.then(|| studio(Studio::Review(true))))
                 .into()
         };
         let status = if self.page_error().is_some() {
@@ -961,10 +1151,15 @@ impl Settings {
         } else {
             label(problem, 12., MUTED).into()
         };
+        let redo = button::icon(icon::from_name("edit-redo-symbolic").size(16))
+            .id(cosmic::widget::Id::new("studio-redo"))
+            .name("Redo look edit")
+            .on_press_maybe((draft.can_redo() && !self.native_busy).then(|| studio(Studio::Redo)))
+            .apply(|control| super::super::tip::tip(control, "Redo"));
         self.preview_bar(
             status,
-            false,
-            Vec::new(),
+            draft.can_undo(),
+            vec![redo],
             studio(Studio::Close),
             "studio-close",
             apply,

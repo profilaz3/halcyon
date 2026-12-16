@@ -1,3 +1,12 @@
+cosmic-ext-halcyon (0.9.0) unstable; urgency=medium
+
+  * Offer fourteen themes in setup with optional widget and bar layouts.
+  * Add Look studio previews, Prism glass and desktop widget controls.
+  * Make panel switches reversible and keep floating bars shaped when maximized.
+  * Preview Activity island sources and choose an app per project repository.
+
+ -- profilaz3 <261673162+profilaz3@users.noreply.github.com>  Wed, 16 Dec 2026 13:25:00 +0000
+
 cosmic-ext-halcyon (0.8.5) unstable; urgency=medium
 
   * Resize open Activity island views in place and preserve their panel anchor.

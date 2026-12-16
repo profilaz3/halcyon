@@ -87,6 +87,25 @@ class SessionRecovery(unittest.TestCase):
                 self.write_environment({**self.values, **change})
                 self.assertEqual(self.recover(), {})
 
+    def test_cosmic_tty_login_requires_the_same_user_and_session_scope(self):
+        tty = {**self.values, 'XDG_SESSION_TYPE': 'tty', 'XDG_SESSION_DESKTOP': 'COSMIC'}
+        self.write_environment(tty)
+        cgroup = self.process/'cgroup'
+        self.assertEqual(self.recover(), {})
+        uid = os.getuid()
+        scope = f'0::/user.slice/user-{uid}.slice/session-c42.scope'
+        for value in (scope.replace('c42', 'c41'), scope.replace(f'user-{uid}', f'user-{uid+1}'),
+                      scope + '/app.slice', scope + '\n' + scope, '0::/'):
+            with self.subTest(cgroup=value):
+                cgroup.write_text(value + '\n')
+                self.assertEqual(self.recover(), {})
+        cgroup.write_text(scope + '\n')
+        self.assertEqual(self.recover(), {'XDG_SESSION_ID': 'c42'})
+        for field in ('XDG_SESSION_DESKTOP', 'XDG_CURRENT_DESKTOP', 'XDG_SESSION_TYPE'):
+            with self.subTest(field=field):
+                self.write_environment({**tty, field: 'other'})
+                self.assertEqual(self.recover(), {})
+
     def test_changed_process_and_oversized_or_unreadable_environment_are_rejected(self):
         with patch('runtime_identity._stat', side_effect=[{'start': '1'}, {'start': '2'}]):
             self.assertEqual(self.recover(), {})

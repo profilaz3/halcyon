@@ -237,7 +237,7 @@ class ControllerTests(unittest.TestCase):
         controller.BACKGROUND.write_text('(source: Color(Single((0.1, 0.2, 0.3))))\n')
         controller.CUSTOM.write_text('["/previous.png",]\n')
         before = {path: path.read_bytes() for path in (controller.BACKGROUND, controller.CUSTOM)}
-        with patch.dict(controller.os.environ, {'DESKTOP_CARDS_CONFIG': str(self.config)}), patch.object(controller, 'bundled_wallpaper') as wallpaper, redirect_stdout(io.StringIO()):
+        with patch.dict(controller.os.environ, {'DESKTOP_CARDS_CONFIG': str(self.config)}), patch.object(controller, 'wallpaper_file') as wallpaper, redirect_stdout(io.StringIO()):
             controller.apply_theme('teal')
             wallpaper.assert_not_called()
         self.run.assert_not_called()
@@ -248,7 +248,7 @@ class ControllerTests(unittest.TestCase):
     def test_preview_palette_and_cosmic_preferences_never_change_system_settings(self):
         self.config.write_text('{"theme":"lavender","appearance":{"match_cosmic_colors":true}}')
         with patch.dict(controller.os.environ, {'DESKTOP_CARDS_CONFIG': str(self.config)}):
-            with patch.object(controller, 'bundled_wallpaper') as wallpaper, patch.object(controller, 'apply_cosmic_colors') as sync:
+            with patch.object(controller, 'wallpaper_file') as wallpaper, patch.object(controller, 'apply_cosmic_colors') as sync:
                 with redirect_stdout(io.StringIO()):
                     controller.apply_theme('teal')
                     controller.set_cosmic_colors(True)
@@ -415,8 +415,11 @@ class ControllerTests(unittest.TestCase):
         command.assert_called_once_with({'action': 'drawer'})
 
     def test_wallpapers_install_checks_the_installed_wallpapers_offline(self):
-        for name in controller.THEMES:
-            controller.wallpaper_file(name).parent.mkdir(parents=True, exist_ok=True)
+        assets = Path(__file__).resolve().parents[1] / 'assets/wallpapers'
+        self.assertEqual({controller.wallpaper_file(name).name for name in controller.BUNDLED},
+                         {p.name for p in assets.iterdir() if p.suffix in ('.jpg', '.png')})
+        controller.WALLPAPERS.mkdir(parents=True, exist_ok=True)
+        for name in controller.BUNDLED:
             controller.wallpaper_file(name).write_bytes(b'wallpaper')
         output = io.StringIO()
         with patch.object(controller.sys, 'argv', ['halcyon-ctl', 'wallpapers-install']):
@@ -425,6 +428,41 @@ class ControllerTests(unittest.TestCase):
                 network.assert_not_called()
         self.run.assert_not_called()
         self.assertIn('installed', output.getvalue())
+
+    def test_legacy_pictures_survive_an_incomplete_install(self):
+        pictures = controller.WALLPAPERS
+        pictures.mkdir()
+        small, large, current = (pictures / name for name in
+                                 ('teal-1080p.png', 'teal-4k.png', 'teal.jpg'))
+        small.write_bytes(b'smaller')
+        large.touch()
+        current.touch()
+        with patch.object(controller, 'LEGACY_WALLPAPERS', pictures):
+            self.assertEqual(controller.wallpaper_file('teal'), small)
+            large.write_bytes(b'larger')
+            self.assertEqual(controller.wallpaper_file('teal'), large)
+            current.write_bytes(b'current')
+            self.assertEqual(controller.wallpaper_file('teal'), current)
+            self.assertEqual(small.read_bytes(), b'smaller')
+
+    def test_wallpapers_check_catches_missing_look_art_with_all_six_palettes_present(self):
+        controller.WALLPAPERS.mkdir()
+        assets = Path(__file__).resolve().parents[1] / 'assets/wallpapers'
+        for asset in assets.iterdir():
+            if asset.suffix in ('.jpg', '.png'):
+                (controller.WALLPAPERS / asset.name).write_bytes(b'wallpaper')
+        with patch.object(controller, 'INSTALLED_WALLPAPERS', controller.WALLPAPERS):
+            for name in ('halcyon-wing.jpg', 'halcyon-ridge.png', 'treeline.jpg'):
+                path = controller.WALLPAPERS / name
+                path.unlink()
+                with self.assertRaisesRegex(RuntimeError, name):
+                    controller.install_bundled_wallpapers()
+                self.assertFalse(path.exists())
+                path.touch()
+                with self.assertRaisesRegex(RuntimeError, name):
+                    controller.install_bundled_wallpapers()
+                path.write_bytes(b'wallpaper')
+        self.run.assert_not_called()
 
     def test_concurrent_config_writers_preserve_every_update(self):
         barrier = threading.Barrier(8)

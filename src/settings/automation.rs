@@ -56,7 +56,7 @@ pub enum DraftEdit {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Message {
-    AdaptiveRoutine(crate::desktop::profiles::adaptive::Look, Source),
+    AdaptiveRoutine(profiles::adaptive::Look, Source),
     /// What time of day changes: `true` only the widget style (day and
     /// night styles), `false` the whole look.
     WidgetStyle(bool),
@@ -279,7 +279,7 @@ pub struct AutomationEditor {
 
 /// One of the three daily sun-time slots: Day, Evening or Night.
 pub fn daily_slot(rule: &Rule) -> bool {
-    crate::desktop::profiles::adaptive::Phase::ALL.into_iter().any(|phase| {
+    profiles::adaptive::Phase::ALL.into_iter().any(|phase| {
         matches!(rule.when, Trigger::Solar { event, days, .. }
             if event == phase.event() && days == Days::EVERY)
     })
@@ -416,9 +416,7 @@ impl AutomationEditor {
         };
         let settings = automation::load(store);
         let state = automation::load_state(store);
-        let mut known = profiles::presets()
-            .into_iter()
-            .chain(profiles::adaptive::presets())
+        let mut known = automation::switchable_presets()
             .map(|preset| (ProfileRef::Preset(preset.id.into()), preset.profile))
             .collect::<Vec<_>>();
         let builtins = known.len();
@@ -668,7 +666,7 @@ impl AutomationEditor {
                 self.change(|settings, now| {
                     let store=store.as_ref().ok_or("Desktop settings unavailable")?;
                     Context::read(store,settings).city(source).map_err(|_| "Choose where you are first.".to_string())?;
-                    for phase in crate::desktop::profiles::adaptive::Phase::ALL {
+                    for phase in profiles::adaptive::Phase::ALL {
                       let event = phase.event();
                       let profile = ProfileRef::Preset(look.id(phase).into());
                       let name = format!("{} · {}",look.title(),phase.title());

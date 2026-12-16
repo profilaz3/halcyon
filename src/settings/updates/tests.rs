@@ -243,7 +243,7 @@ async fn service(bus: &Bus, scripts: Vec<Script>) -> (Connection, Connection, Ar
         .unwrap();
     (service, client, trace)
 }
-fn apt() -> Identity {
+pub(super) fn apt() -> Identity {
     Identity {
         format_version: 1,
         enrollment: Enrollment::Enrolled,
@@ -526,7 +526,11 @@ fn obsolete_tokens_and_close_invalidate_results_without_erasing_new_request() {
 }
 
 fn ui_child(test: &str) -> bool {
-    let name = format!("settings::updates::tests::{test}");
+    isolated_ui(&format!("settings::updates::tests::{test}"))
+}
+
+pub(super) fn isolated_ui(name: &str) -> bool {
+    let test = name.rsplit("::").next().unwrap();
     if std::env::var("HALCYON_UPDATES_UI_TEST").as_deref() == Ok("1") {
         return false;
     }
@@ -570,7 +574,7 @@ fn ui_child(test: &str) -> bool {
     )
     .unwrap();
     let out = std::process::Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", &name, "--nocapture"])
+        .args(["--exact", name, "--nocapture"])
         .env("HALCYON_UPDATES_UI_TEST", "1")
         .env("DESKTOP_CARDS_CONFIG", root.join("config.json"))
         .env("DESKTOP_CARDS_DESKTOP_ROOT", root.join("desktop"))
@@ -583,6 +587,10 @@ fn ui_child(test: &str) -> bool {
         .output()
         .unwrap();
     std::fs::remove_dir_all(root).unwrap();
+    assert!(
+        String::from_utf8_lossy(&out.stdout).contains("running 1 test"),
+        "{name}"
+    );
     assert!(
         out.status.success(),
         "{}\n{}",
@@ -688,9 +696,10 @@ fn penumbra_setup_actions(app: &mut Settings, native: &mut crate::native_test::N
         )
     ));
     app.desktop.islands.compatible = true;
-    assert_eq!(app.panel_host(), crate::settings::view::Host::Running);
-    app.desktop.islands.compatible = false;
+    native.text_bounds(app.settings_view(), "Nope.");
     app.updates.islands.phase = islands::Phase::Idle;
+    assert_eq!(app.panel_host(), crate::settings::view::Host::Restoring);
+    app.desktop.islands.compatible = false;
     app.installation_busy = true;
     assert!(
         native
@@ -710,7 +719,7 @@ fn penumbra_setup_actions(app: &mut Settings, native: &mut crate::native_test::N
     app.updates.islands.phase = islands::Phase::Failed(Failure::IslandsRefused("Earlier failure."));
     native.text_bounds(
         app.settings_view(),
-        "Ready. Sign out and back in to see it.",
+        "COSMIC is still running. Sign out and back in to start Islands.",
     );
     assert!(clicked(
         ui_click(app, native, "sign-out-islands"),
@@ -799,11 +808,7 @@ fn penumbra_setup_actions(app: &mut Settings, native: &mut crate::native_test::N
     app.desktop.islands.compatible = true;
     app.desktop.penumbra_supported = true;
     native.bounds(app.settings_view(), "penumbra-gradient");
-    assert!(
-        native
-            .try_bounds(app.settings_view(), "panel-host")
-            .is_none()
-    );
+    native.bounds(app.settings_view(), "panel-host");
     assert_eq!(app.desktop.current().unwrap().penumbra(), before);
     app.desktop.islands.compatible = false;
     app.desktop.penumbra_supported = false;
@@ -816,6 +821,161 @@ fn penumbra_setup_actions(app: &mut Settings, native: &mut crate::native_test::N
         diagnostics: String::new(),
     };
     app.updates.identity = Some(apt());
+}
+
+#[test]
+fn islands_switch_works_both_ways_from_either_bar_and_activity() {
+    if ui_child("islands_switch_works_both_ways_from_either_bar_and_activity") {
+        return;
+    }
+    use crate::desktop::islands::{CompatibilityStatus, Installation, Provenance};
+    use crate::settings::{Page, view::Host};
+    use cosmic::{Application, app::Core, iced::Size};
+
+    let package = |on: bool| Installation::Installed {
+        provenance: Provenance::Package,
+        enabled: on,
+        compatible: on.then_some(true),
+        status: Some(if on {
+            CompatibilityStatus::Ready
+        } else {
+            CompatibilityStatus::Disabled
+        }),
+        diagnostics: String::new(),
+    };
+    let (mut app, init) = Settings::init(Core::default(), Page::Home);
+    drop(init);
+    app.desktop.open();
+    app.service_known = true;
+    app.installation_busy = false;
+    app.updates.identity = Some(apt());
+    app.save(serde_json::json!({"islands_offer_dismissed": true}));
+    let before = std::fs::read(crate::config::Config::path().unwrap()).unwrap();
+    app.desktop.outputs = vec!["DP-1".into(), "HDMI-A-1".into()];
+    for size in [
+        Size::new(854., 480.),
+        Size::new(820., 600.),
+        Size::new(1280., 800.),
+    ] {
+        app.window = size;
+        let mut native = crate::native_test::Native::new(Size::new(size.width, size.height - 48.));
+        let visible = |app: &Settings, native: &mut crate::native_test::Native, id: &str| {
+            native.scroll(app.settings_view(), "settings-content", 0.);
+            let control = native.bounds(app.settings_view(), id);
+            let viewport = native.bounds(app.settings_view(), "settings-viewport");
+            assert!(
+                control.y >= viewport.y
+                    && control.y + control.height <= viewport.y + viewport.height,
+                "{:?} {id} {control:?} outside {viewport:?}",
+                app.page
+            );
+        };
+        for page in [Page::DesktopPanel, Page::DesktopDock, Page::ActivityIsland] {
+            app.page = page;
+            crate::settings::navigation::select(&mut app.nav_model, page);
+            if let Some(kind) = page.bar() {
+                app.desktop.selected = kind;
+            }
+            let suffix = format!("{}-{}", page.key(), size.width);
+            app.desktop.islands.compatible = true;
+            app.desktop.islands.installation = package(true);
+            assert_eq!(app.panel_host(), Host::Running);
+            assert!(native.duplicate_ids(app.settings_view()).is_empty());
+            visible(&app, &mut native, "disable-islands");
+            assert!(
+                ui_click(&app, &mut native, "disable-islands")
+                    .iter()
+                    .any(|m| matches!(
+                        m,
+                        SettingsMessage::Updates(Message::Islands(islands::Message::Disable))
+                    ))
+            );
+            native.scroll(app.settings_view(), "settings-content", 0.);
+            native.capture(
+                app.settings_view(),
+                &cosmic::Theme::dark(),
+                &format!("islands-active-{suffix}"),
+            );
+
+            // The helper has removed the next-session registration, but the
+            // process answering the socket is still running this session.
+            app.desktop.islands.installation = package(false);
+            // The package probe finishes after the socket check, both on
+            // page open and on the refresh immediately after Disable.
+            app.installation_busy = true;
+            assert!(
+                native
+                    .try_bounds(app.settings_view(), "enable-islands")
+                    .is_none()
+            );
+            app.installation_busy = false;
+            assert_eq!(app.panel_host(), Host::Restoring);
+            visible(&app, &mut native, "sign-out-islands");
+            visible(&app, &mut native, "enable-islands");
+            assert!(
+                ui_click(&app, &mut native, "enable-islands")
+                    .iter()
+                    .any(|m| matches!(
+                        m,
+                        SettingsMessage::Updates(Message::Islands(islands::Message::Enable))
+                    ))
+            );
+            native.scroll(app.settings_view(), "settings-content", 0.);
+            native.capture(
+                app.settings_view(),
+                &cosmic::Theme::dark(),
+                &format!("islands-return-{suffix}"),
+            );
+            app.desktop.islands.compatible = false;
+            assert_eq!(app.panel_host(), Host::Switch);
+            assert!(
+                native
+                    .try_bounds(app.settings_view(), "sign-out-islands")
+                    .is_none()
+            );
+            visible(&app, &mut native, "enable-islands");
+            native.capture(
+                app.settings_view(),
+                &cosmic::Theme::light(),
+                &format!("islands-off-{suffix}"),
+            );
+        }
+        // The applet can run in a source build with a disabled, packaged
+        // panel. A real version mismatch still deserves its own diagnosis.
+        assert_eq!(app.page, Page::ActivityIsland);
+        app.updates.identity = Some(Identity::default());
+        visible(&app, &mut native, "activity-panel-setup");
+        assert!(
+            native
+                .try_bounds(app.settings_view(), "enable-islands")
+                .is_none()
+        );
+        assert!(
+            native
+                .try_bounds(app.settings_view(), "islands-help")
+                .is_none()
+        );
+        let mut mismatch = apt();
+        mismatch.islands_match = crate::installation::IslandsMatch::VersionMismatch;
+        app.updates.identity = Some(mismatch);
+        visible(&app, &mut native, "islands-help");
+        assert!(
+            native
+                .try_bounds(app.settings_view(), "enable-islands")
+                .is_none()
+        );
+        app.updates.identity = Some(apt());
+    }
+    app.installation_busy = true;
+    drop(app.update_updates(Message::Islands(islands::Message::Enable)));
+    assert_eq!(app.updates.islands.phase, islands::Phase::Idle);
+    app.desktop.islands.installation = package(true);
+    drop(app.update_updates(Message::Islands(islands::Message::Disable)));
+    assert_eq!(app.updates.islands.phase, islands::Phase::Idle);
+    assert_eq!(
+        std::fs::read(crate::config::Config::path().unwrap()).unwrap(),
+        before
+    );
 }
 
 #[test]
@@ -1007,12 +1167,14 @@ fn native_updates_clicks_renders_failure_unknown_and_absence() {
             &theme,
             &format!("dock-islands-on-{suffix}"),
         );
-        // Going back to the COSMIC panel is a troubleshooting choice in
-        // App settings › Updates, not a second control on this page.
+        // A failed start can be turned off here too, without finding Updates.
         assert!(
-            native
-                .try_bounds(app.settings_view(), "disable-islands")
-                .is_none()
+            ui_click(&app, &mut native, "disable-islands")
+                .iter()
+                .any(|m| matches!(
+                    m,
+                    SettingsMessage::Updates(Message::Islands(islands::Message::Disable))
+                ))
         );
         app.page = Page::General;
         crate::settings::navigation::select(&mut app.nav_model, app.page);

@@ -6,6 +6,23 @@ use crate::settings::rain::Edit;
 fn edit(e: Edit) -> Message {
     Message::Rain(e)
 }
+/// The shared glass inspector and Weather effects edit the same preference.
+pub(super) fn power_switch(prefs: &Preferences) -> Element<'static, Message> {
+    let next = prefs.clone();
+    field(
+        Some("Pause glass and weather effects on battery".into()),
+        Some(prefs.pause_on_battery),
+        detail_state(crate::rain::BATTERY_LABEL, "Glass and weather effects"),
+        container(toggler(prefs.pause_on_battery).on_toggle(move |pause| {
+            let mut next = next.clone();
+            next.pause_on_battery = pause;
+            edit(Edit::Set(next))
+        }))
+        .id(crate::settings::navigation::EFFECT_POWER.anchor())
+        .into(),
+    )
+}
+
 impl Settings {
     /// What the desktop shows for `p`, the same way it decides: the Weather
     /// widget's cached reading while Match the weather is on.
@@ -90,58 +107,52 @@ impl Settings {
             Effect::Clouds,
             Effect::Lens,
         ];
-        const TITLES: &[&str] = &[
-            "None",
-            Effect::Rain.title(),
-            Effect::Snow.title(),
-            Effect::Fog.title(),
-            Effect::Clouds.title(),
-            Effect::Lens.title(),
-        ];
-        // One choice: no effect, or which one. Choosing applies it.
-        let next = p.clone();
-        let chosen = if p.enabled {
-            EFFECTS.iter().position(|e| *e == p.effect).map(|i| i + 1)
-        } else {
-            Some(0)
+        let selected = p.enabled.then_some(p.effect);
+        let height = if self.window.height < 700. { 46. } else { 68. };
+        let option = |choice: Option<Effect>, id| {
+            choices::tile(
+                choice.map_or("None", Effect::title),
+                id,
+                choice == selected,
+                Some(edit(Edit::ChooseEffect(choice))),
+                gallery::effect_scene(choice, height),
+                Length::Fill,
+            )
         };
-        let mut rows = vec![split(
+        let title = if p.weather {
+            detail_state(
+                "Moving effect",
+                "Used when there’s no current weather reading",
+            )
+        } else {
             detail(
                 "Moving effect",
-                if p.enabled && p.effect == Effect::Lens && !p.weather {
-                    "A clear center and curved edges that refract the wallpaper behind translucent widgets"
-                } else if p.weather {
-                    "Plays behind windows and widgets when there’s no current weather reading"
+                if selected == Some(Effect::Lens) {
+                    "Curved glass bends the wallpaper at the edges of translucent widgets."
                 } else {
-                    "Plays behind windows and widgets"
+                    "Plays behind windows and widgets. Choose None to turn it off."
                 },
-            ),
-            cosmic::widget::dropdown(TITLES, chosen, move |i| {
-                let mut p = next.clone();
-                p.enabled = i > 0;
-                if i > 0 {
-                    p.effect = EFFECTS[i - 1];
-                }
-                edit(Edit::Set(p))
-            })
-            .width(160)
+            )
+        };
+        let choices = column::with_children(vec![
+            title,
+            row::with_children(vec![
+                option(None, "weather-effect-none"),
+                option(Some(Effect::Rain), "weather-effect-rain"),
+                option(Some(Effect::Snow), "weather-effect-snow"),
+            ])
+            .spacing(6)
             .into(),
-        )];
-        if effect == Effect::Rain || (!p.enabled && !p.weather) {
-            let next = p.clone();
-            rows.push(split(
-                detail("Rain on widget glass", "Bend the wallpaper through droplets on translucent widgets. The rest of the wallpaper stays dry during rain."),
-                toggler(p.widget_glass).on_toggle(move |on| {
-                    let mut p = next.clone();
-                    p.widget_glass = on;
-                    if on && !p.enabled && !p.weather {
-                        p.enabled = true;
-                        p.effect = Effect::Rain;
-                    }
-                    edit(Edit::Set(p))
-                }).into(),
-            ));
-        }
+            row::with_children(vec![
+                option(Some(Effect::Fog), "weather-effect-fog"),
+                option(Some(Effect::Clouds), "weather-effect-clouds"),
+                option(Some(Effect::Lens), "weather-effect-lens"),
+            ])
+            .spacing(6)
+            .into(),
+        ])
+        .spacing(6);
+        let mut rows = Vec::new();
         let next = p.clone();
         rows.push(split(
             detail_state("Match the weather", self.weather_state(p, &scene)),
@@ -153,6 +164,26 @@ impl Settings {
             .id(cosmic::widget::Id::new("rain-weather"))
             .into(),
         ));
+        if effect == Effect::Rain || (!p.enabled && !p.weather) {
+            let next = p.clone();
+            rows.push(split(
+                detail(
+                    "Rain on widget glass",
+                    "Show droplets only on translucent widgets. The wallpaper stays dry.",
+                ),
+                toggler(p.widget_glass)
+                    .on_toggle(move |on| {
+                        let mut p = next.clone();
+                        p.widget_glass = on;
+                        if on && !p.enabled && !p.weather {
+                            p.enabled = true;
+                            p.effect = Effect::Rain;
+                        }
+                        edit(Edit::Set(p))
+                    })
+                    .into(),
+            ));
+        }
         if p.weather && self.config.location.is_none() {
             // The Weather page's city search, shown and focused.
             rows.push(
@@ -251,7 +282,7 @@ impl Settings {
                 ));
             }
             if effect == Effect::Rain {
-                let style_help=self.help("rain-style-help","Droplet motion","Flowing uses a procedural GPU shader. Merging simulates large drops that join and leave small trails. Both use your wallpaper and stay behind widgets, windows and the dock.");
+                let style_help=self.help("rain-style-help","Droplet motion","Flowing creates steady streams. With Merging, drops join together and leave trails.");
                 let style_choices = segmented(
                     [(Mode::Procedural, "Flowing"), (Mode::Hybrid, "Merging")]
                         .into_iter()
@@ -303,21 +334,54 @@ impl Settings {
                 let control = column::with_children(vec![
                     split(
                         if key == "trails" {
-                            self.help("rain-trails-help", title, "How much moving drops leave behind. Lower values keep the glass cleaner. Set to 0% for no trails.")
+                            self.help(
+                                "rain-trails-help",
+                                title,
+                                "Lower values leave fewer trails. Set to 0% to remove them.",
+                            )
                         } else {
                             label(title, 13., FG)
                         },
-                        label(if key == "trails" && value == 0 { "Off".into() } else { format!("{value}%") }, 12., MUTED),
+                        label(
+                            if key == "trails" && value == 0 {
+                                "Off".into()
+                            } else {
+                                format!("{value}%")
+                            },
+                            12.,
+                            MUTED,
+                        ),
                     ),
                     container(
                         slider(0..=100, value, move |value| {
                             let mut p = next.clone();
                             match effect {
-                                Effect::Rain=>match key { "intensity"=>p.intensity=value, "trails"=>p.trails=value, "size"=>p.size=value, "speed"=>p.speed=value,"mist"=>p.mist=value,_=>p.refraction=value },
-                                Effect::Lens=>p.refraction=value,
-                                Effect::Snow=>match key { "intensity"=>p.snow.density=value,"size"=>p.snow.size=value,"speed"=>p.snow.speed=value,_=>p.snow.opacity=value },
-                                Effect::Fog=>match key { "opacity"=>p.fog.opacity=value,"height"=>p.fog.height=value,_=>p.fog.speed=value },
-                                Effect::Clouds=>match key { "intensity"=>p.clouds.coverage=value,"opacity"=>p.clouds.strength=value,"softness"=>p.clouds.softness=value,_=>p.clouds.speed=value },
+                                Effect::Rain => match key {
+                                    "intensity" => p.intensity = value,
+                                    "trails" => p.trails = value,
+                                    "size" => p.size = value,
+                                    "speed" => p.speed = value,
+                                    "mist" => p.mist = value,
+                                    _ => p.refraction = value,
+                                },
+                                Effect::Lens => p.refraction = value,
+                                Effect::Snow => match key {
+                                    "intensity" => p.snow.density = value,
+                                    "size" => p.snow.size = value,
+                                    "speed" => p.snow.speed = value,
+                                    _ => p.snow.opacity = value,
+                                },
+                                Effect::Fog => match key {
+                                    "opacity" => p.fog.opacity = value,
+                                    "height" => p.fog.height = value,
+                                    _ => p.fog.speed = value,
+                                },
+                                Effect::Clouds => match key {
+                                    "intensity" => p.clouds.coverage = value,
+                                    "opacity" => p.clouds.strength = value,
+                                    "softness" => p.clouds.softness = value,
+                                    _ => p.clouds.speed = value,
+                                },
                             }
                             edit(Edit::Draft(p))
                         })
@@ -340,7 +404,11 @@ impl Settings {
                 }
             }
             if effect == Effect::Fog {
-                rows.push(self.help("fog-color-help","Color", "A neutral, cool or warm tint for the drifting fog. The wallpaper stays unchanged."));
+                rows.push(self.help(
+                    "fog-color-help",
+                    "Color",
+                    "Tint the fog without changing your wallpaper.",
+                ));
                 rows.push(segmented(
                     [
                         (FogColor::Neutral, "Neutral"),
@@ -406,7 +474,7 @@ impl Settings {
                     .spacing(5)
                     .into(),
                 );
-                adjustments.push(self.help("rain-quality-help","Rendering","Eco uses a smaller effect texture at 30 fps. Balanced uses a sharper field at 30 fps. Smooth uses the same field at 60 fps. The wallpaper stays sharp. Speed at 0% freezes snow, fog and clouds. Animation pauses with the lock screen, sleep and Reduce motion."));
+                adjustments.push(self.help("rain-quality-help","Rendering","Eco renders at lower detail. Balanced is sharper at the same 30 fps. Smooth runs at 60 fps. All pause on lock, sleep or Reduce motion. Set speed to 0% to freeze snow, fog or clouds."));
                 adjustments.push(segmented(
                     [
                         (Quality::Eco, "Eco"),
@@ -427,17 +495,6 @@ impl Settings {
                     self.settings_accent(),
                 ));
             }
-            let next = p.clone();
-            adjustments.push(switch(
-                "Pause on battery",
-                "",
-                p.pause_on_battery,
-                move |on| {
-                    let mut p = next.clone();
-                    p.pause_on_battery = on;
-                    edit(Edit::Set(p))
-                },
-            ));
             rows.push(self.disclosure(
                 "rain-adjust",
                 if effect == Effect::Rain {
@@ -447,21 +504,31 @@ impl Settings {
                 },
                 column::with_children(adjustments).spacing(14).into(),
             ));
-            let state = self.rain.lifecycle;
-            if self.system_reduce_motion && effect != Effect::Lens {
-                rows.push(label("Paused while Reduce motion is on", 12., MUTED));
-            } else if !self.config.material_motion && effect != Effect::Lens {
-                rows.push(label("Paused because Liquid motion is off", 12., MUTED));
-            } else if !state.ready {
-                rows.push(label("Waiting for the desktop session", 12., MUTED));
-            } else if p.pause_on_battery && state.on_battery {
-                rows.push(label("Paused on battery", 12., MUTED));
-            }
         }
-        container(group(None, rows))
+        container(column::with_children(vec![choices.into(), group(None, rows)]).spacing(12))
             .id(cosmic::widget::Id::new("rain-controls"))
             .into()
     }
+    /// A still preview should explain itself next to the image, even when
+    /// the adjustment controls extend past the bottom of the page.
+    pub(super) fn effect_paused(&self) -> Option<&'static str> {
+        let shown = self.previewed();
+        let state = self.rain.lifecycle;
+        if !shown.enabled && !self.rain.preview {
+            None
+        } else if self.system_reduce_motion && shown.effect != Effect::Lens {
+            Some("Paused while Reduce motion is on")
+        } else if !self.config.material_motion && shown.effect != Effect::Lens {
+            Some("Paused because Liquid motion is off")
+        } else if !state.ready {
+            Some("Waiting for the desktop session")
+        } else if shown.pause_on_battery && state.on_battery {
+            Some("Paused on battery")
+        } else {
+            None
+        }
+    }
+
     /// What the preview plays: what the desktop shows, weather included.
     /// While Match the weather is on and the effect picked under Adjust
     /// isn't the one playing, that effect at its own settings instead: how
@@ -480,7 +547,11 @@ impl Settings {
             scene.preferences
         }
     }
-    pub(super) fn rain_preview(&self, height: f32) -> Option<Element<'_, Message>> {
+    pub(super) fn rain_preview(
+        &self,
+        height: f32,
+        handle: Option<&cosmic::widget::image::Handle>,
+    ) -> Option<Element<'_, Message>> {
         let shown = self.previewed();
         let p = &shown;
         if !p.enabled && !self.rain.preview {
@@ -494,18 +565,16 @@ impl Settings {
             self.rain.release_image();
             return None;
         }
-        let handle = self.wallpaper.shown().handle.as_ref()?;
-        let scene = self.rain.scene(handle)?;
+        let scene = self.rain.scene(handle?)?;
         if p.confined_to_widgets() {
             scene.set_panes(crate::rain::gpu::Panes {
                 rects: vec![[0.18, 0.22, 0.64, 0.56]],
-                theme_accent: self.config.widget_theme_accent(),
                 radius: p
                     .glass
                     .and_then(|g| g.radius)
                     .filter(|_| p.effect == Effect::Lens)
                     .map_or(0.06, |r| f32::from(r) / height),
-                ..Default::default()
+                ..crate::rain::gpu::Panes::for_theme(&self.config)
             });
         }
         Some(crate::rain::visibility::visible(

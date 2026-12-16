@@ -30,6 +30,7 @@ mod display_tests;
 mod drafts;
 mod edge_menu;
 mod escape;
+mod home_edit;
 mod legacy;
 mod icon_packs;
 mod moments;
@@ -40,6 +41,7 @@ mod navigation;
 mod placement;
 mod preference_undo;
 mod privacy;
+mod project_apps;
 #[cfg(test)]
 mod privacy_tests;
 mod profiles;
@@ -108,7 +110,7 @@ pub enum Page {
     DesktopPanel,
     /// The Activity island's options, from the panel's applet.
     ActivityIsland,
-    /// Fonts and icons: interface and fixed-width fonts and the icon
+    /// Colors & typography: interface and fixed-width fonts and the icon
     /// theme, a root of its own right after Appearance.
     DesktopAppearance,
     /// Backgrounds, slideshows and colors, a subpage of Pop!_OS.
@@ -267,7 +269,7 @@ impl Page {
         self.sidebar() == part.sidebar()
     }
     /// Who undoes whose changes: the root as it was before Looks left
-    /// the sidebar, the bars split and Fonts and icons got its own root,
+    /// the sidebar, the bars split and Colors & typography got its own root,
     /// since one record covers each.
     fn undo_group(self) -> Self {
         match self.canonical() {
@@ -303,11 +305,11 @@ impl Page {
             Self::Overview => "Widgets",
             Self::Widgets => "Widgets",
             Self::WidgetLayout => "Layout",
-            Self::Appearance => "Glass and transparency",
-            Self::DesktopAppearance => "Fonts and icons",
+            Self::Appearance => "Materials",
+            Self::DesktopAppearance => "Colors & type",
             Self::DesktopWallpaper => "Wallpaper",
             Self::WeatherEffects => "Weather effects",
-            Self::Themes => "Styles and Looks",
+            Self::Themes => "Themes",
             Self::DesktopProfiles => "Looks",
             Self::DesktopWindows => "Windows",
             Self::DesktopIcons => "Desktop icons",
@@ -321,7 +323,7 @@ impl Page {
         match self.sidebar() {
             Self::General => "Settings",
             Self::ActivityIsland => "Island",
-            Self::DesktopAppearance => "Fonts",
+            Self::DesktopAppearance => "Colors",
             Self::WeatherEffects => "Effects",
             page => page.nav_title(),
         }
@@ -423,7 +425,7 @@ impl Page {
             Self::Overview => "Widgets",
             Self::WidgetLayout => "Arrange widgets",
             Self::PendingChanges => "Recover unfinished work",
-            Self::Appearance => "Glass and transparency",
+            Self::Appearance => "Materials",
             Self::Widgets => "Widgets",
             Self::Glance => "Daily overview",
             Self::Calendar => "Calendar",
@@ -444,12 +446,12 @@ impl Page {
             Self::DesktopDock => "Dock",
             Self::DesktopPanel => "Panel",
             Self::ActivityIsland => "Activity island",
-            Self::DesktopAppearance => "Fonts and icons",
+            Self::DesktopAppearance => "Colors & typography",
             Self::DesktopWallpaper => "Wallpaper",
             Self::WeatherEffects => "Weather effects",
             Self::DesktopIcons => "Desktop icons",
             Self::DesktopProfiles => "Looks",
-            Self::Themes => "Styles and Looks",
+            Self::Themes => "Themes",
             Self::DesktopWindows => "Windows",
             Self::DesktopWorkspaces => "Workspaces",
             Self::DesktopMotion => "Accessibility",
@@ -665,6 +667,18 @@ fn removal_command(channel: Option<updates::UpdateChannel>) -> &'static str {
 pub struct ServiceState {
     running: bool,
     startup: bool,
+    /// A manually launched desktop can accept commands while the unit is off.
+    standalone: bool,
+}
+
+impl ServiceState {
+    fn observed(running: bool, startup: bool) -> Self {
+        Self {
+            running,
+            startup,
+            standalone: !running && crate::instance::widgets_running(),
+        }
+    }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AppearanceControl {
@@ -713,8 +727,10 @@ pub enum Message {
     OpenWidgetStyle,
     ToggleScene,
     ToggleSceneObjects,
-    /// Home: pick a part of the picture; a second pick opens its page.
+    ToggleSampleWindows,
+    /// Open the editor for the selected part of the Home picture.
     HomePart(Page),
+    HomeEdit(home_edit::Input),
     ContentScrolled(f32),
     GalleryVisible(&'static str),
     Updates(updates::Message),
@@ -781,6 +797,7 @@ pub enum Message {
     SearchFirst,
     SearchResult(navigation::SearchHit),
     RevealSearch(navigation::SearchHit),
+    FocusFirstCity,
     FocusSearch,
     /// Closes the innermost open panel, list, explanation or search.
     Escape,
@@ -788,9 +805,8 @@ pub enum Message {
     Back,
     /// Home: preview a built-in look on the Presets page. Nothing applies.
     TryPreset(&'static str),
-    /// Installs Halcyon's own pictures, as Get more pictures on Wallpaper
-    /// does, so a look can apply with its picture.
-    GetPictures,
+    /// Check the installed wallpaper files and refresh any waiting review.
+    CheckPictures,
     /// Home: open Dock and panel with this bar selected.
     OpenBar(crate::desktop::panels::PanelKind),
     OpenWidgetFinish,
@@ -813,6 +829,7 @@ pub enum Message {
     RecoveryText(usize, usize, String),
     UndoPreferences,
     Placement(placement::Message),
+    PlacementFrame,
     Canvas(canvas::Message),
     EditWidgetLayout(Widget),
     DesktopEditor(desktop::Message),
@@ -831,6 +848,8 @@ pub enum Message {
     /// Shows or hides one explanation under its title.
     Explain(u64),
     ActivityPreference(&'static str, bool),
+    ActivityProfile(crate::activity_island::playground::Profile),
+    ActivitySample(crate::activity_island::playground::Input),
     ActivityLead(usize),
     /// The island's look: follow the theme, or always dark.
     ActivityStyle(usize),
@@ -894,6 +913,8 @@ pub enum Message {
     /// A widget page's Move or resize: the editor on the desktop with this
     /// widget picked, or this page's own when the desktop can't open it.
     ArrangeWidget(Widget),
+    /// Highlight only a card the desktop is currently showing.
+    LocateWidget(Widget),
     /// The desktop couldn't open its editor for this widget: move it here.
     ArrangeWidgetHere(Widget, String),
     OpenDesktop(&'static str),
@@ -940,6 +961,7 @@ pub enum Message {
     MatchCosmicColors(bool),
     ClockFormat(bool),
     ClockDate(bool),
+    ClockClickThrough(bool),
     ClockAlignment(ClockAlignment),
     ClockScale(u16),
     /// The size drag or arrow keys ended: save the size once.
@@ -993,6 +1015,12 @@ pub enum Message {
     ScheduleCities(u64, Result<Vec<City>, String>),
     ChooseScheduleCity(usize),
     FolderInput(String),
+    BrowseProjectApps,
+    ProjectAppsFound(Instant, Result<Vec<crate::data::ProjectIdentity>, String>),
+    FilterProjectApps(String),
+    EditProjectApp(String),
+    ProjectAppsBack,
+    ResetProjectApp,
     ProjectCommandInput(String),
     ChooseProjectLauncher(Option<crate::project_command::Launcher>),
     CancelProjectCommand,
@@ -1010,7 +1038,7 @@ pub enum Message {
     CommandDone(String, Result<(), String>),
     OpenCalendar,
     Calendar(calendar::Message),
-    /// Hides the Home card that offers setup ("Set up later").
+    /// Hides the card that offers setup on Home and Widgets.
     SetupDismissed(bool),
     KeepStandardPanel,
     /// Hides the Home card about an update without opening its notes.
@@ -1118,8 +1146,12 @@ pub struct Settings {
     notes_recorded: Option<String>,
     collapsed_scenes: Vec<Page>,
     scene_objects_open: bool,
+    /// Session-only, shared by Home and the desktop theme review.
+    sample_windows: bool,
     /// The part chosen on Home, if any.
     home_part: Option<Page>,
+    home_edit: home_edit::State,
+    activity_demo: Option<Box<crate::activity_island::playground::Demo>>,
     page_scroll: std::collections::BTreeMap<String, f32>,
     /// First-run setup, shown instead of the pages while it runs.
     wizard: Option<wizard::Wizard>,
@@ -1202,6 +1234,8 @@ pub struct Settings {
     schedule_city_editing: bool,
     schedule_cities: Vec<City>,
     city_editing: bool,
+    // A cold “Choose your city” launch must wait for a mapped viewport.
+    focus_first_city: bool,
     cities: Vec<City>,
     reorder: Reorder<Widget>,
     devbox_reorder: Reorder<DevboxSection>,
@@ -1212,6 +1246,7 @@ pub struct Settings {
     watch_error: Option<String>,
     devbox_details: Vec<DevboxSection>,
     placement: placement::PlacementEditor,
+    placement_motion: crate::transition::Movement,
     canvas: Option<canvas::Draft>,
     desktop: desktop::DesktopEditor,
     system_appearance: system_appearance::AppearanceEditor,
@@ -1235,6 +1270,7 @@ pub struct Settings {
     automation: automation::AutomationEditor,
     calendar: calendar::Editor,
     folder_input: String,
+    project_apps: Option<project_apps::Browser>,
     project_command_input: Option<String>,
     project_launchers: std::cell::OnceCell<Vec<crate::project_command::Launcher>>,
     folder_pending: bool,
@@ -1242,6 +1278,7 @@ pub struct Settings {
     folder_typing: bool,
     service: ServiceState,
     service_known: bool,
+    service_unavailable: bool,
     busy: bool,
     status: String,
     error: bool,
@@ -1321,28 +1358,39 @@ static RESTART: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::n
 pub fn restart_requested() -> bool {
     RESTART.load(std::sync::atomic::Ordering::Relaxed)
 }
+
+/// Home is the normal destination. Only introduce setup on the first
+/// visit, or when someone closed the window with a setup in progress.
+fn open_setup_at_launch() -> bool {
+    let config = Config::load();
+    if config.onboarded {
+        return false;
+    }
+    if let Ok(store) = crate::desktop::DesktopStore::from_env() {
+        if wizard::Wizard::pending(&store) {
+            return true;
+        }
+        if store.state_dir().join("settings-destination").is_file() {
+            return false;
+        }
+    }
+    !config.setup_dismissed && config.appearance.family.is_none()
+}
+
+fn remember_settings_page(page: Page) {
+    if capture_dir().is_some() && !preview() {
+        return;
+    }
+    if let Ok(store) = crate::desktop::DesktopStore::from_env()
+        && let Ok(path) = store.state_file("settings-destination")
+        && std::fs::create_dir_all(store.state_dir()).is_ok()
+    {
+        let _ = crate::config::write_config_text(&path, Some(page.key()));
+    }
+}
+
 pub fn run(page: &str) -> cosmic::iced::Result {
-    // Settings opens on Home. The last page visited only tells a returning
-    // person from someone who has never opened Settings.
-    let remembered = if page.is_empty() {
-        crate::desktop::DesktopStore::from_env()
-            .ok()
-            .and_then(|s| std::fs::read_to_string(s.state_dir().join("settings-destination")).ok())
-    } else {
-        None
-    };
-    // Someone who has never chosen a look or finished setup starts with it,
-    // and setup left unfinished picks up where it was.
-    let first = (page.is_empty() && {
-        let config = Config::load();
-        let unfinished = crate::desktop::DesktopStore::from_env()
-            .is_ok_and(|store| wizard::Wizard::pending(&store));
-        !config.onboarded
-            && (unfinished || (remembered.is_none() && config.appearance.family.is_none()))
-    })
-    .then_some("setup");
-    let page = first.unwrap_or(page);
-    let page = if page == "setup" {
+    let page = if page == "setup" || (page.is_empty() && open_setup_at_launch()) {
         OPEN_WIZARD.store(true, std::sync::atomic::Ordering::Relaxed);
         "home"
     } else {
@@ -1520,7 +1568,10 @@ impl cosmic::Application for Settings {
             gallery_visible: Default::default(),
             gallery_revision: 0,
             scene_objects_open: false,
+            sample_windows: false,
             home_part: None,
+            home_edit: home_edit::State::default(),
+            activity_demo: None,
             page_scroll: Default::default(),
             nav_model: navigation::model(page),
             appearance_editing: false,
@@ -1533,7 +1584,9 @@ impl cosmic::Application for Settings {
             schedule_city_editing: false,
             schedule_cities: Vec::new(),
             city_editing: false,
+            focus_first_city: page == Page::Weather && config.location.is_none(),
             placement: placement::PlacementEditor::new(&config),
+            placement_motion: Default::default(),
             canvas: None,
             desktop: desktop::DesktopEditor::default(),
             system_appearance: system_appearance::AppearanceEditor::default(),
@@ -1566,12 +1619,14 @@ impl cosmic::Application for Settings {
             devbox_details: Vec::new(),
             calendar: calendar::Editor::default(),
             folder_input: String::new(),
+            project_apps: None,
             project_command_input: None,
             project_launchers: Default::default(),
             folder_pending: false,
             folder_typing: false,
             service: ServiceState::default(),
             service_known: false,
+            service_unavailable: false,
             busy: false,
             status: page.save_hint().into(),
             error: false,
@@ -1597,7 +1652,7 @@ impl cosmic::Application for Settings {
             .main_window_id()
             .map(|id| app.set_window_title("Halcyon".into(), id))
             .unwrap_or_else(Task::none);
-        let service = if matches!(page, Page::General | Page::Overview | Page::Home) {
+        let service = if observes_widgets(page) {
             service_task()
         } else {
             Task::none()
@@ -1661,23 +1716,8 @@ impl cosmic::Application for Settings {
         }
         app.arranging = app.canvas.is_some() && page == Page::Overview;
         let page_editor = app.open_page_editor(page);
-        if matches!(
-            page,
-            Page::Home
-                | Page::Overview
-                | Page::DesktopProfiles
-                | Page::Themes
-                | Page::Appearance
-                | Page::DesktopDock
-                | Page::DesktopPanel
-                | Page::ActivityIsland
-                | Page::DesktopIcons
-                | Page::DesktopWindows
-                | Page::DesktopAppearance
-        ) || navigation::widget_of(page).is_some()
-        {
-            app.profiles.open_home();
-        }
+        app.sync_activity_demo();
+        app.sync_home_picture(page, true);
         let media = app.media_tasks();
         let icons = if page == Page::DesktopAppearance {
             app.open_icon_packs()
@@ -1907,6 +1947,19 @@ impl cosmic::Application for Settings {
                 },
             ));
         }
+        if self.home_edit.grab.is_some() || self.home_edit.comparing {
+            subscriptions.push(cosmic::iced::event::listen_with(|event, status, _| {
+                use cosmic::iced::{Event, mouse};
+                match event {
+                    Event::Mouse(mouse::Event::CursorLeft) | Event::Window(window::Event::Unfocused) =>
+                        Some(Message::HomeEdit(home_edit::Input::Cancel)),
+                    Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))
+                        if status == cosmic::iced::event::Status::Ignored =>
+                        Some(Message::HomeEdit(home_edit::Input::Cancel)),
+                    _ => None,
+                }
+            }));
+        }
         if self.placement_active() {
             subscriptions.push(cosmic::iced::event::listen_with(|event, status, _| {
                 placement::input(event, status).map(Message::Placement)
@@ -2129,6 +2182,15 @@ impl cosmic::Application for Settings {
                 },
             ));
         }
+        if self.placement_motion.active() {
+            subscriptions.push(cosmic::iced::time::every(Duration::from_millis(16))
+                .map(|_| Message::PlacementFrame));
+        }
+        // On a cold launch a focus operation in init can reach the renderer
+        // before the window exists. Listen only until the first frame.
+        if self.focus_first_city {
+            subscriptions.push(window::frames().map(|_| Message::FocusFirstCity));
+        }
         Subscription::batch(subscriptions)
     }
     fn view_window(&self, id: window::Id) -> Element<'_, Message> {
@@ -2228,6 +2290,20 @@ impl cosmic::Application for Settings {
         Some(Message::FlushEdits)
     }
     fn update(&mut self, message: Message) -> Task<Message> {
+        if matches!(message, Message::PlacementFrame) {
+            self.placement_motion.advance(Instant::now());
+            return Task::none();
+        }
+        if let Message::ActivitySample(input) = message {
+            if let Some(demo) = &mut self.activity_demo {
+                demo.update(input);
+            }
+            return Task::none();
+        }
+        if let Message::HomeEdit(input @ (home_edit::Input::Motion(_) | home_edit::Input::Hover(_) |
+            home_edit::Input::Hold(_) | home_edit::Input::Cancel)) = message {
+            return self.update_home(input);
+        }
         if let Message::GalleryVisible(id) = message {
             self.gallery_visible.insert(id);
             return Task::none();
@@ -2311,6 +2387,19 @@ impl cosmic::Application for Settings {
                 _ => return Task::none(),
             }
         }
+        let message = match message {
+            // Copy the current finishes and per-effect settings only on a
+            // click. Carry the normal Set action through dispatch and Undo.
+            Message::Rain(rain::Edit::ChooseEffect(effect)) => {
+                let mut p = self.wallpaper.effect().unwrap_or(&self.config.rain).clone();
+                p.enabled = effect.is_some();
+                if let Some(effect) = effect {
+                    p.effect = effect;
+                }
+                Message::Rain(rain::Edit::Set(p))
+            }
+            other => other,
+        };
         let message = if self.page == Page::Themes {
             direct::theme_preview(&message)
                 .map(Message::Profiles)
@@ -2356,6 +2445,11 @@ impl cosmic::Application for Settings {
                 (navigation::UndoTarget::Note, true) => self.update_tools(tools::Message::NoteRedo),
                 (navigation::UndoTarget::Note, false) => {
                     self.update_tools(tools::Message::NoteUndo)
+                }
+                (navigation::UndoTarget::Preview(_), true)
+                    if self.page == Page::DesktopProfiles && self.profiles.studio.is_some() =>
+                {
+                    self.update_profiles(profiles::Message::Studio(profiles::studio::Edit::Redo))
                 }
                 (_, true) => Task::none(),
                 (navigation::UndoTarget::Preview(_), false) => self.undo_preview_step(),
@@ -2495,6 +2589,7 @@ impl cosmic::Application for Settings {
         let starts_gesture = matches!(
             &message,
             Message::Rain(rain::Edit::Draft(_))
+                | Message::HomeEdit(home_edit::Input::Grab(..))
                 | Message::AppearanceValue(..)
                 | Message::Notice(_)
                 | Message::Placement(
@@ -2514,6 +2609,7 @@ impl cosmic::Application for Settings {
                 | Message::SaveNotice
                 | Message::FlushEdits
                 | Message::Page(_)
+                | Message::HomeEdit(home_edit::Input::Release(_))
                 | Message::Placement(placement::Message::Release | placement::Message::Save)
                 | Message::ClockStage(
                     clock_stage::Edit::Release
@@ -2526,6 +2622,7 @@ impl cosmic::Application for Settings {
         let baseline = finishes_gesture
             .then(|| self.gesture_config.clone())
             .flatten();
+        let placement = self.before_placement_change(&message);
         let task = crate::desktop::actions::in_action(&label, || {
             crate::desktop::actions::property(property, || {
                 crate::desktop::actions::guarded(baseline.as_ref(), || {
@@ -2535,6 +2632,14 @@ impl cosmic::Application for Settings {
                 })
             })
         });
+        self.after_placement_change(placement);
+        // Choosing a monitor, unplugging it or returning from setup can
+        // change which output the canvas represents without a page change.
+        let task = if self.sync_home_picture(self.page, false) {
+            Task::batch([task, self.media_tasks()])
+        } else {
+            task
+        };
         if property != 0 {
             let failed = !native_writable
                 || self.error
@@ -2571,6 +2676,7 @@ impl cosmic::Application for Settings {
         if matches!(self.page, Page::Calendar | Page::Projects | Page::Glance) {
             self.samples.update(&self.config);
         }
+        self.sync_activity_demo();
         let edge_scan = if self.page == Page::EdgeMenu {
             let scan = self.edge_menu.refresh(&self.config);
             self.samples.update_edge(
@@ -2859,9 +2965,18 @@ impl Settings {
             Message::Calendar(message) => return self.update_calendar(message),
             Message::Wizard(message) => return self.update_wizard(message),
             Message::OpenWizard => {
+                let mut wizard = open_wizard();
+                // An existing Settings window may never receive another output
+                // event. Validate the first click against the menu's displays.
+                wizard.refresh_widgets(&self.config, &self.displays);
+                let resume_review = self.setup_kept && wizard.undone;
                 self.setup_kept = false;
-                self.wizard = Some(open_wizard());
+                self.wizard = Some(wizard);
                 self.desktop.read_for_preview();
+                if resume_review {
+                    // Resume edits the draft. The user already closed the Undo receipt.
+                    return self.update_wizard(wizard::Message::Show(wizard::Step::Ready));
+                }
             }
             Message::KeepStandardPanel => {
                 self.save(json!({"islands_offer_dismissed": true}));
@@ -2871,7 +2986,7 @@ impl Settings {
                 // Setup is the first visit: there is nothing new to tell yet.
                 if on {
                     self.record_notes_seen();
-                    // Set up later lands on Home, as dismissing setup always has.
+                    // Return to Home when the setup reminder is dismissed.
                     return self.handle(Message::Page(Page::Home));
                 }
             }
@@ -2916,7 +3031,7 @@ impl Settings {
                 if hit.page == Page::WeatherEffects {
                     self.rain.glass_editor = hit.open == navigation::SearchOpen::WidgetGlass;
                     if self.rain.glass_editor {
-                        self.rain.current_finish = None;
+                        self.rain.current_finish = rain::FinishTarget::Shared;
                         self.rain.finish_widget = None;
                         self.rain.library_open = false;
                         self.rain.confirm_remove = false;
@@ -2990,25 +3105,53 @@ impl Settings {
                     }),
                 ]);
             }
+            Message::FocusFirstCity => {
+                if std::mem::take(&mut self.focus_first_city)
+                    && self.page == Page::Weather
+                    && self.config.location.is_none()
+                    && self.search_query.is_empty()
+                    && !self.search_open
+                    && self.wizard.is_none()
+                {
+                    return navigation::focus_city();
+                }
+            }
             Message::RevealSearch(hit) => {
                 if self.search_selected == Some(hit) && self.search_query.trim().is_empty() {
+                    if let navigation::SearchOpen::StarterLook(id) = hit.open {
+                        // Keep the review one Tab away. A late reveal must
+                        // not steal focus after Cancel or a different pick.
+                        return if self.home_edit.shown().is_some_and(|look| look.id == id) {
+                            Self::focus_button("home-compare")
+                        } else {
+                            Task::none()
+                        };
+                    }
+                    if hit.anchor() == "guided-setup"
+                        && self.page == Page::Overview
+                        && self.wizard.is_none()
+                        && !self.search_open
+                    {
+                        // The card becomes a single link once setup has been
+                        // dismissed. Enter should work on whichever is there.
+                        return Self::focus_button(if self.setup_kept {
+                            "setup-resume"
+                        } else if self.needs_setup() {
+                            "setup-open"
+                        } else {
+                            "widgets-setup"
+                        });
+                    }
                     // The city search is typed into at once.
                     if hit.open == navigation::SearchOpen::City && self.page == Page::Weather {
-                        return Task::batch([
-                            navigation::reveal("weather-city"),
-                            cosmic::widget::text_input::focus(cosmic::widget::Id::new(
-                                "weather-city",
-                            )),
-                        ]);
+                        return navigation::focus_city();
                     }
                     return navigation::reveal(hit.anchor());
                 }
             }
             Message::Escape => return self.escape(),
             Message::FocusSearch => {
-                if self.rail() {
-                    self.search_open = true;
-                }
+                self.search_open = self.collapsed_rail();
                 return cosmic::widget::text_input::focus(navigation::search_id());
             }
             Message::NavSelected(id) => {
@@ -3018,18 +3161,23 @@ impl Settings {
                     }
                     let task = self.open_root(page);
                     self.sidebar_menu = page.has_submenu().then_some(page);
-                    return task.chain(Self::focus_sidebar_item(format!("nav-{}", page.key())));
+                    return task.chain(Self::focus_button(format!("nav-{}", page.key())));
                 }
             }
             Message::ExpandSidebarMenu(page) => {
-                if page.has_submenu() { self.sidebar_menu = Some(page); }
+                if page.has_submenu() {
+                    self.sidebar_menu = Some(page);
+                    self.search_open = false;
+                }
             }
             Message::CloseSidebarMenu => {
                 if let Some(page) = self.sidebar_menu.take() {
-                    return Self::focus_sidebar_item(format!("nav-{}", page.key()));
+                    self.search_open =
+                        self.collapsed_rail() && !self.search_query.trim().is_empty();
+                    return Self::focus_button(format!("nav-{}", page.key()));
                 }
             }
-            Message::FocusSidebarItem(id) => return Self::focus_sidebar_item(id),
+            Message::FocusSidebarItem(id) => return Self::focus_button(id),
             Message::SidebarPage(page) => {
                 return self.open_sidebar_item(Message::Page(page), page.key());
             }
@@ -3097,7 +3245,7 @@ impl Settings {
                 // Panel and Dock each have a page; it selects its bar.
                 return self.handle(Message::Page(Page::of_bar(kind)));
             }
-            Message::GetPictures => return self.get_pictures(),
+            Message::CheckPictures => return self.check_pictures(),
             Message::ToggleAdvanced(page) => {
                 if self.advanced_pages.contains(&page) {
                     self.advanced_pages.retain(|p| *p != page);
@@ -3108,6 +3256,7 @@ impl Settings {
             Message::UndoDesktop if self.canvas_visible() => {
                 return self.update_canvas(canvas::Message::Undo);
             }
+            Message::PlacementFrame => return Task::none(),
             Message::Canvas(event) => return self.update_canvas(event),
             Message::UndoDesktop => {
                 let id = self
@@ -3299,6 +3448,13 @@ impl Settings {
             }
             Message::Motion(message) => return self.update_motion(message),
             Message::SidebarSlide(on) => self.save(json!({"sidebar_slide": on})),
+            Message::ActivitySample(_) => {} // Handled before entering a settings action.
+            Message::ActivityProfile(profile) => {
+                let p = &self.config.activity_island;
+                if !profile.matches(p) {
+                    self.save_activity(profile.changes(p));
+                }
+            }
             Message::ActivityPreference(key, on) => self.save_activity(json!({key:on})),
             Message::ActivityLead(index) => {
                 self.save_activity(json!({"lead_minutes":([5,10,15][index.min(2)])}))
@@ -3527,15 +3683,18 @@ impl Settings {
                     self.collapsed_scenes.push(self.page);
                 }
             }
+            Message::ToggleSampleWindows => {
+                self.sample_windows = !self.sample_windows;
+            }
             Message::ToggleSceneObjects => {
                 self.scene_objects_open = !self.scene_objects_open;
             }
             Message::HomePart(part) => {
-                if self.home_part == Some(part) {
+                if self.page == Page::Home && self.home_edit.look.is_none() {
                     return self.handle(Message::Page(part));
                 }
-                self.home_part = Some(part);
             }
+            Message::HomeEdit(input) => return self.update_home(input),
             Message::GalleryVisible(_) => return Task::none(),
             Message::ContentScrolled(y) => {
                 if self.search_query.is_empty() {
@@ -3544,9 +3703,10 @@ impl Settings {
                 return Task::none();
             }
             Message::Resized(size) => {
-                let was_rail = self.rail();
+                self.cancel_home_grab();
+                let was_rail = self.collapsed_rail();
                 self.window = size;
-                let rail = self.rail();
+                let rail = self.collapsed_rail();
                 let has_query = !self.search_query.trim().is_empty();
                 self.search_open = rail && (self.search_open || has_query);
                 if rail != was_rail && has_query {
@@ -3611,6 +3771,9 @@ impl Settings {
                                     Message::OpenBar(crate::desktop::panels::PanelKind::Panel)
                                 } else if page == HELP_PAGE {
                                     Message::AppSettingsPage(AppSettingsPage::Help)
+                                } else if page == "weather" && self.config.location.is_none() {
+                                    // The same shortcut when Settings is already running.
+                                    Message::SearchResult(navigation::city_hit())
                                 } else {
                                     Message::Page(Page::parse(page))
                                 }));
@@ -4020,6 +4183,7 @@ impl Settings {
                 return self.handle(Message::Page(Page::Themes));
             }
             Message::Page(page) => {
+                self.focus_first_city = false;
                 let reveal_widgets = page == Page::Widgets;
                 // The old Day and night style page opens Time of day ready
                 // for widget styles.
@@ -4052,8 +4216,8 @@ impl Settings {
                     self.object_tab = Default::default();
                     self.arranging = false;
                     self.note_leaving(page);
-                    // Home opens with nothing picked.
-                    self.home_part = None;
+                    self.cancel_home_grab();
+                    self.home_edit.look = None;
                 }
                 self.rain.glass_editor = false;
                 if self.page != page && self.page.edits_wallpaper() {
@@ -4073,6 +4237,7 @@ impl Settings {
                 self.placement.leave();
                 self.placement.refresh(&self.config);
                 self.refresh_canvas();
+                self.close_project_apps();
                 if page == Page::Projects {
                     self.project_launchers.take();
                 }
@@ -4081,15 +4246,7 @@ impl Settings {
                     self.rain.refresh_weather(&self.config);
                 }
                 self.search_open = false;
-                if !(capture_dir().is_some() && !preview())
-                    && let Ok(store) = crate::desktop::DesktopStore::from_env()
-                {
-                    if let Ok(path) = store.state_file("settings-destination") {
-                        if std::fs::create_dir_all(store.state_dir()).is_ok() {
-                            let _ = crate::config::write_config_text(&path, Some(page.key()));
-                        }
-                    }
-                }
+                remember_settings_page(page);
                 navigation::select(&mut self.nav_model, page);
                 self.search_query.clear();
                 self.search_selected = None;
@@ -4125,25 +4282,7 @@ impl Settings {
                         self.theme_instant = true;
                     }
                 }
-                if matches!(
-                    page,
-                    Page::Home
-                        | Page::Overview
-                        | Page::DesktopProfiles
-                        | Page::Themes
-                        | Page::Appearance
-                        | Page::DesktopDock
-                        | Page::DesktopPanel
-                        | Page::ActivityIsland
-                        | Page::DesktopIcons
-                        | Page::DesktopWindows
-                        | Page::DesktopAppearance
-                        | Page::DesktopWallpaper
-                        | Page::WeatherEffects
-                ) || navigation::widget_of(page).is_some()
-                {
-                    self.profiles.open_home();
-                }
+                self.sync_home_picture(page, true);
                 if matches!(
                     page,
                     Page::DesktopAutomation
@@ -4231,7 +4370,9 @@ impl Settings {
                     reveal,
                     navigation::reveal_in_sidebar(page),
                     changes,
-                    if matches!(page, Page::General | Page::Overview | Page::Home) {
+                    if checks_service_on_entry(page)
+                        || (navigation::widget_of(page).is_some() && !self.service_known)
+                    {
                         service_task()
                     } else {
                         Task::none()
@@ -4441,6 +4582,9 @@ impl Settings {
             Message::ToggleSection(key) => {
                 if !self.open_sections.remove(key) {
                     self.open_sections.insert(key);
+                    if key == "weather-compare" {
+                        return navigation::reveal("weather-layout");
+                    }
                 }
             }
             Message::ToggleHelp(key) => {
@@ -4547,18 +4691,21 @@ impl Settings {
                     true,
                 );
             }
+            Message::LocateWidget(widget) => {
+                if self.busy || self.canvas.is_some() || self.widgets_stopped()
+                    || !self.config.data_visible(widget)
+                {
+                    return Task::none();
+                }
+                self.working("Finding widget…");
+                return desktop_request("locate", "Highlight requested on the desktop", None, false, Some(widget));
+            }
             Message::ArrangeWidget(widget) => {
                 if self.busy || self.canvas.is_some() {
                     return Task::none();
                 }
                 // Combined widgets move as the Daily overview card.
-                let picked = if self.config.glance.enabled
-                    && matches!(widget, Widget::Clock | Widget::Weather | Widget::Calendar)
-                {
-                    Widget::Glance
-                } else {
-                    widget
-                };
+                let picked = self.config.widget_host(widget);
                 // Only a widget the desktop shows can be picked there.
                 if self.widgets_stopped()
                     || !desktop_arrange_available(&self.config)
@@ -4774,24 +4921,22 @@ impl Settings {
                 }
                 rain::Edit::OpenWidgetFinish(widget) => {
                     let task = self.update(Message::SearchResult(navigation::WIDGET_GLASS));
+                    self.search_selected = None;
                     self.rain.library_open = true;
                     self.rain.finish_widget = Some(widget);
-                    self.rain.current_finish =
-                        self.config.rain.finishes.links.get(&widget).copied();
-                    self.rain.finish_name = self
-                        .config
-                        .rain
-                        .finishes
-                        .linked(widget)
-                        .map(|f| f.name.clone())
-                        .unwrap_or_default();
+                    self.rain.current_finish = rain::FinishTarget::Individual(widget);
+                    self.rain.finish_name.clear();
                     return task;
                 }
-                rain::Edit::SelectFinish(id) => {
+                rain::Edit::SelectFinish(target) => {
                     let base = self.wallpaper.effect().unwrap_or(&self.config.rain);
-                    self.rain.current_finish =
-                        id.filter(|id| base.finishes.entries.contains_key(id));
-                    self.rain.finish_name = id
+                    if target.saved().is_some_and(|id| !base.finishes.entries.contains_key(&id))
+                        || target.individual().is_some_and(|w| Some(w) != self.rain.finish_widget)
+                    {
+                        return Task::none();
+                    }
+                    self.rain.current_finish = target;
+                    self.rain.finish_name = target.saved()
                         .and_then(|id| base.finishes.entries.get(&id))
                         .map(|f| f.name.clone())
                         .unwrap_or_default();
@@ -4804,10 +4949,10 @@ impl Settings {
                 }
                 rain::Edit::StoreFinish { copy } => {
                     let mut p = self.wallpaper.effect().unwrap_or(&self.config.rain).clone();
-                    let id = self.rain.current_finish;
+                    let id = self.rain.current_finish.saved();
                     let name = self.rain.finish_name.trim();
                     if copy {
-                        let from = p.edit_finish(id);
+                        let from = self.rain.current_finish.read(&p);
                         let suggested = id
                             .filter(|id| p.finishes.entries.get(id).is_some_and(|f| f.name == name))
                             .and_then(|id| p.finishes.copy_name(id));
@@ -4816,7 +4961,7 @@ impl Settings {
                             return Task::none();
                         };
                         self.rain.finish_name = title.to_owned();
-                        self.rain.current_finish = Some(id);
+                        self.rain.current_finish = rain::FinishTarget::Saved(id);
                     } else if let Some(id) = id
                         && p.finishes.valid_name(name, Some(id))
                         && let Some(f) = p.finishes.entries.get_mut(&id)
@@ -4830,8 +4975,10 @@ impl Settings {
                 }
                 rain::Edit::RemoveFinish => {
                     if self.rain.confirm_remove
-                        && let Some(id) = self.rain.current_finish.take()
+                        && let Some(id) = self.rain.current_finish.saved()
                     {
+                        self.rain.current_finish = self.rain.finish_widget
+                            .map_or(rain::FinishTarget::Shared, rain::FinishTarget::Individual);
                         let mut p = self.wallpaper.effect().unwrap_or(&self.config.rain).clone();
                         p.finishes.remove(id);
                         self.rain.finish_name.clear();
@@ -4842,7 +4989,7 @@ impl Settings {
                 }
                 rain::Edit::LinkFinish(w, id) => {
                     let mut p = self.wallpaper.effect().unwrap_or(&self.config.rain).clone();
-                    p.finishes.local.remove(&w);
+                    p.finishes.set_individual(w, None);
                     match id {
                         Some(id) if p.finishes.entries.contains_key(&id) => {
                             p.finishes.links.insert(w, id);
@@ -4855,6 +5002,9 @@ impl Settings {
                         _ => return Task::none(),
                     }
                     return Task::done(cosmic::Action::App(Message::Rain(rain::Edit::Set(p))));
+                }
+                rain::Edit::GlassExample(widget) => {
+                    self.rain.glass_example = Some(widget);
                 }
                 rain::Edit::GlassTab(tab) => {
                     self.rain.glass_tab = tab;
@@ -4966,6 +5116,7 @@ impl Settings {
             }
             Message::ClockFormat(value) => self.save_clock(json!({"format_24h": value})),
             Message::ClockDate(value) => self.save_clock(json!({"show_date": value})),
+            Message::ClockClickThrough(value) => self.save_clock(json!({"click_through": value})),
             Message::ClockAlignment(value) => self.save_clock(json!({"alignment": value})),
             Message::ClockScale(value) => self.clock_scale_step(value),
             Message::ClockScaleCommit => return self.clock_scale_commit(),
@@ -5162,16 +5313,37 @@ impl Settings {
                     }
                 }
             }
-            Message::ChooseProjectLauncher(Some(launcher)) => {
-                if self.config.project_open_command != launcher.command {
-                    self.save(json!({"project_open_command": launcher.command}));
-                }
-                if self.config.project_open_command == launcher.command {
-                    self.project_command_input = None;
+            Message::BrowseProjectApps => return self.browse_project_apps(),
+            Message::ProjectAppsFound(request, result) => return self.project_apps_found(request, result),
+            Message::FilterProjectApps(value) => {
+                if let Some(list) = &mut self.project_apps {
+                    list.filter = value;
                 }
             }
+            Message::EditProjectApp(key) => {
+                if let Some(list) = &mut self.project_apps {
+                    list.selected = Some(key);
+                    self.project_command_input = None;
+                    return navigation::reveal("project-open-with");
+                }
+            }
+            Message::ProjectAppsBack => {
+                if let Some(list) = &mut self.project_apps {
+                    if list.selected.take().is_none() {
+                        self.project_apps = None;
+                    }
+                    self.project_command_input = None;
+                    return navigation::reveal("project-open-with");
+                }
+            }
+            Message::ResetProjectApp => self.set_project_command(None),
+            Message::ChooseProjectLauncher(Some(launcher)) => {
+                self.set_project_command(Some(launcher.command));
+            }
             Message::ChooseProjectLauncher(None) => {
-                self.project_command_input.get_or_insert_with(|| self.config.project_open_command.clone());
+                if self.project_command_input.is_none() {
+                    self.project_command_input = Some(self.selected_project_command().to_owned());
+                }
                 return cosmic::widget::text_input::focus(cosmic::widget::Id::new("project-open-command"));
             }
             Message::CancelProjectCommand => {
@@ -5185,17 +5357,12 @@ impl Settings {
                 if let Some(draft) = &self.project_command_input {
                     let value = draft.trim().to_owned();
                     if !value.is_empty() && crate::project_command::arguments(&value, "{path}").is_ok() {
-                        if self.config.project_open_command != value {
-                            self.save(json!({"project_open_command": value}));
-                        }
-                        if self.config.project_open_command == value {
-                            self.project_command_input = None;
-                        }
+                        self.set_project_command(Some(&value));
                     }
                 }
             }
             Message::FolderInput(value) => self.folder_input = value,
-            Message::AddFolder => self.add_folder(self.folder_input.clone()),
+            Message::AddFolder => return self.add_folder(self.folder_input.clone()),
             Message::BrowseFolder => {
                 if self.folder_pending {
                     return Task::none();
@@ -5222,7 +5389,7 @@ impl Settings {
             Message::FolderChosen(result) => {
                 self.folder_pending = false;
                 match result {
-                    Ok(Some(path)) => self.add_folder(path.to_string_lossy().into_owned()),
+                    Ok(Some(path)) => return self.add_folder(path.to_string_lossy().into_owned()),
                     Ok(None) => (),
                     Err(error) => {
                         self.folder_typing = true;
@@ -5231,6 +5398,7 @@ impl Settings {
                 }
             }
             Message::RemoveFolder(path) => {
+                self.close_project_apps();
                 let mut roots = Config::load().project_roots;
                 roots.retain(|root| *root != path);
                 self.save(json!({"project_roots": roots}));
@@ -5275,9 +5443,11 @@ impl Settings {
                     }
                     self.service = service;
                     self.service_known = true;
+                    self.service_unavailable = false;
                 }
                 Err(error) => {
                     self.service_known = false;
+                    self.service_unavailable = true;
                     self.failed_with(
                         "Halcyon couldn’t check whether the widgets are running.".into(),
                         error,
@@ -5289,7 +5459,7 @@ impl Settings {
                 self.busy = false;
                 // A start or stop is read back on any page, so the "Widgets
                 // aren't running" banner follows at once.
-                let service = matches!(self.page, Page::General | Page::Overview | Page::Home)
+                let service = observes_widgets(self.page)
                     || status == WIDGETS_STARTED
                     || status == WIDGETS_STOPPED;
                 if let Ok(config) = Config::try_load() {
@@ -5302,7 +5472,9 @@ impl Settings {
                 if self.wallpaper.opened() {
                     self.wallpaper.refresh();
                 }
-                self.profiles.refit(&self.config);
+                if status == PICTURES_CHECKED {
+                    self.profiles.refit(&self.config);
+                }
                 let media = self.media_tasks();
                 match result {
                     Ok(()) => {
@@ -5490,6 +5662,11 @@ impl Settings {
                 return self.handle(Message::RefreshInstallation);
             }
             Message::RefreshInstallation => {
+                // A switch probes the result and refreshes both views when it
+                // finishes. Don't race it with the previous registration.
+                if self.updates.islands.busy() {
+                    return Task::none();
+                }
                 let updates = self.update_updates(updates::Message::Inspect);
                 if self.installation_busy || self.installation_retry {
                     return updates;
@@ -5554,7 +5731,21 @@ impl Settings {
                 }
                 let _native = crate::desktop::islands::Installation::native_view(state.clone());
                 self.desktop.islands.installation = state;
+                if self.page == Page::Appearance && self.desktop.islands.installation.installed() {
+                    self.desktop.read_for_preview();
+                }
                 self.desktop.check_islands();
+                // A direct launch into Looks can fit the catalogue while
+                // the package check is still pending. Refit once the answer
+                // changes, keeping the selection and any edits under review.
+                if self.profiles.islands() != self.desktop.islands.installation.installed()
+                    && !matches!(
+                        self.desktop.islands.installation,
+                        crate::desktop::islands::Installation::Pending
+                    )
+                {
+                    self.profiles.refit(&self.config);
+                }
                 self.profiles.refresh();
                 if !self.desktop.islands.installation.installed()
                     && self.config.materials.get(self.material_target).is_none()
@@ -5569,7 +5760,7 @@ impl Settings {
                     self.material_adjust = false;
                 }
                 if let Some(wizard) = &mut self.wizard {
-                    wizard.islands_available = self.desktop.islands.installation.installed();
+                    wizard.installation_changed(self.desktop.islands.installation.installed());
                 }
             }
             Message::CopyIslandsDiagnostics => {
@@ -5742,6 +5933,8 @@ fn checkpoint_message(message: &Message) -> bool {
             | Message::ToggleHelp(..)
             | Message::ToggleSection(..)
             | Message::ToggleSceneObjects
+            | Message::ToggleSampleWindows
+            | Message::HomeEdit(..)
             | Message::HomePart(..)
             | Message::Profiles(
                 profiles::Message::Collection(..)
@@ -5779,6 +5972,7 @@ fn checkpoint_message(message: &Message) -> bool {
             | Message::FocusSearch
             | Message::Escape
             | Message::RevealSearch(..)
+            | Message::FocusFirstCity
             | Message::ReviewPreviewConflicts
             | Message::RefreshService
             | Message::Service(..)
@@ -5852,6 +6046,28 @@ impl Settings {
                 | Edit::ThemeReady(..)
                 | Edit::ShareReady(..)
         );
+        // Keep a look in its own history. A waiting draft takes precedence
+        // over a stale Create click, including while a dialog is returning.
+        if self.page == Page::Themes
+            && matches!(
+                message,
+                Edit::Studio(profiles::studio::Edit::Start(
+                    profiles::studio::Start::Desktop
+                ))
+            )
+        {
+            let navigate = self.handle(Message::Page(Page::DesktopProfiles));
+            if self.page != Page::DesktopProfiles
+                || self.profiles.review_open()
+                || self.profiles.package.is_some()
+                || self.profiles.name.is_some()
+                || self.profiles.busy()
+                || self.native_busy
+            {
+                return navigate;
+            }
+            return Task::batch([navigate, self.update_profiles(message)]);
+        }
         // Mix is a tab of Setups, wherever in Setups it was chosen.
         if matches!(message, Edit::MixStart) && self.page != Page::DesktopProfiles {
             self.quiet_navigation = true;
@@ -5896,6 +6112,7 @@ impl Settings {
                 | Edit::Package(profiles::packages::Edit::Open | profiles::packages::Edit::Close)
                 | Edit::Studio(
                     profiles::studio::Edit::Start(_)
+                        | profiles::studio::Edit::Open(_)
                         | profiles::studio::Edit::Close
                         | profiles::studio::Edit::Review(_)
                         | profiles::studio::Edit::Delete(true)
@@ -6020,11 +6237,10 @@ impl Settings {
             wizard::Outcome::None => Task::none(),
             wizard::Outcome::Changed => self.after_desktop_change(),
             wizard::Outcome::Left => {
-                // Kept for later: nothing is written and it resumes from Recovery.
+                // The draft resumes from Recovery. Leave the desktop alone.
                 self.wizard = None;
                 self.setup_kept = true;
-                self.save(json!({"onboarded": true}));
-                self.record_notes_seen();
+                self.acknowledge_setup();
                 self.kept_note = Some((
                     "Setup choices kept. Your desktop stays as it is.".into(),
                     navigation::KeptTarget::SetupChoices,
@@ -6032,7 +6248,10 @@ impl Settings {
                 Task::none()
             }
             wizard::Outcome::Skipped => {
-                // Setup stays unfinished: Home keeps offering it.
+                // The welcome sheet closes on the current page without a
+                // navigation event. Remember this visit, but keep Home’s
+                // reminder available until setup is finished or dismissed.
+                remember_settings_page(self.page);
                 self.setup_kept = false;
                 self.wizard = None;
                 if let Some(store) = &store {
@@ -6095,7 +6314,17 @@ impl Settings {
         if let Ok(store) = crate::desktop::DesktopStore::from_env() {
             wizard::Wizard::forget(&store);
         }
-        self.save(json!({"onboarded": true}));
+        self.acknowledge_setup();
+    }
+    fn acknowledge_setup(&mut self) {
+        match crate::desktop::actions::history_store()
+            .map_err(|error| error.to_string())
+            .and_then(|store| store.acknowledge_setup())
+            .and_then(|()| Config::try_load())
+        {
+            Ok(config) => self.config = config,
+            Err(error) => self.failed(error),
+        }
         self.record_notes_seen();
     }
     /// Closing the window on setup's ending is the same as Done: Apply
@@ -6165,6 +6394,7 @@ impl Settings {
             self.desktop_icons.refresh();
         }
         self.profiles.refresh();
+        self.sync_home_picture(self.page, true);
         self.media_tasks()
     }
     /// A chosen color reaches its editor as the text its field received.
@@ -6177,15 +6407,15 @@ impl Settings {
         let messages = match target {
             Target::GlassTint => {
                 let base = self.wallpaper.effect().unwrap_or(&self.config.rain);
-                let id = self.rain.current_finish;
-                let mut p = base.edit_finish(id);
+                let target = self.rain.current_finish;
+                let mut p = target.read(base);
                 if let Some(g) = &mut p.glass {
                     g.color = Some(rgb.map(|c| (c * 255.).round() as u8));
                     if g.tint == 0 {
                         g.tint = 20;
                     }
                 }
-                vec![Message::Rain(rain::Edit::Set(base.store_finish(p, id)))]
+                vec![Message::Rain(rain::Edit::Set(target.store(base, p)))]
             }
             Target::Accent => vec![
                 Message::Wallpaper(wallpaper::Message::AccentText(text)),
@@ -6207,6 +6437,48 @@ impl Settings {
                 .map(|message| cosmic::Application::update(self, message)),
         )
     }
+    /// Setup, Home and the individual editors all use this wallpaper.
+    /// Current data is read after an apply or Undo, even on the same page.
+    fn sync_home_picture(&mut self, page: Page, reload: bool) -> bool {
+        if self.wizard.is_none()
+            && !matches!(
+                page,
+                Page::Home
+                    | Page::Overview
+                    | Page::DesktopProfiles
+                    | Page::Themes
+                    | Page::AdaptiveLooks
+                    | Page::Appearance
+                    | Page::DesktopDock
+                    | Page::DesktopPanel
+                    | Page::ActivityIsland
+                    | Page::EdgeMenu
+                    | Page::DesktopIcons
+                    | Page::DesktopWindows
+                    | Page::DesktopAppearance
+                    | Page::DesktopWallpaper
+                    | Page::WeatherEffects
+            )
+            && navigation::widget_of(page).is_none()
+        {
+            return false;
+        }
+        let output = self
+            .wizard
+            .as_ref()
+            .map(|wizard| wizard.widgets.target.as_str())
+            .filter(|output| !output.is_empty())
+            .or_else(|| {
+                self.placement
+                    .preview_snapshot()
+                    .display
+                    .as_ref()?
+                    .output
+                    .as_deref()
+            });
+        self.profiles.show_home_output(output, reload)
+    }
+
     fn open_page_editor(&mut self, page: Page) -> Task<Message> {
         if page == Page::Appearance && !self.native_worker_needed() {
             self.material_native = crate::desktop::actions::history_store()
@@ -6219,6 +6491,12 @@ impl Settings {
                 self.windows.open();
                 self.motion.open();
                 self.desktop.open();
+            }
+            // Going directly to a look should use the same local pins as Home.
+            Page::DesktopProfiles | Page::Themes | Page::AdaptiveLooks => {
+                if let Some(store) = self.profiles.store() {
+                    self.desktop.preview_icons(store);
+                }
             }
             // Each bar page shows its own bar; the island lives on the panel.
             Page::DesktopDock | Page::DesktopPanel | Page::ActivityIsland => {
@@ -6253,8 +6531,12 @@ impl Settings {
             }
             Page::DesktopShortcuts => self.shortcuts.open(),
             // Clock reads it too: the hills and its stage need the picture.
-            Page::DesktopWallpaper | Page::WeatherEffects | Page::Appearance => {
-                self.wallpaper.open()
+            Page::DesktopWallpaper | Page::WeatherEffects => self.wallpaper.open(),
+            Page::Appearance => {
+                self.wallpaper.open();
+                if self.desktop.islands.installation.installed() {
+                    self.desktop.read_for_preview();
+                }
             }
             Page::Clock => {
                 self.wallpaper.open();
@@ -6750,9 +7032,15 @@ impl Settings {
     /// How often the widgets service is read again: on General, and soon
     /// while a "Widgets aren't running" banner shows.
     fn service_refresh(&self) -> Option<Duration> {
-        if self.widgets_stopped() && matches!(self.page, Page::Home | Page::Overview | Page::DesktopProfiles) {
+        if self.widgets_stopped()
+            && (matches!(
+                self.page,
+                Page::Home | Page::Overview | Page::DesktopProfiles | Page::EdgeMenu
+            ) || self.viewing_activity_on_top()
+                || navigation::widget_of(self.page).is_some())
+        {
             Some(Duration::from_secs(5))
-        } else if matches!(self.page, Page::Home | Page::General) {
+        } else if matches!(self.page, Page::Home | Page::General | Page::EdgeMenu) {
             Some(Duration::from_secs(30))
         } else {
             None
@@ -6763,7 +7051,7 @@ impl Settings {
         self.busy = true;
         self.error = false;
     }
-    fn add_folder(&mut self, input: String) {
+    fn add_folder(&mut self, input: String) -> Task<Message> {
         match normalize_folder(&input) {
             Ok(path) => {
                 let mut roots = Config::load().project_roots;
@@ -6779,10 +7067,14 @@ impl Settings {
                 }
                 if !self.error {
                     self.folder_input.clear();
+                    if self.project_apps.is_some() && self.selected_project().is_none() {
+                        return self.browse_project_apps();
+                    }
                 }
             }
             Err(error) => self.failed(error),
         }
+        Task::none()
     }
 }
 
@@ -6826,11 +7118,6 @@ impl Settings {
                 Message::Profiles(profiles::Message::ShareReady(id, job.run().await))
             })
         });
-        let icons = self
-            .profiles
-            .take_icon_jobs()
-            .into_iter()
-            .map(|job| profiles::icon_task(job, Message::Profiles));
         let icon_art = self
             .profiles
             .take_icon_art_jobs()
@@ -6841,7 +7128,6 @@ impl Settings {
                 .chain(profiles)
                 .chain(themes)
                 .chain(shares)
-                .chain(icons)
                 .chain(icon_art)
                 .chain([depth, stage])
                 .collect::<Vec<_>>(),
@@ -6944,7 +7230,7 @@ impl Settings {
             }
             Outcome::Controller(args) => {
                 debug_assert_eq!(args, ["wallpapers-install"]);
-                tasks.push(self.get_pictures());
+                tasks.push(self.check_pictures());
             }
         }
         if refresh_theme {
@@ -7893,13 +8179,21 @@ fn desktop_request(
     let isolated = preview();
     cosmic::task::future(async move {
         let result = tokio::task::spawn_blocking(move || {
-            if !isolated {
+            if !isolated && !crate::instance::widgets_running() {
                 let output = std::process::Command::new("/usr/bin/systemctl")
-                    .args(["--user", "start", crate::paths::SERVICE])
+                    .args([
+                        "--user",
+                        if action == "locate" { "is-active" } else { "start" },
+                        crate::paths::SERVICE,
+                    ])
                     .output()
                     .map_err(|error| format!("Could not show desktop widgets: {error}"))?;
                 if !output.status.success() {
-                    return Err("Could not show desktop widgets. Check the Halcyon service.".into());
+                    return Err(if action == "locate" {
+                        "Widgets are stopped. Start widgets to locate this card."
+                    } else {
+                        "Could not show desktop widgets. Check the Halcyon service."
+                    }.into());
                 }
             }
             let path = path.ok_or_else(|| "Desktop session unavailable".to_string())?;
@@ -7973,20 +8267,16 @@ fn controller(args: Vec<String>, status: &'static str) -> Task<Message> {
     run_command(crate::paths::controller(), args, status)
 }
 impl Settings {
-    /// Installs Halcyon's own pictures: Get more pictures on Wallpaper and
-    /// Get the pictures on a look both run this one job.
-    fn get_pictures(&mut self) -> Task<Message> {
+    /// Both the wallpaper picker and the look review check package files offline.
+    fn check_pictures(&mut self) -> Task<Message> {
         if preview() {
-            self.failed("Reinstalling is off in preview mode".into());
+            self.failed("Checking installed pictures is off in preview mode".into());
             Task::none()
         } else if self.busy {
             Task::none()
         } else {
-            self.working("Reinstalling the bundled wallpapers…");
-            controller(
-                vec!["wallpapers-install".into()],
-                "Bundled wallpapers reinstalled",
-            )
+            self.working("Checking built-in pictures…");
+            controller(vec!["wallpapers-install".into()], PICTURES_CHECKED)
         }
     }
 }
@@ -8024,8 +8314,8 @@ fn command_failure(status: &str, error: &str) -> (String, Option<Message>) {
             "Couldn’t put your previous wallpaper back. Try again.".into(),
             None,
         ),
-        "Bundled wallpapers reinstalled" => (
-            "Couldn’t reinstall Halcyon’s wallpapers. Try again.".into(),
+        PICTURES_CHECKED => (
+            "Check failed. Reinstall Halcyon if pictures are missing.".into(),
             None,
         ),
         "Palette and wallpaper matched" | "COSMIC colors matched" => {
@@ -8044,6 +8334,7 @@ fn command_failure(status: &str, error: &str) -> (String, Option<Message>) {
         },
     }
 }
+const PICTURES_CHECKED: &str = "Built-in pictures checked";
 /// What the footer says once Start or Stop for the widgets is done.
 const WIDGETS_STARTED: &str = "Widgets started";
 const WIDGETS_STOPPED: &str = "Widgets stopped";
@@ -8084,6 +8375,22 @@ fn systemctl_steps(steps: Vec<(Vec<&'static str>, &'static str)>) -> Task<Messag
         .reduce(Task::chain)
         .unwrap_or_else(Task::none)
 }
+fn checks_service_on_entry(page: Page) -> bool {
+    matches!(
+        page,
+        Page::General
+            | Page::Overview
+            | Page::Home
+            | Page::DesktopProfiles
+            | Page::ActivityIsland
+            | Page::EdgeMenu
+    )
+}
+
+fn observes_widgets(page: Page) -> bool {
+    checks_service_on_entry(page) || navigation::widget_of(page).is_some()
+}
+
 fn service_task() -> Task<Message> {
     cosmic::task::future(async {
         let result = tokio::task::spawn_blocking(|| {
@@ -8094,10 +8401,7 @@ fn service_task() -> Task<Message> {
                     .map(|out| out.status.success())
                     .map_err(|e| e.to_string())
             };
-            Ok(ServiceState {
-                running: check("is-active")?,
-                startup: check("is-enabled")?,
-            })
+            Ok(ServiceState::observed(check("is-active")?, check("is-enabled")?))
         })
         .await
         .unwrap_or_else(|error| Err(error.to_string()));
@@ -8130,6 +8434,9 @@ mod tests {
     use cosmic::iced::advanced::widget::Tree;
     include!("settings/redesign_tests.rs");
     include!("settings/home_tests.rs");
+    include!("settings/widget_recovery_tests.rs");
+    include!("settings/finish_scope_tests.rs");
+    include!("settings/wallpaper_accent_tests.rs");
     include!("settings/product_tests.rs");
     include!("settings/solar_tests.rs");
     include!("settings/adaptive_tests.rs");
@@ -8145,6 +8452,7 @@ mod tests {
     include!("settings/icon_packs_tests.rs");
     include!("settings/glance_off_tests.rs");
     include!("settings/looks_tests.rs");
+    include!("settings/visual_choice_tests.rs");
     include!("settings/edge_menu_tests.rs");
     include!("settings/comfort_tests.rs");
     include!("settings/dock_glass_tests.rs");
@@ -13582,7 +13890,7 @@ mod tests {
             (wallpaper::Message::Undo, true),
             (wallpaper::Message::Recover, true),
             (wallpaper::Message::KeepRecovery, true),
-            (wallpaper::Message::Reinstall, true),
+            (wallpaper::Message::CheckPictures, true),
             (wallpaper::Message::Remove(PathBuf::from("/a.png")), true),
             (wallpaper::Message::Tab(wallpaper::Tab::Colors), false),
             (wallpaper::Message::SuggestAccent, false),
@@ -13627,7 +13935,7 @@ mod tests {
         assert!(!root.join("home/.local/share/cosmic-desktop-cards").exists());
     }
 
-    /// After a controller command (Reinstall) the Wallpaper page rereads
+    /// After checking the pictures, the Wallpaper page rereads
     /// its tiles and the media work the refresh started is handed to the
     /// runtime, not left waiting for the next Wallpaper message.
     #[test]
@@ -13672,14 +13980,14 @@ mod tests {
         let _ = app.update(Message::Wallpaper(wallpaper::Message::Refresh));
         drive_wallpaper(&mut app);
         assert!(app.wallpaper.tiles().iter().all(|tile| tile.missing));
-        // The controller reinstalls the pictures; the shown one appears.
+        // After a reinstall the controller finds the missing pictures.
         let bundled = crate::desktop::wallpaper::bundled_dir(app.wallpaper.store().unwrap());
         for (name, _) in crate::desktop::wallpaper::BUNDLED {
             png(&crate::desktop::wallpaper::bundled_path(&bundled, name));
         }
         png(&later);
         let _ = app.update(Message::CommandDone(
-            "Bundled wallpapers reinstalled".into(),
+            "Built-in pictures checked".into(),
             Ok(()),
         ));
         assert!(
@@ -13972,7 +14280,7 @@ mod tests {
             drive_wallpaper(&mut app);
             assert_eq!(app.wallpaper.shown().image.as_deref(), Some(teal.as_path()));
             assert!(
-                app.wallpaper.shown().handle.is_some(),
+                app.wallpaper.picture(app.wallpaper_screen()).is_some(),
                 "the preview shows the selected picture"
             );
             let mut native = Native::new(size);
@@ -14123,8 +14431,12 @@ mod tests {
                     | "wallpaper-apply"
                     | "review-preview-conflicts"
                     | "profiles-confirm"
+                    | "saved-islands-setup"
                     | "profiles-discard"
                     | "preview-undo"
+                    | "studio-redo"
+                    | "studio-close"
+                    | "studio-review"
                     | "mix-save"
                     | "recipe-apply"
                     | "recipe-update"

@@ -98,10 +98,9 @@ on the user's OS policy. Store search discovery is separate from system updates;
 AppStream metadata and icons are provided, but a native Store search trial has not
 been claimed by this deployment work.
 
-Since 0.5, the main package includes Islands and Penumbra. Open **Desktop →
-Dock & panel**, set **Shape** to **Islands** and choose **Switch at next
-sign-in** to use the included panel component. No additional download or administrator prompt is needed. Log out
-and back in when convenient; activation does not restart the running panel.
+Since 0.5, the main package includes Islands and Penumbra. To use floating
+groups, [switch to the Islands panel](#the-islands-panel) at your next sign-in.
+The switch needs no additional download or administrator prompt.
 
 Existing split installations migrate automatically through an empty transition
 package. App and panel updates arrive together. Enabled users retain their
@@ -111,6 +110,19 @@ edit user home directories or force a logout.
 Manual `.deb` downloads remain supported. Source/per-user installs remain distinct
 from `/usr` package installations; the app checks its actual running executable
 before offering package update status. Enrolling does not replace a source build.
+
+### Keeping your 0.8.5 desktop
+
+Update in place. Keep your settings, saved looks and existing Islands choice.
+You can open your old `.halcyon` packs directly. If a pack needs a font, icon
+theme or applet, its preview tells you what’s missing. Install the component
+and choose **Check again** to refresh the preview without losing your choices.
+
+In **Looks → Desktop themes**, **Keep my layout** is the default. Choose
+**Match cover** to preview the suggested widgets and bar shapes, or pick either
+part separately. Applying the widgets replaces the layout on all saved displays.
+**Undo** restores it. Hidden widgets stay hidden until you choose **Show widgets**.
+Switching to the [Islands panel](#the-islands-panel) is a separate choice.
 
 ## Stop using this channel
 
@@ -177,17 +189,25 @@ intact rather than leaving an active source without its key.
 ## The Islands panel
 
 For music, timers and notifications on the standard COSMIC top panel, open
-**Activity island → Add Activity island**. The applet works in the current session.
+**Activity island → Add Activity island**. **Remove from panel** on the same
+page takes it off again. Both work in the current session. Your Activity
+preferences and the choice of panel stay as they were.
+If activities are paused, choose **Start Halcyon** on that page. This starts
+the desktop for the current session and leaves the sign-in preference alone.
 
-For floating groups, open **Home** and choose **Switch at next sign-in**. Halcyon
-checks the packaged panel’s compatibility, ownership and previous failures.
-When the card says the switch is ready, sign out and back in. Open **Panel
-layout** from Home and select the **Islands** shape. If you chose that shape
-during setup, the wizard saves it and offers the same switch on its final screen.
+For floating groups, open **Panel** or **Dock**. Select **Islands** under
+**Shape** and choose **Turn on**. A theme can save the shape, and the panel
+itself switches only on request. **Activity island** also has the switch.
+Home and the last step of setup offer it when appropriate.
 
-If **Dock and panel** says the Islands panel isn't installed, reinstall Halcyon
-from the same place you got it. The main package includes the Islands panel.
-Reopen **Home** to see the next action for your installation.
+Halcyon checks package ownership, compatibility and previous failures.
+Sign out and back in when ready. **Turn off** returns to the standard COSMIC
+panel on the next sign-in, keeping the bar layouts. Until that sign-in,
+**Undo switch** cancels a pending change in either direction.
+
+If the panel is missing, select **Islands…** under **Shape**. Reinstall
+the main Halcyon package from the original source and select **Check again**.
+**App settings → Updates** includes diagnostics.
 
 ### Separate companion in earlier releases
 

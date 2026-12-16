@@ -1978,7 +1978,7 @@ fn music_finishes_are_scoped_shared_and_undoable_in_place() {
         config_writes::update_saved(app, Message::WidgetMenuPick(layout::MenuPick::Finish(edit)))
     };
     send(&mut app, Edit::Open);
-    let mut view = Native::new(Size::new(278., 244.));
+    let mut view = Native::new(Size::new(super::finish_menu::WIDTH as f32, super::finish_menu::HEIGHT as f32));
     let preset = view
         .bounds(app.view_window(id), "music-finish-frosted")
         .center();
@@ -2010,7 +2010,7 @@ fn music_finishes_are_scoped_shared_and_undoable_in_place() {
         let _scope = crate::widget_style::for_card(Widget::Clock);
         assert_eq!(crate::widget_style::selected_glass(&saved), None);
     }
-    assert!(view.text_bounds(app.view_window(id), "Undo").y < 224.);
+    assert!(view.text_bounds(app.view_window(id), "Undo").y < view.size.height - 20.);
     view.capture(
         app.view_window(id),
         &cosmic::Theme::dark(),
@@ -2047,4 +2047,184 @@ fn music_finishes_are_scoped_shared_and_undoable_in_place() {
     Config::save_rain(&before, &outside).unwrap();
     assert!(previous.save(true).is_err());
     assert_eq!(Config::load().rain, outside);
+}
+
+#[test]
+fn quick_editor_works_for_every_widget_and_preserves_linked_finishes() {
+    if isolated("quick_editor_works_for_every_widget_and_preserves_linked_finishes") {
+        return;
+    }
+    use super::finish_menu::{Edit, Tab, HEIGHT, WIDTH};
+    use crate::rain::{Glass, GlassMode};
+    let old = Config::load().rain;
+    let mut shared = old.clone();
+    shared.enabled = true;
+    shared.effect = crate::rain::Effect::Lens;
+    let linked = Glass::default().preset(GlassMode::Frosted);
+    let named = shared.finishes.insert("Studio", Some(linked), 30).unwrap();
+    shared.finishes.links.insert(Widget::Weather, named);
+    Config::save_rain(&old, &shared).unwrap();
+    let mut app = cards();
+    let send = |app: &mut Cards, edit| {
+        config_writes::update_saved(app, Message::WidgetMenuPick(layout::MenuPick::Finish(edit)))
+    };
+    for widget in Widget::ALL {
+        let _ = app.update(Message::WidgetMenu(widget));
+        let id = app.menu.unwrap().0;
+        let mut native = Native::new(Size::new(WIDTH as f32, HEIGHT as f32));
+        assert!(native.bounds(app.view_window(id), "widget-menu-edit").height > 0.);
+        send(&mut app, Edit::Open);
+        for tab in [Tab::Content, Tab::Layout, Tab::Tune] {
+            send(&mut app, Edit::Tab(tab));
+            let height = app.edit_height(widget) as f32;
+            let mut native = Native::new(Size::new(WIDTH as f32, height));
+            let done = native.bounds(app.view_window(id), "quick-done");
+            assert!(done.y + done.height <= height, "{widget:?} {tab:?}");
+            if matches!(widget, Widget::Weather | Widget::Calendar | Widget::Projects) {
+                let theme = if widget == Widget::Calendar { cosmic::Theme::light() } else { cosmic::Theme::dark() };
+                native.capture(app.view_window(id), &theme,
+                    &format!("edit-{}-{}", widget.key(), format!("{tab:?}").to_lowercase()));
+            }
+        }
+        if widget == Widget::Weather {
+            send(&mut app, Edit::Tab(Tab::Content));
+            let key = "fahrenheit";
+            let before = Config::load().weather.fahrenheit;
+            send(&mut app, Edit::Toggle(key));
+            assert_ne!(Config::load().weather.fahrenheit, before);
+            let previous = app.finish_menu.undo.clone().unwrap();
+            send(&mut app, Edit::Undo);
+            assert_eq!(Config::load().weather.fahrenheit, before);
+            assert!(previous.save(true).is_err());
+        }
+        let glass = Glass { tint: 25, opacity: 45, radius: Some(16), blur: 12,
+            ..Glass::default().preset(GlassMode::Crystal) };
+        send(&mut app, Edit::Tune(glass));
+        assert_eq!(Config::load().rain.finishes.individual(widget), Some(glass), "{widget:?}");
+        send(&mut app, Edit::Undo);
+        let restored = Config::load();
+        assert_eq!(restored.rain.finishes.individual(widget), None);
+        assert_eq!(restored.rain.finishes.links.get(&Widget::Weather), Some(&named));
+        if widget == Widget::Weather {
+            let _scope = crate::widget_style::for_card(widget);
+            assert_eq!(crate::widget_style::selected_glass(&restored), Some(linked));
+        }
+        send(&mut app, Edit::Done);
+    }
+}
+
+#[test]
+fn clock_faces_accept_right_clicks_without_covering_transparent_margins() {
+    if isolated("clock_faces_accept_right_clicks_without_covering_transparent_margins") {
+        return;
+    }
+    use crate::config::ClockAlignment;
+    use crate::widget_style::resolver::{ClockFace, ClockSurface};
+    use cosmic::iced::{Event, Point, mouse};
+
+    let mut app = cards();
+    let _output = app.test_output_ready();
+    app.screen_size = [1280., 800.];
+    app.config.clock.surface = Some(ClockSurface::None);
+    app.config.widget_sizes.insert("clock".into(), [490., 200.]);
+    app.config.glance.enabled = false;
+    app.config.enabled_widgets = vec!["clock".into()];
+    for face in ClockFace::ALL {
+        app.config.clock.face = Some(face);
+        for align in [ClockAlignment::Left, ClockAlignment::Center, ClockAlignment::Right] {
+            app.config.clock.alignment = align;
+            app.config.clock.center_vertically = align == ClockAlignment::Center;
+            let zones = app.card_input_rects(Widget::Clock);
+            assert_eq!(zones.len(), 1, "{align:?} {face:?}");
+            let [x, y, w, h] = zones[0].map(|v| v as f32);
+            let pad = crate::widget_style::shadow_margin(&app.config).round();
+            assert!(w > 0. && h > 0. && x + w <= pad + 490. && y + h <= pad + 200.);
+            if face == ClockFace::Digital {
+                assert!(w < 400. && h < 180., "free desktop area {zones:?}");
+                match align {
+                    ClockAlignment::Left => assert!(x < pad + 20.),
+                    ClockAlignment::Center => assert!((x + w / 2. - pad - 245.).abs() < 1.5),
+                    ClockAlignment::Right => assert!(x + w > pad + 470.),
+                }
+            }
+            let mut native = Native::new(Size::new(490. + 2. * pad, 200. + 2. * pad));
+            let (messages, _) = native.event(
+                app.individual_widget(Widget::Clock),
+                Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)),
+                Point::new(x + w / 2., y + h / 2.),
+            );
+            assert!(matches!(&messages[..], [Message::WidgetMenu(Widget::Clock)]), "{face:?} {align:?}");
+        }
+    }
+    app.config.clock.click_through = true;
+    assert!(app.card_input_rects(Widget::Clock).is_empty());
+    app.config.glance.enabled = true;
+    app.config.glance.show_clock = true;
+    app.config.glance.show_weather = false;
+    app.config.glance.show_calendar = false;
+    assert!(app.card_input_rects(Widget::Glance).is_empty());
+    app.config.clock.click_through = false;
+    assert!(!app.card_input_rects(Widget::Glance).is_empty());
+    app.layout_editor.active = true;
+    assert!(app.card_input_rects(Widget::Glance).is_empty());
+}
+
+#[test]
+fn desktop_menu_uses_one_grab_and_the_margin_dismisses_it() {
+    if isolated("desktop_menu_uses_one_grab_and_the_margin_dismisses_it") {
+        return;
+    }
+    use cosmic::iced::futures::StreamExt;
+    use cosmic::iced::platform_specific::runtime::wayland::popup::Action as Popup;
+    use cosmic::iced::runtime::{Action as RuntimeAction, platform_specific, task};
+    use cosmic::iced::{Event, Point, mouse};
+    use finish_menu::{Edit, HEIGHT, Tab, WIDTH};
+    fn popups(work: Task<Message>) -> Vec<Popup> {
+        let mut result = vec![];
+        if let Some(mut actions) = task::into_stream(work) {
+            cosmic::iced::futures::executor::block_on(async {
+                while let Some(action) = actions.next().await {
+                    if let RuntimeAction::PlatformSpecific(platform_specific::Action::Wayland(
+                        platform_specific::wayland::Action::Popup(popup),
+                    )) = action {
+                        result.push(popup);
+                    }
+                }
+            });
+        }
+        result
+    }
+    let mut app = cards();
+    let _output = app.test_output_ready();
+    app.config.glance.enabled = false;
+    app.config.enabled_widgets = vec!["clock".into()];
+    app.screen_size = [1280., 800.];
+    let edit = |action| Message::WidgetMenuPick(layout::MenuPick::Finish(action));
+    for (x, side) in [(0.05, Alignment::Start), (0.93, Alignment::End)] {
+        app.config.widget_positions.insert("clock".into(), [x, 0.35]);
+        let opened = popups(app.update(Message::WidgetMenu(Widget::Clock)));
+        let [Popup::Popup { popup }] = &opened[..] else {
+            panic!("one popup {opened:?}");
+        };
+        assert!(popup.grab);
+        assert!(!popup.positioner.reactive);
+        assert_eq!(popup.positioner.size, Some((WIDTH, HEIGHT)));
+        assert_eq!(app.finish_menu.align, Some(side));
+        let id = popup.id;
+        let mut native = Native::new(Size::new(WIDTH as f32, HEIGHT as f32));
+        let item = native.bounds(app.view_window(id), "widget-menu-edit");
+        assert_eq!(item.x > 60., side == Alignment::End);
+        for action in [Edit::Open, Edit::Tab(Tab::Layout), Edit::Tab(Tab::Content)] {
+            assert!(popups(app.update(edit(action))).is_empty(), "no v3 reposition");
+            assert_eq!(app.menu, Some((id, Widget::Clock)));
+        }
+        let press = Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left));
+        let (inside, _) = native.event(app.view_window(id), press.clone(), Point::new(8., 8.));
+        assert!(inside.is_empty(), "inside padding keeps the menu open");
+        let (outside, _) = native.event(app.view_window(id), press, Point::new(5., HEIGHT as f32 - 2.));
+        assert_eq!(outside.len(), 1);
+        let closed = popups(app.update(outside[0].clone()));
+        assert!(matches!(closed.as_slice(), [Popup::Destroy { id: gone }] if *gone == id));
+        assert!(app.menu.is_none());
+    }
 }

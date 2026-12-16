@@ -5,6 +5,7 @@ mod calendar;
 mod calendar_system;
 mod canvas;
 mod changes;
+mod choices;
 mod clock_gallery;
 mod clock_stage;
 mod color_well;
@@ -30,9 +31,10 @@ mod motion;
 mod navigation;
 mod pages;
 mod preview;
+mod project_apps;
 mod privacy;
 #[cfg(test)]
-pub(super) use privacy::USAGE_SHARED;
+pub(super) use privacy::{USAGE_CHOICE, USAGE_SHARED};
 pub(super) mod profiles;
 mod rain;
 mod recipes;
@@ -46,6 +48,7 @@ mod shortcuts;
 mod sidebar;
 pub(super) mod slider_completion;
 mod support;
+mod surfaces;
 mod system_appearance;
 mod themes;
 mod tiles;
@@ -55,6 +58,7 @@ mod updates;
 mod wallpaper;
 mod widget_glass;
 mod widget_page;
+mod widget_status;
 mod widget_text;
 mod window_rules;
 mod windows;
@@ -157,7 +161,13 @@ fn label<'a>(value: impl Into<String>, size: f32, color: Color) -> Element<'a, M
     if size == 14. && color == FG {
         drawn::note(&value);
     }
-    text::body(value)
+    value_text(value, size, color)
+}
+
+/// A live reading such as the current hex color or surface opacity.
+/// The setting's name is the stable search target beside it.
+fn value_text<'a>(value: impl Into<String>, size: f32, color: Color) -> Element<'a, Message> {
+    text::body(value.into())
         .size(size)
         .line_height(1.25)
         .class(text_style(color))
@@ -236,9 +246,22 @@ fn switch<'a>(
         toggler(value).on_toggle(message).into(),
     )
 }
-/// A page's title and its one-line intro, which is always shown: it says
-/// what the page is for before anything on it is explained.
-fn heading<'a>(title: &'static str, description: &'static str) -> Element<'a, Message> {
+/// A switch whose scope or effect matters even with explanations off.
+fn switch_state<'a>(
+    title: &'static str,
+    state: &'static str,
+    value: bool,
+    message: impl Fn(bool) -> Message + 'a,
+) -> Element<'a, Message> {
+    field(
+        Some(title.to_owned()),
+        Some(value),
+        detail_state(title, state),
+        toggler(value).on_toggle(message).into(),
+    )
+}
+/// A page title with an optional, always-visible line for context or next steps.
+fn heading<'a>(title: &'static str, description: &str) -> Element<'a, Message> {
     #[cfg(test)]
     drawn::note(title);
     let mut lines = vec![text::title3(title).size(28).into()];
@@ -282,7 +305,9 @@ pub(super) fn group<'a>(
     title: Option<&'a str>,
     rows: Vec<Element<'a, Message>>,
 ) -> Element<'a, Message> {
-    let mut section = cosmic::widget::settings::section();
+    let mut section = cosmic::widget::settings::section::with_column(
+        cosmic::widget::list_column().style(surfaces::list()).divider_padding(14),
+    );
     if let Some(title) = title {
         #[cfg(test)]
         drawn::note(title);
@@ -361,28 +386,12 @@ fn segmented_group<'a>(
         .into_iter()
         .map(|(title, selected, message)| {
             let id = match &message {
-                Some(Message::WeatherLayout(layout)) => cosmic::widget::Id::new(match layout {
-                    crate::config::WeatherLayout::Classic => "weather-layout-classic",
-                    crate::config::WeatherLayout::Outlook => "weather-layout-outlook",
-                    crate::config::WeatherLayout::Saved => "weather-layout-saved",
-                }),
                 Some(Message::DesktopEditor(crate::settings::desktop::Message::RadiusChoice(
                     radius,
                 ))) => cosmic::widget::Id::new(format!("native-bar-radius-{radius}")),
-                Some(Message::DesktopEditor(
-                    crate::settings::desktop::Message::Islands(
-                        crate::settings::desktop::islands::Edit::Enabled(true),
-                    )
-                    | crate::settings::desktop::Message::PanelStyle(
-                        crate::settings::desktop::PanelStyle::Islands,
-                    ),
-                )) => cosmic::widget::Id::new("native-islands-style"),
-                Some(Message::DesktopEditor(crate::settings::desktop::Message::PanelStyle(
-                    crate::settings::desktop::PanelStyle::Compact,
-                ))) => cosmic::widget::Id::new("native-shape-compact"),
-                Some(Message::DesktopEditor(crate::settings::desktop::Message::PanelStyle(
-                    crate::settings::desktop::PanelStyle::FullWidth,
-                ))) => cosmic::widget::Id::new("native-shape-full"),
+                Some(Message::DesktopEditor(crate::settings::desktop::Message::Islands(
+                    crate::settings::desktop::islands::Edit::Enabled(true),
+                ))) => cosmic::widget::Id::new("native-islands-style"),
                 Some(Message::Rain(crate::settings::rain::Edit::GlassTab(tab))) => {
                     cosmic::widget::Id::new(format!("widget-glass-tab-{tab:?}").to_lowercase())
                 }
@@ -407,11 +416,17 @@ fn segmented_group<'a>(
             } else {
                 MUTED
             };
-            button::custom(label(title, 12., ink))
+            let corner = choices::corner(message.as_ref());
+            button::custom(choices::option(&title, ink, corner))
                 .id(id)
+                .name(if selected && corner.is_some() {
+                    format!("{title}, selected")
+                } else {
+                    title
+                })
                 .class(nav_style(selected, accent))
                 .selected(selected)
-                .padding([6, 12])
+                .padding([6, if corner.is_some() { 8 } else { 12 }])
                 .on_press_maybe(message)
                 .into()
         })
@@ -434,40 +449,66 @@ fn segmented_group<'a>(
 fn chip_style(on: bool, accent: Color) -> cosmic::theme::Button {
     nav_style(on, accent)
 }
+/// Pointer state lights one edge of a tile. Pressing flattens it into
+/// the native pressed color. No timer, pointer tracking or layout shift.
+fn tactile_button(
+    style: impl Fn(&cosmic::Theme, bool) -> cosmic::widget::button::Style + Copy + 'static,
+) -> cosmic::theme::Button {
+    cosmic::theme::Button::Custom {
+        active: Box::new(move |focused, theme| style(theme, focused)),
+        hovered: Box::new(move |focused, theme| {
+            let component = &theme.current_container().component;
+            let base: Color = component.hover.into();
+            let accent: Color = theme.cosmic().accent.base.into();
+            let light = Color {
+                r: base.r + (accent.r - base.r) * 0.13,
+                g: base.g + (accent.g - base.g) * 0.13,
+                b: base.b + (accent.b - base.b) * 0.13,
+                ..base
+            };
+            let background = if theme.theme_type.is_high_contrast() {
+                Background::Color(base)
+            } else {
+                Background::Gradient(cosmic::iced::Gradient::Linear(
+                    cosmic::iced::gradient::Linear::new(1.2)
+                        .add_stop(0., light)
+                        .add_stop(1., base),
+                ))
+            };
+            cosmic::widget::button::Style {
+                background: Some(background),
+                ..style(theme, focused)
+            }
+        }),
+        pressed: Box::new(move |focused, theme| cosmic::widget::button::Style {
+            background: Some(Background::Color(theme.current_container().component.pressed.into())),
+            ..style(theme, focused)
+        }),
+        disabled: Box::new(move |theme| style(theme, false)),
+    }
+}
+
 pub(super) fn nav_style(selected: bool, _accent: Color) -> cosmic::theme::Button {
-    let style = move |theme: &cosmic::Theme, focused: bool, hovered: bool| {
+    tactile_button(move |theme, focused| {
         let component = &theme.current_container().component;
         cosmic::widget::button::Style {
-            background: Some(Background::Color(if hovered {
-                component.hover.into()
-            } else if selected {
-                let base: Color = component.base.into();
-                let accent: Color = theme.cosmic().accent.base.into();
-                let strength = if theme.theme_type.is_high_contrast() {
-                    0.35
-                } else {
-                    0.16
-                };
-                Color::from_rgb(
-                    base.r + (accent.r - base.r) * strength,
-                    base.g + (accent.g - base.g) * strength,
-                    base.b + (accent.b - base.b) * strength,
-                )
+            background: Some(if selected {
+                surfaces::selected(theme)
             } else {
-                Color::TRANSPARENT
-            })),
+                Background::Color(Color::TRANSPARENT)
+            }),
+            border_width: if selected { 1. } else { 0. },
+            border_color: if theme.theme_type.is_high_contrast() {
+                component.on.into()
+            } else {
+                Color { a: 0.20, ..theme.cosmic().accent.base.into() }
+            },
             border_radius: theme.cosmic().corner_radii.radius_s.into(),
             outline_width: if focused { 2. } else { 0. },
             outline_color: theme.cosmic().accent.base.into(),
             ..Default::default()
         }
-    };
-    cosmic::theme::Button::Custom {
-        active: Box::new(move |focused, theme| style(theme, focused, false)),
-        hovered: Box::new(move |focused, theme| style(theme, focused, true)),
-        pressed: Box::new(move |focused, theme| style(theme, focused, true)),
-        disabled: Box::new(move |theme| style(theme, false, false)),
-    }
+    })
 }
 
 /// A good status, drawn in the theme's success colour.
@@ -556,6 +597,11 @@ impl Settings {
     /// At the supported minimum the sidebar becomes an icon and label rail.
     pub(super) fn rail(&self) -> bool {
         self.window.width < 960.
+    }
+    /// Opening a submenu brings the full sidebar back even at compact widths.
+    /// Only the collapsed rail needs a search field in the content pane.
+    pub(super) fn collapsed_rail(&self) -> bool {
+        self.rail() && self.sidebar_menu.is_none()
     }
     pub(in crate::settings) fn sidebar_width(&self) -> f32 {
         if self.rail() {
@@ -672,6 +718,8 @@ impl Settings {
         let accent = self.settings_accent();
         let sidebar = self.sidebar(accent);
         let searching = !self.search_query.trim().is_empty() || self.search_open;
+        // Tool cards use the same finish scope here and on the desktop.
+        let _card = super::navigation::widget_of(self.page).map(crate::widget_style::for_card);
         let page = match self.page {
             Page::Overview | Page::WidgetLayout | Page::Widgets | Page::Desktop => {
                 self.overview_page()
@@ -757,14 +805,17 @@ impl Settings {
             page
         };
         let pinned = !searching && self.page == Page::DesktopAppearance && self.appearance_pinned();
-        // Unpinned, System appearance keeps a fixed strip above its scroll
-        // area instead of the top padding: a hex field scrolled across the
-        // top edge would otherwise paint into the window header bar.
-        // Profiles has a name field in its scrolling content too.
-        // Every other page scrolls below a fixed strip, so titles start at
-        // the same height everywhere and a scrolled text field's escaped text
-        // stays covered.
+        // Text fields in the pinned libcosmic can paint beyond the top of
+        // the scrolling layer. Back and tabs already contribute an opaque
+        // header, so only reserve the full guard on pages without either.
         let strip = !searching && !pinned;
+        let guard = if self.up_link().is_some() || !self.page.destinations().is_empty() {
+            6
+        } else if matches!(self.page, Page::Home | Page::AppearanceMenu | Page::DesktopMenu) {
+            14
+        } else {
+            36
+        };
         let mut page_parts = Vec::new();
         if design_problem && Self::design_safe(self.page) {
             page_parts.push(self.design_banner());
@@ -848,8 +899,7 @@ impl Settings {
         } else if strip {
             layered::layered(
                 vec![
-                    // Taller than a text field, so its escaped text is covered.
-                    layered::opaque(cosmic::iced::widget::space().height(36)),
+                    layered::opaque(cosmic::iced::widget::space().height(guard)),
                     scrolling.into(),
                 ],
                 1,
@@ -943,7 +993,7 @@ impl Settings {
     fn sidebar(&self, _accent: Color) -> Element<'_, Message> {
         // Keep the icon and label together in the compact navigation.
         const RAIL_LINE: f32 = 14.;
-        let rail = self.rail() && self.sidebar_menu.is_none();
+        let rail = self.collapsed_rail();
         let kept = self.kept_previews();
         let entry = |id: cosmic::widget::segmented_button::Entity| -> Element<'_, Message> {
             // The Changes entry has no place in the model.
@@ -1053,10 +1103,7 @@ impl Settings {
                 search = search.on_clear(Message::SearchSettings(String::new()));
             }
             vec![
-                // The app's own root is called Halcyon; this is its settings.
-                container(text::title3("Settings").size(22))
-                    .padding([14, 12, 6, 12])
-                    .into(),
+                surfaces::sidebar_title(),
                 container(search).padding([0, 2, 12, 2]).into(),
             ]
         };
@@ -1176,7 +1223,7 @@ impl Settings {
         )
         .width(self.sidebar_width())
         .height(Length::Fill)
-        .class(cosmic::theme::Container::Primary)
+        .class(surfaces::sidebar())
         .into();
         let mut entries: Vec<_> = self
             .nav_model

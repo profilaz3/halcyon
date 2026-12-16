@@ -136,6 +136,22 @@ print(m.project_title(pathlib.Path(sys.argv[2])))
         return subprocess.run(['git', '-C', str(self.repo), *args], check=True,
                               capture_output=True).stdout
 
+    def test_launcher_list_groups_worktrees_without_checking_status_or_ports(self):
+        second = self.root / 'linked checkout'
+        self.git('worktree', 'add', '-q', '-b', 'feature', str(second))
+        roots = [str(self.repo)]
+        with patch.object(projects, 'status', side_effect=AssertionError('read status')), \
+                patch.object(projects, 'listeners', side_effect=AssertionError('read ports')):
+            rows = projects.scan(roots, list_only=True)['projects']
+        self.assertEqual({row['path'] for row in rows}, {str(self.repo), str(second)})
+        self.assertEqual({row['repository_id'] for row in rows}, {str(self.repo / '.git')})
+        self.assertEqual(len({row['title'] for row in rows}), 1)
+        result = subprocess.run(
+            [sys.executable, projects.__file__, '--roots-stdin', '--list-only'],
+            input=json.dumps(roots), text=True, capture_output=True, check=True)
+        self.assertEqual(json.loads(result.stdout)['requested_roots'], roots)
+        self.assertCountEqual(json.loads(result.stdout)['projects'], rows)
+
     def scan(self):
         config = self.root / 'projects.json'
         config.write_text(json.dumps({'project_roots': [str(self.repo)]}))

@@ -1269,6 +1269,44 @@ impl Settings {
         .into()
     }
 
+    fn preview_moves(&self) -> bool {
+        self.placement_active() && self.config.settings_animations
+            && self.system_animations && !self.system_reduce_motion
+    }
+
+    fn placement_boxes(&self) -> crate::transition::Positions {
+        let editor = &self.placement;
+        let mut boxes = [None; Widget::ALL.len()];
+        for g in &editor.snapshot.widgets {
+            if editor.visible.contains(&g.key)
+                && let Some(w) = Widget::parse(&g.key)
+                && let Some(at) = editor.position(&g.key)
+            {
+                boxes[w as usize] = Some(crate::transition::BoxOnScreen {
+                    at, size: editor.display_size(&g.key).unwrap_or(g.size),
+                });
+            }
+        }
+        boxes
+    }
+
+    pub(super) fn before_placement_change(&self, edit: &super::Message) -> Option<crate::transition::Positions> {
+        let changes = matches!(edit, super::Message::Placement(
+            Message::Resize(..) | Message::Nudge(..) | Message::Automatic | Message::Center(_)
+            | Message::Reset | Message::Undo | Message::Release | Message::CancelDrag
+        ) | super::Message::Canvas(super::canvas::Message::Undo));
+        (changes && self.preview_moves()).then(|| self.placement_boxes())
+    }
+
+    pub(super) fn after_placement_change(&mut self, before: Option<crate::transition::Positions>) {
+        if before.is_none() && !self.placement_motion.active() { return; }
+        if !self.preview_moves() || self.placement.dragging() {
+            self.placement_motion.stop_moving();
+        } else if let Some(before) = before {
+            self.placement_motion.move_cards(before, self.placement_boxes(), std::time::Instant::now());
+        }
+    }
+
     pub(super) fn update_placement(&mut self, event: Message) -> Task<super::Message> {
         if self.canvas.is_some() {
             match event {
@@ -1604,7 +1642,14 @@ impl Settings {
                     .drag
                     .as_ref()
                     .is_some_and(|drag| drag.key == geometry.key);
-                let size = editor.display_size(&geometry.key).unwrap_or(geometry.size);
+                let frame = Widget::parse(&geometry.key)
+                    .filter(|_| interactive)
+                    .and_then(|w| self.placement_motion.shown(w));
+                let position = frame.map_or(position, |f| f.at);
+                let size = frame.map_or_else(
+                    || editor.display_size(&geometry.key).unwrap_or(geometry.size),
+                    |f| f.size,
+                );
                 layers.push(
                     pin(self.placement_card(
                         geometry,
@@ -1948,6 +1993,51 @@ mod tests {
     }
 
     #[test]
+    fn in_window_arrangement_shares_motion_and_respects_disable_while_active() {
+        use super::super::{Message as App, Page};
+        use cosmic::Application;
+        if run_isolated(
+            "in_window_arrangement_shares_motion_and_respects_disable_while_active",
+            r#"{"enabled_widgets":["clock","weather"],"placement":{"snap":false},"widget_positions":{"clock":[0.05,0.1]},"widget_sizes":{"clock":[320,140]}}"#,
+        ) {
+            return;
+        }
+        let (mut app, _) = Settings::init(cosmic::app::Core::default(), Page::Clock);
+        let _ = app.update(App::EditWidgetLayout(Widget::Clock));
+        let _ = app.update(App::SystemMotion(app.motion_generation, Some(true)));
+        let size = cosmic::iced::Size::new(960., 600.);
+        let mut native = crate::native_test::Native::new(size);
+        let bounds = |app: &Settings, ui: &mut crate::native_test::Native| {
+            ui.bounds(app.placement_picture(600., true), "placement-card-clock")
+        };
+        let saved = std::fs::read(Config::path().unwrap()).unwrap();
+        let first = bounds(&app, &mut native);
+        let _ = app.update(App::Placement(Message::Center(0)));
+        assert!(app.placement_motion.active());
+        assert_eq!(bounds(&app, &mut native), first);
+        let time = app.placement_motion.at_fraction(4);
+        app.placement_motion.advance(time);
+        let midway = bounds(&app, &mut native);
+        assert!(midway.x > first.x);
+        let _ = app.update(App::Placement(Message::Resize([1, 0], true)));
+        assert_eq!(bounds(&app, &mut native), midway);
+        app.placement_motion.advance(app.placement_motion.at_fraction(4));
+        let resized = bounds(&app, &mut native);
+        assert!(resized.width > midway.width);
+        let _ = app.update(App::SystemMotion(app.motion_generation, Some(false)));
+        assert!(!app.placement_motion.active());
+        let final_box = bounds(&app, &mut native);
+        assert!(final_box.width > resized.width);
+        let _ = app.update(App::Placement(Message::Undo));
+        assert!(!app.placement_motion.active());
+        assert_eq!(bounds(&app, &mut native).width, first.width);
+        let _ = app.update(App::Canvas(super::super::canvas::Message::Cancel));
+        let _ = app.update(App::PlacementFrame);
+        assert!(!app.placement_motion.active());
+        assert_eq!(std::fs::read(Config::path().unwrap()).unwrap(), saved);
+    }
+
+    #[test]
     fn center_actions_preserve_neighbors_and_roundtrip_through_undo_and_save() {
         use super::super::{Message as App, Page};
         use cosmic::Application;
@@ -2191,11 +2281,13 @@ mod tests {
 
     fn weather_geometry() -> Geometry {
         let snapshot = Snapshot {
+            estimated: false,
             monitors: Default::default(),
             widget_displays: Default::default(),
             display: None,
             screen: [1920., 1080.],
             widgets: vec![WidgetGeometry {
+                presence: None,
                 natural_size: None,
                 natural_height: None,
                 key: "weather".into(),
@@ -2248,6 +2340,7 @@ mod tests {
         let mut geometry = weather_geometry();
         geometry.visible = BTreeSet::from(["glance".into()]);
         geometry.snapshot.widgets[0] = WidgetGeometry {
+            presence: None,
             natural_size: None,
             key: "glance".into(),
             size: [360., 252.],
@@ -2277,6 +2370,7 @@ mod tests {
         let mut geometry = weather_geometry();
         geometry.visible = BTreeSet::from(["glance".into()]);
         geometry.snapshot.widgets[0] = WidgetGeometry {
+            presence: None,
             natural_size: None,
             natural_height: None,
             key: "glance".into(),

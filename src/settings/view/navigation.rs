@@ -73,8 +73,10 @@ impl Settings {
     ) -> Element<'a, Message> {
         let selected = self.search_selected.is_some_and(|hit| hit.anchor() == id);
         let accent = self.settings_accent();
-        // The found row stands out: a 2 px accent ring on a light accent tint.
+        // Leave enough room between the highlight and the first glyph,
+        // and between its rounded corners and the last control.
         container(content)
+            .padding(if selected { [6, 10] } else { [0, 0] })
             .id(cosmic::widget::Id::new(id.to_owned()))
             .width(Length::Fill)
             .class(cosmic::theme::Container::custom(move |_| {
@@ -339,7 +341,7 @@ impl Settings {
         let super::super::navigation::Matches { hits: matches, partial } =
             super::super::navigation::find(&self.search_query);
         let mut rows = vec![heading("Find a setting", "")];
-        if self.rail() {
+        if self.collapsed_rail() {
             let mut search =
                 cosmic::widget::text_input::search_input("Search settings", &self.search_query)
                     .id(super::super::navigation::search_id())
@@ -365,7 +367,7 @@ impl Settings {
         if matches.is_empty() && !self.search_query.trim().is_empty() {
             rows.push(label(
                 format!(
-                    "No settings match “{}”. Try another word, or browse Home, Appearance, Wallpaper, Widgets, Panel or Dock.",
+                    "No results for “{}”. Try fewer words or a different name.",
                     self.search_query.trim()
                 ),
                 14.,
@@ -373,7 +375,7 @@ impl Settings {
             ));
         } else if partial {
             rows.push(label(
-                "Nothing matches every word. These match some of them.",
+                "Closest matches for part of your search.",
                 14.,
                 MUTED,
             ));
@@ -403,12 +405,15 @@ impl Settings {
     /// Each waiting change has one decision: use it, or keep what's on
     /// screen. Its values open only for someone who wants to edit them.
     pub(super) fn pending_changes_page(&self) -> Element<'_, Message> {
+        let kept = self.not_applied_section();
         let mut rows = vec![heading(
             "Unfinished changes",
-            if self.recovery_sheet.rows.is_empty() {
-                "Changes that were never applied show up here."
+            if self.recovery_sheet.rows.is_empty() && kept.is_some() {
+                "Resume a draft to review it before applying."
+            } else if self.recovery_sheet.rows.is_empty() {
+                ""
             } else {
-                "Changes you made in the previous version that were never applied. Nothing changes until you pick one."
+                "Review changes left over from the last update. Your desktop stays as it is until you choose."
             },
         )];
         for (index, proposal) in self.recovery_sheet.rows.iter().enumerate() {
@@ -463,7 +468,9 @@ impl Settings {
             ));
             rows.push(group(None, parts));
         }
-        if self.recovery_sheet.rows.is_empty() {
+        if let Some(section) = kept {
+            rows.push(section);
+        } else if self.recovery_sheet.rows.is_empty() {
             rows.push(group(
                 None,
                 vec![detail_state(
@@ -473,6 +480,25 @@ impl Settings {
             ));
         }
         column::with_children(rows).spacing(12).into()
+    }
+
+    /// Keep the footer shortcut on pages without a way back to this draft.
+    /// The setup card or recovery row already names it and offers Resume.
+    fn page_has_resume(&self, target: &crate::settings::navigation::KeptTarget) -> bool {
+        use crate::settings::navigation::KeptTarget;
+        if self.search_open || !self.search_query.trim().is_empty() {
+            return false;
+        }
+        let setup = self.setup_kept && *target == KeptTarget::SetupChoices;
+        match self.page {
+            Page::Changes | Page::PendingChanges => self
+                .kept_previews()
+                .iter()
+                .any(|item| &item.target == target),
+            Page::Home if setup => self.home_edit.look.is_none(),
+            Page::Overview if setup => !self.canvas_visible(),
+            _ => false,
+        }
     }
 
     pub(super) fn simple_status(&self) -> Element<'_, Message> {
@@ -593,7 +619,19 @@ impl Settings {
                     .width(Length::Fill)
                     .into(),
             );
-        } else if let Some((note, target)) = &self.kept_note {
+            if notice.suggests_islands_setup() {
+                items.push(
+                    button::text("Panel setup")
+                        .id("saved-islands-setup".into())
+                        .on_press(Message::SearchResult(
+                            crate::settings::navigation::ISLANDS_PANEL,
+                        ))
+                        .into(),
+                );
+            }
+        } else if let Some((note, target)) = &self.kept_note
+            && !self.page_has_resume(target)
+        {
             empty = false;
             items.push(
                 container(label(note, 12., MUTED))

@@ -12,6 +12,61 @@ fn glass_history_distinguishes_finishes_from_weather_effects() {
     assert!(lens.glass_edit_to(&Preferences { enabled: false, ..lens.clone() }));
     assert!(!lens.glass_edit_to(&Preferences { effect: Effect::Rain, ..lens.clone() }));
     assert!(!lens.glass_edit_to(&lens));
+    assert_eq!(original.edit_label(&lens), Some(GLASS_LABEL));
+    for effect in [original, lens] {
+        let mut battery = effect.clone();
+        battery.pause_on_battery = !effect.pause_on_battery;
+        assert_eq!(effect.edit_label(&battery), Some(BATTERY_LABEL));
+        assert_eq!(battery.edit_label(&effect), Some(BATTERY_LABEL));
+        battery.refraction = 12;
+        assert_eq!(effect.edit_label(&battery), None);
+    }
+}
+
+#[test]
+fn glass_scene_recreates_textures_when_the_renderer_changes() {
+    if std::env::var_os("HALCYON_RAIN_GPU_TEST").is_none() {
+        return;
+    }
+    let scene = gpu::Scene::new(crate::desktop::wallpaper::media::Pixels {
+        width: 64,
+        height: 32,
+        rgba: [52, 111, 183, 255].repeat(64 * 32),
+    });
+    scene.set_panes(gpu::Panes {
+        rects: vec![[0.1, 0.1, 0.8, 0.8]],
+        radius: 0.05,
+        ..Default::default()
+    });
+    let view = || -> cosmic::Element<'static, ()> {
+        cosmic::iced::widget::Shader::new(gpu::Program {
+            scene: scene.clone(),
+            preferences: Preferences {
+                enabled: true,
+                effect: Effect::Lens,
+                glass: Some(Glass::default().preset(GlassMode::Prism)),
+                ..Default::default()
+            },
+            fixed_time: Some(0.),
+            running: false,
+            fade: Default::default(),
+        })
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .into()
+    };
+    // Keep the scene alive across both a new renderer at the same size
+    // and a new renderer with different field dimensions.
+    let mut reference = None;
+    for width in [128., 128., 160.] {
+        let mut ui = crate::native_test::Native::with_backend(Size::new(width, 76.), "wgpu");
+        let frame = ui.render(view(), &cosmic::Theme::dark());
+        assert!(frame.chunks_exact(4).any(|p| p[3] > 0));
+        assert_eq!(frame, ui.render(view(), &cosmic::Theme::dark()));
+        if width == 128. {
+            assert_eq!(reference.get_or_insert_with(|| frame.clone()), &frame);
+        }
+    }
 }
 
 #[test]
@@ -1349,6 +1404,15 @@ fn rain_held_still_while_hidden_resumes_where_it_stopped() {
 
 #[test]
 fn crystal_keeps_music_and_focus_aligned_on_light_and_dark_wallpaper() {
+    paired_widget_glass(GlassMode::Crystal);
+}
+
+#[test]
+fn prism_keeps_music_and_focus_aligned_on_light_and_dark_wallpaper() {
+    paired_widget_glass(GlassMode::Prism);
+}
+
+fn paired_widget_glass(mode: GlassMode) {
     if std::env::var_os("HALCYON_RAIN_GPU_TEST").is_none() {
         return;
     }
@@ -1364,7 +1428,7 @@ fn crystal_keeps_music_and_focus_aligned_on_light_and_dark_wallpaper() {
     config.rain.enabled = true;
     config.rain.effect = Effect::Lens;
     config.rain.refraction = 80;
-    config.rain.glass = Some(Glass::default().preset(GlassMode::Crystal));
+    config.rain.glass = Some(Glass::default().preset(mode));
     let now = std::time::Instant::now();
     let (feed, player) = cards::recipe::paused_sample();
     let timer = focus::Session::default();
@@ -1391,7 +1455,8 @@ fn crystal_keeps_music_and_focus_aligned_on_light_and_dark_wallpaper() {
                 cosmic::iced::Point::ORIGIN,
             );
         }
-        single.capture(music([520., 164.]), &theme, "music-with-artwork");
+        let title = if mode == GlassMode::Crystal { "music-with-artwork" } else { "music-with-prism" };
+        single.capture(music([520., 164.]), &theme, title);
     }
     for (name, file) in [
         ("dark", "halcyon-workbench.jpg"),
@@ -1478,7 +1543,7 @@ fn crystal_keeps_music_and_focus_aligned_on_light_and_dark_wallpaper() {
             changed > 75,
             "{name} wallpaper refraction changed {changed} pixels"
         );
-        ui.capture(view(80, true), &theme, &format!("crystal-{name}"));
+        ui.capture(view(80, true), &theme, &format!("{}-{name}", mode.title().to_lowercase()));
     }
 }
 
@@ -1569,6 +1634,81 @@ fn crystal_reflects_and_bends_a_wallpaper_stripe_at_each_display_scale() {
             (shift - shifts[0]).abs() < 1.,
             "inconsistent logical displacements {shifts:?}"
         );
+    }
+}
+
+#[test]
+fn prism_bends_a_neutral_edge_without_a_color_cast_on_the_face() {
+    if std::env::var_os("HALCYON_RAIN_GPU_TEST").is_none() {
+        return;
+    }
+    let (width, height) = (320, 192);
+    let wallpaper = image::RgbaImage::from_fn(width, height, |x, y| {
+        let gray = if y > x + 44 { 206 } else { 36 };
+        image::Rgba([gray, gray, gray, 255])
+    });
+    let scene = gpu::Scene::new(crate::desktop::wallpaper::media::Pixels {
+        width,
+        height,
+        rgba: wallpaper.into_raw(),
+    });
+    let pane = gpu::Panes {
+        rects: vec![[48. / 320., 32. / 192., 224. / 320., 128. / 192.]],
+        radius: 20. / 192.,
+        theme_accent: [146; 3],
+        ..Default::default()
+    };
+    let glass = Glass {
+        tint: 0,
+        blur: 0,
+        frost: 0,
+        ..Glass::default().preset(GlassMode::Prism)
+    };
+    let view = |refraction, time| -> cosmic::Element<'_, ()> {
+        cosmic::iced::widget::Shader::new(gpu::Program {
+            scene: scene.clone(),
+            preferences: Preferences {
+                enabled: true, effect: Effect::Lens, glass: Some(glass),
+                widget_glass: true, refraction, ..Default::default()
+            },
+            fixed_time: Some(time),
+            running: false,
+            fade: Default::default(),
+        }).width(Length::Fill).height(Length::Fill).into()
+    };
+    let mut ui = crate::native_test::Native::with_backend(Size::new(320., 192.), "wgpu");
+    let theme = cosmic::Theme::dark();
+    for scale in [1., 1.5, 2.] {
+        scene.set_panes(pane.clone());
+        let flat = ui.render_scaled(view(0, 0.), &theme, scale);
+        let bent = ui.render_scaled(view(100, 0.), &theme, scale);
+        scene.set_panes(gpu::Panes { pointer: Some([0.32, 0.28]), ..pane.clone() });
+        let idle = ui.render_scaled(view(100, 14.), &theme, scale);
+        assert!(idle == bent, "a settled Prism pane should not react to the clock or pointer");
+        let stride = (320. * scale) as usize;
+        let mut separated = 0;
+        let mut changed = 0;
+        for (i, (a, b)) in flat.chunks_exact(4).zip(bent.chunks_exact(4)).enumerate() {
+            let x = (i % stride) as f64 / scale;
+            let y = (i / stride) as f64 / scale;
+            if x < 47. || y < 31. || x > 273. || y > 161. || (x < 51. && y < 35.) {
+                assert_eq!(a, b, "changed outside the rounded pane at {x}, {y}");
+            }
+            if (80.0..240.).contains(&x) && (65.0..127.).contains(&y) {
+                assert_eq!(a, b, "bent the flat face at {x}, {y}");
+                assert!(b[0].abs_diff(b[2]) <= 1);
+            }
+            if (49.0..65.).contains(&x) && (78.0..135.).contains(&y) {
+                separated += usize::from(b[0].abs_diff(b[2]) > 10);
+                changed += usize::from(b[1].abs_diff(a[1]) > 20);
+            }
+        }
+        assert!(changed > 40 && separated > 5, "at {scale}x: {changed} moved, {separated} split");
+        scene.set_panes(gpu::Panes { light_face: true, ..pane.clone() });
+        let light = ui.render_scaled(view(100, 0.), &theme, scale);
+        let middle = ((96. * scale) as usize * stride + (160. * scale) as usize) * 4;
+        assert!(light[middle] > bent[middle] + 32, "dark type needs a brighter backing");
+        assert_eq!(light[..stride * 4], bent[..stride * 4]);
     }
 }
 
@@ -1767,6 +1907,58 @@ fn widget_glass_refracts_only_inside_rounded_panes() {
         &first[pixel(width * 3 / 4)..][..3]
     );
     ui.capture(mixed(false), &theme, "linked-glass-finishes");
+
+    // Smoked and polished share all numeric controls. A change in the
+    // optical model alone must still ease through intermediate pixels.
+    {
+        use crate::widget_style::transition::{Look, enter};
+        let mut cfg = config.clone();
+        cfg.rain.enabled = true;
+        cfg.rain.effect = Effect::Lens;
+        cfg.rain.widget_glass = true;
+        cfg.rain.refraction = 85;
+        cfg.rain.glass = Some(polished.preset(super::GlassMode::Smoked));
+        let smoked = Look::read(&cfg);
+        cfg.rain.glass = Some(polished);
+        let clear = Look::read(&cfg);
+        scene.set_panes(gpu::Panes {
+            owners: vec![(crate::drawer::Widget::Messages, height as f32)],
+            theme_accent: cfg.widget_theme_accent(),
+            ..panes.clone()
+        });
+        let middle = smoked.between(&clear, 0.5);
+        let mut frames = Vec::new();
+        for (frame, name) in [(&smoked, "smoked"), (&middle, "half"), (&clear, "polished")] {
+            scene.set_transition(Some(frame));
+            let _scope = enter(frame);
+            let pixels = ui.render(custom(polished, false), &theme);
+            assert_eq!(&pixels[..4], &dry[..4]);
+            frames.push(pixels);
+            ui.capture(custom(polished, true), &theme, &format!("glass-transition-{name}"));
+        }
+        let moving = frames[0].chunks_exact(4)
+            .zip(frames[1].chunks_exact(4)).zip(frames[2].chunks_exact(4))
+            .filter(|((a, mid), b)| a != mid && mid != b && a != b)
+            .count();
+        assert!(moving > 1_000, "only {moving} pixels changed gradually");
+        scene.set_transition(None);
+        let settled = ui.render(custom(polished, false), &theme);
+        assert!(frames[2] == settled, "final frame must reproduce the normal glass");
+        // The fourth channel is a lens weight, including intermediate frames.
+        // Keep all numeric controls fixed to catch a switched integer mode.
+        let prism = Glass { mode: GlassMode::Prism, ..polished };
+        cfg.rain.glass = Some(prism);
+        let end = Look::read(&cfg);
+        let half = clear.between(&end, 0.5);
+        assert_eq!(half.for_widget(crate::drawer::Widget::Messages).weights, [0., 0.5, 0., 0.5]);
+        scene.set_transition(Some(&half));
+        let mixed = ui.render(custom(prism, false), &theme);
+        scene.set_transition(Some(&end));
+        let last = ui.render(custom(prism, false), &theme);
+        scene.set_transition(None);
+        assert!(last == ui.render(custom(prism, false), &theme));
+        assert!(mixed != settled && mixed != last);
+    }
     scene.set_panes(panes.clone());
     let clear = ui.render(custom(polished, false), &theme);
     for variant in [
@@ -1892,5 +2084,153 @@ fn local_finish_preserves_weather_outside_the_music_pane() {
             inside > 2000,
             "{effect:?} should visibly frost the selected area: {inside}"
         );
+    }
+}
+
+/// Regenerate the effect picker from the same shader as the live preview.
+/// Capture at twice the typical display size with settings chosen to make
+/// the effect legible even when the chooser is only 100 pixels wide.
+#[test]
+#[ignore = "maintainer capture of the bundled Weather effects examples"]
+fn capture_weather_stills() {
+    use cosmic::iced::widget::{Shader, Stack};
+    use cosmic::widget::image as picture;
+    let root = std::path::PathBuf::from(std::env::var_os("HALCYON_WEATHER_STILLS").unwrap());
+    std::fs::create_dir_all(&root).unwrap();
+    let (w, h) = (264, 112);
+    let pixels = image::open(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/assets/looks/evening-wallpaper.jpg"
+    ))
+    .unwrap()
+    .resize_to_fill(w, h, image::imageops::FilterType::Lanczos3)
+    .into_rgba8();
+    let photo = picture::Handle::from_rgba(w, h, pixels.clone().into_raw());
+    let scene = gpu::Scene::new(crate::desktop::wallpaper::media::Pixels {
+        width: w,
+        height: h,
+        rgba: pixels.into_raw(),
+    });
+    let (w, h) = (w as f32, h as f32);
+    let mut ui = crate::native_test::Native::with_backend(Size::new(w, h), "wgpu");
+    for (name, effect) in [
+        ("none", None),
+        ("rain", Some(Effect::Rain)),
+        ("snow", Some(Effect::Snow)),
+        ("fog", Some(Effect::Fog)),
+        ("clouds", Some(Effect::Clouds)),
+        ("lens", Some(Effect::Lens)),
+    ] {
+        let mut view = Stack::<(), cosmic::Theme, cosmic::Renderer>::new()
+            .push(picture(photo.clone()).width(w).height(h));
+        if let Some(effect) = effect {
+            let mut p = Preferences {
+                enabled: true,
+                effect,
+                intensity: 94,
+                trails: 85,
+                size: 75,
+                mist: 40,
+                refraction: 90,
+                ..Default::default()
+            };
+            p.snow.density = 90;
+            p.snow.size = 76;
+            p.snow.opacity = 96;
+            p.fog.opacity = 86;
+            p.fog.height = 75;
+            p.clouds.coverage = 57;
+            p.clouds.softness = 38;
+            p.clouds.strength = 95;
+            p.validate().unwrap();
+            if effect == Effect::Lens {
+                scene.set_panes(gpu::Panes {
+                    rects: vec![[0.18, 0.12, 0.64, 0.76]],
+                    radius: 0.19,
+                    ..gpu::Panes::for_theme(&crate::config::Config::default())
+                });
+            }
+            let shader = Shader::new(gpu::Program {
+                scene: scene.clone(),
+                preferences: p,
+                running: false,
+                fixed_time: Some(6.),
+                fade: Default::default(),
+            });
+            view = view.push(shader.width(w).height(h));
+        }
+        let pixels = ui.render(view.width(w).height(h).into(), &cosmic::Theme::dark());
+        let frame = image::RgbaImage::from_raw(w as u32, h as u32, pixels).unwrap();
+        assert!(frame.pixels().all(|pixel| pixel[3] == 255));
+        let file = std::fs::File::create(root.join(format!("effect-{name}.jpg"))).unwrap();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(file, 94)
+            .encode_image(&image::DynamicImage::ImageRgba8(frame).into_rgb8())
+            .unwrap();
+    }
+}
+
+/// Regenerate the small Widget glass examples with the real pane renderer.
+/// Set HALCYON_GLASS_STILLS to an output directory and run this ignored test.
+/// The picker only draws these stills. One live shader stays on the large preview.
+#[test]
+#[ignore = "maintainer capture of the bundled Widget glass examples"]
+fn capture_glass_stills() {
+    use cosmic::iced::widget::{Shader, Stack};
+    use cosmic::widget::{container, image as picture};
+    let root = std::path::PathBuf::from(std::env::var_os("HALCYON_GLASS_STILLS").unwrap());
+    std::fs::create_dir_all(&root).unwrap();
+    let (w, h) = (216, 104);
+    let pixels = image::open(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/assets/wallpapers/halcyon-ridge.png"
+    ))
+    .unwrap()
+    .resize_to_fill(w, h, image::imageops::FilterType::Lanczos3)
+    .into_rgba8();
+    let photo = picture::Handle::from_rgba(w, h, pixels.clone().into_raw());
+    let scene = gpu::Scene::new(crate::desktop::wallpaper::media::Pixels {
+        width: w,
+        height: h,
+        rgba: pixels.into_raw(),
+    });
+    let (w, h) = (w as f32, h as f32);
+    let (cw, ch) = (154., 76.);
+    let mut ui = crate::native_test::Native::with_backend(Size::new(w, h), "wgpu");
+    let mut config = crate::config::Config::default();
+    config.appearance.family = Some(crate::desktop_theme::Family::DarkGlass);
+    config.appearance.opacity = 24;
+    config.appearance.corner_radius = 19;
+    config.rain.enabled = true;
+    config.rain.effect = Effect::Lens;
+    for mode in std::iter::once(None).chain(GlassMode::ALL.map(Some)) {
+        config.rain.glass = mode.map(|m| Glass::default().preset(m));
+        let _preview = crate::widget_style::for_glass_preview(config.rain.glass);
+        scene.set_panes(gpu::Panes {
+            rects: vec![[(w - cw) / (2. * w), (h - ch) / (2. * h), cw / w, ch / h]],
+            radius: crate::widget_style::corner_radius(&config) / h,
+            ..gpu::Panes::for_theme(&config)
+        });
+        let shader = Shader::new(gpu::Program {
+            scene: scene.clone(),
+            preferences: config.rain.clone(),
+            running: false,
+            fixed_time: Some(0.),
+            fade: Default::default(),
+        });
+        let card = crate::tools::cards::frame::<()>(cosmic::widget::space().into(), &config, ch);
+        let view = Stack::new()
+            .push(picture(photo.clone()).width(w).height(h))
+            .push(shader.width(w).height(h))
+            .push(container(container(card).width(cw)).center_x(w).center_y(h))
+            .width(w)
+            .height(h);
+        let pixels = ui.render(view.into(), &cosmic::Theme::dark());
+        let frame = image::RgbaImage::from_raw(w as u32, h as u32, pixels).unwrap();
+        assert!(frame.pixels().all(|pixel| pixel[3] == 255));
+        let name = mode.map_or("Classic", GlassMode::title).to_lowercase();
+        let file = std::fs::File::create(root.join(format!("glass-{name}.jpg"))).unwrap();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(file, 94)
+            .encode_image(&image::DynamicImage::ImageRgba8(frame).into_rgb8())
+            .unwrap();
     }
 }

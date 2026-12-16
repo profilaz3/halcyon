@@ -11,6 +11,7 @@ mod motion;
 mod notifications;
 mod outputs;
 mod palette;
+pub(crate) mod playground;
 pub(crate) mod popups;
 pub mod preferences;
 mod quiet;
@@ -39,7 +40,7 @@ pub use renderer::choose as choose_renderer;
 /// Reading width shared by all expanded cards, independent of the panel slot.
 const WIDTH: f32 = 380.;
 const HEIGHT: f32 = 128.;
-const COMPACT_WIDTH: f32 = 220.;
+pub(crate) const COMPACT_WIDTH: f32 = 220.;
 const COMPACT_HEIGHT: f32 = 32.;
 /// Other activities shown as icons beside the title, at most.
 const OVERVIEW: usize = 3;
@@ -571,82 +572,7 @@ impl Application for Applet {
         &mut self.core
     }
     fn init(core: Core, _: ()) -> (Self, Task<Message>) {
-        let now = Instant::now();
-        let supported = core.applet.anchor == cosmic::applet::cosmic_panel_config::PanelAnchor::Top;
-        (
-            Self {
-                core,
-                popup: None,
-                motion: motion::Motion::new(now),
-                snapshot: Snapshot::default(),
-                art: None,
-                commands: None,
-                kind: Kind::Idle,
-                held: false,
-                hover_deadline: None,
-                hover_cap: now,
-                leave_deadline: None,
-                hovered: false,
-                next_clock: now,
-                priority_deadline: None,
-                now_ms: chrono::Utc::now().timestamp_millis(),
-                problem: None,
-                supported,
-                active: false,
-                panel_frame: host::Frame::default(),
-                starting: false,
-                start_deadline: None,
-                start_error: None,
-                popup_entered: false,
-                hover_block: None,
-                format_24h: read_24h(),
-                chooser: false,
-                from_activities: None,
-                host_reveals: false,
-                reveal_deadline: None,
-                last_reveal: None,
-                observed: false,
-                seen_meeting: None,
-                paused_key: None,
-                paused_until: None,
-                music_sampled: now,
-                dismissed_calendar: None,
-                selected_source: None,
-                system_deadlines: Vec::new(),
-                promote_popup: None,
-                notes: Vec::new(),
-                notes_ready: false,
-                popups: None,
-                popup_holder: Default::default(),
-                pending: Vec::new(),
-                pending_at: None,
-                batch: Vec::new(),
-                dnd_wish: None,
-                revealed: false,
-                list: false,
-                popup_extra: 0.,
-                open_slot: None,
-                recent: Vec::new(),
-                recent_open: false,
-                list_from: 0,
-                muted: 0,
-                open_group: None,
-                hover_row: None,
-                keyed: false,
-                expanded: None,
-                fits: Default::default(),
-                menu: None,
-                rules_wish: None,
-                cleared: None,
-                expiry_at: None,
-                ui: live::Ui::default(),
-                devices: devices::Island::default(),
-                shelf: shelf::Shelf::load(),
-                updated: None,
-                restart_at: None,
-            },
-            Task::none(),
-        )
+        (Self::initial(core, read_24h(), shelf::Shelf::load()), Task::none())
     }
     fn style(&self) -> Option<cosmic::iced::theme::Style> {
         Some(cosmic::applet::style())
@@ -743,6 +669,82 @@ impl Application for Applet {
     }
 }
 impl Applet {
+    /// The playground supplies an empty shelf and never starts the applet.
+    fn initial(core: Core, format_24h: bool, shelf: shelf::Shelf) -> Self {
+        let now = Instant::now();
+        let supported = core.applet.anchor == cosmic::applet::cosmic_panel_config::PanelAnchor::Top;
+        Self {
+            core,
+            popup: None,
+            motion: motion::Motion::new(now),
+            snapshot: Snapshot::default(),
+            art: None,
+            commands: None,
+            kind: Kind::Idle,
+            held: false,
+            hover_deadline: None,
+            hover_cap: now,
+            leave_deadline: None,
+            hovered: false,
+            next_clock: now,
+            priority_deadline: None,
+            now_ms: chrono::Utc::now().timestamp_millis(),
+            problem: None,
+            supported,
+            active: false,
+            panel_frame: host::Frame::default(),
+            starting: false,
+            start_deadline: None,
+            start_error: None,
+            popup_entered: false,
+            hover_block: None,
+            format_24h,
+            chooser: false,
+            from_activities: None,
+            host_reveals: false,
+            reveal_deadline: None,
+            last_reveal: None,
+            observed: false,
+            seen_meeting: None,
+            paused_key: None,
+            paused_until: None,
+            music_sampled: now,
+            dismissed_calendar: None,
+            selected_source: None,
+            system_deadlines: Vec::new(),
+            promote_popup: None,
+            notes: Vec::new(),
+            notes_ready: false,
+            popups: None,
+            popup_holder: Default::default(),
+            pending: Vec::new(),
+            pending_at: None,
+            batch: Vec::new(),
+            dnd_wish: None,
+            revealed: false,
+            list: false,
+            popup_extra: 0.,
+            open_slot: None,
+            recent: Vec::new(),
+            recent_open: false,
+            list_from: 0,
+            muted: 0,
+            open_group: None,
+            hover_row: None,
+            keyed: false,
+            expanded: None,
+            fits: Default::default(),
+            menu: None,
+            rules_wish: None,
+            cleared: None,
+            expiry_at: None,
+            ui: live::Ui::default(),
+            devices: devices::Island::default(),
+            shelf,
+            updated: None,
+            restart_at: None,
+        }
+    }
     /// Decodes a new artwork thumbnail; the same picture is never decoded twice.
     fn keep_art(&mut self) {
         match &self.snapshot.music_art {
@@ -2839,6 +2841,9 @@ impl Applet {
         }
     }
     fn capsule(&self, popup: bool) -> Element<'_, Message> {
+        self.capsule_view(popup, false)
+    }
+    fn capsule_view(&self, popup: bool, embedded: bool) -> Element<'_, Message> {
         let palette = self.palette();
         let p = if popup { self.motion.value } else { 0. };
         let live = self.live();
@@ -3400,6 +3405,7 @@ impl Applet {
         };
         let extra = if popup { self.popup_extra } else { 0. };
         surface::Surface {
+            embedded,
             palette,
             frame: self.frame(),
             slot_width: self.slot_width(),

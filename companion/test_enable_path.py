@@ -7,8 +7,88 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
+import refresh
 from bundle_contract import canonical
 from test_generation_contract import bundle_fixture
+
+
+class StockLogin(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.home = Path(temporary.name)
+        self.bin = self.home / '.local/bin'
+        self.profile = self.home / '.profile'
+        self.shell = self.home / '.bashrc'
+        files = {self.profile: b'login fixture', self.shell: b'bash fixture'}
+        for path, value in files.items():
+            path.write_bytes(value)
+            path.chmod(0o644)
+        identities = {p.name: (len(b), hashlib.sha256(b).hexdigest()) for p, b in files.items()}
+        self.system = dict(ID='pop', VERSION_ID='26.04')
+        for change in (
+            patch.object(refresh, '_POP_LOGIN_FILES', identities),
+            patch('runtime_compatibility.os_release', return_value=self.system),
+            patch.dict(os.environ, HOME=str(self.home), PATH='/usr/bin:/bin',
+                       SHELL='/bin/bash', XDG_CURRENT_DESKTOP='COSMIC'),
+        ):
+            change.start()
+            self.addCleanup(change.stop)
+
+    def assert_blocked(self):
+        with self.assertRaisesRegex(ValueError, 'PATH must put'):
+            refresh.require_selector_path(self.home)
+
+    def test_directory_created_by_staging_is_visible_at_next_stock_login(self):
+        for release in ('24.04', '26.04'):
+            self.system['VERSION_ID'] = release
+            refresh.require_selector_path(self.home)
+            self.assertFalse(self.bin.exists())
+            self.assertEqual(os.environ['PATH'], '/usr/bin:/bin')
+        self.bin.mkdir(parents=True)
+        refresh.require_selector_path(self.home)
+        self.assertFalse(any(self.bin.iterdir()))
+        (self.bin / 'other-tool').touch()
+        self.assert_blocked()
+
+    def test_custom_login_and_nonregular_profiles_are_left_alone(self):
+        for name in ('.bash_login', '.bash_profile'):
+            override = self.home / name
+            override.touch()
+            self.assert_blocked()
+            override.unlink()
+        for path in (self.profile, self.shell):
+            original = path.read_bytes()
+            path.write_bytes(b'x' * len(original))
+            self.assert_blocked()
+            self.assertEqual(path.read_bytes(), b'x' * len(original))
+            path.unlink()
+            os.mkfifo(path)
+            self.assert_blocked()
+            path.unlink()
+            other = self.home / 'elsewhere'
+            other.write_bytes(original)
+            path.symlink_to(other)
+            self.assert_blocked()
+            path.unlink()
+            other.rename(path)
+            path.chmod(0o666)
+            self.assert_blocked()
+            path.chmod(0o644)
+        self.assertFalse(self.bin.exists())
+
+    def test_unrecognized_session_and_reversed_order_still_require_normal_path(self):
+        for name, value in [('SHELL', '/bin/zsh'), ('XDG_CURRENT_DESKTOP', 'other'),
+                            ('PATH', '/usr/bin:' + str(self.bin)), ('PATH', '/bin')]:
+            with self.subTest(name=name, value=value), patch.dict(os.environ, {name: value}):
+                self.assert_blocked()
+        self.system['ID'] = 'fedora'
+        self.assert_blocked()
+        self.system.update(ID='pop', VERSION_ID='unrecognized')
+        self.assert_blocked()
+        with patch.dict(os.environ, PATH=str(self.bin) + ':/usr/bin'):
+            refresh.require_selector_path(self.home)
 
 
 class EnablePath(unittest.TestCase):

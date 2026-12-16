@@ -216,9 +216,9 @@ fn blocked(store: &DesktopStore) -> Option<Ran> {
             "Automatic switching is off in preview mode.".into(),
         ));
     }
-    match store.pending_recovery() {
-        Ok(None) => None,
-        Ok(Some(_)) => Some(Ran::Failed(
+    match store.switch_needs_recovery() {
+        Ok(false) => None,
+        Ok(true) => Some(Ran::Failed(
             "An interrupted change needs a decision on the Looks page first.".into(),
         )),
         Err(error) => Some(Ran::Failed(error.to_string())),

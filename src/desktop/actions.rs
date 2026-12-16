@@ -210,8 +210,15 @@ fn action_label(patch: &DesktopPatch, owner: Owner, fallback: &str) -> String {
         .keys()
         .filter(|key| !matches!(super::appearance::ThemeVariant::of(key), Some((_, false))))
         .collect();
-    if input.len() == 1 && owner == Owner::DockPanel {
-        let key = input[0];
+    // A 1.12 override and its legacy mirror describe one control. Keep
+    // the two bars distinct even when both happen to change the same key.
+    if owner == Owner::DockPanel
+        && let Some(&key) = input.first()
+        && input.iter().skip(1).all(|other| {
+            let bit = override_for_native(key);
+            bit != 0 && bit == override_for_native(other)
+        })
+    {
         let bar = if key.namespace().ends_with(".Dock") {
             "Dock"
         } else {
@@ -221,9 +228,9 @@ fn action_label(patch: &DesktopPatch, owner: Owner, fallback: &str) -> String {
             "opacity" => Some("opacity"),
             "anchor" => Some("position"),
             "size" => Some("size"),
-            "padding" => Some("padding"),
+            "padding" | "padding_override" => Some("padding"),
             "spacing" => Some("spacing"),
-            "border_radius" => Some("corners"),
+            "border_radius" | "border_radius_override" => Some("corners"),
             // Other keys (Floating, Shape, …) take the control's name below.
             _ => None,
         };
@@ -270,8 +277,8 @@ pub fn override_for_native(key: &super::ConfigKey) -> u64 {
     if let Some(start) = bar {
         return match key.key() {
             "opacity" => 1 << start,
-            "border_radius" => 1 << (start + 1),
-            "padding" => 1 << (start + 2),
+            "border_radius" | "border_radius_override" => 1 << (start + 1),
+            "padding" | "padding_override" => 1 << (start + 2),
             "spacing" => 1 << (start + 3),
             "background" => 1 << (start + 4),
             _ => 0,

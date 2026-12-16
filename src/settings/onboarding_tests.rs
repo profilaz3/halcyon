@@ -97,6 +97,52 @@ fn opening_setup_preserves_its_calling_page_and_section() {
 }
 
 #[test]
+fn kept_setup_has_one_visible_resume_action_at_compact_height() {
+    if child("kept_setup_has_one_visible_resume_action_at_compact_height") {
+        return;
+    }
+    let size = Size::new(820., 552.);
+    for page in [
+        Page::Home,
+        Page::Overview,
+        Page::General,
+        Page::Changes,
+        Page::PendingChanges,
+    ] {
+        let (mut app, _) = Settings::init(Core::default(), page);
+        let mut native = Native::new(size);
+        let _ = app.update(Message::Resized(size));
+        let _ = app.update(Message::OpenWizard);
+        let _ = app.update(Message::Wizard(wizard::Message::Start));
+        let _ = app.update(Message::Wizard(wizard::Message::KeepForLater));
+        assert!(app.wizard.is_none() && app.setup_kept);
+        let (shown, hidden) = match page {
+            Page::General => ("settings-resume", "setup-resume"),
+            Page::Changes | Page::PendingChanges => {
+                assert!(
+                    native
+                        .text_all(app.settings_view(), "Nothing waiting")
+                        .is_empty()
+                );
+                ("resume-Setup choices", "settings-resume")
+            }
+            _ => ("setup-resume", "settings-resume"),
+        };
+        let action = native.bounds(app.settings_view(), shown);
+        assert!(
+            action.y >= 0. && action.y + action.height <= size.height,
+            "{page:?} {action:?}"
+        );
+        assert!(
+            native.try_bounds(app.settings_view(), hidden).is_none(),
+            "{page:?}"
+        );
+        click(&mut app, &mut native, shown);
+        assert_eq!(app.wizard.as_ref().unwrap().step, wizard::Step::Look);
+    }
+}
+
+#[test]
 fn fresh_user_home_offers_setup_once_and_says_when_widgets_are_stopped() {
     if child("fresh_user_home_offers_setup_once_and_says_when_widgets_are_stopped") {
         return;
@@ -108,6 +154,7 @@ fn fresh_user_home_offers_setup_once_and_says_when_widgets_are_stopped() {
         app.calendar.connection = crate::calendar::Connection::default();
         app.calendar.client_ready = false;
         let _ = app.update(Message::Service(Ok(ServiceState {
+            standalone: false,
             running: true,
             startup: false,
         })));
@@ -146,6 +193,7 @@ fn fresh_user_home_offers_setup_once_and_says_when_widgets_are_stopped() {
 
         // The setup card offers both actions together when widgets are stopped.
         let _ = app.update(Message::Service(Ok(ServiceState {
+            standalone: false,
             running: false,
             startup: false,
         })));
@@ -191,6 +239,7 @@ fn fresh_user_home_offers_setup_once_and_says_when_widgets_are_stopped() {
         assert!(!Config::load().onboarded);
         assert!(app.needs_setup());
         let _ = app.update(Message::Service(Ok(ServiceState {
+            standalone: false,
             running: true,
             startup: false,
         })));
@@ -236,6 +285,7 @@ fn fresh_user_home_offers_setup_once_and_says_when_widgets_are_stopped() {
             "Opening and cancelling the layout editor must preserve saved preferences"
         );
         assert!(!Config::load().setup_dismissed);
+        native.text_bounds(app.settings_view(), "Hide reminder");
         click(&mut app, &mut native, "setup-dismiss");
         assert!(!app.needs_setup());
         assert!(Config::load().setup_dismissed);
@@ -255,6 +305,17 @@ fn fresh_user_home_offers_setup_once_and_says_when_widgets_are_stopped() {
                 .try_bounds(app.settings_view(), "updated-whats-new")
                 .is_none()
         );
+        // Dismissing the reminder must not strand someone who later
+        // starts their widgets and wants to go through setup after all.
+        let _ = app.update(Message::Page(Page::Overview));
+        assert!(!app.widgets_stopped());
+        native.text_bounds(app.settings_view(), "Open guided setup");
+        native.bounds(app.settings_view(), "guided-setup");
+        click(&mut app, &mut native, "widgets-setup");
+        assert!(app.wizard.is_some());
+        click(&mut app, &mut native, "wizard-leave");
+        assert_eq!(app.page, Page::Overview);
+        assert!(Config::load().setup_dismissed);
         let _ = app.update(Message::SetupDismissed(false));
         assert!(app.needs_setup());
         click(&mut app, &mut native, "setup-open");
@@ -300,6 +361,7 @@ fn starting_widgets_reads_the_service_again_and_clears_the_banner() {
         let (mut app, _) = Settings::init(Core::default(), page);
         let _ = app.update(Message::Resized(size));
         let _ = app.update(Message::Service(Ok(ServiceState {
+            standalone: false,
             running: false,
             startup: false,
         })));
@@ -321,6 +383,7 @@ fn starting_widgets_reads_the_service_again_and_clears_the_banner() {
             .collect();
         assert_eq!(read.len(), 1, "{page:?}");
         let _ = app.update(Message::Service(Ok(ServiceState {
+            standalone: false,
             running: true,
             startup: false,
         })));
@@ -473,6 +536,7 @@ fn upgrade_home_names_whats_new_since_the_last_version_seen() {
         let (mut app, _) = Settings::init(Core::default(), Page::Overview);
         app.calendar.connection = crate::calendar::Connection::default();
         let _ = app.update(Message::Service(Ok(ServiceState {
+            standalone: false,
             running: true,
             startup: false,
         })));
@@ -485,6 +549,7 @@ fn upgrade_home_names_whats_new_since_the_last_version_seen() {
         let mut native = Native::new(size);
         for running in [false, true] {
             let _ = app.update(Message::Service(Ok(ServiceState {
+                standalone: false,
                 running,
                 startup: false,
             })));
@@ -691,6 +756,7 @@ fn arrange_widgets_opens_the_desktop_editor_and_falls_back_to_settings() {
         let (mut app, _) = Settings::init(Core::default(), Page::Overview);
         let _ = app.update(Message::Resized(size));
         let _ = app.update(Message::Service(Ok(ServiceState {
+            standalone: false,
             running: true,
             startup: false,
         })));
@@ -721,6 +787,7 @@ fn arrange_widgets_opens_the_desktop_editor_and_falls_back_to_settings() {
         click(&mut app, &mut native, "canvas-cancel");
         // With widgets stopped, search opens the working editor immediately.
         let _ = app.update(Message::Service(Ok(ServiceState {
+            standalone: false,
             running: false,
             startup: false,
         })));
@@ -728,6 +795,7 @@ fn arrange_widgets_opens_the_desktop_editor_and_falls_back_to_settings() {
         assert!(app.canvas.is_some() && !app.busy);
         let _ = app.update(Message::Canvas(canvas::Message::Cancel));
         let _ = app.update(Message::Service(Ok(ServiceState {
+            standalone: false,
             running: true,
             startup: false,
         })));

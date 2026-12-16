@@ -41,15 +41,11 @@ impl Settings {
                 row
             })
         };
-        // Still in beta: said once, beside its heading.
-        let heading = row::with_children(vec![
-            label("Show in the island", 16., FG),
-            pill("Beta", MUTED),
-        ])
-        .spacing(8)
-        .align_y(Alignment::Center);
-        let mut controls = cosmic::widget::column::with_children([heading.into()]).spacing(12);
-        controls = controls
+        let options = |title: &'static str| {
+            cosmic::widget::column::with_children([label(title,16.,FG)])
+                .width(Length::Fill).spacing(10)
+        };
+        let sources = options("Show in the island")
             .push(toggle(
                 "Playing media",
                 "The song or video playing now, with its controls.",
@@ -71,6 +67,14 @@ impl Settings {
                 p.calendar,
                 false,
             ))
+            .push(toggle(
+                "File shelf",
+                "Keeps files you drop on the island, ready to drag into an app.",
+                "shelf",
+                p.shelf,
+                false,
+            ));
+        let mut controls = options("Notification privacy")
             .push(toggle(
                 "Notifications",
                 "Desktop notifications, listed in the island.",
@@ -109,7 +113,8 @@ impl Settings {
                 ))
                 .push(self.activity_app_rules());
         }
-        controls = controls.push(toggle(
+        let alerts = controls;
+        let mut controls = options("Devices and system").push(toggle(
             "System activities",
             "Changes on this computer, chosen below.",
             "system",
@@ -194,7 +199,8 @@ impl Settings {
                 controls = controls.push(toggle(name, description, key, on, true));
             }
         }
-        controls = controls.push(toggle(
+        let system = controls;
+        let mut controls = options("Opening and appearance").push(toggle(
             "Open on hover",
             "Open the island when your pointer rests over it. Clicking always opens it.",
             "open_on_hover",
@@ -206,13 +212,6 @@ impl Settings {
             "Opens by itself for a few seconds when something new happens.",
             "reveals",
             p.reveals,
-            false,
-        ));
-        controls = controls.push(toggle(
-            "File shelf",
-            "Keeps files you drop on the island, ready to drag into an app.",
-            "shelf",
-            p.shelf,
             false,
         ));
         controls = controls.push(slot(
@@ -251,7 +250,23 @@ impl Settings {
                 ),
             ),
         ));
-        container(controls).id("activity-preferences").into()
+        let cards: [Element<'_, Message>; 4] = [sources, controls, alerts, system].map(|options| {
+            container(options)
+                .width(Length::Fill)
+                .padding([14, 12])
+                .class(cosmic::theme::Container::Card)
+                .into()
+        });
+        let layout = if self.content_width() >= 918. {
+            let [sources, behavior, alerts, system] = cards;
+            column::with_children(vec![
+                row::with_children(vec![sources,behavior]).spacing(12).into(),
+                row::with_children(vec![alerts,system]).spacing(12).into(),
+            ])
+        } else {
+            column::with_children(Vec::from(cards))
+        };
+        container(layout.spacing(12)).id("activity-preferences").into()
     }
     /// What each click and key does on the island, checked against its
     /// handlers: hovering and a click open it, right-click and a swipe
@@ -322,25 +337,19 @@ impl Settings {
         (draft.kind() == PanelKind::Panel
             && draft.anchor().known() == Some(&crate::desktop::panels::Anchor::Top)
             && editor.catalog.known(crate::activity_island::APPLET_ID)
-            && !Region::ALL.iter().any(|r| {
-                regions
-                    .list(*r)
-                    .iter()
-                    .any(|id| id == crate::activity_island::APPLET_ID)
-            }))
+            && !regions.contains(crate::activity_island::APPLET_ID))
         .then(|| {
-            split(
-                detail_state(
-                    "Activity island",
-                    "Beta · System, music and meetings in the middle of the panel",
-                ),
-                (if self.page == Page::ActivityIsland { button::suggested("Add Activity island") } else { button::text("Add Activity island") })
-                    .id("panel-add-activity".into())
-                    .on_press_maybe((!self.native_busy && !editor.drag.active()).then_some(edit(
-                        Edit::Add(Region::Center, crate::activity_island::APPLET_ID.into()),
-                    )))
-                    .into(),
+            (if self.page == Page::ActivityIsland {
+                button::suggested("Add Activity island")
+            } else {
+                button::text("Add Activity island")
+            })
+            .id("panel-add-activity".into())
+            .on_press_maybe(
+                (!self.native_busy && !editor.drag.active())
+                    .then_some(edit(Edit::ActivityApplet(true))),
             )
+            .into()
         })
     }
 
@@ -399,7 +408,13 @@ impl Settings {
         };
         let mut blocks: Vec<Element<'_, Message>> = Vec::new();
         if let Some(add) = self.add_activity_island(draft, &regions) {
-            blocks.push(add);
+            blocks.push(split(
+                detail_state(
+                    "Activity island",
+                    "Beta · System, music and meetings in the middle of the panel",
+                ),
+                add,
+            ));
         }
         // Drop targets never appear or disappear when a drag starts, so the
         // layout cannot shift under the pointer: a region's header inserts at

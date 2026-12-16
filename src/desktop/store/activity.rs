@@ -51,6 +51,7 @@ impl Detail {
             );
         }
         let unit = match self.setting.as_str() {
+            "Bar padding" if self.after == "Default" => "",
             "Bar spacing" | "Bar padding" | "Bar margin" | "Widget corners" => " px",
             "Clock scale" | "Widget opacity" => "%",
             _ => "",
@@ -224,7 +225,8 @@ pub const WIDGET_GROUPS: &[&str] = &[
     "Activity",
     "Time of day",
     "Widget style",
-    "Widget glass",
+    crate::rain::GLASS_LABEL,
+    crate::rain::BATTERY_LABEL,
     "Wallpaper effects",
     "Widget arrangement",
     "Dock and panel style",
@@ -266,7 +268,7 @@ pub fn widget_group(pointer: &str) -> Option<&'static str> {
         "music" => "Music",
         "notes" => "Notes",
         "focus" => "Focus",
-        "project_roots" | "project_open_command" | "project_resume_enabled" | "project_resume_editor" => "Projects",
+        "project_roots" | "project_open_command" | "project_open_commands" | "project_resume_enabled" | "project_resume_editor" => "Projects",
         "recipes" => "Recipes",
         "activity_island" => "Activity",
         "moments" => "Time of day",
@@ -312,14 +314,23 @@ const SETTINGS: &[&str] = &[
 ];
 impl Summary {
     pub fn title(&self) -> String {
+        self.describe(true)
+    }
+
+    /// Changes shows the affected areas beside the time and cause.
+    pub fn headline(&self) -> String {
+        self.describe(false)
+    }
+
+    fn describe(&self, include_areas: bool) -> String {
         if self.action == Action::Undone {
             if let ([one], Some(Owner::Preferences)) =
                 (self.widgets.as_slice(), Owner::parse(&self.owner))
             {
                 return format!("Undid a change to {one}");
             }
-            if self.is_widget_glass() {
-                return "Undid a change to Widget glass".into();
+            if let Some(label) = self.effect_setting() {
+                return format!("Undid a change to {label}");
             }
             return "Undid a desktop change".into();
         }
@@ -356,7 +367,7 @@ impl Summary {
             Some(Owner::DesktopIcons) => "Changed desktop icons",
             _ => "Changed widget settings",
         };
-        if matches!(owner, Some(Owner::Profile | Owner::Recovery)) {
+        if include_areas && matches!(owner, Some(Owner::Profile | Owner::Recovery)) {
             let areas = self
                 .areas
                 .iter()
@@ -403,15 +414,31 @@ impl Summary {
             .filter(|item| item.valid())
             .map(ItemChange::title)
     }
+    pub fn effect_setting(&self) -> Option<&str> {
+        if let [setting] = self.widgets.as_slice()
+            && matches!(
+                Owner::parse(&self.owner),
+                Some(Owner::Wallpaper | Owner::Preferences)
+            )
+            && matches!(
+                setting.as_str(),
+                crate::rain::GLASS_LABEL | crate::rain::BATTERY_LABEL
+            )
+        {
+            Some(setting)
+        } else {
+            None
+        }
+    }
     pub fn is_widget_glass(&self) -> bool {
-        matches!(Owner::parse(&self.owner), Some(Owner::Wallpaper | Owner::Preferences))
-            && self.widgets.len() == 1
-            && self.widgets[0] == "Widget glass"
+        self.effect_setting() == Some(crate::rain::GLASS_LABEL)
     }
     /// The one or two widget setting groups a widget change touched.
     pub fn widget_names(&self) -> Option<String> {
-        if self.is_widget_glass() && self.action == Action::Changed {
-            return Some("Widget glass".into());
+        if self.action == Action::Changed
+            && let Some(label) = self.effect_setting()
+        {
+            return Some(label.to_owned());
         }
         if self.action != Action::Changed
             || self.cause == Cause::WallpaperColors
@@ -457,7 +484,16 @@ fn scalar(value: Option<&serde_json::Value>) -> Option<String> {
         _ => None,
     }
 }
-fn native_scalar(value: Option<&String>) -> Option<String> {
+fn native_scalar(key: &str, value: Option<&str>) -> Option<String> {
+    if key == "padding_override"
+        && let Some(value) = value
+    {
+        let px = super::RawValue::parse(value)
+            .ok()?
+            .decode::<Option<u32>>()
+            .ok()?;
+        return Some(px.map_or_else(|| "Default".into(), |n| n.to_string()));
+    }
     match value {
         None => Some("Default".into()),
         Some(v) => {
@@ -466,7 +502,7 @@ fn native_scalar(value: Option<&String>) -> Option<String> {
             } else if v == "false" {
                 Some("Off".into())
             } else {
-                safe_scalar(v).then(|| v.clone())
+                safe_scalar(v).then(|| v.to_owned())
             }
         }
     }
@@ -531,7 +567,7 @@ fn native_setting(namespace: &str, key: &str) -> Option<&'static str> {
     if namespace.starts_with("com.system76.CosmicPanel.") {
         match key {
             "spacing" => Some("Bar spacing"),
-            "padding" => Some("Bar padding"),
+            "padding" | "padding_override" => Some("Bar padding"),
             "margin" => Some("Bar margin"),
             "opacity" => Some("Bar opacity"),
             _ => None,
@@ -606,8 +642,8 @@ pub(super) fn native_conflict(
     conflict_line(
         native_setting(namespace, key),
         page,
-        native_scalar(current.map(str::to_string).as_ref()),
-        native_scalar(previous.map(str::to_string).as_ref()),
+        native_scalar(key, current),
+        native_scalar(key, previous),
     )
 }
 /// A widget setting changed since the change being undone.
@@ -646,11 +682,21 @@ pub(super) fn summarize(file: &UndoFile, display: bool) -> Summary {
         if !areas.contains(&area.to_string()) {
             areas.push(area.to_string());
         }
+        // The old padding field mirrors the new one for the bundled host.
+        // One intent belongs on a single line in Changes.
+        if e.key == "padding"
+            && file
+                .entries
+                .iter()
+                .any(|v| v.namespace == e.namespace && v.key == "padding_override")
+        {
+            continue;
+        }
         let name = native_setting(&e.namespace, &e.key);
         if let Some(name) = name
             && let (Some(before), Some(after)) = (
-                native_scalar(e.before.as_ref()),
-                native_scalar(e.after.as_ref()),
+                native_scalar(&e.key, e.before.as_deref()),
+                native_scalar(&e.key, e.after.as_deref()),
             )
         {
             details.push(Detail {
@@ -677,22 +723,24 @@ pub(super) fn summarize(file: &UndoFile, display: bool) -> Summary {
         if !fields.is_empty() || file.entries.is_empty() {
             areas.push("Widgets".into());
         }
-        let glass_only = matches!(Owner::parse(&file.owner), Some(Owner::Wallpaper | Owner::Preferences))
+        let effect = if matches!(Owner::parse(&file.owner), Some(Owner::Wallpaper | Owner::Preferences))
             && file.entries.is_empty()
             && fields.len() == 1
             && fields[0].pointer == "/rain"
-            && {
-                let field = fields[0];
-                let prefs = |value: Option<&serde_json::Value>| match value {
-                    None => Some(crate::rain::Preferences::default()),
-                    Some(v) => serde_json::from_value::<crate::rain::Preferences>(v.clone()).ok(),
-                };
-                prefs(field.before.as_ref())
-                    .zip(prefs(field.after.as_ref()))
-                    .is_some_and(|(before, after)| before.glass_edit_to(&after))
+        {
+            let field = fields[0];
+            let prefs = |value: Option<&serde_json::Value>| match value {
+                None => Some(crate::rain::Preferences::default()),
+                Some(v) => serde_json::from_value::<crate::rain::Preferences>(v.clone()).ok(),
             };
-        if glass_only {
-            widgets.push("Widget glass".into());
+            prefs(field.before.as_ref())
+                .zip(prefs(field.after.as_ref()))
+                .and_then(|(before, after)| before.edit_label(&after))
+        } else {
+            None
+        };
+        if let Some(label) = effect {
+            widgets.push(label.into());
         } else {
             for group in WIDGET_GROUPS {
                 if fields

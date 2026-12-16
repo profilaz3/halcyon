@@ -52,7 +52,7 @@ impl Settings {
                         "accessibility-readability".into(),
                     ),
                     self.link_row(
-                        "Fonts and icons",
+                        "Colors & typography",
                         "Text and icons across your desktop",
                         Message::Page(Page::DesktopAppearance),
                         "accessibility-fonts".into(),

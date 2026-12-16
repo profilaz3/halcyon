@@ -19,6 +19,9 @@ use std::collections::BTreeMap;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MenuPick {
     Interact,
+    ProjectFiles,
+    ProjectPath,
+    ResumeProject,
     Finish(super::finish_menu::Edit),
     /// Check the widget's source again now.
     Refresh,
@@ -29,11 +32,15 @@ pub enum MenuPick {
     Hide,
 }
 
+/// Keep both the target and the visible actions stable during a refresh.
+pub(super) struct MenuCheckout {
+    path: String,
+    reader: bool,
+    files: bool,
+    resume: bool,
+}
+
 pub(super) const MENU_WIDTH: u32 = 220;
-/// The most the right column budgets for the Projects list; more scrolls.
-const PROJECTS_ROOM: f32 = 300.;
-/// Weather before a city is chosen: its title and one short link.
-const WEATHER_EMPTY: f32 = 96.;
 const MENU_ROW: u32 = 36;
 const MENU_PADDING: u32 = 6;
 
@@ -362,6 +369,9 @@ impl Cards {
         )
     }
     pub(super) fn explicit_size(&self, widget: Widget) -> Option<[f32; 2]> {
+        if let Some(size) = motion::size(widget) {
+            return Some(size);
+        }
         let sizes = if self.layout_editor.active {
             &self.layout_editor.sizes
         } else {
@@ -449,27 +459,17 @@ impl Cards {
     /// the Projects list scrolls, and Weather before a city is chosen has
     /// one short link, so those give up room first.
     fn column_card(&self, widget: Widget) -> drawer::ColumnCard {
-        let (wanted, least) = match widget {
-            Widget::Devbox => {
-                let natural = self.devbox_natural_height();
-                (natural, natural)
-            }
-            Widget::Projects => {
-                let wanted = self.projects_natural_height().min(PROJECTS_ROOM);
-                (wanted, wanted.min(drawer::PROJECTS_LEAST))
-            }
-            Widget::Weather => {
-                let wanted = crate::widget_presentation::WEATHER_SIZE[1];
-                let empty = self.config.location.is_none() && self.config.recipes.weather.is_none();
-                (wanted, if empty { WEATHER_EMPTY } else { wanted })
-            }
-            _ => (0., 0.),
+        let height = match widget {
+            Widget::Devbox => self.devbox_natural_height(),
+            Widget::Projects => self.projects_natural_height(),
+            Widget::Weather => crate::widget_presentation::WEATHER_SIZE[1],
+            _ => 0.,
         };
-        drawer::ColumnCard {
+        drawer::ColumnCard::automatic(
             widget,
-            wanted,
-            least,
-        }
+            height,
+            self.config.location.is_none() && self.config.recipes.weather.is_none(),
+        )
     }
     pub(super) fn default_position(&self, widget: Widget) -> [f32; 2] {
         let size = self.widget_size(widget);
@@ -618,23 +618,27 @@ impl Cards {
                 if !self.config.widget_visible(widget) || !self.widget_available(widget) {
                     return Vec::new();
                 }
-                self.config
-                    .recipes
-                    .clock
-                    .as_ref()
-                    .and_then(|r| {
-                        let r = super::recipe::shown(r, &self.config);
-                        super::recipe::action_rect(&r, self.widget_size(widget))
-                    })
-                    .map(|r| [r[0] + m.round() as u32, r[1] + m.round() as u32, r[2], r[3]])
-                    .into_iter()
-                    .collect()
+                let size = self.widget_size(widget);
+                let mut zones = Vec::new();
+                if let Some(recipe) = &self.config.recipes.clock {
+                    let shown = super::recipe::shown(recipe, &self.config);
+                    if self.config.clock.click_through {
+                        zones.extend(super::recipe::action_rect(&shown, size));
+                    } else {
+                        zones.extend(crate::widget_presentation::input_rect([0., 0.], size, size));
+                    }
+                } else if !self.config.clock.click_through {
+                    let frame = super::clock::Presentation::new(&self.config)
+                        .frame(self.clock_at.naive_local(), size);
+                    zones.extend(frame.menu_zone());
+                }
+                zones.into_iter().map(|[x, y, w, h]| [x + mi, y + mi, w, h]).collect()
             }
-            Widget::Glance => self
-                .glance_input_rects()
-                .into_iter()
-                .map(|r| [r[0] + m.round() as u32, r[1] + m.round() as u32, r[2], r[3]])
-                .collect(),
+            Widget::Glance => {
+                let mut zones = self.glance_input_rects();
+                zones.extend(self.glance_clock_menu_zone());
+                zones.into_iter().map(|[x, y, w, h]| [x + mi, y + mi, w, h]).collect()
+            }
             _ if self.custom_layout() => {
                 if self.config.widget_visible(widget) && self.widget_available(widget) {
                     let size = self.widget_size(widget);
@@ -797,6 +801,7 @@ impl Cards {
     /// every widget's size and place in it.
     pub(crate) fn layout_snapshot(&self) -> crate::layout_state::Snapshot {
         crate::layout_state::Snapshot {
+            estimated: false,
             monitors: self
                 .displays
                 .outputs()
@@ -836,20 +841,70 @@ impl Cards {
             screen: self.screen_size,
             widgets: Widget::ALL
                 .into_iter()
-                .map(|widget| crate::layout_state::WidgetGeometry {
-                    natural_size: Some(self.automatic_size(widget)),
-                    key: widget.key().into(),
-                    size: self.widget_size(widget),
-                    natural_height: if widget == Widget::Glance {
-                        Some(self.glance_automatic_height())
-                    } else {
-                        self.content_height(widget)
-                    },
-                    position: self.placed_position(widget),
+                .map(|widget| {
+                    let position = self.placed_position(widget);
+                    crate::layout_state::WidgetGeometry {
+                        presence: self.presence(widget, position),
+                        natural_size: Some(self.automatic_size(widget)),
+                        key: widget.key().into(),
+                        size: self.widget_size(widget),
+                        natural_height: if widget == Widget::Glance {
+                            Some(self.glance_automatic_height())
+                        } else {
+                            self.content_height(widget)
+                        },
+                        position,
+                    }
                 })
                 .collect(),
             output: None,
         }
+    }
+    fn presence(&self, widget: Widget, position: [f32; 2]) -> Option<crate::layout_state::Presence> {
+        use crate::layout_state::Presence;
+        if !self.config.widget_visible(widget) {
+            None
+        } else if !self.widget_available(widget) {
+            Some(Presence::DisplayUnavailable)
+        } else if widget == Widget::Music && !self.tool_shown(widget) {
+            Some(Presence::WaitingForMusic)
+        } else if position == OFF_DESKTOP {
+            Some(Presence::NoRoom)
+        } else if self.source_needs_setup(widget) {
+            Some(Presence::NeedsSetup)
+        } else {
+            Some(Presence::Shown)
+        }
+    }
+    pub(super) fn source_needs_setup(&self, widget: Widget) -> bool {
+        use crate::messages::State;
+        match widget {
+            Widget::Messages => matches!(self.tools.messages,
+                State::NoService | State::Stopped | State::NoPhone | State::NoSms { .. }),
+            Widget::Markets => matches!(self.tools.markets.problem, Some(crate::markets::Problem::Setup)),
+            Widget::Folder => self.tools.folder.problem.is_some()
+                && self.config.folder.path.as_ref() == Some(&self.tools.folder.source),
+            _ => false,
+        }
+    }
+    /// Publish a single bit of provider readiness only when it changes.
+    /// Phone identifiers, paths and market symbols stay out of the snapshot.
+    pub(super) fn publish_setup_change(&self, widget: Widget, before: bool) -> Task<Message> {
+        if self.config.widget_visible(widget) && self.source_needs_setup(widget) != before {
+            self.publish_widget_layout()
+        } else {
+            Task::none()
+        }
+    }
+    pub(super) fn publish_widget_layout(&self) -> Task<Message> {
+        if !self.output_known || self.selected_output.is_none() {
+            return Task::none();
+        }
+        let snapshot = self.layout_snapshot();
+        let generation = crate::layout_state::next_generation();
+        cosmic::iced::Task::future(async move {
+            crate::layout_state::publish(&snapshot, generation);
+        }).discard()
     }
     pub(super) fn sync_widget_surfaces(&mut self) -> Task<Message> {
         if !self.output_known || self.selected_output.is_none() {
@@ -858,12 +913,7 @@ impl Cards {
         if let Some(config) = self.seed_glance_position() {
             return self.apply_config(config);
         }
-        let snapshot = self.layout_snapshot();
-        let generation = crate::layout_state::next_generation();
-        let publish = cosmic::iced::Task::future(async move {
-            crate::layout_state::publish(&snapshot, generation);
-        })
-        .discard();
+        let publish = self.publish_widget_layout();
         // The pinned layer-shell Size action corrupts the renderer's height.
         // Keep stable surfaces for ordinary edits; recreate only on real size
         // or layout-mode changes, using the correct initial protocol geometry.
@@ -1082,8 +1132,32 @@ impl Cards {
         self.replace_arrange_surface()
     }
 
-    /// Picks the widget a widget page's Move or resize asked for, once the
-    /// editor is open. One that isn't being arranged is left unpicked.
+    /// Use the same widget and display limits as a manual resize.
+    pub(super) fn quick_size(&self, widget: Widget, preset: super::finish_menu::Size) -> Option<[f32; 2]> {
+        use super::finish_menu::Size;
+        let minimum = crate::layout::minimum_size(widget);
+        let size = match preset {
+            Size::Small => minimum,
+            Size::Medium => [minimum[0] + 76., minimum[1] + 66.],
+            Size::Large => [minimum[0] + 196., minimum[1] + 166.],
+            _ => return None,
+        };
+        Some(crate::layout::fitted_size(widget, size, self.widget_screen(widget),
+            self.config.markets.height_limit()))
+    }
+    pub(super) fn arrange_from_menu(&mut self, widget: Widget, preset: super::finish_menu::Size) -> Task<Message> {
+        let display = self.widget_output(widget)
+            .filter(|output| Some(&output.handle) != self.selected_output.as_ref().map(|o| &o.handle))
+            .and_then(|output| self.displays.key(output));
+        self.pending_pin = None;
+        self.arrange_pick = Some((widget, preset));
+        match display {
+            Some(display) => self.arrange_on_display(display),
+            None => self.arrange(),
+        }
+    }
+
+    /// Apply the requested move or size only after the correct output is ready.
     pub(super) fn apply_arrange_pick(&mut self) {
         if !self.layout_editor.active {
             return;
@@ -1104,11 +1178,28 @@ impl Cards {
                 ),
             ));
         }
-        if let Some(widget) = self.arrange_pick.take()
+        if let Some((widget, preset)) = self.arrange_pick.take()
             && self.arranging_widget(widget)
         {
+            use super::finish_menu::Size;
+            let placement = self.moves_allowed().then(|| self.arrange_boxes());
             self.layout_editor.adding = false;
             self.layout_editor.selected = Some(widget);
+            self.layout_editor.resize_mode = preset != Size::Move;
+            if preset == Size::Auto {
+                self.layout_automatic();
+                self.commit_arrange();
+            } else if let Some(size) = self.quick_size(widget, preset) {
+                let before = self.layout_editor.state();
+                let at = self.position_from(widget, &self.layout_editor.draft);
+                let point = crate::layout::clamp(at, size, self.screen_size);
+                self.layout_editor.sizes.insert(widget.key().into(), size);
+                self.layout_editor.draft.insert(widget.key().into(),
+                    crate::layout_state::encode_position(widget, point, size, self.screen_size));
+                self.layout_editor.remember(before);
+                self.commit_arrange();
+            }
+            self.after_layout_change(placement);
         }
     }
 
@@ -1970,7 +2061,11 @@ impl Cards {
         let mut surface = SctkLayerSurfaceSettings {
             id,
             output: self.widget_layer_output(widget),
-            layer: Layer::Bottom,
+            layer: if self.pin_highlight.is_some_and(|(w, _)| self.surface_of(w) == id) {
+                Layer::Top
+            } else {
+                Layer::Bottom
+            },
             keyboard_interactivity: KeyboardInteractivity::None,
             anchor: Anchor::TOP | Anchor::LEFT,
             exclusive_zone: 0,
@@ -2147,6 +2242,12 @@ impl Cards {
         if self.layout_editor.active {
             return card;
         }
+        // This boundary is shared by individual surfaces and fixed columns.
+        let card = if self.pin_highlight.is_some_and(|(pinned, _)| pinned == widget) {
+            self.pin_outline(card)
+        } else {
+            card
+        };
         mouse_area(card)
             .on_right_press(Message::WidgetMenu(widget))
             .into()
@@ -2161,24 +2262,32 @@ impl Cards {
             self.ids[1]
         }
     }
-    pub(super) fn open_widget_menu(&mut self, widget: Widget) -> Task<Message> {
+    pub(super) fn open_widget_menu(&mut self, widget: Widget, path: Option<String>) -> Task<Message> {
         let close = self.close_widget_menu();
         let fallback = self.surface_of(widget);
+        let reader = self.reading_window.filter(|(_, w)| *w == widget && path.is_some());
         let (parent, at) = match POINTER.lock().ok().and_then(|pointer| *pointer) {
-            Some((id, at)) if self.ids.contains(&id) => (id, at),
+            Some((id, at)) if id == fallback || reader == Some((id, widget)) => (id, at),
             _ => (fallback, Point::new(16., 16.)),
         };
+        self.menu_checkout = path.map(|path| MenuCheckout {
+            reader: reader == Some((parent, widget)),
+            files: !self.checkout_command(&path).is_empty(),
+            resume: self.config.project_resume_enabled,
+            path,
+        });
         let id = window::Id::unique();
         self.menu = Some((id, widget));
-        let rows = 3 + u32::from(widget == Widget::Music)
-            + u32::from(self.can_interact_with_tool(widget))
-            + u32::from(self.can_refresh(widget))
-            + self.menu_displays(widget).len() as u32;
-        let height = MENU_ROW * rows + MENU_PADDING * 2;
+        let rows = self.widget_menu_items(widget).len() as u32;
+        // Keep one grabbed surface. Changing the protocol size requires
+        // xdg_popup.reposition (v3) and disconnects a client on v1/v2.
+        // Only the visible menu receives input inside this footprint.
+        let height = (MENU_ROW * rows + MENU_PADDING * 2).max(finish_menu::HEIGHT);
+        let width = finish_menu::WIDTH.max(MENU_WIDTH);
         let mut positioner = SctkPositioner {
-            size: Some((MENU_WIDTH, height)),
+            size: Some((width, height)),
             size_limits: cosmic::iced::Limits::NONE
-                .width(MENU_WIDTH as f32)
+                .width(width as f32)
                 .height(height as f32),
             anchor_rect: cosmic::iced::Rectangle {
                 x: at.x as i32,
@@ -2191,19 +2300,41 @@ impl Cards {
             // Slide, then flip, to stay on screen near the pointer.
             constraint_adjustment: 15,
             offset: (0, 0),
-            reactive: true,
+            reactive: false,
         };
-        if widget == Widget::Music && parent == fallback {
-            // Keep the player visible while choosing a finish. Resizing the existing
-            // popup then preserves its anchor, keyboard focus and pointer grab.
+        if parent == fallback {
+            // Choose the side with enough space for the editor, so its compact
+            // menu stays adjacent even when the widget is on the right.
             let [w, h] = self.widget_size(widget);
             let (margin, _) = self.shadow_px();
-            positioner.anchor_rect = cosmic::iced::Rectangle {
-                x: margin, y: margin, width: w as i32, height: h as i32,
+            let beside = widget == Widget::Clock || widget.floating() || self.custom_layout();
+            let (y, height) = if beside {
+                (margin, h as i32)
+            } else {
+                // For a column, stay level with the card that was clicked.
+                (at.y as i32, 1)
             };
-            positioner.anchor = PopupAnchor::Right;
-            positioner.gravity = Gravity::Right;
-            positioner.offset = (5, 0);
+            positioner.anchor_rect = cosmic::iced::Rectangle {
+                x: margin, y, width: w as i32, height,
+            };
+            let left = if beside {
+                let [x, _] = self.placed_position(widget);
+                let room = self.widget_screen(widget)[0] - x - w;
+                room < width as f32 + 8. && x > room
+            } else {
+                widget != Widget::Calendar
+            };
+            if left {
+                positioner.anchor = PopupAnchor::Left;
+                positioner.gravity = Gravity::Left;
+                positioner.offset = (-8, 0);
+                self.finish_menu.align = Some(Alignment::End);
+            } else {
+                positioner.anchor = PopupAnchor::Right;
+                positioner.gravity = Gravity::Right;
+                positioner.offset = (8, 0);
+                self.finish_menu.align = Some(Alignment::Start);
+            }
             positioner.constraint_adjustment = 7;
         }
         let popup = get_popup(SctkPopupSettings {
@@ -2264,14 +2395,27 @@ impl Cards {
             .iter()
             .filter_map(|output| {
                 let name = output.name()?;
-                (Some(name) != here && self.displays.unique(name).is_some())
-                    .then(|| (name.to_string(), output.display_name()))
+                if Some(name) == here || self.displays.unique(name).is_none() {
+                    return None;
+                }
+                let title = output.display_name();
+                // Two monitors may report the same model. The connector is
+                // shorter and unambiguous in the compact menu in that case.
+                let label = if title.chars().count() > 16
+                    || outputs.iter().any(|o| o.name() != Some(name) && o.display_name() == title)
+                {
+                    name.to_owned()
+                } else {
+                    title
+                };
+                Some((name.to_owned(), label))
             })
             .take(3)
             .collect()
     }
     pub(super) fn close_widget_menu(&mut self) -> Task<Message> {
         self.finish_menu.close();
+        self.menu_checkout = None;
         match self.menu.take() {
             Some((id, _)) => destroy_popup(id),
             None => Task::none(),
@@ -2282,11 +2426,20 @@ impl Cards {
             return Task::none();
         };
         if let MenuPick::Finish(edit) = pick {
-            return self.edit_music_finish(widget, edit);
+            return self.edit_widget(widget, edit);
         }
+        let checkout = self.menu_checkout.take();
         let close = self.close_widget_menu();
         let next = self.update(match pick {
             MenuPick::Finish(_) => unreachable!(),
+            MenuPick::ProjectFiles | MenuPick::ProjectPath | MenuPick::ResumeProject => {
+                let Some(target) = checkout else { return close };
+                match pick {
+                    MenuPick::ProjectFiles => Message::Open(target.path),
+                    MenuPick::ProjectPath => Message::CopyPath(target.path.into()),
+                    _ => Message::ResumeCheckout(target.path),
+                }
+            }
             MenuPick::Interact => return close.chain(self.interact_with_tool(widget)),
             MenuPick::Refresh => {
                 self.refresh_now(widget);
@@ -2317,16 +2470,37 @@ impl Cards {
         Task::batch([close, next])
     }
     pub(super) fn widget_menu_view(&self, widget: Widget) -> Element<'_, Message> {
-        if self.finish_menu.open && widget == Widget::Music {
-            return self.music_finish_view();
-        }
+        // The transparent margin acts like a click outside the popup.
+        // A press on blank space within the panel must keep editing open.
+        let close = Message::WidgetMenuPick(MenuPick::Finish(finish_menu::Edit::Done));
+        let dismiss = mouse_area(cosmic::widget::space().width(Length::Fill).height(Length::Fill))
+            .on_press(close.clone())
+            .on_right_press(close);
+        let panel = if self.finish_menu.open {
+            container(self.widget_edit_view(widget))
+                .width(finish_menu::WIDTH as f32)
+                .height(self.edit_height(widget) as f32)
+        } else {
+            container(self.widget_menu_choices(widget))
+                .width(MENU_WIDTH as f32)
+        };
+        let anchored = self.finish_menu.align.is_some() && !self.finish_menu.open;
+        let visible = container(opaque(panel))
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .align_x(self.finish_menu.align.unwrap_or(Alignment::Start))
+            .align_y(if anchored { Alignment::Center } else { Alignment::Start });
+        stack([dismiss.into(), visible.into()]).into()
+    }
+    fn widget_menu_choices(&self, widget: Widget) -> Element<'_, Message> {
         let item = |label: String, id: &'static str, pick: MenuPick| -> Element<'_, Message> {
             cosmic::widget::button::custom(
-                container(text::body(label))
+                container(text::body(label.clone()))
                     .height(Length::Fill)
                     .align_y(Alignment::Center),
             )
             .id(id.into())
+            .name(label)
             .class(cosmic::theme::Button::MenuItem)
             .padding([0, 12])
             .width(Length::Fill)
@@ -2334,13 +2508,65 @@ impl Cards {
             .on_press(Message::WidgetMenuPick(pick))
             .into()
         };
+        let choices = self
+            .widget_menu_items(widget)
+            .into_iter()
+            .map(|(name, id, pick)| item(name, id, pick));
+        container(column::with_children(choices))
+            .id(finish_menu::SCOPE)
+            .padding(MENU_PADDING as u16)
+            .width(Length::Fill)
+            .height(Length::Shrink)
+            .class(cosmic::theme::Container::Dropdown)
+            .into()
+    }
+    fn widget_menu_items(&self, widget: Widget) -> Vec<(String, &'static str, MenuPick)> {
         let (settings, hide) = widget_menu_labels(widget);
         let mut choices = Vec::new();
-        if widget == Widget::Music {
-            choices.push(item("Edit finish…".into(), "widget-menu-finish", MenuPick::Finish(super::finish_menu::Edit::Open)));
+        if let Some(checkout) = &self.menu_checkout {
+            if checkout.resume {
+                choices.push((
+                    "Resume work".into(),
+                    "project-menu-resume",
+                    MenuPick::ResumeProject,
+                ));
+            }
+            if checkout.files {
+                choices.push((
+                    "Open in Files".into(),
+                    "project-menu-files",
+                    MenuPick::ProjectFiles,
+                ));
+            }
+            choices.push((
+                "Copy path".into(),
+                "project-menu-path",
+                MenuPick::ProjectPath,
+            ));
+            if checkout.reader {
+                choices.push((settings, "widget-menu-settings", MenuPick::Settings));
+                return choices;
+            }
         }
+        if self.can_interact_with_tool(widget) {
+            let label = if self.has_reading(widget) {
+                "Open full reading"
+            } else {
+                "Use widget controls"
+            };
+            choices.push((label.into(), "widget-menu-interact", MenuPick::Interact));
+        }
+        choices.push((
+            "Edit widget…".into(),
+            "widget-menu-edit",
+            MenuPick::Finish(super::finish_menu::Edit::Open),
+        ));
         if self.can_refresh(widget) {
-            choices.push(item("Refresh now".into(), "widget-menu-refresh", MenuPick::Refresh));
+            choices.push((
+                "Refresh now".into(),
+                "widget-menu-refresh",
+                MenuPick::Refresh,
+            ));
         }
         for (index, (_, title)) in self.menu_displays(widget).into_iter().enumerate() {
             const IDS: [&str; 3] = [
@@ -2348,31 +2574,22 @@ impl Cards {
                 "widget-menu-display-1",
                 "widget-menu-display-2",
             ];
-            choices.push(item(
+            choices.push((
                 format!("Move to {title}"),
                 IDS[index.min(2)],
                 MenuPick::Display(index),
             ));
         }
         choices.extend([
-            item(settings, "widget-menu-settings", MenuPick::Settings),
-            item(
+            (settings, "widget-menu-settings", MenuPick::Settings),
+            (
                 "Arrange widgets".into(),
                 "widget-menu-arrange",
                 MenuPick::Arrange,
             ),
-            item(hide, "widget-menu-hide", MenuPick::Hide),
+            (hide, "widget-menu-hide", MenuPick::Hide),
         ]);
-        if self.can_interact_with_tool(widget) {
-            let label = if self.has_reading(widget) { "Open full reading" } else { "Use widget controls" };
-            choices.insert(0, item(label.into(), "widget-menu-interact", MenuPick::Interact));
-        }
-        container(column::with_children(choices))
-        .padding(MENU_PADDING as u16)
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .class(cosmic::theme::Container::Dropdown)
-        .into()
+        choices
     }
     pub(super) fn widget_face(&self, widget: Widget) -> Element<'_, Message> {
         match widget {
@@ -2397,14 +2614,6 @@ impl Cards {
             return empty_surface();
         }
         let card = self.widget_face(widget);
-        let card = if self
-            .pin_highlight
-            .is_some_and(|(pinned, _)| pinned == widget)
-        {
-            self.pin_outline(card)
-        } else {
-            card
-        };
         let card = if self.interacting_tool == Some(widget) {
             container(card).id("tool-controls").into()
         } else {
@@ -2419,6 +2628,58 @@ impl Cards {
             card
         }
     }
+    fn arrange_box(&self, widget: Widget) -> motion::BoxOnScreen {
+        motion::BoxOnScreen {
+            size: self.widget_size(widget),
+            at: self.arrange_origin(widget, self.position_from(widget, &self.layout_editor.draft)),
+        }
+    }
+
+    fn arrange_boxes(&self) -> motion::Positions {
+        let mut boxes = [None; Widget::ALL.len()];
+        for w in Widget::ALL {
+            if self.arranging_widget(w) {
+                boxes[w as usize] = Some(self.arrange_box(w));
+            }
+        }
+        boxes
+    }
+
+    fn moves_allowed(&self) -> bool {
+        self.layout_editor.active && self.system_animations && self.config.settings_animations
+            && !self.layout_editor.aside && self.layout_editor.pinning.is_none()
+    }
+
+    pub(super) fn before_layout_change(&self, message: &Message) -> Option<motion::Positions> {
+        if !self.moves_allowed() {
+            return None;
+        }
+        let message = match message {
+            Message::SurfaceMessage(epoch, msg) if *epoch == self.display_generation => &**msg,
+            Message::SurfaceInput(id, msg) if self.ids.contains(id) => &**msg,
+            msg => msg,
+        };
+        let changed = matches!(message, Message::LayoutResize(_) | Message::LayoutAutomatic
+            | Message::LayoutUndo | Message::LayoutKey(..) | Message::LayoutDefaults
+            | Message::LayoutCancelDrag | Message::LayoutShow(..))
+            || (self.layout_editor.drag.is_some() && matches!(message,
+                Message::Pointer(_, mouse::Event::ButtonReleased(_) | mouse::Event::CursorLeft)));
+        changed.then(|| self.arrange_boxes())
+    }
+
+    pub(super) fn after_layout_change(&mut self, before: Option<motion::Positions>) {
+        // Dragging follows the pointer directly. Only discrete changes,
+        // including collision corrections on drop, should ease into place.
+        if before.is_none() && !self.motion.placement.active() {
+            return;
+        }
+        if !self.moves_allowed() || self.layout_editor.drag.is_some() {
+            self.motion.placement.stop_moving();
+        } else if let Some(before) = before {
+            self.motion.placement.move_cards(before, self.arrange_boxes(), Instant::now());
+        }
+    }
+
     pub(super) fn layout_view(&self) -> Element<'_, Message> {
         if !self.layout_editor.active {
             return empty_surface();
@@ -2478,11 +2739,8 @@ impl Cards {
             if !self.arranging_widget(widget) {
                 continue;
             }
-            let size = self.widget_size(widget);
-            let at = self.arrange_origin(
-                widget,
-                self.position_from(widget, &self.layout_editor.draft),
-            );
+            let target = self.arrange_box(widget);
+            let motion::BoxOnScreen { at, size } = self.motion.placement.shown(widget).unwrap_or(target);
             let selected = self.layout_editor.selected == Some(widget);
             // Everything for one card shares a box that reaches past the
             // card on every side, so the editing chrome can sit on its edges
@@ -2499,7 +2757,8 @@ impl Cards {
                 }
                 _ => height,
             };
-            let card = container(self.individual_widget(widget))
+            let face = motion::draw_at(widget, (size != target.size).then_some(size), || self.individual_widget(widget));
+            let card = container(face)
                 .width(width.ceil() + mu as f32)
                 .height(room.ceil() + mu as f32);
             let mut card_layers = vec![
@@ -3327,6 +3586,8 @@ mod tests {
         let rects = cards.card_input_rects(Widget::Weather);
         assert_eq!(rects, vec![[mi.max(0) as u32, mi.max(0) as u32, 480, 320]]);
         assert!(rects[0][2] < 480 + mu || mu == 0);
+        assert!(!cards.card_input_rects(Widget::Clock).is_empty());
+        cards.config.clock.click_through = true;
         assert!(cards.card_input_rects(Widget::Clock).is_empty());
         // The default right column: only the band its cards fill, so the
         // rest of the full-height surface passes clicks to the tools.

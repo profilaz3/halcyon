@@ -1,0 +1,72 @@
+{
+  "appearance_only": true,
+  "format": "desktop-cards-profile",
+  "version": 8,
+  "name": "Before Themes",
+  "dock": {
+    "floating": true,
+    "margin": 4,
+    "opacity": 1.0,
+    "border_radius": 8,
+    "spacing": 0,
+    "padding": 4,
+    "background": "ThemeDefault"
+  },
+  "panel": {
+    "floating": false,
+    "margin": 0,
+    "opacity": 1.0,
+    "border_radius": 8,
+    "spacing": 0,
+    "padding": 4,
+    "background": "ThemeDefault"
+  },
+  "appearance": {
+    "light": {
+      "accent": "auto",
+      "background": "auto",
+      "primary": "auto",
+      "secondary": "auto",
+      "outline": "auto"
+    },
+    "dark": {
+      "accent": "auto",
+      "background": "auto",
+      "primary": "auto",
+      "secondary": "auto",
+      "outline": "auto"
+    }
+  },
+  "widget_style": {
+    "theme": "teal",
+    "appearance": {
+      "native_mode_palettes": 0,
+      "color_policy": null,
+      "overrides": 0,
+      "accent": null,
+      "color_source": "custom",
+      "sync_colors": true,
+      "wallpaper_colors": false,
+      "opacity": 92,
+      "corner_radius": 24,
+      "border_opacity": 20,
+      "contrast_assist": false,
+      "family": null
+    },
+    "glance": {
+      "style": "transparent",
+      "opacity": 85,
+      "font": null,
+      "clock_font": null
+    },
+    "widget_font": null,
+    "clock_font": null,
+    "materials": {
+      "shared": null,
+      "widgets": null,
+      "dock": null,
+      "panel": null
+    },
+    "material_motion": true
+  }
+}

@@ -1,13 +1,20 @@
 # Islands compatibility and immutable qualification
 
-## Supported-family startup (0.5.0; policy v4)
+## Supported-family startup
 
-Islands supports attempted startup on COSMIC **1.10 and 1.11**, including AMD,
-Intel and NVIDIA desktops. Physical hardware and COSMIC 1.10 have **not** been
-natively qualified by the recorded VM test. Support means a bounded attempt with
-native interface checks, actual child-owned IPC readiness and reliable stock
-fallback; it does not guarantee every driver or future COSMIC version works.
-Native backdrop blur remains disabled.
+The Pop!_OS policy v7 permits an Islands startup attempt on COSMIC **1.10, 1.11
+and 1.12**. The panel and session must have the same major and minor versions.
+A successful probe on a 1.12 desktop establishes that the host can load and
+bind its Wayland interfaces there. Hardware coverage and complete login tests
+remain limited to the evidence recorded below. Fedora 43 supports COSMIC 1.10
+and 1.11. Fedora 44 supports 1.11 and 1.12 with its v4 catalog. The Fedora 44
+panel passed a native probe and nested desktop checks on COSMIC 1.12.0-2.fc44
+at 100% and 150% scale. Earlier generations keep their original limits,
+including Fedora 44 v2 and v3 with 1.11 and Pop v6 with 1.12.
+Updating COSMIC alone cannot change the policy in an installed generation.
+
+Startup still requires native interface checks, actual child-owned IPC
+readiness and fallback to the stock panel. Native backdrop blur remains disabled.
 
 The explicit catalog `startup_policy` is separate from exact qualification rows.
 Panel and session must belong to the same supported family; patch/rebuild/source
@@ -48,9 +55,68 @@ worker/Settings deadlines, and never starts, replaces or kills a host.
 Packages using this family startup policy contain the validated policy without
 the historical exact-cohort records. The complete historical catalog remains in
 the repository and corresponding source archive. This avoids parsing 25 MiB of
-historical attestation on each startup/status operation; the family policy,
-native binary pins, integrity checks and deadlines are unchanged. Packages with
+historical attestation on each startup or status operation. The smaller
+catalog retains the exact policy, binary pins and integrity checks. Packages with
 the legacy exact-cohort policy retain their complete catalog.
+
+### COSMIC 1.12 desktop check
+
+The Pop!_OS 24.04 check used a private Wayland session with COSMIC 1.12,
+its background service and a 1280 × 800 virtual display. The stock dock
+moved to all four edges. With the optional panel running, choosing Islands
+grouped the top bar and Undo restored its original shape. Choosing **My
+Constellation** preserved the COSMIC theme and wallpaper files through Apply
+and Undo. This exercise used Mesa software rendering and skipped the login
+switch. Hardware rendering and login still need separate coverage.
+
+With the optional panel running, speckles appeared outside the Compact dock
+after moving it from a side to the top edge. With Settings closed, the
+installed host showed speckles on four of four moves. The stock dock and
+the Islands layout stayed clean.
+The [Islands patch](../companion/patches/0001-dock-islands.patch) now clears
+the whole Compact bar on frames already requested by the software renderer.
+It adds no timer. Hardware rendering and full-length bars keep their existing
+damage tracking. To check for stale pixels, move the Compact dock from a side
+to the top and inspect the wallpaper on either side of the icons.
+
+### Window state and native builds
+
+Maximizing a window may change contrast. It leaves both bars at their saved
+size, shape and position, even if the host starts while a window is maximized.
+To reproduce the comparison on a 1280 × 800 display, use a centered Islands
+panel, a Compact dock, rounded corners, gaps of 6 and 9 pixels, and turn
+**Keep style when maximized** off on both. Maximize a window, enter fullscreen,
+exit fullscreen and restore. Check the corners and empty margins after each
+transition. Repeat with the dock on each edge and with both bars grouped.
+
+The Pop build passed this comparison in a private COSMIC 1.12 session with
+software rendering. Fullscreen occupied the whole display. The panel and dock
+kept their original footprints on return. The normal and 150% scale checks
+also exercised Penumbra with real applets. The Fedora 43 and 44 builds passed
+the Wayland startup probe with each distribution’s own loader and libraries
+against that same compositor. This covers neither a Fedora desktop session
+nor hardware rendering. New final packages still need separate acceptance.
+
+For these three native builds, prepare the verified archive with
+`companion/build.py --prepare-only --with-penumbra` and Rust 1.93.0. Run
+`cargo vendor --locked --offline --versioned-dirs` against the prepared lock.
+Use isolated build roots with the source at `/src/panel`, vendored sources at
+`/src/vendor`, the matching Cargo source configuration in `/build/cargo` and
+the Rust toolchain at `/opt/rust`. Build on the target distribution.
+
+```sh
+cd /src/panel
+export CARGO_HOME=/build/cargo CARGO_TARGET_DIR=/build/target
+export PATH="/opt/rust/bin:/usr/bin:/bin"
+cargo build --locked --offline --release -p cosmic-panel-bin
+strip --strip-unneeded -o /build/cosmic-panel-islands /build/target/release/cosmic-panel
+sha256sum /build/cosmic-panel-islands
+```
+
+Verify the resulting binary and both source patch hashes against the
+platform policy in [runtime_compatibility.py](../companion/runtime_compatibility.py).
+Use the target distribution’s own strip tool. The Debian and Fedora tools
+can produce different bytes. Keep the RPM workflow’s original stripped ELF.
 
 ### Status and upgrades
 
@@ -674,9 +740,19 @@ independent package-owned autostart bootstrap, not on the login panel path. It n
 next login after successful staging**, possibly the second login after the
 original package upgrade. Crash markers are never cleared. New/disabled/manual
 users are never automatically enabled or converted. Unsupported XDG layouts are
-blocked, not redirected into another user's state. Production Enable checks that
-`~/.local/bin` precedes `/usr/bin` in the session PATH before creating a lock or
-journal. A failed prerequisite explains the required PATH; no shell file is edited.
+blocked, not redirected into another user's state. Before creating a lock or
+journal, Enable checks that the session searches `~/.local/bin` before `/usr/bin`.
+On a fresh Pop!_OS 24.04 or 26.04 account, the stock Bash login adds the
+directory only once it exists. With the original profile and Bash configuration,
+an absent or empty directory and no local bin entry in PATH, Halcyon can stage
+the selector for the next sign-in. It never runs or edits shell files. A reversed
+PATH, unknown profile or different shell still requires the usual search order.
+
+If the application launcher omits the login ID, the helper checks the compositor
+connected to the current Wayland display. A COSMIC session started from a tty,
+such as the Pop!_OS live desktop, must also report the COSMIC session desktop
+and be in the same user's matching systemd login scope. The helper never picks
+an arbitrary active login.
 
 Every selection change is a layer in the original checksum/mode-guarded
 installation chain. `halcyon-islands disable` unwinds these layers, then the

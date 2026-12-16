@@ -59,6 +59,15 @@ fn corners_is_one_change_for_every_surface_and_one_undo() {
     // Pill: one change sets every surface. Windows can't be pill-shaped, so
     // they turn very round.
     native_click(&mut app, &mut native, "corners-pill");
+    assert!(
+        native
+            .a11y(app.settings_view())
+            .iter()
+            .any(
+                |(role, name, _)| *role == iced_accessibility::accesskit::Role::Button
+                    && name.as_deref() == Some("Pill, selected")
+            )
+    );
     assert!(!app.error, "{:?}", app.notice);
     assert_eq!(
         surface_corners(&store),
@@ -359,11 +368,11 @@ fn corners_pages_and_searches_render_at_both_sizes() {
     };
     assert_eq!(
         first("dark"),
-        ("Mode", "Appearance › Styles and Looks".into())
+        ("Mode", "Appearance › Themes".into())
     );
     assert_eq!(
         first("corners"),
-        ("Corners", "Appearance › Styles and Looks".into())
+        ("Corners", "Appearance › Themes".into())
     );
     assert_eq!(
         first("spacing"),

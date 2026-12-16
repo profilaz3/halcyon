@@ -1,0 +1,63 @@
+{
+  "format": "desktop-cards-profile",
+  "version": 26,
+  "name": "Sunwake",
+  "description": "Apricot dawn, coral details and warm frosted glass.",
+  "dock": {
+    "background": "Light",
+    "opacity": 0.82
+  },
+  "panel": {
+    "background": "Light",
+    "opacity": 0.87
+  },
+  "wallpaper": {
+    "background": {
+      "source": { "bundled": "sunwake" },
+      "fit": "fill"
+    }
+  },
+  "widget_style": {
+    "theme": "amber",
+    "appearance": {
+      "family": "pastel",
+      "accent": [168, 52, 22],
+      "color_source": "custom",
+      "color_policy": "custom",
+      "wallpaper_colors": false,
+      "wallpaper_light": true,
+      "surface": "panel",
+      "opacity": 74,
+      "corner_radius": 24,
+      "border_opacity": 14
+    },
+    "rain": {
+      "enabled": true,
+      "effect": "lens",
+      "glass": {
+        "mode": "frosted",
+        "blur": 13,
+        "frost": 18,
+        "tint": 7,
+        "color": null,
+        "opacity": 74
+      }
+    }
+  },
+  "appearance": {
+    "dark": {
+      "accent": "#FFAD82",
+      "background": "#261C1A",
+      "primary": "#332521",
+      "secondary": "#48342D",
+      "outline": "#CD8666"
+    },
+    "light": {
+      "accent": "#A83416",
+      "background": "#FFF7ED",
+      "primary": "#FBE9D9",
+      "secondary": "#F5D8C5",
+      "outline": "#AB5D42"
+    }
+  }
+}

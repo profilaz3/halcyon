@@ -1,0 +1,220 @@
+//! Explain the next step in the same terms on the widget list and its page.
+//! This only reads the last service, output and geometry observations.
+use super::*;
+use crate::layout_state::Presence;
+
+pub(super) struct Status {
+    pub text: String,
+    action: Option<(&'static str, &'static str, Message)>,
+}
+
+impl Status {
+    fn new(text: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            action: None,
+        }
+    }
+    fn action(mut self, id: &'static str, label: &'static str, message: Message) -> Self {
+        self.action = Some((id, label, message));
+        self
+    }
+    pub fn button(&self, widget: Widget, busy: bool) -> Element<'static, Message> {
+        let Some((id, verb, message)) = &self.action else {
+            return cosmic::widget::space().width(0.).height(0.).into();
+        };
+        button::text(*verb)
+            .padding([6, 8])
+            .id(cosmic::widget::Id::new(format!(
+                "widget-{id}-{}",
+                widget.key()
+            )))
+            .on_press_maybe((!busy).then(|| message.clone()))
+            .into()
+    }
+}
+
+impl Settings {
+    pub(super) fn widget_readiness(&self, widget: Widget) -> &'static str {
+        match widget {
+            Widget::Notes if self.tools.unsaved() => "Unsaved note",
+            Widget::Calendar if !self.calendar.connection.connected() => "Connect your calendar",
+            Widget::Weather if self.config.location.is_none() => "Choose a city",
+            Widget::Projects if self.config.project_roots.is_empty() => "Choose project folders",
+            Widget::Folder if self.config.folder.path.is_none() => "Choose a folder",
+            Widget::Markets if self.config.markets.symbols.is_empty() => "Add a symbol",
+            Widget::Tiles if self.config.tiles.tiles.is_empty() => "Add a data source",
+            _ => "",
+        }
+    }
+
+    pub(super) fn widget_status(&self, widget: Widget) -> Status {
+        let c = &self.config;
+        let host = c.widget_host(widget);
+        let target = crate::settings::navigation::widget_page(widget);
+        let own = self.page == target;
+        // Group membership is already explicit in the nested list and
+        // on the page switch. Keep this line for the actual state.
+        if !c.widget_selected(widget) {
+            return Status::new(if widget == Widget::Glance {
+                if self.compact_widget_list() {
+                    "Clock, weather and calendar"
+                } else {
+                    "Combine Clock, Weather and Calendar"
+                }
+            } else {
+                "Hidden"
+            });
+        }
+        if !c.widgets_visible {
+            return Status::new("All widgets are hidden").action(
+                "show-all-for",
+                "Show all",
+                Message::Desktop(true),
+            );
+        }
+        let setup = self.widget_readiness(widget);
+        if !setup.is_empty() && widget != Widget::Notes {
+            // The editor already puts the missing input next to its control.
+            // Keep the prompt on the list, where it leads to that editor.
+            if own {
+                return Status::new("");
+            }
+            let help = Status::new(setup);
+            return if widget == Widget::Weather {
+                help.action(
+                    "setup",
+                    "Set up",
+                    Message::SearchResult(crate::settings::navigation::city_hit()),
+                )
+            } else {
+                help.action("setup", "Set up", Message::Page(target))
+            };
+        }
+        if self.widgets_stopped() {
+            // Overview already has one action for the common service.
+            // Individual editors still need a way to start it directly.
+            if self.page == Page::Overview {
+                return Status::new("Ready to show");
+            }
+            return Status::new("Widgets stopped").action(
+                "start",
+                "Start",
+                Message::Background(true),
+            );
+        }
+        let snapshot = self.placement.preview_snapshot();
+        let presence = snapshot
+            .widgets
+            .iter()
+            .find(|g| g.key == host.key())
+            .and_then(|g| g.presence);
+        let output = self.displays.widget(c, host);
+        let live = !self.displays.outputs().is_empty();
+        let hidden = c
+            .widget_monitors
+            .get(host.key())
+            .is_some_and(|pref| pref.hide_disconnected);
+        if hidden
+            && ((live && output.is_none())
+                || (!live && presence == Some(Presence::DisplayUnavailable)))
+        {
+            let why = self.displays.selected(None).map_or_else(
+                || "Display disconnected".to_owned(),
+                |fallback| {
+                    format!(
+                        "Display disconnected · Use {} until it returns",
+                        fallback.display_name()
+                    )
+                },
+            );
+            return Status::new(&why).action(
+                "fallback",
+                "Recover",
+                Message::WidgetMonitorHide(host, false),
+            );
+        }
+        if self.service_unavailable {
+            return Status::new("Can’t check widget service").action(
+                "retry",
+                "Retry",
+                Message::RefreshService,
+            );
+        }
+        if !self.service_known {
+            return Status::new("Checking widgets");
+        }
+        match presence {
+            Some(Presence::WaitingForMusic) => return Status::new("Waiting for a track"),
+            Some(Presence::NeedsSetup) => {
+                let cause = match widget {
+                    Widget::Messages => "Check KDE Connect",
+                    Widget::Markets => "Connect your data provider",
+                    Widget::Folder => "Check the selected folder",
+                    _ => "Needs setup",
+                };
+                let status = Status::new(cause);
+                return if own {
+                    status
+                } else {
+                    status.action("setup", "Set up", Message::Page(target))
+                };
+            }
+            Some(Presence::NoRoom) => {
+                return Status::new("No room on this display").action(
+                    "make-room",
+                    "Arrange",
+                    Message::ArrangeWidget(host),
+                );
+            }
+            Some(Presence::DisplayUnavailable) if !live => {
+                return Status::new("Waiting for display");
+            }
+            _ => {}
+        }
+        let screen = output
+            .map(|out| {
+                if self.displays.outputs().len() > 1 {
+                    let number = self
+                        .displays
+                        .outputs()
+                        .iter()
+                        .position(|o| o.handle == out.handle)
+                        .unwrap_or_default()
+                        + 1;
+                    format!("Display {number} · {}", out.display_name())
+                } else {
+                    out.display_name()
+                }
+            })
+            .or_else(|| {
+                let name = snapshot
+                    .widget_displays
+                    .get(host.key())
+                    .map(String::as_str)
+                    .or_else(|| snapshot.display.as_ref().and_then(|d| d.output.as_deref()))?;
+                Some(self.displays.display_name(name))
+            });
+        let title = if widget == Widget::Notes && !setup.is_empty() {
+            setup
+        } else if presence == Some(Presence::Shown) {
+            "Running"
+        } else if widget == Widget::Music {
+            "Appears with a track"
+        } else {
+            "Enabled"
+        };
+        let text = match screen {
+            Some(name) => format!("{title} on {name}"),
+            None => title.to_owned(),
+        };
+        let state = Status::new(text);
+        if presence == Some(Presence::DisplayUnavailable) || self.canvas_visible() {
+            state
+        } else if desktop_command_path().is_none() {
+            state.action("arrange-here", "Arrange", Message::EditWidgetLayout(host))
+        } else {
+            state.action("locate", "Locate", Message::LocateWidget(widget))
+        }
+    }
+}

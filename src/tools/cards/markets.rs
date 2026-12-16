@@ -291,7 +291,7 @@ pub fn markets<'a, M: Clone + 'static>(
                 None => price,
             };
             let price_ink = if crossed.is_some() {
-                crate::widget_style::semantic(super::WARN)
+                crate::widget_style::warning()
             } else {
                 p.foreground
             };

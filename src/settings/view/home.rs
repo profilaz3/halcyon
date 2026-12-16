@@ -26,7 +26,10 @@ pub(in crate::settings) fn hotspot(accent: Color, radius: f32) -> cosmic::theme:
     cosmic::theme::Button::Custom {
         active: Box::new(move |focused, _| style(focused, false)),
         hovered: Box::new(move |focused, _| style(focused, true)),
-        pressed: Box::new(move |focused, _| style(focused, true)),
+        pressed: Box::new(move |focused, _| cosmic::widget::button::Style {
+            background: Some(Background::Color(Color { a: 0.14, ..accent })),
+            ..style(focused, true)
+        }),
         disabled: Box::new(move |_| style(false, false)),
     }
 }
@@ -36,8 +39,12 @@ pub(in crate::settings) fn widget_page(widget: Widget) -> Page {
 }
 
 impl Settings {
-    /// The Desktop landing: your real desktop, large, with everything on it
-    /// one click away. Widgets are named right beside the picture.
+    /// The full display map and list want 254 + 414 px and a 16 px gutter.
+    pub(in crate::settings) fn compact_widget_list(&self) -> bool {
+        self.page == Page::Overview && self.content_width() < 684.
+    }
+
+    /// Keep the controls for editing widgets beside the desktop preview.
     pub(super) fn overview_page(&self) -> Element<'_, Message> {
         if self.canvas_visible() {
             return self.canvas_page();
@@ -60,39 +67,59 @@ impl Settings {
                     .on_press_maybe((!self.busy).then_some(Message::ArrangeWidgets)),
             );
         }
-        let header = split(
-            heading("Widgets", "Select a widget in the preview to edit it."),
-            arrange.into(),
-        );
-        // Your real wallpaper, bars and widgets; every object opens its editor.
-        let height = if self.content_width() >= 820. {
-            (self.stage_width() * 0.625).clamp(220., self.window.height.max(520.) * 0.52)
+        let setup = self.offers_setup();
+        let stopped = self.widgets_stopped() && !setup;
+        if stopped {
+            arrange = arrange.push(self.start_widgets_button());
+        }
+        let hint = if !self.config.widgets_visible || self.widgets_stopped() {
+            "Select a widget in the preview to edit it."
         } else {
-            (self.content_width() * 0.4)
-                .clamp(200., 340.)
-                .min(self.preview_cap() - 2. * super::gallery::PREVIEW_INSET)
+            "Click a widget here or right-click it on the desktop."
+        };
+        let header = split(heading("Widgets", hint), arrange.into());
+        // Your real wallpaper, bars and widgets; every object opens its editor.
+        // Keep the preview and monitor controls together. Even a compact
+        // window has room to show the first switches alongside the desktop.
+        let width = self.content_width();
+        // Opening the sidebar at 820 px leaves about 584 px for the page.
+        // Keep the switches beside the display even with the submenu open.
+        let compact = self.compact_widget_list();
+        let minimum = if compact { [204., 354.] } else { [254., 414.] };
+        let inset = 2. * super::gallery::PREVIEW_INSET;
+        let [sw, sh] = self.placement.screen();
+        let height = if width >= minimum[0] + minimum[1] + 16. {
+            let side = (width * 0.4).clamp(minimum[1], 420.);
+            // Keep the display numbers and the return to setup visible together.
+            let reserve = if self.displays.outputs().len() > 1 {
+                430.
+            } else {
+                256.
+            };
+            ((width - side - 16. - inset) * sh.max(1.) / sw.max(1.))
+                .clamp(if compact { 104. } else { 128. }, (self.window.height - reserve).max(165.).min(440.))
+        } else {
+            (width * 0.4).clamp(165., self.preview_cap().max(185.) - inset)
         };
         let scene = match self.profiles.preview() {
             Some(preview) => self.profile_scene(preview.clone(), height, true, true),
             None => self.placement_picture(height, false),
         };
         let mut parts = vec![header];
-        let setup = self.offers_setup();
         if setup {
-            parts.push(self.setup_card());
+            parts.push(
+                container(self.setup_card())
+                    .id("guided-setup")
+                    .width(Length::Fill)
+                    .into(),
+            );
         }
         // Give starting widgets priority. Unread release notes return once
         // the desktop is running and remain accessible in Updates.
         if !self.widgets_stopped() {
             parts.extend(self.updated_card());
         }
-        if !setup {
-            parts.extend(self.widgets_stopped_banner(true));
-        }
-        if self.displays.outputs().len() > 1 {
-            parts.push(self.monitor_overview());
-        }
-        let preview = column::with_children(vec![
+        let mut preview = column::with_children(vec![
             container(super::gallery::preview_mount(
                 scene,
                 self.settings_accent(),
@@ -104,18 +131,31 @@ impl Settings {
             .into(),
             self.sample_note(
                 "home-sample-note",
-                Some("the widgets in this picture show example text."),
+                Some("uses your layout"),
             ),
-        ])
-        .spacing(8)
-        .into();
+        ]).spacing(8);
+        if self.displays.outputs().len() > 1 {
+            preview = preview.push(self.monitor_overview());
+        }
+        if !setup {
+            preview = preview.push(
+                container(
+                    button::text("Open guided setup")
+                        .id(cosmic::widget::Id::new("widgets-setup"))
+                        .on_press(Message::OpenWizard),
+                )
+                .id("guided-setup"),
+            );
+        }
         parts.push(super::adaptive::page(
-            preview,
+            preview.into(),
             self.widgets_page(),
-            [416., 388.],
+            minimum,
             super::adaptive::Pattern::Scene,
         ));
-        column::with_children(parts).spacing(20).into()
+        column::with_children(parts)
+            .spacing(if compact { 12 } else { 20 })
+            .into()
     }
 
     /// The real wallpaper behind the shared placement editor. The backdrop

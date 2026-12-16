@@ -1,0 +1,65 @@
+{
+  "format": "desktop-cards-profile",
+  "version": 26,
+  "name": "Rose Silk",
+  "description": "Soft pink glass, raspberry ink and pale rose window colors.",
+  "dock": {
+    "background": "Light",
+    "opacity": 0.8
+  },
+  "panel": {
+    "background": "Light",
+    "opacity": 0.9
+  },
+  "wallpaper": {
+    "background": {
+      "source": {
+        "bundled": "rose-silk"
+      },
+      "fit": "fill"
+    }
+  },
+  "widget_style": {
+    "theme": "rose",
+    "appearance": {
+      "family": "pastel",
+      "accent": [157, 22, 75],
+      "color_source": "custom",
+      "color_policy": "custom",
+      "wallpaper_colors": false,
+      "wallpaper_light": true,
+      "surface": "panel",
+      "opacity": 68,
+      "corner_radius": 26,
+      "border_opacity": 12
+    },
+    "rain": {
+      "enabled": true,
+      "effect": "lens",
+      "glass": {
+        "mode": "frosted",
+        "blur": 14,
+        "frost": 20,
+        "tint": 6,
+        "color": null,
+        "opacity": 68
+      }
+    }
+  },
+  "appearance": {
+    "dark": {
+      "accent": "#FFA6C3",
+      "background": "#24151D",
+      "primary": "#331E2A",
+      "secondary": "#462B39",
+      "outline": "#DD7D9B"
+    },
+    "light": {
+      "accent": "#9D164B",
+      "background": "#FFF5F7",
+      "primary": "#F9E6EC",
+      "secondary": "#EFD6E0",
+      "outline": "#B53A65"
+    }
+  }
+}

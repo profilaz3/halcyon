@@ -4,7 +4,7 @@ use super::pages::section;
 use super::*;
 use crate::desktop::applets::AppletCatalog;
 use crate::desktop::panels::{
-    Anchor, AutoHide, Background as PanelBackground, MAX_MARGIN, MAX_PADDING,
+    Anchor, AutoHide, Background as PanelBackground, Dimension, MAX_MARGIN, MAX_PADDING,
     MAX_SPACING, Output, PanelDraft, PanelKind, PanelSize, Region, Setting, Slot, Timing,
 };
 use crate::settings::desktop::Message as Edit;
@@ -15,7 +15,9 @@ mod applets;
 pub(in crate::settings) use applets::{GESTURES, POPUPS_NOTE};
 pub(super) mod host;
 mod islands;
+pub(super) mod miniature;
 mod panel;
+pub(super) mod paint;
 mod penumbra;
 pub(super) mod preview;
 mod closeup;
@@ -219,12 +221,12 @@ impl Settings {
     pub(super) fn desktop_dock_header(&self) -> Element<'_, Message> {
         let accent = self.settings_accent();
         let editor = &self.desktop;
-        let (title, about) = match editor.selected {
-            PanelKind::Dock => ("Dock", "The bar with your apps, along an edge of the screen."),
-            PanelKind::Panel => ("Panel", "The bar with the clock and system menus."),
+        let title = match editor.selected {
+            PanelKind::Dock => "Dock",
+            PanelKind::Panel => "Panel",
         };
         split(
-            heading(title, about),
+            heading(title, ""),
             super::windows::store_pill(editor.store(), accent),
         )
     }
@@ -236,7 +238,9 @@ impl Settings {
             parts.push(self.scene_frame(self.bar_closeup(), ""));
         }
         parts.push(self.desktop_dock_page());
-        column::with_children(parts).spacing(20).into()
+        column::with_children(parts)
+            .spacing(if self.window.height < 560. { 10 } else { 20 })
+            .into()
     }
     /// Scrolling part of the Dock & Panel page: states, then the controls.
     pub(super) fn desktop_dock_page(&self) -> Element<'_, Message> {
@@ -322,11 +326,7 @@ impl Settings {
         // One page, no tabs: its shape, how it looks, where it sits, what it
         // holds. A missing or unhealthy host must not hide a saved Islands
         // shape or the way back to the bar.
-        let plain = draft.islands().known().is_some_and(|islands| !islands.enabled);
-        if !plain {
-            items.push(self.islands_section(draft));
-        }
-        items.push(self.bar_position(draft, plain));
+        items.push(self.bar_position(draft));
         items.push(self.bar_style(draft));
         if editor.selected == PanelKind::Dock {
             use crate::desktop::panels::{MAGNIFYING_APP_LIST, STOCK_APP_LIST};
@@ -360,12 +360,8 @@ impl Settings {
         column::with_children(items).spacing(16).into()
     }
 
-    fn bar_position(&self, draft: &PanelDraft, include_shape: bool) -> Element<'_, Message> {
+    fn bar_position(&self, draft: &PanelDraft) -> Element<'_, Message> {
         let accent = self.settings_accent();
-        let anchors = Anchor::ALL
-            .into_iter()
-            .map(|anchor| (anchor.title().to_string(), anchor))
-            .collect();
         let mut outputs: Vec<(String, Output)> = vec![("All displays".into(), Output::All)];
         outputs.extend(
             self.desktop
@@ -383,7 +379,16 @@ impl Settings {
             _ => {}
         }
         let mut rows = Vec::new();
-        // With one display and the default choice there is nothing to pick.
+        // Keep both pickers in the same slot. Switching to Islands only
+        // reveals the additional controls underneath.
+        rows.push(super::adaptive::columns(
+            self.panel_style(draft),
+            self.bar_edge(draft),
+            [298., 298.],
+            false,
+        ));
+        rows.push(self.islands_panel_switch());
+        // Don't push the switch down when another monitor connects.
         if self.desktop.outputs.len() > 1 || draft.output().known() != Some(&Output::All) {
             rows.push(restarting(
                 draft.kind(),
@@ -391,29 +396,7 @@ impl Settings {
                 choice(&draft.output(), outputs, Edit::Output, accent),
             ));
         }
-        let edge = restarting(
-            draft.kind(),
-            "Screen edge",
-            choice(&draft.anchor(), anchors, Edit::Anchor, accent),
-        );
-        if include_shape && self.content_width() >= 940. {
-            rows.push(
-                row::with_children(vec![
-                    container(self.panel_style(draft))
-                        .width(Length::FillPortion(1))
-                        .into(),
-                    container(edge).width(Length::FillPortion(1)).into(),
-                ])
-                .spacing(24)
-                .align_y(Alignment::Center)
-                .into(),
-            );
-        } else {
-            if include_shape {
-                rows.push(self.panel_style(draft));
-            }
-            rows.push(edge);
-        }
+        rows.extend(self.islands_controls(draft));
         rows.push(
             self.search_target(
                 "dock-visibility",
@@ -422,8 +405,8 @@ impl Settings {
                     None,
                     detail(
                         "Visibility",
-                        "Hide if covered: it hides while a window overlaps it. \
-                         Auto-hide: it stays hidden until you point at its edge.",
+                        "Hide if covered makes room for overlapping windows. \
+                         With Auto-hide, point at the edge to bring it back.",
                     ),
                     row::with_children(vec![choice(
                         &draft.autohide(),
@@ -440,7 +423,7 @@ impl Settings {
                 ),
             ),
         );
-        group(Some("Position"), rows)
+        group((self.window.height >= 560.).then_some("Position"), rows)
     }
 
     fn bar_style(&self, draft: &PanelDraft) -> Element<'_, Message> {
@@ -686,7 +669,16 @@ impl Settings {
                     MAX_SPACING,
                     Edit::Spacing,
                 ),
-                number(draft.padding(), "Inner padding", MAX_PADDING, Edit::Padding),
+                number(
+                    draft.padding(),
+                    if draft.follows_theme(Dimension::Padding) == Some(true) {
+                        "Inner padding · Theme"
+                    } else {
+                        "Inner padding"
+                    },
+                    MAX_PADDING,
+                    Edit::Padding,
+                ),
             ])
             .spacing(20)
             .into(),
@@ -708,7 +700,17 @@ impl Settings {
                     .width(Length::FillPortion(1))
                     .into()
                 },
-                container(text::body("")).width(Length::FillPortion(1)).into(),
+                if draft.follows_theme(Dimension::Padding) == Some(false) {
+                    container(
+                        button::text("Use theme padding")
+                            .id("bar-theme-padding".into())
+                            .on_press(edit(Edit::FollowTheme(Dimension::Padding))),
+                    )
+                    .width(Length::FillPortion(1))
+                    .into()
+                } else {
+                    cosmic::widget::space().width(Length::FillPortion(1)).into()
+                },
             ])
             .spacing(20)
             .into(),
@@ -716,15 +718,25 @@ impl Settings {
         items.push(separator());
         // This bar's own corners, in the steps Appearance's Corners uses. A
         // size set some other way is kept and shown as Custom.
-        let radius = draft.radius();
-        let mut steps: Vec<(String, u32)> = crate::settings::corners::Step::ALL
-            .into_iter()
-            .map(|step| (step.title().to_string(), step.bar()))
-            .collect();
-        if let Setting::Known(value) = radius
-            && !steps.iter().any(|(_, step)| *step == value)
+        let follow = draft.follows_theme(Dimension::Corners);
+        let radius = match draft.radius() {
+            Setting::Known(_) if follow == Some(true) => Setting::Known(None),
+            Setting::Known(value) => Setting::Known(Some(value)),
+            Setting::Unsupported(raw) => Setting::Unsupported(raw),
+        };
+        let mut steps = Vec::new();
+        if follow.is_some() {
+            steps.push(("Theme".to_owned(), None));
+        }
+        steps.extend(
+            crate::settings::corners::Step::ALL
+                .into_iter()
+                .map(|step| (step.title().to_string(), Some(step.bar()))),
+        );
+        if let Setting::Known(Some(value)) = radius
+            && !steps.iter().any(|(_, step)| *step == Some(value))
         {
-            steps.push((format!("Custom · {value} px"), value));
+            steps.push((format!("Custom · {value} px"), Some(value)));
         }
         items.push(self.search_target(
             "dock-corners",
@@ -734,13 +746,21 @@ impl Settings {
                 } else {
                     "Dock corners"
                 },
-                choice(&radius, steps, Edit::RadiusChoice, accent),
+                choice(
+                    &radius,
+                    steps,
+                    |value| match value {
+                        Some(px) => Edit::RadiusChoice(px),
+                        None => Edit::FollowTheme(Dimension::Corners),
+                    },
+                    accent,
+                ),
             ),
         ));
         items.push(separator());
         items.push(self.desktop_switch(
             "Keep style when maximized",
-            "Otherwise the bar turns opaque and square",
+            "Keep the same transparency. On standard COSMIC, this also keeps the bar’s shape.",
             draft.keep_style(),
             Edit::KeepStyle,
         ));

@@ -314,6 +314,9 @@ pub static FIELDS: [WidgetField; 139] = fields![
 // Local preferences participate in transactions and Undo but are never
 // captured or exported by the profile library.
 pub static LOCAL_FIELDS: &[WidgetField] = &fields![
+    "/clock/click_through", "Clock click-through", Layout, boolean;
+    "/devices/hide_names", "Hide device names", Style, boolean;
+    "/tiles/show_updated", "Data tile update times", Style, boolean;
     "/tiles/tiles", "Data tiles", Style, crate::tiles::valid_tiles;
     "/folder/path", "Local widget folder", Style, |v| v.is_null() || v.as_str().is_some_and(|s| std::path::Path::new(s).is_absolute());
     "/devbox/watched", "Watched services", Style, crate::config::valid_watched;
@@ -424,6 +427,7 @@ pub static LOCAL_FIELDS: &[WidgetField] = &fields![
     "/widgets_visible", "Show widgets", Layout, boolean;
     "/location", "Weather city", Style, |v| v.is_null() || serde_json::from_value::<crate::config::Location>(v.clone()).is_ok();
     "/project_open_command", "Project click action", Style, Value::is_string;
+    "/project_open_commands", "Project launchers", Style, |v| v.as_object().is_some_and(|apps| apps.values().all(Value::is_string));
     "/project_resume_enabled", "Resume work", Style, boolean;
     "/project_resume_editor", "Resume editor", Style, Value::is_string;
     "/project_roots", "Project folders", Style, |v| v.as_array().is_some_and(|a| a.len() <= 128 && a.iter().all(Value::is_string));
@@ -597,6 +601,36 @@ impl WidgetPatch {
     pub(crate) fn exact(&self) -> Option<&(Option<String>, Option<String>)> {
         self.exact.as_ref()
     }
+
+    /// Undo over a newer, unrelated edit must merge individual fields. Remove
+    /// only the empty containers created for those fields. A pre-existing
+    /// empty object or a sibling added since the change still belongs to the user.
+    pub(super) fn restore_absent_parents(&self, value: &mut Value) -> Result<(), String> {
+        let Some((_, restore)) = self.exact() else {
+            return Ok(());
+        };
+        let prior = crate::config::parse_config_text(restore.as_deref())?;
+        for (mut pointer, entry) in self.changes() {
+            if entry.desired.is_some() {
+                continue;
+            }
+            while let Some((parent, _)) = pointer.rsplit_once('/') {
+                if parent.is_empty()
+                    || prior.pointer(parent).is_some()
+                    || !value
+                        .pointer(parent)
+                        .and_then(Value::as_object)
+                        .is_some_and(serde_json::Map::is_empty)
+                {
+                    break;
+                }
+                put(value, parent, None)?;
+                pointer = parent;
+            }
+        }
+        Ok(())
+    }
+
     /// Every entry, guards included.
     pub fn iter(&self) -> impl Iterator<Item = (&'static str, &WidgetEntry)> {
         self.entries

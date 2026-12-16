@@ -3,7 +3,8 @@
 //! applets read; whole-desktop miniatures stay in `preview`. The setup
 //! wizard draws every bar this way, each with its name.
 use super::*;
-use crate::desktop::panels::Background as PanelBackground;
+use crate::activity_island::{APPLET_ID as ACTIVITY, COMPACT_WIDTH};
+use super::paint::{self, Bars, Paint};
 use cosmic::iced::Point;
 use cosmic::iced::widget::{pin, stack};
 use cosmic::widget::responsive;
@@ -36,8 +37,7 @@ struct Look {
     spacing: f32,
     padding: f32,
     extend: bool,
-    opacity: f32,
-    color: Color,
+    paint: Paint,
 }
 
 impl Look {
@@ -63,7 +63,7 @@ impl Look {
         } else {
             0.
         };
-        let color = bar_color(draft.background().known());
+        let color = paint::base_color(draft.background().known());
         Self {
             anchor: draft.anchor().known().copied().unwrap_or(Anchor::Bottom),
             zoom,
@@ -77,8 +77,11 @@ impl Look {
             spacing: draft.spacing().known().copied().unwrap_or(0) as f32 * zoom,
             padding,
             extend: draft.extend().known().copied().unwrap_or(true),
-            opacity: draft.opacity().known().copied().unwrap_or(1.),
-            color,
+            paint: Paint {
+                activity: Default::default(),
+                color: Color { a: draft.opacity().known().copied().unwrap_or(1.), ..color },
+                finish: None,
+            },
         }
     }
 
@@ -106,19 +109,6 @@ impl Look {
             padding: (self.padding * factor).round(),
             ..self
         }
-    }
-}
-
-fn bar_color(background: Option<&PanelBackground>) -> Color {
-    match background {
-        Some(PanelBackground::Light) => Color::from_rgb(0.90, 0.90, 0.92),
-        Some(PanelBackground::Color([r, g, b])) => Color::from_rgb(*r, *g, *b),
-        Some(PanelBackground::Dark) => Color::from_rgb(0.06, 0.06, 0.08),
-        _ => cosmic::theme::active()
-            .current_container()
-            .component
-            .base
-            .into(),
     }
 }
 
@@ -151,8 +141,8 @@ fn applet_icons(draft: &PanelDraft, catalog: &AppletCatalog, region: Region) -> 
                 .list(region)
                 .iter()
                 .flat_map(|id| {
-                    if id == CLOCK {
-                        vec![CLOCK.to_string()]
+                    if id == CLOCK || id == ACTIVITY {
+                        vec![id.to_string()]
                     } else {
                         catalog.icons(id)
                     }
@@ -162,22 +152,24 @@ fn applet_icons(draft: &PanelDraft, catalog: &AppletCatalog, region: Region) -> 
         .unwrap_or_default()
 }
 
-/// A run of applet icons, each in its square slot. Icons past `capacity`
-/// fold into a "more" icon.
-fn icon_run<'a>(names: &[String], look: &Look, capacity: usize) -> Element<'a, Message> {
-    let capacity = capacity.max(1);
+/// Only show a "more" icon if even the last title won't fit.
+fn icon_run<'a>(names: &[String], look: &Look, room: f32) -> (Element<'a, Message>, f32) {
+    let (count, overflow, used) = fit_run(look, names, room);
     let icons: Vec<Element<'a, Message>> = names
         .iter()
-        .take(capacity)
-        .enumerate()
-        .map(|(n, name)| {
-            let name = if names.len() > capacity && n + 1 == capacity {
-                "view-more-symbolic"
-            } else {
-                name.as_str()
-            };
+        .take(count)
+        .map(String::as_str)
+        .chain(overflow.then_some("view-more-symbolic"))
+        .map(|name| {
             if name == CLOCK {
                 return clock(look);
+            }
+            if name == ACTIVITY {
+                return super::super::home_picture::island_pill(
+                    [item_length(look, name).min(used), look.cell],
+                    look.paint.activity,
+                    look.ink,
+                );
             }
             let ink = look.ink;
             let mut glyph = icon::from_name(name).size(look.icon as u16).icon();
@@ -196,7 +188,7 @@ fn icon_run<'a>(names: &[String], look: &Look, capacity: usize) -> Element<'a, M
                 .into()
         })
         .collect();
-    if look.horizontal() {
+    let run = if look.horizontal() {
         row::with_children(icons)
             .spacing(look.spacing)
             .align_y(Alignment::Center)
@@ -206,7 +198,8 @@ fn icon_run<'a>(names: &[String], look: &Look, capacity: usize) -> Element<'a, M
             .spacing(look.spacing)
             .align_x(Alignment::Center)
             .into()
-    }
+    };
+    (run, used)
 }
 
 /// The clock applet: the date and time as the panel writes them, upright on
@@ -239,6 +232,14 @@ fn clock_length(look: &Look) -> f32 {
     }
 }
 
+fn item_length(look: &Look, name: &str) -> f32 {
+    match name {
+        CLOCK => clock_length(look),
+        ACTIVITY if look.horizontal() => (COMPACT_WIDTH * look.zoom).max(look.cell),
+        _ => look.cell,
+    }
+}
+
 /// Length of a run of applets along the bar.
 fn run_length(look: &Look, names: &[String]) -> f32 {
     if names.is_empty() {
@@ -246,22 +247,31 @@ fn run_length(look: &Look, names: &[String]) -> f32 {
     }
     names
         .iter()
-        .map(|name| {
-            if name == CLOCK {
-                clock_length(look)
-            } else {
-                look.cell
-            }
-        })
+        .map(|name| item_length(look, name))
         .sum::<f32>()
         + (names.len() - 1) as f32 * look.spacing
 }
 
-/// How many slots fit in `length`.
-fn capacity(look: &Look, length: f32) -> usize {
-    ((length + look.spacing) / (look.cell + look.spacing))
-        .floor()
-        .max(1.) as usize
+/// Visible prefix, overflow and occupied pixels. The applet can collapse
+/// its title into a meter when it is the only item in a narrow island.
+fn fit_run(look: &Look, names: &[String], room: f32) -> (usize, bool, f32) {
+    let full = run_length(look, names);
+    // Scaling a measured span back into pixels can lose a fraction of a pixel.
+    if full <= room + 0.5 {
+        return (names.len(), false, full);
+    }
+    if matches!(names, [name] if name == ACTIVITY) {
+        return (1, false, room.max(look.cell).min(full));
+    }
+    let mut used = look.cell;
+    for (index, name) in names.iter().enumerate() {
+        let next = used + item_length(look, name) + look.spacing;
+        if next > room {
+            return (index, true, used);
+        }
+        used = next;
+    }
+    (names.len(), false, full)
 }
 
 fn surface<'a>(
@@ -271,10 +281,9 @@ fn surface<'a>(
     alpha: f32,
     outline: Option<Color>,
 ) -> Element<'a, Message> {
-    let color = look.color;
-    let fill = (look.opacity * alpha).clamp(0.06, 1.);
+    let paint = look.paint;
     let radius = look.radius;
-    let ink = crate::desktop_theme::ink(Color::WHITE, color);
+    let ink = look.ink;
     container(content)
         .width(size[0])
         .height(size[1])
@@ -285,7 +294,7 @@ fn surface<'a>(
             cosmic::iced::widget::container::Style {
                 icon_color: Some(Color { a: alpha, ..ink }),
                 text_color: Some(Color { a: alpha, ..ink }),
-                background: Some(Background::Color(Color { a: fill, ..color })),
+                background: Some(paint.background(alpha)),
                 border: Border {
                     color: outline.unwrap_or(Color::from_rgba(1., 1., 1., 0.14 * alpha.min(1.))),
                     width: if outline.is_some() { 2. } else { 1. },
@@ -340,12 +349,13 @@ fn whole_bar<'a>(
     frame: [f32; 2],
     inset: f32,
     alpha: f32,
-    glass: f32,
+    paint: Paint,
     accent: Color,
     on_press: Option<Message>,
 ) -> Element<'a, Message> {
     let mut look = Look::of(draft);
-    look.opacity *= glass;
+    look.paint = paint;
+    look.ink = crate::desktop_theme::ink(Color::WHITE, paint.color);
     let horizontal = look.horizontal();
     let major = if horizontal { frame[0] } else { frame[1] };
     // A faint bar is only a shape; icons can't fade with it.
@@ -403,15 +413,11 @@ fn whole_bar<'a>(
                 cosmic::widget::space().height(gap).into()
             });
         }
-        let limit = if look.extend {
-            capacity(&look, share)
-        } else {
-            capacity(&look, left)
-        };
+        let (run, used) = icon_run(names, &look, if look.extend { share } else { left });
         if !names.is_empty() {
-            left -= run_length(&look, &names[..names.len().min(limit)]) + gap;
+            left -= used + gap;
         }
-        parts.push(icon_run(names, &look, limit));
+        parts.push(run);
     }
     let content: Element<'a, Message> = if horizontal {
         row::with_children(parts)
@@ -451,7 +457,7 @@ fn islands<'a>(
     frame: [f32; 2],
     inset: f32,
     alpha: f32,
-    glass: f32,
+    paint: Paint,
     accent: Color,
     measured: Option<&dock_islands_core::Layout>,
     selected: Option<Section>,
@@ -460,7 +466,8 @@ fn islands<'a>(
     selectable: bool,
 ) -> Vec<Element<'a, Message>> {
     let mut look = Look::of(draft);
-    look.opacity *= glass;
+    look.paint = paint;
+    look.ink = crate::desktop_theme::ink(Color::WHITE, paint.color);
     let horizontal = look.horizontal();
     let major = if horizontal { frame[0] } else { frame[1] };
     // Live measurements belong to the applied applets and size. Once those
@@ -469,25 +476,29 @@ fn islands<'a>(
         !draft.edited().any(|key| {
             matches!(
                 key,
-                "plugins_wings" | "plugins_center" | "size" | "padding" | "spacing" | "anchor"
+                "plugins_wings"
+                    | "plugins_center"
+                    | "size"
+                    | "padding"
+                    | "padding_override"
+                    | "spacing"
+                    | "anchor"
             )
         })
     });
+    let groups = Region::ALL.map(|region| applet_icons(draft, catalog, region));
     let natural = measured
         .filter(|l| l.spans.iter().any(Option::is_some))
         .map_or_else(
             || {
-                // The estimate counts square slots; the clock is wider.
-                let mut lengths = crate::settings::desktop::islands::preview_lengths(draft);
-                for (i, length) in lengths.iter_mut().enumerate() {
-                    let clocks = applet_icons(draft, catalog, Region::ALL[i])
-                        .iter()
-                        .filter(|name| *name == CLOCK)
-                        .count();
-                    *length +=
-                        clocks as f64 * ((clock_length(&look) - look.cell) / look.zoom) as f64;
-                }
-                lengths
+                groups.each_ref().map(|names| {
+                    if names.is_empty() {
+                        0.
+                    } else {
+                        // Use the same rounded cells, pins and clock as the painted run.
+                        f64::from((run_length(&look, names) + look.padding * 2.) / look.zoom)
+                    }
+                })
             },
             |l| l.spans.map(|span| span.map_or(0., |span| span.length)),
         );
@@ -514,12 +525,9 @@ fn islands<'a>(
         } else {
             [look.thickness, length]
         };
-        let names = if alpha < 0.5 {
-            Vec::new()
-        } else {
-            applet_icons(draft, catalog, Region::ALL[i])
-        };
-        let run = icon_run(&names, &look, capacity(&look, length - look.padding * 2.));
+        let names: &[String] = if alpha < 0.5 { &[] } else { &groups[i] };
+        let room = length - look.padding * 2.;
+        let (run, _) = icon_run(names, &look, room);
         let outline = (selected == Some(Section::ALL[i])).then_some(accent);
         let body = surface(run, &look, size, alpha, outline);
         let message = on_press.clone().or_else(|| {
@@ -587,50 +595,29 @@ fn wallpaper_band(
 }
 
 impl Settings {
-    /// How much of a bar's fill its glass material leaves, as the installed
-    /// panel draws it: the bar record's opacity under the current style.
-    /// 1 without a material or without the Islands panel.
-    fn bar_glass(&self, kind: PanelKind) -> f32 {
-        let target = match kind {
-            PanelKind::Dock => crate::materials::Target::Dock,
-            PanelKind::Panel => crate::materials::Target::Panel,
-        };
-        if !self.desktop.islands.installation.installed() {
-            return 1.;
-        }
-        self.config
-            .materials
-            .effective(target)
-            .map_or(1., |finish| {
-                let bar =
-                    crate::desktop::materials::bar_record(finish, self.config.appearance.family);
-                f32::from(bar.finish.opacity()) / 100.
-            })
+    fn bar_paint(&self, draft: &PanelDraft) -> Paint {
+        Bars::current(
+            &self.config,
+            self.desktop.islands.installation.installed(),
+            self.desktop.bar_colors,
+        )
+        .draft(draft)
     }
 
-    /// The picture's height: a band a little deeper than the bars on a top
-    /// or bottom edge; taller for a side, so the bar has length to show.
-    pub(super) fn bar_closeup_height(&self) -> f32 {
-        let editor = &self.desktop;
-        let Some(draft) = editor.current() else {
-            return 140.;
-        };
-        let look = Look::of(draft);
-        if !look.horizontal() {
-            return (self.content_width() * 0.42)
-                .clamp(220., 300.)
-                .min(self.preview_cap());
-        }
-        let shared: f32 = PanelKind::ALL
+    /// Keep the edge buttons under the pointer when the bar turns. Allow
+    /// for both bars even before they share an edge, so moving one to the
+    /// other never shifts the controls behind the Undo bar.
+    fn bar_closeup_height(&self) -> f32 {
+        let depth: f32 = PanelKind::ALL
             .into_iter()
-            .filter(|kind| *kind != editor.selected)
-            .filter_map(|kind| editor.draft(kind))
-            .filter(|other| other.listed())
-            .map(|other| Look::of(other))
-            .filter(|other| other.anchor == look.anchor)
-            .map(|other| other.depth())
+            .filter_map(|kind| self.desktop.draft(kind))
+            .filter(|bar| bar.listed())
+            .map(|bar| Look::of(bar).depth())
             .sum();
-        (look.depth() + shared + 76.).clamp(112., 168.)
+        (self.window.height * 0.21)
+            .clamp(112., 192.)
+            .max((depth + 10.).min(168.))
+            .min(self.preview_cap())
     }
 
     pub(super) fn bar_closeup(&self) -> Element<'_, Message> {
@@ -698,7 +685,7 @@ impl Settings {
                         frame,
                         inset,
                         alpha,
-                        self.bar_glass(draft.kind()),
+                        self.bar_paint(draft),
                         accent,
                         subject
                             .then_some(editor.islands.geometry.as_ref())
@@ -715,7 +702,7 @@ impl Settings {
                         frame,
                         inset,
                         alpha,
-                        self.bar_glass(draft.kind()),
+                        self.bar_paint(draft),
                         accent,
                         on_press,
                     ));
@@ -728,7 +715,12 @@ impl Settings {
             // The subject draws above the faint bar it shares an edge with.
             drawn.reverse();
             layers.extend(drawn);
-            if let Some(words) = caption(subject) {
+            let hint = caption(subject).or_else(|| {
+                subject.applets().known()
+                    .is_some_and(|regions| editor.catalog.unpinned_list(regions))
+                    .then_some("Open and pinned apps appear here")
+            });
+            if let Some(words) = hint {
                 layers.push(note(words, &look, frame));
             }
             container(stack(layers).width(frame[0]).height(frame[1]).clip(true))
@@ -797,19 +789,30 @@ fn named(draft: &PanelDraft) -> String {
 }
 
 impl Settings {
-    /// The setup wizard's picture: every bar close up on `wallpaper`, as the
-    /// wizard's choices would leave it, each named beside it. Nothing in it
-    /// can be pressed.
-    pub(in crate::settings::view) fn wizard_bars_closeup<'a>(
+    /// A single horizontal bar needs room for its caption and a little
+    /// wallpaper. Keep a longer strip for a side dock or panel.
+    pub(in crate::settings::view) fn single_bar_sample_height(&self, draft: &PanelDraft) -> f32 {
+        let look = Look::of(draft);
+        if look.horizontal() {
+            (look.depth().max(look.thickness) + CHIP_HEIGHT + 24.).max(96.)
+        } else {
+            self.preview_cap().clamp(162., 248.)
+        }
+    }
+
+    /// Named, read-only close-ups of the chosen bars on this wallpaper.
+    /// Both Setup and Materials show the draft before it is saved.
+    pub(in crate::settings::view) fn bars_sample<'a>(
         &'a self,
         drafts: Vec<PanelDraft>,
+        style: Bars,
         wallpaper: Option<cosmic::widget::image::Handle>,
         height: f32,
     ) -> Element<'a, Message> {
         let accent = self.settings_accent();
         let screen = self.placement.screen();
         let editor = &self.desktop;
-        let installed = editor.islands.installation.installed();
+        let installed = style.installed;
         responsive(move |available| {
             let frame = [available.width.max(1.), height];
             let mut layers: Vec<Element<'_, Message>> = vec![
@@ -852,7 +855,7 @@ impl Settings {
                         frame,
                         inset,
                         alpha,
-                        self.bar_glass(draft.kind()),
+                        style.draft(draft),
                         accent,
                         None,
                         None,
@@ -867,7 +870,7 @@ impl Settings {
                         frame,
                         inset,
                         alpha,
-                        self.bar_glass(draft.kind()),
+                        style.draft(draft),
                         accent,
                         None,
                     ));
@@ -936,3 +939,31 @@ impl Settings {
 
 /// A chip's height: 12 px words and its padding.
 const CHIP_HEIGHT: f32 = 24.;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keep_activity_as_a_meter_in_a_narrow_slot_and_count_titles_before_overflow() {
+        let draft = crate::settings::view::sharing::bar(
+            PanelKind::Panel,
+            &Default::default(),
+            Color::BLACK,
+        );
+        let mut look = Look::of(&draft);
+        look.anchor = Anchor::Top;
+        let items = [ACTIVITY.to_owned(), "icon".to_owned(), CLOCK.to_owned()];
+        let full = run_length(&look, &items);
+        assert_eq!(fit_run(&look, &items, full - 0.1), (3, false, full));
+        let short = look.cell * 2. + look.spacing;
+        assert_eq!(fit_run(&look, &items[..1], short), (1, false, short));
+        assert_eq!(fit_run(&look, &items, short), (0, true, look.cell));
+        let room = item_length(&look, ACTIVITY) + look.spacing + look.cell;
+        let (visible, overflow, used) = fit_run(&look, &items, room + 0.1);
+        assert_eq!((visible, overflow), (1, true));
+        assert!((used - room).abs() < 0.1);
+        look.anchor = Anchor::Left;
+        assert_eq!(item_length(&look, ACTIVITY), look.cell);
+    }
+}

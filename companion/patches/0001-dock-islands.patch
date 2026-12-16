@@ -2024,12 +2024,19 @@
                      (self.gap() as u32).min(rect.size.h as u32 / 2).min(rect.size.w as u32 / 2);
 --- a/cosmic-panel-bin/src/space/render.rs
 +++ b/cosmic-panel-bin/src/space/render.rs
-@@ -136,7 +136,11 @@
+@@ -136,7 +136,18 @@
              };
              let egl_surface = self.egl_surface.as_mut().unwrap();
              _ = unsafe { renderer.egl_context().make_current_with_surface(egl_surface) };
 -            let age = egl_surface.buffer_age().unwrap_or_default() as usize;
-+            let age = if self.islands.settings.enabled {
++            // A compact bar owns the transparent margins out to the output
++            // edges. Software EGL can report a reusable buffer after the bar
++            // turns while those margins still contain pixels from the old edge.
++            // Clear them on an already requested frame. Keep hardware damage
++            // tracking and full-length bars on their existing paths.
++            let age = if self.islands.settings.enabled
++                || (!self.config.expand_to_edges && renderer.is_software())
++            {
 +                0
 +            } else {
 +                egl_surface.buffer_age().unwrap_or_default() as usize
@@ -2037,7 +2044,7 @@
              let mut f = renderer.bind(egl_surface)?;
              // if not visible, just clear and exit early
              let not_visible = self.config.autohide_enabled()
-@@ -212,7 +216,7 @@
+@@ -212,7 +223,7 @@
                          }
 
                          w.toplevel().map(|t| {
@@ -2046,7 +2053,7 @@
                                  .with_committed_state(|s| s.as_ref().and_then(|s| s.size))
                                  .map(|s| {
                                      let mut r = Rectangle::new(
-@@ -232,6 +236,42 @@
+@@ -232,6 +243,42 @@
                                      r
                                  });
 
@@ -2089,7 +2096,7 @@
                              render_elements_from_surface_tree(
                                  renderer,
                                  t.wl_surface(),
-@@ -259,24 +299,25 @@
+@@ -259,24 +306,25 @@
                      .flatten()
                      .collect_vec();
 
@@ -3620,3 +3627,75 @@
              && self.space_list.iter_mut().any(|s| {
                  let ret = if matches!(entry.output, CosmicPanelOuput::All) {
                      entry.output = s.config.output.clone();
+--- a/cosmic-panel-config/src/panel_config.rs
++++ b/cosmic-panel-config/src/panel_config.rs
+@@ -738,18 +738,11 @@
+     }
+
+     pub fn maximize(&mut self) {
+-        if self.keep_style_on_maximize {
+-            return;
+-        }
+-        self.opacity = 1.0;
+-        if self.autohide_enabled() {
+-            return;
+-        }
+-        self.expand_to_edges = true;
+-        self.margin = 0;
+-        self.border_radius = 0;
+-        self.border_width = 0.0;
+-        self.anchor_gap = false;
++        // Maximizing can increase contrast, but must not move the applets,
++        // join the islands or stretch a compact dock across the output.
++        if !self.keep_style_on_maximize {
++            self.opacity = 1.0;
++        }
+     }
+ }
+
+--- a/cosmic-panel-bin/src/space_container/toplevel.rs
++++ b/cosmic-panel-bin/src/space_container/toplevel.rs
+@@ -226,3 +226,43 @@
+         outputs.chain(sticky_outputs).collect()
+     }
+ }
++
++// Shape is independent of whether the person wants more contrast when a
++// window is maximized. The same config is used when a bar is recreated.
++#[test]
++fn maximization_preserves_panel_and_dock_geometry() {
++    use cosmic_panel_config::CosmicPanelConfig;
++
++    for (name, edge, expanded, gap) in [
++        ("Panel", PanelAnchor::Top, true, true),
++        ("Panel", PanelAnchor::Top, true, false),
++        ("Dock", PanelAnchor::Bottom, false, true),
++        ("Dock", PanelAnchor::Left, false, false),
++        ("Dock", PanelAnchor::Right, true, true),
++    ] {
++        for keep in [false, true] {
++            let initial = CosmicPanelConfig {
++                name: name.into(),
++                anchor: edge,
++                expand_to_edges: expanded,
++                anchor_gap: gap,
++                margin: 6,
++                border_radius: 24,
++                border_width: 1.5,
++                opacity: 0.68,
++                keep_style_on_maximize: keep,
++                ..Default::default()
++            };
++            let mut expected = initial.clone();
++            if !keep {
++                expected.opacity = 1.;
++            }
++            let mut maximized = initial;
++            maximized.maximize();
++            assert_eq!(maximized, expected);
++            assert_eq!(maximized.border_width, expected.border_width);
++            maximized.maximize();
++            assert_eq!(maximized, expected);
++        }
++    }
++}

@@ -2788,14 +2788,13 @@ fn ux_three_screens_keep_primary_actions_reachable_and_state_local() {
         }
         let scene = native.bounds(app.settings_view(), "desktop-scene");
         let widgets = native.bounds(app.settings_view(), "desktop-widgets");
-        if app.rail() {
-            assert!(scene.width >= (size.width - app.sidebar_width()) * 0.8);
-            assert!(scene.y + scene.height <= widgets.y, "{scene:?} {widgets:?}");
-        } else {
-            assert!(scene.width >= (size.width - app.sidebar_width()) * 0.5);
-            assert!(scene.x + scene.width <= widgets.x, "{scene:?} {widgets:?}");
-            assert!((scene.y - widgets.y).abs() <= 1., "{scene:?} {widgets:?}");
-        }
+        // Compact windows keep the preview beside the list too. Verify that
+        // this gives the user an immediately reachable first widget.
+        assert!(scene.width >= if app.rail() { 250. } else { (size.width - app.sidebar_width()) * 0.5 });
+        assert!(scene.x + scene.width <= widgets.x, "{scene:?} {widgets:?}");
+        assert!((scene.y - widgets.y).abs() <= 1., "{scene:?} {widgets:?}");
+        let first = native.bounds(app.settings_view(), "widget-open-clock");
+        assert!(first.width >= 170. && first.y + first.height <= size.height, "{first:?}");
         native_click(&mut app, &mut native, "widget-open-clock");
         assert_eq!(app.page, Page::Clock);
         native_click(&mut app, &mut native, "settings-back");
@@ -2823,6 +2822,11 @@ fn ux_three_screens_keep_primary_actions_reachable_and_state_local() {
             &cosmic::Theme::dark(),
             &format!("transition-surfaces-{}", window.width),
         );
+        // The full-size card is shared by all five finishes. Keep it
+        // large, and compare the five choices on the same line even at 820.
+        let preview = native.bounds(app.settings_view(), "material-widget-preview");
+        assert!(preview.width >= 300. && preview.height >= 150., "{preview:?}");
+        let minimum = if window.width <= 820. { 130. } else { 150. };
         for id in [
             "material-none",
             "material-frosted",
@@ -2830,10 +2834,13 @@ fn ux_three_screens_keep_primary_actions_reachable_and_state_local() {
             "material-smoked",
             "material-liquid",
         ] {
+            let first = native.bounds(app.settings_view(), "material-none");
+            let tile = native.bounds(app.settings_view(), id);
+            assert_eq!(tile.y, first.y, "all five choices fit together");
             let b = crate::settings::tests::native_reveal(&app, &mut native, id);
             assert!(
-                b.width >= 150. && b.height >= 120.,
-                "large finish samples: {id}: {b:?}"
+                b.width >= minimum && b.height >= 120. && b.x + b.width <= size.width,
+                "finish samples: {id}: {b:?}"
             );
             assert!(
                 b.y >= 0. && b.y + b.height <= size.height,
@@ -2878,14 +2885,15 @@ fn ux_native_overview_leads_with_arrange_widgets() {
     for size in [Size::new(820., 600.), Size::new(1280., 800.)] {
         let (mut app, _) = Settings::init(Core::default(), Page::Overview);
         let _ = app.update(Message::Resized(size));
+        app.config.widgets_visible = true;
+        app.service_known = true;
+        app.service.running = true;
         let mut native = Native::new(size);
         let arrange = native.bounds(app.settings_view(), "arrange-widgets");
         assert!(arrange.width > 0. && arrange.x + arrange.width <= size.width);
-        // The page intro is always shown, and says where each editor opens.
-        let hint = native.text_all(
-            app.settings_view(),
-            "Select a widget in the preview to edit it.",
-        );
+        // Expose the desktop gesture alongside the preview, only when usable.
+        let shortcut = "Click a widget here or right-click it on the desktop.";
+        let hint = native.text_all(app.settings_view(), shortcut);
         assert_eq!(hint.len(), 1, "{:?}", native.all_text(app.settings_view()));
         assert_eq!(native.overflowing_text(app.settings_view()), Vec::new());
         native.capture(
@@ -2893,5 +2901,20 @@ fn ux_native_overview_leads_with_arrange_widgets() {
             &cosmic::Theme::dark(),
             &format!("settings-overview-{}", size.width),
         );
+        for (visible, running) in [(true, false), (false, true)] {
+            app.service.running = running;
+            app.service.standalone = false;
+            app.config.widgets_visible = visible;
+            assert!(native.text_all(app.settings_view(), shortcut).is_empty());
+            assert_eq!(
+                native
+                    .text_all(
+                        app.settings_view(),
+                        "Select a widget in the preview to edit it.",
+                    )
+                    .len(),
+                1
+            );
+        }
     }
 }

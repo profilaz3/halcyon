@@ -33,19 +33,19 @@ fn split_row<'a>(
 fn description(widget: Widget) -> &'static str {
     match widget {
         Widget::Clock => "Time and date",
-        Widget::Weather => "Your local forecast",
-        Widget::Calendar => "Today's events",
+        Widget::Weather => "Forecast for a city",
+        Widget::Calendar => "Today’s events",
         Widget::Devbox => "CPU, memory and more",
-        Widget::Notes => "A space for ideas",
-        Widget::Focus => "Time to concentrate",
-        Widget::Music => "Your music player",
-        Widget::Projects => "Your recent folders",
+        Widget::Notes => "Notes and checklists",
+        Widget::Focus => "Work sessions and breaks",
+        Widget::Music => "Appears when a track is loaded",
+        Widget::Projects => "Git projects and local changes",
         Widget::Glance => "Clock, weather and calendar",
         Widget::Devices => "Battery of connected devices",
-        Widget::Messages => "Your phone’s texts",
+        Widget::Messages => "Phone texts via KDE Connect",
         Widget::Folder => "Recent files from a local folder",
         Widget::Markets => "Stocks, currency pairs and charts",
-        Widget::Tiles => "Values from files and web addresses",
+        Widget::Tiles => "Values from JSON files or URLs",
     }
 }
 impl Settings {
@@ -57,8 +57,66 @@ impl Settings {
         let plan = wizard.widget_plan(&self.config);
         let compact = self.wizard_inner_width() < 900.;
         let available = (self.window.height - 330.).clamp(200., 400.);
-        let mut controls = vec![self.wizard_widget_tabs(wizard.step)];
-        if arrange {
+        let mut controls = Vec::new();
+        let matching = wizard.widgets.signature;
+        if (!arrange || matching)
+            && wizard.offers_signature_layout()
+            && let Some(layout) = wizard.arrangement()
+            && let Some(preset) = wizard.look.and_then(crate::desktop::profiles::preset)
+        {
+            let summary = match (matching, wizard.layout_includes_islands()) {
+                (true, true) => "Centers the panel Islands and replaces your widget layout.".into(),
+                (true, false) => "Replaces your widget layout when you apply setup.".into(),
+                (false, true) => format!(
+                    "Replace your layout with {} and center the panel Islands.",
+                    layout.names(" and ")
+                ),
+                (false, false) => format!("Replace your layout with {}.", layout.names(" and ")),
+            };
+            controls.push(group(
+                None,
+                vec![
+                    row::with_children(vec![
+                        container(detail_state(
+                            format!("{} layout", preset.profile.name),
+                            summary,
+                        ))
+                        .width(Length::Fill)
+                        .into(),
+                        container(toggler(matching).on_toggle(|on| go(Step::SignatureLayout(on))))
+                            .id(cosmic::widget::Id::new("wizard-signature-layout"))
+                            .into(),
+                    ])
+                    .spacing(12)
+                    .align_y(Alignment::Center)
+                    .into(),
+                ],
+            ));
+        }
+        if !matching {
+            controls.push(self.wizard_widget_tabs(wizard.step));
+        }
+        if matching {
+            controls.push(group(
+                Some("Included widgets"),
+                wizard
+                    .widgets
+                    .active()
+                    .into_iter()
+                    .map(|widget| {
+                        row::with_children(vec![
+                            icon::from_name(widget.icon()).size(18).into(),
+                            container(detail(widget.title(), description(widget)))
+                                .width(Length::Fill)
+                                .into(),
+                        ])
+                        .spacing(12)
+                        .align_y(Alignment::Center)
+                        .into()
+                    })
+                    .collect(),
+            ));
+        } else if arrange {
             let mut list = Vec::new();
             for (index, widget) in plan.visible.iter().copied().enumerate() {
                 let key = widget.key();
@@ -166,7 +224,7 @@ impl Settings {
             if list.is_empty() {
                 list.push(words(
                     if plan.elsewhere.is_empty() {
-                        "No widgets selected. You can add them later in Settings."
+                        "No widgets selected. You can add them later in Widgets."
                     } else {
                         "Your selected widgets are on other displays."
                     },
@@ -183,11 +241,7 @@ impl Settings {
             if !plan.visible.is_empty() {
                 controls.push(
                     row::with_children(vec![
-                        container(words(
-                            "Drag or use the arrows. Numbers match the preview.",
-                            12.,
-                            SOFT,
-                        ))
+                        container(words("Numbers match the preview.", 12., SOFT))
                             .width(Length::Fill)
                             .into(),
                         button::text("Reset order")
@@ -266,7 +320,7 @@ impl Settings {
                 Widget::MORE.into_iter().map(pick).collect(),
             ));
         }
-        if !arrange && wizard.widgets.customized && wizard.look.is_some() {
+        if !matching && !arrange && wizard.widgets.customized && wizard.look.is_some() {
             controls.push(
                 button::text("Use setup widgets")
                     .on_press(go(Step::UseSetupWidgets))
@@ -274,7 +328,14 @@ impl Settings {
             );
         }
         let mut preview = vec![
-            self.wizard_widget_preview(wizard, if compact { 180. } else { self.wizard_preview_height() }),
+            self.wizard_widget_preview(
+                wizard,
+                if compact {
+                    self.wizard_preview_height().min(228.)
+                } else {
+                    self.wizard_preview_height()
+                },
+            ),
             container(words(CAPTION, 12., SOFT))
                 .width(Length::Fill)
                 .center_x(Length::Fill)
@@ -327,13 +388,18 @@ impl Settings {
         wizard: &Wizard,
         height: f32,
     ) -> Element<'a, Message> {
-        let plan = wizard.widget_plan(&self.config);
+        let mut config = self.wizard_preview_config(wizard);
+        if wizard.show_edge_handle && crate::settings::wizard::new_edge_menu(&self.config) {
+            config.edge_menu.handle = true;
+            config.edge_menu.length = crate::config::edge_menu::NEW_INSTALL_LENGTH;
+        }
+        let plan = wizard.widget_plan(&config);
         let wallpaper = self.wizard_wallpaper(wizard);
         let selected = wizard.widgets.focused.clone();
         let numbered = wizard.step == Screen::Arrange;
         let drafts = self.wizard_bar_drafts(wizard);
         let accent = self.settings_accent();
-        let installed = self.desktop.islands.installation.installed();
+        let style = self.wizard_bar_style(wizard, &plan.config);
         let scene = responsive(move |bounds| {
             let scale =
                 (bounds.width / plan.snapshot.screen[0]).min(height / plan.snapshot.screen[1]);
@@ -356,6 +422,9 @@ impl Settings {
                     .into(),
                 bg,
             ];
+            layers.extend(super::super::profiles::glass_layer(
+                wallpaper.as_ref(), &plan.config, &plan.snapshot, screen,
+            ));
             for (index, w) in plan.visible.iter().enumerate() {
                 let Some(g) = plan.snapshot.widgets.iter().find(|g| g.key == w.key()) else {
                     continue;
@@ -402,15 +471,38 @@ impl Settings {
                 }
             }
             // The dock and panel as setup leaves them, to scale.
+            let bars: Vec<_> = drafts.iter().collect();
+            let areas = plan.snapshot.widgets.iter().filter_map(|g| {
+                plan.visible
+                    .iter()
+                    .any(|widget| g.key == widget.key())
+                    .then(|| {
+                        (
+                            cosmic::iced::Point::new(g.position[0] * scale, g.position[1] * scale),
+                            g.size.map(|v| v * scale),
+                        )
+                    })
+            });
+            let bar_scale = super::super::desktop::preview::bar_scale(&bars, screen, scale, areas);
             layers.extend(super::super::desktop::preview::bars(
-                installed,
-                drafts.iter().collect(),
+                style,
+                bars,
                 &self.desktop.catalog,
                 None,
                 screen,
-                scale,
+                bar_scale,
                 accent,
                 None,
+            ));
+            layers.extend(super::super::desktop::preview::edge_handle(
+                &plan.config,
+                &self.displays,
+                plan.snapshot
+                    .display
+                    .as_ref()
+                    .and_then(|d| d.output.as_deref()),
+                screen,
+                scale,
             ));
             container(stack(layers).width(screen[0]).height(screen[1]).clip(true))
                 .width(Length::Fill)

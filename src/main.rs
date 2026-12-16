@@ -35,6 +35,7 @@ mod system_theme;
 mod test_env;
 mod tiles;
 mod tools;
+mod transition;
 mod upgrade;
 mod usage;
 mod watch;

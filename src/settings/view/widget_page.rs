@@ -11,7 +11,25 @@ impl Settings {
         preview: Option<Element<'a, Message>>,
         sections: Vec<Element<'a, Message>>,
     ) -> Element<'a, Message> {
+        self.widget_template_with_setup(widget, title, None, preview, sections)
+    }
+
+    /// A required setup field comes before a sample, so it is reachable
+    /// even before the compositor has settled on the final window size.
+    pub(super) fn widget_template_with_setup<'a>(
+        &'a self,
+        widget: Widget,
+        title: &'static str,
+        setup: Option<Element<'a, Message>>,
+        preview: Option<Element<'a, Message>>,
+        sections: Vec<Element<'a, Message>>,
+    ) -> Element<'a, Message> {
+        // Clock, Weather and Calendar can be sections of a single pane.
+        // The visible finish then belongs to Daily overview. Keep each
+        // standalone choice intact for when the group is switched off.
+        let host = self.config.widget_host(widget);
         let mut parts = vec![self.widget_heading(widget, title)];
+        parts.extend(setup);
         if self.canvas_visible() {
             parts.push(self.canvas_body());
         } else if widget == Widget::Clock
@@ -25,26 +43,30 @@ impl Settings {
                     .into(),
             );
         } else if let Some(preview) = preview {
-            // Every widget is shown the same way: centered, at card size.
-            let preview = container(preview).max_width(420.).into();
             parts.push(
-                container(self.preview_stage(preview))
+                container(self.widget_preview_stage(host, preview))
                     .id(cosmic::widget::Id::new("desktop-scene"))
                     .width(Length::Fill)
                     .into(),
             );
         }
         parts.extend(sections);
-        let finishes = &self.config.rain.finishes;
-        let finish_name = finishes.local.get(&widget).map(|mode| mode.title())
-            .or_else(|| finishes.linked(widget).map(|finish| finish.name.as_str()))
-            .unwrap_or("Shared finish");
-        let finish = group_row(
+        // Keep the same searchable label on every page. Describe the
+        // shared pane in the value instead of saying "This widget only".
+        let finish_name = if host == widget {
+            self.inherited_finish(host)
+        } else if let Some(glass) = self.config.rain.finishes.individual(host) {
+            format!("Daily overview · {}", glass.mode.title())
+        } else {
+            format!("Daily overview · {}", self.inherited_finish(host))
+        };
+        let finish = group_row_state(
             "Glass finish",
             finish_name,
             button::text("Choose…")
+                .id(cosmic::widget::Id::new("choose-widget-finish"))
                 .on_press(Message::Rain(
-                    crate::settings::rain::Edit::OpenWidgetFinish(widget),
+                    crate::settings::rain::Edit::OpenWidgetFinish(host),
                 ))
                 .into(),
         );
@@ -100,7 +122,7 @@ impl Settings {
         self.link(detail_state(title, state), message, id)
     }
 
-    fn link<'a>(
+    pub(super) fn link<'a>(
         &self,
         text: Element<'a, Message>,
         message: Message,
@@ -155,8 +177,7 @@ impl Settings {
 
     fn widget_extras(&self, widget: Widget) -> Element<'_, Message> {
         let key = widget.key();
-        let combined = self.config.glance.enabled
-            && matches!(widget, Widget::Clock | Widget::Weather | Widget::Calendar);
+        let combined = self.config.widget_host(widget) != widget;
         let mut rows = Vec::new();
         if combined {
             rows.push(self.link_row_state(

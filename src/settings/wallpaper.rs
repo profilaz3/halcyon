@@ -37,14 +37,14 @@ mod effect;
 const CACHE: usize = 48;
 /// Decodes running at once.
 const DECODES: usize = 2;
-/// Gallery tiles per page (4 or 5 per row). The page's pictures plus the
+/// File-backed tiles per page (4 or 5 per row). The page's pictures plus the
 /// shown one always fit in `CACHE`.
 pub const PAGE: usize = 20;
 /// Folder scans kept: a page of folder tiles, the shown one and every
 /// display's edited folder (at most 16 displays and the shared entry).
 const SCANS: usize = 48;
-/// Header preview resolution (shown at 224×126).
-pub const PREVIEW: (u32, u32) = (320, 180);
+/// Bound the display preview independently of monitor resolution or scale.
+const PREVIEW_EDGE: f32 = 320.;
 pub const ADDED_IN_PREVIEW: &str = "Not saved in preview mode";
 const TYPED: &str = "Finish the color code (#RRGGBB) or pick a color";
 
@@ -141,7 +141,7 @@ pub enum Message {
     AddFolder,
     Picked(u64, Result<Option<PathBuf>, String>),
     Remove(PathBuf),
-    Thumb(u64, PathBuf, Preview),
+    Thumb(u64, PathBuf, Preview, Option<Pixels>),
     /// Whether a shown picture is animated (`Job::Motion`).
     Animated(PathBuf, bool),
     Bundled(Vec<(&'static str, Option<Pixels>)>),
@@ -177,7 +177,7 @@ pub enum Message {
     // Legacy preference route retained for compatibility regression coverage.
     #[cfg_attr(not(test), allow(dead_code))]
     StopMatching,
-    Reinstall,
+    CheckPictures,
     Apply,
     Discard,
     Undo,
@@ -204,7 +204,7 @@ impl Message {
                 | Self::AddFolder
                 | Self::Picked(..)
                 | Self::Remove(_)
-                | Self::Reinstall
+                | Self::CheckPictures
         )
     }
 }
@@ -231,6 +231,7 @@ pub enum Job {
     Thumb {
         id: u64,
         path: PathBuf,
+        detail: bool,
     },
     /// Whether the shown picture is animated.
     Motion {
@@ -268,9 +269,13 @@ pub enum Input {
 impl Job {
     pub fn run(self) -> Message {
         match self {
-            Self::Thumb { id, path } => {
-                let preview = media::thumbnail(&path);
-                Message::Thumb(id, path, preview)
+            Self::Thumb { id, path, detail } => {
+                let (preview, picture) = if detail {
+                    media::thumbnail_with_detail(&path)
+                } else {
+                    (media::thumbnail(&path), None)
+                };
+                Message::Thumb(id, path, preview, picture)
             }
             Self::Motion { path } => {
                 let animated = media::animated(&path);
@@ -305,8 +310,8 @@ impl Job {
     /// The result when the job could not run at all.
     fn failed(&self) -> Message {
         match self {
-            Self::Thumb { id, path } => {
-                Message::Thumb(*id, path.clone(), Preview::None(media::NO_PREVIEW))
+            Self::Thumb { id, path, .. } => {
+                Message::Thumb(*id, path.clone(), Preview::None(media::NO_PREVIEW), None)
             }
             Self::Motion { path } => Message::Animated(path.clone(), false),
             Self::Bundled => Message::Bundled(Vec::new()),
@@ -676,10 +681,9 @@ pub struct Shown {
     pub missing: bool,
     /// The picture the preview shows (a slideshow's current or first).
     pub image: Option<PathBuf>,
-    pub handle: Option<Handle>,
     /// Why there is no picture ("No preview", "Loading…", "Missing").
     pub note: Option<&'static str>,
-    /// One of the bundled wallpapers (Reinstall can restore it).
+    /// One of the bundled wallpapers (a package reinstall can restore it).
     pub bundled: bool,
     /// The display's unchanged background is missing: a warning only, as
     /// Apply checks newly shown pictures alone.
@@ -771,7 +775,12 @@ pub struct WallpaperEditor {
     /// The last picture checked for animation, and the one being checked.
     motion: Option<(ThumbKey, bool)>,
     motion_checking: Option<ThumbKey>,
+    // Only the selected file gets a detailed source, never the whole gallery.
+    detail: Option<(ThumbKey, Pixels)>,
     preview_key: Option<String>,
+    /// One fitted texture shared by the wallpaper and its effects. Its
+    /// source is versioned by preview_key; only the aspect can change in view.
+    fitted: std::cell::RefCell<Option<([u32; 2], Handle)>>,
     problem: Option<String>,
     current: Option<BgSource>,
 }
@@ -829,7 +838,9 @@ impl Default for WallpaperEditor {
             shown: Shown::default(),
             motion: None,
             motion_checking: None,
+            detail: None,
             preview_key: None,
+            fitted: Default::default(),
             problem: None,
             current: None,
         }
@@ -1386,12 +1397,12 @@ impl WallpaperEditor {
                 draft.guard(&mut patch);
                 let mut rest = draft.clone();
                 rest.discard();
-                let label =
-                    if !draft.dirty() && self.effect.as_ref().is_some_and(|d| d.is_glass_edit()) {
-                        "Widget glass"
-                    } else {
-                        "Wallpaper"
-                    };
+                let label = self
+                    .effect
+                    .as_ref()
+                    .filter(|_| !draft.dirty())
+                    .and_then(|effect| effect.edit_label())
+                    .unwrap_or("Wallpaper");
                 self.core
                     .apply_with_widgets(&patch, Some(&polarity), label, rest, true)
             }
@@ -1643,15 +1654,25 @@ impl WallpaperEditor {
     }
     /// The tiles of the gallery page that shows.
     pub fn page_tiles(&self) -> &[Tile] {
-        let start = (self.page * PAGE).min(self.tiles.len());
-        &self.tiles[start..(start + PAGE).min(self.tiles.len())]
+        let size = self.page_size();
+        let start = (self.page * size).min(self.tiles.len());
+        &self.tiles[start..(start + size).min(self.tiles.len())]
     }
     pub fn page(&self) -> usize {
         self.page
     }
     /// Gallery pages of the open tab (at least one).
     pub fn pages(&self) -> usize {
-        self.tiles.len().div_ceil(PAGE).max(1)
+        self.tiles.len().div_ceil(self.page_size()).max(1)
+    }
+
+    fn page_size(&self) -> usize {
+        // Featured uses embedded thumbnails. Keep it together so the install
+        // action always covers every missing picture, even on a fresh install.
+        match self.tab {
+            Tab::Bundled => wallpaper::BUNDLED.len(),
+            _ => PAGE,
+        }
     }
     /// Whether `path` is an item of the app's collection (also a session
     /// one); other pictures on *Yours* can't be removed from it.
@@ -1668,6 +1689,41 @@ impl WallpaperEditor {
     }
     pub fn shown(&self) -> &Shown {
         &self.shown
+    }
+    /// Fit once to the selected output, using the original cached source.
+    /// Fitting to a fixed 16:9 frame and cropping again lost letterboxing.
+    pub fn picture(&self, screen: [f32; 2]) -> Option<Handle> {
+        let ratio = (screen[1].max(1.) / screen[0].max(1.)).clamp(0.2, 4.);
+        // Even a square preview stays below the immediate texture upload limit.
+        let edge = self.detail.as_ref().map_or(PREVIEW_EDGE, |(_, pixels)| {
+            (pixels.width.max(pixels.height) as f32).clamp(PREVIEW_EDGE, 640.)
+        });
+        let w = (edge / ratio.max(1.)).round() as u32;
+        let h = (edge * ratio.min(1.)).round() as u32;
+        let mut cache = self.fitted.borrow_mut();
+        if let Some((size, handle)) = &*cache
+            && *size == [w, h]
+        {
+            return Some(handle.clone());
+        }
+        let effective = self.effective()?;
+        let entry = effective.known()?;
+        let image = match &entry.source {
+            BgSource::Color(color) => media::render_color(color, w, h),
+            BgSource::Path(_) => {
+                let key = self.keys.get(self.shown.image.as_ref()?)?;
+                let pixels = self
+                    .detail
+                    .as_ref()
+                    .filter(|(source, _)| source == key)
+                    .map(|(_, pixels)| pixels)
+                    .or_else(|| self.thumbs.get(key)?.pixels())?;
+                media::fit_preview(pixels, &entry.scaling_mode, w, h)
+            }
+        };
+        let handle = Handle::from_rgba(image.width, image.height, image.rgba);
+        *cache = Some(([w, h], handle.clone()));
+        Some(handle)
     }
     pub fn suggestion(&self) -> Option<&Suggestion> {
         if self.automatic_active {
@@ -1953,12 +2009,18 @@ impl WallpaperEditor {
                 }
             }
             Message::Remove(path) => self.remove(&path),
-            Message::Thumb(id, path, preview) => {
+            Message::Thumb(id, path, preview, detail) => {
                 if let Some(key) = self.decoding.remove(&id)
                     && key.0 == path
                     // The file changed while it was decoded: decode again.
                     && thumb_key(&path).as_ref() == Some(&key)
                 {
+                    if self.shown.image.as_ref() == Some(&path)
+                        && let Some(pixels) = detail
+                    {
+                        self.detail = Some((key.clone(), pixels));
+                        self.fitted.get_mut().take();
+                    }
                     self.thumbs.insert(key, Thumb::new(preview));
                 }
             }
@@ -2167,12 +2229,13 @@ impl WallpaperEditor {
             }
             // Routed to the app's own preference before it gets here.
             Message::StopMatching => {}
-            Message::Reinstall => {
+            Message::CheckPictures => {
                 if self.writable() {
                     return Outcome::Controller(vec!["wallpapers-install".into()]);
                 }
-                self.core.notice =
-                    Some(Notice::Error("Reinstalling is off in preview mode".into()));
+                self.core.notice = Some(Notice::Error(
+                    "Checking installed pictures is off in preview mode".into(),
+                ));
             }
             Message::Apply => {
                 self.refresh_effect();
@@ -2450,7 +2513,7 @@ impl WallpaperEditor {
                     tiles.push(Tile {
                         pick: Pick::Bundled(name.to_string()),
                         label: title.to_string(),
-                        missing: !wallpaper::bundled_path(&self.bundled_dir, name).is_file(),
+                        missing: !wallpaper::bundled_present(&self.bundled_dir, name),
                         external: false,
                     });
                 }
@@ -2574,7 +2637,7 @@ impl WallpaperEditor {
                     matches!(&tile.pick, Pick::Image(known) | Pick::Folder(known) if *known == path)
                 })
             {
-                self.page = index / PAGE;
+                self.page = index / self.page_size();
             }
         }
         self.page = self.page.min(self.pages() - 1);
@@ -2719,11 +2782,25 @@ impl WallpaperEditor {
                 continue;
             };
             self.keys.insert(path.clone(), key.clone());
-            if self.thumbs.get(&key).is_some() {
+            let cached = self.thumbs.get(&key);
+            let needs_detail = image.as_ref() == Some(&path)
+                && self
+                    .detail
+                    .as_ref()
+                    .is_none_or(|(source, _)| *source != key)
+                && cached
+                    .and_then(Thumb::pixels)
+                    .is_some_and(|p| p.width == media::THUMB.0 || p.height == media::THUMB.1);
+            if cached.is_some() && !needs_detail {
                 self.thumbs.touch(&key);
             } else if !self.decoding.values().any(|known| *known == key) {
                 self.queue.push_back(path);
             }
+        }
+        if self.detail.as_ref().is_some_and(|(source, _)| {
+            image.as_ref().and_then(|path| self.keys.get(path)) != Some(source)
+        }) {
+            self.detail = None;
         }
         while self.decoding.len() < DECODES {
             let Some(path) = self.queue.pop_front() else {
@@ -2734,7 +2811,8 @@ impl WallpaperEditor {
             };
             let id = self.id();
             self.decoding.insert(id, key);
-            self.jobs.push(Job::Thumb { id, path });
+            let detail = image.as_ref() == Some(&path);
+            self.jobs.push(Job::Thumb { id, path, detail });
         }
 
         // Folder scans, one at a time: first scans of new folders, then
@@ -2778,13 +2856,12 @@ impl WallpaperEditor {
         }
 
         // The preview image and the colour analysis input.
-        let pixels: Option<Pixels> = match &image {
+        let pixels = match &image {
             Some(path) => self
                 .keys
                 .get(path)
                 .and_then(|key| self.thumbs.get(key))
-                .and_then(Thumb::pixels)
-                .cloned(),
+                .and_then(Thumb::pixels),
             _ => None,
         };
         let note = match (&effective, &source) {
@@ -2823,26 +2900,8 @@ impl WallpaperEditor {
         });
         if key != self.preview_key {
             self.preview_key = key;
-            let rendered = match (effective.known(), &pixels) {
-                (
-                    Some(BgEntry {
-                        source: BgSource::Color(color),
-                        ..
-                    }),
-                    _,
-                ) => Some(media::render_color(color, PREVIEW.0, PREVIEW.1)),
-                (Some(entry), Some(pixels)) => Some(media::fit_preview(
-                    pixels,
-                    &entry.scaling_mode,
-                    PREVIEW.0,
-                    PREVIEW.1,
-                )),
-                _ => None,
-            };
-            self.shown.handle =
-                rendered.map(|pixels| Handle::from_rgba(pixels.width, pixels.height, pixels.rgba));
+            self.fitted.get_mut().take();
         }
-        shown.handle = self.shown.handle.clone();
         self.shown = shown;
 
         // Version both analysis and preview by the actual shown picture.
@@ -2878,18 +2937,12 @@ impl WallpaperEditor {
                 .analysis
                 .as_ref()
                 .is_some_and(|(_, known)| *known == source);
-            let input = match &source {
-                AnalysisKey::Color(color) => Some(Input::Color(color.clone())),
-                AnalysisKey::Picture(_) => pixels.map(Input::Pixels),
-            };
             if !done && !running {
-                if self
-                    .suggestion
-                    .as_ref()
-                    .is_some_and(|(known, _)| *known != source)
-                {
-                    self.suggestion = None;
-                }
+                // Only a new background analysis job needs its own pixels.
+                let input = match &source {
+                    AnalysisKey::Color(color) => Some(Input::Color(color.clone())),
+                    AnalysisKey::Picture(_) => pixels.cloned().map(Input::Pixels),
+                };
                 if let Some(input) = input {
                     let id = self.id();
                     self.analysis = Some((id, source));

@@ -1,6 +1,6 @@
 //! The Data tiles card: each tile's label, its value as text, a bar, a dial
 //! or a line, and a word when the value may be old or couldn't be read.
-use super::{WARN, card_title, fill, frame, label, light, line, mix, track};
+use super::{card_title, fill, frame, label, light, line, mix, track, warning};
 use crate::config::{Config, Palette};
 use crate::tiles::{Reading, Show, State, Tile};
 use cosmic::Element;
@@ -192,7 +192,7 @@ fn value_line<'a, M: 'a>(tile: &Tile, reading: Option<&Reading>, p: Palette) -> 
                 .height(Length::Fixed(26.))
                 .into()
         }
-        (None, Some(problem)) => container(line(problem.text(), 14., WARN))
+        (None, Some(problem)) => container(line(problem.text(), 14., warning()))
             .height(Length::Fixed(26.))
             .align_y(Alignment::Center)
             .into(),
@@ -208,6 +208,7 @@ fn tile_view<'a, M: 'a>(
     reading: Option<&'a Reading>,
     p: Palette,
     now: SystemTime,
+    show_updated: bool,
 ) -> Element<'a, M> {
     let mut top = vec![
         container(line(tile.label.clone(), 13., p.muted))
@@ -215,7 +216,10 @@ fn tile_view<'a, M: 'a>(
             .into(),
     ];
     if let Some((words, warn)) = status(tile, reading, now) {
-        top.push(line(words, 12., if warn { WARN } else { p.muted }));
+        top.push(line(words, 12., if warn { warning() } else { p.muted }));
+    } else if show_updated && let Some(at) = reading.and_then(|r| r.read_at) {
+        let age = age(now.duration_since(at).unwrap_or_default());
+        top.push(line(format!("{age} ago"), 12., p.muted));
     }
     let top = row::with_children(top)
         .spacing(6)
@@ -307,7 +311,7 @@ pub fn tiles<'a, M: Clone + 'static>(
     let list: Vec<Element<'a, M>> = tiles
         .iter()
         .enumerate()
-        .map(|(i, tile)| tile_view(tile, current.then(|| state.reading(i)).flatten(), p, now))
+        .map(|(i, tile)| tile_view(tile, current.then(|| state.reading(i)).flatten(), p, now, config.tiles.show_updated))
         .collect();
     body.push(column::with_children(list).spacing(TILE_GAP).into());
     frame(

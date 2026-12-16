@@ -1,3 +1,4 @@
+import gzip
 import io
 import json
 from pathlib import Path
@@ -123,6 +124,130 @@ class DistributionTests(unittest.TestCase):
             self.assertEqual(signature.call_count, 3)
             checked = [c.args[0][-1] for c in run.call_args_list if '--checksig' in c.args[0]]
             self.assertEqual(set(checked), {str(root/t['package']) for t in record['targets'].values()})
+
+    def download_fixture(self, external=True):
+        root, release, pin, review = self.dual_fixture()
+        release['tag'] = pin['tag'] = 'v'+release['release']
+        pin['file'] = 'repository.tar.gz'
+        if external:
+            review['version'] = 3
+            for fedora in subject.TARGETS:
+                self.primary(root, review, fedora)
+            self.repin(root, review, pin)
+        archive = self.root/pin['file']
+        with tarfile.open(archive, 'w:gz') as stream:
+            for path in root.rglob('*'):
+                if path.is_file():
+                    stream.add(path, path.relative_to(root))
+        release['assets'][archive.name] = dict(kind='rpm-repository',
+                                               sha256=subject.digest(archive), bytes=archive.stat().st_size)
+        data = dict(rpm_repository=pin, releases=[release])
+        assets = {archive.name: archive}
+        for target in review['targets'].values():
+            path = root/target['package']
+            assets[path.name] = path
+        return root, review, data, assets
+
+    @staticmethod
+    def primary(root, review, fedora, transform=lambda text: text):
+        package = review['targets'][fedora]['package']
+        directory = (root/package).parent
+        info = review['files'][package]
+        version = review['release']
+        xml = f"""<metadata xmlns="http://linux.duke.edu/metadata/common" packages="1">
+          <package type="rpm"><name>cosmic-ext-halcyon</name><arch>x86_64</arch>
+          <version epoch="0" ver="{version}" rel="1.fc{fedora}"/>
+          <checksum type="sha256">{info['sha256']}</checksum><size package="{info['bytes']}"/>
+          <location xml:base="https://github.com/profilaz3/halcyon/releases/download/v{version}/"
+                    href="{Path(package).name}"/></package></metadata>"""
+        gz = gzip.compress(transform(xml).encode(), mtime=0)
+        primary = directory/'repodata/primary.xml.gz'
+        primary.write_bytes(gz)
+        checksum = subject.digest(primary)
+        path = primary.rename(primary.with_name(checksum+'-primary.xml.gz'))
+        index = directory/'repodata/repomd.xml'
+        index.write_text(f"""<repomd xmlns="http://linux.duke.edu/metadata/repo">
+          <data type="primary"><checksum type="sha256">{checksum}</checksum>
+          <location href="repodata/{path.name}"/></data></repomd>""")
+        for member in (index, path):
+            review['files'][member.relative_to(root).as_posix()] = dict(
+                sha256=subject.digest(member), bytes=member.stat().st_size)
+        return path
+
+    def stage(self, data, assets):
+        def download(url, destination, limit, digest, size):
+            name = url.rsplit('/', 1)[-1]
+            self.assertEqual(url, 'v0.5.5/'+name)
+            self.assertEqual(limit, size)
+            self.assertEqual(len(digest), 64)
+            destination.write_bytes(assets[name].read_bytes())
+
+        with patch.object(subject, 'signature'), patch.object(subject, 'run', return_value='signatures OK'):
+            return subject.stage(data, self.root/'key', self.root/'site', download,
+                                 lambda tag, name: tag+'/'+name)
+
+    def test_version_three_serves_metadata_and_checks_both_release_downloads(self):
+        root, review, data, assets = self.download_fixture()
+        total = self.stage(data, assets)
+        site = self.root/'site/rpm'
+        self.assertEqual(total, sum(p.stat().st_size for p in site.rglob('*') if p.is_file()))
+        self.assertFalse(list(site.rglob('*.rpm')))
+        for name in [*review['files'], 'release.json', 'release.json.asc']:
+            if not name.endswith('.rpm'):
+                self.assertEqual((site/name).read_bytes(), (root/name).read_bytes())
+
+    def test_historical_version_two_keeps_both_packages_on_pages(self):
+        _, review, data, assets = self.download_fixture(external=False)
+        self.stage(data, assets)
+        for target in review['targets'].values():
+            rpm = self.root/'site/rpm'/target['package']
+            self.assertEqual(rpm.read_bytes(), assets[rpm.name].read_bytes())
+
+    def test_unavailable_or_changed_release_asset_cannot_stage_a_partial_site(self):
+        _, review, data, assets = self.download_fixture()
+        path = assets[Path(review['targets']['44']['package']).name]
+        path.write_bytes(b'different')
+        with self.assertRaisesRegex(ValueError, 'asset_changed'):
+            self.stage(data, assets)
+        path.unlink()
+        with self.assertRaises(FileNotFoundError):
+            self.stage(data, assets)
+        self.assertFalse((self.root/'site/rpm').exists())
+
+    def test_release_metadata_cannot_redirect_or_replace_a_package(self):
+        root, review, data, _ = self.download_fixture()
+        pin = data['rpm_repository']
+        package = review['targets']['44']['package']
+        for original, changed in [('github.com', 'example.invalid'), ('v0.5.5/', 'v0.5.6/'),
+                                  ('fc44.x86_64.rpm', 'fc43.x86_64.rpm'), ('ver="0.5.5"', 'ver="0.5.6"'),
+                                  (review['files'][package]['sha256'], 'a'*64), ('size package="', 'size package="1'),
+                                  ('<location ', '<location/><location ')]:
+            with self.subTest(change=changed), patch.object(subject, 'signature'):
+                self.primary(root, review, '44', lambda xml: xml.replace(original, changed))
+                self.repin(root, review, pin)
+                with self.assertRaisesRegex(ValueError, 'location_mismatch|ambiguous'):
+                    subject.verify(root, data['releases'][0], pin, self.root/'key')
+
+    def test_primary_size_and_digest_are_checked(self):
+        root, review, _, _ = self.download_fixture()
+        version = review['release']
+        package = Path(review['targets']['43']['package'])
+        def verify():
+            subject.verify_release_location(root/package.parent, version, '43', package.name,
+                                            review['files'][package.as_posix()])
+        path = self.primary(root, review, '43', lambda xml: xml+' '*subject.MAX_METADATA)
+        with self.assertRaisesRegex(ValueError, 'size_limit'):
+            verify()
+        path.write_bytes(b'altered')
+        with self.assertRaisesRegex(ValueError, 'checksum_mismatch'):
+            verify()
+
+    def test_wrong_release_tag_is_rejected(self):
+        root, _, data, _ = self.download_fixture()
+        pin = data['rpm_repository']
+        pin['tag'] = 'v0.5.6'
+        with patch.object(subject, 'signature'), self.assertRaisesRegex(ValueError, 'tag_mismatch'):
+            subject.verify(root, data['releases'][0], pin, self.root/'key')
 
     def test_new_review_cannot_drop_fedora43_or_add_unreviewed_platforms(self):
         root, release, pin, record = self.dual_fixture()

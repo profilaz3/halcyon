@@ -127,10 +127,18 @@ impl Drop for Updates {
     }
 }
 impl Updates {
+    pub(super) fn source_label(&self) -> Option<&'static str> {
+        self.identity
+            .as_ref()
+            .map(|id| summary::channel_title(id.channel))
+    }
     /// One line for the Settings landing. It never claims more than a check found.
     pub fn summary_line(&self) -> String {
         match &self.check {
-            Check::NotChecked => "Installed by your system’s updater".into(),
+            Check::NotChecked => self
+                .source_label()
+                .unwrap_or("Version and release notes")
+                .into(),
             Check::Checking => "Checking…".into(),
             Check::Current => "Up to date".into(),
             Check::Available(version) => format!("{version} available"),

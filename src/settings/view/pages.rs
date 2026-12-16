@@ -59,7 +59,7 @@ impl AppSettingsPage {
 }
 
 /// Under the System monitor preview: Settings shows made-up readings.
-const DEVBOX_SAMPLE: &str = "your computer’s own readings show on the desktop.";
+const DEVBOX_SAMPLE: &str = "live readings appear on your desktop.";
 
 pub(super) fn section<'a>(items: Vec<Element<'a, Message>>) -> Element<'a, Message> {
     frame(
@@ -73,89 +73,58 @@ pub(super) fn section<'a>(items: Vec<Element<'a, Message>>) -> Element<'a, Messa
     )
 }
 
-fn widget_page(widget: Widget) -> Page {
-    match widget {
-        Widget::Calendar => Page::Calendar,
-        Widget::Clock => Page::Clock,
-        Widget::Weather => Page::Weather,
-        Widget::Devbox => Page::Devbox,
-        Widget::Projects => Page::Projects,
-        Widget::Glance => Page::Glance,
-        Widget::Music => Page::Music,
-        Widget::Notes => Page::Notes,
-        Widget::Focus => Page::Focus,
-        Widget::Devices => Page::Devices,
-        Widget::Messages => Page::Messages,
-        Widget::Folder => Page::Folder,
-        Widget::Markets => Page::Markets,
-        Widget::Tiles => Page::Tiles,
-    }
-}
-
 impl Settings {
     pub(super) fn widget_heading(
         &self,
         widget: Widget,
         title: &'static str,
     ) -> Element<'_, Message> {
-        let combined = self.config.glance.enabled
-            && matches!(widget, Widget::Clock | Widget::Weather | Widget::Calendar);
-        // Every widget page says in one line what the widget is for.
-        let blurb = match widget {
-            Widget::Clock => "The time and date on your desktop.",
-            Widget::Weather => "Today’s weather where you are.",
-            Widget::Calendar => "Your next events at a glance.",
-            Widget::Glance => "Clock, weather and calendar in one card.",
-            Widget::Music => "What’s playing, with play and pause.",
-            Widget::Notes => "A note that stays on your desktop.",
-            Widget::Focus => "A timer for focused work and breaks.",
-            Widget::Devices => "The battery of your headphones, mouse and phone.",
-            Widget::Messages => "Your phone’s newest text messages, through KDE Connect.",
-            Widget::Folder => "Recent files from a folder you choose.",
-            Widget::Markets => "Stocks and currency pairs with daily charts.",
-            Widget::Tiles => "Numbers and words from JSON files and web addresses.",
-            Widget::Projects => "For people who write code: what changed in each project.",
-            Widget::Devbox => "How busy your computer is.",
+        let status = self.widget_status(widget);
+        // The preview shows the widget's purpose. Keep the heading for live
+        // state (especially blocked or disconnected widgets) and its action.
+        let selected = self.config.widget_selected(widget);
+        let caption = if selected && !self.canvas_visible() {
+            status.text.as_str()
+        } else {
+            ""
         };
-        let header = split(
-            heading(title, blurb),
+        let visibility = if self.config.widget_host(widget) != widget {
+            "Show in Daily overview"
+        } else {
+            "Show on desktop"
+        };
+        split(
+            heading(title, caption),
             row::with_children(vec![
-                label(
-                    if !self.config.widgets_visible {
-                        "All widgets are hidden"
-                    } else if combined {
-                        "Part of Daily overview"
-                    } else {
-                        "Show on desktop"
-                    },
-                    12.,
-                    MUTED,
+                status.button(widget, self.busy),
+                label(visibility, 12., MUTED),
+                focus::control(
+                    Some(format!("{title} · {visibility}")),
+                    Some(selected),
+                    toggler(selected)
+                        .on_toggle(move |visible| Message::Widget(widget, visible))
+                        .into(),
                 ),
-                toggler(self.config.widget_selected(widget))
-                    .on_toggle(move |visible| Message::Widget(widget, visible))
-                    .into(),
             ])
             .spacing(8)
             .align_y(Alignment::Center)
             .into(),
-        );
-        header
+        )
     }
 
     /// Selection is independent of the desktop's global visibility. Daily overview
     /// owns its three section toggles; standalone widgets keep their own settings.
     pub(super) fn widgets_page(&self) -> Element<'_, Message> {
         let group = |title: &'static str, widgets: &[Widget]| -> Element<'_, Message> {
-            cosmic::widget::settings::section()
-                .title(title)
-                .extend(widgets.iter().map(|&widget| self.widget_list_row(widget)))
-                .into()
+            super::group(Some(title), widgets.iter().map(|&widget| self.widget_list_row(widget)).collect())
         };
         // With Daily overview on, the trio sits indented under it as its
         // parts; otherwise they are ordinary rows like every other widget.
         let trio = [Widget::Clock, Widget::Weather, Widget::Calendar];
         let daily = if self.config.glance.enabled {
-            cosmic::widget::settings::section()
+            cosmic::widget::settings::section::with_column(
+                cosmic::widget::list_column().style(super::surfaces::list()).divider_padding(14),
+            )
                 .title("Daily overview")
                 .add(self.widget_list_row(Widget::Glance))
                 .add(
@@ -174,7 +143,10 @@ impl Settings {
             group("Daily", &[Widget::Glance, Widget::Clock, Widget::Weather, Widget::Calendar])
         };
         // One column of widgets: the daily trio, then everything else.
-        let more = group("More widgets", &Widget::MORE);
+        let more = container(group("More widgets", &Widget::MORE))
+            .width(Length::Fill)
+            .id("widgets-more")
+            .into();
         let controls = super::group(
             None,
             vec![
@@ -203,14 +175,15 @@ impl Settings {
             Some("How widgets behave"),
             vec![self.subpage_row(
                 "Edge menu",
-                "A menu at the screen edge to show, hide and reorder widgets",
+                "Show, hide or reorder widgets from the screen edge",
                 Page::EdgeMenu,
                 "widgets-edge-menu",
             )],
         ))
         .id(cosmic::widget::Id::new("widgets-behave"))
         .into();
-        container(column::with_children(vec![controls, daily, more, look, behave]).spacing(20))
+        let gap = if self.compact_widget_list() { 12 } else { 20 };
+        container(column::with_children(vec![controls, daily, more, look, behave]).spacing(gap))
             .id(cosmic::widget::Id::new("desktop-widgets"))
             .into()
     }
@@ -218,7 +191,7 @@ impl Settings {
     /// link to the section that sets it.
     fn widget_look_rows(&self) -> Vec<Element<'_, Message>> {
         use crate::settings::navigation::{
-            DAY_AND_NIGHT_STYLES, SEE_THROUGH, WIDGET_FONT, WIDGET_GLASS,
+            DAY_AND_NIGHT_STYLES, SEE_THROUGH, WIDGET_FONT,
         };
         let glass = self.finish_summary(self.config.materials.widgets());
         let font = self
@@ -230,28 +203,12 @@ impl Settings {
             Some(phase) => format!("Showing the {} style", phase.title().to_lowercase()),
             None => "Off".into(),
         };
-        // The wallpaper seen through the widgets: a wallpaper effect, so it
-        // lives with the effects, but it is part of how the widgets look.
-        let rain = &self.config.rain;
-        let lens = if rain.enabled && rain.effect == crate::rain::Effect::Lens {
-            rain.glass
-                .map_or("Classic", |g| g.mode.title())
-                .to_string()
-        } else {
-            "Off".into()
-        };
         vec![
             self.link_row_state(
-                "Glass and transparency",
+                "Materials",
                 glass,
                 Message::SearchResult(SEE_THROUGH),
                 "widgets-look-glass".into(),
-            ),
-            self.link_row_state(
-                "Widget glass",
-                lens,
-                Message::SearchResult(WIDGET_GLASS),
-                "widgets-look-lens".into(),
             ),
             self.link_row_state(
                 "Widget font",
@@ -267,53 +224,41 @@ impl Settings {
             ),
         ]
     }
-    /// What a widget still needs before it shows your own data, as the
-    /// Widgets list and Daily overview say it; empty when it is ready.
-    fn widget_readiness(&self, widget: Widget) -> &'static str {
-        if widget == Widget::Notes && self.tools.unsaved() {
-            "Unsaved note"
-        } else if widget == Widget::Calendar && !self.calendar.connection.connected() {
-            "Connect your calendar"
-        } else if widget == Widget::Weather && self.config.location.is_none() {
-            "Choose a city"
-        } else if widget == Widget::Projects && self.config.project_roots.is_empty() {
-            "Choose folders"
-        } else {
-            ""
-        }
-    }
     fn widget_list_row(&self, widget: Widget) -> Element<'_, Message> {
         let on = self.config.widget_selected(widget);
-        let inside = self.config.glance.enabled
-            && matches!(widget, Widget::Clock | Widget::Weather | Widget::Calendar);
-        let readiness = self.widget_readiness(widget);
-        let status = if widget == Widget::Glance {
-            if self.config.glance.enabled {
-                "One card instead of separate Clock, Weather and Calendar".to_string()
-            } else {
-                "Put Clock, Weather and Calendar in one card".to_string()
-            }
-        } else if inside {
-            if readiness.is_empty() {
-                "Part of Daily overview".to_string()
-            } else {
-                format!("Part of Daily overview. {readiness}")
-            }
+        let status = self.widget_status(widget);
+        let toggle = toggler(on).on_toggle(move |value| Message::Widget(widget, value));
+        // A compact sidebar leaves a narrower list. Keep room for the
+        // title and for recovery actions, with switches aligned at the end.
+        let compact = self.compact_widget_list();
+        let controls_width = if compact { 128. } else { 150. };
+        let id = cosmic::widget::Id::new(format!("widget-toggle-{}", widget.key()));
+        let controls: Element<'_, Message> = if on {
+            row::with_children(vec![
+                container(status.button(widget, self.busy))
+                    .center_x(controls_width - 56.)
+                    .into(),
+                container(focus::control(
+                    Some(format!("Show {}", widget.title())),
+                    Some(on),
+                    toggle.width(Length::Shrink).into(),
+                )).id(id).into(),
+            ]).spacing(8).align_y(Alignment::Center).into()
         } else {
-            readiness.to_string()
+            container(focus::control(
+                Some(format!("Show {}", widget.title())),
+                Some(on),
+                toggle.label("Show").width(controls_width).into(),
+            )).id(id).into()
         };
         row::with_children(vec![
             button::custom(
                 row::with_children(vec![
                     icon::from_name(widget.icon()).size(20).icon().into(),
-                    if widget == Widget::Glance {
-                        detail(widget.title(), status)
-                    } else {
-                        detail_state(widget.title(), status)
-                    },
+                    detail_state(widget.title(), status.text.clone()),
                     icon::from_name("go-next-symbolic").size(16).icon().into(),
                 ])
-                .spacing(14)
+                .spacing(9)
                 .align_y(Alignment::Center),
             )
             .id(cosmic::widget::Id::new(format!(
@@ -323,16 +268,11 @@ impl Settings {
             .class(nav_style(false, self.settings_accent()))
             .padding([4, 0])
             .width(Length::Fill)
-            .on_press(Message::Page(widget_page(widget)))
+            .on_press(Message::Page(crate::settings::navigation::widget_page(widget)))
             .into(),
-            container(toggler(on).on_toggle(move |value| Message::Widget(widget, value)))
-                .id(cosmic::widget::Id::new(format!(
-                    "widget-toggle-{}",
-                    widget.key()
-                )))
-                .into(),
+            container(slot(controls)).align_right(controls_width).into(),
         ])
-        .spacing(18)
+        .spacing(10)
         .align_y(Alignment::Center)
         .into()
     }
@@ -424,17 +364,15 @@ impl Settings {
             .into(),
         ];
         let connected = self.calendar.connection.connected();
-        let mut sections = Vec::new();
-        if !connected {
-            // The preview shows made-up events until a calendar is
-            // connected; say so beside it. The ways to connect are right
-            // below, in Calendars.
-            sections.push(self.sample_note(
+        // SettingsSamples always draws fictional events. Connecting an
+        // account changes the desktop feed, never this preview.
+        let mut sections = vec![
+            self.sample_note(
                 "calendar-sample-note",
-                Some("connect a calendar to see your events."),
-            ));
-        }
-        sections.push(self.calendar_connection());
+                connected.then_some("your events appear on your desktop."),
+            ),
+            self.calendar_connection(),
+        ];
         if connected {
             sections.push(group(Some("What to show"), show));
             sections.push(group(Some("How it looks"), looks));
@@ -561,9 +499,29 @@ impl Settings {
             .id(cosmic::widget::Id::new("weather-units"))
             .into(),
         ));
-        let controls = vec![
-            self.weather_layout_controls(),
-            self.search_target("weather-location", group(Some("Location"), location_controls)),
+        let mut place = Some(self.search_target(
+            "weather-location",
+            group(Some("Location"), location_controls),
+        ));
+        // Put a missing location before the sample forecast. After setup
+        // the same section stays in its normal place below Widget layout.
+        let setup = if self.config.location.is_none() {
+            place.take()
+        } else {
+            None
+        };
+        let size = self
+            .config
+            .widget_sizes
+            .get("weather")
+            .copied()
+            .unwrap_or(crate::widget_presentation::WEATHER_SIZE);
+        // After setup the layout choices are the previews. Avoid repeating
+        // the active forecast above them, especially in small windows.
+        let inline = setup.is_none() && !self.canvas_visible();
+        let mut controls = vec![self.weather_layout_controls(size, inline)];
+        controls.extend(place);
+        controls.push(
             self.page_settings_advanced(
                 Page::Weather,
                 vec![
@@ -585,116 +543,143 @@ impl Settings {
                         .into(),
                 ],
             ),
-        ];
-        // The desktop's latest reading for the city, when there is one;
-        // otherwise made-up conditions, which say so and how to see yours.
-        let mut controls = controls;
-        let size = self
-            .config
-            .widget_sizes
-            .get("weather")
-            .copied()
-            .unwrap_or(crate::widget_presentation::WEATHER_SIZE);
-        let preview = match &self.weather_reading.snapshot {
-            Some(reading) => {
-                crate::app::settings_weather_reading_sized(&self.config, reading, size)
-            }
-            None => {
-                controls.insert(
-                    0,
-                    self.sample_note(
-                        "weather-preview-note",
-                        Some(if self.config.location.is_none() {
-                            "choose your city below to see yours."
-                        } else {
-                            "your weather shows here once the desktop has checked it."
-                        }),
-                    ),
-                );
-                crate::app::settings_weather_preview_sized(&self.config, size)
-            }
-        };
-        let preview = Some(super::sample::fit_sized(
-            preview.map(|_| Message::Preview),
-            size,
-            220.,
-        ));
-        self.widget_template(Widget::Weather, "Weather", preview, controls)
+        );
+        if !inline && let Some(note) = self.weather_sample_note() {
+            controls.insert(0, note);
+        }
+        let preview = (!inline).then(|| {
+            let card = match &self.weather_reading.snapshot {
+                Some(reading) => {
+                    crate::app::settings_weather_reading_sized(&self.config, reading, size)
+                }
+                None => crate::app::settings_weather_preview_sized(&self.config, size),
+            };
+            let height = if setup.is_some() {
+                // Leave room for Location, including Units, and the sample label.
+                (self.window.height - 410.).clamp(120., 220.)
+            } else {
+                (self.window.height - 466.).clamp(116., 220.)
+            };
+            super::sample::fit_sized(card.map(|_| Message::Preview), size, height)
+        });
+        self.widget_template_with_setup(Widget::Weather, "Weather", setup, preview, controls)
     }
 
-    fn weather_layout_controls(&self) -> Element<'_, Message> {
+    // The example label belongs directly below the picture it describes.
+    fn weather_sample_note(&self) -> Option<Element<'_, Message>> {
+        self.weather_reading.snapshot.is_none().then(|| {
+            self.sample_note(
+                "weather-preview-note",
+                Some(if self.config.location.is_none() {
+                    "choose a city to see your forecast."
+                } else {
+                    "your weather shows here once the desktop has checked it."
+                }),
+            )
+        })
+    }
+
+    fn weather_layout_controls(&self, size: [f32; 2], inline: bool) -> Element<'_, Message> {
         use crate::config::WeatherLayout;
         let prefs = self.config.weather;
         let custom = self.config.recipes.weather.as_ref();
-        let classic = prefs.layout == WeatherLayout::Classic
-            || (prefs.layout == WeatherLayout::Saved && custom.is_none());
-        let mut choices = vec![
-            (
-                "Classic".into(),
-                classic,
-                Some(Message::WeatherLayout(WeatherLayout::Classic)),
-            ),
-            (
-                "Outlook".into(),
-                prefs.layout == WeatherLayout::Outlook,
-                Some(Message::WeatherLayout(WeatherLayout::Outlook)),
-            ),
+        let selected = match prefs.layout {
+            WeatherLayout::Saved if custom.is_none() => WeatherLayout::Classic,
+            value => value,
+        };
+        let compare = self.open_sections.contains("weather-compare");
+        // The same renderer, size and reading for each choice. Expanding the
+        // comparison enlarges these buttons instead of duplicating the cards.
+        let mut config = self.config.clone();
+        let mut sample = |layout, title, id| {
+            config.weather.layout = layout;
+            let height = if compare {
+                size[1].clamp(144., 220.)
+            } else if inline {
+                (self.window.height - 371.).clamp(94., 126.)
+            } else if self.window.height < 700. {
+                76.
+            } else {
+                112.
+            };
+            let card = match &self.weather_reading.snapshot {
+                Some(reading) => crate::app::settings_weather_reading_sized(&config, reading, size),
+                None => crate::app::settings_weather_preview_sized(&config, size),
+            };
+            let sample = super::sample::fit_sized(card.map(|_| Message::Preview), size, height);
+            choices::tile(
+                title,
+                id,
+                selected == layout,
+                Some(Message::WeatherLayout(layout)),
+                if inline && selected == layout {
+                    // Only the chosen card runs the user's glass effect.
+                    let width = size[0] * (height / size[1].max(1.)).min(1.);
+                    self.widget_stage(
+                        self.config.widget_host(Widget::Weather),
+                        sample,
+                        Some(width),
+                    )
+                } else if inline {
+                    self.preview_stage_padded(sample, super::preview::CARD_PAD)
+                } else {
+                    container(sample)
+                        .center_x(Length::Fill)
+                        .center_y(height)
+                        .into()
+                },
+                Length::Fill,
+            )
+        };
+        let mut layouts = vec![
+            sample(WeatherLayout::Classic, "Classic", "weather-layout-classic"),
+            sample(WeatherLayout::Outlook, "Outlook", "weather-layout-outlook"),
         ];
         if custom.is_some() {
-            choices.push((
-                "My design".into(),
-                prefs.layout == WeatherLayout::Saved,
-                Some(Message::WeatherLayout(WeatherLayout::Saved)),
+            layouts.push(sample(
+                WeatherLayout::Saved,
+                "My design",
+                "weather-layout-saved",
             ));
         }
-        let compare = self.open_sections.contains("weather-compare");
-        let description = if classic {
-            "Current conditions, humidity, wind and the daily forecast.".to_owned()
-        } else if prefs.layout == WeatherLayout::Outlook {
-            "Current conditions and today’s range, with a forecast on larger widgets.".to_owned()
+        // Keep two enlarged cards side by side on a compact screen if
+        // each can still show at least four fifths of its natural width.
+        let stack = compare && self.content_width() < (0.8 * size[0] + 24.) * layouts.len() as f32;
+        let layouts: Element<'_, Message> = if stack {
+            column::with_children(layouts).spacing(8).into()
         } else {
-            custom.map(|recipe| recipe.name.clone()).unwrap_or_default()
+            row::with_children(layouts).spacing(8).into()
         };
-        let mut items = vec![
-            segmented(choices, self.settings_accent()),
-            label(description, 12., MUTED),
+        let layouts = if inline {
+            container(layouts)
+                .id("desktop-scene")
+                .width(Length::Fill)
+                .into()
+        } else {
+            layouts
+        };
+        let description = match selected {
+            WeatherLayout::Classic => "Conditions, wind, humidity and a daily forecast.",
+            WeatherLayout::Outlook => "Today’s range and a forecast when space allows.",
+            WeatherLayout::Saved => custom.map_or("", |recipe| recipe.name.as_str()),
+        };
+        let header = split(
+            detail("Widget layout", description),
             button::text(if compare {
-                "Hide comparison"
+                "Smaller previews"
             } else {
-                "Compare layouts"
+                "Larger previews"
             })
             .id("weather-compare".into())
             .on_press(Message::ToggleSection("weather-compare"))
             .into(),
-        ];
-        if compare {
-            let size = [540., 180.];
-            let mut examples = Vec::new();
-            for (name, layout) in [
-                ("Classic", WeatherLayout::Classic),
-                ("Outlook", WeatherLayout::Outlook),
-            ] {
-                let mut config = self.config.clone();
-                config.weather.layout = layout;
-                let card = match &self.weather_reading.snapshot {
-                    Some(reading) => {
-                        crate::app::settings_weather_reading_sized(&config, reading, size)
-                    }
-                    None => crate::app::settings_weather_preview_sized(&config, size),
-                };
-                examples.push(
-                    column::with_children(vec![
-                        label(name, 14., FG),
-                        super::sample::fit_sized(card.map(|_| Message::Preview), size, 180.),
-                    ])
-                    .spacing(4)
-                    .width(Length::Fill)
-                    .into(),
-                );
-            }
-            items.push(column::with_children(examples).spacing(12).into());
+        );
+        let mut items = vec![header, layouts];
+        if inline {
+            items.extend(self.weather_sample_note());
         }
         if prefs.layout == WeatherLayout::Outlook {
+            let mut options = Vec::new();
             for (name, part, on) in [
                 (
                     "Condition artwork",
@@ -712,19 +697,34 @@ impl Settings {
                     prefs.outlook_forecast,
                 ),
             ] {
-                items.push(split(
+                options.push(split(
                     label(name, 14., FG),
                     container(toggler(on).on_toggle(move |v| Message::WeatherOutlookPart(part, v)))
                         .id(cosmic::widget::Id::new(format!("weather-{}", part.key())))
                         .into(),
                 ));
             }
+            items.push(group(None, options));
         }
-        self.search_target("weather-layout", group(Some("Widget layout"), items))
+        self.search_target(
+            "weather-layout",
+            column::with_children(items).spacing(8).into(),
+        )
     }
 
     pub(super) fn projects_page(&self) -> Element<'_, Message> {
-        let mut roots = Vec::new();
+        let mut roots = vec![group_row_state(
+            "Project folders",
+            "Choose a Git repository or a folder containing several.",
+            button::standard(if self.folder_pending {
+                "Choosing folder…"
+            } else {
+                "Add a folder"
+            })
+            .id(cosmic::widget::Id::new("project-choose-folders"))
+            .on_press_maybe((!self.folder_pending).then_some(Message::BrowseFolder))
+            .into(),
+        )];
         for root in &self.config.project_roots {
             let name = PathBuf::from(root)
                 .file_name()
@@ -765,24 +765,6 @@ impl Settings {
             .into(),
         );
         }
-        roots.push(split(
-            detail(
-                "Add a folder",
-                if self.config.project_roots.is_empty() {
-                    "Pick the folder that holds your code to see what changed in each project"
-                } else {
-                    "Each project inside it shows on the card"
-                },
-            ),
-            button::standard(if self.folder_pending {
-                "Choosing folder…"
-            } else {
-                "Choose…"
-            })
-            .id(cosmic::widget::Id::new("project-choose-folders"))
-            .on_press_maybe((!self.folder_pending).then_some(Message::BrowseFolder))
-            .into(),
-        ));
         let preview = || {
             super::sample::fit(
                 crate::app::settings_projects_preview(&self.config).map(|_| Message::Preview),
@@ -794,15 +776,8 @@ impl Settings {
             "Projects",
             Some(preview()),
             vec![
-                self.sample_note(
-                    "projects-sample-note",
-                    Some(if self.config.project_roots.is_empty() {
-                        "choose a folder below to see your projects on the desktop."
-                    } else {
-                        "your projects show on the desktop."
-                    }),
-                ),
-                group(Some("Project folders"), roots),
+                self.sample_note("projects-sample-note", None),
+                group(None, roots),
                 self.project_click_settings(),
                 self.project_resume_settings(),
                 self.page_settings_advanced(
@@ -814,9 +789,9 @@ impl Settings {
     }
 
     fn project_resume_settings(&self) -> Element<'_, Message> {
-        let mut rows = vec![switch(
+        let mut rows = vec![switch_state(
             "Resume work",
-            "Show a checkout action that opens an editor and terminal together.",
+            "Adds a button to open an editor and terminal in the same project folder.",
             self.config.project_resume_enabled,
             Message::ProjectResumeEnabled,
         )];
@@ -832,13 +807,16 @@ impl Settings {
             if !saved.is_empty() && !editors.iter().any(|(_, command)| command == saved) {
                 editors.push((format!("Unavailable · {saved}"), saved.clone()));
             }
-            let automatic = installed
-                .iter()
-                .find(|app| app.is_editor() && app.command == self.config.project_open_command)
-                .map_or_else(
-                    || "Ask on first use".into(),
-                    |app| format!("Follow Open with · {}", app.name),
-                );
+            let automatic = if self.config.project_open_commands.is_empty() {
+                installed.iter()
+                    .find(|app| app.is_editor() && app.command == self.config.project_open_command)
+                    .map_or_else(
+                        || "Ask on first use".into(),
+                        |app| format!("Follow Open with · {}", app.name),
+                    )
+            } else {
+                "Follow each project’s editor".into()
+            };
             editors.insert(0, (automatic, String::new()));
             rows.push(label("Editor", BODY, FG));
             rows.push(segmented(
@@ -862,10 +840,16 @@ impl Settings {
         let launchers = self
             .project_launchers
             .get_or_init(crate::project_command::installed_launchers);
-        let saved = &self.config.project_open_command;
+        let mut fields = self.project_app_header(launchers);
+        if self.project_apps.is_some() && self.selected_project().is_none() {
+            return self.project_app_group(fields);
+        }
+        let saved = self.selected_project_command();
+        let inherited = self.selected_project()
+            .is_some_and(|key| !self.config.project_open_commands.contains_key(key));
         let editing = self.project_command_input.as_deref();
-        let custom =
-            editing.is_some() || !launchers.iter().any(|launcher| launcher.command == saved);
+        let custom = editing.is_some()
+            || (!inherited && !launchers.iter().any(|launcher| launcher.command == saved));
         let accent = self.settings_accent();
         let choice = |name: &'static str, icon_name, selected, launcher| {
             let mut parts = vec![
@@ -908,7 +892,7 @@ impl Settings {
             buttons.push(choice(
                 launcher.name,
                 launcher.icon,
-                !custom && launcher.command == saved,
+                !custom && !inherited && launcher.command == saved,
                 Some(*launcher),
             ));
         }
@@ -936,13 +920,13 @@ impl Settings {
         let slots = buttons
             .into_iter()
             .map(|button| row::with_children([button]).into());
-        let mut fields = vec![
+        fields.push(
             row::with_children(slots)
                 .spacing(5)
                 .wrap()
                 .vertical_spacing(5)
                 .into(),
-        ];
+        );
         if custom {
             let value = editing.unwrap_or(saved);
             let error = if value.trim().is_empty() {
@@ -950,7 +934,8 @@ impl Settings {
             } else {
                 crate::project_command::arguments(value.trim(), "{path}").err()
             };
-            let can_save = !value.trim().is_empty() && value.trim() != saved && error.is_none();
+            let can_save = !value.trim().is_empty()
+                && (inherited || value.trim() != saved) && error.is_none();
             let input = text_input("code {path}", value)
                 .id(cosmic::widget::Id::new("project-open-command"))
                 .on_input(Message::ProjectCommandInput)
@@ -996,9 +981,7 @@ impl Settings {
             }
             fields.push(column::with_children(form).spacing(6).into());
         }
-        container(group(Some("Open with"), fields))
-            .id(cosmic::widget::Id::new("project-open-with"))
-            .into()
+        self.project_app_group(fields)
     }
 
     pub(super) fn refresh_control(&self, widget: Widget) -> Element<'_, Message> {
@@ -1494,6 +1477,18 @@ impl Settings {
                     .into(),
             ));
         }
+        if self.config.appearance.contrast_assist || !self.config.glance_panel() {
+            appearance.push(self.link_row_state(
+                "Text on busy wallpapers",
+                if self.config.appearance.contrast_assist {
+                    "Easier to read is on for all widgets. Change it in Materials."
+                } else {
+                    "Open Materials to strengthen the background behind text on all widgets."
+                },
+                Message::SearchResult(crate::settings::navigation::WIDGET_READABILITY),
+                "glance-readability".into(),
+            ));
+        }
         if family.is_none() && g.style == GlanceStyle::Panel {
             let mut choices = vec![50, 70, 85, 100];
             if !choices.contains(&g.opacity) {
@@ -1848,6 +1843,15 @@ impl Settings {
                 ),
             ),
             switch("Show the date", "", clock.show_date, Message::ClockDate),
+            self.search_target(
+                "clock-click-through",
+                switch(
+                    "Pass clicks through clock faces",
+                    "Send clicks to the desktop. You can still edit the clock from Home.",
+                    clock.click_through,
+                    Message::ClockClickThrough,
+                ),
+            ),
         ];
         let scene_row = clock.depth || self.picture_wallpaper();
         let mut face_rows: Vec<Element<'_, Message>> = Vec::new();
@@ -1974,96 +1978,101 @@ impl Settings {
         )
     }
 
-    fn settings_row<'a>(
-        &self,
-        symbol: &'static str,
-        title: &'static str,
-        description: String,
-        live: bool,
-        message: Message,
-        id: String,
-    ) -> Element<'a, Message> {
-        button::custom(
-            row::with_children(vec![
-                icon::from_name(symbol).size(20).icon().into(),
-                if live {
-                    detail_state(title, description)
-                } else {
-                    detail(title, description)
-                },
-                icon::from_name("go-next-symbolic").size(16).icon().into(),
-            ])
-            .spacing(14)
-            .align_y(Alignment::Center),
-        )
-        .id(cosmic::widget::Id::new(id))
-        .class(nav_style(false, self.settings_accent()))
-        .padding([6, 4])
-        .width(Length::Fill)
-        .on_press(message)
-        .into()
-    }
-
-    /// The Halcyon landing: one list of how the app itself runs.
+    /// Show current choices without opening each page. These captions are
+    /// state, so the preference for explanatory text cannot hide them.
     fn settings_home(&self) -> Element<'_, Message> {
-        let row = |symbol, page: AppSettingsPage, description: String, live: bool| {
-            self.settings_row(
-                symbol,
-                page.tab_title(),
-                description,
-                live,
-                Message::AppSettingsPage(page),
-                format!("app-settings-{}", page.key()),
+        let accent = self.settings_accent();
+        let entry = |symbol: &'static str, page: AppSettingsPage, description: String| {
+            let mark = container(icon::from_name(symbol).size(19).icon())
+                .center(34.)
+                .class(cosmic::theme::Container::custom(move |theme| {
+                    let ink = surface_color(theme, accent);
+                    cosmic::iced::widget::container::Style {
+                        background: Some(Background::Color(Color { a: 0.12, ..ink })),
+                        icon_color: Some(ink),
+                        border: Border {
+                            radius: 10.into(),
+                            ..Default::default()
+                        },
+                        ..Default::default()
+                    }
+                }));
+            button::custom(
+                row::with_children(vec![
+                    mark.into(),
+                    detail_state(page.tab_title(), description),
+                    icon::from_name("go-next-symbolic").size(16).icon().into(),
+                ])
+                .spacing(14)
+                .align_y(Alignment::Center),
             )
+            .id(cosmic::widget::Id::new(format!(
+                "app-settings-{}",
+                page.key()
+            )))
+            .name(page.title())
+            .class(nav_style(false, accent))
+            .padding([6, 4])
+            .width(Length::Fill)
+            .on_press(Message::AppSettingsPage(page))
         };
-        // One list, no group heading; Accessibility has its own entry.
-        // A stopped Halcyon is a state, so it shows like Starts at sign-in.
-        let stopped = self.service_known && !self.service.running && !preview();
+        let operation = if self.service_known && self.service.standalone {
+            "Running · Started manually"
+        } else if preview() {
+            "Startup and guided setup"
+        } else if !self.service_known {
+            "Checking…"
+        } else if self.widgets_stopped() {
+            "Stopped"
+        } else if self.service.startup {
+            "Running · Starts at sign-in"
+        } else {
+            "Running · Starts manually"
+        };
+        let motion = if self.config.settings_animations && self.system_animations {
+            "Animations on"
+        } else {
+            "Animations off"
+        };
+        let explanations = if self.config.show_explanations {
+            "Explanations shown"
+        } else {
+            "Explanations on request"
+        };
         let halcyon = cosmic::widget::settings::section()
-            .add(row(
+            .add(entry(
                 "system-log-out-symbolic",
                 AppSettingsPage::Operation,
-                if stopped {
-                    "Stopped".into()
-                } else if self.service.startup {
-                    "Starts at sign-in · Set up again".into()
-                } else {
-                    "Running, sign-in and set up again".into()
-                },
-                stopped || self.service.startup,
+                operation.into(),
             ))
-            .add(row(
+            .add(entry(
                 "view-dual-symbolic",
                 AppSettingsPage::Interface,
-                "This window".into(),
-                false,
+                format!("{motion} · {explanations}"),
             ))
-            .add(row(
+            .add(entry(
                 "software-update-available-symbolic",
                 AppSettingsPage::Updates,
                 self.updates_summary_line(),
-                true,
             ))
-            .add(row(
+            .add(entry(
                 "security-medium-symbolic",
                 AppSettingsPage::Privacy,
                 if self.usage_enabled {
-                    "Sharing usage data".into()
+                    "Usage reporting on".into()
                 } else {
-                    "Nothing is shared".into()
+                    "Usage reporting off".into()
                 },
-                true,
             ))
-            .add(row(
+            .add(entry(
                 "help-browser-symbolic",
                 AppSettingsPage::Help,
-                "Get help or report a problem".into(),
-                false,
+                "Check your setup or report a problem".into(),
             ));
         column::with_children(vec![
-            heading(
-                Page::General.nav_title(),
-                "How Halcyon starts, updates and behaves.",
+            split(
+                heading(Page::General.nav_title(), ""),
+                pill(concat!("Halcyon ", env!("CARGO_PKG_VERSION")), accent),
             ),
             halcyon.into(),
         ])
@@ -2082,26 +2091,14 @@ impl Settings {
             AppSettingsPage::WhatsNew => self.whats_new_page(),
             AppSettingsPage::Help => self.help_page(),
         };
-        let mut parts = Vec::new();
-        if !(selected == AppSettingsPage::Help && self.support.report.is_some())
-        {
-            parts.push(heading(
-                selected.title(),
-                match selected {
-                    AppSettingsPage::Operation => "How Halcyon runs and starts.",
-                    AppSettingsPage::Interface => "How this window looks and behaves.",
-                    AppSettingsPage::Privacy => {
-                        "What Halcyon shares, and what stays on your computer."
-                    }
-                    AppSettingsPage::Updates => "Which version you have and how it updates.",
-                    AppSettingsPage::WhatsNew => "New in this version.",
-                    AppSettingsPage::Help => "Get help, or tell us about a problem.",
-                    AppSettingsPage::Home => "",
-                },
-            ));
-        }
-        parts.push(content);
-        column::with_children(parts).spacing(20).into()
+        let title = if selected == AppSettingsPage::Help && self.support.report.is_some() {
+            "Support report"
+        } else {
+            selected.title()
+        };
+        column::with_children(vec![heading(title, ""), content])
+            .spacing(20)
+            .into()
     }
 
     fn app_operation_page(&self) -> Element<'_, Message> {
@@ -2116,26 +2113,24 @@ impl Settings {
             .id(cosmic::widget::Id::new("service-running"))
             .on_press_maybe(ready.then_some(Message::Background(!running)))
             .into();
-        let state = if preview() {
-            group_row_state("Halcyon", "Not available in this preview", action)
+        let (status, control) = if self.service_known && self.service.standalone {
+            (
+                "Started manually. Close Halcyon where you launched it.",
+                cosmic::widget::space().width(0.).height(0.).into(),
+            )
+        } else if preview() {
+            ("Not available in this preview", action)
         } else if !self.service_known {
-            group_row_state("Halcyon", "Checking…", action)
+            ("Checking…", action)
         } else if running {
-            group_row_state(
-                "Halcyon is running",
-                "Widgets, colors and schedules are active.",
-                action,
-            )
+            ("Running · Manages widgets, colors and schedules", action)
         } else {
-            group_row_state(
-                "Halcyon is stopped",
-                "Nothing on your desktop is managed.",
-                action,
-            )
+            ("Stopped · Start it to run widgets and schedules", action)
         };
+        let state = group_row_state("Background service", status, control);
         column::with_children(vec![
             group(
-                Some("Running"),
+                None,
                 vec![
                     // Show widgets lives on the Widgets page only.
                     state,
@@ -2143,16 +2138,14 @@ impl Settings {
                 ],
             ),
             group(
-                Some("Setting up"),
-                vec![
-                    group_row(
-                        "Set up again",
-                        "Pick a look, dock, widgets and weather step by step",
-                        button::standard("Start")
-                            .on_press_maybe((!self.busy).then_some(Message::OpenWizard))
-                            .into(),
-                    ),
-                ],
+                None,
+                vec![group_row_state(
+                    "Set up again",
+                    "Preview a look, dock, panel and widgets before applying.",
+                    button::standard("Open setup")
+                        .on_press_maybe((!self.busy).then_some(Message::OpenWizard))
+                        .into(),
+                )],
             ),
             self.search_target("stop-using", group(None, self.stop_using_rows())),
         ])
@@ -2165,10 +2158,10 @@ impl Settings {
     fn stop_using_rows(&self) -> Vec<Element<'_, Message>> {
         use crate::settings::StopUsing;
         let state = self.stop_using;
-        let mut rows = vec![group_row(
+        let mut rows = vec![group_row_state(
             "Stop using Halcyon",
-            "Put your desktop back, stop the widgets, then remove the app",
-            button::standard("Stop using…")
+            "Check what can be restored and how to uninstall the app.",
+            button::standard("Review…")
                 .id(cosmic::widget::Id::new("stop-using-open"))
                 .on_press_maybe(
                     (state == StopUsing::Closed && !self.busy).then_some(Message::StopUsing(true)),
@@ -2181,9 +2174,9 @@ impl Settings {
                 rows.push(detail_state(
                     "Stop using Halcyon?",
                     if self.desktop_recovery.info.is_some() {
-                        "Your desktop goes back to how it was before Halcyon. The widgets stop and won’t start when you sign in. Undo for the desktop stays on Changes."
+                        "Restores your saved desktop and stops widgets now and at sign-in. You can undo the desktop restore in Changes."
                     } else {
-                        "Halcyon has no copy of your desktop from before its first change, so your desktop stays as it is. The widgets stop and won’t start when you sign in."
+                        "No saved desktop to restore. Your layout stays as it is. Widgets stop now and won’t start at sign-in."
                     },
                 ));
                 rows.push(
@@ -2259,7 +2252,7 @@ impl Settings {
                 )),
                 self.search_target("settings-explanations", group_row(
                     "Show explanations",
-                    "Show what each setting does under its name. Off, point at or click ? beside a name to read it.",
+                    "Keep help visible under each setting. When off, hover over or select ? for help.",
                     container(toggler(self.config.show_explanations).on_toggle(Message::ShowExplanations))
                         .id(cosmic::widget::Id::new("settings-explanations-toggle"))
                         .into(),
@@ -2272,32 +2265,30 @@ impl Settings {
 
     /// Everything waiting, each with Resume. Applying and discarding stay on
     /// the screen that owns the preview.
-    pub(super) fn not_applied_section(&self) -> Element<'_, Message> {
+    pub(super) fn not_applied_section(&self) -> Option<Element<'_, Message>> {
         let kept = self.kept_previews();
-        let mut rows: Vec<Element<'_, Message>> = kept
-            .iter()
+        if kept.is_empty() {
+            return None;
+        }
+        let rows = kept
+            .into_iter()
             .map(|item| {
+                let id = format!("resume-{}", item.title);
                 group_row_state(
-                    item.title.clone(),
+                    item.title,
                     if item.conflict {
-                        "Changed on your desktop too · choose what to keep"
+                        "Also changed on your desktop · Choose what to keep"
                     } else {
-                        "Not applied"
+                        ""
                     },
                     button::text("Resume")
-                        .id(cosmic::widget::Id::new(format!("resume-{}", item.title)))
-                        .on_press(Message::ResumeKept(item.target.clone()))
+                        .id(cosmic::widget::Id::new(id))
+                        .on_press(Message::ResumeKept(item.target))
                         .into(),
                 )
             })
             .collect();
-        if rows.is_empty() {
-            rows.push(detail_state(
-                "Nothing waiting",
-                "Previews you leave stay listed here.",
-            ));
-        }
-        group(Some("Not applied yet"), rows)
+        Some(group(Some("Not applied yet"), rows))
     }
 
 }

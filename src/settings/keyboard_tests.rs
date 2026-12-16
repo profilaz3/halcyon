@@ -436,6 +436,83 @@ fn ax10_escape_closes_one_thing_at_a_time_from_the_inside_out() {
 }
 
 #[test]
+fn compact_submenu_has_one_search_field_through_focus_results_and_resize() {
+    if child("compact_submenu_has_one_search_field_through_focus_results_and_resize") {
+        return;
+    }
+    use crate::settings::tests::{native_send, settle_settings};
+    let (mut app, initial) = Settings::init(Core::default(), Page::Overview);
+    settle_settings(&mut app, initial);
+    let mut native = Native::new(SIZE);
+    native_send(&mut app, &mut native, Message::Resized(SIZE));
+    native_send(
+        &mut app,
+        &mut native,
+        Message::ExpandSidebarMenu(Page::Overview),
+    );
+    assert_eq!(app.sidebar_menu, Some(Page::Overview));
+    let field = native.bounds(app.settings_view(), "settings-search");
+    native_send(&mut app, &mut native, Message::FocusSearch);
+    assert!(native.duplicate_ids(app.settings_view()).is_empty());
+    assert!(
+        native
+            .focused(app.settings_view())
+            .is_some_and(|focus| focus.intersects(&field))
+    );
+    native_send(
+        &mut app,
+        &mut native,
+        Message::SearchSettings("guided setup".into()),
+    );
+    for size in [SIZE, Size::new(1100., 720.), SIZE] {
+        native.size = size;
+        native_send(&mut app, &mut native, Message::Resized(size));
+        assert!(native.duplicate_ids(app.settings_view()).is_empty());
+        let field = native.bounds(app.settings_view(), "settings-search");
+        assert!(
+            native
+                .focused(app.settings_view())
+                .is_some_and(|focus| focus.intersects(&field))
+        );
+        assert!(
+            native
+                .try_bounds(app.settings_view(), "close-settings-search")
+                .is_none()
+        );
+        native.text_bounds(app.settings_view(), "Set up your desktop");
+    }
+    native_send(&mut app, &mut native, Message::CloseSidebarMenu);
+    native.bounds(app.settings_view(), "close-settings-search");
+    assert!(native.duplicate_ids(app.settings_view()).is_empty());
+    native_send(&mut app, &mut native, Message::SearchFirst);
+    assert_eq!(app.page, Page::Overview);
+    let check_target = |app: &Settings, native: &mut Native, id: &str| {
+        let target = native.bounds(app.settings_view(), id);
+        let focused = native
+            .focused(app.settings_view())
+            .expect("setup action has focus");
+        assert!(
+            target.contains(focused.center()),
+            "{id} {target:?} {focused:?}"
+        );
+        assert!(target.y >= 0. && target.y + target.height <= SIZE.height);
+        assert!(app.wizard.is_none());
+    };
+    check_target(&app, &mut native, "widgets-setup");
+    native_send(&mut app, &mut native, Message::Back);
+    assert_eq!(app.search_query, "guided setup");
+    assert!(app.search_open);
+    for (kept, id) in [(false, "setup-open"), (true, "setup-resume")] {
+        app.config.setup_dismissed = false;
+        app.config.onboarded = false;
+        app.setup_kept = kept;
+        native_send(&mut app, &mut native, Message::SearchFirst);
+        check_target(&app, &mut native, id);
+        native_send(&mut app, &mut native, Message::Back);
+    }
+}
+
+#[test]
 fn ax10_escape_leaves_an_open_panel_to_a_drag_in_progress() {
     if child("ax10_escape_leaves_an_open_panel_to_a_drag_in_progress") {
         return;
@@ -690,4 +767,76 @@ fn home_tiles_take_tab_space_and_enter() {
         send_settings(&mut app, message);
     }
     assert_eq!(app.page, Page::DesktopProfiles);
+}
+
+#[test]
+fn desktop_content_switches_are_named_and_undoable_from_settings() {
+    use crate::settings::tests::{send_settings, settle_settings};
+    if child("desktop_content_switches_are_named_and_undoable_from_settings") {
+        return;
+    }
+    let (mut app, initial) = Settings::init(Core::default(), Page::Overview);
+    settle_settings(&mut app, initial);
+    send_settings(&mut app, Message::Resized(SIZE));
+    let mut native = Native::new(SIZE);
+    for (page, title, widget, key) in [
+        (
+            Page::Clock,
+            "Pass clicks through clock faces",
+            Widget::Clock,
+            "click_through",
+        ),
+        (
+            Page::Devices,
+            "Hide device names",
+            Widget::Devices,
+            "hide_names",
+        ),
+        (
+            Page::Tiles,
+            "Show last update",
+            Widget::Tiles,
+            "show_updated",
+        ),
+    ] {
+        send_settings(&mut app, Message::Page(page));
+        assert!(
+            native
+                .a11y(app.settings_view())
+                .iter()
+                .any(|(role, label, _)| *role == Role::Switch && label.as_deref() == Some(title))
+        );
+        let read = || {
+            let cfg = Config::load();
+            match widget {
+                Widget::Clock => cfg.clock.click_through,
+                Widget::Devices => cfg.devices.hide_names,
+                _ => cfg.tiles.show_updated,
+            }
+        };
+        assert!(!read());
+        tab_to(&app, &mut native, title);
+        let (messages, status) = key_on(&app, &mut native, space());
+        assert_eq!(status, Status::Captured);
+        assert!(
+            matches!(&messages[..],
+                [Message::Tools(tools::Message::Option(w, name, value))]
+                    if *w == widget && *name == key && value.as_bool() == Some(true)
+            ) || (widget == Widget::Clock && matches!(&messages[..], [Message::ClockClickThrough(true)])),
+            "{messages:?}"
+        );
+        for message in messages {
+            send_settings(&mut app, message);
+        }
+        assert!(read(), "{key} must survive reload");
+        if widget == Widget::Devices {
+            let text = native.all_text(app.settings_view());
+            assert!(!text.iter().any(|line| line.contains("Pixel 8")));
+        }
+        send_settings(&mut app, Message::UndoDesktop);
+        assert!(
+            !read(),
+            "{key} should be undoable without enabling the widget"
+        );
+    }
 }

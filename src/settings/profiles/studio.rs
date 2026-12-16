@@ -10,6 +10,7 @@ use crate::desktop::profiles::{AppearanceLook, Corners, ModeName, VariantLook};
 use cosmic::cosmic_theme::Roundness;
 use serde_json::{Value as Json, json};
 
+mod bars;
 #[cfg(test)]
 mod tests;
 
@@ -61,7 +62,7 @@ impl Element {
     pub const fn title(self) -> &'static str {
         match self {
             Self::Wallpaper => "Wallpaper",
-            Self::Weather => "Weather",
+            Self::Weather => "Glass & weather",
             Self::Panel => "Panel",
             Self::Dock => "Dock",
             Self::Windows => "Windows",
@@ -325,6 +326,8 @@ pub enum Pick {
     Leave,
     Wallpaper(&'static str),
     Weather(&'static str),
+    /// None is the original clear lens, independent of disabling effects.
+    Glass(Option<crate::rain::GlassMode>),
     Accent([u8; 3]),
     /// Colors that follow the wallpaper.
     WallpaperColors,
@@ -389,6 +392,10 @@ pub enum Edit {
     /// Opens a part's picker, or closes it with `None`.
     Open(Option<Element>),
     Pick(Element, Pick),
+    /// Copy the widget tint and opacity to the existing bars in one edit.
+    MatchBars,
+    /// Use the installed panel's grouping without changing its applets.
+    PanelIslands(bool),
     Query(String),
     Name(String),
     Description(String),
@@ -429,6 +436,12 @@ impl Edit {
 
 const MAX_UNDO: usize = 64;
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum TextField {
+    Name,
+    Description,
+}
+
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Draft {
     pub profile: Profile,
@@ -442,6 +455,9 @@ pub struct Draft {
     pub query: String,
     undo: Vec<Profile>,
     redo: Vec<Profile>,
+    /// A run of typing is one local change and ends when the editor closes.
+    #[serde(skip)]
+    typing: Option<TextField>,
     pub reviewing: bool,
     pub confirm_delete: bool,
     pub menu: bool,
@@ -449,6 +465,14 @@ pub struct Draft {
 }
 
 impl Draft {
+    fn replace(&mut self, profile: Profile) {
+        if self.undo.len() >= MAX_UNDO {
+            self.undo.remove(0);
+        }
+        self.undo.push(std::mem::replace(&mut self.profile, profile));
+        self.redo.clear();
+    }
+
     pub(super) fn validate(&self) -> Result<(), String> {
         for profile in [&self.profile, &self.base, &self.desktop]
             .into_iter()
@@ -519,6 +543,14 @@ impl ProfilesEditor {
         if self.studio.is_none() {
             return Outcome::None;
         }
+        if matches!(edit, Edit::Open(_) | Edit::Review(_) | Edit::Close) {
+            // Opening a picker removes the hovered tile before mouse exit
+            // can clear its outline on the desktop preview.
+            self.highlight = None;
+        }
+        if !matches!(edit, Edit::Name(_) | Edit::Description(_)) {
+            self.studio.as_mut().unwrap().typing = None;
+        }
         // A finished save or export note gives way to the next action.
         if matches!(self.notice, Some(Notice::Done(_))) {
             self.notice = None;
@@ -538,11 +570,13 @@ impl ProfilesEditor {
                 self.studio_cache();
             }
             Edit::Pick(element, pick) => self.studio_pick(element, pick),
+            Edit::MatchBars => self.studio_match_bars(),
+            Edit::PanelIslands(on) => self.studio_group_panel(on),
             Edit::Name(name) => {
                 let name: String = name.chars().filter(|c| !c.is_control()).take(80).collect();
                 let mut profile = self.studio.as_ref().unwrap().profile.clone();
                 profile.name = name;
-                self.studio_text(profile);
+                self.studio_text(TextField::Name, profile);
             }
             Edit::Description(text) => {
                 let text: String = text
@@ -552,7 +586,7 @@ impl ProfilesEditor {
                     .collect();
                 let mut profile = self.studio.as_ref().unwrap().profile.clone();
                 profile.description = (!text.trim().is_empty()).then_some(text);
-                self.studio_text(profile);
+                self.studio_text(TextField::Description, profile);
             }
             Edit::Undo | Edit::Redo => {
                 let draft = self.studio.as_mut().unwrap();
@@ -570,13 +604,17 @@ impl ProfilesEditor {
                 let draft = self.studio.as_mut().unwrap();
                 if draft.dirty() {
                     let base = draft.base.clone();
-                    draft.undo.push(std::mem::replace(&mut draft.profile, base));
-                    draft.redo.clear();
+                    draft.replace(base);
                     self.notice = Some(Notice::Done("Back to the last saved version".into()));
                     self.studio_show();
                 }
             }
             Edit::Review(on) => {
+                // A recovered draft needs an explicit review. Opening the
+                // review performs the same read-only refresh as Replan.
+                if on && self.stale() {
+                    self.review_current_desktop();
+                }
                 let draft = self.studio.as_mut().unwrap();
                 draft.reviewing = on;
                 draft.picking = None;
@@ -656,15 +694,9 @@ impl ProfilesEditor {
                     (profile, None)
                 }
             },
-            Start::Plain => {
-                let mut profile = self
-                    .preset_for(profiles::CLEAN)
-                    .map(|preset| preset.profile.clone())
-                    .unwrap_or_else(blank);
-                profile.name = "New look".into();
-                profile.description = None;
-                (profile, None)
-            }
+            // A new look leaves every domain alone until it is selected.
+            // The Clean desktop preset intentionally hides widgets.
+            Start::Plain => (Profile::new("New look").expect("a valid name"), None),
             Start::Saved(id) => match ProfileLibrary::new(store).load(&id) {
                 Ok(profile) => (profile, Some(id.as_str().to_string())),
                 Err(error) => {
@@ -694,6 +726,7 @@ impl ProfilesEditor {
             query: String::new(),
             undo: Vec::new(),
             redo: Vec::new(),
+            typing: None,
             reviewing: false,
             confirm_delete: false,
             menu: false,
@@ -730,25 +763,29 @@ impl ProfilesEditor {
         if draft.profile == profile {
             return;
         }
-        draft
-            .undo
-            .push(std::mem::replace(&mut draft.profile, profile));
-        if draft.undo.len() > MAX_UNDO {
-            draft.undo.remove(0);
-        }
-        draft.redo.clear();
+        draft.replace(profile);
         draft.built = None;
         self.notice = None;
         self.touched = true;
         self.studio_show();
     }
 
-    /// Name and description: no new plan, no undo step per key.
-    fn studio_text(&mut self, profile: Profile) {
+    /// Save the value before typing starts. A cleared name can be
+    /// transiently invalid and must not enter the persisted history.
+    fn studio_text(&mut self, field: TextField, profile: Profile) {
         let Some(draft) = &mut self.studio else {
             return;
         };
-        draft.profile = profile;
+        if profile == draft.profile {
+            return;
+        }
+        if draft.typing != Some(field) && draft.profile.validate().is_ok() {
+            draft.replace(profile);
+        } else {
+            draft.redo.clear();
+            draft.profile = profile;
+        }
+        draft.typing = Some(field);
         draft.built = None;
         self.theme_override = Some(draft.profile.clone());
         self.touched = true;
@@ -784,9 +821,32 @@ impl ProfilesEditor {
                 .ok()?;
                 profile.wallpaper = Some(look);
             }
-            Pick::Weather(id) => {
+            Pick::Weather(_) | Pick::Glass(_) => {
+                if element != Element::Weather {
+                    return None;
+                }
+                // Effects share one renderer. A switch is explicit here, but
+                // it must not reset the user's quality, battery or finish library.
+                let mut prefs = member(&profile, "/rain")
+                    .or_else(|| member(&draft.desktop, "/rain"))
+                    .unwrap_or_else(|| json!({}));
+                let patch = match pick {
+                    Pick::Glass(mode) => json!({
+                        "enabled": true, "effect": "lens",
+                        "glass": mode.map(|m| crate::rain::Glass::default().preset(m)),
+                    }),
+                    Pick::Weather(id) => weather(id)?,
+                    _ => unreachable!(),
+                };
+                let fields = prefs.as_object_mut()?;
+                fields.remove("weather");
+                fields.remove("widget_glass");
+                fields.extend(patch.as_object()?.clone());
+                if matches!(pick, Pick::Glass(None)) {
+                    fields.remove("glass");
+                }
                 let style = profile.widget_style.get_or_insert_with(|| json!({}));
-                widget::put(style, "/rain", Some(weather(id)?)).ok()?;
+                widget::put(style, "/rain", Some(prefs)).ok()?;
             }
             Pick::Accent(rgb) => {
                 let style = profile.widget_style.get_or_insert_with(|| json!({}));
@@ -911,20 +971,36 @@ impl ProfilesEditor {
             return;
         };
         let query = draft.query.trim().to_lowercase();
-        let mut picks: Vec<(Pick, String, &'static str)> =
-            vec![(Pick::Desktop, "From my desktop".into(), "Your desktop")];
-        if element.leavable() {
-            picks.push((Pick::Leave, "Leave as it is".into(), "Not part of the look"));
+        let mut picks: Vec<(Pick, String, &'static str)> = Vec::new();
+        if element.leavable() && element.same(&draft.desktop, &blank()) {
+            // There is no value to capture. Both actions would leave this part
+            // out, so offer a single selection even on a brand-new desktop.
+            picks.push((Pick::Desktop, "Keep current".into(), "Leave unchanged"));
+        } else {
+            picks.push((Pick::Desktop, "From my desktop".into(), "Include in this look"));
+            if element.leavable() {
+                picks.push((
+                    Pick::Leave,
+                    "Skip this part".into(),
+                    "Leave it out of this look",
+                ));
+            }
         }
         match element {
             Element::Wallpaper => picks.extend(crate::desktop::wallpaper::BUNDLED.iter().map(
                 |(name, title)| (Pick::Wallpaper(name), (*title).into(), "Halcyon wallpaper"),
             )),
-            Element::Weather => picks.extend(
-                WEATHER
-                    .iter()
-                    .map(|(id, title)| (Pick::Weather(id), (*title).into(), "Effect")),
-            ),
+            Element::Weather => {
+                // Lead with Prism and Frosted so a compact view shows
+                // visually distinct options before scrolling.
+                picks.extend(crate::rain::GlassMode::ALL.into_iter().rev().map(|mode| {
+                    (Pick::Glass(Some(mode)), mode.title().into(), "Widget glass")
+                }));
+                picks.push((Pick::Glass(None), "Classic".into(), "Widget glass"));
+                picks.extend(WEATHER.iter().map(|(id, title)| {
+                    (Pick::Weather(id), (*title).into(), "Wallpaper")
+                }));
+            }
             Element::Colors => {
                 picks.push((Pick::WallpaperColors, "From the wallpaper".into(), "Colors"));
                 picks.extend(
@@ -1027,10 +1103,16 @@ impl ProfilesEditor {
             if !matches!(
                 pick,
                 Pick::Desktop | Pick::Leave | Pick::IconShape(_) | Pick::FolderTint(_)
-            ) && choices
-                .iter()
-                .any(|choice| element.same(&choice.profile, &profile))
+            ) && let Some(existing) = choices
+                .iter_mut()
+                .find(|choice| element.same(&choice.profile, &profile))
             {
+                // A stock finish can already be active. Keep its recognisable
+                // name in the picker without duplicating the selected result.
+                if matches!(pick, Pick::Glass(_)) && matches!(existing.pick, Pick::Desktop) {
+                    existing.title = title;
+                    existing.source = "From my desktop";
+                }
                 continue;
             }
             let selected = match &pick {
@@ -1070,7 +1152,7 @@ impl ProfilesEditor {
                             .collect();
                         let plan =
                             profiles::plan(store, &self.installed, &choice.profile, &selected);
-                        choice.preview = Some(preview(store, Some(&plan)));
+                        choice.preview = Some(preview(store, Some(&plan), false));
                     }
                 }
             }

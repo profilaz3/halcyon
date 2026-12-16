@@ -72,7 +72,7 @@ pub(super) fn word_lines(words: &[String]) -> [std::ops::Range<usize>; 2] {
 /// every five minutes of the day. Words are fitted to this, not to the
 /// current time, so the size holds still as the minutes pass. Measured once
 /// per font.
-fn widest_words(font: Font) -> f32 {
+pub(super) fn widest_words(font: Font) -> f32 {
     thread_local! {
         static WIDEST: std::cell::RefCell<Vec<(Font, f32)>> = const { std::cell::RefCell::new(Vec::new()) };
     }

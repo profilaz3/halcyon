@@ -6,24 +6,19 @@ fn change(e: IslandEdit) -> Message {
     edit(Edit::Islands(e))
 }
 impl Settings {
-    /// Shape: a plain bar or islands. Picking Islands shows the one step
-    /// Halcyon's panel still needs; layout controls appear once it runs.
-    pub(super) fn islands_section(&self, draft: &PanelDraft) -> Element<'_, Message> {
-        // One Shape for both bars: compact, edge to edge, or islands.
-        let mut items = vec![self.panel_style(draft)];
+    /// A plain bar needs no extra controls. For Islands, offer setup until
+    /// the panel is ready to arrange the groups.
+    pub(super) fn islands_controls(&self, draft: &PanelDraft) -> Vec<Element<'_, Message>> {
+        let mut items = Vec::new();
         let settings = match draft.islands() {
             Setting::Known(s) => s,
             Setting::Unsupported(_) => {
                 items.push(field("Islands", kept("Unsupported island settings")));
-                return section(items);
+                return items;
             }
         };
-        if !settings.enabled {
-            return section(items);
-        }
-        if let Some(step) = self.host_step("Islands use") {
-            items.push(step);
-            return section(items);
+        if !settings.enabled || self.panel_host() != super::host::Host::Running {
+            return items;
         }
         let state = &self.desktop.islands;
         for message in state.installation.applet_messages() {
@@ -92,7 +87,7 @@ impl Settings {
             ));
         }
         if !self.desktop.arranging() {
-            items.push(
+            let mut actions = vec![
                 button::standard("Arrange on screen…")
                     .id("islands-arrange".into())
                     .on_press_maybe(
@@ -100,8 +95,23 @@ impl Settings {
                             .then_some(change(IslandEdit::Arrange)),
                     )
                     .into(),
-            );
-            return section(items);
+            ];
+            if settings.placement != Placement::Together
+                || settings
+                    .layout(&self.desktop.island_output())
+                    .together
+                    .position
+                    != dock_islands_core::BASIS / 2
+            {
+                actions.push(
+                    button::standard("Center Islands")
+                        .id("islands-center-group".into())
+                        .on_press(change(IslandEdit::CenterGroup))
+                        .into(),
+                );
+            }
+            items.push(cosmic::widget::flex_row(actions).spacing(8).into());
+            return items;
         }
         items.push(label(
             "Drag the handles on the panel. Tab selects; arrows move; Esc cancels.",
@@ -162,6 +172,6 @@ impl Settings {
             .spacing(8)
             .into(),
         );
-        section(items)
+        items
     }
 }

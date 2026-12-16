@@ -19,6 +19,47 @@ pub(super) struct Release {
 
 pub(super) const RELEASES: &[Release] = &[
     Release {
+        version: "0.9.0",
+        notes: &[
+            Note {
+                title: "Choose a desktop from 14 themes",
+                body: "Open Home to preview a theme. Keep your layout or match the widgets and bars on the cover.",
+                place: Some(navigation::HOME),
+                link: None,
+            },
+            Note {
+                title: "Build a look of your own",
+                body: "Combine wallpaper, glass, colors and bar shapes in Look studio. You can resume a draft later.",
+                place: Some(navigation::LOOKS),
+                link: None,
+            },
+            Note {
+                title: "Try Prism glass",
+                body: "Choose Prism in Widget glass to pick up wallpaper colors along the edges of a card.",
+                place: Some(navigation::WIDGET_GLASS),
+                link: None,
+            },
+            Note {
+                title: "Try the Activity island",
+                body: "Preview sample activities before you add the applet to your panel.",
+                place: Some(navigation::ACTIVITY_ISLAND),
+                link: None,
+            },
+            Note {
+                title: "Switch Islands on or off",
+                body: "Change the panel at your next sign-in. Undo switch cancels the change before then.",
+                place: Some(navigation::ISLANDS_PANEL),
+                link: None,
+            },
+            Note {
+                title: "Choose an editor per repository",
+                body: "Set an app for one project without changing how the other projects open.",
+                place: Some(navigation::RESUME_WORK),
+                link: None,
+            },
+        ],
+    },
+    Release {
         version: "0.8.5",
         notes: &[
             Note {
@@ -36,7 +77,7 @@ pub(super) const RELEASES: &[Release] = &[
             Note {
                 title: "Starter desktop themes",
                 body: "Try a wallpaper and matching widget finish from Home. Undo takes you back.",
-                place: None,
+                place: Some(navigation::HOME),
                 link: None,
             },
             Note {

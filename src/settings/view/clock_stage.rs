@@ -18,8 +18,8 @@ fn action(edit: Edit) -> Message {
 const HANDLE: f32 = 16.;
 
 /// What the stage says under the picture: the pointer and the keys.
-pub(crate) const STAGE_HINT: &str = "Drag the clock to move it, or drag its corner to resize. \
-With the keyboard, Tab selects the clock, arrow keys move it, + and − resize it, and Esc cancels a drag.";
+pub(crate) const STAGE_HINT: &str = "Drag the clock to move it or its bottom-right corner to resize. Esc cancels a drag.\n\
+Tab selects the clock. Arrow keys move it. + and − resize it.";
 
 /// The word on the map: a dot and where the clock is, on a dark pill at the
 /// bottom of the stage, over any picture.
@@ -300,6 +300,13 @@ impl Settings {
                     },
                 );
                 let at = stage::to_stage(at, scale);
+                // Keep the hotspot in the same slot as wallpaper and optics
+                // arrive. Moving the clock only moves its pane on the screen.
+                let glass = profiles::clock_layer(
+                    self.clock_stage.backdrop().or_else(|| self.profiles.home_image()),
+                    &self.config, size, scale, at, shown,
+                );
+                layers.push(glass.unwrap_or_else(|| cosmic::widget::space().width(width).height(height).into()));
                 layers.push(pin(body).position(Point::new(at[0], at[1])).into());
                 // Over the clock, so what the scene will hide is tinted too;
                 // the band fades while the clock rests on it. Pictures take
@@ -342,6 +349,11 @@ impl Settings {
                 let source = [card[0], tall.min(card[1]).max(1.)];
                 let shown = source.map(|v| v * scale);
                 let at = stage::to_stage(screen.on_output(position), scale);
+                let glass = profiles::clock_layer(
+                    self.clock_stage.backdrop().or_else(|| self.profiles.home_image()),
+                    &self.config, size, scale, at, shown,
+                );
+                layers.push(glass.unwrap_or_else(|| cosmic::widget::space().width(width).height(height).into()));
                 layers.push(
                     pin(container(super::sample::thumbnail(
                         clock.map(|_| Message::Preview),

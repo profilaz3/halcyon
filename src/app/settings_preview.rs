@@ -70,17 +70,83 @@ pub(crate) fn settings_devbox_preview(config: &Config) -> Element<'static, Messa
     if let Some(recipe) = &config.recipes.devbox {
         return recipe::system::sample(config, recipe, false, [360., recipe.natural_height()]);
     }
+    let height = devbox::natural_height(config, monitor_sample().metrics.gpus.len());
+    settings_devbox_preview_at(config, height)
+}
+
+/// Show the same metric rows and overflow control as the resized desktop card.
+pub(crate) fn settings_devbox_preview_at(
+    config: &Config,
+    height: f32,
+) -> Element<'static, Message> {
     let sample = monitor_sample();
-    devbox::view(
-        config,
-        &sample.metrics,
-        &sample.histories,
-        devbox::natural_height(config, sample.metrics.gpus.len()),
+    devbox::view(config, &sample.metrics, &sample.histories, height)
+}
+
+/// The desktop week header and a bounded agenda of sample events. Miniatures
+/// must not read an account, meeting titles, or the live widget's browsing state.
+pub(crate) fn settings_calendar_preview_at(
+    config: &Config,
+    height: f32,
+    now: chrono::DateTime<Local>,
+) -> Element<'static, Message> {
+    let _style = crate::widget_style::scope(config);
+    let today = now.date_naive();
+    let p = config.palette();
+    let days = Cards::overview_days(config, today);
+    let header = Cards::calendar_header(config, today, &days, today, true);
+    let sample = SettingsSamples::calendar_at(now);
+    let count = ((height - CALENDAR_CHROME_HEIGHT).max(0.) / 34.) as usize;
+    let events = sample
+        .events
+        .iter()
+        .filter(|event| days.iter().any(|day| event.on_date(*day)))
+        .take(count)
+        .map(|event| {
+            row::with_children(vec![
+                container(label(
+                    event.time_label(config.clock.format_24h),
+                    12.,
+                    p.accent,
+                ))
+                .width(58.)
+                .into(),
+                label(
+                    if config.calendar_private {
+                        "Busy"
+                    } else {
+                        &event.title
+                    },
+                    15.,
+                    p.foreground,
+                ),
+            ])
+            .align_y(Alignment::Center)
+            .height(30.)
+            .into()
+        });
+    let agenda = column::with_children(events)
+        .spacing(4)
+        .height(Length::Fill);
+    let footer = spread(
+        label("Calendar", 10., p.muted),
+        action("↻", Message::RefreshCalendar, p.muted),
+    );
+    card_frame(
+        column::with_children(vec![header, agenda.into(), footer])
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .spacing(10)
+            .into(),
+        p,
+        config.appearance,
+        Length::Fixed(height),
     )
 }
 
 /// Uses the selected city and card style, with illustrative conditions. Dates
 /// follow today so an open Settings window never shows an expired sample week.
+#[cfg(test)]
 pub(crate) fn settings_weather_preview(config: &Config) -> Element<'static, Message> {
     settings_weather_preview_sized(config, crate::widget_presentation::WEATHER_SIZE)
 }
@@ -221,6 +287,7 @@ impl SettingsSamples {
             layout_editor: layout::LayoutEditor::default(),
             notice: None,
             menu: None,
+            menu_checkout: None,
             finish_menu: Default::default(),
             recovery_details: false,
             restart: Default::default(),
@@ -234,6 +301,7 @@ impl SettingsSamples {
             arrange_pick: None,
             pending_pin: None,
             pin_highlight: None,
+            motion: Default::default(),
             widget_outputs: Vec::new(),
             extra_probes: Vec::new(),
             display_positions: Default::default(),
@@ -463,6 +531,33 @@ impl SettingsSamples {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn miniature_calendar_respects_the_viewed_days_and_private_titles() {
+        use chrono::TimeZone;
+        let now = Local
+            .with_ymd_and_hms(2026, 10, 19, 9, 41, 0)
+            .earliest()
+            .unwrap();
+        let mut native = crate::native_test::Native::new(cosmic::iced::Size::new(390., 254.));
+        let mut config = Config::default();
+        let labels = |native: &mut crate::native_test::Native, config: &Config| {
+            native.all_text(settings_calendar_preview_at(config, 254., now))
+        };
+        let today = labels(&mut native, &config);
+        assert!(today.iter().any(|s| s == "Design review"));
+        assert!(today.iter().any(|s| s == "Project planning"));
+        config.calendar_show_today = false;
+        config.calendar_show_tomorrow = true;
+        let tomorrow = labels(&mut native, &config);
+        assert!(tomorrow.iter().any(|s| s == "Tomorrow"));
+        assert!(tomorrow.iter().any(|s| s == "Team check-in"));
+        assert!(!tomorrow.iter().any(|s| s == "Design review"));
+        config.calendar_private = true;
+        let hidden = labels(&mut native, &config);
+        assert!(hidden.iter().any(|s| s == "Busy"));
+        assert!(!hidden.iter().any(|s| s == "Team check-in"));
+    }
+
     #[test]
     fn offline_samples_reach_calendar_glance_and_projects_renderers() {
         let mut config = Config::default();

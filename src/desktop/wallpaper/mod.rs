@@ -43,8 +43,18 @@ pub const MAX_OUTPUTS: usize = 16;
 
 /// The built-in wallpapers (file stem, title): the Halcyon scenes the
 /// starter looks use, then one per widget palette.
-pub const BUNDLED: [(&str, &str); 18] = [
+pub const BUNDLED: [(&str, &str); 28] = [
     ("halcyon-ridge", "Ridge"),
+    ("halcyon-wing", "Halcyon"),
+    ("sunwake", "Sunwake"),
+    ("folio", "Folio"),
+    ("b-side", "B Side"),
+    ("treeline", "Treeline"),
+    ("eclipse", "Eclipse"),
+    ("blue-orbit", "Blue Orbit"),
+    ("rose-silk", "Rose Silk"),
+    ("inkstone", "Inkstone"),
+    ("lemon-coast", "Lemon Coast"),
     ("halcyon-night", "Halcyon night"),
     ("halcyon-calm", "Calm"),
     ("halcyon-evening", "Evening"),
@@ -63,6 +73,15 @@ pub const BUNDLED: [(&str, &str); 18] = [
     ("rose", "Rose"),
     ("graphite", "Graphite"),
 ];
+
+/// Follows the same luminance decision as the runtime, without decoding a
+/// wallpaper on the UI thread. The catalogue test checks the packaged art.
+pub(crate) fn bundled_light(name: &str) -> bool {
+    matches!(
+        name,
+        "halcyon-paper" | "rose-silk" | "lemon-coast" | "sunwake" | "folio"
+    )
+}
 
 /// The built-in wallpaper called `name`, as its static stem.
 pub fn bundled_name(name: &str) -> Option<&'static str> {
@@ -618,8 +637,9 @@ pub fn bundled_dir(store: &DesktopStore) -> PathBuf {
         None => crate::paths::backgrounds().unwrap_or_default(),
     }
 }
-/// The built-in wallpaper `name` (a 3840x2160 JPEG).
-pub fn bundled_path(dir: &Path, name: &str) -> PathBuf {
+/// Ridge ships as PNG and the rest as JPEG. Keep classification independent
+/// of which files happen to exist today.
+fn packaged_path(dir: &Path, name: &str) -> PathBuf {
     dir.join(format!(
         "{name}.{}",
         if name == "halcyon-ridge" {
@@ -629,7 +649,32 @@ pub fn bundled_path(dir: &Path, name: &str) -> PathBuf {
         }
     ))
 }
-/// The built-in wallpaper a path from an install before the rename names:
+fn picture_present(path: &Path) -> bool {
+    path.metadata()
+        .is_ok_and(|file| file.is_file() && file.len() > 0)
+}
+
+/// Before the rename, the installer placed the pictures under Desktop Cards
+/// with resolution suffixes. Never replace or rename a person's old files.
+pub fn bundled_path(dir: &Path, name: &str) -> PathBuf {
+    let path = packaged_path(dir, name);
+    if dir.ends_with("Desktop Cards") && !picture_present(&path) {
+        for size in ["4k", "1080p"] {
+            let old = dir.join(format!("{name}-{size}.png"));
+            if picture_present(&old) {
+                return old;
+            }
+        }
+    }
+    path
+}
+
+/// A zero-length file left by an interrupted install isn't a usable choice.
+/// Full decoding stays with the bounded preview and application workers.
+pub fn bundled_present(dir: &Path, name: &str) -> bool {
+    picture_present(&bundled_path(dir, name))
+}
+/// Identify a bundled wallpaper from its path before the rename.
 /// `Desktop Cards/<name>-4k.png` or `-1080p.png` in the Pictures folder.
 fn legacy_bundled(path: &Path) -> Option<&'static str> {
     if path.parent()?.file_name()? != "Desktop Cards" {
@@ -724,7 +769,7 @@ pub enum Class {
 /// escaping symlink; otherwise Personal.
 pub fn classify(path: &Path, bundled_dir: &Path, dirs: &[PathBuf]) -> Class {
     for (name, _) in BUNDLED {
-        if path == bundled_path(bundled_dir, name) {
+        if path == packaged_path(bundled_dir, name) {
             return Class::Bundled(name);
         }
     }

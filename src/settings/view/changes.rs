@@ -137,14 +137,15 @@ impl Settings {
         })
     }
 
-    /// The pinned sidebar entry: "Changes", today's count and a dot when
-    /// something waits; hovering names the latest change.
+    /// Give pending decisions priority over today's history count.
+    /// The narrow rail has room for a count and a dot above its label.
     pub(super) fn changes_entry(&self, rail: bool) -> Element<'_, Message> {
         let active = self.page.sidebar() == Page::Changes;
         let today = self.changes_today();
         let unfinished = !self.recovery_sheet.rows.is_empty();
         // The dot means something waits for a choice; the count is news.
-        let waiting = unfinished || !self.kept_previews().is_empty();
+        let waiting_count = self.recovery_sheet.rows.len() + self.kept_previews().len();
+        let waiting = waiting_count != 0;
         let accent = self.settings_accent();
         let title = text::body("Changes")
             .size(if rail { 12 } else { 15 })
@@ -163,18 +164,13 @@ impl Settings {
             .size(18)
             .icon()
             .into();
-        // In words beside the name; the narrow rail keeps a dot, and its
-        // tooltip says what waits.
-        let waiting_count = self.recovery_sheet.rows.len() + self.kept_previews().len();
-        let mark: Element<'_, Message> = match (waiting, rail) {
+        // Use a single trailing label. Showing both counts alongside the
+        // title runs into "Changes" even at the widest sidebar setting.
+        let status: Element<'_, Message> = match (waiting, rail) {
             (true, true) => dot(WARN, 7.),
             (true, false) => label(format!("{waiting_count} waiting"), CAPTION, WARN),
+            (false, false) if today > 0 => label(today.to_string(), 12., MUTED),
             _ => cosmic::iced::widget::space().width(0).into(),
-        };
-        let count: Element<'_, Message> = if today > 0 {
-            label(today.to_string(), 12., MUTED)
-        } else {
-            cosmic::iced::widget::space().width(0).into()
         };
         let content: Element<'_, Message> = if rail {
             // Today's count is a small badge beside the icon, so the one-line
@@ -199,7 +195,7 @@ impl Settings {
                 cosmic::iced::widget::space().width(0).into()
             };
             column::with_children(vec![
-                row::with_children(vec![icon, badge, mark])
+                row::with_children(vec![icon, badge, status])
                     .spacing(2)
                     .align_y(Alignment::Start)
                     .into(),
@@ -210,10 +206,14 @@ impl Settings {
             .align_x(Alignment::Center)
             .into()
         } else {
-            row::with_children(vec![icon, container(title).width(Length::Fill).into(), count, mark])
-                .spacing(12)
-                .align_y(Alignment::Center)
-                .into()
+            row::with_children(vec![
+                icon,
+                container(title).width(Length::Fill).into(),
+                status,
+            ])
+            .spacing(12)
+            .align_y(Alignment::Center)
+            .into()
         };
         let entry = button::custom(content)
             .id(cosmic::widget::Id::new("nav-changes"))
@@ -223,9 +223,9 @@ impl Settings {
             .width(Length::Fill)
             .on_press(Message::OpenRoot(Page::Changes));
         let tip = if unfinished {
-            Some("Unfinished changes from the last update are waiting".to_owned())
+            Some("Review unfinished changes from the last update".to_owned())
         } else if waiting {
-            Some("A previewed change is waiting to be applied or discarded".to_owned())
+            Some("Apply or discard your preview".to_owned())
         } else {
             self.latest_change_line()
         };
@@ -245,7 +245,7 @@ impl Settings {
     pub(super) fn changes_page(&self) -> Element<'_, Message> {
         let mut items = vec![heading(
             "Changes",
-            "What changed on your desktop and widgets, and why. Undo any change of yours, or open it where it was made.",
+            "Review recent changes and undo individual edits.",
         )];
         let unfinished = self.recovery_sheet.rows.len();
         if unfinished > 0 {
@@ -264,9 +264,7 @@ impl Settings {
                 ],
             ));
         }
-        if !self.kept_previews().is_empty() {
-            items.push(self.not_applied_section());
-        }
+        items.extend(self.not_applied_section());
         let local = &self.support.local;
         if local.paused || local.skipping {
             items.push(group(
@@ -331,7 +329,7 @@ impl Settings {
             items.push(label("Reading local history…", 14., MUTED));
         } else if self.support.local.problem {
             items.push(label(
-                "Local history couldn’t be read. Your current desktop has not changed.",
+                "Can’t read history. Your desktop is unchanged.",
                 14.,
                 MUTED,
             ));
@@ -349,15 +347,12 @@ impl Settings {
             let (title, description) = match filter {
                 Filter::All => (
                     "No changes recorded yet",
-                    "Completed desktop changes will appear here. Note editing and private calendar content are never recorded.",
+                    "Your edits and automatic switches will appear here.",
                 ),
-                Filter::You => (
-                    "No changes made by you yet",
-                    "Changes you make in Halcyon will appear here. Note editing and private calendar content are never recorded.",
-                ),
+                Filter::You => ("No edits yet", "Your edits will appear here."),
                 Filter::Automatic => (
                     "No automatic changes yet",
-                    "Looks switched by time of day, a display or the wallpaper will appear here.",
+                    "Scheduled, display and wallpaper changes will appear here.",
                 ),
             };
             items.push(group(None, vec![detail_state(title, description)]));
@@ -380,9 +375,9 @@ impl Settings {
         }
         items.push(label(
             if self.support.local.recent.earlier_partial {
-                "Earlier history is partial. These are the records still available."
+                "Some earlier changes are missing."
             } else {
-                "Up to 50 recent changes are kept on this computer. Changes made outside Halcyon are not tracked."
+                "Halcyon keeps up to 50 of its own changes on this computer. Notes and calendar contents stay out of history."
             },
             12.,
             MUTED,
@@ -473,7 +468,7 @@ impl Settings {
             );
         }
         let mut rows = vec![group_row_state(
-            entry.title(),
+            crate::settings::support::change_headline(entry, self.last_desktop_change.as_ref()),
             meta,
             row::with_children(actions).spacing(8).wrap().into(),
         )];
@@ -514,7 +509,7 @@ impl Settings {
             if self.restore_confirm {
                 earlier.push(detail_state(
                     "Restore the earlier wallpaper?",
-                    "Only the wallpaper goes back. Your widgets and the rest of your desktop stay as they are.",
+                    "Only your wallpaper will change.",
                 ));
                 earlier.push(
                     row::with_children(vec![
@@ -536,7 +531,7 @@ impl Settings {
                 );
             }
         }
-        self.search_target("changes-earlier", group(Some("Before Halcyon"), earlier))
+        self.search_target("changes-earlier", group(Some("Restore"), earlier))
     }
 }
 

@@ -1947,3 +1947,38 @@ fn arrange_opens_with_the_asked_for_widget_picked() {
     assert_eq!(cards.layout_editor.selected, None);
     assert!(cards.arrange_pick.is_none());
 }
+
+#[test]
+fn quick_editor_presets_can_be_undone_or_cancelled_and_custom_starts_resize() {
+    if isolated("quick_editor_presets_can_be_undone_or_cancelled_and_custom_starts_resize") {
+        return;
+    }
+    use crate::app::finish_menu::Size;
+    let (mut cards, _) = Cards::init(Core::default(), Config::load());
+    let _wire = cards.test_output_ready();
+    let widget = Widget::Weather;
+    let original = cards.widget_size(widget);
+    for preset in [Size::Large, Size::Medium, Size::Small, Size::Move, Size::Custom, Size::Auto] {
+        let wish = cards.quick_size(widget, preset);
+        let task = cards.arrange_from_menu(widget, preset);
+        emitted(&mut cards, task);
+        assert!(cards.layout_editor.active);
+        assert_eq!(cards.layout_editor.selected, Some(widget));
+        assert_eq!(cards.layout_editor.resize_mode, preset != Size::Move);
+        if let Some(size) = wish {
+            assert_eq!(cards.widget_size(widget), size);
+            if preset == Size::Medium {
+                let task = cards.update(Message::LayoutUndo);
+                emitted(&mut cards, task);
+                assert_eq!(cards.widget_size(widget), original);
+            }
+        }
+        let task = escape(&mut cards);
+        emitted(&mut cards, task);
+        assert!(!cards.layout_editor.active);
+        assert_eq!(cards.widget_size(widget), original);
+        let raw: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(Config::path().unwrap()).unwrap()).unwrap();
+        assert_eq!(raw["future_option"], 42);
+    }
+}

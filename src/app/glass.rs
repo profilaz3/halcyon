@@ -6,6 +6,7 @@
 //! layout editor stays crisp on its own surface, and so does a clock whose
 //! place on the output cannot be told.
 use super::*;
+use crate::desktop::panels::Anchor;
 use crate::desktop::wallpaper::media::{Pixels, worker};
 use crate::rain::gpu::Behind;
 use std::sync::Arc;
@@ -25,8 +26,12 @@ pub(super) struct State {
     cut: Option<Arc<Pixels>>,
     /// The edges panels keep on an output, read now and then rather than on
     /// every update.
-    reserved:
-        std::collections::BTreeMap<String, (Instant, Vec<(crate::desktop::panels::Anchor, u32)>)>,
+    reserved: std::collections::BTreeMap<String, PanelEdges>,
+}
+struct PanelEdges {
+    read_at: Instant,
+    kept: [f32; 2],
+    edges: Vec<(Anchor, u32)>,
 }
 /// How long the panels' kept edges are trusted before reading them again.
 const PANELS: Duration = Duration::from_secs(20);
@@ -36,6 +41,35 @@ struct Place {
     rect: [f32; 4],
 }
 impl State {
+    /// A new usable area can arrive well before the cache expires. Refresh
+    /// that output immediately so the glass moves together with the card.
+    fn panel_edges(
+        &mut self,
+        name: &str,
+        kept: [f32; 2],
+        now: Instant,
+        read: impl FnOnce() -> Vec<(Anchor, u32)>,
+    ) -> Vec<(Anchor, u32)> {
+        if let Some(entry) = self.reserved.get(name)
+            && entry.kept == kept
+            && now.saturating_duration_since(entry.read_at) < PANELS
+        {
+            return entry.edges.clone();
+        }
+        self.reserved
+            .retain(|_, entry| now.saturating_duration_since(entry.read_at) < PANELS);
+        let edges = read();
+        self.reserved.insert(
+            name.to_owned(),
+            PanelEdges {
+                read_at: now,
+                kept,
+                edges: edges.clone(),
+            },
+        );
+        edges
+    }
+
     fn cancel(&mut self) {
         if let Some(sender) = self.cancel.take() {
             sender.send_replace(true);
@@ -88,16 +122,12 @@ impl Cards {
         let logical = output.info.logical_size?;
         let logical = [logical.0 as f32, logical.1 as f32];
         let screen = self.widget_screen(widget);
-        let name = output.name().map(str::to_owned);
-        let reserved = &mut self.glass.reserved;
         let frame = crate::layout_state::output_frame(logical, screen, || {
-            let name = name?;
-            let now = Instant::now();
-            reserved.retain(|_, (at, _)| now.saturating_duration_since(*at) < PANELS);
-            let (_, edges) = reserved
-                .entry(name.clone())
-                .or_insert_with(|| (now, crate::layout_state::reserved_edges(&name)));
-            Some(edges.clone())
+            let name = output.name()?;
+            let kept = [logical[0] - screen[0], logical[1] - screen[1]];
+            Some(self.glass.panel_edges(name, kept, Instant::now(), || {
+                crate::layout_state::reserved_edges(name)
+            }))
         })?;
         Some((output, frame.size, frame.origin))
     }
@@ -281,8 +311,37 @@ impl Cards {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::desktop::panels::Anchor;
     use crate::layout_state::usable_origin;
+
+    #[test]
+    fn a_panel_resize_rechecks_only_the_affected_output_before_expiry() {
+        let mut state = State::default();
+        let now = Instant::now();
+        let measured = [0., 124.];
+        let wide = vec![(Anchor::Top, 44), (Anchor::Bottom, 80)];
+        let flush = vec![(Anchor::Top, 36), (Anchor::Bottom, 80)];
+        for name in ["DP-1", "DP-2"] {
+            state.panel_edges(name, measured, now, || wide.clone());
+        }
+        assert_eq!(
+            state.panel_edges("DP-1", measured, now, || panic!("reread")),
+            wide
+        );
+        assert_eq!(
+            state.panel_edges("DP-1", [0., 116.], now, || flush.clone()),
+            flush
+        );
+        assert_eq!(
+            state.panel_edges("DP-2", measured, now, || panic!("evicted")),
+            wide
+        );
+        assert!(
+            state
+                .panel_edges("DP-2", measured, now + PANELS, Vec::new)
+                .is_empty()
+        );
+    }
+
     #[test]
     fn glass_finds_where_the_usable_area_starts_from_the_panels() {
         let full = [1920., 1080.];

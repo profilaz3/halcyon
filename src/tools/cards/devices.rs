@@ -94,10 +94,10 @@ impl<'a, M: 'a> From<Ring> for Element<'a, M> {
 
 /// The ring's colour: the accent, amber at 20% and red at 10% while it
 /// runs down.
-pub(crate) fn tone(device: &Device, accent: Color, warn: Color) -> Color {
+fn tone(device: &Device, accent: Color) -> Color {
     match device.low() {
-        Some(level) if level <= crate::devices::LOW[1] => URGENT,
-        Some(_) => warn,
+        Some(level) if level <= crate::devices::LOW[1] => crate::widget_style::error_ink(URGENT),
+        Some(_) => crate::widget_style::warning(),
         None => accent,
     }
 }
@@ -122,9 +122,7 @@ fn tabular<'a, M: 'a>(value: &str, size: f32, color: Color) -> Element<'a, M> {
                         .size(size)
                         .font(super::font())
                         .wrapping(cosmic::iced::advanced::text::Wrapping::None)
-                        .class(cosmic::theme::Text::Color(crate::widget_style::semantic(
-                            color,
-                        ))),
+                        .class(cosmic::theme::Text::Color(color)),
                 )
                 .width(Length::Fixed(match c {
                     '0'..='9' => (size * 0.62).ceil(),
@@ -197,12 +195,13 @@ pub(crate) struct Grid {
     /// The percent's size, which grows a little with the ring.
     pub figure: f32,
     pub name: f32,
-    /// Two when a name needs a second line and there is room for it.
+    /// Zero when hidden, two when a name needs a second line and there is room.
     pub lines: u8,
 }
 impl Grid {
     fn text_height(figure: f32, name: f32, lines: u8) -> f32 {
-        2. * STACK + figure * 1.3 + f32::from(lines) * name * LINE
+        let gap = if lines == 0 { STACK } else { 2. * STACK };
+        gap + figure * 1.3 + f32::from(lines) * name * LINE
     }
     pub fn tile_height(&self) -> f32 {
         self.ring + Self::text_height(self.figure, self.name, self.lines)
@@ -211,7 +210,7 @@ impl Grid {
 
 /// The largest rings that fit `count` devices in rows, given each name's
 /// width on one line at the small and large name sizes.
-fn arrange(count: usize, inner: [f32; 2], widths: &dyn Fn(f32) -> f32) -> Option<Grid> {
+fn arrange(count: usize, inner: [f32; 2], widths: Option<&dyn Fn(f32) -> f32>) -> Option<Grid> {
     let mut best: Option<Grid> = None;
     for rows in 1..=count {
         let columns = count.div_ceil(rows);
@@ -228,29 +227,37 @@ fn arrange(count: usize, inner: [f32; 2], widths: &dyn Fn(f32) -> f32) -> Option
         } else {
             crate::widget_style::META
         };
-        let wide = widths(name) > tile;
         let fit = |lines: u8| {
-            let mut ring = (tile - 10.).min(MAX_RING);
-            for _ in 0..2 {
+            // Fit the percentage to the final ring. Starting with a wide
+            // tile's largest type can incorrectly discard an entire row on
+            // a short card. The 12–18 px font range costs at most 8 extra
+            // pixels, so the search is bounded even on a very tall display.
+            let mut ring = (tile - 10.)
+                .min(MAX_RING)
+                .min(row - Grid::text_height(crate::widget_style::SECONDARY, name, lines))
+                .floor();
+            while ring >= MIN_RING {
                 let figure = (ring * 0.24).clamp(crate::widget_style::SECONDARY, 18.);
-                ring = ring.min(row - Grid::text_height(figure, name, lines));
+                if ring + Grid::text_height(figure, name, lines) <= row {
+                    return Some(Grid {
+                        shown: count,
+                        columns,
+                        tile,
+                        ring,
+                        figure,
+                        name,
+                        lines,
+                    });
+                }
+                ring -= 1.;
             }
-            let ring = ring.floor();
-            (ring >= MIN_RING).then(|| Grid {
-                shown: count,
-                columns,
-                tile,
-                ring,
-                figure: (ring * 0.24).clamp(crate::widget_style::SECONDARY, 18.),
-                name,
-                lines,
-            })
+            None
         };
         // Wrap to two lines before cutting a name short.
-        let Some(grid) = (if wide {
-            fit(2).or_else(|| fit(1))
-        } else {
-            fit(1)
+        let Some(grid) = (match widths {
+            None => fit(0),
+            Some(measure) if measure(name) > tile => fit(2).or_else(|| fit(1)),
+            Some(_) => fit(1),
         }) else {
             continue;
         };
@@ -263,20 +270,31 @@ fn arrange(count: usize, inner: [f32; 2], widths: &dyn Fn(f32) -> f32) -> Option
 
 /// The layout for this many devices at this size: every device when they
 /// fit, otherwise as many as fit at the smallest ring.
-pub(crate) fn grid(list: &[Device], width: f32, height: f32) -> Grid {
+pub(crate) fn grid(list: &[Device], width: f32, height: f32, hide_names: bool) -> Grid {
     let pad = 2. * f32::from(super::PADDING);
     let inner = [
         (width - pad).max(MIN_TILE),
         (height - pad - TITLE_HEIGHT - GAP).max(0.),
     ];
+    // All candidate grids share two font sizes. Shape each name at most
+    // once per size for layout, and skip it entirely when names are hidden.
+    let small = std::cell::OnceCell::new();
+    let large = std::cell::OnceCell::new();
     let widths = |size: f32| {
-        list.iter()
-            .map(|d| one_line(&d.name, size).ceil())
-            .fold(0., f32::max)
+        let cache = if size == crate::widget_style::META {
+            &small
+        } else {
+            &large
+        };
+        *cache.get_or_init(|| {
+            list.iter()
+                .map(|d| one_line(&d.name, size).ceil())
+                .fold(0., f32::max)
+        })
     };
     (1..=list.len().max(1))
         .rev()
-        .find_map(|count| arrange(count, inner, &|size| widths(size)))
+        .find_map(|count| arrange(count, inner, (!hide_names).then_some(&widths)))
         .unwrap_or(Grid {
             shown: 1,
             columns: 1,
@@ -284,14 +302,14 @@ pub(crate) fn grid(list: &[Device], width: f32, height: f32) -> Grid {
             ring: MIN_RING,
             figure: crate::widget_style::SECONDARY,
             name: crate::widget_style::META,
-            lines: 1,
+            lines: u8::from(!hide_names),
         })
 }
 
 fn tile<'a, M: 'a>(device: &Device, p: Palette, g: Grid) -> Element<'a, M> {
     // Through the style's semantic roles, so amber and red stay readable on
     // light cards as the other cards' warnings do.
-    let tone = crate::widget_style::semantic(tone(device, p.accent, super::WARN));
+    let tone = tone(device, p.accent);
     let ring = Ring {
         size: g.ring,
         stroke: (g.ring / 11.).clamp(4., 8.),
@@ -337,6 +355,19 @@ fn tile<'a, M: 'a>(device: &Device, p: Palette, g: Grid) -> Element<'a, M> {
             );
         }
     }
+    let body = column::with_children(vec![
+        cosmic::iced::widget::stack![Element::from(ring), glyph].into(),
+        row::with_children(reading)
+            .spacing(2)
+            .align_y(Alignment::Center)
+            .into(),
+    ])
+    .spacing(STACK)
+    .width(Length::Fixed(g.tile))
+    .align_x(Alignment::Center);
+    if g.lines == 0 {
+        return body.into();
+    }
     use cosmic::iced::advanced::text as t;
     // Whole when it fits, on lines broken here, so the renderer never
     // trims a name it does not need to; cut short only past two lines.
@@ -360,24 +391,13 @@ fn tile<'a, M: 'a>(device: &Device, p: Palette, g: Grid) -> Element<'a, M> {
         .wrapping(wrapping)
         .ellipsize(ellipsize)
         .width(Length::Fill)
-        .class(cosmic::theme::Text::Color(crate::widget_style::semantic(
-            p.muted,
-        )));
-    column::with_children(vec![
-        cosmic::iced::widget::stack![Element::from(ring), glyph].into(),
-        row::with_children(reading)
-            .spacing(2)
-            .align_y(Alignment::Center)
-            .into(),
+        .class(cosmic::theme::Text::Color(p.muted));
+    body.push(
         container(name)
             .width(Length::Fixed(g.tile))
             .height(Length::Fixed(f32::from(g.lines) * g.name * LINE))
-            .align_x(Alignment::Center)
-            .into(),
-    ])
-    .spacing(STACK)
-    .width(Length::Fixed(g.tile))
-    .align_x(Alignment::Center)
+            .align_x(Alignment::Center),
+    )
     .into()
 }
 
@@ -424,7 +444,7 @@ pub(crate) fn designed<'a, M: Clone + 'a>(
             })
             .sum()
     });
-    let g = grid(list, width, height - extra);
+    let g = grid(list, width, height - extra, config.devices.hide_names);
     let shown = list.len().min(g.shown);
     let mut header: Vec<Element<'a, M>> = vec![
         container(card_title("Devices", p))
@@ -464,9 +484,7 @@ pub(crate) fn designed<'a, M: Clone + 'a>(
                     .line_height(LINE)
                     .font(super::font())
                     .align_x(cosmic::iced::alignment::Horizontal::Center)
-                    .class(cosmic::theme::Text::Color(crate::widget_style::semantic(
-                        p.muted,
-                    )))
+                    .class(cosmic::theme::Text::Color(p.muted))
                     .into(),
             ])
             .spacing(4)
@@ -563,23 +581,58 @@ mod tests {
     use super::*;
 
     #[test]
+    fn low_battery_uses_the_status_ink_even_with_a_warm_accent() {
+        let mut config = crate::config::Config::default();
+        config.appearance.family = Some(crate::desktop_theme::Family::DarkGlass);
+        let roles = config.theme_roles().unwrap();
+        let _theme = crate::widget_style::scope(&config);
+        let mut device = Device {
+            charging: Some(false),
+            ..Default::default()
+        };
+        for accent in [
+            Color::from_rgb8(255, 121, 34),
+            Color::from_rgb8(233, 192, 124),
+        ] {
+            device.battery = Some(82);
+            assert_eq!(tone(&device, accent), accent);
+            device.battery = Some(19);
+            assert_eq!(tone(&device, accent), roles.warning);
+            device.battery = Some(8);
+            assert_eq!(tone(&device, accent), roles.error);
+        }
+    }
+
+    #[test]
     fn rings_warn_as_the_battery_runs_down() {
         let accent = Color::WHITE;
-        let warn = super::super::WARN;
+        let warn = crate::widget_style::warning();
         let mut device = Device {
             battery: Some(50),
             charging: Some(false),
             ..Default::default()
         };
-        assert_eq!(tone(&device, accent, warn), accent);
+        assert_eq!(tone(&device, accent), accent);
         device.battery = Some(20);
-        assert_eq!(tone(&device, accent, warn), warn);
+        assert_eq!(tone(&device, accent), warn);
         device.battery = Some(9);
-        assert_eq!(tone(&device, accent, warn), URGENT);
+        assert_eq!(tone(&device, accent), URGENT);
         device.charging = Some(true);
-        assert_eq!(tone(&device, accent, warn), accent);
+        assert_eq!(tone(&device, accent), accent);
         assert_eq!(charging_icon(87), "battery-level-80-charging-symbolic");
         assert_eq!(charging_icon(100), "battery-level-100-charging-symbolic");
+    }
+
+    #[test]
+    fn short_wide_cards_fit_all_three_batteries_using_the_rendered_figure_size() {
+        let names = |_: f32| 58.;
+        for [width, height] in [[358., 150.], [311., 145.], [322., 174.]] {
+            let pad = 2. * f32::from(super::super::PADDING);
+            let inner = [width - pad, height - pad - TITLE_HEIGHT - GAP];
+            let row = arrange(3, inner, Some(&names)).unwrap();
+            assert_eq!((row.shown, row.columns), (3, 3));
+            assert!(row.ring >= MIN_RING && row.tile_height() <= inner[1]);
+        }
     }
 
     #[test]
@@ -587,21 +640,33 @@ mod tests {
         let names = |size: f32| size * 8.;
         // Three fit the default card on one row, and four still do.
         let default = [280. - 36., 160. - 36. - TITLE_HEIGHT - GAP];
-        let three = arrange(3, default, &names).unwrap();
+        let three = arrange(3, default, Some(&names)).unwrap();
         assert_eq!(three.columns, 3);
+        let compact = arrange(3, default, None).unwrap();
+        assert_eq!(compact.lines, 0);
+        assert!(compact.ring > three.ring && compact.tile_height() <= default[1]);
+        // A second row of batteries now fits where names would crowd it out.
+        let short = [244., 136.];
+        assert!(arrange(6, short, Some(&names)).is_none());
+        assert_eq!(arrange(6, short, None).unwrap().shown, 6);
         assert!(three.tile_height() <= default[1]);
-        let four = arrange(4, default, &names).unwrap();
+        let four = arrange(4, default, Some(&names)).unwrap();
         assert_eq!(four.columns, 4);
         assert!(four.tile * 4. + COLUMN * 3. <= default[0] + 0.5);
         // A larger card grows the rings, up to a limit.
-        let large = arrange(3, [420. - 36., 260. - 36. - TITLE_HEIGHT - GAP], &names).unwrap();
+        let large = arrange(
+            3,
+            [420. - 36., 260. - 36. - TITLE_HEIGHT - GAP],
+            Some(&names),
+        )
+        .unwrap();
         assert!(large.ring > three.ring + 20., "{large:?} {three:?}");
-        let huge = arrange(3, [2000., 2000.], &names).unwrap();
+        let huge = arrange(3, [2000., 2000.], Some(&names)).unwrap();
         assert!(huge.ring <= MAX_RING && huge.tile <= MAX_TILE);
         // A long name takes two lines when there is room, and one when not.
         let long = |size: f32| size * 30.;
-        assert_eq!(arrange(3, [384., 192.], &long).unwrap().lines, 2);
-        assert_eq!(arrange(3, [244., 80.], &long).unwrap().lines, 1);
+        assert_eq!(arrange(3, [384., 192.], Some(&long)).unwrap().lines, 2);
+        assert_eq!(arrange(3, [244., 80.], Some(&long)).unwrap().lines, 1);
         // A name is broken at the space that balances its two lines, and
         // only cut short when two lines are still too narrow. Widths come
         // from the font that is installed, so the test holds with any font.
@@ -631,6 +696,6 @@ mod tests {
         assert_eq!(fitted(sony, 10., w(sony) - 1., 1), None);
         assert_eq!(fitted(sony, 10., w("1000XM5") - 1., 2), None);
         // Too many for the card: none of these fit, so fewer are shown.
-        assert!(arrange(16, default, &names).is_none());
+        assert!(arrange(16, default, Some(&names)).is_none());
     }
 }
