@@ -22,6 +22,10 @@ installations. The comparison line is the median of the seven preceding
 completed UTC days. The page refreshes while visible and keeps the last counts
 on screen if a refresh fails. It marks a snapshot overdue at two hours old.
 
+Use **Tab** to enter a chart, then the arrow keys to explore its values.
+**Home** and **End** jump to the first and last values. **Escape** closes the
+tooltip. Each chart also has a labeled table view.
+
 **Release replay** lines up the two latest releases by days since launch.
 The date range controls how many days after launch to explore. Each line counts
 installations on that exact release out of those reporting a known version for

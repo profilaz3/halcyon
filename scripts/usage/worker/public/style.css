@@ -1,8 +1,8 @@
 :root{
   color-scheme:light;
-  --page:#f9f9f7;--surface:#fcfcfb;--ink:#0b0b0b;--ink-2:#52514e;--muted:#898781;
+  --page:#f9f9f7;--surface:#fcfcfb;--ink:#0b0b0b;--ink-2:#52514e;--muted:#6b6962;
   --grid:#e1e0d9;--axis:#c3c2b7;--ring:rgba(11,11,11,.10);--wash:rgba(11,11,11,.04);
-  --s1:#2a78d6;--s2:#eb6834;--s3:#1baf7a;--s4:#eda100;--gray:#c3c2b7;
+  --s1:#256fc4;--s2:#eb6834;--s3:#1baf7a;--s4:#eda100;--gray:#c3c2b7;
   --up:#006300;--down:#d03b3b;
   --seq-0:#cde2fb;--seq-1:#9ec5f4;--seq-2:#6da7ec;--seq-3:#3987e5;--seq-4:#256abf;--seq-5:#184f95;--seq-6:#0d366b;
   --banner:#fff4d6;--banner-ink:#5c4300;
@@ -10,7 +10,7 @@
 @media (prefers-color-scheme:dark){
   :root:where(:not([data-theme="light"])){
     color-scheme:dark;
-    --page:#0d0d0d;--surface:#1a1a19;--ink:#f0efec;--ink-2:#c3c2b7;--muted:#898781;
+    --page:#0d0d0d;--surface:#1a1a19;--ink:#f0efec;--ink-2:#c3c2b7;--muted:#a4a29b;
     --grid:#2c2c2a;--axis:#383835;--ring:rgba(255,255,255,.10);--wash:rgba(255,255,255,.05);
     --s1:#3987e5;--s2:#d95926;--s3:#199e70;--s4:#c98500;--gray:#4a4a46;
     --up:#0ca30c;--down:#e66767;
@@ -20,7 +20,7 @@
 }
 :root[data-theme="dark"]{
   color-scheme:dark;
-  --page:#0d0d0d;--surface:#1a1a19;--ink:#f0efec;--ink-2:#c3c2b7;--muted:#898781;
+  --page:#0d0d0d;--surface:#1a1a19;--ink:#f0efec;--ink-2:#c3c2b7;--muted:#a4a29b;
   --grid:#2c2c2a;--axis:#383835;--ring:rgba(255,255,255,.10);--wash:rgba(255,255,255,.05);
   --s1:#3987e5;--s2:#d95926;--s3:#199e70;--s4:#c98500;--gray:#4a4a46;
   --up:#0ca30c;--down:#e66767;
@@ -64,8 +64,7 @@ svg .lbl-strong{fill:var(--ink);font-size:12px;font-weight:600}
 .legend span{display:inline-flex;align-items:center;gap:6px}
 .key-rect{width:10px;height:10px;border-radius:3px;display:inline-block}
 .segbar{display:flex;gap:2px;height:28px;margin:6px 0 8px}
-.segbar div{border-radius:4px;display:flex;align-items:center;padding:0 8px;font-size:12px;font-weight:600;color:#fff;min-width:0;white-space:nowrap;overflow:visible;outline-offset:2px}
-.segbar div.dark-ink{color:#0b0b0b}
+.segbar div{border-radius:4px;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:600;color:#0b0b0b;min-width:0;white-space:nowrap;overflow:hidden;outline-offset:2px}
 .seglist{display:grid;grid-template-columns:auto 1fr auto auto;gap:4px 10px;font-size:13px;margin-top:6px}
 .seglist .n{text-align:right;font-variant-numeric:tabular-nums}
 .seglist .p{text-align:right;color:var(--ink-2);font-variant-numeric:tabular-nums;min-width:3.2em}
