@@ -365,7 +365,16 @@ fn bar06_island_page_says_why_and_moves_the_panel_to_the_top() {
             .try_bounds(app.settings_view(), "island-move-panel")
             .is_none()
     );
-    // Then it can be added here.
+    // Then it can be added here. Changing your mind within the same
+    // pause should leave no panel restart or "Saving…" notice pending.
+    let before = bars_user(&root, PANEL, "plugins_center");
+    let islands = app.desktop.islands.installation.clone();
+    let prefs = Config::load().activity_island;
+    native_click(&mut app, &mut native, "panel-add-activity");
+    assert!(app.desktop.items_held());
+    native_click(&mut app, &mut native, "panel-remove-activity");
+    assert!(!app.desktop.items_held() && !app.desktop.dirty());
+    assert_eq!(bars_user(&root, PANEL, "plugins_center"), before);
     native_click(&mut app, &mut native, "panel-add-activity");
     pause_items(&mut app);
     assert!(
@@ -378,6 +387,83 @@ fn bar06_island_page_says_why_and_moves_the_panel_to_the_top() {
             .is_none()
     );
     native_reveal(&app, &mut native, "activity-preference-media");
+    let with_activity = bars_user(&root, PANEL, "plugins_center");
+    native_reveal(&app, &mut native, "panel-remove-activity");
+    send_settings(&mut app, Message::Service(Ok(ServiceState::default())));
+    assert_eq!(
+        app.service_refresh(),
+        Some(std::time::Duration::from_secs(5))
+    );
+    let start = native.bounds(app.settings_view(), "activity-start-service");
+    let remove = native.bounds(app.settings_view(), "panel-remove-activity");
+    bars_capture(&app, &mut native, "bar06-activity-stopped");
+    assert!(
+        start.x >= 0. && start.x + start.width <= remove.x,
+        "{start:?}, {remove:?}"
+    );
+    {
+        use cosmic::iced::{Event, mouse};
+        // Inspect the command without starting a service in the test session.
+        let at = start.center();
+        let signals = [
+            mouse::Event::CursorMoved { position: at },
+            mouse::Event::ButtonPressed(mouse::Button::Left),
+            mouse::Event::ButtonReleased(mouse::Button::Left),
+        ]
+        .into_iter()
+        .flat_map(|event| native.event(app.settings_view(), Event::Mouse(event), at).0)
+        .collect::<Vec<_>>();
+        assert!(
+            signals
+                .iter()
+                .any(|m| matches!(m, Message::Background(true)))
+        );
+        assert!(
+            !signals
+                .iter()
+                .any(|m| matches!(m, Message::DesktopEditor(_) | Message::Startup(_)))
+        );
+    }
+    // A manually launched desktop also supplies activities. It must not
+    // be started a second time or keep the paused-state timer alive.
+    send_settings(
+        &mut app,
+        Message::Service(Ok(ServiceState {
+            standalone: true,
+            ..Default::default()
+        })),
+    );
+    assert_eq!(app.service_refresh(), None);
+    assert!(
+        native
+            .try_bounds(app.settings_view(), "activity-start-service")
+            .is_none()
+    );
+    bars_capture(&app, &mut native, "bar06-activity-added");
+    send_settings(&mut app, Message::Service(Ok(ServiceState::default())));
+    native_click(&mut app, &mut native, "panel-remove-activity");
+    pause_items(&mut app);
+    assert_eq!(app.service_refresh(), None);
+    assert!(
+        native
+            .try_bounds(app.settings_view(), "activity-start-service")
+            .is_none()
+    );
+    assert!(
+        !bars_user(&root, PANEL, "plugins_center")
+            .is_some_and(|items| items.contains(crate::activity_island::APPLET_ID))
+    );
+    native_reveal(&app, &mut native, "panel-add-activity");
+    // A stale repeat must not remove a neighbouring applet.
+    send_settings(
+        &mut app,
+        Message::DesktopEditor(desktop::Message::ActivityApplet(false)),
+    );
+    assert!(!app.desktop.items_held() && !app.desktop.dirty());
+    send_settings(&mut app, Message::UndoDesktop);
+    assert_eq!(bars_user(&root, PANEL, "plugins_center"), with_activity);
+    assert_eq!(app.desktop.islands.installation, islands);
+    assert_eq!(Config::load().activity_island, prefs);
 }
 
 /// BAR-09: Move to… is a visible control; edits wait for a pause, with

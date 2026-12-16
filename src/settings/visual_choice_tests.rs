@@ -320,12 +320,24 @@ fn visual_choices_islands_setup_explains_a_missing_panel_without_applying_it() {
     let check = ui.bounds(app.settings_view(), "islands-check-setup");
     assert!(
         instructions.y > 0.
-            && check.y >= instructions.y + instructions.height
+            && instructions.y + instructions.height <= ui.size.height
+            && !instructions.intersects(&check)
+            && check.x >= 0.
+            && check.x + check.width <= ui.size.width
+            && check.y > 0.
             && check.y + check.height <= ui.size.height,
         "{instructions:?} {check:?}"
     );
     assert_eq!(std::fs::read(&path).ok(), before);
     capture_both(&app, &mut ui, "visual-islands-setup");
+    // Opening the applet on a standard panel is a healthy state. Keep
+    // installation diagnostics behind its optional panel setup action.
+    app.search_selected = None;
+    assert!(ui.try_bounds(app.settings_view(), "islands-help").is_none());
+    native_click(&mut app, &mut ui, "activity-panel-setup");
+    assert_eq!(app.search_selected, Some(navigation::ISLANDS_PANEL));
+    native_reveal(&app, &mut ui, "islands-check-setup");
+    assert_eq!(std::fs::read(&path).ok(), before);
 }
 
 #[test]

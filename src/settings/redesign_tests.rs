@@ -1636,7 +1636,7 @@ fn islands_shape_shows_one_step_then_layout_controls() {
     native_reveal(&app, &mut native, "enable-islands");
     native.text_bounds(
         app.settings_view(),
-        "Islands use the Islands panel instead of the COSMIC one. It takes over the next time you sign in.",
+        "Use floating groups and wallpaper blending from your next sign-in.",
     );
     native.text_bounds(
         app.settings_view(),
@@ -1654,14 +1654,24 @@ fn islands_shape_shows_one_step_then_layout_controls() {
         &cosmic::Theme::dark(),
         "panel-shape-islands-switch",
     );
+    // At the next sign-in both the runtime and the registration are on.
+    // A response with the registration still off is a pending return to COSMIC.
+    app.desktop.islands.installation = Installation::Installed {
+        provenance: Provenance::Package,
+        enabled: true,
+        compatible: Some(true),
+        status: Some(CompatibilityStatus::Ready),
+        diagnostics: String::new(),
+    };
     app.desktop.islands.compatible = true;
     app.desktop.penumbra_supported = true;
-    native_reveal(&app, &mut native, "islands-arrange");
+    native_reveal(&app, &mut native, "disable-islands");
     assert!(
         native
-            .try_bounds(app.settings_view(), "panel-host")
+            .try_bounds(app.settings_view(), "enable-islands")
             .is_none()
     );
+    native_reveal(&app, &mut native, "islands-arrange");
     native.text_bounds(app.settings_view(), "Keep islands together");
     native_reveal(&app, &mut native, "penumbra-gradient");
     native.capture(

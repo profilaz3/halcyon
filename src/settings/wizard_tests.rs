@@ -3152,7 +3152,7 @@ fn signature_setup_preserves_my_choices_and_applies_the_preview_as_one_change() 
     assert!(app.wizard.as_ref().unwrap().widgets.signature);
     let _ = app.update(Message::Wizard(wizard::Message::Look("blue-orbit")));
     let wizard = app.wizard.as_ref().unwrap();
-    assert!(!wizard.offers_signature_layout() && !wizard.widgets.signature);
+    assert!(wizard.offers_signature_layout() && !wizard.widgets.signature);
     assert_eq!(wizard.widgets.active(), choices);
 }
 
@@ -3240,10 +3240,9 @@ fn optional_layouts_resume_by_theme_then_apply_and_undo_as_one_change() {
     let before = wizard::widgets::raw().unwrap();
     let size = Size::new(820., 552.);
     let (mut app, mut frame) = open(size);
-    for id in ["sunwake", "folio", "b-side", "treeline", "eclipse"] {
-        let expected = profiles::signature::Arrangement::for_theme(id)
-            .unwrap()
-            .widgets();
+    for id in crate::desktop::profiles::STARTER_THEMES {
+        let layout = profiles::signature::Arrangement::for_theme(id).unwrap();
+        let expected = layout.widgets();
         let _ = app.update(Message::Wizard(Edit::Show(Step::Look)));
         click(&mut app, &mut frame, &format!("wizard-look-{id}"));
         let _ = app.update(Message::Wizard(Edit::Show(Step::Widgets)));
@@ -3307,11 +3306,14 @@ fn optional_layouts_resume_by_theme_then_apply_and_undo_as_one_change() {
             saved.clock.alignment,
             match id {
                 "sunwake" | "eclipse" => ClockAlignment::Left,
+                "inkstone" | "tidal-jade" => ClockAlignment::Center,
                 _ => ClockAlignment::Right,
             }
         );
         assert!(!saved.clock.format_24h);
-        assert_eq!(saved.widget_sizes["weather"], [350., 240.]);
+        if !expected.contains(&Widget::Weather) {
+            assert_eq!(saved.widget_sizes["weather"], [350., 240.]);
+        }
         assert_eq!(saved.project_roots, ["/private/projects"]);
         let _ = app.update(Message::Wizard(Edit::UndoSetup));
         assert_eq!(wizard::widgets::raw().unwrap(), before, "{id}");

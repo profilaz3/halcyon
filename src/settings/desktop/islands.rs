@@ -720,8 +720,11 @@ impl State {
             } => Some(
                 "The Islands panel is installed but unavailable on this desktop. See App settings › Updates.",
             ),
+            Installation::Installed { enabled: false, .. } if self.compatible => {
+                Some("Islands is running now. The standard panel returns at your next sign-in.")
+            }
             Installation::Installed { enabled: false, .. } => Some(
-                "The Islands panel is installed but disabled. Choose Islands under Panel › Shape, then switch at your next sign-in.",
+                "The Islands panel is installed but disabled. Choose “Turn on” in panel setup.",
             ),
             Installation::Installed {
                 status: Some(CompatibilityStatus::LogoutRequired),
@@ -781,6 +784,15 @@ mod runtime_tests {
             status: Some("Install and enable the Islands add-on to use this style.".into()),
             ..Default::default()
         };
+        state.compatible = true;
+        state.installation = installed(false, None, CompatibilityStatus::Disabled);
+        assert!(
+            state
+                .availability_message()
+                .unwrap()
+                .contains("standard panel returns")
+        );
+        state.compatible = false;
         for (observation, expected) in [
             (
                 installed(false, Some(false), CompatibilityStatus::Disabled),

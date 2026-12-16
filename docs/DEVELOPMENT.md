@@ -19,9 +19,11 @@ Each widget has its own refresh interval in Settings. Defaults are three seconds
 
 Open **Halcyon** from the launcher or run `halcyon --settings` from a development build. First launch offers **Get started** and **Set up later**. The four steps cover the look, dock and panel, widgets and a final review. The usage sharing switch takes effect immediately. Review the rest of the setup before you apply it. If you choose **Set up later**, Home keeps a reminder. **Hide reminder** removes it. You can always reopen guided setup from Widgets.
 
-On first launch, **Desktop themes** offers fourteen ways to change the colors and wallpaper while keeping your layout. [Compare the original nine themes](screenshots/studio/README.md) or [see five more themes with suggested widget layouts](screenshots/presets/README.md). The [placement guide](DESKTOP-COMPOSITION.md) explains which side each theme uses and how the panel Islands fit.
+On first launch, **Desktop themes** offers fourteen themes. Each has a wallpaper, colors, a widget finish and a suggested arrangement. See [the original nine](screenshots/studio/README.md), [five more examples](screenshots/presets/README.md) and the [placement guide](DESKTOP-COMPOSITION.md).
 
-To try a theme later, open **Home → Try a look**, pick a theme and choose **Review changes**. For Halcyon, Sunwake, Folio, B Side, Treeline and Eclipse, turn on **Widget layout** to preview the suggested widgets. **Apply with widgets** replaces the active arrangement. When **Panel** is selected, that layout [centers enabled panel Islands](DESKTOP-COMPOSITION.md) and preserves saved display positions. Leave **Widget layout** off to keep your own layout. **Undo** restores the previous desktop.
+To try one later, open **Looks** and pick a theme. **Keep my layout** is the default. **Match cover** previews the theme’s widgets and floating bars. Select **Widgets** and **Bar shapes** separately to use just one. Leaving **Panel** or **Dock** unchecked keeps that bar’s settings. **Apply with widgets** replaces the layout across saved displays. **Undo** restores the previous desktop.
+
+If the preview shows a sample forecast or calendar, use **Choose city** or **Set up calendar** and go back to the review. Music appears when a player has a track loaded. Hidden widgets stay hidden until you choose **Show widgets**. To switch the panel itself, follow [Islands setup](DISTRIBUTION.md#the-islands-panel).
 
 On COSMIC 1.12, open **Looks** and select a desktop theme. Under **Colors and wallpaper**, choose **My Constellation** to keep your current COSMIC colors and background. You can still apply the theme’s dock, panel or widget style. Choose **COSMIC ↗** to open Appearance in COSMIC Settings.
 

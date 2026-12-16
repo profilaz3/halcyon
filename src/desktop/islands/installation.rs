@@ -142,6 +142,19 @@ impl Installation {
     pub fn installed(&self) -> bool {
         matches!(self, Self::Installed { .. })
     }
+    /// A failed or unfinished probe is not evidence that the package is gone.
+    /// In both cases keep the saved bar settings and give the right next step.
+    pub(crate) fn require_installed(&self) -> Result<(), &'static str> {
+        match self {
+            Self::Installed { .. } => Ok(()),
+            Self::Pending => Err(
+                "Couldn’t verify the Islands panel. Your layout is unchanged. Try again in a moment.",
+            ),
+            Self::Absent => Err(
+                "The Islands panel isn’t installed. Reinstall Halcyon to restore it. Your layout is unchanged.",
+            ),
+        }
+    }
     /// The Islands panel is enabled, compatible and the one running now
     /// (not the standard panel it falls back to).
     pub fn running(&self) -> bool {

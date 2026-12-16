@@ -986,8 +986,7 @@ fn bundled(preset: &Preset) -> Option<&str> {
 }
 
 fn installed(preset: &Preset, bundled_dir: &std::path::Path) -> bool {
-    bundled(preset)
-        .is_none_or(|name| crate::desktop::wallpaper::bundled_path(bundled_dir, name).is_file())
+    bundled(preset).is_none_or(|name| crate::desktop::wallpaper::bundled_present(bundled_dir, name))
 }
 
 /// Whether Islands is installed, independently of enablement or runtime health.
@@ -1159,10 +1158,9 @@ pub fn fitted(
     preset
 }
 
-/// A look whose picture isn't installed, as its review says it. Get the
-/// pictures beside it installs them.
+/// A fitted preset can still apply the other parts without its picture.
 pub const PICTURE_NOT_INSTALLED: &str =
-    "This look’s picture isn’t installed, so applying it keeps your wallpaper.";
+    "Your wallpaper will stay. Reinstall Halcyon to restore this picture.";
 
 /// What a starter look still needs from the user to look complete.
 pub fn missing(
@@ -1196,8 +1194,14 @@ mod tests {
         let (fixture, store) = desk("spine");
         crate::desktop::islands::fixture_installed(&fixture.0);
         let key = crate::desktop::islands::key(PanelKind::Panel);
-        let mut current = dock_islands_core::Settings::default();
-        current.enabled = true;
+        let mut current = dock_islands_core::Settings {
+            enabled: true,
+            placement: dock_islands_core::Placement::Separate,
+            gap: 19,
+            ..Default::default()
+        };
+        current.default_layout.together.position = 3710;
+        current.outputs.insert("DP-2".into(), Default::default());
         fixture.user(
             key.namespace(),
             key.key(),
@@ -1216,7 +1220,7 @@ mod tests {
             blocked
                 .blocking_reasons()
                 .iter()
-                .any(|s| s.contains("Turn off Islands"))
+                .any(|s| s.contains("Islands groups need a horizontal bar"))
         );
         assert_eq!(fixture.tree(), before);
         // The review offers to turn Islands off; only that choice does.
@@ -1243,17 +1247,12 @@ mod tests {
         let change = apply(&store, &chosen).unwrap();
         let after = PanelDraft::load(&store, PanelKind::Panel).unwrap();
         assert_eq!(after.anchor().known(), Some(&Anchor::Left));
-        assert_eq!(
-            after.islands().known().map(|islands| islands.enabled),
-            Some(false)
-        );
+        let mut off = current.clone();
+        off.enabled = false;
+        assert_eq!(after.islands().known(), Some(&off));
         store.undo_latest(&change.id).unwrap();
         let undone = PanelDraft::load(&store, PanelKind::Panel).unwrap();
-        assert_eq!(
-            undone.islands().known().map(|islands| islands.enabled),
-            Some(true),
-            "Undo brings Islands back"
-        );
+        assert_eq!(undone.islands().known(), Some(&current));
         assert_ne!(undone.anchor().known(), Some(&Anchor::Left));
         current.enabled = false;
         fixture.user(
@@ -1309,12 +1308,47 @@ mod tests {
                 .applets(),
             before.applets()
         );
+        let side = PanelDraft::load(&store, PanelKind::Panel).unwrap();
+        assert_eq!(side.islands().known(), Some(&off));
+        // Applying a pack that only supplies a shape and no edge must
+        // not turn on a horizontal group over an existing side panel.
+        let mut sparse = spine.profile.clone();
+        let look = sparse.panel.as_mut().unwrap();
+        look.anchor = None;
+        look.island_gap = Some(40);
+        look.islands.as_mut().unwrap().enabled = true;
+        let preview = super::super::preview_panel_style(side, look, true);
+        assert_eq!(preview.islands().known(), Some(&off));
+        sparse.version = sparse.written_version();
+        let style = plan(&store, &Installed::discover(&store), &sparse, &selected);
+        assert!(!style.has_blockers(), "{:?}", style.blocking_reasons());
+        assert!(!style.domains[0].needs_islands);
+        assert!(!style.patch().keys().any(|changed| *changed == key));
         store
             .undo_latest(&store.latest_change().unwrap().unwrap().id)
             .unwrap();
         assert_eq!(
             PanelDraft::load(&store, PanelKind::Panel).unwrap().anchor(),
             before.anchor()
+        );
+        let horizontal = plan(&store, &Installed::discover(&store), &sparse, &selected);
+        assert!(
+            horizontal.can_apply(),
+            "{:?}",
+            horizontal.blocking_reasons()
+        );
+        assert!(horizontal.domains[0].needs_islands);
+        fixture.user(PANEL, "anchor", "Right");
+        assert!(
+            apply(&store, &horizontal).is_err(),
+            "moving a bar to the side after review must prevent enabling its Islands"
+        );
+        assert_eq!(
+            PanelDraft::load(&store, PanelKind::Panel)
+                .unwrap()
+                .islands()
+                .known(),
+            Some(&off)
         );
     }
 
@@ -1410,8 +1444,7 @@ mod tests {
         );
         fixture.system(PANEL, "anchor", "Top");
         fixture.user("com.system76.CosmicTheme.Mode", "is_dark", "true");
-        // The installer puts the bundled wallpapers in Pictures/Desktop Cards.
-        let bundled = fixture.0.join("pictures/Desktop Cards");
+        let bundled = crate::desktop::wallpaper::bundled_dir(&fixture.store());
         std::fs::create_dir_all(&bundled).unwrap();
         for (name, _) in crate::desktop::wallpaper::BUNDLED {
             std::fs::copy(
@@ -1435,6 +1468,191 @@ mod tests {
         .unwrap();
         let store = fixture.store().with_app_config(config);
         (fixture, store)
+    }
+
+    // Written by the published 0.8.5 binary in an isolated home, with synthetic
+    // data, using --edit-widget-config, --migrate-design and --style "Dark glass".
+    // Do not regenerate these with the current writer.
+    #[test]
+    fn every_look_keeps_a_085_desktop_recoverable() {
+        use crate::desktop::profiles::{ProfileId, adaptive, discovery, themes};
+        use dock_islands_core::{NAMESPACE, Settings};
+        use std::fs;
+
+        for islands in [false, true] {
+            let (fixture, store) = desk("looks-085");
+            let path = store.app_config().unwrap();
+            let design = crate::design::storage::path(path);
+            let library = store.state_dir().join("profiles/before-themes.json");
+            let original = include_bytes!("testdata/v085/config.json");
+            let document = include_bytes!("testdata/v085/design-v1.json");
+            let saved = include_bytes!("testdata/v085/before-themes.json");
+            fs::create_dir_all(library.parent().unwrap()).unwrap();
+            fs::write(path, original).unwrap();
+            fs::write(&design, document).unwrap();
+            fs::write(&library, saved).unwrap();
+            if islands {
+                crate::desktop::islands::fixture_installed(&fixture.0);
+            }
+            let mut groups = Settings {
+                enabled: true,
+                gap: 23,
+                ..Settings::default()
+            };
+            groups.outputs.insert("DP-2".into(), Default::default());
+            let panel = ron::to_string(&groups).unwrap();
+            fixture.user(NAMESPACE, "Panel", &panel);
+            let read = || crate::config::read_config_text(path).unwrap().unwrap();
+            let cold = crate::config::Config::from_bytes(read().as_bytes()).unwrap();
+            assert!(cold.appearance.wallpaper_colors);
+            assert_eq!(cold.project_open_command, "code");
+            assert!(!cold.widgets_visible);
+            assert!(fs::read(path).unwrap() == original);
+            assert!(fs::read(&design).unwrap() == document);
+            // The 0.8.5 command requested automatic colors, but no desktop
+            // process had sampled this fixture's wallpaper. Let it settle
+            // first: Undo correctly follows the *current* picture.
+            use crate::desktop::wallpaper::automatic;
+            automatic::commit(&store, automatic::prepare(&store).unwrap().unwrap()).unwrap();
+            let document = fs::read(&design).unwrap();
+            let config = crate::config::Config::from_bytes(read().as_bytes()).unwrap();
+            let before: Value = serde_json::from_str(&read()).unwrap();
+            let installed = Installed::discover(&store);
+            let dir = crate::desktop::wallpaper::bundled_dir(&store);
+            let old = ProfileLibrary::new(&store)
+                .load(&ProfileId::parse("before-themes").unwrap())
+                .unwrap();
+            let looks = studio_presets()
+                .into_iter()
+                .map(discovery::credited)
+                .map(|p| fitted(p, &config, &dir, islands).profile)
+                .chain(
+                    themes::presets()
+                        .into_iter()
+                        .map(|p| themes::style_profile(&store, &installed, p.id, false).unwrap()),
+                )
+                .chain(adaptive::presets().into_iter().map(|p| p.profile))
+                .chain([old]);
+            for p in looks {
+                for layout in [false, true] {
+                    if layout && !p.has(Domain::WidgetLayout) {
+                        continue;
+                    }
+                    exercise_upgrade(&store, &installed, &p, layout, &before);
+                    assert!(
+                        fs::read(path).unwrap() == original,
+                        "{}: config after Undo",
+                        p.name
+                    );
+                    assert!(
+                        fs::read(&design).unwrap() == document,
+                        "{}: design after Undo",
+                        p.name
+                    );
+                    assert!(
+                        fs::read(&library).unwrap() == saved,
+                        "{}: saved look",
+                        p.name
+                    );
+                    assert_eq!(
+                        fixture.read(NAMESPACE, "Panel").as_deref(),
+                        Some(panel.as_str()),
+                        "{}",
+                        p.name
+                    );
+                }
+            }
+        }
+    }
+
+    fn exercise_upgrade(
+        store: &crate::desktop::DesktopStore,
+        installed: &Installed,
+        p: &Profile,
+        layout: bool,
+        before: &Value,
+    ) {
+        let name = &p.name;
+        let selected: BTreeSet<_> = p
+            .domains()
+            .into_iter()
+            .filter(|d| layout || *d != Domain::WidgetLayout)
+            .collect();
+        if selected.is_empty() {
+            return;
+        }
+        let mut changes = plan(store, installed, p, &selected);
+        if changes.has_blockers() && name == "Spine" {
+            // The previous horizontal group cannot move to a vertical edge.
+            // Exercise the actual review choices, including a removed module.
+            if changes.domains.iter().any(|part| part.islands_conflict) {
+                changes = super::super::plan_with(
+                    store,
+                    installed,
+                    p,
+                    &selected,
+                    super::super::PlanOptions {
+                        islands_off: true,
+                        ..Default::default()
+                    },
+                );
+            } else {
+                assert!(
+                    changes
+                        .blocking_reasons()
+                        .iter()
+                        .any(|r| r.contains("Leave out Panel"))
+                );
+                let mut rest = selected;
+                rest.remove(&Domain::Panel);
+                changes = plan(store, installed, p, &rest);
+            }
+        }
+        assert!(
+            !changes.has_blockers(),
+            "{name}: {:?}",
+            changes.blocking_reasons()
+        );
+        if !changes.can_apply() {
+            return;
+        }
+        let applied = apply(store, &changes).unwrap();
+        let read = crate::config::read_config_text(store.app_config().unwrap())
+            .unwrap()
+            .unwrap();
+        let after: Value = serde_json::from_str(&read).unwrap();
+        for key in [
+            "future_preference",
+            "project_roots",
+            "project_open_command",
+            "project_resume_enabled",
+            "project_resume_editor",
+            "calendar_private",
+            "islands_offer_dismissed",
+            "onboarded",
+            "setup_dismissed",
+            "location",
+            "refresh_intervals",
+            "widget_monitors",
+            "widget_display",
+            "widgets_visible",
+        ] {
+            assert_eq!(after[key], before[key], "{name}/{key}");
+        }
+        // Layout is an explicit opt-in on starter themes. A full layout may
+        // move widgets on every display but never reassigns a monitor.
+        if !layout {
+            for key in [
+                "enabled_widgets",
+                "widget_positions",
+                "widget_sizes",
+                "widget_order",
+                "monitor_layouts",
+            ] {
+                assert_eq!(after[key], before[key], "{name}/{key}");
+            }
+        }
+        store.undo_latest(&applied.id).unwrap();
     }
 
     #[test]

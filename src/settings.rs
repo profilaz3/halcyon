@@ -805,9 +805,8 @@ pub enum Message {
     Back,
     /// Home: preview a built-in look on the Presets page. Nothing applies.
     TryPreset(&'static str),
-    /// Installs Halcyon's own pictures, as Get more pictures on Wallpaper
-    /// does, so a look can apply with its picture.
-    GetPictures,
+    /// Check the installed wallpaper files and refresh any waiting review.
+    CheckPictures,
     /// Home: open Dock and panel with this bar selected.
     OpenBar(crate::desktop::panels::PanelKind),
     OpenWidgetFinish,
@@ -3235,7 +3234,7 @@ impl Settings {
                 // Panel and Dock each have a page; it selects its bar.
                 return self.handle(Message::Page(Page::of_bar(kind)));
             }
-            Message::GetPictures => return self.get_pictures(),
+            Message::CheckPictures => return self.check_pictures(),
             Message::ToggleAdvanced(page) => {
                 if self.advanced_pages.contains(&page) {
                     self.advanced_pages.retain(|p| *p != page);
@@ -4368,7 +4367,7 @@ impl Settings {
                     reveal,
                     navigation::reveal_in_sidebar(page),
                     changes,
-                    if matches!(page, Page::General | Page::Overview | Page::Home)
+                    if checks_service_on_entry(page)
                         || (navigation::widget_of(page).is_some() && !self.service_known)
                     {
                         service_task()
@@ -5470,7 +5469,9 @@ impl Settings {
                 if self.wallpaper.opened() {
                     self.wallpaper.refresh();
                 }
-                self.profiles.refit(&self.config);
+                if status == PICTURES_CHECKED {
+                    self.profiles.refit(&self.config);
+                }
                 let media = self.media_tasks();
                 match result {
                     Ok(()) => {
@@ -5658,6 +5659,11 @@ impl Settings {
                 return self.handle(Message::RefreshInstallation);
             }
             Message::RefreshInstallation => {
+                // A switch probes the result and refreshes both views when it
+                // finishes. Don't race it with the previous registration.
+                if self.updates.islands.busy() {
+                    return Task::none();
+                }
                 let updates = self.update_updates(updates::Message::Inspect);
                 if self.installation_busy || self.installation_retry {
                     return updates;
@@ -5726,6 +5732,17 @@ impl Settings {
                     self.desktop.read_for_preview();
                 }
                 self.desktop.check_islands();
+                // A direct launch into Looks can fit the catalogue while
+                // the package check is still pending. Refit once the answer
+                // changes, keeping the selection and any edits under review.
+                if self.profiles.islands() != self.desktop.islands.installation.installed()
+                    && !matches!(
+                        self.desktop.islands.installation,
+                        crate::desktop::islands::Installation::Pending
+                    )
+                {
+                    self.profiles.refit(&self.config);
+                }
                 self.profiles.refresh();
                 if !self.desktop.islands.installation.installed()
                     && self.config.materials.get(self.material_target).is_none()
@@ -7013,7 +7030,8 @@ impl Settings {
             && (matches!(
                 self.page,
                 Page::Home | Page::Overview | Page::DesktopProfiles | Page::EdgeMenu
-            ) || navigation::widget_of(self.page).is_some())
+            ) || self.viewing_activity_on_top()
+                || navigation::widget_of(self.page).is_some())
         {
             Some(Duration::from_secs(5))
         } else if matches!(self.page, Page::Home | Page::General | Page::EdgeMenu) {
@@ -7094,11 +7112,6 @@ impl Settings {
                 Message::Profiles(profiles::Message::ShareReady(id, job.run().await))
             })
         });
-        let icons = self
-            .profiles
-            .take_icon_jobs()
-            .into_iter()
-            .map(|job| profiles::icon_task(job, Message::Profiles));
         let icon_art = self
             .profiles
             .take_icon_art_jobs()
@@ -7109,7 +7122,6 @@ impl Settings {
                 .chain(profiles)
                 .chain(themes)
                 .chain(shares)
-                .chain(icons)
                 .chain(icon_art)
                 .chain([depth, stage])
                 .collect::<Vec<_>>(),
@@ -7212,7 +7224,7 @@ impl Settings {
             }
             Outcome::Controller(args) => {
                 debug_assert_eq!(args, ["wallpapers-install"]);
-                tasks.push(self.get_pictures());
+                tasks.push(self.check_pictures());
             }
         }
         if refresh_theme {
@@ -8249,20 +8261,16 @@ fn controller(args: Vec<String>, status: &'static str) -> Task<Message> {
     run_command(crate::paths::controller(), args, status)
 }
 impl Settings {
-    /// Installs Halcyon's own pictures: Get more pictures on Wallpaper and
-    /// Get the pictures on a look both run this one job.
-    fn get_pictures(&mut self) -> Task<Message> {
+    /// Both the wallpaper picker and the look review check package files offline.
+    fn check_pictures(&mut self) -> Task<Message> {
         if preview() {
-            self.failed("Reinstalling is off in preview mode".into());
+            self.failed("Checking installed pictures is off in preview mode".into());
             Task::none()
         } else if self.busy {
             Task::none()
         } else {
-            self.working("Reinstalling the bundled wallpapers…");
-            controller(
-                vec!["wallpapers-install".into()],
-                "Bundled wallpapers reinstalled",
-            )
+            self.working("Checking built-in pictures…");
+            controller(vec!["wallpapers-install".into()], PICTURES_CHECKED)
         }
     }
 }
@@ -8300,8 +8308,8 @@ fn command_failure(status: &str, error: &str) -> (String, Option<Message>) {
             "Couldn’t put your previous wallpaper back. Try again.".into(),
             None,
         ),
-        "Bundled wallpapers reinstalled" => (
-            "Couldn’t reinstall Halcyon’s wallpapers. Try again.".into(),
+        PICTURES_CHECKED => (
+            "Check failed. Reinstall Halcyon if pictures are missing.".into(),
             None,
         ),
         "Palette and wallpaper matched" | "COSMIC colors matched" => {
@@ -8320,6 +8328,7 @@ fn command_failure(status: &str, error: &str) -> (String, Option<Message>) {
         },
     }
 }
+const PICTURES_CHECKED: &str = "Built-in pictures checked";
 /// What the footer says once Start or Stop for the widgets is done.
 const WIDGETS_STARTED: &str = "Widgets started";
 const WIDGETS_STOPPED: &str = "Widgets stopped";
@@ -8360,8 +8369,20 @@ fn systemctl_steps(steps: Vec<(Vec<&'static str>, &'static str)>) -> Task<Messag
         .reduce(Task::chain)
         .unwrap_or_else(Task::none)
 }
+fn checks_service_on_entry(page: Page) -> bool {
+    matches!(
+        page,
+        Page::General
+            | Page::Overview
+            | Page::Home
+            | Page::DesktopProfiles
+            | Page::ActivityIsland
+            | Page::EdgeMenu
+    )
+}
+
 fn observes_widgets(page: Page) -> bool {
-    matches!(page, Page::General | Page::Overview | Page::Home) || navigation::widget_of(page).is_some()
+    checks_service_on_entry(page) || navigation::widget_of(page).is_some()
 }
 
 fn service_task() -> Task<Message> {
@@ -13863,7 +13884,7 @@ mod tests {
             (wallpaper::Message::Undo, true),
             (wallpaper::Message::Recover, true),
             (wallpaper::Message::KeepRecovery, true),
-            (wallpaper::Message::Reinstall, true),
+            (wallpaper::Message::CheckPictures, true),
             (wallpaper::Message::Remove(PathBuf::from("/a.png")), true),
             (wallpaper::Message::Tab(wallpaper::Tab::Colors), false),
             (wallpaper::Message::SuggestAccent, false),
@@ -13908,7 +13929,7 @@ mod tests {
         assert!(!root.join("home/.local/share/cosmic-desktop-cards").exists());
     }
 
-    /// After a controller command (Reinstall) the Wallpaper page rereads
+    /// After checking the pictures, the Wallpaper page rereads
     /// its tiles and the media work the refresh started is handed to the
     /// runtime, not left waiting for the next Wallpaper message.
     #[test]
@@ -13953,14 +13974,14 @@ mod tests {
         let _ = app.update(Message::Wallpaper(wallpaper::Message::Refresh));
         drive_wallpaper(&mut app);
         assert!(app.wallpaper.tiles().iter().all(|tile| tile.missing));
-        // The controller reinstalls the pictures; the shown one appears.
+        // After a reinstall the controller finds the missing pictures.
         let bundled = crate::desktop::wallpaper::bundled_dir(app.wallpaper.store().unwrap());
         for (name, _) in crate::desktop::wallpaper::BUNDLED {
             png(&crate::desktop::wallpaper::bundled_path(&bundled, name));
         }
         png(&later);
         let _ = app.update(Message::CommandDone(
-            "Bundled wallpapers reinstalled".into(),
+            "Built-in pictures checked".into(),
             Ok(()),
         ));
         assert!(
@@ -14404,6 +14425,7 @@ mod tests {
                     | "wallpaper-apply"
                     | "review-preview-conflicts"
                     | "profiles-confirm"
+                    | "saved-islands-setup"
                     | "profiles-discard"
                     | "preview-undo"
                     | "studio-redo"

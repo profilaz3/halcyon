@@ -337,12 +337,7 @@ impl Settings {
         (draft.kind() == PanelKind::Panel
             && draft.anchor().known() == Some(&crate::desktop::panels::Anchor::Top)
             && editor.catalog.known(crate::activity_island::APPLET_ID)
-            && !Region::ALL.iter().any(|r| {
-                regions
-                    .list(*r)
-                    .iter()
-                    .any(|id| id == crate::activity_island::APPLET_ID)
-            }))
+            && !regions.contains(crate::activity_island::APPLET_ID))
         .then(|| {
             (if self.page == Page::ActivityIsland {
                 button::suggested("Add Activity island")
@@ -350,9 +345,10 @@ impl Settings {
                 button::text("Add Activity island")
             })
             .id("panel-add-activity".into())
-            .on_press_maybe((!self.native_busy && !editor.drag.active()).then_some(edit(
-                Edit::Add(Region::Center, crate::activity_island::APPLET_ID.into()),
-            )))
+            .on_press_maybe(
+                (!self.native_busy && !editor.drag.active())
+                    .then_some(edit(Edit::ActivityApplet(true))),
+            )
             .into()
         })
     }

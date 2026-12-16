@@ -495,6 +495,8 @@ fn missing_fonts_icons_and_applets_are_reported_kept_in_the_record_and_not_writt
     profile.appearance = Some(AppearanceLook {
         interface_font: Some(font),
         icon_theme: Some("Missing-Icons".into()),
+        icon_shape: Some(IconShape::Circle),
+        folder_tint: Some(true),
         ..Default::default()
     });
     profile.dock = Some(PanelLook {
@@ -530,12 +532,12 @@ fn missing_fonts_icons_and_applets_are_reported_kept_in_the_record_and_not_writt
             .all(|key| key.key() != "interface_font" && key.key() != "icon_theme"),
         "missing components are never written"
     );
-    let wings = plan
-        .patch()
-        .iter()
-        .find(|(key, _)| key.key() == "plugins_wings")
-        .map(|(_, entry)| entry.desired.clone().unwrap());
-    assert!(wings.is_none_or(|value| !value.as_str().contains("Gone")));
+    assert!(plan.domains.iter().all(|d| d.recheck_components));
+    assert!(
+        plan.patch()
+            .keys()
+            .all(|key| !key.key().starts_with("plugins_"))
+    );
     // The record keeps the identifiers for a computer that has them.
     let again = import(&export(&profile).unwrap().bytes).unwrap();
     assert_eq!(

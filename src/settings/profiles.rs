@@ -161,6 +161,10 @@ pub enum Message {
     UseLookTheme(bool),
     /// Add or remove the optional arrangement on the Halcyon review screen.
     SignatureLayout(Option<[f32; 2]>),
+    /// Stage the cover's bar shapes without changing the widget layout.
+    CoverBars(bool),
+    /// Stage or remove both optional layout parts in one preview step.
+    MatchCover(Option<[f32; 2]>),
     /// A quick choice of parts: every part, only the style, or everything
     /// but the layout.
     Parts(Parts),
@@ -183,9 +187,6 @@ pub enum Message {
     ShareImage,
     CancelShare,
     ShareReady(u64, Result<Vec<u8>, String>),
-    /// The shaped icon overlay a look's Apply asked for was built (its
-    /// slot) or couldn't be.
-    IconsReady(u64, Result<String, String>),
     /// Sample icons drawn in a look's shape and tint.
     IconArt(Vec<(icon_art::Key, Option<Handle>)>),
     /// A file chooser finished: request ID and the file's bytes, `None`
@@ -200,6 +201,9 @@ pub enum Message {
     Undo,
     /// Plans again after the desktop changed under the preview.
     Replan,
+    /// Read installed fonts, applets and icon themes again without
+    /// reselecting the look or changing which parts the user chose.
+    CheckComponents,
     /// Reads the desktop settings again after they couldn't be read.
     Retry,
     /// `true` keeps this review's value; `false` keeps the newer desktop value.
@@ -220,6 +224,7 @@ impl Message {
                 Self::MixStart
                     | Self::RemixSelected
                     | Self::MixPick(..)
+                    | Self::CheckComponents
                     | Self::Studio(studio::Edit::Start(_))
                     | Self::Package(packages::Edit::Open)
             )
@@ -293,33 +298,6 @@ enum Pending {
     BuiltIn(Vec<&'static str>, Vec<String>),
 }
 
-/// The shaped icon overlay a look's Apply needs, built off the UI thread
-/// before the change is written.
-#[derive(Clone, Debug)]
-pub struct IconJob {
-    id: u64,
-    build: crate::desktop::icon_packs::overlay::LookBuild,
-    store: DesktopStore,
-}
-impl IconJob {
-    /// Builds the overlay. Blocking.
-    pub fn run(self) -> Message {
-        let result = self.build.run(self.store.fixture_root(), Some(&self.store));
-        Message::IconsReady(self.id, result)
-    }
-}
-pub fn icon_task<X: Into<Y> + 'static, Y: 'static>(
-    job: IconJob,
-    wrap: fn(Message) -> X,
-) -> cosmic::Task<Y> {
-    cosmic::task::future(async move {
-        let id = job.id;
-        let message = tokio::task::spawn_blocking(move || job.run())
-            .await
-            .unwrap_or_else(|error| Message::IconsReady(id, Err(error.to_string())));
-        wrap(message)
-    })
-}
 pub fn icon_art_task<X: Into<Y> + 'static, Y: 'static>(
     job: icon_art::Job,
     wrap: fn(Message) -> X,
@@ -483,6 +461,8 @@ fn backdrop_entry(key: &BackdropKey) -> Option<BgEntry> {
 #[derive(Clone, Debug)]
 pub struct Preview {
     pub bars: Vec<PanelDraft>,
+    /// Work area changes for optional layouts, measured once per plan.
+    pub(super) bar_space: Vec<signature::BarSpace>,
     pub appearance: Option<AppearanceDraft>,
     pub config: Option<Config>,
     /// Desktop icon preferences after the plan (the desktop's own when the
@@ -584,9 +564,6 @@ pub struct ProfilesEditor {
     /// Sample icons drawn in a shape or tint; `None`: couldn't be drawn.
     icon_art: std::collections::HashMap<icon_art::Key, Option<Handle>>,
     icon_art_jobs: Vec<icon_art::Job>,
-    /// Shaped icon overlays Apply waits for.
-    icon_jobs: Vec<IconJob>,
-    icon_pending: Option<u64>,
     share_pending: Option<(u64, String, bool)>,
     share_source: Option<super::sharing::Scene>,
     share_cancel: Option<tokio::sync::watch::Sender<bool>>,
@@ -785,19 +762,27 @@ impl ProfilesEditor {
     pub fn picture_missing(&self, id: &str) -> bool {
         self.missing_pictures.contains(id)
     }
-    /// After the pictures were installed: fits the looks again, and a look
-    /// that waited for its picture is planned with it.
+    /// Refresh installed assets without treating this as a new selection.
+    /// In particular, don't lose the person's exclusions, conflict guards,
+    /// chosen widget layout or review history.
     pub fn refit(&mut self, config: &crate::config::Config) {
         if self.store().is_none() {
             return;
         }
-        let waiting = match self.selection {
-            Selection::Preset(id) => self.picture_missing(id).then_some(id),
-            _ => None,
-        };
+        let mut missing = std::mem::take(&mut self.missing_pictures);
         self.fit_presets(config);
-        if let Some(id) = waiting.filter(|id| !self.picture_missing(id)) {
-            self.select(Selection::Preset(id));
+        missing.retain(|id| !self.picture_missing(id));
+        if !missing.is_empty() {
+            self.restore_preset_pictures(&missing);
+        }
+        let restored = matches!(self.selection, Selection::Preset(id) if missing.contains(id));
+        let saved_picture = matches!(self.selection, Selection::Saved(_))
+            && self
+                .profile()
+                .is_some_and(|profile| profile.has(Domain::Wallpaper));
+        if restored || saved_picture {
+            self.queue_theme_colors();
+            self.replan();
         }
     }
     /// Whether choosing a widget style also restyles the dock and panel.
@@ -1189,12 +1174,11 @@ impl ProfilesEditor {
     pub fn undo_domains(&self) -> BTreeSet<Domain> {
         self.undo.as_ref().map(change_domains).unwrap_or_default()
     }
-    pub fn can_apply(&self) -> bool {
+    fn review_ready(&self) -> bool {
         self.writable()
             && self.recovery.is_none()
             && !self.stale
             && self.pending.is_none()
-            && self.icon_pending.is_none()
             && self.theme_pending.is_none()
             && self.theme_error.is_none()
             && self.conflicts.is_empty()
@@ -1202,7 +1186,16 @@ impl ProfilesEditor {
                 .custom
                 .as_deref()
                 .is_none_or(|text| crate::settings::wallpaper::parse_rgb(text).is_some())
-            && self.plan.as_ref().is_some_and(ProfilePlan::can_apply)
+    }
+    pub fn can_apply(&self) -> bool {
+        self.review_ready() && self.plan.as_ref().is_some_and(ProfilePlan::can_apply)
+    }
+    pub fn can_apply_with_side_bars(&self) -> bool {
+        self.review_ready()
+            && self
+                .plan
+                .as_ref()
+                .is_some_and(ProfilePlan::only_islands_conflicts)
     }
     pub fn can_undo(&self) -> bool {
         self.undo.is_some() && self.recovery.is_none() && self.writable() && self.pending.is_none()
@@ -1343,7 +1336,8 @@ impl ProfilesEditor {
             .as_ref()
             .filter(|latest| latest.owner != Owner::Profile)
             .map(|latest| (latest.owner, latest.label.clone()));
-        self.undo = latest.filter(|latest| latest.owner == Owner::Profile);
+        let undo = latest.filter(|latest| latest.owner == Owner::Profile);
+        super::desktop::refresh_undo_with_notice(&mut self.undo, &mut self.notice, undo);
         self.recovery = recovery;
     }
     fn load(&mut self, id: &ProfileId) {
@@ -1412,7 +1406,7 @@ impl ProfilesEditor {
         let Some(store) = self.store() else {
             return;
         };
-        let preview = preview(store, plan.as_ref());
+        let preview = preview(store, plan.as_ref(), self.offers_signature_layout());
         self.plan = plan;
         let base = preview.icons.as_ref().and_then(|style| style.base.clone());
         if self
@@ -2116,7 +2110,6 @@ impl ProfilesEditor {
             message,
             Message::ShareImage
                 | Message::ShareReady(..)
-                | Message::IconsReady(..)
                 | Message::IconArt(..)
                 | Message::Backdrop(..)
                 | Message::ThemeReady(..)
@@ -2128,7 +2121,10 @@ impl ProfilesEditor {
         let step = match &message {
             Message::Select(_) if self.owner == previews::PreviewKind::Theme => Some("theme"),
             Message::Color(_) => Some("colors"),
-            Message::Include(..) | Message::SignatureLayout(_) => Some("included part"),
+            Message::Include(..) | Message::SignatureLayout(_) | Message::CoverBars(_) => {
+                Some("included part")
+            }
+            Message::MatchCover(_) => Some("cover layout"),
             Message::Parts(_) | Message::UseLookTheme(_) => Some("included parts"),
             Message::ThemeColors(_) => Some("color source"),
             Message::ThemeAccent(_) => Some("accent"),
@@ -2145,7 +2141,6 @@ impl ProfilesEditor {
             Message::ShareImage => self.share_image(),
             Message::CancelShare => self.cancel_share(),
             Message::ShareReady(id, result) => return self.share_ready(id, result),
-            Message::IconsReady(id, result) => return self.icons_ready(id, result),
             Message::IconArt(drawn) => {
                 if self.icon_art.len() > 512 {
                     self.icon_art.clear();
@@ -2254,7 +2249,11 @@ impl ProfilesEditor {
                 }
             }
             Message::ThemeReady(id, result) => self.theme_ready(id, result),
-            Message::SignatureLayout(screen) => self.set_signature_layout(screen),
+            Message::SignatureLayout(screen) => {
+                self.set_signature_parts(signature::Parts::Widgets(screen))
+            }
+            Message::CoverBars(on) => self.set_signature_parts(signature::Parts::Bars(on)),
+            Message::MatchCover(screen) => self.set_signature_parts(signature::Parts::Both(screen)),
             Message::Include(domain, on) => self.include_parts(&[domain], on),
             Message::UseLookTheme(on) => {
                 self.include_parts(&[Domain::Appearance, Domain::Wallpaper], on);
@@ -2267,6 +2266,13 @@ impl ProfilesEditor {
                         .into_iter()
                         .filter(|domain| !choice.includes(*domain))
                         .collect();
+                }
+                // A picture not installed yet is absent from domains().
+                // "Style only" must still leave it out if it arrives later.
+                if !choice.includes(Domain::Wallpaper)
+                    && matches!(self.selection, Selection::Preset(id) if self.picture_missing(id))
+                {
+                    self.excluded.insert(Domain::Wallpaper);
                 }
                 if self.excluded != before {
                     self.conflicts
@@ -2376,6 +2382,9 @@ impl ProfilesEditor {
             Message::Exported(id, result) => self.exported(id, result),
             Message::Apply => return self.apply(),
             Message::ApplyWithoutIslands => {
+                if !self.can_apply_with_side_bars() {
+                    return Outcome::None;
+                }
                 self.islands_off = true;
                 self.replan();
                 return self.apply();
@@ -2392,6 +2401,14 @@ impl ProfilesEditor {
                 self.resolve_value_conflict(&id, keep_preview)
             }
             Message::Replan => self.review_current_desktop(),
+            Message::CheckComponents => {
+                if let Some(store) = self.store() {
+                    self.installed = Installed::discover(store);
+                    // Newly available components are now part of the
+                    // proposal. Retain all unrelated choices and conflicts.
+                    self.replan();
+                }
+            }
             Message::Retry => self.retry(),
             Message::Recover => return self.recover(true),
             Message::KeepRecovery => return self.recover(false),
@@ -2707,19 +2724,9 @@ impl ProfilesEditor {
             self.notice = Some(Notice::Error(format!("{reason} Nothing was changed.")));
             return Outcome::None;
         }
-        // A shaped icon overlay is built off the UI thread first; Apply
-        // goes on when it is ready.
-        if let Some(build) = plan.icon_build().filter(|build| !build.ready()) {
-            let job = IconJob {
-                id: self.next_request.wrapping_add(1),
-                build: build.clone(),
-                store: store.clone(),
-            };
-            self.next_request = job.id;
-            self.icon_pending = Some(job.id);
-            self.icon_jobs.push(job);
-            return Outcome::None;
-        }
+        // Apply already owns a worker and this reviewed plan. Prepare its icons
+        // there too. A second completion could resume a different review on
+        // the UI thread, where Islands writes are deliberately refused.
         match profiles::apply_noted(store, plan) {
             Ok(profiles::Applied {
                 change: latest,
@@ -2778,29 +2785,6 @@ impl ProfilesEditor {
         }
     }
 
-    /// The overlay Apply waited for: apply now, or say why not.
-    fn icons_ready(&mut self, id: u64, result: Result<String, String>) -> Outcome {
-        if self.icon_pending != Some(id) {
-            return Outcome::None;
-        }
-        self.icon_pending = None;
-        match result {
-            Ok(_) => self.apply(),
-            Err(error) => {
-                self.notice = Some(Notice::Error(format!(
-                    "Can’t adjust the icons: {error}. Nothing was changed."
-                )));
-                Outcome::None
-            }
-        }
-    }
-    /// Whether Apply is waiting for shaped icons to be drawn.
-    pub fn adjusting_icons(&self) -> bool {
-        self.icon_pending.is_some()
-    }
-    pub fn take_icon_jobs(&mut self) -> Vec<IconJob> {
-        std::mem::take(&mut self.icon_jobs)
-    }
     pub fn take_icon_art_jobs(&mut self) -> Vec<icon_art::Job> {
         std::mem::take(&mut self.icon_art_jobs)
     }
@@ -3033,14 +3017,22 @@ pub fn change_domains(change: &LatestChange) -> BTreeSet<Domain> {
 }
 
 /// The current desktop with the plan's actual changes laid over it.
-fn preview(store: &DesktopStore, plan: Option<&ProfilePlan>) -> Preview {
+fn preview(store: &DesktopStore, plan: Option<&ProfilePlan>, fit_layout: bool) -> Preview {
     let empty = DesktopPatch::new();
     let patch = plan.map_or(&empty, ProfilePlan::patch);
+    let mut bar_space = Vec::new();
     let bars = PanelKind::ALL
         .into_iter()
         .filter_map(|kind| {
             store.load(&PanelDraft::keys(kind)).ok().map(|snapshot| {
-                PanelDraft::from_store_snapshot(store, kind, overlay(snapshot, patch))
+                if !fit_layout {
+                    return PanelDraft::from_store_snapshot(store, kind, overlay(snapshot, patch));
+                }
+                let mut bar = PanelDraft::from_store_snapshot(store, kind, snapshot.clone());
+                let before = bar.reserved_thickness();
+                bar.rebase(overlay(snapshot, patch));
+                bar_space.extend(signature::BarSpace::new(&bar, before));
+                bar
             })
         })
         .collect();
@@ -3088,6 +3080,7 @@ fn preview(store: &DesktopStore, plan: Option<&ProfilePlan>) -> Preview {
     });
     Preview {
         bars,
+        bar_space,
         appearance,
         config,
         desktop_icons,

@@ -34,8 +34,8 @@ pub static RULES: [KeyRule; 2] = [
     },
 ];
 
-pub(crate) const MISSING: &str = "The Islands panel isn’t installed. Reinstall the Halcyon package, \
-    then choose “Switch at next sign-in” under Activity island.";
+pub(crate) const MISSING: &str = "The Islands panel isn’t installed. Reinstall Halcyon, \
+    then choose “Turn on” in Panel.";
 
 #[derive(Debug, PartialEq)]
 enum InactiveReason {
@@ -50,10 +50,10 @@ impl InactiveReason {
         match self {
             Self::NotInstalled => MISSING,
             Self::Disabled => {
-                "The Islands panel is turned off. Run halcyon-islands enable, then sign out and back in."
+                "The Islands panel is off. Choose “Turn on” in Panel, then sign out and back in."
             }
             Self::CosmicChanged => {
-                "The Islands panel needs an update for this COSMIC version. Update Halcyon, run halcyon-islands enable, then sign out and back in. Your saved layout is kept."
+                "The Islands panel needs an update for this COSMIC version. Update Halcyon, then check Panel. Your layout stays saved."
             }
             Self::Failed => {
                 "The Islands panel stopped unexpectedly, so the standard panel was selected. See the Islands troubleshooting guide before turning it on again."
@@ -713,7 +713,14 @@ mod tests {
         ] {
             let message = reason.message();
             assert!(message.starts_with("The Islands panel "), "{message}");
-            for old in ["log out", "login", "add-on", "Islands is "] {
+            for old in [
+                "log out",
+                "login",
+                "add-on",
+                "Islands is ",
+                "Switch at next sign-in",
+                "halcyon-islands enable",
+            ] {
                 assert!(!message.contains(old), "{message}");
             }
         }
@@ -877,7 +884,7 @@ mod tests {
 #[cfg(test)]
 mod installation_tests {
     use super::*;
-    use crate::desktop::store::tests::Fixture;
+    use crate::desktop::store::{UserMessage, tests::Fixture};
     #[test]
     fn task2_absent_islands_cannot_write_even_a_disabled_sidecar() {
         let f = Fixture::new("absent-islands-write");
@@ -888,10 +895,13 @@ mod installation_tests {
             None,
             Some(RawValue::encode(&Settings::default()).unwrap()),
         );
-        assert!(
-            store.apply(&patch).is_err(),
-            "leftovers/default settings must not install a sidecar"
-        );
+        let absent = store.apply(&patch).unwrap_err().user_message();
+        assert!(absent.contains("Reinstall Halcyon"), "{absent}");
+        assert!(!store.user_path(&key(PanelKind::Dock)).exists());
+        std::fs::write(f.0.join("islands-installation.json"), b"{}").unwrap();
+        let pending = store.apply(&patch).unwrap_err().user_message();
+        assert!(pending.contains("Try again"), "{pending}");
+        assert!(!pending.contains("Reinstall"), "{pending}");
         assert!(!store.user_path(&key(PanelKind::Dock)).exists());
     }
 }

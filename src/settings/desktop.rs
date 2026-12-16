@@ -51,6 +51,9 @@ pub enum Message {
     Overview(bool),
     /// Add an installed applet to the selected bar's usual region.
     AddToBar(String),
+    /// The Activity island page edits only its own applet, independent
+    /// of the panel host and the floating groups saved for either bar.
+    ActivityApplet(bool),
     Remove(Slot),
     Step(Slot, i32),
     DragStart(Slot),
@@ -142,13 +145,35 @@ pub enum Notice {
 pub const ITEMS_HOLD: std::time::Duration = std::time::Duration::from_millis(1500);
 
 /// Saved, but Islands didn't take the new layout yet.
-pub const ISLANDS_PENDING: &str = "Saved, but the panel didn’t pick up the new layout. It shows \
-     after you log out and back in. Undo is available.";
+pub const ISLANDS_PENDING: &str =
+    "Layout saved. Check the Islands panel if your changes aren’t visible.";
+
+/// A saved-layout prompt belongs to that particular change. A global Undo
+/// or a newer edit can retire it without navigating away from the page.
+pub(super) fn refresh_undo_with_notice(
+    undo: &mut Option<LatestChange>,
+    notice: &mut Option<Notice>,
+    latest: Option<LatestChange>,
+) {
+    if undo.as_ref().map(|change| &change.id) != latest.as_ref().map(|change| &change.id)
+        && notice.as_ref().is_some_and(Notice::suggests_islands_setup)
+    {
+        *notice = None;
+    }
+    *undo = latest;
+}
 
 /// Separates an error's sentence from its technical text.
 const DETAILS: char = '\u{1F}';
 
 impl Notice {
+    pub(super) fn suggests_islands_setup(&self) -> bool {
+        matches!(self, Self::Warning(text) if matches!(
+            text.as_str(),
+            ISLANDS_PENDING | crate::desktop::profiles::ISLANDS_LATER
+        ))
+    }
+
     /// A plain sentence, with the technical text kept for Details.
     pub fn failed(error: &impl crate::desktop::UserMessage) -> Self {
         let message = error.user_message();
@@ -651,7 +676,7 @@ impl DesktopEditor {
                 .map(|latest| (latest.owner, latest.label.clone()));
             let undo = latest.filter(|latest| latest.owner == Owner::DockPanel);
             self.recovery = recovery;
-            self.undo = undo;
+            refresh_undo_with_notice(&mut self.undo, &mut self.notice, undo);
         }
     }
     /// Re-reads both panels. `rebase` drops edits (after Apply/Undo).
@@ -735,9 +760,39 @@ impl DesktopEditor {
             .and_then(|from| self.name_item_edit(from, &regions));
         self.items_from = from;
         // One restart for the lot: wait for the next edit before applying.
-        if self.dirty() {
-            self.items_due = Some(std::time::Instant::now() + ITEMS_HOLD);
+        self.items_due = self.dirty().then(|| std::time::Instant::now() + ITEMS_HOLD);
+    }
+
+    fn activity_applet(&mut self, add: bool) {
+        use crate::activity_island::APPLET_ID;
+        let Some(panel) = self
+            .current()
+            .filter(|p| p.kind() == PanelKind::Panel && p.listed())
+        else {
+            return;
+        };
+        if add && (!self.catalog.known(APPLET_ID) || !self.can_place_applet(APPLET_ID)) {
+            return;
         }
+        // Resolve the identifier at dispatch. A stale slot must never
+        // remove a different applet after a panel edit or a second click.
+        if !panel
+            .applets()
+            .known()
+            .is_some_and(|r| r.contains(APPLET_ID) != add)
+        {
+            return;
+        }
+        self.edit_applets(|regions| {
+            if add {
+                return Some(regions.add(Region::Center, APPLET_ID));
+            }
+            for entries in [&mut regions.start, &mut regions.center, &mut regions.end] {
+                entries.retain(|entry| entry != APPLET_ID);
+            }
+            None
+        });
+        self.picker = None;
     }
     /// Item edits wait to apply together.
     pub fn items_held(&self) -> bool {
@@ -977,6 +1032,7 @@ impl DesktopEditor {
                 }
             }
             Message::MagnifyingDock(_) => {}
+            Message::ActivityApplet(add) => self.activity_applet(add),
             Message::AddToBar(id) | Message::Add(_, id) if !self.can_place_applet(&id) => {}
             Message::AddToBar(id) => {
                 let region = self.usual_region();
@@ -1935,6 +1991,28 @@ mod tests {
         editor.update(Message::Undo);
         assert_eq!(fixture.read(DOCK, "anchor"), None);
         assert!(!editor.can_undo());
+    }
+
+    #[test]
+    fn panel_setup_hint_tracks_the_saved_layout_through_refresh_and_external_undo() {
+        let fixture = Fixture::new("editor-layout-hint");
+        let mut editor = editor(&fixture);
+        editor.update(Message::Anchor(Anchor::Left));
+        editor.update(Message::Apply);
+        let hint = Notice::Warning(ISLANDS_PENDING.into());
+        editor.notice = Some(hint.clone());
+        editor.refresh();
+        assert_eq!(editor.notice, Some(hint));
+
+        let mut other = DesktopEditor {
+            store: Some(Ok(fixture.store())),
+            ..Default::default()
+        };
+        other.reload(true);
+        other.update(Message::Undo);
+        assert_eq!(fixture.read(DOCK, "anchor"), None);
+        editor.refresh();
+        assert!(editor.notice.is_none());
     }
 
     #[test]

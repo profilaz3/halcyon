@@ -311,7 +311,10 @@ impl Settings {
         )
         .id(cosmic::widget::Id::new("icons-get-more"))
         .name("Get more icons")
-        .class(nav_style(browsing, self.settings_accent()))
+        .class(nav_style(
+            browsing || self.search_selected == Some(crate::settings::navigation::GET_MORE_ICONS),
+            self.settings_accent(),
+        ))
         .padding([28, 16])
         .width(width)
         .height(Length::Shrink)

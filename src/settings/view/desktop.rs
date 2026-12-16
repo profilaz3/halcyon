@@ -379,14 +379,6 @@ impl Settings {
             _ => {}
         }
         let mut rows = Vec::new();
-        // With one display and the default choice there is nothing to pick.
-        if self.desktop.outputs.len() > 1 || draft.output().known() != Some(&Output::All) {
-            rows.push(restarting(
-                draft.kind(),
-                "Show on display",
-                choice(&draft.output(), outputs, Edit::Output, accent),
-            ));
-        }
         // Keep both pickers in the same slot. Switching to Islands only
         // reveals the additional controls underneath.
         rows.push(super::adaptive::columns(
@@ -395,6 +387,15 @@ impl Settings {
             [298., 298.],
             false,
         ));
+        rows.push(self.islands_panel_switch());
+        // Don't push the switch down when another monitor connects.
+        if self.desktop.outputs.len() > 1 || draft.output().known() != Some(&Output::All) {
+            rows.push(restarting(
+                draft.kind(),
+                "Show on display",
+                choice(&draft.output(), outputs, Edit::Output, accent),
+            ));
+        }
         rows.extend(self.islands_controls(draft));
         rows.push(
             self.search_target(

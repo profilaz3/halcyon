@@ -619,6 +619,16 @@ impl Settings {
                     .width(Length::Fill)
                     .into(),
             );
+            if notice.suggests_islands_setup() {
+                items.push(
+                    button::text("Panel setup")
+                        .id("saved-islands-setup".into())
+                        .on_press(Message::SearchResult(
+                            crate::settings::navigation::ISLANDS_PANEL,
+                        ))
+                        .into(),
+                );
+            }
         } else if let Some((note, target)) = &self.kept_note
             && !self.page_has_resume(target)
         {

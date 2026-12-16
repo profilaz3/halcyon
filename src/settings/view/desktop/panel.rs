@@ -35,6 +35,9 @@ impl Settings {
             (_, Host::Checking) => return label("Checking the Islands panel…", 12., MUTED),
             (_, Host::Switching) => return label("Preparing the panel…", 12., MUTED),
             (_, Host::SignIn) => return label("Sign out and back in to see Islands.", 12., MUTED),
+            (_, Host::Restoring) => {
+                return label("Your Islands layout will stay saved.", 12., MUTED);
+            }
             (_, Host::Switch) => "Islands off · Set up panel…",
             (_, Host::Failed(_)) => "Setup failed · View details…",
             (_, Host::Unavailable(_)) => "Islands unavailable · View details…",

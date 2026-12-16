@@ -102,14 +102,10 @@ pub(in crate::settings) fn part_id(page: Page) -> String {
     format!("home-part-{}", page.key())
 }
 pub(super) fn has_island(draft: &PanelDraft) -> bool {
-    draft.applets().known().is_some_and(|regions| {
-        crate::desktop::panels::Region::ALL.iter().any(|r| {
-            regions
-                .list(*r)
-                .iter()
-                .any(|id| id == crate::activity_island::APPLET_ID)
-        })
-    })
+    draft
+        .applets()
+        .known()
+        .is_some_and(|regions| regions.contains(crate::activity_island::APPLET_ID))
 }
 
 /// The resting island leaves the panel visible in Follow the theme mode.
@@ -473,7 +469,7 @@ impl Settings {
         // running status and an absent optional component belong in the island editor.
         let show_setup = match self.panel_host() {
             Host::Switch => !self.config.islands_offer_dismissed,
-            Host::Switching | Host::SignIn | Host::Failed(_) => true,
+            Host::Switching | Host::SignIn | Host::Restoring | Host::Failed(_) => true,
             Host::Unavailable(_) => matches!(
                 self.desktop.islands.installation,
                 crate::desktop::islands::Installation::Installed { enabled: true, .. }

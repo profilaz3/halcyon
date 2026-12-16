@@ -1,0 +1,84 @@
+{
+  "future_preference": {
+    "keep": 37
+  },
+  "calendar_private": true,
+  "clock": {
+    "face": "analog",
+    "format_24h": false,
+    "surface": null
+  },
+  "enabled_widgets": [
+    "weather",
+    "clock",
+    "projects"
+  ],
+  "focus": {
+    "enabled": false,
+    "focus_minutes": 45
+  },
+  "islands_offer_dismissed": true,
+  "location": {
+    "name": "Test city",
+    "latitude": 1.0,
+    "longitude": 2.0
+  },
+  "monitor_layouts": {
+    "clock": {
+      "DP-2": {
+        "position": [
+          0.7,
+          0.2
+        ],
+        "size": [
+          480.0,
+          260.0
+        ]
+      }
+    }
+  },
+  "notes": {
+    "enabled": true,
+    "size": "large"
+  },
+  "onboarded": true,
+  "project_open_command": "code",
+  "project_resume_editor": "code",
+  "project_resume_enabled": true,
+  "project_roots": [
+    "/workspace/checkout"
+  ],
+  "refresh_intervals": {
+    "weather": 900
+  },
+  "setup_dismissed": true,
+  "theme": "teal",
+  "widget_display": "DP-1",
+  "widget_monitors": {
+    "clock": {
+      "display": "DP-2",
+      "hide_disconnected": true
+    }
+  },
+  "widget_order": [
+    "weather",
+    "clock",
+    "projects",
+    "calendar",
+    "devbox"
+  ],
+  "widget_positions": {
+    "clock": [
+      0.2,
+      0.3
+    ]
+  },
+  "widget_sizes": {
+    "clock": [
+      420.0,
+      250.0
+    ]
+  },
+  "widgets_visible": false,
+  "widget_design_version": 1
+}

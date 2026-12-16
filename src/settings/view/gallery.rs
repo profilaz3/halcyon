@@ -610,7 +610,7 @@ impl Settings {
         )
     }
 
-    /// The six themes with an optional arrangement, beside the editor.
+    /// The first six Home themes fill the two-column, three-row shortcut grid.
     fn featured_themes(&self) -> Element<'_, Message> {
         use crate::desktop::profiles::STARTER_THEMES;
         let area = self.content_width();
@@ -623,7 +623,7 @@ impl Settings {
         let tile_height = (height - 2. * gap) / 3.;
         let cards = STARTER_THEMES
             .into_iter()
-            .filter(|id| crate::settings::profiles::signature::Arrangement::for_theme(id).is_some())
+            .take(6)
             .filter_map(|id| self.theme_shortcut(id, tile_width, tile_height, tile_height >= 94.));
         let themes = cosmic::iced::widget::Grid::with_children(cards)
             .columns(2)

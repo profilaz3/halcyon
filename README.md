@@ -17,6 +17,8 @@ Music picks up the color of its album cover. Glass widgets catch the wallpaper a
 
 ## 1. Desktop appearance
 
+Open **Looks** and choose a desktop theme. **Keep my layout** changes the styling while keeping widgets and bars in place. **Match cover** previews the suggested widgets and floating bars. Either part can be selected separately before applying.
+
 Carry one finish across widgets, dock and panel. **Mica Slate** pairs blue-gray glass with shallow corners, **Tape Deck** uses smoked charcoal and amber accents, and **Porcelain** sets cobalt against light ceramic. Save your own colors, fonts and surface choices alongside the built-in styles.
 
 [![Three illustrated desktop appearances: Rainy Lake, Paper and Deep Purple](docs/presentation/070-readme/desktop-configurations.png)](docs/presentation/070-readme/desktop-configurations.png)
@@ -113,7 +115,9 @@ sudo dnf install ./cosmic-ext-halcyon-*.x86_64.rpm
 
 Fresh installations configure the signed update source. Future updates arrive through **COSMIC Store → Updates**, APT or DNF. Automatic installation follows your OS settings; disabled or modified sources stay that way.
 
-To activate the optional Islands panel, open **Home** or **Activity island** and choose **Switch at next sign-in**. Sign out and back in when convenient. Once the panel is active, choose **Panel layout** on Home to set its shape, or open **Activity island** to add it to your top panel. Halcyon and the panel component update together.
+For floating groups, open **Panel** or **Dock**, choose the **Islands** shape and select **Turn on**. Sign out and back in when convenient. **Turn off** returns to the standard COSMIC panel at the next sign-in and keeps the saved layout. **Undo switch** cancels either pending change.
+
+For the applet alone, open **Activity island** and choose **Add Activity island** or **Remove from panel**. Both work in the current session and keep your preferences. If activities are paused, choose **Start Halcyon** on the same page.
 
 [Installation & updates](docs/DISTRIBUTION.md) · [Fedora package details](docs/FEDORA-PACKAGING.md)
 

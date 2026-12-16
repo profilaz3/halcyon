@@ -147,26 +147,36 @@ impl Settings {
             .into()
     }
 
-    /// Shown on Widgets and Looks while the widgets service is stopped.
-    /// `offer_setup` adds Set up… where Home's setup card isn't already shown.
-    pub(super) fn widgets_stopped_banner(&self, offer_setup: bool) -> Option<Element<'_, Message>> {
-        if !self.widgets_stopped() {
-            return None;
+    /// On the gallery, give each condition its own remedy. Applying a
+    /// look must never restart the service or reveal private widgets.
+    pub(super) fn look_widgets_banner(&self) -> Option<Element<'_, Message>> {
+        if self.widgets_stopped() {
+            return Some(banner(
+                "Widgets are stopped. You can still preview a look.",
+                WARN,
+                vec![
+                    self.start_widgets_button(),
+                    button::text("Set up…")
+                        .id(cosmic::widget::Id::new("widgets-setup"))
+                        .on_press(Message::OpenWizard)
+                        .into(),
+                ],
+            ));
         }
-        let mut actions = vec![self.start_widgets_button()];
-        if offer_setup {
-            actions.push(
-                button::text("Set up…")
-                    .id(cosmic::widget::Id::new("widgets-setup"))
-                    .on_press(Message::OpenWizard)
-                    .into(),
-            );
-        }
-        Some(banner(
-            "Widgets are stopped. You can still preview a look.",
-            WARN,
-            actions,
-        ))
+        (!self.config.widgets_visible).then(|| {
+            banner(
+                "Widgets are hidden. Applying a look keeps them hidden.",
+                MUTED,
+                vec![
+                    button::standard("Show widgets")
+                        .id("look-show-widgets".into())
+                        .on_press_maybe(
+                            (!self.busy && !self.native_busy).then_some(Message::Desktop(true)),
+                        )
+                        .into(),
+                ],
+            )
+        })
     }
 
     /// Shown on Home while the saved settings hold values this version

@@ -137,7 +137,26 @@ impl<M> Widget<M, Theme, Renderer> for Wrap<'_, M> {
         self.row.children.iter().map(Tree::new).collect()
     }
     fn diff(&mut self, tree: &mut Tree) {
-        tree.diff_children(&mut self.row.children);
+        use cosmic::iced::core::id::{Id, Internal};
+
+        // Iced's diff_children finds a moved named button by its previous
+        // slot but doesn't move that slot. Inserting Undo before Sign out
+        // then leaves two controls sharing one slot. Keep slots positional.
+        // Tree::diff restores named state (including focus) at the new slot.
+        let named = |id: &Option<Id>| matches!(id, Some(Id(Internal::Custom(..))));
+        tree.children.truncate(self.row.children.len());
+        for (index, child) in self.row.children.iter_mut().enumerate() {
+            let id = child.as_widget().id();
+            if index == tree.children.len() {
+                tree.children.push(Tree::new(&*child));
+            } else {
+                let slot = &mut tree.children[index];
+                if slot.id != id && (named(&slot.id) || named(&id)) {
+                    *slot = Tree::new(&*child);
+                }
+            }
+            tree.children[index].diff(child.as_widget_mut());
+        }
     }
     fn size(&self) -> Size<Length> {
         Size::new(self.row.width, self.row.height)
@@ -410,6 +429,41 @@ impl<M> Widget<M, Theme, Renderer> for Wrap<'_, M> {
 mod tests {
     use super::*;
     use crate::native_test::Native;
+
+    #[test]
+    fn inserting_a_named_action_keeps_the_existing_button_clickable() {
+        let actions = |ids: &[&'static str]| -> Element<'static, &'static str> {
+            row::with_children(ids.iter().map(|&id| {
+                cosmic::widget::button::standard(id)
+                    .id(id.into())
+                    .on_press(id)
+                    .into()
+            }))
+            .spacing(8)
+            .wrap()
+            .into()
+        };
+        let mut native = Native::new(Size::new(380., 100.));
+        let alone = ["Sign out"];
+        let both = ["Undo switch", "Sign out"];
+        let reversed = ["Sign out", "Undo switch"];
+        let first = native.bounds(actions(&alone), "Sign out");
+        for _ in 0..2 {
+            let second = native.bounds(actions(&both), "Sign out");
+            let undo = native.bounds(actions(&both), "Undo switch");
+            assert!(second.x > undo.x && undo.width > 0.);
+            for (button, expected) in [(second, "Sign out"), (undo, "Undo switch")] {
+                let press = mouse::Event::ButtonPressed(mouse::Button::Left);
+                let release = mouse::Event::ButtonReleased(mouse::Button::Left);
+                let point = button.center();
+                let _ = native.event(actions(&both), Event::Mouse(press), point);
+                let (messages, _) = native.event(actions(&both), Event::Mouse(release), point);
+                assert_eq!(messages, [expected]);
+            }
+            assert_eq!(native.bounds(actions(&reversed), "Sign out"), first);
+            assert_eq!(native.bounds(actions(&alone), "Sign out"), first);
+        }
+    }
 
     /// The wrapped row places its children where iced's does.
     #[test]

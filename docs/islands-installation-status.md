@@ -28,19 +28,19 @@ Running and runtime health stay unknown in this read-only response; payload
 damage can establish unhealthy status. A capable IPC host is required separately
 for live arrangement.
 
-Settings refreshes on open/focus. It uses the shared installation state for
-the Islands panel controls on **Dock and panel**. Installation/runtime probes and native add-on
-edits run on blocking workers; the event handler consumes structured results.
-Read-only UI planning uses that cached capability. The store independently
-revalidates on the worker under transaction locks before sidecar writes, and
-refuses a write if a UI handler bypasses the worker. Imported
-and scheduled looks omit optional Islands settings, including `island_gap`, when
-absent, keeping saved sidecars. Applying a look does not enable disabled Islands. The setup wizard and Dock
-controls still honor an explicit user choice to enable or disable them.
-The Islands panel ships in the main Halcyon package, so there is no separate
-download or install button. When it is absent, **Dock and panel** says the
-Islands panel isn't installed and asks you to reinstall Halcyon from the same
-place you got it, then sign out and back in.
+Settings refreshes on open and focus. Panel, Dock, Activity island and Updates
+share one control. A responding panel describes this session. The confirmed
+per-user registration determines the next session. When they differ,
+**Undo switch** reverses the pending choice. Only a confirmed request to
+return to COSMIC dismisses the Home offer automatically. An explicit
+**Keep standard panel** also dismisses it.
+
+Workers handle probes and native edits. Read-only planning uses the cached
+capability. Before writing Islands settings, the store rechecks eligibility
+under transaction locks. Imported and scheduled looks leave existing
+Islands values alone when the module is absent. A selected shape never
+enrolls the user's session. If the module is missing, reinstall Halcyon
+from the original source, choose **Check again**, then **Turn on**.
 
 Tests use an explicit root. The CLI `--root` path never queries host packages or
 IPC; Rust fixtures read only `<fixture>/islands-installation.json`, with the same

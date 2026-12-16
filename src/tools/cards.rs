@@ -1092,12 +1092,9 @@ pub(crate) fn designed_notes<'a, M: Clone + 'a>(
         .filter(|pages| pages.len() > 1)
         .unwrap_or_default();
     let page_count = pages.len();
-    let shown_page = pages.get(view.page.min(page_count.saturating_sub(1))).cloned();
-    let on_page = |index: usize| {
-        shown_page
-            .as_ref()
-            .is_none_or(|page| page.lines.contains(&index))
-    };
+    let page = view.page.min(page_count.saturating_sub(1));
+    let shown_page = pages.get(page);
+    let on_page = |index: usize| shown_page.is_none_or(|page| page.lines.contains(&index));
     let (done, total) = view
         .note
         .as_ref()
@@ -1116,9 +1113,9 @@ pub(crate) fn designed_notes<'a, M: Clone + 'a>(
         .fold((0, 0), |(done, total), checked| {
             (done + usize::from(checked), total + 1)
         });
-    let title = shown_page.as_ref().map_or("Notes", |page| page.title);
+    let title = shown_page.map_or("Notes", |page| page.title);
     let mut paging: Vec<Element<'a, M>> = Vec::new();
-    if let Some(page) = (page_count > 1).then_some(view.page.min(page_count - 1)) {
+    if page_count > 1 {
         paging.push(control(
             "go-previous-symbolic",
             14,

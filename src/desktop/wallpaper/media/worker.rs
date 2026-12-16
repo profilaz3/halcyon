@@ -76,7 +76,16 @@ pub(crate) async fn package_image(
             }
             child.wait().await.ok()?.success().then_some(bytes)
         };
-        let result = tokio::select! {biased; _=&mut gone=>None,_=cancel.changed()=>None,result=tokio::time::timeout(wall_clock(Duration::from_secs(4),false),run)=>timed(result)};
+        // Like the other image workers, only real work gets the debug-build
+        // allowance. The deliberately stalled child tests the shipped limit.
+        let stalled = cfg!(test) && std::env::var_os("HALCYON_PACKAGE_WORKER_STALL").is_some();
+        let deadline = wall_clock(Duration::from_secs(4), stalled);
+        let result = tokio::select! {
+            biased;
+            _ = &mut gone => None,
+            _ = cancel.changed() => None,
+            result = tokio::time::timeout(deadline, run) => timed(result),
+        };
         if result.is_none() {
             let _ = child.kill().await;
             let _ = child.wait().await;

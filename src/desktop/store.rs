@@ -1406,12 +1406,10 @@ impl DesktopStore {
         if patch.keys().any(|key| {
             key.namespace() == dock_islands_core::NAMESPACE
                 || key.namespace() == dock_islands_core::material::NAMESPACE
-        }) && !super::islands::Installation::for_write(self).installed()
-        {
-            return Err(DesktopError::Io(
-                "The Islands panel isn’t installed. Your saved Islands preferences were kept."
-                    .into(),
-            ));
+        }) {
+            super::islands::Installation::for_write(self)
+                .require_installed()
+                .map_err(|message| DesktopError::Io(message.into()))?;
         }
         if let Some(expected) = patch.epoch_guard {
             if self.restore_epoch()? != expected {
@@ -1939,6 +1937,7 @@ impl DesktopStore {
                 for (pointer, entry) in patch.changes() {
                     widget::put(&mut value, pointer, entry.desired.clone()).map_err(invalid)?;
                 }
+                patch.restore_absent_parents(&mut value).map_err(invalid)?;
                 // Values the file already held that this version can't use
                 // stay as they are; what the patch writes must be valid.
                 config::check_config_change(&current, &value).map_err(invalid)?;

@@ -17,11 +17,7 @@ impl Settings {
                 return items;
             }
         };
-        if !settings.enabled {
-            return items;
-        }
-        if let Some(step) = self.host_step("Islands use") {
-            items.push(step);
+        if !settings.enabled || self.panel_host() != super::host::Host::Running {
             return items;
         }
         let state = &self.desktop.islands;

@@ -746,7 +746,7 @@ impl Settings {
             ])
             .width(Length::Fill)
             .spacing(8);
-            let mut review = Vec::new();
+            let mut review = self.plan_attention();
             if let Some(profile) = editor.profile() {
                 review.push(self.parts(profile, accent));
             }
@@ -1101,8 +1101,6 @@ impl Settings {
         let problem = self.page_error().unwrap_or_else(|| {
             editor.theme_problem().unwrap_or(if self.native_busy {
                 "Saving…"
-            } else if editor.adjusting_icons() {
-                "Adjusting icons…"
             } else if editor.theme_loading() {
                 "Finding wallpaper colors…"
             } else if !has_parts {

@@ -177,7 +177,7 @@ pub enum Message {
     // Legacy preference route retained for compatibility regression coverage.
     #[cfg_attr(not(test), allow(dead_code))]
     StopMatching,
-    Reinstall,
+    CheckPictures,
     Apply,
     Discard,
     Undo,
@@ -204,7 +204,7 @@ impl Message {
                 | Self::AddFolder
                 | Self::Picked(..)
                 | Self::Remove(_)
-                | Self::Reinstall
+                | Self::CheckPictures
         )
     }
 }
@@ -683,7 +683,7 @@ pub struct Shown {
     pub image: Option<PathBuf>,
     /// Why there is no picture ("No preview", "Loading…", "Missing").
     pub note: Option<&'static str>,
-    /// One of the bundled wallpapers (Reinstall can restore it).
+    /// One of the bundled wallpapers (a package reinstall can restore it).
     pub bundled: bool,
     /// The display's unchanged background is missing: a warning only, as
     /// Apply checks newly shown pictures alone.
@@ -2229,12 +2229,13 @@ impl WallpaperEditor {
             }
             // Routed to the app's own preference before it gets here.
             Message::StopMatching => {}
-            Message::Reinstall => {
+            Message::CheckPictures => {
                 if self.writable() {
                     return Outcome::Controller(vec!["wallpapers-install".into()]);
                 }
-                self.core.notice =
-                    Some(Notice::Error("Reinstalling is off in preview mode".into()));
+                self.core.notice = Some(Notice::Error(
+                    "Checking installed pictures is off in preview mode".into(),
+                ));
             }
             Message::Apply => {
                 self.refresh_effect();
@@ -2512,7 +2513,7 @@ impl WallpaperEditor {
                     tiles.push(Tile {
                         pick: Pick::Bundled(name.to_string()),
                         label: title.to_string(),
-                        missing: !wallpaper::bundled_path(&self.bundled_dir, name).is_file(),
+                        missing: !wallpaper::bundled_present(&self.bundled_dir, name),
                         external: false,
                     });
                 }

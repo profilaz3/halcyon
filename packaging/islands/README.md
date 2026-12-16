@@ -15,10 +15,13 @@ The complete session test used COSMIC 1.11 with software rendering. Testing
 on 1.12 covered the native probe and a nested desktop. Full hardware login
 on 1.12 remains unverified.
 
-Open **Settings → Desktop → Panel**. Choose **Islands** under **Shape**.
-Select **Switch at next sign-in** when prompted, then sign out and back in
-when convenient. **App settings → Updates → Switch back** restores the
-COSMIC panel without changing your saved bar styles or layouts.
+Open **Panel** or **Dock**. Choose **Islands** under **Shape**, select
+**Turn on**, then sign out and back in when convenient. **Turn off** restores
+the standard COSMIC panel at the next sign-in and keeps your saved bar styles
+and layouts. **Undo switch** cancels a pending change before you sign out.
+The same controls appear on **Activity island** and in **App settings → Updates**.
+Activity island itself works on the standard top panel. On **Activity island**,
+use **Add Activity island** or **Remove from panel** to change the applet alone.
 
 Run these commands as your desktop user for diagnostics or terminal management.
 

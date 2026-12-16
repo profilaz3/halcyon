@@ -9,7 +9,7 @@ use crate::{
     },
     layout_state::{Snapshot, WidgetGeometry},
     native_test::Native,
-    settings::profiles::signature::Arrangement,
+    settings::profiles::signature::{self, Arrangement},
 };
 use chrono::TimeZone;
 use cosmic::iced::Size;
@@ -19,63 +19,27 @@ const SCREEN: [f32; 2] = [640., 360.];
 
 fn composition(id: &str) -> Element<'static, Message> {
     let preset = preset(id).unwrap();
-    let mut config = preset_config(&Config::default(), &preset);
-    // Reuse the applied geometry at laptop scale. The original single-card
-    // covers retain their close-up framing.
-    let arrangement = Arrangement::for_theme(id);
-    let (cards, scale) = if let Some(layout) = arrangement {
-        let scale = SCREEN[0] / 1440.;
-        let work = [1440., 700.];
-        let mut example = preset.clone();
-        example.profile.widget_layout = layout.layout(work);
-        layout.align_clock(&mut example.profile, true);
-        config = preset_config(&Config::default(), &example);
-        let cards = layout
-            .placements(work)
-            .unwrap()
-            .into_iter()
-            .map(|(widget, [x, y], [w, h])| {
-                (
-                    widget,
-                    [x * scale, (y + 44.) * scale],
-                    [w * scale, h * scale],
-                )
-            })
-            .collect();
-        (cards, scale)
-    } else {
-        let (widget, position, size) = match id {
-            "blue-orbit" => (Widget::Music, [35., 118.], [317., 118.]),
-            "rose-silk" => (Widget::Calendar, [71., 93.], [250., 151.]),
-            "inkstone" => (Widget::Clock, [54., 119.], [230., 117.]),
-            "lemon-coast" => (Widget::Weather, [24., 59.], [326., 160.]),
-            "racing-orange" => (Widget::Weather, [44., 80.], [326., 160.]),
-            "tidal-jade" => (Widget::Clock, [352., 136.], [225., 110.]),
-            "dune-paper" => (Widget::Calendar, [335., 99.], [252., 143.]),
-            "violet-hour" => (Widget::Music, [274., 101.], [334., 124.]),
-            _ => panic!("missing starter cover composition for {id}"),
-        };
-        config.glance.enabled = false;
-        config.enabled_widgets = vec![widget.key().into()];
-        config.clock.surface = Some(crate::widget_style::resolver::ClockSurface::Panel);
-        config.clock.alignment = crate::config::ClockAlignment::Center;
-        config.clock.center_vertically = true;
-        if widget == Widget::Music {
-            use crate::recipes::{Kind, Recipe};
-            config.music.enabled = true;
-            config
-                .recipes
-                .set(Kind::Music, Some(Recipe::starter(Kind::Music)));
-        }
-        if widget == Widget::Calendar {
-            use crate::recipes::{Kind, Part, Recipe};
-            let mut calendar = Recipe::starter(Kind::Calendar);
-            calendar.parts = vec![Part::Date, Part::Agenda];
-            config.recipes.set(Kind::Calendar, Some(calendar));
-        }
-        let scale = if widget == Widget::Music { 0.68 } else { 1. };
-        (vec![(widget, position, size)], scale)
-    };
+    // Draw the same widgets, placements and styling available in Review and
+    // first run. The example provides data, never a cover-only recipe.
+    let layout = Arrangement::for_theme(id).unwrap();
+    let scale = SCREEN[0] / 1440.;
+    let work = [1440., 700.];
+    let mut example = preset.clone();
+    example.profile.widget_layout = layout.layout(work);
+    layout.align_clock(&mut example.profile, true);
+    let mut config = preset_config(&Config::default(), &example);
+    let cards: Vec<_> = layout
+        .placements(work)
+        .unwrap()
+        .into_iter()
+        .map(|(widget, [x, y], [w, h])| {
+            (
+                widget,
+                [x * scale, (y + 44.) * scale],
+                [w * scale, h * scale],
+            )
+        })
+        .collect();
     config.location = Some(crate::config::Location {
         name: "Monte Carlo".into(),
         latitude: 43.74,
@@ -139,8 +103,7 @@ fn composition(id: &str) -> Element<'static, Message> {
     }
 
     let mut look = preset.profile.dock.clone().unwrap_or_default();
-    look.floating = Some(true);
-    look.margin = Some(9);
+    signature::cover_dock(&mut look);
     look.applets = Some(Applets {
         start: vec![],
         center: vec![STOCK_APP_LIST.into()],
@@ -165,18 +128,9 @@ fn composition(id: &str) -> Element<'static, Message> {
     );
     let panel = preset.profile.panel.as_ref().map(|look| {
         let mut look = look.clone();
-        look.size = Some(crate::desktop::panels::PanelSize::XS);
-        look.padding = Some(1);
-        // Show an example with the companion already running. Review
-        // uses the actual installed panel and never switches its host.
-        if arrangement.is_some() {
-            look.islands = Some(dock_islands_core::Settings {
-                enabled: true,
-                ..Default::default()
-            });
-            look.floating = Some(true);
-            look.margin = Some(6);
-        }
+        // The sample has the optional companion. Review uses the actual
+        // installed panel and never switches its host.
+        signature::cover_panel(&mut look, Some(Default::default()));
         look.applets = Some(Applets {
             start: vec!["com.system76.CosmicPanelWorkspacesButton".into()],
             center: vec!["com.system76.CosmicAppletTime".into()],
@@ -188,7 +142,7 @@ fn composition(id: &str) -> Element<'static, Message> {
         make_bar(PanelKind::Panel, &look)
     });
     layers.extend(super::super::desktop::preview::bars(
-        super::super::desktop::paint::Bars::new(&config, arrangement.is_some()),
+        super::super::desktop::paint::Bars::new(&config, true),
         std::iter::once(&dock).chain(panel.iter()).collect(),
         &catalog,
         None,

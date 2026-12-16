@@ -989,7 +989,7 @@ fn selecting_bundled_tile_drafts_shared_source_with_installed_path() {
     );
     assert!(editor.can_apply());
     // A bundled wallpaper that isn't installed is shown as missing; Apply
-    // waits and Reinstall goes to the controller.
+    // waits and Check pictures goes to the controller.
     editor.update(Message::Select(Pick::Bundled("amber".into())));
     drive(&mut editor);
     assert!(!editor.can_apply());
@@ -1006,7 +1006,7 @@ fn selecting_bundled_tile_drafts_shared_source_with_installed_path() {
             .any(|tile| tile.pick == Pick::Bundled("amber".into()) && tile.missing)
     );
     assert_eq!(
-        editor.update(Message::Reinstall),
+        editor.update(Message::CheckPictures),
         Outcome::Controller(vec!["wallpapers-install".into()])
     );
     editor.update(Message::Select(Pick::Bundled("unknown".into())));
@@ -1486,7 +1486,7 @@ fn collection_changes_write_only_the_collection_file() {
             .any(|tile| tile.pick == Pick::Folder(fixture.0.join("slides")))
     );
     assert_eq!(
-        editor.update(Message::Reinstall),
+        editor.update(Message::CheckPictures),
         Outcome::None,
         "refused in preview"
     );
@@ -1825,7 +1825,7 @@ fn missing_current_background_is_truthful_and_does_not_block() {
     );
     assert!(
         editor.shown().warning && editor.shown().bundled,
-        "Reinstall"
+        "Check pictures"
     );
     let tile = Tile {
         pick: Pick::Bundled("amber".into()),

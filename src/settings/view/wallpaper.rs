@@ -662,8 +662,8 @@ impl Settings {
             );
             if bundled_missing {
                 actions.push(
-                    button::standard("Reinstall bundled wallpapers")
-                        .on_press_maybe(editor.writable().then(|| edit(Edit::Reinstall)))
+                    button::standard("Check pictures")
+                        .on_press_maybe(editor.writable().then(|| edit(Edit::CheckPictures)))
                         .into(),
                 );
             }
@@ -672,11 +672,11 @@ impl Settings {
         // An unchanged missing background warns; Apply isn't held back.
         if editor.shown().warning {
             let mut actions = Vec::new();
-            // The Halcyon tab has its own Reinstall banner.
+            // Featured has its own check action.
             if editor.shown().bundled && editor.tab != Tab::Bundled {
                 actions.push(
-                    button::standard("Reinstall bundled wallpapers")
-                        .on_press_maybe(editor.writable().then(|| edit(Edit::Reinstall)))
+                    button::standard("Check pictures")
+                        .on_press_maybe(editor.writable().then(|| edit(Edit::CheckPictures)))
                         .into(),
                 );
             }
@@ -876,8 +876,8 @@ impl Settings {
         if tab == Tab::Yours {
             tiles.push(self.add_tile("Add folder", "folder-new-symbolic", Edit::AddFolder, width));
         }
-        // Featured pictures that aren’t installed wait behind “Get more
-        // pictures”; the one in use stays so its ring and warning show.
+        // Group missing files behind one check. Keep the current picture
+        // visible so its selection ring and warning still make sense.
         let in_use = |tile: &Tile| {
             let source = tile.source(editor.bundled_dir());
             editor.current() == Some(&source)
@@ -894,7 +894,6 @@ impl Settings {
             }
             tiles.push(self.wallpaper_tile(tile, enabled, width));
         }
-        let shown = tiles.len();
         items.push(
             row::with_children(tiles)
                 .spacing(gap)
@@ -906,17 +905,13 @@ impl Settings {
             Tab::Bundled if not_installed > 0 => {
                 items.push(split(
                     label(
-                        if shown == 0 {
-                            "Halcyon’s pictures aren’t installed yet.".to_string()
-                        } else {
-                            format!("{not_installed} more aren’t installed yet.")
-                        },
+                        "Reinstall Halcyon to restore missing pictures, then check again.",
                         12.,
                         MUTED,
                     ),
                     container(
-                        button::standard(format!("Get more pictures ({not_installed})"))
-                            .on_press_maybe(editor.writable().then(|| edit(Edit::Reinstall))),
+                        button::standard(format!("Check pictures ({not_installed})"))
+                            .on_press_maybe(editor.writable().then(|| edit(Edit::CheckPictures))),
                     )
                     .id(cosmic::widget::Id::new("wallpaper-get-more"))
                     .into(),

@@ -89,6 +89,17 @@ pub enum RecipeId {
     },
 }
 impl RecipeId {
+    fn required_version(&self) -> u32 {
+        match self {
+            Self::Builtin { reset: false, .. } => 1,
+            Self::Builtin {
+                builtin,
+                reset: true,
+            } => crate::recipes::Kind::from_widget(*builtin).map_or(2, |kind| kind.version() + 1),
+            Self::Personal { personal } => personal.kind.version() + 1,
+        }
+    }
+
     pub fn builtin(kind: Widget) -> Self {
         Self::Builtin {
             builtin: kind,
@@ -185,23 +196,11 @@ impl Document {
         legacy::validate_domain(&self.migration.frozen)?;
         for (id, instance) in &self.instances {
             if id.legacy_kind().is_some_and(|kind| kind != instance.kind)
+                || self.version < instance.recipe.required_version()
                 || match &instance.recipe {
-                    RecipeId::Builtin { builtin, reset } => {
-                        *builtin != instance.kind
-                            || (*reset
-                                && self.version
-                                    < if matches!(builtin, Widget::Music | Widget::Focus) {
-                                        4
-                                    } else if matches!(builtin, Widget::Calendar | Widget::Devbox) {
-                                        3
-                                    } else {
-                                        2
-                                    })
-                    }
+                    RecipeId::Builtin { builtin, .. } => *builtin != instance.kind,
                     RecipeId::Personal { personal } => {
-                        personal.kind.widget() != instance.kind
-                            || self.version < personal.kind.version() + 1
-                            || personal.validate().is_err()
+                        personal.kind.widget() != instance.kind || personal.validate().is_err()
                     }
                 }
             {
@@ -320,6 +319,21 @@ impl Document {
         }
         Ok(Value::Array(values))
     }
+    /// A look can temporarily introduce rain or a custom recipe. Undoing it
+    /// must not leave the user's older design requiring a newer reader.
+    /// Check all remaining recipes, including ones on disabled widgets.
+    fn refresh_version(&mut self) {
+        self.version = if self.shared.contains_key("/rain") {
+            5
+        } else {
+            self.instances
+                .values()
+                .map(|instance| instance.recipe.required_version())
+                .max()
+                .unwrap_or(1)
+        };
+    }
+
     /// Adapter for existing semantic editors/receipts. It never changes a
     /// different instance of the same kind and never recreates a missing one.
     pub fn put_legacy(&mut self, pointer: &str, value: Option<Value>) -> Result<(), String> {
@@ -336,37 +350,16 @@ impl Document {
                 .ok_or("The original widget is missing; restore it in the change plan first")?;
             if key == "recipe" {
                 let reset = value.as_ref().is_some_and(Value::is_null);
-                if value.is_some() {
-                    self.version =
-                        self.version
-                            .max(if matches!(kind, Widget::Music | Widget::Focus) {
-                                4
-                            } else if matches!(kind, Widget::Calendar | Widget::Devbox) {
-                                3
-                            } else {
-                                2
-                            });
-                }
                 instance.recipe = match value.filter(|v| !v.is_null()) {
-                    Some(value) => {
-                        self.version =
-                            self.version
-                                .max(if matches!(kind, Widget::Music | Widget::Focus) {
-                                    4
-                                } else if matches!(kind, Widget::Calendar | Widget::Devbox) {
-                                    3
-                                } else {
-                                    2
-                                });
-                        RecipeId::Personal {
-                            personal: serde_json::from_value(value).map_err(|e| e.to_string())?,
-                        }
-                    }
+                    Some(value) => RecipeId::Personal {
+                        personal: serde_json::from_value(value).map_err(|e| e.to_string())?,
+                    },
                     None => RecipeId::Builtin {
                         builtin: kind,
                         reset,
                     },
                 };
+                self.refresh_version();
                 return Ok(());
             }
             if let Some(value) = value {
@@ -377,12 +370,12 @@ impl Document {
         } else {
             let value = value.map(|v| self.encode_list(pointer, v)).transpose()?;
             if let Some(value) = value {
-                if pointer == "/rain" {
-                    self.version = self.version.max(5);
-                }
                 self.shared.insert(pointer.into(), value);
             } else {
                 self.shared.remove(pointer);
+            }
+            if pointer == "/rain" {
+                self.refresh_version();
             }
         }
         Ok(())

@@ -81,6 +81,9 @@ fn bar_note(look: &PanelLook, kind: PanelKind) -> Vec<String> {
         Some(Anchor::Right) => items.push("on the right".into()),
         _ => {}
     }
+    if look.applets.is_some() {
+        items.push("applet layout".into());
+    }
     items
 }
 

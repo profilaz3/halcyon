@@ -92,6 +92,17 @@ impl PanelDraft {
         Some((edge, thickness.saturating_add(extra)))
     }
 
+    /// The space already charged to the desktop on this bar's own output.
+    /// A cover changes its shape, never its screen assignment.
+    pub(crate) fn reserved_thickness(&self) -> u32 {
+        let target = self.output();
+        let output = match target.known() {
+            Some(Output::Name(name)) => name.as_str(),
+            _ => "",
+        };
+        self.reserves(output).map_or(0, |(_, px)| px)
+    }
+
     /// The outer Option identifies a system that can follow the theme.
     pub fn follows_theme(&self, dim: Dimension) -> Option<bool> {
         if self.companion || !self.has_override(dim) {

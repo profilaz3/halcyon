@@ -489,7 +489,7 @@ struct BarInset {
     target: crate::desktop::panels::Output,
     edge: usize,
     thickness: f32,
-    reserved: Option<f32>,
+    reserved: super::profiles::signature::Reservation,
 }
 
 #[derive(Clone)]
@@ -1361,7 +1361,7 @@ impl Wizard {
             if !matches!(target, Output::Name(name) if output.is_some() && !self.displays.same_choice(Some(name), output))
             {
                 insets[*edge] += if reserved_only {
-                    reserved.unwrap_or(0.)
+                    reserved.inset(geometry)
                 } else {
                     *thickness
                 };
@@ -1444,6 +1444,7 @@ impl Wizard {
             .and_then(profiles::preset);
         for kind in [PanelKind::Dock, PanelKind::Panel] {
             if let Ok(bar) = PanelDraft::load(store, kind) {
+                let before = bar.reserved_thickness();
                 let bar = self.preview_bar(bar, preset.as_ref(), self.islands_available);
                 if kind == PanelKind::Panel {
                     self.panel_span = match bar.extend().known() {
@@ -1477,7 +1478,9 @@ impl Wizard {
                     crate::desktop::panels::Output::Name(name) => name.as_str(),
                     _ => "",
                 };
-                let reserved = bar.estimated_reservation(output).map(|(_, px)| px as f32);
+                let reserved = super::profiles::signature::Reservation::of(&bar, output, before)
+                    .map(|(_, space)| space)
+                    .unwrap_or_default();
                 self.bar_insets.push(BarInset {
                     target,
                     edge,

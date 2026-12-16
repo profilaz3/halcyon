@@ -49,8 +49,8 @@ impl Settings {
                             .into(),
                     );
                 }
-                // Islands and Blend turn on in Panel. This is where
-                // to look when the Islands panel won't start.
+                // Keep the same switch and next-sign-in state here as on
+                // the bars. Diagnostics are specific to Updates.
                 addons.extend(self.panel_troubleshooting());
                 if let Check::Failed(error) = &self.updates.check
                     && summary.title != "Update check failed"
@@ -177,7 +177,7 @@ impl Settings {
         }
         let mut groups = vec![group(None, content)];
         if !addons.is_empty() {
-            groups.push(group(Some("Islands panel"), addons));
+            groups.push(group(None, addons));
         }
         // Before the update: get ready; afterwards: save a copy.
         groups.push(self.design_section(Some("Widgets")));
@@ -251,24 +251,14 @@ impl Settings {
 
     /// Status in plain words, then the tools for when it won't start.
     fn panel_troubleshooting(&self) -> Vec<Element<'_, Message>> {
-        use super::desktop::host::Host;
-        use crate::settings::updates::islands::{self, Message as Panel};
+        use crate::settings::updates::islands::Message as Panel;
         let installation = &self.desktop.islands.installation;
-        let status = match self.panel_host() {
-            Host::Running => "Running. Islands and Blend into wallpaper are available.",
-            Host::Checking => "Checking…",
-            Host::Switching => "Getting ready for your next sign-in…",
-            Host::Switch => "Off. Choose Islands under Panel › Shape.",
-            Host::SignIn => "Starts the next time you sign in.",
-            Host::Failed(reason) | Host::Unavailable(reason) => reason,
-        };
-        let mut rows = vec![self.link_row_state(
-            "Status",
-            status,
-            Message::OpenBar(crate::desktop::panels::PanelKind::Panel),
-            "updates-open-panel".into(),
-        )];
+        let mut rows = vec![self.islands_panel_switch()];
         let mut tools = vec![
+            button::text("Panel settings")
+                .id("updates-open-panel".into())
+                .on_press(Message::OpenBar(crate::desktop::panels::PanelKind::Panel))
+                .into(),
             button::text("Check again")
                 .id("check-islands".into())
                 .on_press_maybe(
@@ -290,25 +280,6 @@ impl Settings {
                 .into(),
         );
         rows.push(row::with_children(tools).spacing(8).wrap().into());
-        if islands::can_disable(installation)
-            && self
-                .updates
-                .identity
-                .as_ref()
-                .is_some_and(|id| id.can_enable_islands())
-        {
-            rows.push(group_row(
-                "Go back to the COSMIC panel",
-                "From your next sign-in. Your Islands layout is kept.",
-                button::standard("Switch back")
-                    .id("disable-islands".into())
-                    .on_press_maybe(
-                        (!self.updates.islands.busy())
-                            .then_some(Message::Updates(Update::Islands(Panel::Disable))),
-                    )
-                    .into(),
-            ));
-        }
         rows
     }
 }

@@ -45,17 +45,29 @@ impl Settings {
         demo.sync(&self.config, attached, background, opacity);
     }
 
+    /// The standalone applet can be present while its source of live
+    /// activities is stopped. Only watch for a start while that matters.
+    pub(in crate::settings) fn viewing_activity_on_top(&self) -> bool {
+        self.page == Page::ActivityIsland
+            && self.desktop.draft(PanelKind::Panel).is_some_and(|panel| {
+                panel.listed() && panel.anchor().known() == Some(&Anchor::Top) && has_island(panel)
+            })
+    }
+
     pub(super) fn activity_island_page(&self) -> Element<'_, Message> {
-        let panel = self.desktop.draft(PanelKind::Panel);
-        let on_panel = panel.is_some_and(|draft| {
-            draft.listed() && draft.anchor().known() == Some(&Anchor::Top) && has_island(draft)
-        });
-        let add = panel
-            .filter(|draft| draft.listed())
-            .and_then(|draft| self.add_activity_island(draft, draft.applets().known()?));
+        let panel = self
+            .desktop
+            .draft(PanelKind::Panel)
+            .filter(|draft| draft.listed());
+        let present = panel.is_some_and(has_island);
+        let on_top = self.viewing_activity_on_top();
+        let stopped = on_top && self.widgets_stopped();
+        let add = panel.and_then(|draft| self.add_activity_island(draft, draft.applets().known()?));
         let title = heading(
             "Activity island",
-            if on_panel {
+            if stopped {
+                "On your top panel · Activities and widgets are paused."
+            } else if on_top {
                 "Beta · On your top panel"
             } else if add.is_some() {
                 "Beta · Works on the standard COSMIC top panel."
@@ -63,16 +75,41 @@ impl Settings {
                 "Beta"
             },
         );
-        let mut parts = match add {
-            Some(action) => vec![split(title, action)],
-            None if on_panel => vec![title],
-            None => vec![title, group(None, vec![self.island_way_on()])],
+        let show_help = !on_top && add.is_none();
+        let mut parts = if present {
+            let remove = button::standard("Remove from panel")
+                .id("panel-remove-activity".into())
+                .on_press_maybe(
+                    (!self.native_busy && !self.desktop.drag.active())
+                        .then_some(Message::DesktopEditor(Edit::ActivityApplet(false))),
+                );
+            // Keep Remove in the same slot when the service changes.
+            // Row::with_children drops zero-size children and shifts the
+            // named button's hit area on that first frame.
+            let start = if stopped {
+                button::suggested("Start Halcyon")
+                    .id("activity-start-service".into())
+                    .on_press_maybe((!self.busy).then_some(Message::Background(true)))
+                    .into()
+            } else {
+                cosmic::widget::space().width(0).height(0).into()
+            };
+            let controls = cosmic::widget::Row::from_vec(vec![start, remove.into()])
+                .spacing(if stopped { 8 } else { 0 });
+            vec![split(title, controls.into())]
+        } else if let Some(add) = add {
+            vec![split(title, add)]
+        } else {
+            vec![title]
         };
+        if show_help {
+            parts.push(group(None, vec![self.island_way_on()]));
+        }
+        parts.push(self.islands_activation_card());
         if let Some(demo) = self.activity_demo.as_deref() {
             parts.push(self.island_playground(demo));
         }
         parts.push(self.island_profiles());
-        parts.push(self.islands_activation_card());
         parts.push(self.activity_preferences());
         parts.push(self.activity_gestures());
         container(column::with_children(parts).spacing(16))

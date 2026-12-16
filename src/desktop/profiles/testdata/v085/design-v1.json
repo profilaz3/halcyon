@@ -1,0 +1,208 @@
+{
+  "format": "halcyon-widget-design",
+  "version": 1,
+  "migration": {
+    "source": "config-v0",
+    "fingerprint": "e387675fd2b0003d8e90fa9f83ad67cde7b0dc85da694a2ca1c3a6fed23ce9c4",
+    "frozen": {
+      "/clock/face": "analog",
+      "/clock/format_24h": false,
+      "/clock/surface": null,
+      "/enabled_widgets": [
+        "weather",
+        "clock",
+        "projects"
+      ],
+      "/focus/enabled": false,
+      "/monitor_layouts/clock": {
+        "DP-2": {
+          "position": [
+            0.7,
+            0.2
+          ],
+          "size": [
+            480.0,
+            260.0
+          ]
+        }
+      },
+      "/notes/enabled": true,
+      "/notes/size": "large",
+      "/theme": "teal",
+      "/widget_display": "DP-1",
+      "/widget_monitors/clock/display": "DP-2",
+      "/widget_monitors/clock/hide_disconnected": true,
+      "/widget_order": [
+        "weather",
+        "clock",
+        "projects",
+        "calendar",
+        "devbox"
+      ],
+      "/widget_positions/clock": [
+        0.2,
+        0.3
+      ],
+      "/widget_sizes/clock": [
+        420.0,
+        250.0
+      ],
+      "/widgets_visible": false
+    }
+  },
+  "shared": {
+    "/appearance/border_opacity": 24,
+    "/appearance/color_policy": "wallpaper",
+    "/appearance/family": "dark_glass",
+    "/appearance/native_mode_palettes": 1,
+    "/appearance/opacity": 40,
+    "/appearance/wallpaper_colors": true,
+    "/appearance/window_tone": {},
+    "/enabled_widgets": [
+      "legacy:weather",
+      "legacy:clock",
+      "legacy:projects"
+    ],
+    "/theme": "teal",
+    "/widget_display": "DP-1",
+    "/widget_order": [
+      "legacy:weather",
+      "legacy:clock",
+      "legacy:projects",
+      "legacy:calendar",
+      "legacy:devbox"
+    ],
+    "/widgets_visible": false
+  },
+  "instances": {
+    "legacy:calendar": {
+      "kind": "calendar",
+      "recipe": {
+        "builtin": "calendar"
+      },
+      "values": {}
+    },
+    "legacy:clock": {
+      "kind": "clock",
+      "recipe": {
+        "builtin": "clock"
+      },
+      "values": {
+        "layout/display": "DP-2",
+        "layout/displays": {
+          "DP-2": {
+            "position": [
+              0.7,
+              0.2
+            ],
+            "size": [
+              480.0,
+              260.0
+            ]
+          }
+        },
+        "layout/hide_disconnected": true,
+        "layout/position": [
+          0.2,
+          0.3
+        ],
+        "layout/size": [
+          420.0,
+          250.0
+        ],
+        "options/face": "analog",
+        "options/format_24h": false,
+        "options/surface": null
+      }
+    },
+    "legacy:devbox": {
+      "kind": "devbox",
+      "recipe": {
+        "builtin": "devbox"
+      },
+      "values": {}
+    },
+    "legacy:devices": {
+      "kind": "devices",
+      "recipe": {
+        "builtin": "devices"
+      },
+      "values": {}
+    },
+    "legacy:focus": {
+      "kind": "focus",
+      "recipe": {
+        "builtin": "focus"
+      },
+      "values": {
+        "options/enabled": false
+      }
+    },
+    "legacy:folder": {
+      "kind": "folder",
+      "recipe": {
+        "builtin": "folder"
+      },
+      "values": {}
+    },
+    "legacy:glance": {
+      "kind": "glance",
+      "recipe": {
+        "builtin": "glance"
+      },
+      "values": {}
+    },
+    "legacy:markets": {
+      "kind": "markets",
+      "recipe": {
+        "builtin": "markets"
+      },
+      "values": {}
+    },
+    "legacy:messages": {
+      "kind": "messages",
+      "recipe": {
+        "builtin": "messages"
+      },
+      "values": {}
+    },
+    "legacy:music": {
+      "kind": "music",
+      "recipe": {
+        "builtin": "music"
+      },
+      "values": {}
+    },
+    "legacy:notes": {
+      "kind": "notes",
+      "recipe": {
+        "builtin": "notes"
+      },
+      "values": {
+        "options/enabled": true,
+        "options/size": "large"
+      }
+    },
+    "legacy:projects": {
+      "kind": "projects",
+      "recipe": {
+        "builtin": "projects"
+      },
+      "values": {}
+    },
+    "legacy:tiles": {
+      "kind": "tiles",
+      "recipe": {
+        "builtin": "tiles"
+      },
+      "values": {}
+    },
+    "legacy:weather": {
+      "kind": "weather",
+      "recipe": {
+        "builtin": "weather"
+      },
+      "values": {}
+    }
+  }
+}

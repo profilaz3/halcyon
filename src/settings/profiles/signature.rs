@@ -1,7 +1,7 @@
 //! Responsive widget arrangements for setup and manual theme reviews.
 //! Keep the theme portable and let the existing layout planner handle Apply and Undo.
 use super::{Domain, ProfilesEditor, Selection, profiles};
-use crate::desktop::panels::Anchor;
+use crate::desktop::panels::{Anchor, Output, PanelDraft, PanelKind, PanelSize};
 use crate::drawer::Widget;
 use crate::layout::{self, Point, Size};
 use crate::layout_state::Snapshot;
@@ -20,10 +20,18 @@ pub(in crate::settings) enum Arrangement {
     BSide,
     Treeline,
     Eclipse,
+    /// One featured widget on the quiet side of the picture. The vertical
+    /// anchor is a percentage of the space left after fitting the card.
+    Single {
+        widget: Widget,
+        right: bool,
+        top: u8,
+    },
 }
 
 impl Arrangement {
     pub fn for_theme(id: &str) -> Option<Self> {
+        let single = |widget, right, top| Self::Single { widget, right, top };
         Some(match id {
             profiles::SIGNATURE => Self::Wing,
             "sunwake" => Self::Sunwake,
@@ -31,11 +39,19 @@ impl Arrangement {
             "b-side" => Self::BSide,
             "treeline" => Self::Treeline,
             "eclipse" => Self::Eclipse,
+            "blue-orbit" => single(Widget::Music, false, 48),
+            "rose-silk" => single(Widget::Calendar, false, 39),
+            "inkstone" => single(Widget::Clock, false, 47),
+            "lemon-coast" => single(Widget::Weather, false, 14),
+            "racing-orange" => single(Widget::Weather, false, 26),
+            "tidal-jade" => single(Widget::Clock, true, 57),
+            "dune-paper" => single(Widget::Calendar, true, 38),
+            "violet-hour" => single(Widget::Music, true, 40),
             _ => return None,
         })
     }
 
-    pub fn widgets(self) -> &'static [Widget] {
+    pub fn widgets(&self) -> &[Widget] {
         use Widget::*;
         match self {
             Self::Wing => &WIDGETS,
@@ -44,6 +60,7 @@ impl Arrangement {
             Self::BSide => &[Clock, Music],
             Self::Treeline => &[Devbox, Devices],
             Self::Eclipse => &[Clock],
+            Self::Single { widget, .. } => std::slice::from_ref(widget),
         }
     }
 
@@ -63,6 +80,10 @@ impl Arrangement {
         let alignment = match self {
             Self::Sunwake | Self::Eclipse => ClockAlignment::Left,
             Self::BSide => ClockAlignment::Right,
+            Self::Single {
+                widget: Widget::Clock,
+                ..
+            } => ClockAlignment::Center,
             _ => return,
         };
         if let Some(style) = profile.widget_style.as_mut() {
@@ -106,6 +127,22 @@ impl Arrangement {
                         .map(|(widget, (point, size))| (widget, point, size))
                         .collect(),
                 );
+            }
+            Self::Single { widget, right, top } => {
+                let minimum = layout::minimum_size(widget);
+                if space[0] < minimum[0] || space[1] < minimum[1] {
+                    return None;
+                }
+                let ideal = match widget {
+                    Widget::Clock => [366., 164.],
+                    Widget::Music => [446., 182.],
+                    Widget::Weather => [412., 218.],
+                    _ => [366., 274.],
+                };
+                let scale = (width.min(height * 1.85) / 1440.).clamp(0.87, 1.18);
+                let size = [0, 1].map(|i| (ideal[i] * scale).round().clamp(minimum[i], space[i]));
+                let anchor = [if right { 1. } else { 0. }, f32::from(top) / 100.];
+                return Some(vec![(widget, position(size, anchor), size)]);
             }
             Self::Eclipse => {
                 let [min_w, min_h] = layout::minimum_size(Widget::Clock);
@@ -226,7 +263,173 @@ impl Arrangement {
     }
 }
 
+pub(super) enum Parts {
+    Widgets(Option<Size>),
+    Bars(bool),
+    Both(Option<Size>),
+}
+
+/// The same shapes are used by the cover renderer and the optional layout.
+/// No applet lists, display assignments, screen edges or visibility settings.
+pub(in crate::settings) fn cover_dock(dock: &mut profiles::PanelLook) {
+    dock.extend = Some(false);
+    dock.floating = Some(true);
+    dock.margin = Some(9);
+}
+
+pub(in crate::settings) fn cover_panel(
+    panel: &mut profiles::PanelLook,
+    islands: Option<dock_islands_core::Settings>,
+) {
+    panel.floating = Some(true);
+    panel.margin = Some(6);
+    panel.size = Some(PanelSize::XS);
+    panel.padding = Some(1);
+    panel.islands = islands.map(|mut groups| {
+        // Keep the person's gap and item order. Monitor overrides stay local
+        // and are merged by the planner, exactly as for a portable look.
+        groups.outputs.clear();
+        groups.enabled = true;
+        // Export and Save a copy use the staged record, not the Apply
+        // options. Carry the same centered arrangement into the package.
+        crate::desktop::panels::center_island_group(&mut groups, "");
+        groups
+    });
+}
+
+/// What this bar takes from the work area now, under the staged edits,
+/// and if the user asks for the cover's shape. Application and preview
+/// use the same typed setters. Never project a bar on a different screen.
+#[derive(Clone, Debug)]
+pub(in crate::settings) struct BarSpace {
+    kind: PanelKind,
+    output: Option<String>,
+    edge: usize,
+    planned: Reservation,
+    cover: Reservation,
+}
+
+impl BarSpace {
+    pub(super) fn new(bar: &PanelDraft, before: u32) -> Option<Self> {
+        let kind = bar.kind();
+        let output = match bar.output().known() {
+            Some(Output::Name(name)) => Some(name.clone()),
+            _ => None,
+        };
+        let name = output.as_deref().unwrap_or("");
+        let (anchor, planned) = Reservation::of(bar, name, before)?;
+        let edge = match anchor {
+            Anchor::Left => 0,
+            Anchor::Top => 1,
+            Anchor::Right => 2,
+            Anchor::Bottom => 3,
+        };
+        let mut shape = profiles::PanelLook::default();
+        match kind {
+            PanelKind::Dock => cover_dock(&mut shape),
+            PanelKind::Panel => cover_panel(&mut shape, None),
+        }
+        let shaped = profiles::preview_panel_style(bar.clone(), &shape, false);
+        let cover = Reservation::of(&shaped, name, before).map_or(planned, |(_, space)| space);
+        Some(Self {
+            kind,
+            output,
+            edge,
+            planned,
+            cover,
+        })
+    }
+}
+
 impl ProfilesEditor {
+    fn cover_bar(&self, kind: PanelKind) -> Option<&crate::desktop::panels::PanelDraft> {
+        let domain = match kind {
+            PanelKind::Dock => Domain::Dock,
+            PanelKind::Panel => Domain::Panel,
+        };
+        if !self.included(domain) || !self.profile()?.has(domain) {
+            return None;
+        }
+        self.preview()?.bars.iter().find(|bar| {
+            bar.kind() == kind
+                && bar.installed()
+                && bar.listed()
+                && bar.anchor().known().is_some_and(|edge| edge.horizontal())
+        })
+    }
+
+    pub fn offers_cover_bars(&self) -> bool {
+        self.offers_signature_layout()
+            && PanelKind::ALL
+                .into_iter()
+                .any(|kind| self.cover_bar(kind).is_some())
+    }
+
+    pub(super) fn cover_shape(&self, kind: PanelKind) -> bool {
+        // Read the staged profile here. The planner calls this before the
+        // preview is available, including when resuming a saved review.
+        let Some(profile) = self.profile().filter(|_| self.offers_signature_layout()) else {
+            return false;
+        };
+        let (domain, shape) = match kind {
+            PanelKind::Dock => (Domain::Dock, &profile.dock),
+            PanelKind::Panel => (Domain::Panel, &profile.panel),
+        };
+        self.included(domain) && shape.as_ref().is_some_and(|bar| bar.floating == Some(true))
+    }
+
+    pub fn cover_bars_selected(&self) -> bool {
+        PanelKind::ALL
+            .into_iter()
+            .any(|kind| self.cover_shape(kind))
+    }
+
+    pub fn centers_panel(&self) -> bool {
+        self.plan()
+            .is_some_and(|plan| plan.domains.iter().any(|part| part.center_panel))
+    }
+
+    pub fn matches_cover(&self) -> bool {
+        self.signature_selected()
+            && PanelKind::ALL
+                .into_iter()
+                .all(|kind| self.cover_bar(kind).is_none() || self.cover_shape(kind))
+            && (!self.offers_cover_islands() || self.centers_panel())
+    }
+
+    pub fn offers_cover_islands(&self) -> bool {
+        self.islands()
+            && self
+                .cover_bar(PanelKind::Panel)
+                .is_some_and(|bar| bar.islands().known().is_some())
+    }
+
+    fn style_cover_bars(&self, profile: &mut profiles::Profile, enabled: bool) {
+        let Selection::Preset(id) = &self.selection else {
+            return;
+        };
+        let Some(base) = self.preset_for(id) else {
+            return;
+        };
+        // Start from the fitted color-only definitions, not from the last
+        // preview. Toggling this off restores the actual current bar shape.
+        profile.dock = base.profile.dock.clone();
+        profile.panel = base.profile.panel.clone();
+        if !enabled {
+            return;
+        }
+        if self.cover_bar(PanelKind::Dock).is_some()
+            && let Some(dock) = &mut profile.dock
+        {
+            cover_dock(dock);
+        }
+        if let Some(bar) = self.cover_bar(PanelKind::Panel)
+            && let Some(panel) = &mut profile.panel
+        {
+            let islands = bar.islands().known().filter(|_| self.islands()).cloned();
+            cover_panel(panel, islands);
+        }
+    }
     pub(in crate::settings) fn arrangement(&self) -> Option<Arrangement> {
         match self.selection {
             Selection::Preset(id) if self.mix.is_none() && self.studio.is_none() => {
@@ -246,7 +449,7 @@ impl ProfilesEditor {
             && self.profile().is_some_and(|p| p.has(Domain::WidgetLayout))
     }
 
-    pub fn signature_area(&self, snapshot: &Snapshot) -> Area {
+    pub fn signature_area(&self, snapshot: &Snapshot, match_bars: bool) -> Area {
         let output = snapshot
             .display
             .as_ref()
@@ -254,16 +457,14 @@ impl ProfilesEditor {
             .unwrap_or("");
         let mut insets = [0.; 4];
         if let Some(preview) = self.preview() {
-            for bar in &preview.bars {
-                if let Some((edge, thickness)) = bar.estimated_reservation(output) {
-                    let index = match edge {
-                        Anchor::Left => 0,
-                        Anchor::Top => 1,
-                        Anchor::Right => 2,
-                        Anchor::Bottom => 3,
-                    };
-                    insets[index] += thickness as f32;
+            for bar in &preview.bar_space {
+                if bar.output.as_deref().is_some_and(|name| name != output) {
+                    continue;
                 }
+                let project =
+                    match_bars && !self.cover_shape(bar.kind) && self.cover_bar(bar.kind).is_some();
+                let after = if project { bar.cover } else { bar.planned };
+                insets[bar.edge] += after.inset(snapshot);
             }
         }
         Area::new(snapshot, insets)
@@ -272,27 +473,45 @@ impl ProfilesEditor {
     /// Use the same editable copy as the other parts, so preview history,
     /// leaving and resuming a draft, and Discard all agree on the layout.
     /// The bundled preset and scheduled theme stay style-only.
-    pub(super) fn set_signature_layout(&mut self, screen: Option<Size>) {
+    pub(super) fn set_signature_parts(&mut self, parts: Parts) {
         let Some(arrangement) = self.arrangement() else {
             return;
         };
         let Some(mut profile) = self.profile().cloned() else {
             return;
         };
-        profile.widget_layout = match screen {
-            Some(size) => {
-                let Some(layout) = arrangement.layout(size) else {
-                    return;
-                };
-                Some(layout)
-            }
-            None => None,
-        };
-        arrangement.align_clock(&mut profile, screen.is_some());
+        if let Parts::Widgets(screen) | Parts::Both(screen) = parts {
+            profile.widget_layout = match screen {
+                Some(size) => {
+                    let Some(layout) = arrangement.layout(size) else {
+                        return;
+                    };
+                    Some(layout)
+                }
+                None => None,
+            };
+            arrangement.align_clock(&mut profile, screen.is_some());
+            self.excluded.remove(&Domain::WidgetLayout);
+            self.conflicts.remove(&Domain::WidgetLayout);
+        }
+        match parts {
+            Parts::Bars(on) => self.style_cover_bars(&mut profile, on),
+            Parts::Both(screen) => self.style_cover_bars(&mut profile, screen.is_some()),
+            Parts::Widgets(_) => {}
+        }
+        if matches!(parts, Parts::Bars(true) | Parts::Both(Some(_)))
+            && self.offers_cover_islands()
+            && self.plan().is_some_and(|plan| {
+                plan.domains
+                    .iter()
+                    .any(|part| part.domain == Domain::Panel && part.keeps_islands)
+            })
+            && let Some(previous) = &mut self.preview_source
+        {
+            previous.reselect_panel_groups();
+        }
         profile.version = profile.written_version();
         self.theme_override = Some(profile);
-        self.excluded.remove(&Domain::WidgetLayout);
-        self.conflicts.remove(&Domain::WidgetLayout);
         self.notice = None;
         self.replan();
     }
@@ -308,31 +527,51 @@ pub(in crate::settings) struct Area {
     origin: Point,
 }
 
+/// A measured work area already omits the current bar. Count only the
+/// growth on the running host. Before measurement, allow room for either
+/// host, since stock and Islands can inherit different padding.
+#[derive(Clone, Copy, Debug, Default)]
+pub(in crate::settings) struct Reservation {
+    estimate: u32,
+    growth: u32,
+}
+
+impl Reservation {
+    pub fn of(bar: &PanelDraft, output: &str, before: u32) -> Option<(Anchor, Self)> {
+        let (anchor, estimate) = bar.estimated_reservation(output)?;
+        let (_, after) = bar.reserves(output)?;
+        Some((anchor, Self::new(estimate, before, after)))
+    }
+
+    fn new(estimate: u32, before: u32, after: u32) -> Self {
+        Self {
+            estimate,
+            growth: after.saturating_sub(before),
+        }
+    }
+
+    pub fn inset(self, snapshot: &Snapshot) -> f32 {
+        let measured = match snapshot.output {
+            Some(frame) => frame.size != snapshot.screen,
+            None => !snapshot.estimated,
+        };
+        (if measured { self.growth } else { self.estimate }) as f32
+    }
+}
+
 impl Area {
+    /// Insets are the extra pixels required above the observed work area.
     pub fn new(snapshot: &Snapshot, insets: [f32; 4]) -> Self {
         let size = snapshot.screen;
-        if let Some(frame) = snapshot.output
-            && frame.size != size
-        {
-            return Self {
-                size,
-                full: frame.size,
-                origin: frame.origin,
-            };
-        }
-        // A published area without an output frame is already measured.
-        if !snapshot.estimated && snapshot.output.is_none() {
-            return Self {
-                size,
-                full: size,
-                origin: [0.; 2],
-            };
-        }
+        let (full, origin) = snapshot
+            .output
+            .filter(|frame| frame.size != size)
+            .map_or((size, [0.; 2]), |frame| (frame.size, frame.origin));
         let [left, top, right, bottom] = insets;
         Self {
             size: [size[0] - left - right, size[1] - top - bottom],
-            full: size,
-            origin: [left, top],
+            full,
+            origin: [origin[0] + left, origin[1] + top],
         }
     }
 
@@ -425,13 +664,55 @@ mod tests {
     use super::*;
 
     #[test]
+    fn matched_covers_round_trip_with_their_widgets_and_centered_bars() {
+        use crate::desktop::profiles::packages::Package;
+        use crate::desktop::store::tests::Fixture;
+        use dock_islands_core::{BASIS, Placement, Settings};
+
+        let target = Fixture::new("matched-covers");
+        let store = target.store();
+        let library = profiles::ProfileLibrary::new(&store);
+        let mut groups = Settings {
+            placement: Placement::Separate,
+            gap: 21,
+            ..Default::default()
+        };
+        groups.default_layout.together.position = BASIS / 4;
+        groups.outputs.insert("DP-2".into(), Default::default());
+        for id in profiles::STARTER_THEMES {
+            let mut profile = profiles::preset(id).unwrap().profile;
+            let layout = Arrangement::for_theme(id).unwrap();
+            profile.widget_layout = layout.layout([1280., 720.]);
+            layout.align_clock(&mut profile, true);
+            cover_dock(profile.dock.as_mut().unwrap());
+            cover_panel(profile.panel.as_mut().unwrap(), Some(groups.clone()));
+            profile.version = profile.written_version();
+            let (pack, _) = Package::build(&profile, false, Default::default()).unwrap();
+            let parsed = Package::parse(&pack.encode().unwrap()).unwrap();
+            let imported = library.load(&parsed.import(&store).unwrap()).unwrap();
+            assert_eq!(imported.package.as_ref(), Some(&pack.origin), "{id}");
+            assert!(imported.widget_layout.is_some(), "{id}");
+            assert_eq!(imported.widget_layout, profile.widget_layout, "{id}");
+            assert_eq!(imported.wallpaper, profile.wallpaper, "{id}");
+            assert_eq!(imported.dock.unwrap().floating, Some(true), "{id}");
+            let panel = imported.panel.unwrap().islands.unwrap();
+            assert!(panel.enabled && panel.outputs.is_empty(), "{id}");
+            assert_eq!(panel.placement, Placement::Together, "{id}");
+            assert_eq!(panel.default_layout.together.position, BASIS / 2, "{id}");
+            assert_eq!(panel.gap, groups.gap, "{id}");
+        }
+    }
+
+    #[test]
     fn signature_estimates_the_bars_once_until_the_desktop_has_measured_them() {
         use crate::layout_state::{OutputFrame, public_preview};
         let mut snapshot = public_preview(&crate::config::Config::default());
         let full = [820., 552.];
-        let reserved = [0., 45., 0., 70.];
+        let reserved = |snapshot: &Snapshot| {
+            [0, 45, 0, 70].map(|px| Reservation::new(px, px, px).inset(snapshot))
+        };
         snapshot.screen = full;
-        let estimate = Area::new(&snapshot, reserved);
+        let estimate = Area::new(&snapshot, reserved(&snapshot));
         assert!(Arrangement::Wing.fits(estimate));
         assert_eq!(estimate.size, [820., 437.]);
         snapshot.estimated = false;
@@ -439,13 +720,16 @@ mod tests {
             size: full,
             origin: [0., 0.],
         });
-        assert_eq!(Area::new(&snapshot, reserved).size, estimate.size);
+        assert_eq!(
+            Area::new(&snapshot, reserved(&snapshot)).size,
+            estimate.size
+        );
         snapshot.screen = estimate.size;
         snapshot.output = Some(OutputFrame {
             size: full,
             origin: [0., 45.],
         });
-        let measured = Area::new(&snapshot, reserved);
+        let measured = Area::new(&snapshot, reserved(&snapshot));
         assert_eq!(measured.size, estimate.size);
         assert_eq!(measured.origin, estimate.origin);
         measured.preview(&mut snapshot);
@@ -458,20 +742,40 @@ mod tests {
             origin: [0., 37.],
         });
         snapshot.screen = [820., 445.];
-        let stock = Area::new(&snapshot, reserved);
+        let stock = Area::new(&snapshot, reserved(&snapshot));
         assert_eq!(stock.size, snapshot.screen);
         assert_eq!(stock.origin, [0., 37.]);
+
+        let growth = [
+            0.,
+            Reservation::new(45, 37, 41).inset(&snapshot),
+            0.,
+            Reservation::new(75, 70, 75).inset(&snapshot),
+        ];
+        let adjusted = Area::new(&snapshot, growth);
+        assert_eq!(adjusted.size, [820., 436.]);
+        assert_eq!(adjusted.origin, [0., 41.]);
+        assert_eq!(adjusted.full, full);
+        assert_eq!(Reservation::new(70, 70, 0).inset(&snapshot), 0.);
     }
 
     #[test]
     fn optional_layouts_use_the_right_widgets_and_respect_the_work_area() {
         use Widget::*;
-        let layouts: [(&str, &[Widget]); 5] = [
+        let layouts: [(&str, &[Widget]); 13] = [
             ("sunwake", &[Clock, Calendar]),
             ("folio", &[Notes, Focus]),
             ("b-side", &[Clock, Music]),
             ("treeline", &[Devbox, Devices]),
             ("eclipse", &[Clock]),
+            ("blue-orbit", &[Music]),
+            ("rose-silk", &[Calendar]),
+            ("inkstone", &[Clock]),
+            ("lemon-coast", &[Weather]),
+            ("racing-orange", &[Weather]),
+            ("tidal-jade", &[Clock]),
+            ("dune-paper", &[Calendar]),
+            ("violet-hour", &[Music]),
         ];
         for (id, expected) in layouts {
             let arrangement = Arrangement::for_theme(id).unwrap();
@@ -560,7 +864,12 @@ mod tests {
                 assert!(arrangement.layout(bad).is_none());
             }
         }
-        assert_eq!(Arrangement::for_theme("blue-orbit"), None);
+        for id in profiles::STARTER_THEMES {
+            assert!(
+                Arrangement::for_theme(id).is_some(),
+                "{id} needs a matching layout"
+            );
+        }
         assert_eq!(Arrangement::for_theme("personal"), None);
     }
 

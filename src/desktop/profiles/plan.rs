@@ -138,6 +138,8 @@ impl Installed {
     }
 }
 
+const DISPLAY_POSITIONS: &str = "Saved display positions take priority over the centered group.";
+
 /// One selected domain: what would change, what to know, what prevents it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DomainPlan {
@@ -146,6 +148,10 @@ pub struct DomainPlan {
     pub changes: Vec<String>,
     /// Missing components and other things the preview must show.
     pub warnings: Vec<String>,
+    /// A local dependency can be checked again without discarding the look.
+    pub recheck_components: bool,
+    /// Only a verified absence should suggest finding a different icon pack.
+    pub missing_icon_theme: bool,
     /// Reasons this domain cannot be applied. Exclude it to apply the rest.
     pub blocked: Vec<String>,
     /// Good to know, not a problem (shown with the details).
@@ -155,6 +161,11 @@ pub struct DomainPlan {
     pub islands_conflict: bool,
     /// Review can name this choice even if the panel already matches it.
     pub center_panel: bool,
+    /// A later desktop edit or Keep current takes precedence over the look.
+    pub keeps_islands: bool,
+    /// The included bar asks for floating groups, independently of whether
+    /// the optional panel host is active in this session.
+    pub needs_islands: bool,
 }
 
 impl DomainPlan {
@@ -163,11 +174,20 @@ impl DomainPlan {
             domain,
             changes: Vec::new(),
             warnings: Vec::new(),
+            recheck_components: false,
+            missing_icon_theme: false,
             blocked: Vec::new(),
             notes: Vec::new(),
             islands_conflict: false,
             center_panel: false,
+            keeps_islands: false,
+            needs_islands: false,
         }
+    }
+
+    fn missing_component(&mut self, message: String) {
+        self.recheck_components = true;
+        self.warnings.push(message);
     }
 }
 
@@ -212,7 +232,7 @@ impl Asset {
         let name = file_label(&self.path);
         let missing = || match &self.origin {
             Origin::Bundled(palette) => format!(
-                "The built-in {} wallpaper isn’t installed. Get the pictures to add it.",
+                "The built-in {} wallpaper isn’t installed. Reinstall Halcyon to restore it.",
                 palette_title(palette)
             ),
             Origin::System(_, relative) => {
@@ -320,6 +340,13 @@ pub struct PreviewConflict {
 }
 
 impl PreviewBaseline {
+    /// Leave all other saved decisions alone when the user explicitly
+    /// selects a cover's panel shape again after moving their groups.
+    pub(crate) fn reselect_panel_groups(&mut self) {
+        self.native
+            .remove(&crate::desktop::islands::key(PanelKind::Panel));
+    }
+
     pub(crate) fn conflicts_with(&self, current: &Self) -> bool {
         fn changed<K: Ord, T: PartialEq>(
             intent: &BTreeMap<K, PreviewValue<T>>,
@@ -520,6 +547,19 @@ impl ProfilePlan {
             let intent = baseline.native.get(&key);
             if intent.is_none_or(|intent| !intent.explicit && intent.original == intent.desired) {
                 filtered = true;
+                if key.namespace() == dock_islands_core::NAMESPACE
+                    && let Some(part) = self
+                        .domains
+                        .iter_mut()
+                        .find(|part| part.domain == native_domain(&key))
+                {
+                    // The picture already uses the filtered patch. Keep the
+                    // text and the optional panel setup action in step too.
+                    part.center_panel = false;
+                    part.needs_islands = false;
+                    part.keeps_islands = true;
+                    part.notes.retain(|note| note != DISPLAY_POSITIONS);
+                }
                 self.patch.set(key, value.original.clone(), value.original);
             } else if let Some(intent) = intent {
                 if value.original != intent.original && value.original != intent.desired {
@@ -721,6 +761,14 @@ impl ProfilePlan {
     /// The footer can check on each redraw without formatting every reason.
     pub fn has_blockers(&self) -> bool {
         !self.blocking.is_empty() || self.domains.iter().any(|part| !part.blocked.is_empty())
+    }
+    pub fn only_islands_conflicts(&self) -> bool {
+        self.blocking.is_empty()
+            && self.domains.iter().any(|part| part.islands_conflict)
+            && self
+                .domains
+                .iter()
+                .all(|part| part.blocked.is_empty() || part.islands_conflict)
     }
     pub fn can_apply(&self) -> bool {
         !self.is_empty() && !self.has_blockers()
@@ -1195,6 +1243,14 @@ fn load_config<'a>(
         .map_err(Clone::clone)
 }
 
+/// A sparse pack can ask for floating groups without naming an edge.
+/// Only a known horizontal edge can use them.
+fn horizontal_bar(draft: &PanelDraft, look: &PanelLook) -> bool {
+    look.anchor
+        .or_else(|| draft.anchor().known().copied())
+        .is_some_and(|anchor| anchor.horizontal())
+}
+
 fn plan_panel(
     store: &DesktopStore,
     installed: &Installed,
@@ -1226,6 +1282,7 @@ fn plan_panel(
     // Vertical Islands remains unqualified. A vertical setup never silently
     // turns off selected Islands intent; the user makes that choice explicitly.
     let vertical = look.anchor.is_some_and(|anchor| !anchor.horizontal());
+    let horizontal = horizontal_bar(&draft, look);
     let installed_islands = crate::desktop::islands::Installation::discover(store).installed();
     if vertical
         && draft
@@ -1241,36 +1298,47 @@ fn plan_panel(
             }
             known => {
                 part.islands_conflict = known.is_some() && installed_islands;
-                part.blocked.push(format!(
-                    "{} uses a standard vertical bar. Turn off Islands for this bar, then check again.",
-                    kind.title()
-                ));
+                let title = kind.title();
+                part.blocked.push(if known.is_none() {
+                    format!("This version can’t read the saved Islands layout. Leave out {title} to keep it.")
+                } else if !installed_islands {
+                    format!("Your saved Islands layout needs a horizontal bar. Leave out {title} to keep it until Islands is installed.")
+                } else {
+                    "Islands groups need a horizontal bar. Your group positions and spacing will stay saved.".into()
+                });
                 return None;
             }
         }
     }
-    if let Some(gap) = look.island_gap.filter(|_| installed_islands) {
+    // Side bars cannot display groups. Preserve the dormant gap, placement
+    // and per-display layouts, even if the look includes its own defaults.
+    if !horizontal && look.islands.as_ref().is_some_and(|islands| islands.enabled) {
+        part.warnings.push(format!(
+            "{} keeps its saved groups. Islands needs a horizontal bar.",
+            kind.title()
+        ));
+    }
+    if let Some(gap) = look.island_gap.filter(|_| installed_islands && horizontal) {
         if let Some(mut islands) = draft.islands().known().cloned() {
             islands.gap = gap;
             draft.set_islands(islands);
         }
     }
-    if installed_islands {
+    if installed_islands && horizontal {
         if let Some(islands) = &look.islands {
             if let Some(current) = draft.islands().known().cloned() {
-                // Including a look's bar brings its islands with it: the
-                // installed add-on turns on (or off) as the look draws it,
-                // so Apply matches the preview. Excluding the bar keeps both.
-                let mut desired = keep_arrangement(islands.clone(), current.clone());
-                if vertical {
-                    // Islands are horizontal only; a side panel stays standard.
-                    desired.enabled = current.enabled;
-                }
+                // A look can select a floating shape. Switching the panel
+                // host for the next sign-in is always a separate user action.
+                let desired = keep_arrangement(islands.clone(), current.clone());
                 if desired.enabled != current.enabled {
                     part.changes.push(format!(
-                        "{} Islands {}",
+                        "{} {}",
                         kind.title(),
-                        if desired.enabled { "on" } else { "off" }
+                        if desired.enabled {
+                            "shape: Islands"
+                        } else {
+                            "Islands off"
+                        }
                     ));
                 }
                 draft.set_islands(desired);
@@ -1321,37 +1389,35 @@ fn plan_panel(
     if let Some(applets) = &look.applets {
         match draft.applets() {
             Setting::Known(_) => {
-                let known = |id: &String| {
-                    installed.applets.sorted().is_empty() || installed.applets.known(id)
-                };
-                if installed.applets.sorted().is_empty() {
-                    part.warnings
-                        .push("Installed applets could not be checked.".into());
-                }
-                let missing: Vec<&String> = applets
+                let missing: Vec<&str> = applets
                     .start
                     .iter()
                     .chain(&applets.center)
                     .chain(&applets.end)
-                    .filter(|id| !known(id))
+                    .filter(|id| !installed.applets.known(id))
+                    .map(String::as_str)
                     .collect();
-                if !missing.is_empty() {
-                    part.warnings.push(format!(
-                        "Not installed, left out of the {}: {}",
-                        kind.title(),
-                        missing
-                            .iter()
-                            .map(|id| id.as_str())
-                            .collect::<Vec<_>>()
-                            .join(", ")
+                // A partial replacement can empty a whole bar (including
+                // its launcher). Keep the current order until all applets
+                // are available. Other styling can still be applied.
+                if missing.is_empty() {
+                    draft.set_applets(&Regions {
+                        start: applets.start.clone(),
+                        center: applets.center.clone(),
+                        end: applets.end.clone(),
+                    });
+                } else {
+                    let reason = if installed.applets.sorted().is_empty() {
+                        "Couldn’t verify"
+                    } else {
+                        "Missing"
+                    };
+                    part.missing_component(format!(
+                        "{reason} {}. Your {} keeps its applets.",
+                        missing.join(", "),
+                        kind.title().to_lowercase()
                     ));
                 }
-                let keep = |list: &[String]| list.iter().filter(|id| known(id)).cloned().collect();
-                draft.set_applets(&Regions {
-                    start: keep(&applets.start),
-                    center: keep(&applets.center),
-                    end: keep(&applets.end),
-                });
             }
             Setting::Unsupported(_) => part.blocked.push(format!(
                 "{} applets have a value this version doesn’t recognize.",
@@ -1360,24 +1426,30 @@ fn plan_panel(
         }
     }
     part.center_panel = options.center_panel && installed_islands && draft.center_panel_islands();
+    part.needs_islands =
+        part.center_panel || (horizontal && look.islands.as_ref().is_some_and(|s| s.enabled));
     if part.center_panel
         && draft
             .islands()
             .known()
             .is_some_and(|s| !s.outputs.is_empty())
     {
-        part.notes
-            .push("Saved display positions take priority over the centered group.".into());
+        part.notes.push(DISPLAY_POSITIONS.into());
     }
     let mut patch = draft.patch();
+    let snapshot = draft.into_snapshot();
     if vertical || part.center_panel {
-        let snapshot = draft.clone().into_snapshot();
         let key = crate::desktop::islands::key(kind);
+        patch.guard(key.clone(), snapshot.user(&key).cloned());
+    }
+    if installed_islands && part.needs_islands {
+        // Moving a bar to the side between Preview and Apply invalidates
+        // the decision to enable its horizontal groups.
+        let key = ConfigKey::new(kind.namespace(), 1, "anchor").expect("panel key");
         patch.guard(key.clone(), snapshot.user(&key).cloned());
     }
     if look.background.is_some() {
         let key = ConfigKey::new(kind.namespace(), 1, "background").expect("panel key");
-        let snapshot = draft.into_snapshot();
         patch.guard(key.clone(), snapshot.user(&key).cloned());
     }
     for key in patch.keys() {
@@ -1399,17 +1471,12 @@ pub(crate) fn preview_panel_style(
 ) -> PanelDraft {
     if installed_islands && let Some(current) = draft.islands().known().cloned() {
         // A look's islands come on with its Panel, exactly as Apply does.
-        let mut desired = look
-            .islands
-            .clone()
-            .map(|requested| keep_arrangement(requested, current.clone()))
-            .unwrap_or_else(|| current.clone());
-        if look.anchor.is_some_and(|anchor| !anchor.horizontal()) {
-            desired.enabled = current.enabled;
-        }
-        if look.islands.is_none()
-            && let Some(gap) = look.island_gap
-        {
+        let mut desired = current;
+        if !horizontal_bar(&draft, look) {
+            desired.enabled = false;
+        } else if let Some(requested) = &look.islands {
+            desired = keep_arrangement(requested.clone(), desired);
+        } else if let Some(gap) = look.island_gap {
             desired.gap = gap;
         }
         draft.set_islands(desired);
@@ -1515,18 +1582,17 @@ fn plan_appearance(
             continue;
         };
         if !installed.fonts_known() {
-            part.warnings.push(format!(
-                "Installed fonts could not be checked ({}).",
+            part.missing_component(format!(
+                "Couldn’t check for “{}”. Your font stays the same.",
                 font.family
             ));
-            draft.set(Control::Font(role), Edit::Font(font.clone()));
         } else if installed
             .fonts
             .family(role.monospace(), &font.family)
             .is_none()
         {
-            part.warnings.push(format!(
-                "{} “{}” isn’t installed; your current font is kept.",
+            part.missing_component(format!(
+                "{} “{}” isn’t installed. Your font stays the same.",
                 role.title(),
                 font.family
             ));
@@ -1544,14 +1610,14 @@ fn plan_appearance(
                     .into(),
             ),
             Some(name) if installed.icons.themes.is_empty() => {
-                part.warnings.push(format!(
-                    "Installed icon themes could not be checked ({name})."
+                part.missing_component(format!(
+                    "Couldn’t check for “{name}”. Your icons stay the same."
                 ));
-                base = Some(name);
             }
             Some(name) if installed.icons.get(&name).is_none() => {
-                part.warnings.push(format!(
-                    "Icon theme “{name}” isn’t installed; your current icons are kept."
+                part.missing_icon_theme = true;
+                part.missing_component(format!(
+                    "Icon theme “{name}” isn’t installed. Your icons stay the same."
                 ));
             }
             Some(name) => base = Some(name),
@@ -1582,7 +1648,13 @@ fn plan_appearance(
             }
         }
     }
-    let icon_changes = plan_icons(installed, look, base, &mut draft, part, icons);
+    // A missing named theme must not apply its shape or folder tint to
+    // whichever unrelated icon theme happens to be in use.
+    let icon_changes = if look.icon_theme.is_some() && base.is_none() {
+        Vec::new()
+    } else {
+        plan_icons(installed, look, base, &mut draft, part, icons)
+    };
     let mut plan = draft.plan();
     // A reviewed generation can accept already-equal roles. They still need
     // guards before its provenance is committed; a no-op draft has no edits.
@@ -2505,8 +2577,7 @@ impl Applied {
 
 /// The note when the look's Islands layout was written but the running
 /// panel didn't take it.
-pub const ISLANDS_LATER: &str =
-    "The look was applied. Its panel layout shows after you log out and back in.";
+pub const ISLANDS_LATER: &str = "Layout saved. Check the Islands panel to see the floating groups.";
 
 /// `apply`, keeping the note for the person.
 pub fn apply_noted(store: &DesktopStore, plan: &ProfilePlan) -> Result<Applied, DesktopError> {
@@ -2547,15 +2618,20 @@ fn apply_with_source(
         });
     }
     // The shaped overlay goes into the slot not in use before the desktop
-    // names it; the one in use stays for Undo. Settings builds it off the
-    // UI thread first, so this finds it ready.
-    if let Some(build) = &plan.icon_build {
+    // names it. The one in use stays for Undo. Native Apply owns this work
+    // through commit, including the first use of a new icon shape.
+    if let Some(build) = plan.icon_build() {
         build
             .run(store.fixture_root(), Some(store))
             .map_err(|message| DesktopError::InvalidValue {
                 key: None,
                 message: format!("Can’t adjust the icons: {message}"),
             })?;
+        // Rendering a new icon set can take long enough for a picture or
+        // another input to disappear. Check again before writing anything.
+        if let Some(message) = plan.recheck().into_iter().next() {
+            return Err(DesktopError::InvalidValue { key: None, message });
+        }
     }
     let islands: Vec<_> = plan
         .patch
@@ -2572,8 +2648,8 @@ fn apply_with_source(
             )
         })
         .collect();
-    // Connected before writing, so a panel that is there takes the layout
-    // right away; one that isn't gets it at the next login.
+    // Connect before writing so a running panel can read the new layout.
+    // An installed companion may be switched off indefinitely.
     let mut component = (!islands.is_empty()).then(|| islands_connect(store));
     if plan.appearance_only && !plan.is_empty() {
         super::ProfileLibrary::new(store)
@@ -2592,16 +2668,23 @@ fn apply_with_source(
     // is a note, never a failure.
     let note = match &mut component {
         None => None,
+        // A standard panel already looks right when only a disabled shape
+        // or a future gap is being saved. It needs no setup or sign-out.
+        Some(Err(_)) if !islands.iter().any(|(_, settings)| settings.enabled) => None,
         Some(Err(error)) => {
             eprintln!("Islands panel not reachable for the look's layout: {error}");
             Some(ISLANDS_LATER.to_string())
         }
-        Some(Ok(panel)) => islands.into_iter().find_map(|(name, expected)| {
-            panel.activate(name, expected).err().map(|error| {
-                eprintln!("Islands did not take the look's layout: {error}");
-                ISLANDS_LATER.to_string()
-            })
-        }),
+        Some(Ok(panel)) => {
+            let mut note = None;
+            for (name, expected) in islands {
+                if let Err(error) = panel.activate(name, expected) {
+                    eprintln!("Islands did not take the look's layout: {error}");
+                    note = Some(ISLANDS_LATER.to_string());
+                }
+            }
+            note
+        }
     };
     Ok(Applied { change, note })
 }

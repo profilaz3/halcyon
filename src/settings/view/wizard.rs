@@ -256,6 +256,9 @@ impl Settings {
                 "The Islands panel is running. Your floating groups can appear in this session."
             }
             Host::SignIn => "The Islands panel is ready. Sign out and back in when convenient.",
+            Host::Restoring => {
+                "COSMIC starts at your next sign-in. Your Islands layout will stay saved."
+            }
             Host::Switch => {
                 "Setup saves the layout. On the final screen, switch to the Islands panel to use it at your next sign-in."
             }
@@ -287,9 +290,7 @@ impl Settings {
         use crate::desktop::islands::Installation;
         let installation = &self.desktop.islands.installation;
         let missing = !installation.installed() && !matches!(installation, Installation::Pending);
-        let caption = if installation.installed() {
-            "Islands will be ready at your next sign-in."
-        } else if missing {
+        let caption = if missing {
             "The Islands panel isn’t installed."
         } else {
             "Checking for the Islands panel…"

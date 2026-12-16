@@ -601,6 +601,36 @@ impl WidgetPatch {
     pub(crate) fn exact(&self) -> Option<&(Option<String>, Option<String>)> {
         self.exact.as_ref()
     }
+
+    /// Undo over a newer, unrelated edit must merge individual fields. Remove
+    /// only the empty containers created for those fields. A pre-existing
+    /// empty object or a sibling added since the change still belongs to the user.
+    pub(super) fn restore_absent_parents(&self, value: &mut Value) -> Result<(), String> {
+        let Some((_, restore)) = self.exact() else {
+            return Ok(());
+        };
+        let prior = crate::config::parse_config_text(restore.as_deref())?;
+        for (mut pointer, entry) in self.changes() {
+            if entry.desired.is_some() {
+                continue;
+            }
+            while let Some((parent, _)) = pointer.rsplit_once('/') {
+                if parent.is_empty()
+                    || prior.pointer(parent).is_some()
+                    || !value
+                        .pointer(parent)
+                        .and_then(Value::as_object)
+                        .is_some_and(serde_json::Map::is_empty)
+                {
+                    break;
+                }
+                put(value, parent, None)?;
+                pointer = parent;
+            }
+        }
+        Ok(())
+    }
+
     /// Every entry, guards included.
     pub fn iter(&self) -> impl Iterator<Item = (&'static str, &WidgetEntry)> {
         self.entries

@@ -423,7 +423,14 @@ impl Settings {
             Host::Running => ("Running", Healthy),
             Host::Checking => ("Checking…", Unknown),
             Host::Switching => ("Getting ready…", Unknown),
-            Host::Switch => ("Not in use. Choose Islands under Panel › Shape", Neutral),
+            Host::Switch => (
+                "Off. Turn on the Islands panel under Panel or Dock",
+                Neutral,
+            ),
+            Host::Restoring => (
+                "COSMIC starts at your next sign-in. Your layout stays saved",
+                Attention,
+            ),
             Host::SignIn => ("Ready. Sign out and back in to start it", Attention),
             Host::Failed(reason) => (reason, Attention),
             Host::Unavailable(reason) => (

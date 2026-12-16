@@ -130,16 +130,20 @@ The first entry is the wide Halcyon card. The older `halcyon` ID still means
 Everyday. The violet wing uses `halcyon-wing`. The command line, Edge menu
 and Time of day [share a catalog](../src/automation/mod.rs) that names it
 **Halcyon Wing** so existing `halcyon --look halcyon` shortcuts still open
-Everyday. Appearance features the six
-themes with [optional widget layouts](../src/settings/profiles/signature.rs).
-Keep suggested positions in that planner so automatic changes only restyle
-the desktop. Test each arrangement in Review and first-run setup, including
-a short screen, portrait mode and a saved draft. See the [five new
-examples](screenshots/presets/README.md). Give each wallpaper
-a quiet area for text, a thumbnail and a light or dark classification. Check
-the latter against the real image. Use the [native cover renderer](../src/settings/view/profiles/cover_capture.rs)
-for the example layout. Its sample widgets and pins are confined to the
-example. Home and Review should show the person's own arrangement.
+Everyday. Every theme in this collection also needs an
+[optional arrangement](../src/settings/profiles/signature.rs). Keep suggested
+positions in that planner so automatic changes only restyle the desktop.
+Test each arrangement in Review and first-run setup, including a short
+screen, portrait mode and a saved draft. See [five worked
+examples](screenshots/presets/README.md).
+
+Give each wallpaper a quiet area for text, a thumbnail and a light or dark
+classification. Check the latter against the real image. Use the
+[native cover renderer](../src/settings/view/profiles/cover_capture.rs)
+to draw the arrangement. Keep sample content and pins inside the example.
+**Keep my layout** should show the user’s arrangement. **Match cover**
+should preview the proposed widgets and shapes with the user’s applets.
+Test the result with Islands both on and off.
 
 Check a light to dark switch and its reverse. Try a finish with a lens
 followed by a solid one. Apply, then use Changes to undo. Check that the

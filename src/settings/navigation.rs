@@ -419,7 +419,7 @@ pub(super) const fn wallpaper_blend(bar: PanelKind) -> SearchHit {
 pub(super) const ISLANDS_PANEL: SearchHit = hit(
     Page::ActivityIsland,
     "Islands panel",
-    "enable islands activate reinstall setup switch sign out sign in",
+    "enable disable islands turn on turn off activate reinstall setup switch back standard cosmic panel sign out sign in",
     false,
 )
 .at("islands-activation");
@@ -428,7 +428,7 @@ pub(super) const RESUME_WORK: SearchHit =
 pub(super) const ACTIVITY_ISLAND: SearchHit = hit(
     Page::ActivityIsland,
     "Activity island",
-    "activity pill island capsule notifications do not disturb dnd camera microphone privacy bluetooth devices battery low battery device connected headphones meetings music media style dark theme shelf files drop tray",
+    "activity pill island add remove from panel capsule notifications do not disturb dnd camera microphone privacy bluetooth devices battery low battery device connected headphones meetings music media style dark theme shelf files drop tray",
     false,
 )
 .names_page()
@@ -551,7 +551,7 @@ pub(super) const GET_MORE_ICONS: SearchHit = hit(
     "download install icon packs themes papirus tela pling",
     false,
 )
-.at("appearance-icons");
+.at("icons-get-more");
 pub(super) const WEATHER_LAYOUT: SearchHit = hit(
     Page::Weather,
     "Widget layout",

@@ -147,8 +147,8 @@ fn ia06_glass_lists_every_surface_and_opens_its_control() {
     }
 }
 
-/// Featured pictures that aren’t installed wait behind “Get more pictures
-/// (n)” instead of filling the grid with dimmed tiles, and Icons sits below
+/// Featured pictures that aren’t installed wait behind “Check pictures
+/// (n)”. Icons sits below
 /// the grid under a Desktop heading.
 #[test]
 fn ia13_pictures_not_installed_wait_behind_one_button() {
@@ -186,7 +186,7 @@ fn ia13_pictures_not_installed_wait_behind_one_button() {
     assert_eq!(
         app.wallpaper.pages(),
         1,
-        "Featured has a single install action"
+        "Featured has a single check action"
     );
     assert_eq!(
         app.wallpaper.page_tiles().len(),
@@ -210,9 +210,9 @@ fn ia13_pictures_not_installed_wait_behind_one_button() {
         let texts = native.all_text(app.settings_view());
         let button = texts
             .iter()
-            .find(|text| text.starts_with("Get more pictures ("))
-            .expect("Get more pictures");
-        let hidden: usize = button["Get more pictures (".len()..button.len() - 1]
+            .find(|text| text.starts_with("Check pictures ("))
+            .expect("Check pictures");
+        let hidden: usize = button["Check pictures (".len()..button.len() - 1]
             .parse()
             .unwrap();
         // Only a picture in use may still show as Not installed.

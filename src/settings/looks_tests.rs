@@ -60,16 +60,12 @@ fn looks_drive(app: &mut Settings) {
     for _ in 0..32 {
         let backdrops = app.profiles.take_jobs();
         let themes = app.profiles.take_theme_jobs();
-        let icons = app.profiles.take_icon_jobs();
         let art = app.profiles.take_icon_art_jobs();
-        if backdrops.is_empty() && themes.is_empty() && icons.is_empty() && art.is_empty() {
+        if backdrops.is_empty() && themes.is_empty() && art.is_empty() {
             return;
         }
         for job in art {
             app.profiles.update(profiles::Message::IconArt(job.run()));
-        }
-        for job in icons {
-            app.profiles.update(job.run());
         }
         for job in themes {
             app.profiles.update(job.run());
@@ -117,6 +113,66 @@ fn looks_capture(app: &Settings, native: &mut crate::native_test::Native, name: 
 }
 
 #[test]
+fn looks_compact_gallery_can_open_a_card_after_scrolling() {
+    let name = "looks_compact_gallery_can_open_a_card_after_scrolling";
+    if desktop_test_child(
+        name,
+        DesktopEnv {
+            app_config: true,
+            fixture: true,
+            ..Default::default()
+        },
+    ) {
+        return;
+    }
+    for (card, id) in [
+        ("preset-violet-hour", "violet-hour"),
+        ("preset-tidal", "tidal"),
+    ] {
+        let mut app = looks_desktop(&isolated_root());
+        send_settings(&mut app, Message::Resized(Size::new(1280., 696.)));
+        let mut native = crate::native_test::Native::new(Size::new(1280., 648.));
+        let y = native.bounds(app.settings_view(), card).y;
+        assert!(y > native.size.height);
+        native.scroll(app.settings_view(), "settings-content", y - 230.);
+        native_click(&mut app, &mut native, card);
+        assert_eq!(app.profiles.selection(), &profiles::Selection::Preset(id));
+        assert!(app.profiles.review_open());
+    }
+}
+
+#[test]
+fn looks_compact_gallery_aligns_long_theme_names() {
+    let name = "looks_compact_gallery_aligns_long_theme_names";
+    if desktop_test_child(
+        name,
+        DesktopEnv {
+            app_config: true,
+            fixture: true,
+            ..Default::default()
+        },
+    ) {
+        return;
+    }
+    let mut app = looks_desktop(&isolated_root());
+    for size in [Size::new(820., 600.), Size::new(1280., 696.)] {
+        send_settings(&mut app, Message::Resized(size));
+        let mut native = crate::native_test::Native::new(Size::new(size.width, size.height - 48.));
+        let first = native.bounds(app.settings_view(), "preset-lemon-coast");
+        native.scroll(app.settings_view(), "settings-content", first.y - 70.);
+        native.capture(
+            app.settings_view(),
+            &cosmic::Theme::dark(),
+            &format!("looks-compact-grid-{}", size.width),
+        );
+        for id in ["racing-orange", "tidal-jade", "dune-paper", "violet-hour"] {
+            let bounds = native.bounds(app.settings_view(), &format!("preset-{id}"));
+            assert_eq!(bounds.height, first.height, "{id} at {size:?}");
+        }
+    }
+}
+
+#[test]
 fn looks_compact_constellation_tiles_keep_the_other_parts_and_plan_in_sync() {
     let name = "looks_compact_constellation_tiles_keep_the_other_parts_and_plan_in_sync";
     if desktop_test_child(
@@ -146,6 +202,18 @@ fn looks_compact_constellation_tiles_keep_the_other_parts_and_plan_in_sync() {
     assert!(native.try_bounds(app.settings_view(), keep).is_none());
     app.profiles.installed.constellations = true;
     looks_capture(&app, &mut native, "choose-constellation");
+    let viewport = native.bounds(app.settings_view(), "settings-viewport");
+    for id in [
+        "cover-match",
+        "setup-include-widgetlayout",
+        "setup-include-bar-shapes",
+    ] {
+        let button = native.bounds(app.settings_view(), id);
+        assert!(
+            button.y + button.height <= viewport.y + viewport.height,
+            "{id} must fit above Apply: {button:?} in {viewport:?}"
+        );
+    }
     let labels = native.a11y(app.settings_view());
     for title in [
         "My Constellation",
@@ -166,20 +234,629 @@ fn looks_compact_constellation_tiles_keep_the_other_parts_and_plan_in_sync() {
     assert!(!domains.contains(&Domain::Dock));
     assert!(domains.contains(&Domain::Panel));
     assert!(!domains.contains(&Domain::WidgetLayout));
-    assert_eq!(app.apply_label(), "Apply 2 of 6 parts");
+    assert_eq!(app.apply_label(), "Apply 2 of 7 parts");
     assert!(app.profiles.plan().unwrap().patch().keys().all(|key| {
         !key.namespace().starts_with("com.system76.CosmicTheme")
             && key.namespace() != "com.system76.CosmicBackground"
     }));
     pick(&mut app, &mut native, "setup-include-widgetlayout");
-    assert_eq!(app.apply_label(), "Apply 3 of 6 parts");
+    assert_eq!(app.apply_label(), "Apply 3 of 7 parts");
     pick(&mut app, &mut native, "looks-theme-colors");
-    assert_eq!(app.apply_label(), "Apply 5 of 6 parts");
+    assert_eq!(app.apply_label(), "Apply 5 of 7 parts");
     let domains = app.profiles.selected_domains();
     assert!(domains.contains(&Domain::Appearance));
     assert!(domains.contains(&Domain::Wallpaper));
     assert!(!domains.contains(&Domain::Dock));
     assert!(domains.contains(&Domain::WidgetLayout));
+}
+
+#[test]
+fn looks_recheck_a_pack_without_losing_parts_or_emptying_the_panel() {
+    use crate::desktop::profiles::{AppearanceLook, Applets, PanelLook, Profile, ProfileLibrary};
+    let name = "looks_recheck_a_pack_without_losing_parts_or_emptying_the_panel";
+    if desktop_test_child(
+        name,
+        DesktopEnv {
+            app_config: true,
+            fixture: true,
+            ..Default::default()
+        },
+    ) {
+        return;
+    }
+    let root = isolated_root();
+    let mut app = looks_desktop(&root);
+    let store = crate::desktop::DesktopStore::from_env().unwrap();
+    let fixture = store.fixture_root().unwrap();
+    let mut look = Profile::new("Studio tools").unwrap();
+    let mut font = cosmic::config::CosmicTk::default().interface_font;
+    font.family = "Studio Sans".into();
+    look.appearance = Some(AppearanceLook {
+        interface_font: Some(font),
+        icon_theme: Some("Studio Icons".into()),
+        ..Default::default()
+    });
+    look.panel = Some(PanelLook {
+        applets: Some(Applets {
+            start: vec![],
+            center: vec!["org.example.Mixer".into()],
+            end: vec![],
+        }),
+        margin: Some(9),
+        ..Default::default()
+    });
+    look.dock = Some(PanelLook {
+        margin: Some(3),
+        ..Default::default()
+    });
+    let library = ProfileLibrary::new(&store);
+    let id = library.create(&look).unwrap();
+    let original = library.load(&id).unwrap();
+    app.profiles.refresh();
+    looks_send(
+        &mut app,
+        profiles::Message::Select(profiles::Selection::Saved(id.clone())),
+    );
+    looks_send(&mut app, profiles::Message::Include(Domain::Dock, false));
+    let missing = |app: &Settings| {
+        app.profiles
+            .plan()
+            .unwrap()
+            .domains
+            .iter()
+            .filter(|p| p.recheck_components)
+            .count()
+    };
+    let changes_applets = |app: &Settings| {
+        app.profiles
+            .plan()
+            .unwrap()
+            .patch()
+            .keys()
+            .any(|k| k.key().starts_with("plugins_"))
+    };
+    assert_eq!(missing(&app), 2);
+    assert!(!changes_applets(&app));
+    send_settings(&mut app, Message::Resized(Size::new(820., 600.)));
+    let mut native = crate::native_test::Native::new(Size::new(820., 552.));
+    native_reveal(&app, &mut native, "look-check-components");
+    looks_capture(&app, &mut native, "pack-dependencies");
+    assert!(
+        app.profiles
+            .plan()
+            .unwrap()
+            .domains
+            .iter()
+            .flat_map(|part| &part.warnings)
+            .any(|warning| warning.contains("org.example.Mixer"))
+    );
+    native_click(&mut app, &mut native, "look-find-icons");
+    assert_eq!(app.page, Page::DesktopAppearance);
+    assert_eq!(app.search_selected, Some(navigation::GET_MORE_ICONS));
+    native_reveal(&app, &mut native, navigation::GET_MORE_ICONS.anchor());
+    native.capture(
+        app.settings_view(),
+        &cosmic::Theme::dark(),
+        "pack-find-icons",
+    );
+    send_settings(&mut app, Message::Back);
+    looks_drive(&mut app);
+    assert_eq!(app.page, Page::DesktopProfiles);
+    assert!(!app.profiles.included(Domain::Dock));
+    let applets = fixture.join("applications");
+    std::fs::create_dir_all(&applets).unwrap();
+    std::fs::write(
+        applets.join("org.example.Mixer.desktop"),
+        "[Desktop Entry]\nName=Mixer\nX-CosmicApplet=true\n",
+    )
+    .unwrap();
+    let icons = fixture.join("icons/Studio Icons");
+    std::fs::create_dir_all(&icons).unwrap();
+    std::fs::write(
+        icons.join("index.theme"),
+        "[Icon Theme]\nName=Studio Icons\nDirectories=scalable\n",
+    )
+    .unwrap();
+    std::fs::write(fixture.join("fonts"), "interface\tStudio Sans\t400\n").unwrap();
+    native_click(&mut app, &mut native, "look-check-components");
+    looks_drive(&mut app);
+    assert_eq!(missing(&app), 0);
+    assert!(
+        changes_applets(&app),
+        "{:?}",
+        app.profiles.plan().unwrap().domains
+    );
+    assert!(!app.profiles.included(Domain::Dock));
+    assert_eq!(library.load(&id).unwrap(), original);
+    assert!(
+        native
+            .try_bounds(app.settings_view(), "look-check-components")
+            .is_none()
+    );
+    assert!(
+        native
+            .try_bounds(app.settings_view(), "look-find-icons")
+            .is_none()
+    );
+    looks_capture(&app, &mut native, "pack-ready");
+}
+
+#[test]
+fn looks_hidden_widgets_wait_for_an_explicit_choice_in_the_gallery() {
+    let name = "looks_hidden_widgets_wait_for_an_explicit_choice_in_the_gallery";
+    if desktop_test_child(
+        name,
+        DesktopEnv {
+            app_config: true,
+            fixture: true,
+            ..Default::default()
+        },
+    ) {
+        return;
+    }
+    let mut app = looks_desktop(&isolated_root());
+    send_settings(&mut app, Message::Resized(Size::new(820., 600.)));
+    let mut native = crate::native_test::Native::new(Size::new(820., 552.));
+    assert!(observes_widgets(Page::DesktopProfiles) && observes_widgets(Page::ActivityIsland));
+    send_settings(&mut app, Message::Desktop(false));
+    send_settings(&mut app, Message::Service(Ok(ServiceState::default())));
+    native.bounds(app.settings_view(), "widgets-start");
+    assert!(
+        native
+            .try_bounds(app.settings_view(), "look-show-widgets")
+            .is_none()
+    );
+    send_settings(
+        &mut app,
+        Message::Service(Ok(ServiceState {
+            running: true,
+            ..Default::default()
+        })),
+    );
+    looks_select(&mut app, "racing-orange");
+    native_click(&mut app, &mut native, "cover-match");
+    looks_drive(&mut app);
+    assert!(
+        native
+            .try_bounds(app.settings_view(), "look-show-widgets")
+            .is_none()
+    );
+    looks_send(&mut app, profiles::Message::Apply);
+    assert!(!app.error, "{}", app.status);
+    assert!(!Config::load().widgets_visible);
+    let show = native.bounds(app.settings_view(), "look-show-widgets");
+    let viewport = native.bounds(app.settings_view(), "settings-viewport");
+    assert!(show.y >= viewport.y && show.y + show.height <= viewport.y + viewport.height);
+    looks_capture(&app, &mut native, "applied-hidden");
+    native_click(&mut app, &mut native, "look-show-widgets");
+    assert!(Config::load().widgets_visible);
+    assert!(
+        native
+            .try_bounds(app.settings_view(), "look-show-widgets")
+            .is_none()
+    );
+}
+
+#[test]
+fn looks_opened_directly_picks_up_islands_after_the_package_probe() {
+    use crate::desktop::panels::PanelKind;
+    use cosmic::{Application, app::Core};
+    if desktop_test_child(
+        "looks_opened_directly_picks_up_islands_after_the_package_probe",
+        DesktopEnv {
+            app_config: true,
+            fixture: true,
+            ..Default::default()
+        },
+    ) {
+        return;
+    }
+    let root = isolated_root();
+    drop(looks_desktop(&root));
+    let store = crate::desktop::DesktopStore::from_env().unwrap();
+    let fixture = store.fixture_root().unwrap();
+    crate::test_env::native_worker(fixture, true);
+    let key = crate::desktop::islands::key(PanelKind::Panel);
+    let before = store.read_user(&key).unwrap();
+    let registration = fixture.join("islands-installation.json");
+    let installed = std::fs::read(&registration).unwrap();
+    // The gallery is fitted before the first asynchronous presence result.
+    let (mut app, initial) = Settings::init(Core::default(), Page::DesktopProfiles);
+    assert!(!app.profiles.islands());
+    settle_settings(&mut app, initial);
+    assert!(app.desktop.islands.installation.installed());
+    assert!(app.profiles.islands());
+    looks_select(&mut app, "halcyon-wing");
+    let size = [1280., 696.];
+    looks_send(&mut app, profiles::Message::MatchCover(Some(size)));
+    assert!(app.profiles.centers_panel());
+    assert!(app.profiles.plan().unwrap().patch().get(&key).is_some());
+    // Rechecking a removed component updates availability without
+    // discarding a review or changing any of the user's files.
+    std::fs::remove_file(&registration).unwrap();
+    send_settings(&mut app, Message::RecheckInstallation);
+    assert!(!app.profiles.islands());
+    assert!(app.profiles.signature_selected());
+    assert!(app.profiles.plan().unwrap().patch().get(&key).is_none());
+    std::fs::write(&registration, installed).unwrap();
+    send_settings(&mut app, Message::RecheckInstallation);
+    assert!(app.profiles.offers_cover_islands());
+    assert!(app.profiles.centers_panel());
+    assert!(app.profiles.matches_cover());
+    assert_eq!(store.read_user(&key).unwrap(), before);
+}
+
+#[test]
+fn looks_calendar_setup_returns_to_the_same_unapplied_review() {
+    if desktop_test_child(
+        "looks_calendar_setup_returns_to_the_same_unapplied_review",
+        DesktopEnv {
+            app_config: true,
+            fixture: true,
+            ..Default::default()
+        },
+    ) {
+        return;
+    }
+    let root = isolated_root();
+    let mut app = looks_desktop(&root);
+    let original = std::fs::read(Config::path().unwrap()).unwrap();
+    send_settings(&mut app, Message::Resized(Size::new(820., 600.)));
+    let mut native = crate::native_test::Native::new(Size::new(820., 552.));
+    looks_select(&mut app, "sunwake");
+    let setup = "review-calendar";
+    assert!(native.try_bounds(app.settings_view(), setup).is_none());
+    native_click(&mut app, &mut native, "cover-match");
+    looks_drive(&mut app);
+    let staged = app.profiles.profile().unwrap().widget_layout.clone();
+    assert!(staged.is_some());
+    assert!(native.duplicate_ids(app.settings_view()).is_empty());
+    let area = native.bounds(app.settings_view(), "settings-viewport");
+    let action = native.bounds(app.settings_view(), setup);
+    assert!(action.y + action.height <= area.y + area.height);
+    looks_capture(&app, &mut native, "cover-calendar");
+    native_click(&mut app, &mut native, setup);
+    assert_eq!(app.page, Page::Calendar);
+    send_settings(&mut app, Message::Back);
+    looks_drive(&mut app);
+    assert_eq!(app.page, Page::DesktopProfiles);
+    assert!(app.profiles.matches_cover());
+    assert_eq!(app.profiles.profile().unwrap().widget_layout, staged);
+    assert_eq!(std::fs::read(Config::path().unwrap()).unwrap(), original);
+    app.calendar.connection.backend = crate::calendar::Backend::Subscription;
+    app.calendar.connection.account = "Work".into();
+    assert!(native.try_bounds(app.settings_view(), setup).is_none());
+}
+
+#[test]
+fn looks_match_cover_keeps_the_stack_at_the_edge_after_the_bars_float() {
+    if desktop_test_child(
+        "looks_match_cover_keeps_the_stack_at_the_edge_after_the_bars_float",
+        DesktopEnv {
+            app_config: true,
+            fixture: true,
+            ..Default::default()
+        },
+    ) {
+        return;
+    }
+    let root = isolated_root();
+    let dock = "com.system76.CosmicPanel.Dock";
+    let panel = "com.system76.CosmicPanel.Panel";
+    seed(
+        &root.join("cosmic-root/config/cosmic"),
+        &[
+            (dock, "anchor", "Bottom"),
+            (dock, "size", "M"),
+            (dock, "anchor_gap", "true"),
+            (dock, "margin", "4"),
+            (dock, "padding", "4"),
+            (dock, "exclusive_zone", "true"),
+            (dock, "autohide", "Never"),
+            (panel, "size", "XS"),
+            (panel, "anchor_gap", "false"),
+            (panel, "padding", "2"),
+            (panel, "exclusive_zone", "true"),
+            (panel, "autohide", "Never"),
+        ],
+    );
+    let mut app = looks_desktop(&root);
+    let mut snapshot = crate::layout_state::public_preview(&app.config);
+    // Measured on 1280 × 800. The current 36 + 68 px bars become
+    // 40 + 73 px on Apply. The renderer places System before either tool.
+    snapshot.screen = [1280., 696.];
+    snapshot.output = None;
+    snapshot.estimated = false;
+    let actual = [1280., 687.];
+    looks_select(&mut app, "halcyon-wing");
+    assert_eq!(
+        app.profiles.signature_area(&snapshot, false).size,
+        snapshot.screen
+    );
+    let size = app.profiles.signature_area(&snapshot, true).size;
+    looks_send(&mut app, profiles::Message::MatchCover(Some(size)));
+    let config = app.profiles.preview().unwrap().config.as_ref().unwrap();
+    let mut placed = Vec::new();
+    for key in ["devbox", "music", "notes"] {
+        let size = config.widget_sizes[key];
+        let target = crate::layout::decode(config.widget_positions[key], size, actual);
+        assert!(target[0] > 890.);
+        assert_eq!(
+            crate::layout::free_spot(target, size, &placed, actual),
+            Some(target),
+            "{key} was pushed into the middle"
+        );
+        placed.push([target[0], target[1], size[0], size[1]]);
+    }
+    assert_eq!(app.profiles.signature_area(&snapshot, false).size, actual);
+}
+
+#[test]
+fn looks_match_cover_respects_later_panel_edits_until_the_cover_is_chosen_again() {
+    use crate::desktop::panels::{PanelDraft, PanelKind};
+    use dock_islands_core::{BASIS, Settings as Groups};
+    if desktop_test_child(
+        "looks_match_cover_respects_later_panel_edits_until_the_cover_is_chosen_again",
+        DesktopEnv {
+            app_config: true,
+            fixture: true,
+            ..Default::default()
+        },
+    ) {
+        return;
+    }
+    let root = isolated_root();
+    let mut app = looks_desktop(&root);
+    let store = crate::desktop::DesktopStore::from_env().unwrap();
+    let key = crate::desktop::islands::key(PanelKind::Panel);
+    let save = |groups: &Groups| {
+        seed(
+            &root.join("cosmic-root/config/cosmic"),
+            &[(key.namespace(), key.key(), &ron::to_string(groups).unwrap())],
+        )
+    };
+    let mut groups = Groups {
+        enabled: true,
+        gap: 17,
+        ..Default::default()
+    };
+    groups.outputs.insert("DP-9".into(), Default::default());
+    save(&groups);
+    let size = Size::new(1280., 800.);
+    send_settings(&mut app, Message::Resized(size));
+    let mut native = crate::native_test::Native::new(size);
+    looks_select(&mut app, "sunwake");
+    native_click(&mut app, &mut native, "cover-match");
+    looks_drive(&mut app);
+    assert!(app.profiles.matches_cover());
+    assert!(app.profiles.plan().unwrap().patch().get(&key).is_none());
+
+    // This previously equal position was moved in Panel while the review
+    // was saved. Rechecking the look alone must not move it back.
+    groups.default_layout.together.position = 4100;
+    save(&groups);
+    app.profiles.refresh();
+    looks_drive(&mut app);
+    let plan = app.profiles.plan().unwrap();
+    assert!(plan.patch().get(&key).is_none());
+    assert!(!plan.domains.iter().any(|part| part.center_panel));
+    assert!(!app.profiles.matches_cover());
+    let labels = native.all_text(app.settings_view());
+    assert!(!labels.iter().any(|s| s == "Centered Islands"));
+    assert!(labels.iter().any(|s| s == "Keeps your groups"));
+
+    // An explicit second click should work immediately. Retain the gap,
+    // item order and other monitor even when changing the default position.
+    native_click(&mut app, &mut native, "cover-match");
+    looks_drive(&mut app);
+    assert!(app.profiles.matches_cover());
+    assert!(app.profiles.plan().unwrap().patch().get(&key).is_some());
+    looks_send(&mut app, profiles::Message::Apply);
+    assert!(!app.error, "{}", app.status);
+    groups.default_layout.together.position = BASIS / 2;
+    let panel = PanelDraft::load(&store, PanelKind::Panel).unwrap();
+    assert_eq!(panel.islands().known(), Some(&groups));
+}
+
+#[test]
+fn looks_match_cover_keeps_applets_displays_and_host_independent() {
+    looks_match_cover_and_undo(
+        "looks_match_cover_keeps_applets_displays_and_host_independent",
+        true,
+    );
+}
+
+#[test]
+fn looks_match_cover_undo_dismisses_panel_setup_without_leaving_the_gallery() {
+    looks_match_cover_and_undo(
+        "looks_match_cover_undo_dismisses_panel_setup_without_leaving_the_gallery",
+        false,
+    );
+}
+
+fn looks_match_cover_and_undo(name: &str, open_setup: bool) {
+    use crate::desktop::islands::{CompatibilityStatus, Installation, Provenance};
+    use crate::desktop::panels::{PanelDraft, PanelKind};
+    use crate::settings::updates::{Identity, UpdateChannel};
+    use dock_islands_core::{Placement, Settings as Groups};
+    if desktop_test_child(
+        name,
+        DesktopEnv {
+            app_config: true,
+            fixture: true,
+            ..Default::default()
+        },
+    ) {
+        return;
+    }
+    let root = isolated_root();
+    let mut app = looks_desktop(&root);
+    let store = crate::desktop::DesktopStore::from_env().unwrap();
+    let key = crate::desktop::islands::key(PanelKind::Panel);
+    let mut groups = Groups {
+        gap: 27,
+        placement: Placement::Separate,
+        ..Default::default()
+    };
+    groups.outputs.insert("DP-2".into(), Default::default());
+    seed(
+        &root.join("cosmic-root/config/cosmic"),
+        &[(
+            key.namespace(),
+            key.key(),
+            &ron::to_string(&groups).unwrap(),
+        )],
+    );
+    let registration = store
+        .fixture_root()
+        .unwrap()
+        .join("islands-installation.json");
+    let disabled = br#"{"format":"halcyon-islands-installation","version":1,"installation":"installed","provenance":"package","enabled":false,"compatible":null,"status_version":2,"status":"Islands disabled"}"#;
+    std::fs::write(&registration, disabled).unwrap();
+    app.desktop.islands.installation = Installation::discover(&store);
+    assert!(matches!(
+        app.desktop.islands.installation,
+        Installation::Installed {
+            provenance: Provenance::Package,
+            enabled: false,
+            status: Some(CompatibilityStatus::Disabled),
+            ..
+        }
+    ));
+    app.updates.identity = Some(Identity {
+        channel: UpdateChannel::Apt,
+        architecture: Some("amd64".into()),
+        installed_version: Some(env!("CARGO_PKG_VERSION").into()),
+        evidence: Some("verified".into()),
+        islands_match: crate::installation::IslandsMatch::Ready,
+        ..Identity::default()
+    });
+    app.installation_busy = false;
+    let app_config = Config::path().unwrap();
+    let original = std::fs::read(&app_config).unwrap();
+    let panel = || PanelDraft::load(&store, PanelKind::Panel).unwrap();
+    let original_applets = panel().applets();
+    let size = Size::new(820., 600.);
+    send_settings(&mut app, Message::Resized(size));
+    let mut native = crate::native_test::Native::new(Size::new(820., 552.));
+    let click = |app: &mut Settings, frame: &mut crate::native_test::Native, id| {
+        native_click(app, frame, id);
+        looks_drive(app);
+    };
+    looks_select(&mut app, "racing-orange");
+    assert!(!app.profiles.cover_bars_selected() && !app.profiles.signature_selected());
+    assert!(app.profiles.plan().unwrap().patch().get(&key).is_none());
+    looks_capture(&app, &mut native, "cover-kept");
+    click(&mut app, &mut native, "cover-match");
+    assert!(app.profiles.cover_bars_selected() && app.profiles.signature_selected());
+    assert!(app.profiles.plan().unwrap().patch().get(&key).is_some());
+    assert!(native.duplicate_ids(app.settings_view()).is_empty());
+    let setup = native.bounds(app.settings_view(), "review-islands-setup");
+    let viewport = native.bounds(app.settings_view(), "settings-viewport");
+    assert!(setup.y + setup.height <= viewport.y + viewport.height);
+    let city = native.bounds(app.settings_view(), "review-weather-city");
+    assert!(
+        city.y >= setup.y + setup.height && city.y + city.height <= viewport.y + viewport.height,
+        "{setup:?}, {city:?} in {viewport:?}"
+    );
+    looks_capture(&app, &mut native, "cover-match");
+    click(&mut app, &mut native, "review-weather-city");
+    assert_eq!(app.page, Page::Weather);
+    assert_eq!(app.search_selected, Some(navigation::WEATHER_LOCATION));
+    native_reveal(&app, &mut native, "weather-city");
+    send_settings(&mut app, Message::Back);
+    looks_drive(&mut app);
+    assert_eq!(app.page, Page::DesktopProfiles);
+    assert!(app.profiles.matches_cover());
+    assert_eq!(std::fs::read(&app_config).unwrap(), original);
+    click(&mut app, &mut native, "review-islands-setup");
+    assert_eq!(app.page, Page::ActivityIsland);
+    assert_eq!(app.search_selected, Some(navigation::ISLANDS_PANEL));
+    send_settings(&mut app, Message::Back);
+    looks_drive(&mut app);
+    assert_eq!(app.page, Page::DesktopProfiles);
+    assert!(app.profiles.cover_bars_selected() && app.profiles.signature_selected());
+    send_settings(&mut app, Message::UndoPreviewStep);
+    looks_drive(&mut app);
+    assert!(!app.profiles.cover_bars_selected() && !app.profiles.signature_selected());
+    click(&mut app, &mut native, "setup-include-widgetlayout");
+    assert!(app.profiles.signature_selected() && !app.profiles.cover_bars_selected());
+    assert!(app.profiles.plan().unwrap().patch().get(&key).is_none());
+    click(&mut app, &mut native, "setup-include-bar-shapes");
+    assert!(app.profiles.cover_bars_selected() && app.profiles.signature_selected());
+    click(&mut app, &mut native, "cover-keep");
+    assert!(!app.profiles.cover_bars_selected() && !app.profiles.signature_selected());
+    assert!(
+        native
+            .try_bounds(app.settings_view(), "review-weather-city")
+            .is_none()
+    );
+    // Match just the dock, then include the panel for its colors. Neither
+    // operation may opt that panel into the cover arrangement.
+    click(&mut app, &mut native, "setup-include-panel");
+    click(&mut app, &mut native, "cover-match");
+    assert!(app.profiles.matches_cover());
+    click(&mut app, &mut native, "setup-include-panel");
+    assert!(!app.profiles.matches_cover());
+    assert!(app.profiles.plan().unwrap().patch().get(&key).is_none());
+    click(&mut app, &mut native, "cover-keep");
+    assert_eq!(std::fs::read(&app_config).unwrap(), original);
+    assert_eq!(panel().islands().known(), Some(&groups));
+    click(&mut app, &mut native, "cover-match");
+    assert!(
+        app.profiles.can_apply(),
+        "{:?}",
+        app.profiles.plan().unwrap().blocking_reasons()
+    );
+    looks_send(&mut app, profiles::Message::Apply);
+    assert!(!app.error, "{}", app.status);
+    let applied = panel().islands().known().unwrap().clone();
+    assert!(applied.enabled);
+    assert_eq!(applied.placement, Placement::Together);
+    assert_eq!(applied.gap, groups.gap);
+    assert_eq!(applied.outputs, groups.outputs);
+    assert_eq!(panel().applets(), original_applets);
+    assert_eq!(std::fs::read(&registration).unwrap(), disabled);
+    assert_eq!(Config::load().enabled_widgets, ["weather"]);
+    native.bounds(app.settings_view(), "saved-islands-setup");
+    if open_setup {
+        looks_capture(&app, &mut native, "cover-saved");
+        click(&mut app, &mut native, "saved-islands-setup");
+        assert_eq!(app.page, Page::ActivityIsland);
+        assert_eq!(app.search_selected, Some(navigation::ISLANDS_PANEL));
+        // Cancelling a pending switch dismisses the Home offer. Undoing
+        // the theme must keep that newer choice and nothing from the look.
+        app.save(serde_json::json!({"islands_offer_dismissed": true}));
+        assert!(!app.error, "{}", app.status);
+    }
+    app.refresh_latest_change();
+    send_settings(&mut app, Message::UndoDesktop);
+    assert!(!app.error, "{}", app.status);
+    assert_eq!(std::fs::read(&registration).unwrap(), disabled);
+    let restored = std::fs::read(&app_config).unwrap();
+    if open_setup {
+        let mut expected: serde_json::Value = serde_json::from_slice(&original).unwrap();
+        expected["islands_offer_dismissed"] = true.into();
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&restored).unwrap(),
+            expected
+        );
+    } else {
+        assert_eq!(restored, original);
+    }
+    assert_eq!(panel().islands().known(), Some(&groups));
+    assert!(
+        !matches!(
+            &app.profiles.notice,
+            Some(desktop::Notice::Warning(note)) if note == crate::desktop::profiles::ISLANDS_LATER
+        ),
+        "Undo must retire the saved-layout prompt"
+    );
+    assert!(
+        native
+            .try_bounds(app.settings_view(), "saved-islands-setup")
+            .is_none()
+    );
 }
 
 #[test]
@@ -998,6 +1675,52 @@ fn looks_ready_made_themes_and_looks_preview_and_apply_exactly() {
 /// Spine's vertical panel over Islands: the review offers one explicit
 /// choice that turns Islands off for the panel and applies, and Undo brings
 /// Islands back.
+fn looks_with_cold_icons(root: &std::path::Path) -> Settings {
+    // Exercise the first apply after an upgrade, before any adjusted icons
+    // have been generated. Their completion also has to write the panel.
+    let icons = root.join("cosmic-root/icons/Cosmic");
+    std::fs::create_dir_all(&icons).unwrap();
+    std::fs::write(
+        icons.join("index.theme"),
+        "[Icon Theme]\nName=Cosmic\nDirectories=scalable\n",
+    )
+    .unwrap();
+    looks_desktop(root)
+}
+
+#[test]
+fn looks_cold_icons_keep_a_following_selection_out_of_the_commit() {
+    use profiles::{Message as Edit, Selection};
+    if desktop_test_child(
+        "looks_cold_icons_keep_a_following_selection_out_of_the_commit",
+        DesktopEnv {
+            app_config: true,
+            fixture: true,
+            ..Default::default()
+        },
+    ) {
+        return;
+    }
+    let root = isolated_root();
+    let mut app = looks_with_cold_icons(&root);
+    looks_select(&mut app, "calm");
+    let plan = app.profiles.plan().unwrap();
+    let build = plan.icon_build().unwrap().clone();
+    let label = plan.label();
+    assert!(!build.ready());
+    let store = app.profiles.store().unwrap().clone();
+    crate::test_env::native_worker(store.fixture_root().unwrap(), true);
+    let apply = app.update(Message::Profiles(Edit::Apply));
+    assert!(app.native_busy);
+    let next = Selection::Preset("evening");
+    let select = app.update(Message::Profiles(Edit::Select(next.clone())));
+    settle_settings(&mut app, Task::batch([apply, select]));
+    assert!(!app.native_busy && build.ready());
+    assert_eq!(store.latest_change().unwrap().unwrap().label, label);
+    assert_eq!(app.profiles.selection(), &next);
+    assert!(app.profiles.review_open());
+}
+
 #[test]
 fn spine_offers_to_turn_off_islands_and_apply() {
     use crate::desktop::panels::{Anchor, PanelDraft, PanelKind};
@@ -1013,7 +1736,7 @@ fn spine_offers_to_turn_off_islands_and_apply() {
         return;
     }
     let root = isolated_root();
-    let mut app = looks_desktop(&root);
+    let mut app = looks_with_cold_icons(&root);
     let key = crate::desktop::islands::key(PanelKind::Panel);
     let on = dock_islands_core::Settings {
         enabled: true,
@@ -1027,12 +1750,25 @@ fn spine_offers_to_turn_off_islands_and_apply() {
     let plan = app.profiles.plan().unwrap();
     assert!(!plan.can_apply());
     assert!(plan.domains.iter().any(|part| part.islands_conflict));
-    let size = Size::new(1280., 800.);
-    send_settings(&mut app, Message::Resized(size));
-    let mut native = crate::native_test::Native::new(size);
-    let offer = native.text_bounds(app.settings_view(), "Turn off Islands and apply Spine");
-    assert!(offer.width > 0.);
-    looks_capture(&app, &mut native, "spine-islands");
+    let check = |app: &mut Settings, size: Size| {
+        send_settings(app, Message::Resized(size));
+        let mut native = crate::native_test::Native::new(Size::new(size.width, size.height - 48.));
+        looks_capture(app, &mut native, "spine-islands");
+        let offer = native.bounds(app.settings_view(), "looks-islands-off");
+        let viewport = native.bounds(app.settings_view(), "settings-viewport");
+        assert!(
+            offer.y >= viewport.y && offer.y + offer.height <= viewport.y + viewport.height,
+            "Side panel choice must be visible at {size:?}: {offer:?} in {viewport:?}"
+        );
+        assert!(
+            native
+                .text_bounds(app.settings_view(), "Apply with a side panel")
+                .width
+                > 0.
+        );
+        native
+    };
+    let mut wide = check(&mut app, Size::new(1280., 800.));
     let store = app.profiles.store().unwrap().clone();
     let islands = |store: &crate::desktop::DesktopStore| {
         PanelDraft::load(store, PanelKind::Panel)
@@ -1042,9 +1778,26 @@ fn spine_offers_to_turn_off_islands_and_apply() {
             .map(|islands| islands.enabled)
     };
     assert_eq!(islands(&store), Some(true));
+    native_click(&mut app, &mut wide, "look-leave-out-panel");
+    looks_drive(&mut app);
+    assert!(!app.profiles.included(Domain::Panel));
+    assert!(app.profiles.can_apply());
+    assert!(!app.profiles.can_apply_with_side_bars());
+    // A delayed action from the previous review cannot apply the new choice.
     looks_send(&mut app, profiles::Message::ApplyWithoutIslands);
+    assert!(app.profiles.review_open());
+    assert_eq!(islands(&store), Some(true));
+    looks_send(&mut app, profiles::Message::Include(Domain::Panel, true));
+    let mut native = check(&mut app, Size::new(820., 600.));
+    crate::test_env::native_worker(store.fixture_root().unwrap(), true);
+    native_click(&mut app, &mut native, "looks-islands-off");
     let panel = PanelDraft::load(&store, PanelKind::Panel).unwrap();
-    assert_eq!(panel.anchor().known(), Some(&Anchor::Left));
+    assert_eq!(
+        panel.anchor().known(),
+        Some(&Anchor::Left),
+        "The first Apply must complete through the worker: {:?}",
+        app.profiles.notice
+    );
     assert_eq!(islands(&store), Some(false));
     looks_send(&mut app, profiles::Message::Undo);
     assert_eq!(islands(&store), Some(true));
@@ -1057,12 +1810,68 @@ fn spine_offers_to_turn_off_islands_and_apply() {
     );
 }
 
-/// A look whose picture isn't installed says so on its tile, and its
-/// review offers Get the pictures, the job Wallpaper's Get more pictures
-/// runs. Once the pictures are there, the look plans with its picture.
 #[test]
-fn looks_without_their_picture_offer_to_get_the_pictures() {
-    let name = "looks_without_their_picture_offer_to_get_the_pictures";
+fn looks_saved_picture_has_one_warning_with_both_recovery_actions() {
+    use crate::desktop::profiles::{ProfileLibrary, preset};
+    use crate::desktop::wallpaper::{bundled_dir, bundled_path};
+    if desktop_test_child(
+        "looks_saved_picture_has_one_warning_with_both_recovery_actions",
+        DesktopEnv {
+            app_config: true,
+            fixture: true,
+            ..Default::default()
+        },
+    ) {
+        return;
+    }
+    let root = isolated_root();
+    let mut app = looks_desktop(&root);
+    let store = app.profiles.store().unwrap().clone();
+    let mut look = preset("calm").unwrap().profile;
+    look.name = "My saved look".into();
+    let picture = crate::settings::view::profiles::bundled_name(&look).unwrap();
+    let path = bundled_path(&bundled_dir(&store), picture);
+    let data = std::fs::read(&path).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    let library = ProfileLibrary::new(&store);
+    let id = library.create(&look).unwrap();
+    app.profiles.refresh();
+    looks_send(
+        &mut app,
+        profiles::Message::Select(profiles::Selection::Saved(id.clone())),
+    );
+    looks_send(&mut app, profiles::Message::Include(Domain::Dock, false));
+    let size = Size::new(820., 600.);
+    send_settings(&mut app, Message::Resized(size));
+    let mut native = crate::native_test::Native::new(Size::new(size.width, size.height - 48.));
+    let viewport = native.bounds(app.settings_view(), "settings-viewport");
+    for action in ["look-get-pictures", "look-leave-out-wallpaper"] {
+        let rect = native.bounds(app.settings_view(), action);
+        assert!(rect.y >= viewport.y && rect.y + rect.height <= viewport.y + viewport.height);
+    }
+    assert!(!app.profiles.can_apply());
+    looks_capture(&app, &mut native, "saved-picture");
+    std::fs::write(path, data).unwrap();
+    send_settings(
+        &mut app,
+        Message::CommandDone("Built-in pictures checked".into(), Ok(())),
+    );
+    looks_drive(&mut app);
+    assert!(app.profiles.can_apply(), "{:?}", app.profiles.notice);
+    assert!(!app.profiles.included(Domain::Dock));
+    assert_eq!(app.profiles.selection(), &profiles::Selection::Saved(id));
+    assert!(
+        native
+            .try_bounds(app.settings_view(), "look-get-pictures")
+            .is_none()
+    );
+}
+
+/// A look whose picture isn't installed says so on its tile, and its
+/// review offers to check again. Once the artwork is there the look uses it.
+#[test]
+fn looks_without_their_picture_offer_to_check_again() {
+    let name = "looks_without_their_picture_offer_to_check_again";
     if desktop_test_child(
         name,
         DesktopEnv {
@@ -1101,8 +1910,8 @@ fn looks_without_their_picture_offer_to_get_the_pictures() {
     );
     let button = native_reveal(&app, &mut native, "look-get-pictures");
     assert!(
-        native
-            .text_all(app.settings_view(), "Reinstall Halcyon to restore them.")
+        !native
+            .text_all(app.settings_view(), "Check again")
             .is_empty()
     );
     let mut sent = Vec::new();
@@ -1120,11 +1929,12 @@ fn looks_without_their_picture_offer_to_get_the_pictures() {
         );
     }
     assert!(
-        matches!(sent.as_slice(), [Message::GetPictures]),
+        matches!(sent.as_slice(), [Message::CheckPictures]),
         "{sent:?}"
     );
     looks_capture(&app, &mut native, "looks-get-the-pictures");
-    // What the job leaves behind: Halcyon's pictures, then its result.
+    looks_send(&mut app, profiles::Message::Include(Domain::Panel, false));
+    // The package supplies the pictures before the next check.
     let store = app.desktop.store().unwrap().clone();
     let bundled = crate::desktop::wallpaper::bundled_dir(&store);
     std::fs::create_dir_all(&bundled).unwrap();
@@ -1139,10 +1949,14 @@ fn looks_without_their_picture_offer_to_get_the_pictures() {
     }
     send_settings(
         &mut app,
-        Message::CommandDone("Bundled wallpapers reinstalled".into(), Ok(())),
+        Message::CommandDone("Built-in pictures checked".into(), Ok(())),
     );
     looks_drive(&mut app);
     assert!(!app.profiles.picture_missing("calm"));
+    assert!(
+        !app.profiles.included(Domain::Panel),
+        "getting a picture reselected the panel"
+    );
     assert_eq!(
         app.profiles.selection(),
         &profiles::Selection::Preset("calm")
@@ -1159,6 +1973,64 @@ fn looks_without_their_picture_offer_to_get_the_pictures() {
             .try_bounds(app.settings_view(), "look-get-pictures")
             .is_none()
     );
+}
+
+#[test]
+fn looks_picture_repair_keeps_the_chosen_layout_and_review_history() {
+    if desktop_test_child(
+        "looks_picture_repair_keeps_the_chosen_layout_and_review_history",
+        DesktopEnv {
+            app_config: true,
+            fixture: true,
+            ..Default::default()
+        },
+    ) {
+        return;
+    }
+    use crate::desktop::{profiles::SIGNATURE, wallpaper};
+    use profiles::Message as Edit;
+    let root = isolated_root();
+    let mut app = open_isolated_editor(&root);
+    send_settings(&mut app, Message::Page(Page::DesktopProfiles));
+    looks_drive(&mut app);
+    looks_select(&mut app, SIGNATURE);
+    assert!(app.profiles.picture_missing(SIGNATURE));
+    looks_send(&mut app, Edit::SignatureLayout(Some([1440., 800.])));
+    looks_send(&mut app, Edit::Include(Domain::Dock, false));
+    let before = app.profiles.selected_domains();
+    let arrangement = app
+        .profiles
+        .profile()
+        .unwrap()
+        .widget_layout
+        .clone()
+        .unwrap();
+    let store = app.desktop.store().unwrap().clone();
+    let pictures = wallpaper::bundled_dir(&store);
+    std::fs::create_dir_all(&pictures).unwrap();
+    let installed = wallpaper::bundled_path(&pictures, SIGNATURE);
+    std::fs::copy(
+        wallpaper::bundled_path(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/wallpapers"),
+            SIGNATURE,
+        ),
+        &installed,
+    )
+    .unwrap();
+    app.profiles.refit(&app.config);
+    looks_drive(&mut app);
+    assert!(!app.profiles.picture_missing(SIGNATURE));
+    let mut expected = before;
+    expected.insert(Domain::Wallpaper);
+    assert_eq!(app.profiles.selected_domains(), expected);
+    assert_eq!(
+        app.profiles.profile().unwrap().widget_layout.as_ref(),
+        Some(&arrangement)
+    );
+    assert!(app.profiles.undo_step());
+    assert!(app.profiles.included(Domain::Dock));
+    assert!(app.profiles.signature_selected());
+    assert!(app.profiles.selected_domains().contains(&Domain::Wallpaper));
 }
 
 /// Carry the native widget cache across pages containing repeated previews.

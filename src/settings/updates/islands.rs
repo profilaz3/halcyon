@@ -53,6 +53,7 @@ pub(super) fn update(settings: &mut Settings, value: Message) -> Task<SettingsMe
     match value {
         Message::Enable
             if !state.busy()
+                && !settings.installation_busy
                 && can_enable(&settings.desktop.islands.installation)
                 && settings
                     .updates
@@ -71,6 +72,7 @@ pub(super) fn update(settings: &mut Settings, value: Message) -> Task<SettingsMe
         }
         Message::Disable
             if !state.busy()
+                && !settings.installation_busy
                 && can_disable(&settings.desktop.islands.installation)
                 && settings
                     .updates
@@ -92,6 +94,12 @@ pub(super) fn update(settings: &mut Settings, value: Message) -> Task<SettingsMe
             if let Some(failure) = &result.failure {
                 failure.count("islands");
             }
+            let chose_standard = state.phase == Phase::Disabling
+                && result.failure.is_none()
+                && matches!(
+                    result.observed,
+                    Some(Installation::Installed { enabled: false, .. })
+                );
             state.phase = match result.failure {
                 Some(failure) if state.phase == Phase::Disabling => Phase::DisableFailed(failure),
                 Some(failure) => Phase::Failed(failure),
@@ -99,6 +107,11 @@ pub(super) fn update(settings: &mut Settings, value: Message) -> Task<SettingsMe
             };
             if let Some(installation) = result.observed {
                 settings.desktop.islands.installation = installation;
+            }
+            // A deliberate switch back is also a choice to keep the standard
+            // panel. Don't offer to re-enable it on every visit to Home.
+            if chose_standard && !settings.config.islands_offer_dismissed {
+                settings.save(serde_json::json!({"islands_offer_dismissed": true}));
             }
             return refresh_installation(settings);
         }
@@ -111,10 +124,9 @@ pub(super) fn update(settings: &mut Settings, value: Message) -> Task<SettingsMe
     Task::none()
 }
 fn refresh_installation(settings: &mut Settings) -> Task<SettingsMessage> {
-    Task::batch([
-        settings.handle(SettingsMessage::RecheckInstallation),
-        settings.update_updates(super::Message::Inspect),
-    ])
+    // RefreshInstallation already starts package inspection. A second
+    // Inspect would invalidate the first result and duplicate the probe.
+    settings.handle(SettingsMessage::RecheckInstallation)
 }
 pub fn can_enable(installation: &Installation) -> bool {
     let Installation::Installed {
@@ -540,6 +552,65 @@ mod tests {
             Some(Failure::InstallationChanged)
         );
     }
+    #[test]
+    fn only_a_confirmed_switch_off_dismisses_the_home_offer() {
+        use super::super::tests::{apt, isolated_ui};
+        use crate::{config::Config, settings::Page};
+        use cosmic::{Application, app::Core};
+        if isolated_ui(
+            "settings::updates::islands::tests::only_a_confirmed_switch_off_dismisses_the_home_offer",
+        ) {
+            return;
+        }
+        let (mut app, init) = Settings::init(Core::default(), Page::Home);
+        drop(init);
+        let observed = |on| Installation::Installed {
+            provenance: Provenance::Package,
+            enabled: on,
+            compatible: on.then_some(true),
+            status: Some(if on {
+                CompatibilityStatus::Ready
+            } else {
+                CompatibilityStatus::Disabled
+            }),
+            diagnostics: String::new(),
+        };
+        app.desktop.islands.installation = observed(true);
+        let start = |app: &mut Settings| {
+            app.updates.identity = Some(apt());
+            app.installation_busy = false;
+            drop(update(app, Message::Disable));
+            assert_eq!(app.updates.islands.phase, Phase::Disabling);
+            drop(app.handle(SettingsMessage::RefreshInstallation));
+            assert!(!app.installation_busy);
+            app.updates.islands.generation
+        };
+        let path = Config::path().unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        let previous = start(&mut app);
+        drop(update(
+            &mut app,
+            Message::Enabled(previous, Failure::Activation.into()),
+        ));
+        assert!(!Config::load().islands_offer_dismissed);
+        let current = start(&mut app);
+        let completed = |generation| {
+            Message::Enabled(
+                generation,
+                Activation {
+                    observed: Some(observed(false)),
+                    failure: None,
+                },
+            )
+        };
+        drop(update(&mut app, completed(previous)));
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+        drop(update(&mut app, completed(current)));
+        assert!(Config::load().islands_offer_dismissed);
+        assert!(app.config.islands_offer_dismissed);
+        assert!(app.installation_busy);
+    }
+
     #[test]
     fn activation_requires_disabled_package_and_defers_unknown_measurement_to_helper() {
         for provenance in [Provenance::Package, Provenance::Manual] {

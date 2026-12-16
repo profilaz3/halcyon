@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 import hashlib
 import os
 from pathlib import Path
+import runpy
 import shutil
 import subprocess
 import sys
@@ -98,12 +99,13 @@ def files(binary, prefix, google_client):
         ])
     for name in ('calendar-sync.py', 'project-status.py'):
         out.append((prefix / 'lib' / PACKAGE / name, (SOURCE / 'scripts' / name).read_bytes(), 0o755))
-    for wallpaper in sorted((SOURCE / 'assets/wallpapers').glob('*.jpg')):
-        out.append((share / 'backgrounds/halcyon' / wallpaper.name, wallpaper.read_bytes(), 0o644))
-    # Ridge's prepared PNG must match the embedded depth reference, just as in
-    # the Debian package. Do not convert or omit it in a source installation.
-    ridge = SOURCE / 'assets/wallpapers/halcyon-ridge.png'
-    out.append((share / 'backgrounds/halcyon' / ridge.name, ridge.read_bytes(), 0o644))
+    # Read every required picture before replacing the previous installation.
+    pictures = runpy.run_path(str(SOURCE / 'scripts/desktop-cards'))['BUNDLED']
+    for name in sorted(pictures.values()):
+        data = (SOURCE / 'assets/wallpapers' / name).read_bytes()
+        if not data:
+            raise ValueError(f'Empty built-in wallpaper: {name}')
+        out.append((share / 'backgrounds/halcyon' / name, data, 0o644))
     for size in ICON_SIZES:
         icon = SOURCE / 'packaging/icons' / str(size) / f'{APP_ID}.png'
         out.append((share / f'icons/hicolor/{size}x{size}/apps' / f'{APP_ID}.png', icon.read_bytes(), 0o644))

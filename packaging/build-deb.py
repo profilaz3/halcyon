@@ -10,6 +10,7 @@ import math
 import os
 from pathlib import Path
 import re
+import runpy
 import shutil
 import subprocess
 import sys
@@ -94,7 +95,7 @@ def dependencies(binary, scratch, islands=None, dock=None):
 
 
 def default_wallpapers():
-    for path in (REPO / "assets/wallpapers-jpg", REPO / "assets/wallpapers"):
+    for path in (REPO / "assets/wallpapers", REPO / "assets/wallpapers-jpg"):
         if any(path.glob("*.jpg")):
             return path
     return REPO / "assets/wallpapers-jpg"
@@ -111,6 +112,14 @@ def dock_applet(binary, override, required):
 
 def stage_application(root, binary, wallpapers, google_client, package, magnifying_dock=None):
     """Shared application payload; native package backends own dependencies and enrollment."""
+    # Both native packages must include the art referenced by the embedded
+    # catalog, even when the builder supplies a different JPEG directory.
+    art = REPO / "assets/wallpapers"
+    ridge = art / "halcyon-ridge.png"
+    required = set(runpy.run_path(str(REPO / "scripts/desktop-cards"))["BUNDLED"].values())
+    present = {p.name for p in [*wallpapers, ridge] if p.is_file() and p.stat().st_size}
+    if missing := required - present:
+        raise ValueError("Missing or empty built-in wallpapers: " + ", ".join(sorted(missing)))
     usr = root / "usr"
     install(binary, usr / "bin/halcyon", 0o755)
     install(REPO / "scripts/desktop-cards", usr / "bin/halcyon-ctl", 0o755)
@@ -124,7 +133,7 @@ def stage_application(root, binary, wallpapers, google_client, package, magnifyi
             usr / "share" / PACKAGE / "google-calendar-setup.html")
     if google_client:
         install(google_client, usr / "share" / PACKAGE / "google-calendar-client.json")
-    install(REPO / "assets/wallpapers/halcyon-ridge.png", usr / "share/backgrounds/halcyon/halcyon-ridge.png")
+    install(ridge, usr / "share/backgrounds/halcyon/halcyon-ridge.png")
     for wallpaper in wallpapers:
         install(wallpaper, usr / "share/backgrounds/halcyon" / wallpaper.name)
     install(REPO / "packaging/systemd/halcyon.service",
@@ -239,7 +248,7 @@ def build(args):
             " Halcyon puts widgets on your COSMIC desktop and gives the whole\n"
             " desktop a coordinated look: wallpaper, colors, windows, dock and panel.\n"
             " .\n"
-            " Choose six starter looks and thirteen widget styles. Widgets include\n"
+            " Choose a desktop theme or a widget style. Widgets include\n"
             " clock, date, weather, system monitor, calendar, projects, music, notes\n"
             " and a focus timer. Changes can be undone, and your applets, their order\n"
             " and your panel position stay yours.\n"
@@ -280,7 +289,7 @@ def main():
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--google-client", type=Path)
     parser.add_argument("--wallpapers", type=Path,
-                        help="directory of <name>.jpg files (default: assets/wallpapers-jpg)")
+                        help="directory of <name>.jpg files (default: assets/wallpapers)")
     parser.add_argument("--magnifying-dock", type=Path)
     parser.add_argument("--islands-binary", type=Path)
     parser.add_argument("--islands-manifest", type=Path)

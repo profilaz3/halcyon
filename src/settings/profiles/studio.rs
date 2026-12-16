@@ -1152,7 +1152,7 @@ impl ProfilesEditor {
                             .collect();
                         let plan =
                             profiles::plan(store, &self.installed, &choice.profile, &selected);
-                        choice.preview = Some(preview(store, Some(&plan)));
+                        choice.preview = Some(preview(store, Some(&plan), false));
                     }
                 }
             }

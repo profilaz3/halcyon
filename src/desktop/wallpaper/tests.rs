@@ -962,6 +962,33 @@ fn unsupported_display_list_is_not_previewed_as_shared() {
 }
 
 #[test]
+fn older_bundled_pictures_are_usable_without_replacing_them() {
+    let fixture = Fixture::new("legacy-pictures");
+    let dir = fixture.0.join("pictures/Desktop Cards");
+    fs::create_dir_all(&dir).unwrap();
+    let small = dir.join("teal-1080p.png");
+    let large = dir.join("teal-4k.png");
+    let packaged = dir.join("teal.jpg");
+    fs::write(&small, b"smaller").unwrap();
+    assert_eq!(bundled_path(&dir, "teal"), small);
+    fs::write(&large, b"larger").unwrap();
+    assert_eq!(bundled_path(&dir, "teal"), large);
+    assert!(bundled_present(&dir, "teal"));
+    fs::write(&packaged, b"").unwrap();
+    assert_eq!(bundled_path(&dir, "teal"), large);
+    fs::write(&large, b"").unwrap();
+    assert_eq!(bundled_path(&dir, "teal"), small);
+    fs::write(&large, b"larger").unwrap();
+    fs::write(&packaged, b"current").unwrap();
+    assert_eq!(bundled_path(&dir, "teal"), packaged);
+    for picture in [&small, &large, &packaged] {
+        assert_eq!(classify(picture, &dir, &[]), Class::Bundled("teal"));
+    }
+    assert_eq!(fs::read(&small).unwrap(), b"smaller");
+    assert_eq!(fs::read(&large).unwrap(), b"larger");
+}
+
+#[test]
 fn bundled_preview_ink_agrees_with_the_installed_wallpapers() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/wallpapers");
     let mut differences = Vec::new();

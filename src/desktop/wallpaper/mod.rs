@@ -637,8 +637,9 @@ pub fn bundled_dir(store: &DesktopStore) -> PathBuf {
         None => crate::paths::backgrounds().unwrap_or_default(),
     }
 }
-/// Path to a bundled wallpaper. Ridge ships as PNG and the rest as JPEG.
-pub fn bundled_path(dir: &Path, name: &str) -> PathBuf {
+/// Ridge ships as PNG and the rest as JPEG. Keep classification independent
+/// of which files happen to exist today.
+fn packaged_path(dir: &Path, name: &str) -> PathBuf {
     dir.join(format!(
         "{name}.{}",
         if name == "halcyon-ridge" {
@@ -647,6 +648,31 @@ pub fn bundled_path(dir: &Path, name: &str) -> PathBuf {
             "jpg"
         }
     ))
+}
+fn picture_present(path: &Path) -> bool {
+    path.metadata()
+        .is_ok_and(|file| file.is_file() && file.len() > 0)
+}
+
+/// Before the rename, the installer placed the pictures under Desktop Cards
+/// with resolution suffixes. Never replace or rename a person's old files.
+pub fn bundled_path(dir: &Path, name: &str) -> PathBuf {
+    let path = packaged_path(dir, name);
+    if dir.ends_with("Desktop Cards") && !picture_present(&path) {
+        for size in ["4k", "1080p"] {
+            let old = dir.join(format!("{name}-{size}.png"));
+            if picture_present(&old) {
+                return old;
+            }
+        }
+    }
+    path
+}
+
+/// A zero-length file left by an interrupted install isn't a usable choice.
+/// Full decoding stays with the bounded preview and application workers.
+pub fn bundled_present(dir: &Path, name: &str) -> bool {
+    picture_present(&bundled_path(dir, name))
 }
 /// Identify a bundled wallpaper from its path before the rename.
 /// `Desktop Cards/<name>-4k.png` or `-1080p.png` in the Pictures folder.
@@ -743,7 +769,7 @@ pub enum Class {
 /// escaping symlink; otherwise Personal.
 pub fn classify(path: &Path, bundled_dir: &Path, dirs: &[PathBuf]) -> Class {
     for (name, _) in BUNDLED {
-        if path == bundled_path(bundled_dir, name) {
+        if path == packaged_path(bundled_dir, name) {
             return Class::Bundled(name);
         }
     }
