@@ -335,8 +335,8 @@ def pages(signed, inputs, public, out):
             '<h2>Retained release packages, corresponding source and reviewed evidence</h2><ul>'
             +''.join(links)+'</ul></html>')
     (out/'index.html').write_text(page)
-    # DNF metadata is signed and reviewed before release. Renewing APT must
-    # retain those exact immutable RPM bytes in the same atomic Pages deploy.
+    # APT renewal must preserve the reviewed DNF metadata and verify the exact
+    # RPM bytes, including the GitHub Release assets used by version 3.
     import importlib.util
     spec = importlib.util.spec_from_file_location('halcyon_rpm_distribution', ROOT/'scripts/rpm/distribution.py')
     rpm = importlib.util.module_from_spec(spec)

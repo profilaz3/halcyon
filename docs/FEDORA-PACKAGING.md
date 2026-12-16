@@ -39,7 +39,7 @@ the shared DEB payload staging functions without converting a DEB. Product
 version must match Cargo; native epoch/version/release remains separate.
 
 Each Fedora startup policy binds its platform and native ELF. Fedora 43 supports
-COSMIC 1.10 and 1.11; Fedora 44 supports COSMIC 1.11.
+COSMIC 1.10 and 1.11. Fedora 44 supports COSMIC 1.11 and 1.12.
 Debian qualification is not reused. RPM database changes still invalidate
 admission; SQLite reader bookkeeping does not. Unrelated multilib packages and
 retained older kernels do not hide otherwise unambiguous COSMIC measurements.
@@ -55,8 +55,22 @@ corresponding source and acceptance evidence. `scripts/rpm/distribution.py`
 verifies those bindings, the package signature and the repository signature
 against the approved archive key. The approved distribution pins this immutable
 repository archive. APT and DNF are deployed together, so daily APT renewal
-preserves both reviewed RPM repositories. Version-2 reviews require both Fedora
-targets; historical version-1 reviews retain their original Fedora 43 contract.
+preserves both reviewed RPM repositories. Version 1 covers Fedora 43. Versions 2
+and 3 require both Fedora targets.
+
+For a version-3 review, run `prepare-repository.py` with `--github-release` for
+each target. Keep the signed RPMs in the repository archive and publish identical
+copies as individual assets under the matching `v<version>` GitHub Release.
+Use the version-2 review structure with `version` set to `3`. The signed primary
+index points to those release assets. The DNF source URL and key stay the same.
+
+Before deployment, staging checks the primary index against the signed
+`repomd.xml`, verifies the exact release URL, architecture, version, size and
+hash, then downloads both assets and checks them against the archive. Only after
+these checks does it omit the duplicate RPMs from Pages. A missing asset blocks
+deployment. Older reviews still serve packages directly from Pages. Test the
+new metadata with `dnf repoquery --location` and verify a signed download on
+each target before changing the active feed.
 
 For key rotation, deliver overlapping old/new public keys through a package
 signed by the old key before changing the repository signer. Enrollment replaces

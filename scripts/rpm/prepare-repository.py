@@ -46,7 +46,17 @@ def prepare(args):
         run(['rpmkeys','--dbpath',db,'--import',str(public)])
         verified=run(['rpmkeys','--dbpath',db,'--checksig',str(package)])
         if 'signatures OK' not in verified:raise ValueError('Package signature was not verified')
-    run(['createrepo_c','--checksum','sha256',str(destination)])
+    metadata_args = ['createrepo_c', '--checksum', 'sha256']
+    if args.github_release:
+        from distribution import release_base, verify_release_location
+        base = release_base(identity[1])
+        if package.name != f'{PACKAGE}-{identity[1]}-1.fc{args.fedora}.x86_64.rpm':
+            raise ValueError('Release download name must match the signed RPM')
+        metadata_args += ['--no-database', '--general-compress-type', 'gz', '--baseurl', base]
+    run([*metadata_args, str(destination)])
+    if args.github_release:
+        verify_release_location(destination, identity[1], args.fedora, package.name,
+                                dict(sha256=digest(package), bytes=package.stat().st_size))
     metadata=destination/'repodata/repomd.xml'
     run(['gpg','--homedir',str(args.gnupg_home),'--batch','--yes','--local-user',args.fingerprint,
          '--armor','--detach-sign','--output',str(metadata)+'.asc',str(metadata)])
@@ -58,6 +68,8 @@ def prepare(args):
            'signing_fingerprint':args.fingerprint,'artifacts':{str(p.relative_to(args.out)):digest(p)
              for p in sorted(args.out.rglob('*')) if p.is_file()},
            'release_gate':'held; corresponding source and final native acceptance required'}
+    if args.github_release:
+        proof['package_base_url'] = base
     (args.out/'candidate-manifest.json').write_text(json.dumps(proof,indent=2)+'\n')
     return proof
 
@@ -66,5 +78,7 @@ if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     for name in ('package','public-key','gnupg-home','out'):p.add_argument('--'+name,type=Path,required=True)
     p.add_argument('--fingerprint',required=True);p.add_argument('--fedora',default='43')
+    p.add_argument('--github-release', action='store_true',
+                   help='Point DNF at the matching GitHub release asset for a version-3 repository review')
     try:print(json.dumps(prepare(p.parse_args()),indent=2))
     except (OSError,ValueError,subprocess.SubprocessError) as e:p.exit(1,f'prepare-repository: {e}\n')

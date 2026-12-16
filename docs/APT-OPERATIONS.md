@@ -112,14 +112,21 @@ rejects deletion/replacement or unreviewed extra packages, and checks the comple
 unsigned inventory. Expired Release metadata can be retained for byte-preserving
 renewal; it is not served as a valid update by disabling expiry checks.
 
-The signed APT and DNF site has a **900,000,000-byte limit** for the 0.8.5 release.
+The signed APT and DNF site has a **900,000,000-byte limit**.
 This reserves at least 100,000,000 bytes under the GitHub Pages 1 GB cap. Preparation
 checks the unsigned APT archive with headroom. Final packaging counts the entire
-site, including the signed RPM repository, before deployment. Large corresponding-source
+site, including the signed DNF metadata, before deployment. Large corresponding-source
 and evidence assets remain on their immutable GitHub release URLs with hashes and
-visible links; no guest image/sysroot is copied to Pages. GitHub Pages also has a
-100 GB/month soft bandwidth limit. Monitor actual usage; if retention/traffic
-outgrows hosting, migrate deliberately rather than silently pruning rollback data.
+visible links. Guest images and sysroots stay off Pages.
+
+With a [version-3 RPM review](FEDORA-PACKAGING.md#build-and-signing), DNF fetches
+packages from the matching GitHub Release. Staging verifies the signed archive,
+metadata and exact downloadable RPMs on every deployment, including APT renewal.
+A missing or changed asset stops staging. Keep these release assets available.
+Versions 1 and 2 still copy their signed packages to Pages.
+
+GitHub Pages also has a 100 GB/month soft bandwidth limit. Monitor actual usage.
+If retention or traffic outgrows hosting, plan a migration and keep rollback data.
 [GitHub Pages limits](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits).
 
 CI artifacts are short-lived transport between jobs only. Product/bootstrap inputs
