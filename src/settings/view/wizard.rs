@@ -350,6 +350,10 @@ impl Settings {
         sheet - 2. * f32::from(inner)
     }
 
+    fn compact_theme_picker(&self) -> bool {
+        self.wizard_inner_height() < 465.
+    }
+
     fn wizard_card_width(&self) -> f32 {
         // Match the welcome illustration on a roomy desktop. At laptop
         // sizes retain space for the existing three- and four-column grid.
@@ -406,63 +410,90 @@ impl Settings {
             Screen::Done => self.wizard_done(wizard),
             Screen::Welcome => cosmic::iced::widget::space().into(),
         };
-        let mut parts = vec![
-            row::with_children(vec![
-                container(words(
-                    if step == Screen::Done && wizard.undone {
-                        "Setup undone".to_string()
-                    } else if step == Screen::Done {
-                        "Setup finished".to_string()
-                    } else {
-                        format!("Step {} of 4", step.index().min(4))
-                    },
-                    13.,
-                    LAVENDER,
-                ))
-                .id(cosmic::widget::Id::new("wizard-progress"))
-                .width(Length::Fill)
+        let compact_theme = step == Screen::Look && self.compact_theme_picker();
+        let title = heading(
+            match step {
+                Screen::Look => "Choose a theme",
+                Screen::Bars => "Dock and panel",
+                Screen::Widgets | Screen::Arrange | Screen::Weather => "Your widgets",
+                Screen::Ready => "Review",
+                Screen::Done if wizard.undone => "Your desktop is back as it was",
+                Screen::Done => "Your desktop is ready",
+                Screen::Welcome => "Welcome",
+            },
+            if compact_theme { 22. } else { 26. },
+        );
+        let progress = container(words(
+            if step == Screen::Done && wizard.undone {
+                "Setup undone".to_string()
+            } else if step == Screen::Done {
+                "Setup finished".to_string()
+            } else {
+                format!("Step {} of 4", step.index().min(4))
+            },
+            13.,
+            LAVENDER,
+        ))
+        .id(cosmic::widget::Id::new("wizard-progress"));
+        let mut parts = if compact_theme {
+            vec![
+                row::with_children(vec![
+                    container(title).width(Length::Fill).into(),
+                    progress.into(),
+                    first_impression::progress(step),
+                ])
+                .align_y(Alignment::Center)
+                .spacing(14)
                 .into(),
-                first_impression::progress(step),
-            ])
-            .align_y(Alignment::Center)
-            .into(),
-            heading(
-                match step {
-                    Screen::Look => "Pick a look",
-                    Screen::Bars => "Dock and panel",
-                    Screen::Widgets | Screen::Arrange | Screen::Weather => "Your widgets",
-                    Screen::Ready => "Review",
-                    Screen::Done if wizard.undone => "Your desktop is back as it was",
-                    Screen::Done => "Your desktop is ready",
-                    Screen::Welcome => "Welcome",
-                },
-                26.,
-            ),
-            words(
-                match step {
-                    Screen::Look => "Start with your desktop or customize a preset.",
-                    Screen::Bars => {
-                        "Changes to the dock and panel take effect when you finish setup."
-                    }
-                    Screen::Widgets | Screen::Arrange | Screen::Weather
-                        if wizard.widgets.signature =>
-                    {
-                        "Turn off the theme layout to choose your own widgets."
-                    }
-                    Screen::Arrange => "Drag widgets or use the arrows to change their order.",
-                    Screen::Widgets | Screen::Weather => {
-                        "Choose widgets, then use Order to rearrange them."
-                    }
-                    Screen::Ready => "You can undo this setup after applying it.",
-                    Screen::Done if wizard.undone => {
-                        "Your choices are saved. Edit them now or come back later."
-                    }
-                    Screen::Done => "Undo setup restores your previous desktop.",
-                    Screen::Welcome => "Make yourself at home.",
-                },
-                14.,
-                SOFT,
-            ),
+            ]
+        } else {
+            vec![
+                row::with_children(vec![
+                    progress.width(Length::Fill).into(),
+                    first_impression::progress(step),
+                ])
+                .align_y(Alignment::Center)
+                .into(),
+                title,
+                words(
+                    match step {
+                        Screen::Look
+                            if wizard.arrangement().is_some()
+                                && !wizard.offers_signature_layout() =>
+                        {
+                            "This screen fits the colors and wallpaper. Choose your own widgets next."
+                        }
+                        Screen::Look if wizard.arrangement().is_some() => {
+                            "Match cover includes the pictured widgets, dock and panel. Adjust them in the next steps."
+                        }
+                        Screen::Look => {
+                            "Pick colors and a wallpaper. You can also use the layout in the picture."
+                        }
+                        Screen::Bars => {
+                            "Changes to the dock and panel take effect when you finish setup."
+                        }
+                        Screen::Widgets | Screen::Arrange | Screen::Weather
+                            if wizard.widgets.signature =>
+                        {
+                            "Turn off the theme layout to choose your own widgets."
+                        }
+                        Screen::Arrange => "Drag widgets or use the arrows to change their order.",
+                        Screen::Widgets | Screen::Weather => {
+                            "Choose widgets, then use Order to rearrange them."
+                        }
+                        Screen::Ready => "You can undo this setup after applying it.",
+                        Screen::Done if wizard.undone => {
+                            "Your choices are saved. Edit them now or come back later."
+                        }
+                        Screen::Done => "Undo setup restores your previous desktop.",
+                        Screen::Welcome => "Make yourself at home.",
+                    },
+                    14.,
+                    SOFT,
+                ),
+            ]
+        };
+        parts.extend([
             cosmic::iced::widget::space().height(6.).into(),
             scrollable(container(body).width(Length::Fill).padding([
                 0,
@@ -474,10 +505,10 @@ impl Settings {
                 },
                 0,
             ]))
-                .id(cosmic::widget::Id::new("wizard-body"))
-                .height(Length::Fill)
-                .into(),
-        ];
+            .id(cosmic::widget::Id::new("wizard-body"))
+            .height(Length::Fill)
+            .into(),
+        ]);
         // The reason a step cannot apply stays beside its action, outside the
         // scrollable preview. Give the person a way to correct it, keeping the draft.
         // On Choose widgets, Next stays disabled until the widgets fit;
@@ -611,16 +642,7 @@ impl Settings {
                 .width(Length::FillPortion(2))
                 .into(),
                 if step == Screen::Look {
-                    let selection = self
-                        .profiles
-                        .presets()
-                        .iter()
-                        .find(|p| Some(p.id) == wizard.look)
-                        .map_or("My current desktop", |p| p.profile.name.as_str());
-                    container(words(format!("Selected · {selection}"), 13., SOFT))
-                        .padding([0, 14])
-                        .id("wizard-selected-look")
-                        .into()
+                    self.wizard_theme_options(wizard)
                 } else {
                     cosmic::widget::space().width(0).into()
                 },
@@ -651,11 +673,47 @@ impl Settings {
             .into()
     }
 
+    fn wizard_theme_options<'a>(&'a self, wizard: &'a Wizard) -> Element<'a, Message> {
+        let options = if wizard.offers_signature_layout() {
+            let matching = wizard.uses_cover_bars() && wizard.widgets.signature;
+            let keeping = !wizard.uses_cover_bars() && !wizard.widgets.signature;
+            picker(
+                vec![
+                    (
+                        "Keep my layout",
+                        keeping,
+                        Some(go(Step::MatchTheme(false))),
+                        "wizard-layout-keep".into(),
+                    ),
+                    (
+                        "Match cover",
+                        matching,
+                        Some(go(Step::MatchTheme(true))),
+                        "wizard-layout-match".into(),
+                    ),
+                ],
+                self.settings_accent(),
+            )
+        } else {
+            let selection = self
+                .profiles
+                .presets()
+                .iter()
+                .find(|p| Some(p.id) == wizard.look)
+                .map_or("My current desktop", |p| p.profile.name.as_str());
+            words(format!("Selected · {selection}"), 13., SOFT)
+        };
+        container(options)
+            .padding([0, 14])
+            .id("wizard-selected-look")
+            .into()
+    }
+
     fn wizard_current_thumbnail<'a>(&'a self, height: f32) -> Element<'a, Message> {
         match self.profiles.home_image() {
             Some(handle) => super::gallery::cover(handle.clone(), Length::Fill, height, 7.),
             None => fill_box(
-                container(words("Your wallpaper", 12., SOFT))
+                container(icon::from_name("video-display-symbolic").size(32).icon())
                     .width(Length::Fill)
                     .height(height)
                     .center_x(Length::Fill)
@@ -672,62 +730,73 @@ impl Settings {
 
     fn wizard_looks<'a>(&'a self, wizard: &'a Wizard) -> Element<'a, Message> {
         use crate::desktop::profiles::STARTER_THEMES;
-        const SETUPS: [&str; 3] = ["halcyon", "calm", "evening"];
         let presets = self.profiles.presets();
-        let find = |id: &&'static str| presets.iter().find(|preset| preset.id == *id);
         let width = self.wizard_inner_width();
-        // Four columns keep both groups on full rows, across laptop and desktop sizes.
-        // Keep each button in one Grid so a resize never moves its Iced state between parents.
-        let columns = ((width + 10.) / 170.).floor().clamp(1., 4.) as usize;
-        let card_width = (width - (columns - 1) as f32 * 10.) / columns as f32;
-        let small = card_width < 214.;
-        let thumb_height = ((card_width - 14.) * 9. / 16.)
-            .min((self.window.height - 446.) * 0.5)
-            .clamp(50., 144.);
-        let tile = |preset: Option<&'a Preset>| -> Element<'a, Message> {
+        let gap = if self.window.height < 620. { 6. } else { 10. };
+        // My desktop and all fourteen complete themes share one grid. Reserve
+        // the heading and footer first, including on a short laptop screen.
+        let columns = if width < 630. { 4 } else { 5 };
+        let rows = (STARTER_THEMES.len() + 1).div_ceil(columns) as f32;
+        let tile_width = (width + gap) / columns as f32 - gap;
+        let (chrome, caption, padding) = if self.compact_theme_picker() {
+            (90., 27., 3)
+        } else {
+            (142., 35., 4)
+        };
+        let row_height = (self.wizard_inner_height() - chrome + gap) / rows - gap;
+        let cover_height = ((tile_width - 2. * f32::from(padding)) * 9. / 16.)
+            .min(row_height - caption)
+            .clamp(41., 130.);
+        let setup_columns = ((width + gap) / 170.).floor().clamp(1., 4.) as usize;
+        let setup_height = ((width + gap) / setup_columns as f32 - gap - 8.) * 9. / 16.;
+
+        let tile = |preset: Option<&'a Preset>, full: bool| -> Element<'a, Message> {
+            let height = if full { cover_height } else { setup_height };
             let selected = wizard.look == preset.map(|p| p.id);
             let (id, name, description, picture, action) = match preset {
                 Some(p) => (
                     p.id,
                     p.profile.name.as_str(),
-                    first_impression::caption(p.id),
-                    self.preset_thumbnail(p, thumb_height),
+                    if self.profiles.picture_missing(p.id) {
+                        super::profiles::PICTURE_MISSING
+                    } else {
+                        first_impression::caption(p.id)
+                    },
+                    self.preset_thumbnail(p, height),
                     Step::Look(p.id),
                 ),
                 None => (
                     "current",
-                    "My current desktop",
-                    if small {
-                        "Keep all my settings"
-                    } else {
-                        "Keep my wallpaper and widgets"
-                    },
-                    self.wizard_current_thumbnail(thumb_height),
+                    "My desktop",
+                    "Keep my colors, wallpaper and layout",
+                    self.wizard_current_thumbnail(height),
                     Step::KeepCurrent,
                 ),
             };
             let title = text::body(name.to_string())
-                .size(if small { 13 } else { 14 })
+                .size(if tile_width < 160. { 13 } else { 14 })
                 .font(cosmic::font::semibold());
+            let mut caption = column::with_capacity(2).push(
+                row::with_children(vec![
+                    container(title).width(Length::Fill).into(),
+                    picked(selected),
+                ])
+                .align_y(Alignment::Center)
+                .spacing(3),
+            );
+            if !full || description == super::profiles::PICTURE_MISSING {
+                caption = caption.push(words(description, 12., SOFT));
+            }
             let body = column::with_children(vec![
                 picture,
-                container(
-                    column::with_children(vec![
-                        row::with_children(vec![
-                            container(title).width(Length::Fill).into(),
-                            picked(selected),
-                        ])
-                        .spacing(4)
-                        .align_y(Alignment::Center)
-                        .into(),
-                        words(description, 12., SOFT),
-                    ])
-                    .spacing(2),
-                )
-                .padding([3, 5, 5, 5])
-                .into(),
-            ])
-            .spacing(4);
+                container(caption.spacing(2))
+                    .padding(if padding == 3 {
+                        [1, 4, 0, 4]
+                    } else {
+                        [4, 5, 2, 5]
+                    })
+                    .into(),
+            ]);
             button::custom(body)
                 .name(name.to_owned())
                 .description(description)
@@ -737,125 +806,51 @@ impl Settings {
                     self.settings_accent(),
                 ))
                 .selected(selected)
-                .padding(7)
+                .padding(padding)
                 .width(Length::Fill)
                 .on_press(go(action))
                 .into()
         };
-        let grid = |tiles: Vec<Element<'a, Message>>| -> Element<'a, Message> {
-            cosmic::iced::widget::Grid::with_children(tiles)
-                .columns(columns)
-                .height(Length::Shrink)
-                .spacing(10)
-                .into()
-        };
-        let first = std::iter::once(tile(None))
-            .chain(SETUPS.iter().filter_map(find).map(|p| tile(Some(p))));
-        // Three rows of five slots, with the lead theme spanning two.
-        // Window measurements include the COSMIC title bar. Reserve room
-        // for the step heading, setup captions, theme heading and footer.
-        let gap = if self.window.height < 620. { 5. } else { 8. };
-        let available = self.wizard_inner_height() - 252. - thumb_height;
-        let theme_height = ((available - 2. * gap) / 3.).floor().clamp(56., 112.);
-        let theme = |preset: &'a Preset, width: f32, height: f32| -> Element<'a, Message> {
-            let id = preset.id;
-            let selected = wizard.look == Some(id);
-            let Some(art) = super::profiles::bundled_name(&preset.profile)
-                .and_then(super::profiles::bundled_handle)
-            else {
-                return tile(Some(preset));
-            };
-            let missing = self.profiles.picture_missing(id);
-            let note = if missing {
-                super::profiles::PICTURE_MISSING
-            } else {
-                crate::desktop::profiles::occasion(id)
-            };
-            let picture = super::gallery::postcard(
-                preset,
-                art,
-                width - 4.,
-                height - 4.,
-                missing,
-                (width >= 144. && (height >= 81. || missing)).then_some(note),
-            );
-            let choice = container(picked(selected))
-                .align_right(Length::Fill)
-                .padding(7);
-            let body = cosmic::iced::widget::stack([picture, choice.into()])
-                .width(Length::Fill)
-                .height(height - 4.);
-            button::custom(body)
-                .name(preset.profile.name.clone())
-                .description(format!("Keeps layout. {note}"))
-                .id(cosmic::widget::Id::new(format!("wizard-look-{id}")))
-                .class(super::profiles::tile_style(
-                    selected,
-                    self.settings_accent(),
-                ))
-                .selected(selected)
-                .padding(2)
-                .width(Length::Fill)
-                .on_press(go(Step::Look(id)))
-                .into()
-        };
-        let tile_width = (width + gap) / 5. - gap;
-        let (top, rest) = STARTER_THEMES.split_at(4);
-        let mut featured = row::with_children(Vec::with_capacity(top.len())).spacing(gap);
-        for (index, preset) in top.iter().filter_map(find).enumerate() {
-            let w = if index == 0 {
-                tile_width * 2. + gap
-            } else {
-                tile_width
-            };
-            featured = featured.push(container(theme(preset, w, theme_height)).width(w));
-        }
-        let group = cosmic::iced::widget::Grid::with_children(
-            rest.iter()
-                .filter_map(find)
-                .map(|preset| theme(preset, tile_width, theme_height)),
+        let themes = STARTER_THEMES
+            .iter()
+            .filter_map(|id| presets.iter().find(|p| p.id == *id))
+            .map(|p| tile(Some(p), true));
+        let gallery = cosmic::iced::widget::Grid::with_children(
+            std::iter::once(tile(None, true)).chain(themes),
         )
-        .columns(5)
+        .columns(columns)
         .height(Length::Shrink)
         .spacing(gap);
-        let themes = column::with_capacity(2)
-            .push(featured)
-            .push(group)
-            .spacing(gap);
-        let more = presets
+
+        // Keep older setups available alongside, without mixing their
+        // automatic widget choices into the opt-in theme layouts.
+        const FIRST: [&str; 3] = ["halcyon", "calm", "evening"];
+        let older = FIRST
             .iter()
-            .filter(|p| {
-                !SETUPS.contains(&p.id)
+            .filter_map(|id| presets.iter().find(|p| p.id == *id))
+            .chain(presets.iter().filter(|p| {
+                !FIRST.contains(&p.id)
                     && !STARTER_THEMES.contains(&p.id)
                     && p.id != crate::desktop::profiles::CLEAN
                     && !p.profile.appearance_only
-            })
-            .map(|p| tile(Some(p)));
-        let heading = |name: &'static str, hint: &'static str| -> Element<'a, Message> {
+            }))
+            .map(|p| tile(Some(p), false));
+        let setups = cosmic::iced::widget::Grid::with_children(older)
+            .columns(setup_columns)
+            .height(Length::Shrink)
+            .spacing(gap);
+        column::with_children(vec![
+            gallery.into(),
             row::with_children(vec![
-                text::heading(name).size(16).into(),
-                words(hint, 13., SOFT),
+                text::heading("More setups").size(16).into(),
+                words("These include a widget layout.", 13., SOFT),
             ])
             .align_y(Alignment::Center)
             .spacing(12)
-            .into()
-        };
-        column::with_children(vec![
-            grid(first.collect()),
-            heading(
-                "Desktop themes",
-                "Matching widget layouts are optional in step 3.",
-            ),
-            themes.into(),
-            container(heading(
-                "More setups",
-                "Try a different arrangement of widgets, dock and panel.",
-            ))
-            .padding([10, 0, 0, 0])
             .into(),
-            grid(more.collect()),
+            setups.into(),
         ])
-        .spacing(12)
+        .spacing(14)
         .into()
     }
 
@@ -874,7 +869,9 @@ impl Settings {
         let source = preset.map(|p| p.profile.name.as_str());
         let accent = self.settings_accent();
         let config = self.wizard_preview_config(wizard);
-        let custom = if starter {
+        let custom = if wizard.offers_cover_bars() {
+            "Match theme bars"
+        } else if starter {
             "Match theme colors"
         } else if source.is_some() {
             "Use look and edit"
@@ -925,8 +922,7 @@ impl Settings {
                 .spacing(6)
                 .into()
             };
-            let islands_ready =
-                wizard.islands_available && self.desktop.islands.installation.installed();
+            let islands_ready = wizard.islands_available;
             // The same names as the Panel and Dock pages: Shape, Floating
             // and Visibility, each with that page's choices.
             controls.push(group(
@@ -1041,7 +1037,6 @@ impl Settings {
     /// desktop's own bars, the chosen look's bar style on top, then this
     /// step's choices. Kept bars stay exactly as they are.
     pub(in crate::settings) fn wizard_bar_drafts(&self, wizard: &Wizard) -> Vec<PanelDraft> {
-        let installed = self.desktop.islands.installation.installed();
         let preset = wizard
             .look
             .and_then(|id| self.profiles.presets().iter().find(|p| p.id == id));
@@ -1049,7 +1044,7 @@ impl Settings {
             .into_iter()
             .filter_map(|kind| {
                 let draft = self.desktop.draft(kind)?.clone();
-                let mut bar = wizard.preview_bar(draft, preset, installed);
+                let mut bar = wizard.preview_bar(draft, preset);
                 if !wizard.keep_bars
                     && let Some(preset) = preset
                 {
@@ -1104,7 +1099,7 @@ impl Settings {
     }
 
     fn wizard_bar_style(&self, wizard: &Wizard, config: &Config) -> super::desktop::paint::Bars {
-        let installed = self.desktop.islands.installation.installed();
+        let installed = wizard.islands_available;
         if wizard.keep_bars || wizard.look.is_none() {
             super::desktop::paint::Bars::current(&self.config, installed, self.desktop.bar_colors)
         } else {
@@ -1121,7 +1116,7 @@ impl Settings {
         custom: &'static str,
     ) -> Element<'a, Message> {
         use super::desktop::{miniature, paint};
-        let installed = self.desktop.islands.installation.installed();
+        let installed = wizard.islands_available;
         let inline = self.window.height < 740.;
         let height = if inline { 26. } else { 54. };
         let wallpaper = self.wizard_wallpaper(wizard);
@@ -1148,9 +1143,9 @@ impl Settings {
                         return Some(miniature::Bar::from_draft(draft, paint));
                     }
                     let mut bar = if keep {
-                        Wizard::look_bar(draft.clone(), preset, installed)
+                        wizard.look_bar(draft.clone(), preset)
                     } else {
-                        wizard.preview_bar(draft.clone(), preset, installed)
+                        wizard.preview_bar(draft.clone(), preset)
                     };
                     if let Some(preset) = preset {
                         super::profiles::preview_bar_color(&mut bar, &preset.profile);
@@ -1346,9 +1341,9 @@ impl Settings {
         }
         super::adaptive::columns(
             column::with_children(preview)
-            .spacing(8)
-            .align_x(Alignment::Center)
-            .into(),
+                .spacing(8)
+                .align_x(Alignment::Center)
+                .into(),
             container(column::with_children(parts).spacing(8))
                 .id(cosmic::widget::Id::new("wizard-done"))
                 .width(Length::Fill)
@@ -1393,7 +1388,7 @@ impl Settings {
             )
         };
         let mut choices = vec![
-            summary("Look", look, Screen::Look),
+            summary(wizard.look_label(), look, Screen::Look),
             summary(
                 "Dock and panel",
                 if wizard.keep_bars && !wizard.has_bar_choices() {

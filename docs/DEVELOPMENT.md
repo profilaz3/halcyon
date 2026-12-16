@@ -17,9 +17,9 @@ Each widget has its own refresh interval in Settings. Defaults are three seconds
 
 ## Getting started
 
-Open **Halcyon** from the launcher or run `halcyon --settings` from a development build. First launch offers **Get started** and **Set up later**. The four steps cover the look, dock and panel, widgets and a final review. The usage sharing switch takes effect immediately. Review the rest of the setup before you apply it. If you choose **Set up later**, Home keeps a reminder. **Hide reminder** removes it. You can always reopen guided setup from Widgets.
+Open **Halcyon** from the launcher or run `halcyon --settings` from a development build. First launch offers **Browse themes** and **Set up later**. The four steps cover the theme, dock and panel, widgets and a final review. The usage sharing switch takes effect immediately. Review the rest of the setup before you apply it. If you choose **Set up later**, Home keeps a reminder. **Hide reminder** removes it. You can always reopen guided setup from Widgets.
 
-On first launch, **Desktop themes** offers fourteen themes. Each has a wallpaper, colors, a widget finish and a suggested arrangement. See [the original nine](screenshots/studio/README.md), [five more examples](screenshots/presets/README.md) and the [placement guide](DESKTOP-COMPOSITION.md).
+**Choose a theme** opens with **My desktop** and fourteen themes. Each has a wallpaper, colors, a widget finish and a suggested arrangement. Choose **Keep my layout** to preserve the existing arrangement or **Match cover** to start with the pictured widgets and bars. The following steps let you change either choice before applying. Older setups are below the themes. See [the original nine](screenshots/studio/README.md), [five more examples](screenshots/presets/README.md) and the [placement guide](DESKTOP-COMPOSITION.md).
 
 To try one later, open **Looks** and pick a theme. **Keep my layout** is the default. **Match cover** previews the theme’s widgets and floating bars. Select **Widgets** and **Bar shapes** separately to use just one. Leaving **Panel** or **Dock** unchecked keeps that bar’s settings. **Apply with widgets** replaces the layout across saved displays. **Undo** restores the previous desktop.
 

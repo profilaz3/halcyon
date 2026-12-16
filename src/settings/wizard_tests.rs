@@ -121,6 +121,15 @@ fn reveal(app: &mut Settings, native: &mut Native, id: &str) {
 }
 
 fn click(app: &mut Settings, native: &mut Native, id: &str) {
+    // Older setups follow the complete desktop themes in the gallery.
+    // Only these require scrolling. Test theme buttons at their actual positions.
+    if let Some(look) = id.strip_prefix("wizard-look-") {
+        if look == "current" {
+            native.scroll(app.settings_view(), "wizard-body", 0.);
+        } else if !crate::desktop::profiles::STARTER_THEMES.contains(&look) {
+            reveal(app, native, id);
+        }
+    }
     let bounds = native.bounds(app.settings_view(), id);
     assert!(
         bounds.x >= 0.
@@ -637,13 +646,17 @@ fn finishing_keeps_the_look_and_skip_leaves_the_desktop_alone() {
         return;
     }
     seed_desktop();
+    assert!(
+        open_setup_at_launch(),
+        "new profiles get setup automatically"
+    );
     let size = Size::new(1020., 760.);
     let (mut app, mut native) = open(size);
     // FIRST-12: the welcome says what Halcyon is. FIRST-11: and leaving
     // uses the same words as every other step.
     native.text_bounds(
         app.settings_view(),
-        "Choose a look and arrange widgets on your COSMIC desktop.",
+        "Choose a desktop theme, then make the dock, panel and widgets your own.",
     );
     native.text_bounds(app.settings_view(), "Set up later");
     click(&mut app, &mut native, "wizard-leave");
@@ -652,6 +665,10 @@ fn finishing_keeps_the_look_and_skip_leaves_the_desktop_alone() {
     // offering setup.
     assert!(!Config::load().onboarded);
     assert!(app.needs_setup());
+    assert!(
+        !open_setup_at_launch(),
+        "Set up later should go to Home next time"
+    );
     assert_eq!(Config::load().appearance.family, None);
     assert_eq!(
         user(DOCK, "border_radius"),
@@ -661,6 +678,10 @@ fn finishing_keeps_the_look_and_skip_leaves_the_desktop_alone() {
 
     let (mut app, mut native) = open(size);
     click(&mut app, &mut native, "wizard-start");
+    assert!(
+        open_setup_at_launch(),
+        "a new unfinished setup still resumes"
+    );
     reveal(&mut app, &mut native, "wizard-look-focus");
     click(&mut app, &mut native, "wizard-look-focus");
     for _ in 0..3 {
@@ -2466,9 +2487,10 @@ fn on03_look_names_style_and_accent(size: Size) {
     let (mut app, mut native) = open(size);
     click(&mut app, &mut native, "wizard-start");
     assert_eq!(step(&app), wizard::Step::Look);
+    native.text_bounds(app.settings_view(), "Choose a theme");
     native.text_bounds(
         app.settings_view(),
-        "Start with your desktop or customize a preset.",
+        "Pick colors and a wallpaper. You can also use the layout in the picture.",
     );
     reveal(&mut app, &mut native, "wizard-look-calm");
     click(&mut app, &mut native, "wizard-look-calm");
@@ -3066,6 +3088,182 @@ fn signature_setup_uses_each_assigned_screen_and_keeps_other_sizes() {
 }
 
 #[test]
+fn theme_matching_leaves_vertical_bars_on_their_edges() {
+    if child("theme_matching_leaves_vertical_bars_on_their_edges") {
+        return;
+    }
+    use crate::desktop::panels::{Anchor, PanelKind};
+    seed_desktop();
+    crate::desktop::islands::fixture_installed(&desktop_root());
+    for (name, edge) in [(DOCK, "Left"), (PANEL, "Right")] {
+        let dir = desktop_root().join("system/cosmic").join(name).join("v1");
+        for (key, value) in [
+            ("anchor", edge),
+            ("anchor_gap", "false"),
+            ("margin", "1"),
+            ("keep_style_on_maximize", "false"),
+        ] {
+            std::fs::write(dir.join(key), value).unwrap();
+        }
+    }
+    let (mut app, mut frame) = open(Size::new(1100., 760.));
+    for id in [
+        "wizard-start",
+        "wizard-look-violet-hour",
+        "wizard-layout-match",
+        "wizard-next",
+    ] {
+        click(&mut app, &mut frame, id);
+    }
+    let setup = app.wizard.as_ref().unwrap();
+    assert!(setup.uses_cover_bars() && setup.widgets.signature);
+    assert!(!setup.bars.islands && !setup.bars.floating);
+    let drafts = app.wizard_bar_drafts(setup);
+    assert_eq!(drafts.len(), 2);
+    for bar in drafts {
+        let edge = match bar.kind() {
+            PanelKind::Dock => Anchor::Left,
+            PanelKind::Panel => Anchor::Right,
+        };
+        assert_eq!(bar.anchor().known(), Some(&edge));
+        assert_eq!(bar.keep_style().known(), Some(&false));
+        assert_eq!(bar.floating().known(), Some(&false));
+    }
+    for id in ["wizard-next", "wizard-next"] {
+        click(&mut app, &mut frame, id);
+    }
+    let _ = app.update(Message::Wizard(wizard::Message::ApplyAll));
+    assert_eq!(
+        step(&app),
+        wizard::Step::Done,
+        "{:?}",
+        app.wizard.as_ref().unwrap().error
+    );
+    for name in [PANEL, DOCK] {
+        for key in ["anchor", "margin", "anchor_gap", "keep_style_on_maximize"] {
+            assert_eq!(user(name, key), None, "{name} · {key}");
+        }
+    }
+}
+
+#[test]
+fn theme_picker_stages_resumes_and_undoes_bars_and_widgets_together() {
+    if child("theme_picker_stages_resumes_and_undoes_bars_and_widgets_together") {
+        return;
+    }
+    use crate::desktop::panels::{PanelDraft, PanelKind};
+    use wizard::{Message as Edit, Step};
+    seed_desktop();
+    crate::desktop::islands::fixture_installed(&desktop_root());
+    Config::save_changes(json!({
+        "enabled_widgets":["clock"], "glance":{"enabled":false},
+        "widget_positions":{"clock":[0.06,0.92]}, "private_setting":{"keep":true}
+    }))
+    .unwrap();
+    let store = crate::desktop::DesktopStore::from_env().unwrap();
+    let before = wizard::widgets::raw().unwrap();
+    let keys = [
+        "expand_to_edges",
+        "anchor_gap",
+        "margin",
+        "keep_style_on_maximize",
+        "plugins_center",
+        "plugins_wings",
+    ];
+    let originals = || [PANEL, DOCK].map(|name| keys.map(|key| user(name, key)));
+    let bars = originals();
+    let size = Size::new(820., 552.);
+    let (mut app, mut frame) = open(size);
+    click(&mut app, &mut frame, "wizard-start");
+    assert_eq!(step(&app), Step::Look);
+    let theme = controls_theme(&app.config);
+    for id in crate::desktop::profiles::STARTER_THEMES {
+        click(&mut app, &mut frame, &format!("wizard-look-{id}"));
+        let selected = app.wizard.as_ref().unwrap();
+        assert!(selected.keep_bars && !selected.widgets.signature);
+        let custom = selected.widgets.active();
+        click(&mut app, &mut frame, "wizard-layout-match");
+        let setup = app.wizard.as_ref().unwrap();
+        assert!(setup.uses_cover_bars() && setup.widgets.signature, "{id}");
+        assert_eq!(
+            setup.widgets.active(),
+            setup.arrangement().unwrap().widgets()
+        );
+        assert!(
+            frame.overflowing_text(app.settings_view()).is_empty(),
+            "{id}"
+        );
+        assert_eq!(originals(), bars);
+        assert_eq!(wizard::widgets::raw().unwrap(), before, "{id}");
+        if id == "halcyon-wing" {
+            frame.capture(app.settings_view(), &theme, "themes-match-820");
+        }
+        click(&mut app, &mut frame, "wizard-layout-keep");
+        let setup = app.wizard.as_ref().unwrap();
+        assert!(setup.keep_bars && !setup.uses_cover_bars() && !setup.widgets.signature);
+        assert_eq!(setup.widgets.active(), custom);
+    }
+    click(&mut app, &mut frame, "wizard-layout-match");
+    click(&mut app, &mut frame, "wizard-look-halcyon-wing");
+    click(&mut app, &mut frame, "wizard-next");
+    assert_eq!(step(&app), Step::Bars);
+    drop(app);
+    let (mut app, mut frame) = open(size);
+    assert_eq!(step(&app), Step::Bars);
+    assert!(app.wizard.as_ref().unwrap().uses_cover_bars());
+    click(&mut app, &mut frame, "wizard-bars-keep");
+    assert!(app.wizard.as_ref().unwrap().keep_bars);
+    frame.text_bounds(app.settings_view(), "Match theme bars");
+    click(&mut app, &mut frame, "wizard-bars-custom");
+    let setup = app.wizard.as_mut().unwrap();
+    assert!(setup.uses_cover_bars() && setup.widgets.signature);
+    setup.installation_changed(false);
+    assert!(!setup.bars.islands);
+    setup.installation_changed(true);
+    assert!(setup.bars.islands);
+    let setup = app.wizard.as_ref().unwrap();
+    assert_eq!(setup.widgets.active(), profiles::signature::WIDGETS);
+    assert!(setup.islands_available);
+    let preview = app.wizard_bar_drafts(setup);
+    assert_eq!(preview.len(), 2);
+    for bar in &preview {
+        assert_eq!(bar.keep_style().known(), Some(&true));
+        assert_eq!(bar.floating().known(), Some(&true));
+        if bar.kind() == PanelKind::Dock {
+            assert_eq!(bar.extend().known(), Some(&false));
+        } else {
+            assert!(bar.islands().known().unwrap().enabled);
+        }
+    }
+    frame.capture(app.settings_view(), &theme, "themes-bars-820");
+    for page in [Step::Widgets, Step::Ready] {
+        click(&mut app, &mut frame, "wizard-next");
+        assert_eq!(step(&app), page);
+        frame.capture(app.settings_view(), &theme, &format!("themes-{page:?}-820"));
+    }
+    assert_eq!(originals(), bars);
+    assert_eq!(wizard::widgets::raw().unwrap(), before);
+    let _ = app.update(Message::Wizard(Edit::ApplyAll));
+    assert_eq!(
+        step(&app),
+        Step::Done,
+        "{:?}",
+        app.wizard.as_ref().unwrap().error
+    );
+    for bar in preview {
+        let applied = PanelDraft::load(&store, bar.kind()).unwrap();
+        assert_eq!(bar.keep_style(), applied.keep_style());
+        assert_eq!(bar.extend(), applied.extend());
+        assert_eq!(bar.floating(), applied.floating());
+        assert_eq!(bar.margin(), applied.margin());
+        assert_eq!(bar.islands(), applied.islands());
+    }
+    let _ = app.update(Message::Wizard(Edit::UndoSetup));
+    assert_eq!(originals(), bars);
+    assert_eq!(wizard::widgets::raw().unwrap(), before);
+}
+
+#[test]
 fn signature_setup_preserves_my_choices_and_applies_the_preview_as_one_change() {
     if child("signature_setup_preserves_my_choices_and_applies_the_preview_as_one_change") {
         return;
@@ -3197,7 +3395,7 @@ fn side_layout_wizard_respects_keep_bars_and_undoes_the_centered_group() {
     for keep in [true, false, true, false] {
         let _ = app.update(Message::Wizard(Edit::KeepBars(keep)));
         let setup = app.wizard.as_ref().unwrap();
-        let preview = setup.preview_bar(panel(), preset.as_ref(), true);
+        let preview = setup.preview_bar(panel(), preset.as_ref());
         assert_eq!(
             preview.islands().known(),
             Some(if keep { &original } else { &centered })
@@ -3262,8 +3460,18 @@ fn optional_layouts_resume_by_theme_then_apply_and_undo_as_one_change() {
             &cosmic::Theme::dark(),
             &format!("setup-layout-{id}"),
         );
+        if id == "halcyon-wing" {
+            // A draft saved before the bar option existed only chose widgets.
+            let store = crate::desktop::DesktopStore::from_env().unwrap();
+            let path = store.state_file("setup-wizard.json").unwrap();
+            let mut saved: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+            saved.as_object_mut().unwrap().remove("keep_before_cover");
+            std::fs::write(&path, serde_json::to_vec(&saved).unwrap()).unwrap();
+        }
         drop(app);
         (app, frame) = open(size);
+        assert!(!app.wizard.as_ref().unwrap().offers_cover_bars());
         assert_eq!(step(&app), Step::Widgets);
         assert_eq!(
             app.wizard.as_ref().unwrap().widgets.active(),
@@ -3317,6 +3525,67 @@ fn optional_layouts_resume_by_theme_then_apply_and_undo_as_one_change() {
         assert_eq!(saved.project_roots, ["/private/projects"]);
         let _ = app.update(Message::Wizard(Edit::UndoSetup));
         assert_eq!(wizard::widgets::raw().unwrap(), before, "{id}");
+    }
+}
+
+#[test]
+fn theme_gallery_fits_short_native_windows() {
+    if child("theme_gallery_fits_short_native_windows") {
+        return;
+    }
+    seed_desktop();
+    // COSMIC 1.12 gave a 1280 × 800 desktop this 852 × 480 first window.
+    // The title bar leaves 432 logical pixels for the actual setup sheet.
+    let (mut app, mut frame) = open(Size::new(852., 432.));
+    let theme = controls_theme(&app.config);
+    for w in [640., 852.] {
+        frame.size = Size::new(w, 432.);
+        let _ = app.update(Message::Resized(Size::new(w, 480.)));
+        frame.capture(app.settings_view(), &theme, &format!("welcome-{w}"));
+        assert!(
+            frame.overflowing_text(app.settings_view()).is_empty(),
+            "welcome at {w}"
+        );
+    }
+    click(&mut app, &mut frame, "wizard-start");
+    click(&mut app, &mut frame, "wizard-look-halcyon-wing");
+    for (w, h) in [
+        (640., 480.),
+        (700., 528.),
+        (740., 480.),
+        (820., 552.),
+        (852., 480.),
+        (1280., 685.),
+        (1920., 1032.),
+    ] {
+        frame.size = Size::new(w, h - 48.);
+        let _ = app.update(Message::Resized(Size::new(w, h)));
+        frame.capture(app.settings_view(), &theme, &format!("gallery-{w}"));
+        let body = frame.bounds(app.settings_view(), "wizard-body");
+        let overflow = frame.overflowing_text(app.settings_view());
+        assert!(overflow.is_empty(), "gallery at {w} × {h}: {overflow:?}");
+        for id in [
+            "wizard-layout-match",
+            "wizard-layout-keep",
+            "wizard-next",
+            "wizard-leave-ask",
+        ] {
+            let b = frame.bounds(app.settings_view(), id);
+            assert!(
+                b.y >= body.y + body.height
+                    && b.y + b.height <= frame.size.height
+                    && b.x >= 0.
+                    && b.x + b.width <= w,
+                "{id} at {w} × {h}: {b:?} and {body:?}"
+            );
+        }
+        if w >= 740. {
+            let last = frame.bounds(app.settings_view(), "wizard-look-violet-hour");
+            assert!(
+                last.y + last.height <= body.y + body.height,
+                "at {w} × {h}: {last:?} in {body:?}"
+            );
+        }
     }
 }
 
@@ -3397,13 +3666,13 @@ fn maximized_setup_centers_the_preview_and_keeps_the_actions_together() {
     assert!((sheet.center().x - full.width / 2.).abs() < 1.);
     assert!(sheet.height <= 840. && sheet.width >= 1200., "{sheet:?}");
     let first = native.bounds(app.settings_view(), "wizard-look-current");
-    let fourth = native.bounds(app.settings_view(), "wizard-look-evening");
+    let fifth = native.bounds(app.settings_view(), "wizard-look-b-side");
     let theme = native.bounds(app.settings_view(), "wizard-look-blue-orbit");
-    assert_eq!(first.y, fourth.y, "large gallery lost a column");
-    assert!(fourth.x + fourth.width > sheet.x + sheet.width - 60.);
+    assert_eq!(first.y, fifth.y, "large gallery lost a column");
+    assert!(fifth.x + fifth.width > sheet.x + sheet.width - 60.);
     assert!(
-        theme.y > fourth.y + fourth.height,
-        "themes have their own group"
+        theme.y > fifth.y + fifth.height,
+        "the second row should clear the first"
     );
     assert!(sheet.contains(theme.center()));
     click(&mut app, &mut native, "wizard-look-evening");
@@ -3512,7 +3781,7 @@ fn first_run_uses_the_full_gallery_and_keeps_both_switches_above_apply() {
         );
         click(&mut app, &mut native, "wizard-start");
         let first = native.bounds(app.settings_view(), "wizard-look-current");
-        let last = native.bounds(app.settings_view(), "wizard-look-evening");
+        let last = native.bounds(app.settings_view(), "wizard-look-b-side");
         assert_eq!(first.y, last.y, "gallery lost a column at {width}");
         assert!(
             last.x + last.width > width - 147.,

@@ -83,7 +83,7 @@ impl Settings {
             ("Close setup", "wizard-close", Step::KeepForLater)
         } else {
             (
-                if resumed { "Continue" } else { "Get started" },
+                if resumed { "Continue" } else { "Browse themes" },
                 "wizard-start",
                 Step::Start,
             )
@@ -104,11 +104,21 @@ impl Settings {
         let edge = if compact { 18 } else { 36 };
         let width = (self.window.width - 2. * edge as f32).clamp(460., 1240.);
         // Let the native titlebar and the window insets breathe, even at 820×600.
-        let height = (width * 0.5)
+        // A new desktop gets an actual theme cover, including the panel,
+        // widgets and dock. Keep the whole image inside the frame.
+        let show_theme = !restored && !resumed;
+        let aspect = if show_theme { 16. / 9. } else { 2. };
+        let height = (width / aspect)
             .min(self.window.height - 100.)
-            .clamp(315., 620.);
+            .clamp(315., 698.);
+        let width = width.min(height * aspect);
         let navy = Color::from_rgb8(4, 3, 25);
-        let art: Element<_> = match backdrop(true) {
+        let picture = if show_theme {
+            super::super::profiles::starter_cover("halcyon-wing")
+        } else {
+            backdrop(true)
+        };
+        let art: Element<_> = match picture {
             Some(handle) => cosmic::widget::image(handle)
                 .content_fit(ContentFit::Cover)
                 .width(Length::Fill)
@@ -153,7 +163,7 @@ impl Settings {
         } else if resumed {
             "Pick up where you left off."
         } else {
-            "Choose a look and arrange widgets on your COSMIC desktop."
+            "Choose a desktop theme, then make the dock, panel and widgets your own."
         };
         let (title, size) = if restored {
             (
@@ -258,7 +268,7 @@ impl Settings {
                     "wizard-welcome-art"
                 })
                 .width(Length::Fill)
-                .max_width(height * 2.)
+                .max_width(width)
                 .class(cosmic::theme::Container::custom(move |_| {
                     cosmic::iced::widget::container::Style {
                         background: Some(Background::Color(navy)),

@@ -275,6 +275,9 @@ impl Bars {
             panel.insert("border_radius".into(), json!(self.panel_shape.radius()));
         }
         if touched.islands && islands_available {
+            if self.islands {
+                panel.insert("keep_style".into(), json!(true));
+            }
             panel.insert("floating".into(), json!(self.islands));
             panel.insert("margin".into(), json!(if self.islands { 6 } else { 0 }));
             let islands = dock_islands_core::Settings {
@@ -293,6 +296,9 @@ impl Bars {
             dock.insert("border_radius".into(), json!(self.dock_shape.radius()));
         }
         if touched.floating {
+            if self.floating {
+                dock.insert("keep_style".into(), json!(true));
+            }
             dock.insert("floating".into(), json!(self.floating));
             dock.insert("margin".into(), json!(if self.floating { 6 } else { 0 }));
         }
@@ -357,6 +363,8 @@ pub enum Message {
     UndoSetup,
     /// Back to the desktop as it is: no starter look.
     KeepCurrent,
+    /// Use the theme's widget arrangement and bar shapes, or restore the draft.
+    MatchTheme(bool),
     /// Keep the dock and panel as they are, or shape them here.
     KeepBars(bool),
     Finish,
@@ -539,6 +547,9 @@ pub struct Wizard {
     bar_insets: Vec<BarInset>,
     visited: Vec<Step>,
     pub keep_bars: bool,
+    /// Present only after opting into the cover in step one. A saved draft
+    /// with just the old widget switch must never start restyling bars.
+    keep_before_cover: Option<bool>,
 }
 
 /// Setup in progress, kept between Settings sessions.
@@ -565,6 +576,7 @@ impl Wizard {
             bar_insets: Vec::new(),
             visited: Vec::new(),
             keep_bars: true,
+            keep_before_cover: None,
             step: Step::Welcome,
             view_id: next_view(),
             look: None,
@@ -649,6 +661,9 @@ impl Wizard {
         wizard.startup_touched = saved["startup_touched"].as_bool().unwrap_or(false);
         wizard.show_edge_handle = saved["show_edge_handle"].as_bool().unwrap_or(true);
         wizard.keep_bars = saved["keep_bars"].as_bool().unwrap_or(false);
+        if wizard.arrangement().is_some() {
+            wizard.keep_before_cover = saved["keep_before_cover"].as_bool();
+        }
         wizard.returning = saved["returning"].as_bool().unwrap_or(false);
         wizard.city = serde_json::from_value(saved["city"].clone()).ok();
         if saved["applied"].is_object() {
@@ -720,6 +735,7 @@ impl Wizard {
             "startup": self.startup, "startup_touched": self.startup_touched,
             "show_edge_handle": self.show_edge_handle,
             "keep_bars": self.keep_bars, "returning": self.returning,
+            "keep_before_cover": self.keep_before_cover,
             "city": self.city,
             "bars": self.bars.saved_value(self.touched),
             "applied": self.applied.as_ref().map(|applied| json!({
@@ -898,6 +914,7 @@ impl Wizard {
             &message,
             Message::Look(_)
                 | Message::KeepCurrent
+                | Message::MatchTheme(_)
                 | Message::KeepBars(_)
                 | Message::Islands(_)
                 | Message::PanelShape(_)
@@ -975,15 +992,35 @@ impl Wizard {
                 return Outcome::Left;
             }
             Message::KeepCurrent => {
+                self.restore_bar_choice();
                 self.look = None;
-                self.widgets.signature = false;
+                self.widgets.set_arrangement(None);
                 if !self.widgets.customized {
                     self.reset_widgets(config);
                 }
                 self.refresh_bars();
             }
+            Message::MatchTheme(on) => {
+                if self.step != Step::Look || self.arrangement().is_none() {
+                    return Outcome::None;
+                }
+                if on {
+                    if !self.offers_signature_layout() {
+                        return Outcome::None;
+                    }
+                    self.keep_before_cover.get_or_insert(self.keep_bars);
+                    self.keep_bars = false;
+                } else {
+                    self.restore_bar_choice();
+                }
+                self.widgets
+                    .set_arrangement(self.arrangement().filter(|_| on));
+                self.refresh_bars();
+            }
             Message::KeepBars(keep) => {
                 if keep {
+                    // Keep the other option available if they switch back.
+                    self.keep_before_cover = self.keep_before_cover.map(|_| true);
                     self.touched = Touched::default();
                 }
                 self.keep_bars = keep;
@@ -1017,6 +1054,7 @@ impl Wizard {
                 }
                 // Skipping the dock and panel keeps them as they are.
                 if self.step == Step::Bars {
+                    self.keep_before_cover = None;
                     self.bars = self.applied_bars;
                     self.touched = Touched::default();
                     self.keep_bars = true;
@@ -1285,7 +1323,21 @@ impl Wizard {
     }
 
     fn center_panel(&self) -> bool {
-        self.widgets.signature && self.layout_includes_islands()
+        (self.widgets.signature || self.uses_cover_bars()) && self.layout_includes_islands()
+    }
+
+    pub fn offers_cover_bars(&self) -> bool {
+        self.keep_before_cover.is_some()
+    }
+
+    pub fn uses_cover_bars(&self) -> bool {
+        self.offers_cover_bars() && !self.keep_bars
+    }
+
+    fn restore_bar_choice(&mut self) {
+        if let Some(keep) = self.keep_before_cover.take() {
+            self.keep_bars = keep && !self.touched.any();
+        }
     }
 
     pub fn offers_signature_layout(&self) -> bool {
@@ -1372,30 +1424,34 @@ impl Wizard {
     /// The preset alone, before any manual adjustments. The two alternatives
     /// in setup can be pictured without touching the actual wizard state.
     pub(super) fn look_bar(
+        &self,
         draft: PanelDraft,
         preset: Option<&profiles::Preset>,
-        installed: bool,
     ) -> PanelDraft {
         let style = preset.and_then(|preset| match draft.kind() {
             PanelKind::Dock => preset.profile.dock.as_ref(),
             PanelKind::Panel => preset.profile.panel.as_ref(),
         });
-        match style {
-            Some(style) => crate::desktop::profiles::preview_panel_style(draft, style, installed),
-            None => draft,
-        }
+        let Some(style) = style else {
+            return draft;
+        };
+        let mut shape;
+        let style = if self.offers_cover_bars() {
+            shape = style.clone();
+            super::profiles::signature::shape_for_cover(&draft, &mut shape, self.islands_available);
+            &shape
+        } else {
+            style
+        };
+        profiles::preview_panel_style(draft, style, self.islands_available)
     }
 
     /// Share the order used by Apply between the bar preview and widget
     /// placement. A look supplies defaults and explicit edits win.
-    pub fn preview_bar(
-        &self,
-        draft: PanelDraft,
-        preset: Option<&profiles::Preset>,
-        installed: bool,
-    ) -> PanelDraft {
+    pub fn preview_bar(&self, draft: PanelDraft, preset: Option<&profiles::Preset>) -> PanelDraft {
+        let installed = self.islands_available;
         let preset = preset.filter(|_| !self.keep_bars);
-        let mut draft = Self::look_bar(draft, preset, installed);
+        let mut draft = self.look_bar(draft, preset);
         let kind = draft.kind();
         let bars = self.bars;
         let touched = self.bar_choices();
@@ -1409,6 +1465,9 @@ impl Wizard {
                     islands.enabled = bars.islands;
                     islands.placement = dock_islands_core::Placement::Together;
                     draft.set_islands(islands);
+                    if bars.islands {
+                        draft.set_keep_style(true);
+                    }
                     draft.set_floating(bars.islands);
                     draft.set_margin(if bars.islands { 6 } else { 0 });
                 }
@@ -1421,6 +1480,9 @@ impl Wizard {
                     draft.set_radius(bars.dock_shape.radius());
                 }
                 if touched.floating {
+                    if bars.floating {
+                        draft.set_keep_style(true);
+                    }
                     draft.set_floating(bars.floating);
                     draft.set_margin(if bars.floating { 6 } else { 0 });
                 }
@@ -1430,6 +1492,24 @@ impl Wizard {
             }
         }
         draft
+    }
+
+    /// A package probe may return after a saved theme was restored. Refresh
+    /// its preview once, without opting into a host switch or writing settings.
+    pub(super) fn installation_changed(&mut self, available: bool) {
+        if self.islands_available == available {
+            return;
+        }
+        self.islands_available = available;
+        if self.applied.is_some() {
+            return;
+        }
+        let Ok(store) = DesktopStore::from_env() else {
+            return;
+        };
+        self.applied_bars = Bars::current(&store, available);
+        self.refresh_bars();
+        self.capture_insets(Some(&store));
     }
 
     fn capture_insets(&mut self, store: Option<&DesktopStore>) {
@@ -1445,7 +1525,25 @@ impl Wizard {
         for kind in [PanelKind::Dock, PanelKind::Panel] {
             if let Ok(bar) = PanelDraft::load(store, kind) {
                 let before = bar.reserved_thickness();
-                let bar = self.preview_bar(bar, preset.as_ref(), self.islands_available);
+                let bar = self.preview_bar(bar, preset.as_ref());
+                if self.uses_cover_bars() {
+                    // Use the actual geometry for side bars and unavailable
+                    // hosts. Those cannot adopt the horizontal cover layout.
+                    match kind {
+                        PanelKind::Panel if !self.touched.islands => {
+                            self.bars.islands = self.islands_available
+                                && bar.islands().known().is_some_and(|groups| groups.enabled);
+                        }
+                        PanelKind::Dock if !self.touched.floating => {
+                            self.bars.floating = bar
+                                .floating()
+                                .known()
+                                .copied()
+                                .unwrap_or(self.applied_bars.floating);
+                        }
+                        _ => {}
+                    }
+                }
                 if kind == PanelKind::Panel {
                     self.panel_span = match bar.extend().known() {
                         Some(false) => "Compact",
@@ -1525,11 +1623,18 @@ impl Wizard {
         if profiles::preset(id).is_none() {
             return Outcome::None;
         }
+        let matching = self.uses_cover_bars() && self.widgets.signature;
         self.look = Some(id);
-        self.widgets.signature = false;
+        if self.arrangement().is_none() {
+            self.restore_bar_choice();
+        }
+        self.widgets.set_arrangement(None);
         self.refresh_bars();
         if !self.widgets.customized {
             let _ = self.handle(Message::UseSetupWidgets, store, config);
+        }
+        if matching {
+            self.widgets.set_arrangement(self.arrangement());
         }
         Outcome::None
     }
@@ -1548,7 +1653,10 @@ impl Wizard {
         let overlay = self
             .bars
             .profile(self.touched, self.islands_available, gap)?;
-        let base = self.look.and_then(profiles::preset).map(|preset| {
+        let Some(preset) = self.look.and_then(profiles::preset) else {
+            return Ok(overlay);
+        };
+        let base = {
             let bundled = crate::desktop::wallpaper::bundled_dir(store);
             let mut preset = profiles::fitted(preset, config, &bundled, self.islands_available);
             // The widgets step owns widget choices; they join the same change.
@@ -1561,17 +1669,24 @@ impl Wizard {
             if self.keep_bars {
                 preset.profile.panel = None;
                 preset.profile.dock = None;
+            } else if self.uses_cover_bars() {
+                for (kind, style) in [
+                    (PanelKind::Panel, &mut preset.profile.panel),
+                    (PanelKind::Dock, &mut preset.profile.dock),
+                ] {
+                    if let Some(style) = style {
+                        let bar = PanelDraft::load(store, kind).map_err(|err| err.to_string())?;
+                        super::profiles::signature::shape_for_cover(
+                            &bar,
+                            style,
+                            self.islands_available,
+                        );
+                    }
+                }
             }
             preset.profile
-        });
-        let Some(mut record) = base
-            .as_ref()
-            .map(serde_json::to_value)
-            .transpose()
-            .map_err(|e| e.to_string())?
-        else {
-            return Ok(overlay);
         };
+        let mut record = serde_json::to_value(&base).map_err(|e| e.to_string())?;
         if let Some(overlay) = &overlay {
             let overlay = serde_json::to_value(overlay).map_err(|e| e.to_string())?;
             for part in ["panel", "dock"] {
@@ -1682,11 +1797,19 @@ impl Wizard {
         }
     }
 
+    pub fn look_label(&self) -> &'static str {
+        if self.arrangement().is_some() {
+            "Theme"
+        } else {
+            "Look"
+        }
+    }
+
     /// One short line per choice that Apply would change.
     pub fn summary_lines(&self, config: &crate::config::Config) -> Vec<String> {
         let mut lines = Vec::new();
         if let Some(preset) = self.look.and_then(profiles::preset) {
-            lines.push(format!("Look: {}", preset.profile.name));
+            lines.push(format!("{}: {}", self.look_label(), preset.profile.name));
             lines.extend(profiles::colors_line(preset.id));
         }
         if self.center_panel() || self.touched.any() || self.bars != self.applied_bars {

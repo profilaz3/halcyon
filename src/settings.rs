@@ -1358,28 +1358,39 @@ static RESTART: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::n
 pub fn restart_requested() -> bool {
     RESTART.load(std::sync::atomic::Ordering::Relaxed)
 }
+
+/// Home is the normal destination. Only introduce setup on the first
+/// visit, or when someone closed the window with a setup in progress.
+fn open_setup_at_launch() -> bool {
+    let config = Config::load();
+    if config.onboarded {
+        return false;
+    }
+    if let Ok(store) = crate::desktop::DesktopStore::from_env() {
+        if wizard::Wizard::pending(&store) {
+            return true;
+        }
+        if store.state_dir().join("settings-destination").is_file() {
+            return false;
+        }
+    }
+    !config.setup_dismissed && config.appearance.family.is_none()
+}
+
+fn remember_settings_page(page: Page) {
+    if capture_dir().is_some() && !preview() {
+        return;
+    }
+    if let Ok(store) = crate::desktop::DesktopStore::from_env()
+        && let Ok(path) = store.state_file("settings-destination")
+        && std::fs::create_dir_all(store.state_dir()).is_ok()
+    {
+        let _ = crate::config::write_config_text(&path, Some(page.key()));
+    }
+}
+
 pub fn run(page: &str) -> cosmic::iced::Result {
-    // Settings opens on Home. The last page visited only tells a returning
-    // person from someone who has never opened Settings.
-    let remembered = if page.is_empty() {
-        crate::desktop::DesktopStore::from_env()
-            .ok()
-            .and_then(|s| std::fs::read_to_string(s.state_dir().join("settings-destination")).ok())
-    } else {
-        None
-    };
-    // Someone who has never chosen a look or finished setup starts with it,
-    // and setup left unfinished picks up where it was.
-    let first = (page.is_empty() && {
-        let config = Config::load();
-        let unfinished = crate::desktop::DesktopStore::from_env()
-            .is_ok_and(|store| wizard::Wizard::pending(&store));
-        !config.onboarded
-            && (unfinished || (remembered.is_none() && config.appearance.family.is_none()))
-    })
-    .then_some("setup");
-    let page = first.unwrap_or(page);
-    let page = if page == "setup" {
+    let page = if page == "setup" || (page.is_empty() && open_setup_at_launch()) {
         OPEN_WIZARD.store(true, std::sync::atomic::Ordering::Relaxed);
         "home"
     } else {
@@ -4235,15 +4246,7 @@ impl Settings {
                     self.rain.refresh_weather(&self.config);
                 }
                 self.search_open = false;
-                if !(capture_dir().is_some() && !preview())
-                    && let Ok(store) = crate::desktop::DesktopStore::from_env()
-                {
-                    if let Ok(path) = store.state_file("settings-destination") {
-                        if std::fs::create_dir_all(store.state_dir()).is_ok() {
-                            let _ = crate::config::write_config_text(&path, Some(page.key()));
-                        }
-                    }
-                }
+                remember_settings_page(page);
                 navigation::select(&mut self.nav_model, page);
                 self.search_query.clear();
                 self.search_selected = None;
@@ -5757,7 +5760,7 @@ impl Settings {
                     self.material_adjust = false;
                 }
                 if let Some(wizard) = &mut self.wizard {
-                    wizard.islands_available = self.desktop.islands.installation.installed();
+                    wizard.installation_changed(self.desktop.islands.installation.installed());
                 }
             }
             Message::CopyIslandsDiagnostics => {
@@ -6245,7 +6248,10 @@ impl Settings {
                 Task::none()
             }
             wizard::Outcome::Skipped => {
-                // Setup stays unfinished: Home keeps offering it.
+                // The welcome sheet closes on the current page without a
+                // navigation event. Remember this visit, but keep Home’s
+                // reminder available until setup is finished or dismissed.
+                remember_settings_page(self.page);
                 self.setup_kept = false;
                 self.wizard = None;
                 if let Some(store) = &store {

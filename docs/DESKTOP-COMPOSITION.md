@@ -34,9 +34,13 @@ These examples suggest useful patterns. They do not measure how common a layout 
 
 **Keep my layout** is the default. **Match cover** selects **Widgets** and **Bar shapes** together in Looks. Choose either part independently. A widget arrangement can replace positions on all saved displays, so check the preview before applying it. Hidden widgets stay hidden.
 
-With **Bar shapes** selected, the included horizontal bars float. On a system with Islands available, the panel groups sit together in the center. Display-specific overrides, spacing and applet order stay intact. Unchecking **Panel** keeps the current panel. [Turning on Islands](DISTRIBUTION.md#the-islands-panel) is a separate choice. In first-run setup, choosing the suggested arrangement centers panel Islands when matching the bars and using Islands.
+With **Bar shapes** selected, the included horizontal bars float. On a system with Islands available, the panel groups sit together in the center. Display-specific overrides, spacing and applet order stay intact. Unchecking **Panel** keeps the current panel. [Turning on Islands](DISTRIBUTION.md#the-islands-panel) is a separate choice. Side bars stay on their existing edges. With the Islands panel running, maximizing a window keeps the corners, margins and gaps of both bars. Fullscreen apps can still hide the bars.
 
 Scheduled changes use the original theme and keep the existing arrangement. An explicit save or export of a matched look includes the staged layout. **Undo** restores the previous widgets and bars.
+
+### First-run layout choice
+
+First-run setup previously offered widget arrangements separately from bar styling. A saved widget choice alone cannot establish consent to change a panel. The optional `keep_before_cover` field in the setup draft remembers the prior bar choice when **Match cover** is selected. Keeping it separate from the widget selection lets people change either part on the next steps. **Keep my layout** restores the previous bar choice. Existing drafts without the field keep their original behavior.
 
 ## Fitting the work area
 
