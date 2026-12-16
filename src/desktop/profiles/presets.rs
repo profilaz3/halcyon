@@ -1476,6 +1476,7 @@ mod tests {
     #[test]
     fn every_look_keeps_a_085_desktop_recoverable() {
         use crate::desktop::profiles::{ProfileId, adaptive, discovery, themes};
+        use crate::desktop::wallpaper::{self, BgEntry, BgSource, automatic};
         use dock_islands_core::{NAMESPACE, Settings};
         use std::fs;
 
@@ -1509,16 +1510,19 @@ mod tests {
             assert!(!cold.widgets_visible);
             assert!(fs::read(path).unwrap() == original);
             assert!(fs::read(&design).unwrap() == document);
-            // The 0.8.5 command requested automatic colors, but no desktop
-            // process had sampled this fixture's wallpaper. Let it settle
-            // first: Undo correctly follows the *current* picture.
-            use crate::desktop::wallpaper::automatic;
+            // 0.8.5 requested automatic colors. Sample the fixture's own
+            // picture before applying any look, since Undo follows the
+            // current picture and the host may have no COSMIC wallpaper.
+            let dir = wallpaper::bundled_dir(&store);
+            let picture = wallpaper::bundled_path(&dir, "halcyon-wing");
+            let background = BgEntry::new(wallpaper::SHARED, BgSource::Path(picture));
+            let shared = ron::to_string(&background).unwrap();
+            fixture.user(wallpaper::NAMESPACE, wallpaper::SHARED, &shared);
             automatic::commit(&store, automatic::prepare(&store).unwrap().unwrap()).unwrap();
             let document = fs::read(&design).unwrap();
             let config = crate::config::Config::from_bytes(read().as_bytes()).unwrap();
             let before: Value = serde_json::from_str(&read()).unwrap();
             let installed = Installed::discover(&store);
-            let dir = crate::desktop::wallpaper::bundled_dir(&store);
             let old = ProfileLibrary::new(&store)
                 .load(&ProfileId::parse("before-themes").unwrap())
                 .unwrap();
@@ -1552,6 +1556,14 @@ mod tests {
                     assert!(
                         fs::read(&library).unwrap() == saved,
                         "{}: saved look",
+                        p.name
+                    );
+                    assert_eq!(
+                        fixture
+                            .read(wallpaper::NAMESPACE, wallpaper::SHARED)
+                            .as_deref(),
+                        Some(shared.as_str()),
+                        "{}: wallpaper after Undo",
                         p.name
                     );
                     assert_eq!(

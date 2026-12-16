@@ -229,6 +229,22 @@ fn move_or_resize_opens_the_desktop_editor_with_the_widget_picked() {
     send_settings(&mut app, Message::Resized(size));
     let mut native = crate::native_test::Native::new(size);
     assert!(desktop_arrange_available(&app.config));
+    // Clock now checks the service on entry. Exercise both states regardless
+    // of whether the test machine has a running desktop.
+    send_settings(&mut app, Message::Service(Ok(ServiceState::default())));
+    send_settings(&mut app, Message::ArrangeWidget(Widget::Clock));
+    assert!(app.canvas_visible() && !app.busy);
+    assert_eq!(app.placement.selected(), Some(Widget::Clock));
+    assert!(!desktop_command_path().unwrap().exists());
+    send_settings(&mut app, Message::Canvas(canvas::Message::Cancel));
+
+    send_settings(
+        &mut app,
+        Message::Service(Ok(ServiceState {
+            running: true,
+            ..Default::default()
+        })),
+    );
     native_reveal(&app, &mut native, "clock-arrange");
     // Its explanation says where it opens.
     send_settings(
