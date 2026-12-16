@@ -11,7 +11,7 @@
 
 <!-- Stable product overview. See .github/README-MAINTENANCE.md. -->
 
-Start with the [violet wing desktop](docs/screenshots/studio/halcyon.png) from the banner. On first launch, choose **Browse themes** and select **Halcyon**. Preview the whole layout or keep the widgets and bars you already use.
+Start with the [violet wing desktop](docs/screenshots/README.md#one-theme-two-panels) from the banner. On first launch, choose **Browse themes** and select **Halcyon**. Preview the whole layout or keep the widgets and bars you already use.
 
 ## 1. Desktop appearance
 
@@ -92,7 +92,7 @@ Build a look from a wallpaper, a widget finish, bar shapes and icons. Save it, s
 
 [Download the latest release](https://github.com/profilaz3/halcyon/releases/latest) for a 64-bit Intel or AMD computer running COSMIC. The main package includes Islands.
 
-- **Pop!_OS 24.04** — Open `cosmic-ext-halcyon_<version>_amd64.deb` in **COSMIC Store** and choose **Install**.
+- **Pop!_OS 24.04** — Open `cosmic-ext-halcyon_<version>_amd64.deb` in **COSMIC Store** and choose **Install**. We also tested the same package on the [Pop!_OS 26.04 live desktop](docs/screenshots/README.md#one-theme-two-panels).
 - **Fedora COSMIC 43 or 44** — Choose the RPM ending in `.fc43.x86_64.rpm` or `.fc44.x86_64.rpm` to match your Fedora version. Open it with the system package installer or use DNF below.
 
 <details>
@@ -120,7 +120,7 @@ Open **Halcyon** from the application launcher. Choose **Browse themes** to prev
 
 ### Floating panels and the Activity island
 
-- **Floating groups** — Open **Panel** or **Dock**, select **Islands** and turn it on. Sign out and back in to switch. Turning it off restores the standard panel at the next sign-in and keeps the saved layout. **Undo switch** cancels either pending change.
+- **[Floating groups](docs/screenshots/README.md#one-theme-two-panels)** — Open **Desktop → Panel**, choose **Islands** and turn it on. Sign out and back in to switch. Turning it off restores the standard panel at the next sign-in and keeps your layout. **Undo switch** cancels either pending change.
 - **Activity island only** — Open **Activity island** and choose **Add Activity island** or **Remove from panel**. Both work immediately and keep your preferences. If activities are paused, choose **Start Halcyon** on the same page.
 
 ### Restore your desktop

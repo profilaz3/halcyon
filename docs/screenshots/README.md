@@ -37,14 +37,22 @@ These are the covers from Settings. Select one to see the theme running on COSMI
 ## First launch
 
 1. Open **Halcyon** and choose [**Browse themes**](090/welcome.png). Pick a theme to preview it.
-2. Choose **Keep my layout** for colors and wallpaper, or **Match cover** for the suggested widgets, dock and panel too. Adjust the bars and widgets in the next steps.
+2. Choose **Keep my layout** for colors and wallpaper, or **Match cover** for the suggested widgets, dock and panel too. Adjust the bars and [choose your widgets](090/widgets.png) in the next steps.
 3. Review the changes before applying. Later, use **Home → Try a look** to compare themes again.
 
 [![First launch on COSMIC with the current desktop and all 14 themes in the chooser](090/themes.png)](090/themes.png)
 
-[See the result without a music player](090/desktop.png) · [See it with a track loaded](studio/halcyon.png) · [See a working desktop with Files open](presets/treeline-files.png)
+## One theme, two panels
 
-The first-launch captures come from an isolated 1280 × 800 COSMIC session with Islands already active. Music appears when a compatible player has a track loaded. The theme can style an existing Islands panel. [Enabling Islands](../../README.md#floating-panels-and-the-activity-island) is a separate choice.
+| **Standard COSMIC panel** | **Islands** |
+| :---: | :---: |
+| [![Violet wing desktop with the standard panel, System monitor and Notes](090/desktop.png)](090/desktop.png) | [![Same desktop with three floating groups centered at the top](090/islands.png)](090/islands.png) |
+
+Keep the standard panel or [switch to Islands](090/staged.png) at the end of setup. Sign out and back in to see the floating groups. [Desktop → Panel](090/islands-on.png) lets you switch back and keep your layout.
+
+Music appears when a compatible player [loads a track](studio/halcyon.png). [See Treeline with Files open](presets/treeline-files.png).
+
+*We captured setup and both desktops at 1280 × 800 on a fresh Pop!_OS 26.04 live session with Halcyon 0.9.0. The standard panel is shown after switching back.*
 
 ## More examples
 
