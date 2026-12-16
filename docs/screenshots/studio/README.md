@@ -1,6 +1,8 @@
 # Nine desktop themes for COSMIC
 
-[See five more themes with optional widget layouts](../presets/README.md)
+[All 14 themes](../README.md) · [Five more layouts](../presets/README.md)
+
+These captures document an earlier version of Settings. The [current first-launch chooser](../README.md#first-launch) offers **Keep my layout** and **Match cover**.
 
 [Using Settings](../../DEVELOPMENT.md#getting-started) · [Making a look](../../HANDCRAFTED-LOOKS.md) · [Earlier design review](../../DESIGN-AUDIT.md) · [Wallpaper sources](../../brand/wallpapers/studio-prompts.md)
 
@@ -12,31 +14,31 @@ The [GitHub illustration](../../presentation/070-readme/hero-graphic.png) inspir
 
 ### Keep your own widgets
 
-On **Home**, choose **Halcyon → Review changes → Apply theme**. Leave **Widget layout** unchecked to keep your current widgets and their positions. The [starting desktop](halcyon-before.png) had a single clock and eight pinned applications.
+On **Home**, choose **Halcyon → Keep my layout**. Leave **Widgets** unchecked to keep your current widgets and their positions. The [starting desktop](halcyon-before.png) had a single clock and eight pinned applications.
 
 ![Halcyon with only the original clock at the top left](halcyon-clock.png)
 
 ### Use the three cards
 
-In **Review changes**, select **Widget layout**. The preview now shows **Music**, **System** and **Notes**. Leave **Panel** selected to center enabled panel Islands. **Apply with widgets** replaces the visible arrangement. It preserves the contents of your notes. Use **Changes → Undo** to restore the previous desktop. Music appears when a compatible player has a track loaded. The song and notes shown here are examples.
+Choose **Match cover**. The preview now shows **Music**, **System** and **Notes**. Leave **Panel** selected to center enabled panel Islands. **Apply with widgets** replaces the visible arrangement. It preserves the contents of your notes. Use **Changes → Undo** to restore the previous desktop. Music appears when a compatible player has a track loaded. The song and notes shown here are examples.
 
 ![Review showing the optional Widget layout and the centered panel Islands](halcyon-review.png)
 
-The cards stack at the right edge. Short desktops use two rows if the stack would make a card too small. Leave **Widget layout** off to keep your widget and Island positions. [How the layout works](../../DESKTOP-COMPOSITION.md)
+The cards stack at the right edge. Short desktops use two rows if the stack would make a card too small. Choose **Keep my layout** to keep your widget and Island positions. [How the layout works](../../DESKTOP-COMPOSITION.md)
 
 [Compact desktop, 820 × 552](halcyon-compact.png) · [Portrait desktop, 900 × 1440](halcyon-portrait.png) · [Home preview](halcyon-home.png) · [Wallpaper source and dimensions](../../brand/wallpapers/halcyon-wing.md)
 
 ### Set it up on first launch
 
-From the [welcome screen](halcyon-welcome.png), choose **Get started → Halcyon**. On **Dock and panel**, choose **Match theme colors** to include the bars. On **Your widgets**, switch on **Halcyon layout** to try the three cards. Switching it off brings back the choices you made before trying it.
+From the [welcome screen](../090/welcome.png), choose **Browse themes → Halcyon → Match cover**. Adjust the bars and widgets in the next steps. Music appears once a track is loaded.
 
-![First launch with Halcyon layout turned on and the three cards listed beside the preview](halcyon-setup.png)
+[Earlier welcome](halcyon-welcome.png) · [Earlier widget selection](halcyon-setup.png)
 
 ## Try one with your layout
 
-On **Home**, pick a picture under **Try a look**. You can preview all 14 themes while the original desktop stays in place. **Hold to compare** shows the original. **Show windows** adds example windows if you want to judge their colors too.
+On **Home**, pick a picture under **Try a look**. You can preview all 14 themes while the original desktop stays in place. **Now** shows the original. **Show windows** adds example windows if you want to judge their colors too.
 
-Select **Review changes**. Uncheck anything you want to keep, such as your wallpaper or dock. Applying a complete theme changes the wallpaper, widget style, appearance colors and the two bars. The bars keep their shape, location, visibility, applets and pins. An Activity island that follows the panel takes its colors. An explicitly dark island keeps its own surface.
+Under **Parts to apply**, uncheck anything you want to keep, such as your wallpaper or dock. Applying a complete theme changes the wallpaper, widget style, appearance colors and the two bars. Choose **Keep my layout** to keep the current bar shapes, applets and pins. An Activity island that follows the panel takes its colors. An explicitly dark island keeps its own surface.
 
 ![Blue Orbit in Review with five choices beside the current layout](review.png)
 
@@ -46,9 +48,7 @@ Halcyon follows your choice of [light](halcyon-light.png) or [dark](appearance.p
 
 ![Appearance with Edit theme, six theme pictures and tools for materials, colors, wallpaper and weather](appearance.png)
 
-On first launch, **My current desktop** is selected. The **Desktop themes** group changes colors and backgrounds. Six of the themes also offer an optional layout on **Your widgets**. The three setups in the top row offer different widget layouts. Scroll down for more setups. The next step keeps the dock and panel as they are unless you choose **Match theme colors** or edit them yourself.
-
-![The first step showing the current desktop, three setups and 14 desktop themes](first-launch.png)
+[Earlier first-launch screen](first-launch.png) · [Current theme chooser](../090/themes.png)
 
 ## Four more themes on one desktop
 

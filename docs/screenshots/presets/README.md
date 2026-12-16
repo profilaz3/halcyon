@@ -4,19 +4,17 @@
 
 ## Try one
 
-1. In Halcyon Settings, choose a theme under **Home → Try a look**. The preview keeps your current widgets. Use **Hold to compare** to see your current desktop again.
-2. Open **Review changes**. Turn on **Widget layout** to preview the arrangement. If you use panel Islands, leave **Panel** selected to center the group. Turn off **Panel** to keep its current colors and placement.
-3. Choose **Apply with widgets** for the arrangement or **Apply theme** for the appearance alone. If you excluded a part, the button shows how many parts will change. **Undo** restores your previous desktop.
+1. On [first launch](../README.md#first-launch), choose **Browse themes**. On an existing desktop, choose a theme under **Home → Try a look**.
+2. Select **Keep my layout** to change the finish or **Match cover** for the suggested arrangement. In Settings, **Widgets** and **Bar shapes** can be selected separately. Use **Now** to compare with your current desktop.
+3. Review the selected parts, then apply. **Undo** restores the previous desktop.
 
 If you only want to move the Islands, open **Panel** and choose [**Center Islands**](panel.png) next to **Arrange on screen**. The [centered panel](centered.png) keeps your applets and spacing. The button appears when the group is spread out or off center. You can still drag the group or turn off **Keep islands together**.
 
-You can also open **Appearance** and select one of the six pictures beside **Edit theme** to go straight to Review. The original [Halcyon](../studio/README.md#halcyon) offers a layout with Music, System and Notes.
-
-On [first launch](setup.png), choose a desktop theme, then **Match theme colors** if you want coordinated bars. Choose **Keep mine** to leave both bars alone. On [**Your widgets**](setup-folio.png), turn on the layout named for the theme. You can switch it off to recover your selections before applying.
+The [Halcyon](../studio/README.md#halcyon) layout includes Music, System and Notes. [Earlier bar](setup.png) and [widget](setup-folio.png) screens show a previous setup flow.
 
 For a shortcut, add a theme to the **Edge menu** or pick it in **Time of day**. With Halcyon running, `halcyon --look "B Side"` switches to the vinyl theme. Run `halcyon --looks` to list choices. These shortcuts preserve your layout.
 
-![Sunwake in Review with the optional widget layout selected](review.png)
+[Earlier Sunwake preview](review.png)
 
 ## Sunwake
 
@@ -68,7 +66,7 @@ On very short displays, Sunwake places the clock beside Calendar and Folio pairs
 
 ## What changes
 
-Each theme includes a wallpaper, a widget finish and two palettes for light and dark mode. The dock and panel get matching colors and opacity. Your current system mode, applets, pins, bar positions and panel host stay in place. Applying only the theme keeps your widget layout and Island positions. Choosing the suggested layout replaces your visible widgets. With Panel selected, it also centers enabled horizontal panel Islands. Saved display positions, Island spacing and both section orders are retained. The centered group uses the saved Together order. Notes, accounts and other personal content stay in place.
+Each theme includes a wallpaper, a widget finish and two palettes for light and dark mode. The dock and panel get matching colors and opacity. Your current system mode, applets, pins and panel host stay in place. Applying only the theme keeps your widget layout and Island positions. Choosing the suggested layout replaces your visible widgets. With Panel selected, it also centers enabled horizontal panel Islands. Saved display positions, Island spacing and both section orders are retained. The centered group uses the saved Together order. Notes, accounts and other personal content stay in place.
 
 The desktop screenshots show the packaged Halcyon development build in an isolated COSMIC session at 1920 × 1080, 1440 × 900, 820 × 552 and 480 × 880 with Islands already running. The notes, player and Bluetooth accessories are test fixtures. The System readings come from the test machine. Review uses sample events. The applied calendar has no account connected. The wallpapers are generated art. Halcyon renders the interface.
 

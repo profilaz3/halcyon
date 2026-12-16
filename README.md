@@ -1,103 +1,104 @@
 [![Halcyon: Complete Desktop Customization](docs/presentation/070-readme/hero-graphic.png)](docs/presentation/070-readme/hero-graphic.png)
 
-<p align="center">For the COSMIC desktop on Pop!_OS and Fedora.</p>
+<p align="center"><strong>Desktop themes, widgets and floating panels for COSMIC on Pop!_OS and Fedora</strong></p>
 
 <p align="center">
-  <a href="https://github.com/profilaz3/halcyon/releases/latest"><strong>Download</strong></a> ·
-  <a href="#2-widget-design-and-placement">Widgets</a> ·
-  <a href="#7-clock-depth-and-rain-on-glass">Glass and depth</a> ·
+  <a href="https://github.com/profilaz3/halcyon/releases/latest"><strong>Download Halcyon</strong></a> ·
   <a href="#install">Install</a> ·
-  <a href="https://github.com/profilaz3/halcyon/releases">Release notes</a> ·
-  <a href="https://github.com/profilaz3/halcyon/issues">Feedback</a>
+  <a href="docs/screenshots/README.md">See all 14 themes</a> ·
+  <a href="https://github.com/profilaz3/halcyon/releases">Release notes</a>
 </p>
 
 <!-- Stable product overview. See .github/README-MAINTENANCE.md. -->
 
-Music picks up the color of its album cover. Glass widgets catch the wallpaper along their edges. The dock grows under the pointer. Halcyon brings these effects, desktop widgets and saved Looks to COSMIC with **Rust and libcosmic**. [Native screenshots](docs/screenshots/078/README.md)
+Start with the [violet wing desktop](docs/screenshots/studio/halcyon.png) from the banner. On first launch, choose **Browse themes** and select **Halcyon**. Preview the whole layout or keep the widgets and bars you already use.
 
 ## 1. Desktop appearance
 
-Open **Looks** and choose a desktop theme. **Keep my layout** changes the styling while keeping widgets and bars in place. **Match cover** previews the suggested widgets and floating bars. Either part can be selected separately before applying.
+<p align="center">
+  <a href="docs/screenshots/presets/sunwake.png"><img width="49%" alt="Sunwake — a peach sunrise with a clock and calendar on the left" src="assets/previews/sunwake-cover.jpg"></a>
+  <a href="docs/screenshots/presets/treeline.png"><img width="49%" alt="Treeline — forest mist and a system monitor on the right" src="assets/previews/treeline-cover.jpg"></a>
+  <a href="docs/screenshots/presets/b-side.png"><img width="49%" alt="B Side — a red record with a clock and music player on the right" src="assets/previews/b-side-cover.jpg"></a>
+  <a href="docs/screenshots/presets/folio.png"><img width="49%" alt="Folio — paper folds with notes and a focus timer on the right" src="assets/previews/folio-cover.jpg"></a>
+</p>
 
-Carry one finish across widgets, dock and panel. **Mica Slate** pairs blue-gray glass with shallow corners, **Tape Deck** uses smoked charcoal and amber accents, and **Porcelain** sets cobalt against light ceramic. Save your own colors, fonts and surface choices alongside the built-in styles.
+*Sunwake, Treeline, B Side and Folio.* Open a theme preview to see a real COSMIC desktop.
 
-[![Three illustrated desktop appearances: Rainy Lake, Paper and Deep Purple](docs/presentation/070-readme/desktop-configurations.png)](docs/presentation/070-readme/desktop-configurations.png)
+Choose **Match cover** for the pictured widgets, dock and panel. **Keep my layout** changes the finish while leaving everything in place. Compare with your desktop before applying, then use **Undo** if you change your mind.
+
+[Browse the theme gallery](docs/screenshots/README.md) · [See the first launch](docs/screenshots/090/themes.png) · [See Treeline with Files open](docs/screenshots/presets/treeline-files.png)
 
 ## 2. Widget design and placement
 
-An album-lit Music player, a Weather forecast and a Focus timer can share a display. Resize a widget and its contents reflow. **Widget Peek** brings your chosen widgets over the current window with a button or shortcut.
+Resize a widget and the contents adapt. Music picks up the colors of the album cover. **Widget Peek** brings your chosen widgets over the current window with a button or keyboard shortcut.
 
-[![Illustration of an album-lit Music player beside Weather and Focus, over Halcyon's violet feather](docs/presentation/078-readme/widgets.webp)](docs/presentation/078-readme/widgets.webp)
+[![Illustration of Music, Weather and Focus on violet glass](docs/presentation/078-readme/widgets.webp)](docs/screenshots/078/README.md#desktop-widgets)
 
-**Data tiles** shows values that other programs write to JSON files or serve on your network, as text, a bar, a dial or a graph. **System monitor** watches the services, containers and ports you choose. Choose **Classic** or **Outlook** for Weather. **Folder** opens recent files and lists every entry in its full reading. **Markets** follows up to five stocks or currency pairs, with chart ranges and price alerts. [Native widget gallery](docs/screenshots/078/README.md#desktop-widgets) · [Widget Peek in use](docs/screenshots/desktop-customization/widget-peek.png) · [Markets setup](docs/MARKETS.md)
+- **Projects** opens a checkout in an editor. Enable **Resume work** for a button that opens the editor and a terminal together.
+- **Markets** tracks stocks or currency pairs with charts and price alerts.
+- **System monitor** checks services, containers and ports. **Data tiles** turns a local file or a network feed into a dial, bar or graph.
+
+[Widget gallery](docs/screenshots/078/README.md#desktop-widgets) · [Widget Peek in use](docs/screenshots/desktop-customization/widget-peek.png) · [Markets setup](docs/MARKETS.md)
 
 ## 3. Dock and panel customization
 
-Arrange applets and adjust spacing, size, opacity, corners and auto-hide. Optional **Dock magnification** enlarges icons under the pointer and follows system reduced motion. [See the dock in motion](docs/screenshots/desktop-customization/dock-motion.mp4)
+Group applets into centered **Islands**, soften bar edges with **Penumbra** or let dock icons grow under the pointer. Each effect is optional.
 
-**Islands** groups applets into floating sections. Keep the sections together in the center or spread them along the panel. **Penumbra** fades bar backgrounds into the wallpaper. Both are optional and included in the package. The **Activity island** (beta) shows music, meetings, notifications and camera or microphone use on a standard COSMIC top panel or a floating Islands panel. Open Music, Messages, Focus, Calendar or Devices in the Activity island and choose **Pin to desktop**. Click to place the widget, or use the arrow keys and Enter. Esc cancels. **Show on desktop** highlights a widget you already pinned.
+[![Illustration of floating Islands, Penumbra, the Activity island and the edge menu](docs/presentation/070-readme/panel-elements-dark.png)](docs/screenshots/atelier/activity-violet.png)
 
-[![Illustration of Islands, Penumbra, Activity island states and an icon-only edge menu with a handle](docs/presentation/070-readme/panel-elements-dark.png)](docs/presentation/070-readme/panel-elements-dark.png)
+The **Activity island** (beta) works on the standard COSMIC panel too. Check a meeting, change tracks or open a message. Choose **Pin to desktop** to turn an activity into a widget.
 
-*Islands and Penumbra above; Activity island and edge menu below.* [Panel setup](packaging/islands/README.md) · [Penumbra](companion/PENUMBRA.md)
+[See the dock in motion](docs/screenshots/desktop-customization/dock-motion.mp4) · [Activity island in use](docs/screenshots/atelier/README.md#the-activity-island-in-use) · [Panel setup](#floating-panels-and-the-activity-island) · [Penumbra](companion/PENUMBRA.md)
 
 ## 4. Wallpaper animation
 
-Rain, snow, fog and cloud shadows, with effect-specific controls and three quality levels. Animation pauses on lock and sleep; pausing on battery is enabled by default.
+Add rain, snow, fog or passing cloud shadows. Choose a quality level for your hardware. Animation pauses on lock and sleep, and by default on battery power.
 
-[![Illustration of rain, snow, fog and cloud shadows over four different landscapes](docs/presentation/070-readme/wallpaper-effects.png)](docs/presentation/070-readme/wallpaper-effects.png)
+[![Illustration of four landscapes with rain, snow, fog and moving cloud shadows](docs/presentation/070-readme/wallpaper-effects.png)](docs/presentation/070-readme/wallpaper-effects.png)
 
 ## 5. Audio visualization
 
-A spectrum with adjustable size, position and opacity, including placement behind the dock. Circular Music styles include radial bars, orbit dots and pulse rings. Visualizers use the system audio output and stop capturing when playback stops. On dark Music cards, album artwork casts a soft reflection that changes color with the track. You can switch off **Album lighting** in Music settings.
+Wrap the album cover in radial bars, orbiting dots or pulsing rings. A separate spectrum can sit behind the dock. Audio capture stops when playback stops.
 
-[![Illustrated close-up of radial bars, orbit dots, pulse rings and a separate audio spectrum](docs/presentation/070-readme/audio-elements-dark.png)](docs/presentation/070-readme/audio-elements-dark.png)
-
-*The three Music styles are alternatives; one is selected at a time.*
+[![Illustration of the three circular Music styles and a horizontal spectrum](docs/presentation/070-readme/audio-elements-dark.png)](docs/presentation/070-readme/audio-elements-dark.png)
 
 ## 6. Saved setups and automation
 
-Save, combine, import and export wallpapers, styles and layouts. Rules can switch setups by time or display connection. Sun-based appearance schedules use dawn, noon, golden hour and sunset, calculated locally for a selected city.
+Switch to a work setup when a monitor connects, or change the desktop at sunset. Halcyon calculates daylight times locally for the city you choose.
 
-[![Illustration of three desktop appearances at dawn, midday and evening](docs/presentation/070-readme/scheduled-appearances.png)](docs/presentation/070-readme/scheduled-appearances.png)
+[![Illustration of three scheduled appearances at dawn, midday and evening](docs/presentation/070-readme/scheduled-appearances.png)](docs/screenshots/atelier/schedules-small-after.png)
 
-[Native setup editor](docs/screenshots/040/remix.png)
+[Set up a schedule](docs/screenshots/atelier/schedules-small-after.png) · [Edit a saved setup](docs/screenshots/040/remix.png)
 
 ## 7. Clock depth and rain on glass
 
-With **Crystal** glass, a bright line in your wallpaper bends around the widget’s edge and lends the rim its color. The wallpaper stays aligned behind the text. **Frosted** softens the view, and **Rain** adds moving droplets.
+Tuck the clock behind a mountain ridge or let raindrops run down the glass. **Prism** picks up the wallpaper along the edges of a widget. Save a finish to share it across widgets, or right-click Music and choose **Edit finish…** to adjust one player.
 
-[![Illustration of the Messages widget in Crystal glass with a luminous violet feather visible through it](docs/presentation/078-readme/crystal-glass.webp)](docs/presentation/078-readme/crystal-glass.webp)
+[![Music and Focus rendered with Prism glass on a dark blue ocean wallpaper](docs/screenshots/atelier/prism-ocean.png)](docs/screenshots/atelier/prism-sand.png)
 
-Open **Weather effects → Widget glass** to adjust frost, refraction, tint and corners. Share a named finish across widgets or give one its own copy. Right-click the Music widget and choose **Edit finish…** to change its glass on the desktop. **Use on other widgets…** copies that finish to the widgets you select. **Undo** reverses the last edit from the popover. [See Crystal on the native Messages widget](docs/screenshots/desktop-customization/crystal-feather.webp) · [Compare Crystal and Frosted](docs/screenshots/078/README.md#glass-finishes)
-
-The clock can sit behind the mountains in the wallpaper, between the sky and the ridge. It stays behind the ridge when effects are on, with rain on glass in front of the clock and landscape.
-
-[![Illustration of a clock partly hidden behind a wooded ridge, with rain on glass in front of the clock and landscape](docs/presentation/070-readme/depth-clock-rain.png)](docs/presentation/070-readme/depth-clock-rain.png)
+*The same glass on [bright sand](docs/screenshots/atelier/prism-sand.png).* [Crystal and Frosted](docs/screenshots/078/README.md#glass-finishes) · [Depth clock illustration](docs/presentation/070-readme/depth-clock-rain.png)
 
 ## 8. Looks
 
-Looks coordinate wallpaper, colors, widgets, bars and effects in one pick. **Rainy Lake** combines the fog wallpaper, rain, a clock behind the mountains and autohiding bars. **Deep Purple** pairs the night wallpaper with At a glance and Music. **Look Studio** adjusts icon shape and tint. To attach apps, select a saved Look and open **Choose apps…**. **Start workspace** applies the Look and launches the apps in your chosen order. [Workspace app picker](docs/screenshots/desktop-customization/workspace-apps.png)
+Build a look from a wallpaper, a widget finish, bar shapes and icons. Save it, share it, or attach the apps you use together. **Start workspace** applies the look and opens those apps in order.
 
-[![Illustration of Rainy Lake and Deep Purple desktop looks, with Look Studio icon shape and tint examples](docs/presentation/070-readme/looks.png)](docs/presentation/070-readme/looks.png)
+[![Look studio showing a seaside desktop, saved looks and controls for individual parts of the theme](docs/screenshots/atelier/look-studio.png)](docs/screenshots/atelier/README.md#build-your-own-look)
 
-*The hero and feature panels are illustrations.* [Artwork and references](docs/presentation/078-readme/README.md) · [Native screenshots](docs/screenshots/078/README.md)
+[Choose workspace apps](docs/screenshots/desktop-customization/workspace-apps.png) · [Build a look](docs/screenshots/atelier/README.md#build-your-own-look)
+
+*The banner, widget collection, bars, weather effects, audio styles and time-of-day panels are illustrations. The theme covers are previews from Halcyon. [See native captures and rendering details](docs/screenshots/README.md).*
 
 ## Install
 
-Choose your package from the **[latest release](https://github.com/profilaz3/halcyon/releases/latest)**:
+[Download the latest release](https://github.com/profilaz3/halcyon/releases/latest) for a 64-bit Intel or AMD computer running COSMIC. The main package includes Islands.
 
-| Desktop | Package | Install |
-| --- | --- | --- |
-| Pop!_OS 24.04 with COSMIC | `.deb` · amd64 | Open with **COSMIC Store** → Install |
-| Fedora 43 or 44 with COSMIC | `.rpm` · x86_64 | Install with **DNF** using the command below |
-
-Open **Halcyon** from the application launcher and finish setup. Packages support 64-bit Intel and AMD PCs; missing dependencies may require an internet connection.
+- **Pop!_OS 24.04** — Open `cosmic-ext-halcyon_<version>_amd64.deb` in **COSMIC Store** and choose **Install**.
+- **Fedora COSMIC 43 or 44** — Choose the RPM ending in `.fc43.x86_64.rpm` or `.fc44.x86_64.rpm` to match your Fedora version. Open it with the system package installer or use DNF below.
 
 <details>
-<summary>Terminal commands</summary>
+<summary>Install with APT or DNF</summary>
 
-Run in the folder containing the downloaded package.
+Run the matching command in a folder containing just the downloaded Halcyon package. Installing dependencies may require an internet connection.
 
 **Pop!_OS**
 
@@ -105,7 +106,7 @@ Run in the folder containing the downloaded package.
 sudo apt install ./cosmic-ext-halcyon_*_amd64.deb
 ```
 
-**Fedora COSMIC**: download the `.fc43` or `.fc44` package matching your Fedora version.
+**Fedora COSMIC**
 
 ```sh
 sudo dnf install ./cosmic-ext-halcyon-*.x86_64.rpm
@@ -113,31 +114,30 @@ sudo dnf install ./cosmic-ext-halcyon-*.x86_64.rpm
 
 </details>
 
-Fresh installations configure the signed update source. Future updates arrive through **COSMIC Store → Updates**, APT or DNF. Automatic installation follows your OS settings; disabled or modified sources stay that way.
+Open **Halcyon** from the application launcher. Choose **Browse themes** to preview a desktop. A fresh installation sets up signed updates through COSMIC Store, APT or DNF. Halcyon respects disabled or modified update sources.
 
-For floating groups, open **Panel** or **Dock**, choose the **Islands** shape and select **Turn on**. Sign out and back in when convenient. **Turn off** returns to the standard COSMIC panel at the next sign-in and keeps the saved layout. **Undo switch** cancels either pending change.
+[Installation and updates](docs/DISTRIBUTION.md) · [Fedora packages](docs/FEDORA-PACKAGING.md)
 
-For the applet alone, open **Activity island** and choose **Add Activity island** or **Remove from panel**. Both work in the current session and keep your preferences. If activities are paused, choose **Start Halcyon** on the same page.
+### Floating panels and the Activity island
 
-[Installation & updates](docs/DISTRIBUTION.md) · [Fedora package details](docs/FEDORA-PACKAGING.md)
+- **Floating groups** — Open **Panel** or **Dock**, select **Islands** and turn it on. Sign out and back in to switch. Turning it off restores the standard panel at the next sign-in and keeps the saved layout. **Undo switch** cancels either pending change.
+- **Activity island only** — Open **Activity island** and choose **Add Activity island** or **Remove from panel**. Both work immediately and keep your preferences. If activities are paused, choose **Start Halcyon** on the same page.
 
-## What Halcyon changes, and how to go back
+### Restore your desktop
 
-Halcyon keeps a copy of your desktop from before its first change. Depending on what you choose in setup and Settings, it can change:
+Halcyon saves your desktop before its first change. **App settings → Running and startup → Stop using Halcyon** restores those settings and stops the widgets, including at sign-in. Do this before uninstalling if you want the original colors, wallpaper and panel back.
 
-- your wallpaper, colors and theme
-- dock and panel appearance (including the Islands panel)
-- window, workspace and icon settings
-- whether the desktop widgets start at sign-in
+<details>
+<summary>Terminal recovery and removal</summary>
 
-**To go back to stock COSMIC:** open Halcyon, go to **Halcyon → Running and startup → Stop using Halcyon**. It puts back your desktop from before Halcyon, stops the widgets, including at sign-in, and shows the command that removes the package:
+`halcyon-ctl restore` restores the previous wallpaper and stops the widgets, including at sign-in. `halcyon-ctl start` turns the widgets back on.
 
 ```sh
 sudo apt remove cosmic-ext-halcyon   # Pop!_OS
 sudo dnf remove cosmic-ext-halcyon   # Fedora
 ```
 
-Removing the package alone leaves your colors and panel as they are. From a terminal, `halcyon-ctl restore` puts back your wallpaper from before Halcyon and stops the widgets, including at sign-in; `halcyon-ctl start` turns them back on.
+</details>
 
 ## Command line and shortcuts
 
@@ -152,10 +152,27 @@ halcyon-ctl style NAME      Apply a style from Appearance
 halcyon-ctl --help          Every command, described
 ```
 
-Bind `halcyon --toggle drawer` to a key in **COSMIC Settings → Keyboard → Keyboard shortcuts** to open the edge menu without the mouse. In the menu, Tab and the arrow keys move, Enter shows or hides a widget, Alt+Up and Alt+Down reorder the right column, and Esc closes it. On a visible Music, Notes, Focus, Messages or Markets entry, Shift+Enter moves keyboard focus to the widget. Tab moves between its controls, Enter activates one, and Esc releases focus. On Calendar, Daily Overview with an agenda, System Monitor, Projects, Weather, Devices or Folder, Shift+Enter opens the full reading. The same actions are in each widget’s right-click menu, with Refresh now for widgets that read a source, and Move to another display when more than one is connected. `man halcyon` and `man halcyon-ctl` have the details.
+<details>
+<summary>Keyboard controls and widget actions</summary>
+
+Assign `halcyon --toggle drawer` in **COSMIC Settings → Keyboard → Keyboard shortcuts** to open the edge menu.
+
+| Keys | Action |
+| --- | --- |
+| Tab or arrows | Navigate the menu |
+| Enter | Show or hide the selected widget |
+| Alt+Up or Alt+Down | Reorder the right column |
+| Shift+Enter | Focus a visible interactive widget or open its full reading |
+| Esc | Release widget focus or close the menu |
+
+Music, Notes, Focus, Messages and Markets accept keyboard focus. Tab moves between controls and Enter activates one. Calendar, Daily Overview with an agenda, System Monitor, Projects, Weather, Devices and Folder open a full reading.
+
+Right-click a widget for the same actions, **Refresh now** for a widget with a data source, or **Move to another display** when a second display is connected. See `man halcyon` and `man halcyon-ctl` for details.
+
+</details>
 
 ## Help & development
 
-[Calendar setup](docs/CALENDAR.md) · [Report a bug](https://github.com/profilaz3/halcyon/issues) · [Build & contribute](docs/DEVELOPMENT.md) · [Privacy](docs/PRIVACY.md)
+Halcyon is built with Rust and libcosmic. [Calendar setup](docs/CALENDAR.md) · [Report a bug](https://github.com/profilaz3/halcyon/issues) · [Build and contribute](docs/DEVELOPMENT.md) · [Privacy](docs/PRIVACY.md)
 
-[GPL-3.0-or-later AND GPL-3.0-only](LICENSE) · [Third-party notices](THIRD_PARTY.md) · [Native screenshots](docs/screenshots/078/README.md) · [Illustration sources](docs/presentation/070-readme/README.md)
+[GPL-3.0-or-later AND GPL-3.0-only](LICENSE) · [Third-party notices](THIRD_PARTY.md) · [Screenshot gallery](docs/screenshots/README.md) · [Illustration sources](docs/presentation/070-readme/README.md)
