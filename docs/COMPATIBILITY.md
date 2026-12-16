@@ -748,6 +748,12 @@ an absent or empty directory and no local bin entry in PATH, Halcyon can stage
 the selector for the next sign-in. It never runs or edits shell files. A reversed
 PATH, unknown profile or different shell still requires the usual search order.
 
+If the application launcher omits the login ID, the helper checks the compositor
+connected to the current Wayland display. A COSMIC session started from a tty,
+such as the Pop!_OS live desktop, must also report the COSMIC session desktop
+and be in the same user's matching systemd login scope. The helper never picks
+an arbitrary active login.
+
 Every selection change is a layer in the original checksum/mode-guarded
 installation chain. `halcyon-islands disable` unwinds these layers, then the
 original 0.2.0 installation. Existing layout, baseline/Undo and crash markers
