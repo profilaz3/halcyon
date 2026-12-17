@@ -46,10 +46,11 @@ fn send(cards: &mut Cards, message: Message) -> Vec<SctkLayerSurfaceSettings> {
     actions(cards, task)
 }
 fn ready(cards: &mut Cards, size: [f32; 2]) -> Vec<SctkLayerSurfaceSettings> {
-    send(
-        cards,
-        Message::SurfaceResized(cards.ids[5], cosmic::iced::Size::new(size[0], size[1])),
-    )
+    cards
+        .test_work_area(size)
+        .into_iter()
+        .flat_map(|probe| send(cards, probe))
+        .collect()
 }
 /// The compositor sizes another display's probe: the strip along the top to
 /// its usable width, then the strip along the left to its usable height.
@@ -432,6 +433,14 @@ impl Cards {
         self.refresh_display_layouts();
         self.output_known = true;
         wire
+    }
+
+    /// Match the two surfaces the compositor sizes outside Arrange.
+    pub(super) fn test_work_area(&self, [width, height]: [f32; 2]) -> [Message; 2] {
+        [
+            Message::SurfaceResized(self.ids[5], cosmic::iced::Size::new(width, 1.)),
+            Message::SurfaceResized(self.ids[3], cosmic::iced::Size::new(1., height)),
+        ]
     }
 }
 

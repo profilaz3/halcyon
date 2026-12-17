@@ -1713,12 +1713,15 @@ impl Cards {
                     && size.width > 0.
                     && size.height > 0.
                 {
-                    if id == self.ids[5] {
+                    // At 150% a one-pixel strip can report 1.33 logical
+                    // pixels. Its role, not its thickness, tells us which
+                    // dimensions the compositor actually measured.
+                    if id == self.ids[5] && crate::layout_state::usable_dimension(size.width) {
                         self.work_area[0] = Some(size.width);
                     }
-                    // The strip along the top is a pixel tall; the full-size
-                    // Arrange overlay reports the height as well.
-                    if id == self.ids[3] || size.height > layout::PROBE_THICKNESS as f32 {
+                    if (id == self.ids[3] || self.layout_editor.active)
+                        && crate::layout_state::usable_dimension(size.height)
+                    {
                         self.work_area[1] = Some(size.height);
                     }
                     let [Some(width), Some(height)] = self.work_area else {
@@ -3898,10 +3901,9 @@ mod tests {
         use cosmic::Application;
         let (mut cards, _) = Cards::init(Core::default(), Config::default());
         let _output = cards.test_output_ready();
-        let _ = cards.update(Message::SurfaceResized(
-            cards.ids[5],
-            cosmic::iced::Size::new(1920., 1080.),
-        ));
+        for probe in cards.test_work_area([1920., 1080.]) {
+            let _ = cards.update(probe);
+        }
         for id in [cards.ids[1], cards.ids[4], cards.ids[6], cards.ids[7]] {
             let _ = cards.update(Message::SurfaceResized(
                 id,
@@ -3910,10 +3912,9 @@ mod tests {
         }
         assert_eq!(cards.desktop_height, 984.);
         assert_eq!(cards.calendar_height, 984.);
-        let _ = cards.update(Message::SurfaceResized(
-            cards.ids[5],
-            cosmic::iced::Size::new(1280., 720.),
-        ));
+        for probe in cards.test_work_area([1280., 720.]) {
+            let _ = cards.update(probe);
+        }
         assert_eq!(cards.screen_size, [1280., 720.]);
         assert_eq!(cards.desktop_height, 624.);
         assert_eq!(cards.calendar_height, 624.);

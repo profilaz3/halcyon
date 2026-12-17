@@ -337,6 +337,42 @@ fn edge_menu_window_exists_only_while_the_menu_is_out() {
 }
 
 #[test]
+fn fractional_strip_thickness_never_becomes_the_desktop_height() {
+    if isolated(
+        "app::surface_lifecycle_tests::fractional_strip_thickness_never_becomes_the_desktop_height",
+    ) {
+        return;
+    }
+    let (mut cards, mut desk, _wire) = start(clock_and_focus());
+    let output = cards.selected_output.as_ref().unwrap().handle.clone();
+    let thin = 2. / 1.5;
+    let width = 2561. / 1.5;
+    let height = 1358. / 1.5;
+    // An output change retires the old measurements.
+    desk.send(
+        &mut cards,
+        Message::OutputChanged(
+            OutputEvent::InfoUpdate(info(Some("DP-1"), (1707, 960))),
+            output,
+        ),
+    );
+    assert!(!cards.output_known);
+    desk.resize(&mut cards, 5, width, thin);
+    assert!(!cards.output_known, "the width probe alone is insufficient");
+    desk.resize(&mut cards, 3, thin, height);
+    assert_eq!(cards.screen_size, [width, height]);
+    assert_eq!(cards.layout_snapshot().screen, [width, height]);
+
+    // A second configure, e.g. after a DPI change, can arrive in reverse.
+    desk.resize(&mut cards, 3, thin, height + 24.);
+    desk.resize(&mut cards, 5, width, thin);
+    assert_eq!(cards.screen_size, [width, height + 24.]);
+    assert!(cards.layout_snapshot().widgets.iter().any(|g| g.size[1] > 48.));
+    desk.resize(&mut cards, 3, thin, 1.);
+    assert_eq!(cards.screen_size, [width, height + 24.]);
+}
+
+#[test]
 fn arranging_covers_the_display_and_the_strip_returns_afterwards() {
     if isolated(
         "app::surface_lifecycle_tests::arranging_covers_the_display_and_the_strip_returns_afterwards",
@@ -355,8 +391,8 @@ fn arranging_covers_the_display_and_the_strip_returns_afterwards() {
     // Arranging keeps every shown widget's window, so leaving is instant.
     assert!(desk.window(&cards, Widget::Clock).is_some());
     assert!(desk.window(&cards, Widget::Focus).is_some());
-    desk.resize(&mut cards, 5, 1920., 1080.);
-    assert_eq!(cards.screen_size, [1920., 1080.]);
+    desk.resize(&mut cards, 5, 1920., 1040.);
+    assert_eq!(cards.screen_size, [1920., 1040.]);
     let overlay = cards.ids[5];
     desk.send(
         &mut cards,
@@ -371,11 +407,11 @@ fn arranging_covers_the_display_and_the_strip_returns_afterwards() {
     assert!(!cards.layout_editor.active);
     let strip = desk.open.get(&cards.ids[5]).unwrap();
     assert_eq!(strip.size, Some((Some(0), Some(1))));
-    desk.resize(&mut cards, 5, 1920., 1.);
+    desk.resize(&mut cards, 5, 1920., 2. / 1.5);
     assert_eq!(
         cards.screen_size,
-        [1920., 1080.],
-        "a pixel-tall strip keeps the height"
+        [1920., 1040.],
+        "a fractional strip keeps the last usable height"
     );
     assert_eq!(desk.names(), ["arrange", "clock", "edge", "focus"]);
 }

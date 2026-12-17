@@ -2010,10 +2010,9 @@ mod tests {
         cards.screen_size = [2560., 1440.];
         let clock_origin = cards.position_from(Widget::Clock, &cards.config.widget_positions);
         let original = cards.config.widget_positions.clone();
-        let _ = cards.update(Message::SurfaceResized(
-            cards.ids[5],
-            Size::new(2560., 1440.),
-        ));
+        for probe in cards.test_work_area([2560., 1440.]) {
+            let _ = cards.update(probe);
+        }
         // Geometry is authoritative only after the compositor identifies the
         // selected output. An early resize must not seed a saved placement.
         assert!(!cards.output_known);
@@ -2026,10 +2025,9 @@ mod tests {
             ))),
             wire.output(1),
         ));
-        let _ = cards.update(Message::SurfaceResized(
-            cards.ids[5],
-            Size::new(2560., 1440.),
-        ));
+        for probe in cards.test_work_area([2560., 1440.]) {
+            let _ = cards.update(probe);
+        }
         assert!(cards.output_known);
         let seeded = cards.config.widget_positions["glance"];
         let glance_origin = cards.glance_position(&cards.config.widget_positions);

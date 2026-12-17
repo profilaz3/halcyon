@@ -457,16 +457,15 @@ fn arrange_stale_surface_tasks_and_inputs_cannot_reopen_or_edit() {
             .iter()
             .all(|s| s.keyboard_interactivity == KeyboardInteractivity::None)
     );
-    let task = cards.update(Message::SurfaceResized(
-        cards.ids[5],
-        cosmic::iced::Size::new(1280., 720.),
-    ));
-    assert!(
-        emitted(&mut cards, task)
-            .1
-            .iter()
-            .all(|s| s.keyboard_interactivity == KeyboardInteractivity::None)
-    );
+    for probe in cards.test_work_area([1280., 720.]) {
+        let task = cards.update(probe);
+        assert!(
+            emitted(&mut cards, task)
+                .1
+                .iter()
+                .all(|s| s.keyboard_interactivity == KeyboardInteractivity::None)
+        );
+    }
     assert!(!cards.layout_editor.active);
     let task = cards.update(Message::Arrange);
     assert!(
@@ -613,11 +612,10 @@ fn recovery_pin_before_watcher(path: u8) {
     assert_eq!(probe.keyboard_interactivity, KeyboardInteractivity::None);
     assert!(probe.input_zone.as_ref().is_some_and(Vec::is_empty));
     let current_ids = cards.ids;
-    let task = cards.update(Message::SurfaceResized(
-        cards.ids[5],
-        cosmic::iced::Size::new(1280., 720.),
-    ));
-    created.extend(emitted(&mut cards, task).1);
+    for probe in cards.test_work_area([1280., 720.]) {
+        let task = cards.update(probe);
+        created.extend(emitted(&mut cards, task).1);
+    }
     assert!(
         created.len() > 1,
         "ready B gets actual widget/controls surfaces"
@@ -732,11 +730,10 @@ fn auditfix_measure_outputs(cards: &mut Cards) -> Vec<SctkLayerSurfaceSettings> 
             .info
             .logical_size
             .unwrap();
-        let task = cards.update(Message::SurfaceResized(
-            cards.ids[5],
-            cosmic::iced::Size::new(width as f32, height as f32),
-        ));
-        created.extend(emitted(cards, task).1);
+        for probe in cards.test_work_area([width as f32, height as f32]) {
+            let task = cards.update(probe);
+            created.extend(emitted(cards, task).1);
+        }
     }
     // Another display's probe is a strip along the top (its width) and one
     // along the left (its height).
