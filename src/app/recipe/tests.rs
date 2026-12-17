@@ -322,6 +322,29 @@ fn calendar_recipe_privacy_status_and_compact_actions_use_existing_agenda() {
 }
 
 #[test]
+fn system_recipe_starter_shows_every_reading_in_both_builder_previews() {
+    let config = Config::default();
+    let recipe = Recipe::starter(Kind::System);
+    let labels = ["CPU", "Memory", "Disk", "GPU", "Network", "Uptime"];
+    for size in [[320., 200.], [520., 200.], [360., recipe.natural_height()]] {
+        let mut native = crate::native_test::Native::new(cosmic::iced::Size::new(size[0], size[1]));
+        let preview = || system::sample(&config, &recipe, false, size);
+        let readings: Vec<_> = native
+            .all_text(preview())
+            .into_iter()
+            .filter(|s| labels.contains(&s.as_str()))
+            .collect();
+        assert_eq!(readings, labels, "{size:?}");
+        assert!(native.overflowing_text(preview()).is_empty());
+        native.capture(
+            preview(),
+            &cosmic::Theme::dark(),
+            &format!("system-starter-{}", size[0]),
+        );
+    }
+}
+
+#[test]
 fn system_recipe_missing_metrics_compact_frames_and_provider_demand() {
     use cosmic::Application;
     let mut config = Config::default();

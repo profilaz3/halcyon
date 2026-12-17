@@ -104,8 +104,8 @@ impl Kind {
                 Part::Cpu,
                 Part::Memory,
                 Part::Disk,
-                Part::Network,
                 Part::Gpu,
+                Part::Network,
                 Part::Uptime,
                 Part::Caption,
                 Part::Divider,
@@ -213,11 +213,11 @@ impl Part {
             Self::Timer => "Time left",
             Self::TimerControls => "Timer controls",
             Self::SessionDots => "Sessions today",
-            Self::Cpu => "Processor",
+            Self::Cpu => "CPU",
             Self::Memory => "Memory",
             Self::Disk => "Disk",
             Self::Network => "Network",
-            Self::Gpu => "Graphics",
+            Self::Gpu => "GPU",
             Self::Uptime => "Uptime",
             Self::Face => "Clock face",
             Self::Agenda => "Agenda",
@@ -323,7 +323,12 @@ impl Recipe {
                     Part::TimerControls,
                     Part::SessionDots,
                 ],
-                Kind::System => vec![Part::Cpu, Part::Memory, Part::Network],
+                Kind::System => kind
+                    .parts()
+                    .iter()
+                    .copied()
+                    .filter(|p| p.is_metric())
+                    .collect(),
                 Kind::Calendar => vec![Part::Date, Part::Agenda, Part::Settings],
                 Kind::Clock => vec![Part::Face, Part::Date],
                 Kind::Weather => vec![Part::City, Part::Reading, Part::Conditions],

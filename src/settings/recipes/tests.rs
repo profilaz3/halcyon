@@ -270,7 +270,9 @@ fn system_recipe_editor_keeps_one_reading_and_respects_part_limit() {
     editor.update(Message::New(Kind::System));
     editor.update(Message::Remove(0));
     assert_eq!(editor.draft.primary(), Part::Memory);
-    editor.update(Message::Remove(1));
+    for _ in 1..editor.draft.parts.len() {
+        editor.update(Message::Remove(1));
+    }
     editor.update(Message::Remove(0));
     assert_eq!(editor.draft.parts, vec![Part::Memory]);
     for part in Kind::System.parts() {

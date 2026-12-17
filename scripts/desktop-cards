@@ -44,7 +44,7 @@ BUNDLED = {name: name + '.jpg' for name in (
 BUNDLED['halcyon-ridge'] = 'halcyon-ridge.png'
 SERVICE = 'halcyon.service'
 WIDGETS = {'calendar': 'Calendar — today and meeting links', 'projects': 'Projects — branches and servers',
-           'devbox': 'System monitor — CPU, memory, disk, network and GPU', 'weather': 'Weather — current conditions and forecast',
+           'devbox': 'System monitor — CPU, memory, disk, GPU, network and uptime', 'weather': 'Weather — current conditions and forecast',
            'clock': 'Clock — time and date above the wallpaper',
            'glance': 'Daily overview — clock, weather and agenda together',
            'music': 'Music — now playing and playback controls',

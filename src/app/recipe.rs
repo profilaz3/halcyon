@@ -77,6 +77,26 @@ pub(super) fn plan(recipe: &Recipe, size: [f32; 2], status: bool) -> Plan {
         }
     };
     let compacted = required(&parts, split) > height;
+    // A list of readings can put each value beside its label before giving
+    // up all but the primary reading. In a split layout the first is separate.
+    if compacted && !parts.is_empty() && parts.iter().all(|p| p.is_metric()) {
+        let count = parts.len() - usize::from(split);
+        let slot = (height + 4.) / count as f32 - 4.;
+        if slot >= system::INLINE_HEIGHT {
+            let mut heights = vec![slot; parts.len()];
+            if split {
+                heights[0] = height;
+            }
+            return Plan {
+                parts,
+                split,
+                heights,
+                width,
+                height,
+                compacted: false,
+            };
+        }
+    }
     if compacted {
         parts = vec![recipe.primary()];
         split = false;

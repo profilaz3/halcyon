@@ -1521,18 +1521,19 @@ pub enum DevboxSection {
     Cpu,
     Memory,
     Disk,
-    Network,
     Gpu,
+    Network,
     Uptime,
     Services,
 }
 impl DevboxSection {
+    // Keep the four utilization bars together above the Network and Uptime readings.
     pub const ALL: [Self; 7] = [
         Self::Cpu,
         Self::Memory,
         Self::Disk,
-        Self::Network,
         Self::Gpu,
+        Self::Network,
         Self::Uptime,
         Self::Services,
     ];
@@ -2537,7 +2538,7 @@ mod tests {
         assert_eq!(
             keys,
             [
-                "cpu", "memory", "disk", "network", "gpu", "uptime", "services"
+                "cpu", "memory", "disk", "gpu", "network", "uptime", "services"
             ]
         );
     }
@@ -2589,7 +2590,7 @@ mod tests {
             assert_eq!(
                 saved["devbox"]["order"],
                 serde_json::json!([
-                    "cpu", "memory", "disk", "network", "gpu", "uptime", "services"
+                    "cpu", "memory", "disk", "gpu", "network", "uptime", "services"
                 ])
             );
         }
@@ -3022,7 +3023,7 @@ mod tests {
         assert!(!chosen.memory_cache, "an explicit cache choice wins");
         assert!(!devbox(serde_json::json!({})).memory_cache);
         assert!(!devbox(serde_json::json!({"history": {"cpu": true}})).memory_cache);
-        // Disk keeps its bar too; CPU, Network and GPU still graph.
+        // Disk keeps its bar too. CPU, GPU and Network still graph.
         let all = devbox(serde_json::json!({"history": {
             "cpu": true, "memory": true, "disk": true, "network": true, "gpu": true
         }}));
@@ -3034,8 +3035,8 @@ mod tests {
             graphed,
             [
                 DevboxSection::Cpu,
-                DevboxSection::Network,
-                DevboxSection::Gpu
+                DevboxSection::Gpu,
+                DevboxSection::Network
             ]
         );
         // Saving writes the cache choice, so the next start reads it as made.

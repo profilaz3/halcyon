@@ -582,6 +582,28 @@ mod tests {
     }
 
     #[test]
+    fn devbox_default_keeps_utilization_bars_together_even_in_a_short_card() {
+        let config = Config::default();
+        let full = natural_height(&config, 1);
+        let labels = [
+            "CPU", "Memory", "Disk", "GPU", "Network", "Uptime", "Services",
+        ];
+        let readings = |height| {
+            let mut native = crate::native_test::Native::new(Size::new(360., height));
+            let card = || crate::app::settings_devbox_preview_at(&config, height);
+            native.capture(card(), &cosmic::Theme::dark(), &format!("monitor-{height}"));
+            native
+                .all_text(card())
+                .into_iter()
+                .filter(|label| labels.contains(&label.as_str()))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(readings(full), labels[..6]);
+        let four_rows = full - 2. * (HEADER_HEIGHT + LINE_GAP + INDICATOR_HEIGHT + SECTION_GAP);
+        assert_eq!(readings(four_rows), labels[..4]);
+    }
+
+    #[test]
     fn a_smaller_saved_size_keeps_the_viewport_and_opens_full_readings() {
         // Saved geometry stays stable when more sections are enabled.
         let config = serde_json::from_value(serde_json::json!({

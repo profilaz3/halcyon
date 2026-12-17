@@ -113,6 +113,9 @@ pub(in crate::app) fn sample(
         size,
     )
 }
+// A 16px text line, 3px spacing and the same 5px bar as the built-in monitor.
+pub(super) const INLINE_HEIGHT: f32 = 24.;
+
 pub(super) fn part(
     reading: &Reading,
     part: Part,
@@ -123,12 +126,18 @@ pub(super) fn part(
 ) -> Element<'static, Message> {
     let metric = reading.system.iter().find(|m| m.part == part);
     let value = metric.map_or("—", |m| m.value.as_str());
-    let wanted = if height >= 80. { 32. } else { 18. };
-    let size = (wanted * (width / clock::measure(value, wanted, font).max(1.)).min(1.)).max(9.);
+    let inline = height < 54.;
+    let (wanted, available) = if inline {
+        (12., width - clock::measure(part.title(), 11., font) - 8.)
+    } else {
+        (if height >= 80. { 32. } else { 18. }, width)
+    };
+    let size = (wanted * (available / clock::measure(value, wanted, font).max(1.)).min(1.)).max(9.);
     let label = |value: String, size: f32, color| {
         text::body(value)
             .font(font)
             .size(size)
+            .line_height(1.25)
             .wrapping(cosmic::iced::advanced::text::Wrapping::None)
             .ellipsize(cosmic::iced::advanced::text::Ellipsize::End(
                 cosmic::iced::advanced::text::EllipsizeHeightLimit::Lines(1),
@@ -136,11 +145,20 @@ pub(super) fn part(
             .class(cosmic::theme::Text::Color(color))
             .width(Length::Fill)
     };
-    let mut rows: Vec<Element<'static, Message>> = vec![
-        label(part.title().into(), 11., p.muted).into(),
-        label(value.into(), size, p.foreground).into(),
-    ];
-    if height >= 54.
+    let title = label(part.title().into(), 11., p.muted);
+    let value = label(value.into(), size, p.foreground);
+    let mut rows: Vec<Element<'static, Message>> = if inline {
+        let line = row::with_children(vec![
+            title.width(Length::Shrink).into(),
+            value
+                .align_x(cosmic::iced::alignment::Horizontal::Right)
+                .into(),
+        ]);
+        vec![line.spacing(6).align_y(Alignment::Center).into()]
+    } else {
+        vec![title.into(), value.into()]
+    };
+    if height >= INLINE_HEIGHT
         && let Some(fraction) = metric.and_then(|m| m.fraction)
     {
         rows.push(bar(&[(fraction, p.accent)], p));
