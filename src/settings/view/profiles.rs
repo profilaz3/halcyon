@@ -784,7 +784,7 @@ impl Settings {
             scene_geometry(snapshot, &config)
         };
         if self.page == Page::DesktopProfiles {
-            super::inspect::on_display(&mut layout);
+            super::inspect::on_display(&mut layout, &config);
         }
         let screen_size = layout.screen;
         // An active COSMIC window shows the planned window colors and its

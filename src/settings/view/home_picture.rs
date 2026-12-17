@@ -631,7 +631,7 @@ impl Settings {
             layout
         };
         if picks != Picks::Select {
-            super::inspect::on_display(&mut layout);
+            super::inspect::on_display(&mut layout, config);
         }
         let screen_size = layout.screen;
         let bars = candidate.map_or_else(|| self.home_bars(), |look| look.bars.iter().collect());

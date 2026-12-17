@@ -1,4 +1,6 @@
 //! Geometry shared by the desktop arrangement editor and restored widget positions.
+pub(crate) mod fit;
+
 pub type Point = [f32; 2];
 pub type Size = [f32; 2];
 pub const EDGE_GAPS: [f32; 2] = [24., 48.];
@@ -300,7 +302,7 @@ fn crowds(a: [f32; 4], b: [f32; 4], gap: f32) -> bool {
 /// another would take the clicks meant for the one below. Keeps `point`
 /// when nothing is in the way; `None` when the screen has no room for it.
 pub fn free_spot(point: Point, size: Size, placed: &[[f32; 4]], screen: Size) -> Option<Point> {
-    free_spot_clamped(point, size, placed, screen, |at| clamp(at, size, screen))
+    free_spot_clamped(point, size, placed, |at| clamp(at, size, screen))
 }
 
 /// Search within an area whose caller has already removed panel and edge
@@ -314,7 +316,7 @@ pub fn free_spot_in_area(
     if !(0..2).all(|axis| size[axis] > 0. && size[axis] <= area[axis] && area[axis].is_finite()) {
         return None;
     }
-    free_spot_clamped(point, size, placed, area, |at| {
+    free_spot_clamped(point, size, placed, |at| {
         [0, 1].map(|axis| {
             if at[axis].is_finite() {
                 at[axis].clamp(0., area[axis] - size[axis])
@@ -329,7 +331,6 @@ fn free_spot_clamped(
     point: Point,
     size: Size,
     placed: &[[f32; 4]],
-    screen: Size,
     constrain: impl Fn(Point) -> Point,
 ) -> Option<Point> {
     let point = constrain(point);
@@ -342,36 +343,20 @@ fn free_spot_clamped(
         return Some(point);
     }
     let distance = |at: Point| (at[0] - point[0]).powi(2) + (at[1] - point[1]).powi(2);
-    // Beside each obstacle first (the natural places), then a fine scan.
-    let mut candidates = Vec::new();
-    for rect in placed {
-        let right = rect[0] + rect[2] + WIDGET_GAP;
-        let left = rect[0] - size[0] - WIDGET_GAP;
-        let below = rect[1] + rect[3] + WIDGET_GAP;
-        let above = rect[1] - size[1] - WIDGET_GAP;
-        candidates.extend([
-            [right, point[1]],
-            [left, point[1]],
-            [point[0], below],
-            [point[0], above],
-            [right, rect[1]],
-            [left, rect[1]],
-            [rect[0], below],
-            [rect[0], above],
-        ]);
-    }
-    let step = 16.;
-    let mut y = 0.;
-    while y <= screen[1] {
-        let mut x = 0.;
-        while x <= screen[0] {
-            candidates.push([x, y]);
-            x += step;
-        }
-        y += step;
-    }
-    candidates
-        .into_iter()
+    // A nearest clear point shares each coordinate with either the
+    // requested point or the edge of an obstacle (including clearance).
+    // Cross those coordinates to find even a narrow slot between cards.
+    // Work depends on card count, independent of the display resolution.
+    let axis = |i: usize| {
+        std::iter::once(point[i]).chain(placed.iter().flat_map(move |rect| {
+            [
+                rect[i] + rect[i + 2] + WIDGET_GAP,
+                rect[i] - size[i] - WIDGET_GAP,
+            ]
+        }))
+    };
+    axis(1)
+        .flat_map(|y| axis(0).map(move |x| [x, y]))
         .map(constrain)
         .filter(|at| clear(*at))
         .min_by(|a, b| distance(*a).total_cmp(&distance(*b)))
@@ -491,6 +476,21 @@ mod tests {
             "{below:?}"
         );
     }
+    #[test]
+    fn a_narrow_opening_can_be_defined_by_two_different_cards() {
+        // Only one position will fit, off the old grid on both axes.
+        let occupied = [
+            [0., 0., 103., 800.],
+            [0., 0., 1000., 107.],
+            [514., 0., 486., 800.],
+            [0., 514., 1000., 286.],
+        ];
+        assert_eq!(
+            free_spot_in_area([0., 0.], [383., 379.], &occupied, [1000., 800.]),
+            Some([117., 121.])
+        );
+    }
+
     #[test]
     fn widgets_never_stack_and_move_as_little_as_possible() {
         let screen = [1920., 1080.];

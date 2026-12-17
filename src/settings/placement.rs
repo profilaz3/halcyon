@@ -97,6 +97,10 @@ struct Geometry {
 }
 
 impl Geometry {
+    fn fitted(&self) -> Vec<crate::layout::fit::Card> {
+        crate::layout::fit::preview(&self.snapshot, |widget| self.visible.contains(widget.key()))
+    }
+
     fn read(config: &Config) -> Self {
         Self::on_display(config, None)
     }
@@ -127,6 +131,7 @@ impl Geometry {
 }
 
 pub(super) struct PlacementEditor {
+    fitted: Vec<crate::layout::fit::Card>,
     markets_limit: Option<f32>,
     displays: crate::displays::Registry,
     pub(super) display: Option<String>,
@@ -250,6 +255,11 @@ impl PlacementEditor {
     fn from_geometry(config: &Config, geometry: Geometry) -> Self {
         let config = config.on_displays(&geometry.snapshot.widget_displays);
         Self {
+            fitted: if config.has_custom_positions() {
+                geometry.fitted()
+            } else {
+                Vec::new()
+            },
             markets_limit: config.markets.height_limit(),
             displays: Default::default(),
             display: geometry
@@ -407,6 +417,11 @@ impl PlacementEditor {
             self.pointer = None;
             self.inside = false;
         }
+        self.fitted = if self.saved_positions.is_empty() && self.saved_sizes.is_empty() {
+            Vec::new()
+        } else {
+            next.fitted()
+        };
         self.visible = next.visible;
         self.snapshot = next.snapshot;
         self.defaults = next.defaults;
@@ -501,8 +516,21 @@ impl PlacementEditor {
             .find(|widget| widget.key == key)
     }
 
+    fn fitted_card(&self, key: &str) -> Option<&crate::layout::fit::Card> {
+        if self.fitted.is_empty() || self.reset || self.sizes.get(key) != self.saved_sizes.get(key)
+        {
+            return None;
+        }
+        self.fitted.iter().find(|card| card.widget.key() == key)
+    }
+
     fn position(&self, key: &str) -> Option<[f32; 2]> {
         self.geometry(key)?;
+        if let Some(card) = self.fitted_card(key)
+            && self.positions.get(key) == self.saved_positions.get(key)
+        {
+            return Some(card.at);
+        }
         if let Some(position) = self.positions.get(key) {
             let size = self.size(key)?;
             let point = crate::layout_state::decode_position(
@@ -558,7 +586,10 @@ impl PlacementEditor {
     pub(super) fn display_size(&self, key: &str) -> Option<[f32; 2]> {
         let geometry = self.geometry(key)?;
         let mut size = self.size(key)?;
-        if key == Widget::Glance.key() && !self.sizes.contains_key(key) {
+        if key == Widget::Glance.key()
+            && !self.sizes.contains_key(key)
+            && self.fitted_card(key).is_none()
+        {
             let position = self.position(key)?;
             size[1] = geometry
                 .natural_height
@@ -677,6 +708,9 @@ impl PlacementEditor {
     }
     fn size(&self, key: &str) -> Option<[f32; 2]> {
         let geometry = self.geometry(key)?;
+        if let Some(card) = self.fitted_card(key) {
+            return Some(card.size);
+        }
         let automatic = self
             .defaults
             .widgets
@@ -2310,6 +2344,54 @@ mod tests {
         config.enabled_widgets = vec!["weather".into()];
         config.placement.snap = snap;
         PlacementEditor::from_geometry(&config, weather_geometry())
+    }
+
+    #[test]
+    fn side_stacks_are_a_viewport_not_a_draft_edit() {
+        let mut config = Config::default();
+        let mut geometry = weather_geometry();
+        let screen = [960., 540.];
+        geometry.snapshot.screen = screen;
+        geometry.snapshot.widgets.clear();
+        for (key, anchor, size) in [
+            ("clock", [0.05, 0.05], [490., 200.]),
+            ("weather", [0.95, 0.06], [377., 195.]),
+            ("calendar", [0.05, 0.74], [372., 305.]),
+            ("devbox", [0.95, 0.80], [377., 301.]),
+        ] {
+            config.widget_positions.insert(key.into(), anchor);
+            config.widget_sizes.insert(key.into(), size);
+            geometry.visible.insert(key.into());
+            geometry.snapshot.widgets.push(WidgetGeometry {
+                key: key.into(),
+                presence: None,
+                natural_height: None,
+                natural_size: Some(size),
+                size,
+                position: crate::layout::decode(anchor, size, screen),
+            });
+        }
+        config.enabled_widgets = geometry.visible.iter().cloned().collect();
+        geometry.defaults = geometry.snapshot.clone();
+        let mut editor = PlacementEditor::from_geometry(&config, geometry);
+        assert!(!editor.dirty());
+        let calendar = editor.position("calendar").unwrap();
+        let size = editor.display_size("calendar").unwrap();
+        assert!(size[1] < config.widget_sizes["calendar"][1]);
+        assert!(calendar[1] + size[1] <= screen[1] - crate::layout::EDGE_GAPS[1]);
+        let moved = [calendar[0] + 10., calendar[1]];
+        assert!(editor.place_widget("calendar", moved));
+        assert!(editor.dirty());
+        assert_eq!(editor.sizes, config.widget_sizes);
+        assert_eq!(editor.display_size("calendar"), Some(size));
+        assert!((editor.position("calendar").unwrap()[0] - moved[0]).abs() < 0.001);
+        assert_eq!(
+            editor.positions["weather"],
+            config.widget_positions["weather"]
+        );
+        editor.cancel();
+        assert!(!editor.dirty());
+        assert_eq!(editor.position("calendar"), Some(calendar));
     }
 
     #[test]

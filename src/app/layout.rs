@@ -1,4 +1,5 @@
 use super::*;
+use crate::layout::fit::{Card, PLACEMENT_ORDER};
 #[cfg(test)]
 #[path = "layout_foundation_tests.rs"]
 mod foundation_tests;
@@ -118,25 +119,6 @@ fn card_control<'a>(
 
 /// Where a widget waits when the desktop has no room for it.
 const OFF_DESKTOP: [f32; 2] = [-10000., 0.];
-
-/// Who keeps their spot when two widgets would overlap: earlier ones stay,
-/// later ones move clear.
-const PLACEMENT_ORDER: [Widget; 14] = [
-    Widget::Glance,
-    Widget::Clock,
-    Widget::Weather,
-    Widget::Calendar,
-    Widget::Devbox,
-    Widget::Projects,
-    Widget::Focus,
-    Widget::Devices,
-    Widget::Messages,
-    Widget::Markets,
-    Widget::Folder,
-    Widget::Tiles,
-    Widget::Notes,
-    Widget::Music,
-];
 
 /// The card surfaces as built (`Widget::BASE` order). `None`: that card's
 /// surface is closed, because it would draw nothing.
@@ -372,6 +354,9 @@ impl Cards {
         if let Some(size) = motion::size(widget) {
             return Some(size);
         }
+        if let Some(fit) = self.fitted_cards.get(&widget) {
+            return Some(fit.size);
+        }
         let sizes = if self.layout_editor.active {
             &self.layout_editor.sizes
         } else {
@@ -518,6 +503,40 @@ impl Cards {
         };
         crate::layout::clamp(position, size, self.widget_screen(widget))
     }
+    /// Called on geometry changes, never from a frame or pointer handler.
+    /// Compute each output independently, starting at the saved sizes.
+    fn fit_crowded_displays(&mut self) {
+        self.fitted_cards.clear();
+        if !self.config.has_custom_positions() {
+            return;
+        }
+        let mut pending: Vec<_> = PLACEMENT_ORDER
+            .into_iter()
+            .filter(|&w| self.widget_available(w) && self.config.widget_visible(w))
+            .filter(|&w| !w.is_tool() || self.tool_shown(w))
+            .filter(|&w| !self.layout_editor.active || !self.on_arranged_display(w))
+            .collect();
+        while let Some(&first) = pending.first() {
+            let screen = self.widget_screen(first);
+            let mut cards = Vec::new();
+            pending.retain(|&widget| {
+                if !self.same_widget_display(first, widget) {
+                    return true;
+                }
+                cards.push(Card {
+                    widget,
+                    at: self.position_from(widget, self.effective_positions()),
+                    size: self.widget_size(widget),
+                });
+                false
+            });
+            if let Some(fitted) = crate::layout::fit::side_stacks(cards, screen) {
+                self.fitted_cards
+                    .extend(fitted.into_iter().map(|c| (c.widget, c)));
+            }
+        }
+    }
+
     /// Where `widget` sits on the desktop: its saved or automatic place,
     /// moved to the nearest free spot when it would cover a widget placed
     /// before it (`PLACEMENT_ORDER`). Cards held by the default columns stay
@@ -526,6 +545,9 @@ impl Cards {
         let mut placed: Vec<[f32; 4]> = Vec::new();
         if !self.widget_available(widget) {
             return OFF_DESKTOP;
+        }
+        if let Some(fit) = self.fitted_cards.get(&widget) {
+            return fit.at;
         }
         for candidate in PLACEMENT_ORDER {
             if !self.same_widget_display(candidate, widget) || !self.widget_available(candidate) {
@@ -913,6 +935,7 @@ impl Cards {
         if let Some(config) = self.seed_glance_position() {
             return self.apply_config(config);
         }
+        self.fit_crowded_displays();
         let publish = self.publish_widget_layout();
         // The pinned layer-shell Size action corrupts the renderer's height.
         // Keep stable surfaces for ordinary edits; recreate only on real size
@@ -1052,6 +1075,23 @@ impl Cards {
         self.pause_note();
         self.sidebar.hide();
         let mut draft = self.effective_positions().clone();
+        let mut sizes = self.effective_sizes().clone();
+        // The fit is also the editing baseline. Entering and leaving
+        // Arrange cannot turn an automatic adjustment into a saved edit.
+        for (&widget, fit) in &self.fitted_cards {
+            if self.arranging_widget(widget) {
+                draft.insert(
+                    widget.key().into(),
+                    crate::layout_state::encode_position(
+                        widget,
+                        fit.at,
+                        fit.size,
+                        self.screen_size,
+                    ),
+                );
+                sizes.insert(widget.key().into(), fit.size);
+            }
+        }
         for widget in Widget::ALL
             .into_iter()
             .filter(|w| self.arranging_widget(*w))
@@ -1080,8 +1120,8 @@ impl Cards {
             guard: Config::path()
                 .and_then(|p| crate::config::read_config_text(&p).ok())
                 .and_then(|t| crate::config::parse_config_text(t.as_deref()).ok()),
-            baseline_sizes: self.effective_sizes().clone(),
-            sizes: self.effective_sizes().clone(),
+            baseline_sizes: sizes.clone(),
+            sizes,
             implicit_positions: draft
                 .iter()
                 .filter(|(key, _)| {

@@ -238,6 +238,11 @@ impl Cards {
             return Task::none();
         }
         self.tools.music_shown = shown;
+        // A track appearing or leaving can change the room available to
+        // other cards in a saved layout. Do this once per transition.
+        if self.config.has_custom_positions() && !self.layout_editor.active {
+            return self.sync_widget_surfaces();
+        }
         // Only the arrival or departure of a player affects findability.
         // Playback progress never republishes the desktop geometry.
         Task::batch(self.sync_tool_surfaces()).chain(self.publish_widget_layout())

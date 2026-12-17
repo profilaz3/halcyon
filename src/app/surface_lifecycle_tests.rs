@@ -1024,3 +1024,105 @@ fn an_open_edge_menu_tracks_its_display_through_resize_and_disconnect() {
     let primary = &cards.selected_output.as_ref().unwrap().handle;
     assert!(matches!(&desk.open[&cards.ids[2]].output, IcedOutput::Output(o) if o == primary));
 }
+
+fn side_stacks_config() -> Config {
+    let mut config = clock_and_focus();
+    config.focus.enabled = false;
+    config.enabled_widgets.clear();
+    for (widget, at, size) in [
+        (Widget::Clock, [0.05, 0.05], [490., 200.]),
+        (Widget::Calendar, [0.05, 0.74], [372., 305.]),
+        (Widget::Weather, [0.95, 0.06], [377., 195.]),
+        (Widget::Devbox, [0.95, 0.8], [377., 301.]),
+    ] {
+        config.enabled_widgets.push(widget.key().to_string());
+        config.widget_positions.insert(widget.key().into(), at);
+        config.widget_sizes.insert(widget.key().into(), size);
+    }
+    config.placement.snap = false;
+    config
+}
+
+#[test]
+fn side_stacks_restore_after_scaling_and_arrange_does_not_save_the_fit() {
+    if isolated(
+        "app::surface_lifecycle_tests::side_stacks_restore_after_scaling_and_arrange_does_not_save_the_fit",
+    ) {
+        return;
+    }
+    let config = side_stacks_config();
+    let widgets = [
+        Widget::Clock,
+        Widget::Calendar,
+        Widget::Weather,
+        Widget::Devbox,
+    ];
+    let (mut cards, mut desk, _wire) = start(config);
+    let saved = std::fs::read(Config::path().unwrap()).unwrap();
+    let original = widgets.map(|w| (cards.placed_position(w), cards.widget_size(w)));
+    for [width, height] in [[1097.1428, 617.1429], [960., 540.]] {
+        desk.resize(&mut cards, 5, width, 1.3333334);
+        desk.resize(&mut cards, 3, 1., height);
+        assert_eq!(cards.fitted_cards.len(), 4);
+        for widget in widgets {
+            let point = cards.placed_position(widget);
+            let size = cards.widget_size(widget);
+            assert!(point[0] >= 24. && point[1] >= 48., "{widget:?} {point:?}");
+            assert!(point[0] + size[0] <= width - 24.);
+            assert!(point[1] + size[1] <= height - 48.);
+            assert!(desk.window(&cards, widget).is_some());
+        }
+    }
+    desk.send(&mut cards, Message::Arrange);
+    assert!(cards.layout_editor.active);
+    desk.send(&mut cards, Message::LayoutFinish(true));
+    assert!(!cards.layout_editor.active);
+    assert_eq!(std::fs::read(Config::path().unwrap()).unwrap(), saved);
+    desk.resize(&mut cards, 3, 1., 1080.);
+    desk.resize(&mut cards, 5, 1920., 1.);
+    assert!(cards.fitted_cards.is_empty());
+    assert_eq!(
+        widgets.map(|w| (cards.placed_position(w), cards.widget_size(w))),
+        original
+    );
+}
+
+#[test]
+fn side_stacks_drag_saves_only_the_moved_card() {
+    use cosmic::iced::{Point, mouse};
+    if isolated("app::surface_lifecycle_tests::side_stacks_drag_saves_only_the_moved_card") {
+        return;
+    }
+    let (mut cards, mut desk, _wire) = start(side_stacks_config());
+    let before = Config::load();
+    desk.resize(&mut cards, 5, 960., 1.);
+    desk.resize(&mut cards, 3, 1., 540.);
+    let at = cards.placed_position(Widget::Calendar);
+    let size = cards.widget_size(Widget::Calendar);
+    assert!(size[1] < before.widget_sizes["calendar"][1]);
+    desk.send(&mut cards, Message::Arrange);
+    let id = cards.ids[5];
+    let pointer = |x| {
+        Message::Pointer(
+            id,
+            mouse::Event::CursorMoved {
+                position: Point::new(at[0] + x, at[1] + 30.),
+            },
+        )
+    };
+    desk.send(&mut cards, pointer(40.));
+    desk.send(&mut cards, Message::LayoutPress(Widget::Calendar));
+    desk.send(&mut cards, pointer(90.));
+    desk.send(
+        &mut cards,
+        Message::Pointer(id, mouse::Event::ButtonReleased(mouse::Button::Left)),
+    );
+    desk.send(&mut cards, Message::LayoutFinish(true));
+    let after = Config::load();
+    assert_eq!(before.widget_sizes, after.widget_sizes);
+    let mut positions = before.widget_positions;
+    assert_ne!(positions["calendar"], after.widget_positions["calendar"]);
+    positions.insert("calendar".into(), after.widget_positions["calendar"]);
+    assert_eq!(positions, after.widget_positions);
+    assert!((cards.placed_position(Widget::Calendar)[0] - at[0] - 50.).abs() <= 1.);
+}

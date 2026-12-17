@@ -306,6 +306,7 @@ impl SettingsSamples {
             extra_probes: Vec::new(),
             display_positions: Default::default(),
             display_sizes: Default::default(),
+            fitted_cards: Default::default(),
             paused_layout: None,
             display_generation: 0,
             surface_inputs: None,

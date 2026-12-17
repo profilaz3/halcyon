@@ -478,6 +478,9 @@ pub struct Cards {
     extra_probes: Vec<monitors::Probe>,
     display_positions: std::collections::BTreeMap<String, [f32; 2]>,
     display_sizes: std::collections::BTreeMap<String, [f32; 2]>,
+    // Only the visible projection can shrink. Saved per-output layouts
+    // remain the source of truth when the screen changes again.
+    fitted_cards: std::collections::BTreeMap<Widget, crate::layout::fit::Card>,
     paused_layout: Option<layout::LayoutEditor>,
     /// Display changes seen; only the latest one rebuilds the surfaces.
     display_generation: u64,
@@ -638,6 +641,7 @@ impl cosmic::Application for Cards {
             extra_probes: Vec::new(),
             display_positions: Default::default(),
             display_sizes: Default::default(),
+            fitted_cards: Default::default(),
             paused_layout: None,
             display_generation: 0,
             surface_inputs: None,
@@ -1405,6 +1409,7 @@ impl Cards {
         self.rebuild_pending = false;
         self.controls_open = false;
         self.work_area = [None; 2];
+        self.fitted_cards.clear();
         self.forget_tool_surfaces();
         self.edge.kind = None;
         let old_strip = self

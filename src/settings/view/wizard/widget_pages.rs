@@ -394,7 +394,7 @@ impl Settings {
             config.edge_menu.length = crate::config::edge_menu::NEW_INSTALL_LENGTH;
         }
         let mut plan = wizard.widget_plan(&config);
-        super::super::inspect::on_display(&mut plan.snapshot);
+        super::super::inspect::on_display(&mut plan.snapshot, &plan.config);
         let wallpaper = self.wizard_wallpaper(wizard);
         let expanded = self.inspection_active();
         let expand = !expanded && self.can_inspect();

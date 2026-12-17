@@ -57,7 +57,7 @@ pub(super) fn expandable(picture: Element<'_, Message>) -> Element<'_, Message> 
 /// Desktop pictures include the space reserved by bars. Keep both the card
 /// and its glass on the same output. A signature arrangement may already
 /// have translated its positions and consumed the output frame.
-pub(super) fn on_display(layout: &mut crate::layout_state::Snapshot) {
+pub(super) fn on_display(layout: &mut crate::layout_state::Snapshot, config: &Config) {
     if let Some(output) = layout.display.as_ref().and_then(|d| d.output.as_ref()) {
         layout.widgets.retain(|widget| {
             layout
@@ -65,6 +65,18 @@ pub(super) fn on_display(layout: &mut crate::layout_state::Snapshot) {
                 .get(&widget.key)
                 .is_none_or(|assigned| assigned == output)
         });
+    }
+    if config.has_custom_positions() {
+        for card in crate::layout::fit::preview(layout, |w| config.widget_visible(w)) {
+            if let Some(g) = layout
+                .widgets
+                .iter_mut()
+                .find(|g| g.key == card.widget.key())
+            {
+                g.position = card.at;
+                g.size = card.size;
+            }
+        }
     }
     if layout.output.is_some() {
         crate::settings::profiles::signature::Area::new(layout, [0.; 4]).preview(layout);
@@ -486,7 +498,7 @@ mod tests {
             }),
         };
         for _ in 0..2 {
-            on_display(&mut layout);
+            on_display(&mut layout, &Config::default());
             assert_eq!(layout.screen, [1080., 1920.]);
             assert_eq!(layout.widgets.len(), 1);
             assert_eq!(layout.widgets[0].key, "notes");
