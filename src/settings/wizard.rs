@@ -2,6 +2,7 @@
 //! Choices stay in the wizard until one guarded Apply; leaving can retain or
 //! forget the draft without changing the desktop.
 pub mod follow_up;
+pub mod service;
 pub mod widgets;
 use crate::desktop::DesktopStore;
 use crate::desktop::panels::{AutoHide, MAX_RADIUS, PanelDraft, PanelKind};
@@ -518,6 +519,8 @@ pub struct Wizard {
     /// state file too, so Cancel still works after closing and reopening.
     changes: Vec<LatestChange>,
     pub error: Option<String>,
+    /// A live request belongs to this ending, never to the saved draft.
+    pub service_change: service::Change,
     /// The technical text behind `error`, for its Details: the sentence it
     /// belongs to, then the text.
     error_details: Option<(String, String)>,
@@ -587,6 +590,7 @@ impl Wizard {
             islands_available,
             changes: Vec::new(),
             error: None,
+            service_change: service::Change::Idle,
             error_details: None,
             startup,
             startup_touched: false,
@@ -780,6 +784,12 @@ impl Wizard {
     }
     /// The technical text behind the error setup shows now.
     pub fn error_details(&self) -> Option<&str> {
+        if self.error.is_none() {
+            return self
+                .service_change
+                .failure()
+                .map(|failure| failure.details.as_str());
+        }
         self.error_details
             .as_ref()
             .filter(|(shown, _)| self.error.as_ref() == Some(shown))
@@ -869,6 +879,11 @@ impl Wizard {
         }
     }
     pub fn accepts(&self, message: &Message) -> bool {
+        if self.service_change.busy()
+            && !matches!(message.action(), Message::Finish | Message::KeepForLater)
+        {
+            return false;
+        }
         match message {
             Message::Rendered(step, id, action) => {
                 *step == self.step && *id == self.view_id && self.accepts(action)
@@ -1238,6 +1253,7 @@ impl Wizard {
         self.widgets.cancel_drag();
         self.undone &= step == Step::Done;
         if self.step != step {
+            self.service_change = service::Change::Idle;
             crate::usage::counts::setup(&format!("reached.{}", step.key()));
             if self.step != Step::Done {
                 self.visited.push(self.step);

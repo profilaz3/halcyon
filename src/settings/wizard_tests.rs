@@ -2770,7 +2770,7 @@ fn the_weather_city_row_fits_a_narrow_window() {
     }
 }
 
-/// H6: the ending's "Your desktop is ready" is true once Apply returns.
+/// H6: Apply requests startup and keeps the pre-setup state for Undo.
 /// Apply starts the widgets with the systemctl steps Done used to run
 /// (never in a preview), remembers how they ran for Undo setup, and closing
 /// the window on the ending finishes setup the way Done does.
@@ -2803,7 +2803,7 @@ fn h6_apply_starts_the_widgets_and_closing_the_ending_finishes_setup() {
             running: true,
             startup: true,
         })),
-        vec![vec!["enable"]]
+        vec![vec!["enable"], vec!["start"]]
     );
     seed_desktop();
     let store = crate::desktop::DesktopStore::from_env().unwrap();
@@ -3957,4 +3957,167 @@ fn expanded_preview_drops_results_from_a_previous_theme() {
     assert_eq!(app.wizard.as_ref().unwrap().look, Some("racing-orange"));
     super::tests::send_settings(&mut app, Message::Escape);
     assert_eq!(picture(&app).id(), thumbnail.id());
+}
+
+#[test]
+fn ending_retries_only_widget_service_and_keeps_the_original_undo() {
+    use wizard::service::{Change, Failure, Goal, Request};
+    if child("ending_retries_only_widget_service_and_keeps_the_original_undo") {
+        return;
+    }
+    seed_desktop();
+    let store = crate::desktop::DesktopStore::from_env().unwrap();
+    let (mut app, mut native) = open(Size::new(820., 600.));
+    app.service_known = true;
+    app.service = ServiceState {
+        running: false,
+        startup: true,
+        standalone: false,
+    };
+    click(&mut app, &mut native, "wizard-start");
+    click(&mut app, &mut native, "wizard-look-focus");
+    for _ in 0..3 {
+        click(&mut app, &mut native, "wizard-next");
+    }
+    click(&mut app, &mut native, "wizard-apply");
+    assert_eq!(step(&app), wizard::Step::Done);
+    let before = wizard::Service {
+        running: false,
+        startup: true,
+    };
+    let applied = app.wizard.as_ref().unwrap().applied.clone().unwrap();
+    assert_eq!(applied.service_before, Some(before));
+    let snapshot = || {
+        (
+            std::fs::read(std::env::var_os("DESKTOP_CARDS_CONFIG").unwrap()).unwrap(),
+            std::fs::read(store.state_file("setup-wizard.json").unwrap()).unwrap(),
+            store.latest_change().unwrap().map(|change| change.id),
+        )
+    };
+    let after = snapshot();
+    let pending = |app: &Settings| match app.wizard.as_ref().unwrap().service_change {
+        Change::Pending(request) => request,
+        _ => panic!("service request missing"),
+    };
+    let fail = |app: &mut Settings, request: Request| {
+        let _ = app.update(Message::SetupServiceDone(
+            request,
+            Err(Failure {
+                shown: "The widget service needs attention.",
+                details: "Test bus unavailable".into(),
+            }),
+        ));
+    };
+    // Capture the real retry button message, without polling any systemctl task.
+    let retry = |app: &mut Settings, native: &mut Native, request: Request| {
+        let bounds = native.bounds(app.settings_view(), "wizard-retry-service");
+        assert!(bounds.y >= 0. && bounds.y + bounds.height <= native.size.height);
+        let point = bounds.center();
+        let mut messages = vec![];
+        for event in [
+            mouse::Event::CursorMoved { position: point },
+            mouse::Event::ButtonPressed(mouse::Button::Left),
+            mouse::Event::ButtonReleased(mouse::Button::Left),
+        ] {
+            messages.extend(
+                native
+                    .event(app.settings_view(), Event::Mouse(event), point)
+                    .0,
+            );
+        }
+        assert!(
+            messages
+                .iter()
+                .any(|m| matches!(m, Message::RetrySetupService(id) if *id == request.id))
+        );
+        DRAW_REAL_SERVICE.with(|flag| {
+            flag.set(true);
+            let _ = app.update(Message::RetrySetupService(request.id + 99));
+            assert!(
+                app.wizard
+                    .as_ref()
+                    .unwrap()
+                    .service_change
+                    .failure()
+                    .is_some()
+            );
+            let _ = app.update(Message::RetrySetupService(request.id));
+            let next = pending(app);
+            let _ = app.update(Message::RetrySetupService(request.id));
+            assert_eq!(pending(app), next);
+            flag.set(false);
+        });
+        let next = pending(app);
+        assert_ne!(next.id, request.id);
+        assert_eq!(next.goal, request.goal);
+        assert!(app.error_details.is_none());
+        fail(app, request);
+        assert_eq!(
+            pending(app),
+            next,
+            "late failure cannot replace a pending retry"
+        );
+        next
+    };
+    app.wizard.as_mut().unwrap().bars.islands = true;
+    native.text_bounds(app.settings_view(), "Your layout is saved");
+    app.wizard.as_mut().unwrap().bars.islands = false;
+    let _ = app
+        .wizard
+        .as_mut()
+        .unwrap()
+        .service_change
+        .begin(Goal::Start(false));
+    let initial = pending(&app);
+    native.text_bounds(app.settings_view(), "Starting your widgets…");
+    let _ = app.update(Message::Wizard(wizard::Message::UndoSetup));
+    assert_eq!(pending(&app), initial);
+    fail(&mut app, initial);
+    native.text_bounds(app.settings_view(), "Your layout is saved");
+    native.text_bounds(app.settings_view(), "Layout preview · Sample content");
+    assert!(
+        native
+            .text_all(app.settings_view(), "Your desktop is ready")
+            .is_empty()
+    );
+    let target = native.bounds(app.settings_view(), "wizard-retry-service");
+    click(&mut app, &mut native, "wizard-error-details");
+    assert_eq!(app.error_details.as_deref(), Some("Test bus unavailable"));
+    assert_eq!(target, native.bounds(app.settings_view(), "wizard-retry-service"));
+    let second = retry(&mut app, &mut native, initial);
+    let _ = app.update(Message::SetupServiceDone(second, Ok(())));
+    assert!(app.service.running && !app.service.startup);
+    assert!(
+        native
+            .try_bounds(app.settings_view(), "wizard-retry-service")
+            .is_none()
+    );
+    native.text_bounds(app.settings_view(), "Your desktop is ready");
+    assert_eq!(
+        app.wizard.as_ref().unwrap().applied.as_ref(),
+        Some(&applied)
+    );
+    assert_eq!(after, snapshot());
+    click(&mut app, &mut native, "wizard-undo");
+    assert!(app.wizard.as_ref().unwrap().undone);
+    let after_undo = snapshot();
+    let _ = app
+        .wizard
+        .as_mut()
+        .unwrap()
+        .service_change
+        .begin(Goal::Restore(before));
+    let restore = pending(&app);
+    fail(&mut app, restore);
+    native.text_bounds(app.settings_view(), "Your previous layout is back");
+    assert!(
+        native
+            .text_all(app.settings_view(), "Your desktop is back as it was")
+            .is_empty()
+    );
+    let again = retry(&mut app, &mut native, restore);
+    let _ = app.update(Message::SetupServiceDone(again, Ok(())));
+    assert!(!app.service.running && app.service.startup);
+    native.text_bounds(app.settings_view(), "Your desktop is back as it was");
+    assert_eq!(after_undo, snapshot());
 }

@@ -1036,6 +1036,11 @@ pub enum Message {
     Background(bool),
     Startup(bool),
     Service(Result<ServiceState, String>),
+    RetrySetupService(u64),
+    SetupServiceDone(
+        wizard::service::Request,
+        Result<(), wizard::service::Failure>,
+    ),
     CommandDone(String, Result<(), String>),
     OpenCalendar,
     Calendar(calendar::Message),
@@ -5460,6 +5465,7 @@ impl Settings {
                     // Running setup again starts from the real sign-in state.
                     if let Some(wizard) = self.wizard.as_mut()
                         && self.config.onboarded
+                        && wizard.step != wizard::Step::Done
                         && !wizard.startup_touched
                     {
                         wizard.startup = service.startup;
@@ -5478,6 +5484,49 @@ impl Settings {
                     );
                 }
             },
+            Message::RetrySetupService(id) => {
+                use wizard::service::{Change, Goal};
+                if let Some(wizard) = self.wizard.as_mut()
+                    && wizard.step == wizard::Step::Done
+                    && let Change::Failed(request, _) = &wizard.service_change
+                    && request.id == id
+                    && match request.goal {
+                        Goal::Start(_) => !wizard.undone && wizard.applied.is_some(),
+                        Goal::Restore(_) => wizard.undone,
+                    }
+                    && !preview()
+                {
+                    self.error_details = None;
+                    return wizard.service_change.begin(request.goal);
+                }
+            }
+            Message::SetupServiceDone(request, result) => {
+                use wizard::service::Change;
+                let Some(wizard) = self.wizard.as_mut() else {
+                    // Done can close setup while systemd finishes.
+                    if let Err(error) = result {
+                        self.failed_with(error.shown.into(), error.details, None);
+                    }
+                    return service_task();
+                };
+                if !matches!(wizard.service_change, Change::Pending(current) if current == request)
+                {
+                    return Task::none();
+                }
+                match result {
+                    Ok(()) => {
+                        let target = request.goal.target();
+                        wizard.service_change = Change::Idle;
+                        self.service = ServiceState::observed(target.running, target.startup);
+                        self.service_known = true;
+                        self.service_unavailable = false;
+                    }
+                    Err(failure) => {
+                        wizard.service_change = Change::Failed(request, failure);
+                        return service_task();
+                    }
+                }
+            }
             Message::CommandDone(status, result) => {
                 self.busy = false;
                 // A start or stop is read back on any page, so the "Widgets
@@ -6303,14 +6352,17 @@ impl Settings {
                         wizard.remember(store);
                     }
                 }
-                // The ending says the desktop is ready, so the widgets start
-                // now (and at sign-in only when chosen), even if the window
-                // closes there.
+                // Starting the service is independent of saving the layout.
                 let any_widgets = Widget::ALL
                     .into_iter()
                     .any(|w| self.config.widget_visible(w));
-                let start = if any_widgets && !preview() {
-                    systemctl_steps(setup_start_steps(startup))
+                let start = if any_widgets
+                    && !preview()
+                    && let Some(wizard) = &mut self.wizard
+                {
+                    wizard
+                        .service_change
+                        .begin(wizard::service::Goal::Start(startup))
                 } else {
                     Task::none()
                 };
@@ -6322,7 +6374,16 @@ impl Settings {
                 } else {
                     Task::none()
                 };
-                Task::batch([refresh, self.restore_service(service)])
+                let restore = if let (Some(before), Some(wizard)) = (service, &mut self.wizard)
+                    && !preview()
+                {
+                    wizard
+                        .service_change
+                        .begin(wizard::service::Goal::Restore(before))
+                } else {
+                    Task::none()
+                };
+                Task::batch([refresh, restore])
             }
             wizard::Outcome::Done { service } => {
                 self.end_setup();
@@ -8386,7 +8447,9 @@ fn setup_restore_steps(before: wizard::Service) -> Vec<(Vec<&'static str>, &'sta
         vec![if before.startup { "enable" } else { "disable" }],
         "Startup preference saved",
     )];
-    if !before.running {
+    if before.running {
+        steps.push((vec!["start"], WIDGETS_STARTED));
+    } else {
         steps.push((vec!["stop"], WIDGETS_STOPPED));
     }
     steps

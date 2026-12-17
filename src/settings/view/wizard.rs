@@ -5,6 +5,7 @@ mod first_impression;
 mod widget_pages;
 use crate::desktop::panels::{AutoHide, PanelDraft, PanelKind};
 use crate::desktop::profiles::Preset;
+use crate::settings::wizard::service::Change;
 use crate::settings::wizard::{Bars, Message as Step, Shape, Step as Screen, Wizard};
 use cosmic::widget::image::Handle;
 
@@ -370,6 +371,7 @@ impl Settings {
         let restored = wizard.step == Screen::Done
             && wizard.undone
             && wizard.error.is_none()
+            && matches!(wizard.service_change, Change::Idle)
             && !wizard.leaving;
         let illustrated = wizard.step == Screen::Welcome || restored;
         let tint = if illustrated {
@@ -397,6 +399,18 @@ impl Settings {
 
     fn wizard_card<'a>(&'a self, wizard: &'a Wizard) -> Element<'a, Message> {
         let step = wizard.step;
+        let busy = wizard.service_change.busy();
+        let retry_service = wizard.service_change.failure().is_some();
+        let ready = step == Screen::Done
+            && !wizard.undone
+            && wizard.error.is_none()
+            && matches!(wizard.service_change, Change::Idle)
+            && (!wizard.bars.islands || self.panel_host() == Host::Running)
+            && (super::super::preview()
+                || (self.service_known && (self.service.running || self.service.standalone))
+                || !crate::drawer::Widget::ALL
+                    .into_iter()
+                    .any(|w| self.config.widget_visible(w)));
         let placement_error = matches!(step, Screen::Widgets | Screen::Arrange | Screen::Ready)
             .then(|| wizard.widget_plan(&self.config).error)
             .flatten();
@@ -406,7 +420,19 @@ impl Settings {
             Screen::Widgets | Screen::Weather => self.wizard_widgets(wizard, false),
             Screen::Arrange => self.wizard_widgets(wizard, true),
             Screen::Ready => self.wizard_ready(wizard),
-            Screen::Done if wizard.undone => cosmic::iced::widget::space().into(),
+            Screen::Done if wizard.undone => column::with_children(vec![
+                self.home_scene(
+                    self.wizard_preview_height()
+                        .min((self.window.height - 320.).max(152.)),
+                    None,
+                    super::home_picture::Picks::Current,
+                ),
+                words("Layout preview · Sample content", 12., SOFT),
+            ])
+            .spacing(8)
+            .align_x(Alignment::Center)
+            .width(Length::Fill)
+            .into(),
             Screen::Done => self.wizard_done(wizard),
             Screen::Welcome => cosmic::iced::widget::space().into(),
         };
@@ -417,15 +443,20 @@ impl Settings {
                 Screen::Bars => "Dock and panel",
                 Screen::Widgets | Screen::Arrange | Screen::Weather => "Your widgets",
                 Screen::Ready => "Review",
-                Screen::Done if wizard.undone => "Your desktop is back as it was",
-                Screen::Done => "Your desktop is ready",
+                Screen::Done if wizard.undone && busy => "Restoring your widgets…",
+                Screen::Done if wizard.undone => "Your previous layout is back",
+                Screen::Done if busy => "Starting your widgets…",
+                Screen::Done if ready => "Your desktop is ready",
+                Screen::Done => "Your layout is saved",
                 Screen::Welcome => "Welcome",
             },
             if compact_theme { 22. } else { 26. },
         );
         let progress = container(words(
             if step == Screen::Done && wizard.undone {
-                "Setup undone".to_string()
+                "Undo setup".to_string()
+            } else if step == Screen::Done && !ready {
+                "Step 4 of 4".to_string()
             } else if step == Screen::Done {
                 "Setup finished".to_string()
             } else {
@@ -493,6 +524,19 @@ impl Settings {
                         Screen::Done if wizard.undone => {
                             "Your choices are saved. Edit them now or come back later."
                         }
+                        Screen::Done if retry_service && self.widgets_stopped() => {
+                            "Try again below or start your widgets later from Home."
+                        }
+                        Screen::Done if retry_service => {
+                            "You can try again without changing your layout."
+                        }
+                        Screen::Done
+                            if !ready
+                                && wizard.bars.islands
+                                && self.panel_host() != Host::Running =>
+                        {
+                            self.wizard_host_summary()
+                        }
                         Screen::Done => "Undo setup restores your previous desktop.",
                         Screen::Welcome => "Make yourself at home.",
                     },
@@ -533,17 +577,27 @@ impl Settings {
             };
             format!("{error} {fix}")
         });
-        if let Some(error) = wizard.error.as_ref().or(placement_note.as_ref()) {
-            parts.push(
-                container(words(error.clone(), 13., DANGER))
+        if let Some(error) = wizard
+            .error
+            .as_deref()
+            .or(placement_note.as_deref())
+            .or_else(|| wizard.service_change.failure().map(|failure| failure.shown))
+        {
+            let mut alert: Vec<Element<'_, Message>> = Vec::new();
+            if retry_service {
+                alert.push(icon::from_name("dialog-warning-symbolic").size(18).into());
+            }
+            alert.push(
+                container(words(error, if retry_service { 14. } else { 13. }, DANGER))
                     .id(cosmic::widget::Id::new("wizard-step-error"))
                     .width(Length::Fill)
                     .into(),
             );
             // The technical text stays under Details.
-            if let Some(details) = wizard.error_details() {
+            let details = wizard.error_details();
+            if let Some(details) = details {
                 let open = self.error_details.as_deref() == Some(details);
-                parts.push(
+                alert.push(
                     button::text(if open { "Hide details" } else { "Details" })
                         .id(cosmic::widget::Id::new("wizard-error-details"))
                         .class(cosmic::theme::Button::Text)
@@ -551,10 +605,33 @@ impl Settings {
                         .on_press(Message::ToggleErrorDetails)
                         .into(),
                 );
-                if open {
-                    parts.push(words(details.to_owned(), 11., SOFT));
-                }
             }
+            if let Change::Failed(request, _) = &wizard.service_change {
+                alert.push(
+                    button::standard("Try again")
+                        .id("wizard-retry-service".into())
+                        .on_press_maybe(
+                            (!self.native_busy).then_some(Message::RetrySetupService(request.id)),
+                        )
+                        .into(),
+                );
+            }
+            // Expanding Details must not move the button under the pointer.
+            if let Some(details) =
+                details.filter(|text| self.error_details.as_deref() == Some(*text))
+            {
+                parts.push(scrollable(words(details, 12., SOFT)).height(56.).into());
+            }
+            let row = row::with_children(alert).spacing(8).align_y(Alignment::Center);
+            parts.push(if retry_service {
+                container(row)
+                    .class(super::surfaces::list())
+                    .padding([7, 12])
+                    .width(Length::Fill)
+                    .into()
+            } else {
+                row.into()
+            });
         }
         if wizard.leaving {
             parts.push(
@@ -582,11 +659,12 @@ impl Settings {
         let (left, right): (Vec<Element<'a, Message>>, Element<'a, Message>) = match step {
             // Closing keeps the choices for later, as Set up later does.
             Screen::Done if wizard.undone => (
-                vec![secondary(
-                    "Change choices",
-                    "wizard-change-choices",
-                    go(Step::Show(Screen::Ready)),
-                )],
+                vec![
+                    button::standard("Change choices")
+                        .id("wizard-change-choices".into())
+                        .on_press_maybe((!busy).then_some(go(Step::Show(Screen::Ready))))
+                        .into(),
+                ],
                 primary(
                     "Close setup",
                     "wizard-close",
@@ -596,7 +674,14 @@ impl Settings {
             Screen::Done => {
                 let mut left = Vec::new();
                 if wizard.has_changes() {
-                    left.push(secondary("Undo setup", "wizard-undo", go(Step::UndoSetup)));
+                    left.push(
+                        button::standard("Undo setup")
+                            .id("wizard-undo".into())
+                            .on_press_maybe(
+                                (!busy && !self.native_busy).then_some(go(Step::UndoSetup)),
+                            )
+                            .into(),
+                    );
                 }
                 (
                     left,
@@ -1310,7 +1395,7 @@ impl Settings {
                 self.wizard_preview_height()
                     .min((self.window.height - 366.).max(152.)),
             ),
-            words("Your desktop now", 12., SOFT),
+            words("Layout preview · Sample content", 12., SOFT),
         ];
         if applied.is_some_and(|applied| applied.changed) {
             // Keep the way back in view even after a long list of changes.
