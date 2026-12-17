@@ -383,7 +383,7 @@ impl Settings {
             true,
         )
     }
-    pub(super) fn wizard_widget_preview<'a>(
+    pub(in crate::settings::view) fn wizard_widget_preview<'a>(
         &'a self,
         wizard: &Wizard,
         height: f32,
@@ -393,9 +393,12 @@ impl Settings {
             config.edge_menu.handle = true;
             config.edge_menu.length = crate::config::edge_menu::NEW_INSTALL_LENGTH;
         }
-        let plan = wizard.widget_plan(&config);
+        let mut plan = wizard.widget_plan(&config);
+        super::super::inspect::on_display(&mut plan.snapshot);
         let wallpaper = self.wizard_wallpaper(wizard);
-        let selected = wizard.widgets.focused.clone();
+        let expanded = self.inspection_active();
+        let expand = !expanded && self.can_inspect();
+        let selected = wizard.widgets.focused.clone().filter(|_| !expanded);
         let numbered = wizard.step == Screen::Arrange;
         let drafts = self.wizard_bar_drafts(wizard);
         let accent = self.settings_accent();
@@ -412,8 +415,9 @@ impl Settings {
                     .width(screen[0])
                     .height(screen[1])
                     .content_fit(cosmic::iced::ContentFit::Cover)
+                    .border_radius(9.)
                     .into(),
-                None => shape(screen[0], screen[1], 0., TILE),
+                None => shape(screen[0], screen[1], 9., TILE),
             };
             let mut layers = vec![
                 cosmic::widget::space()
@@ -484,7 +488,8 @@ impl Settings {
                     })
             });
             let bar_scale = super::super::desktop::preview::bar_scale(&bars, screen, scale, areas);
-            layers.extend(super::super::desktop::preview::bars(
+            let output = plan.snapshot.display.as_ref().and_then(|d| d.output.as_deref());
+            layers.extend(super::super::desktop::preview::bars_on_output(
                 style,
                 bars,
                 &self.desktop.catalog,
@@ -492,19 +497,27 @@ impl Settings {
                 screen,
                 bar_scale,
                 accent,
-                None,
-            ));
+                &|_| None,
+                output.unwrap_or(""),
+            ).layers);
             layers.extend(super::super::desktop::preview::edge_handle(
                 &plan.config,
                 &self.displays,
-                plan.snapshot
-                    .display
-                    .as_ref()
-                    .and_then(|d| d.output.as_deref()),
+                output,
                 screen,
                 scale,
             ));
-            container(stack(layers).width(screen[0]).height(screen[1]).clip(true))
+            let picture = stack(layers)
+                .width(screen[0])
+                .height(screen[1])
+                .clip(true)
+                .into();
+            let picture = if expand {
+                super::super::inspect::expandable(picture)
+            } else {
+                picture
+            };
+            container(picture)
                 .width(Length::Fill)
                 .height(height)
                 .align_x(Alignment::Center)

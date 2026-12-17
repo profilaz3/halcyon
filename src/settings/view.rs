@@ -23,6 +23,7 @@ mod gallery;
 pub(super) mod home;
 pub(super) mod home_picture;
 mod icon_packs;
+pub(super) mod inspect;
 mod island;
 mod layered;
 mod materials;
@@ -710,6 +711,9 @@ impl Settings {
                 .explained
                 .and_then(|(page, key)| (page == self.page).then_some(key)),
         });
+        if let Some(viewer) = self.inspection_view() {
+            return viewer;
+        }
         if let Some(wizard) = &self.wizard
             && self.config.design_problem.is_none()
         {

@@ -774,7 +774,7 @@ impl Settings {
             }
         }
         let mut snapshot = self.placement.preview_snapshot().clone();
-        let layout = if !current && editor.signature_selected() {
+        let mut layout = if !current && editor.signature_selected() {
             let area = editor.signature_area(&snapshot, false);
             snapshot.screen = area.size;
             let mut projected = scene_geometry(snapshot, &config);
@@ -783,6 +783,9 @@ impl Settings {
         } else {
             scene_geometry(snapshot, &config)
         };
+        if self.page == Page::DesktopProfiles {
+            super::inspect::on_display(&mut layout);
+        }
         let screen_size = layout.screen;
         // An active COSMIC window shows the planned window colors and its
         // outline, which a theme now coordinates too.
@@ -791,7 +794,9 @@ impl Settings {
         // gaps, desktop icons, the weather effect, and a ring on the part
         // the parts list points at.
         let looks = self.page == Page::DesktopProfiles;
-        let highlight = editor.highlight.filter(|_| looks);
+        let highlight = editor
+            .highlight
+            .filter(|_| looks && !self.inspection_active());
         // A part of the picture answers a click only on its own menu: the
         // widgets on Widgets, the window on Appearance. Parts that another
         // sidebar page edits are drawn but inert; the labelled shortcuts
@@ -1806,6 +1811,14 @@ impl Settings {
                 if crate::desktop::profiles::STARTER_THEMES.contains(id))
     }
 
+    pub(super) fn can_toggle_look_windows(&self) -> bool {
+        self.previewing_starter_theme()
+            && self
+                .profiles
+                .preview()
+                .is_some_and(|p| p.appearance.is_some())
+    }
+
     fn cover_choices(
         &self,
         layout: crate::settings::profiles::signature::Arrangement,
@@ -1853,7 +1866,7 @@ impl Settings {
 
     /// Setting a shape is reversible with the look. Replacing the session's
     /// panel is independent and always requires an explicit decision.
-    fn look_panel_step(&self) -> Option<Element<'_, Message>> {
+    pub(super) fn look_panel_hint(&self) -> Option<&'static str> {
         if !self
             .profiles
             .plan()?
@@ -1863,18 +1876,32 @@ impl Settings {
         {
             return None;
         }
-        let caption = match self.panel_host() {
+        self.islands_preview_hint()
+    }
+
+    pub(super) fn islands_preview_hint(&self) -> Option<&'static str> {
+        Some(match self.panel_host() {
             Host::Running => return None,
+            Host::Switch if self.wizard.is_some() => {
+                "Turn on Islands after setup to see these panel groups."
+            }
             Host::Switch => "Islands is off. Your groups will be saved.",
             Host::Restoring => "COSMIC starts next time. Your Islands layout stays saved.",
             Host::SignIn => "Your floating groups will appear at the next sign-in.",
             Host::Checking => "Checking whether the Islands panel is available…",
             Host::Switching => "Preparing the panel for your next sign-in…",
+            Host::Failed(_) | Host::Unavailable(_) if self.wizard.is_some() => {
+                "The panel keeps its standard shape until Islands is running."
+            }
             Host::Unavailable(_) if !self.profiles.islands() => {
                 "Without Islands, your panel keeps its standard shape."
             }
             Host::Failed(_) | Host::Unavailable(_) => "Your saved groups need the Islands panel.",
-        };
+        })
+    }
+
+    fn look_panel_step(&self) -> Option<Element<'_, Message>> {
+        let caption = self.look_panel_hint()?;
         Some(split(
             label(caption, 12., MUTED),
             button::text("Panel setup")
@@ -1990,13 +2017,11 @@ impl Settings {
         ])
         .spacing(6)
         .into();
-        if looks
-            && self.previewing_starter_theme()
-            && editor
-                .preview()
-                .is_some_and(|preview| preview.appearance.is_some())
-        {
-            content.push(split(choices, self.sample_windows_button()));
+        if looks && editor.profile().is_some() && editor.preview().is_some() {
+            let windows = self
+                .can_toggle_look_windows()
+                .then(|| self.sample_windows_button());
+            content.push(split(choices, super::inspect::actions(windows)));
         } else {
             content.push(choices);
         }

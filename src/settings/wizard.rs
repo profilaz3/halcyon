@@ -1350,6 +1350,10 @@ impl Wizard {
         })
     }
 
+    pub(super) fn preview_snapshot(&self) -> &Snapshot {
+        &self.geometry
+    }
+
     pub fn widget_plan(&self, config: &crate::config::Config) -> widgets::Plan {
         let mut plan = self.widgets.plan(
             config,

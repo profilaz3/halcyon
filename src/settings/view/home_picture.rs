@@ -95,6 +95,7 @@ pub(in crate::settings) const PARTS: [Page; 11] = [
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Picks {
     Preview,
+    Current,
     Select,
 }
 
@@ -445,11 +446,12 @@ impl Settings {
             .spacing(4)
             .width(Length::Fill)
             .into();
-            if look.window.is_some() {
-                split(title, self.sample_windows_button())
-            } else {
-                title
-            }
+            split(
+                title,
+                super::inspect::actions(
+                    look.window.is_some().then(|| self.sample_windows_button()),
+                ),
+            )
         } else if self.offers_setup() {
             self.home_setup_header()
         } else if self.widgets_stopped() {
@@ -589,17 +591,49 @@ impl Settings {
         Some(self.wallpaper.effect().unwrap_or(&self.config.rain)).filter(|effect| effect.enabled)
     }
 
-    fn home_scene(&self, height: f32, lit: Option<Page>, picks: Picks) -> Element<'_, Message> {
-        let candidate = self.home_edit.shown().filter(|_| picks == Picks::Preview);
+    pub(super) fn home_scene(
+        &self,
+        height: f32,
+        lit: Option<Page>,
+        picks: Picks,
+    ) -> Element<'_, Message> {
+        let candidate = if self.inspection_active() {
+            self.home_edit.look.as_ref()
+        } else {
+            self.home_edit.shown()
+        }
+        .filter(|_| picks == Picks::Preview);
         let config = candidate.map_or(&self.config, |look| &look.config);
         let accent = if candidate.is_some() { config.palette().accent } else { self.settings_accent() };
-        let wallpaper = candidate.and_then(|look| look.image.as_ref()).or_else(|| self.profiles.home_image());
-        let mut layout = scene_geometry(self.placement.preview_snapshot().clone(), config);
-        let screen_size = layout.screen;
-        for g in &mut layout.widgets {
-            if let Some(at) = self.placement.widget_position(&g.key) { g.position = at; }
-            if let Some(size) = self.placement.display_size(&g.key) { g.size = size; }
+        let candidate_image = candidate.and_then(|look| self.inspected_wallpaper().or(look.image.as_ref()));
+        let wallpaper = candidate_image.or_else(|| self.profiles.home_image());
+        let mut layout = if let Some(wizard) = &self.wizard {
+            // The monitor chosen during setup can differ from the one last
+            // edited on Home. Compare against its existing assignments.
+            let mut baseline = wizard.preview_snapshot().clone();
+            let applied = if self.displays.outputs().is_empty() {
+                config.on_displays(&baseline.widget_displays)
+            } else {
+                baseline.widget_displays = self.displays.placements(config);
+                self.displays.effective_config(config)
+            };
+            scene_geometry(baseline, &applied)
+        } else {
+            let mut layout = scene_geometry(self.placement.preview_snapshot().clone(), config);
+            for g in &mut layout.widgets {
+                if let Some(at) = self.placement.widget_position(&g.key) {
+                    g.position = at;
+                }
+                if let Some(size) = self.placement.display_size(&g.key) {
+                    g.size = size;
+                }
+            }
+            layout
+        };
+        if picks != Picks::Select {
+            super::inspect::on_display(&mut layout);
         }
+        let screen_size = layout.screen;
         let bars = candidate.map_or_else(|| self.home_bars(), |look| look.bars.iter().collect());
         let island = bars
             .iter()
@@ -657,7 +691,7 @@ impl Settings {
                     .into(),
             ];
             // Wallpaper: the whole picture; on Home, empty space picks it.
-            let backdrop = candidate.and_then(|look| look.image.as_ref()).map(|image| {
+            let backdrop = candidate_image.map(|image| {
                 cosmic::widget::image(image.clone()).width(screen[0]).height(screen[1])
                     .content_fit(cosmic::iced::ContentFit::Cover).border_radius(10.).into()
             }).or_else(|| self.home_backdrop(screen).into_iter().next());
@@ -718,7 +752,12 @@ impl Settings {
                 card(widget, size, config, scale)
             };
             // The bars at their real edges.
-            let output = self.placement.display.as_deref().unwrap_or("");
+            let output = layout
+                .display
+                .as_ref()
+                .and_then(|d| d.output.as_deref())
+                .or(self.placement.display.as_deref())
+                .unwrap_or("");
             let installed = self.desktop.islands.installation.installed();
             let bar_style = if candidate.is_some() {
                 super::desktop::paint::Bars::new(config, installed)
@@ -757,8 +796,12 @@ impl Settings {
             // Show the desktop first when comparing. On the editable Home
             // scene the window remains a target for the Windows page.
             let space = match picks {
-                Picks::Preview if !self.sample_windows => None,
-                Picks::Preview => {
+                Picks::Preview | Picks::Current
+                    if !self.sample_windows || self.wizard.is_some() =>
+                {
+                    None
+                }
+                Picks::Preview | Picks::Current => {
                     sample_window(screen, &occupied).or_else(|| sample_window(screen, &[]))
                 }
                 Picks::Select => sample_window(screen, &occupied),

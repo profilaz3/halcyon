@@ -435,10 +435,16 @@ impl Settings {
             LAVENDER,
         ))
         .id(cosmic::widget::Id::new("wizard-progress"));
+        let expand = if self.can_inspect() {
+            super::inspect::setup_button()
+        } else {
+            cosmic::widget::space().width(0).height(0).into()
+        };
         let mut parts = if compact_theme {
             vec![
                 row::with_children(vec![
                     container(title).width(Length::Fill).into(),
+                    expand,
                     progress.into(),
                     first_impression::progress(step),
                 ])
@@ -450,8 +456,10 @@ impl Settings {
             vec![
                 row::with_children(vec![
                     progress.width(Length::Fill).into(),
+                    expand,
                     first_impression::progress(step),
                 ])
+                .spacing(12)
                 .align_y(Alignment::Center)
                 .into(),
                 title,
@@ -1011,7 +1019,7 @@ impl Settings {
         }
         super::adaptive::columns(
             column::with_children(vec![
-                self.wizard_bars_preview(wizard, &config),
+                super::inspect::expandable(self.wizard_bars_preview(wizard, &config)),
                 words(
                     match (keep, source) {
                         (true, _) => "Current layout".to_owned(),
@@ -1088,11 +1096,14 @@ impl Settings {
             .look
             .filter(|id| !self.profiles.picture_missing(id))
             .and_then(|id| {
-                super::profiles::look_image(id).or_else(|| {
-                    let preset = self.profiles.presets().iter().find(|p| p.id == id)?;
-                    super::profiles::bundled_name(&preset.profile)
-                        .and_then(super::profiles::bundled_handle)
-                })
+                self.inspected_wallpaper()
+                    .cloned()
+                    .or_else(|| super::profiles::look_image(id))
+                    .or_else(|| {
+                        let preset = self.profiles.presets().iter().find(|p| p.id == id)?;
+                        super::profiles::bundled_name(&preset.profile)
+                            .and_then(super::profiles::bundled_handle)
+                    })
             })
             .or_else(|| self.profiles.home_image().cloned())
             .or_else(|| backdrop(false))

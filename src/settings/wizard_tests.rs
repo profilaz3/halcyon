@@ -3825,3 +3825,136 @@ fn first_run_uses_the_full_gallery_and_keeps_both_switches_above_apply() {
         let _ = app.update(Message::Wizard(wizard::Message::Cancel));
     }
 }
+
+#[test]
+fn expanded_preview_tracks_setup_and_compares_without_committing() {
+    if child("expanded_preview_tracks_setup_and_compares_without_committing") {
+        return;
+    }
+    seed_desktop();
+    let (mut app, mut frame) = open(Size::new(820., 552.));
+    for id in [
+        "wizard-start",
+        "wizard-look-racing-orange",
+        "wizard-layout-match",
+    ] {
+        click(&mut app, &mut frame, id);
+    }
+    let theme = cosmic::Theme::dark();
+    let baseline = wizard::widgets::raw().unwrap();
+    for screen in [
+        wizard::Step::Look,
+        wizard::Step::Bars,
+        wizard::Step::Widgets,
+        wizard::Step::Ready,
+    ] {
+        assert_eq!(step(&app), screen);
+        let before = app.wizard.as_ref().unwrap().summary_lines(&app.config);
+        let revision = crate::desktop::store::revision();
+        click(&mut app, &mut frame, "inspect-desktop");
+        assert!(app.inspection_active());
+        assert!(
+            frame
+                .try_bounds(app.settings_view(), "wizard-apply")
+                .is_none()
+        );
+        assert!(
+            frame
+                .try_bounds(app.settings_view(), "wizard-next")
+                .is_none()
+        );
+        let area = frame.bounds(app.settings_view(), "inspect-picture");
+        assert!(area.width >= 760. && area.height >= 420., "{area:?}");
+        assert!(frame.overflowing_text(app.settings_view()).is_empty());
+        if screen == wizard::Step::Ready {
+            let proposed = frame.render(app.settings_view(), &theme);
+            click(&mut app, &mut frame, "inspect-current");
+            let current = frame.render(app.settings_view(), &theme);
+            click(&mut app, &mut frame, "inspect-compare");
+            let split = frame.render(app.settings_view(), &theme);
+            // Compare the same interior pixels across all three views. A
+            // nested stack must never paint past its half of the divider.
+            let center = area.center();
+            for sign in [-1., 1.] {
+                let mut different = 0;
+                let mut incorrect = 0;
+                for dx in 24..180 {
+                    for dy in -85..85 {
+                        let x = (center.x + sign * dx as f32) as usize;
+                        let y = (center.y + dy as f32) as usize;
+                        let i = (y * frame.size.width as usize + x) * 4;
+                        let a = &current[i..i + 4];
+                        let b = &proposed[i..i + 4];
+                        different += usize::from(a != b);
+                        incorrect += usize::from(&split[i..i + 4] != if sign < 0. { a } else { b });
+                    }
+                }
+                assert!(different > 1000, "the theme changes this side");
+                // A clock or a font rasterization can vary slightly between frames.
+                assert!(
+                    incorrect < 400,
+                    "side {sign} has {incorrect} mismatched pixels"
+                );
+            }
+            for (position, event) in [
+                (center, mouse::Event::ButtonPressed(mouse::Button::Left)),
+                (center, mouse::Event::CursorMoved { position: center }),
+                (center, mouse::Event::ButtonReleased(mouse::Button::Left)),
+            ] {
+                let (messages, status) =
+                    frame.event(app.settings_view(), Event::Mouse(event), position);
+                assert!(messages.is_empty(), "dragging changes only the clip");
+                assert_eq!(status, cosmic::iced::event::Status::Captured);
+            }
+            click(&mut app, &mut frame, "inspect-preview");
+            click(&mut app, &mut frame, "inspect-back");
+        } else {
+            super::tests::send_settings(&mut app, Message::Escape);
+        }
+        assert!(!app.inspection_active());
+        assert_eq!(step(&app), screen);
+        assert_eq!(
+            app.wizard.as_ref().unwrap().summary_lines(&app.config),
+            before
+        );
+        assert_eq!(crate::desktop::store::revision(), revision);
+        assert_eq!(wizard::widgets::raw().unwrap(), baseline);
+        if screen != wizard::Step::Ready {
+            click(&mut app, &mut frame, "wizard-next");
+        }
+    }
+    frame.bounds(app.settings_view(), "wizard-apply");
+}
+
+#[test]
+fn expanded_preview_drops_results_from_a_previous_theme() {
+    if child("expanded_preview_drops_results_from_a_previous_theme") {
+        return;
+    }
+    use cosmic::widget::image::Handle;
+    use view::inspect::Action;
+    seed_desktop();
+    let (mut app, mut frame) = open(Size::new(820., 552.));
+    click(&mut app, &mut frame, "wizard-start");
+    click(&mut app, &mut frame, "wizard-look-halcyon-wing");
+    let old_job = app.update(Message::Inspect(Action::Open));
+    assert!(app.inspection_active());
+    super::tests::send_settings(&mut app, Message::Escape);
+    click(&mut app, &mut frame, "wizard-look-racing-orange");
+    let picture = |app: &Settings| app.wizard_wallpaper(app.wizard.as_ref().unwrap()).unwrap();
+    let thumbnail = picture(&app);
+    click(&mut app, &mut frame, "inspect-desktop");
+    let detailed = picture(&app);
+    let Handle::Rgba { width, height, .. } = &detailed else {
+        panic!("the installed picture was never decoded");
+    };
+    assert!(*width > 640 && *height > 360);
+    assert_ne!(detailed.id(), thumbnail.id());
+    // Complete the first task after the second one. Its cancellation must
+    // neither reset the new image nor change the current theme.
+    super::tests::settle_settings(&mut app, old_job);
+    assert_eq!(picture(&app).id(), detailed.id());
+    assert_eq!(app.wizard.as_ref().unwrap().look, Some("racing-orange"));
+    super::tests::send_settings(&mut app, Message::Escape);
+    assert_eq!(picture(&app).id(), thumbnail.id());
+}

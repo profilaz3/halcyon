@@ -2004,3 +2004,93 @@ fn island_playground_uses_local_actions_and_scoped_profiles() {
     send_settings(&mut app, Message::Page(Page::Home));
     assert!(app.activity_demo.is_none());
 }
+
+#[test]
+fn expanded_preview_returns_to_the_same_home_or_appearance_choice() {
+    if desktop_test_child(
+        "expanded_preview_returns_to_the_same_home_or_appearance_choice",
+        DesktopEnv {
+            app_config: true,
+            fixture: true,
+            ..Default::default()
+        },
+    ) {
+        return;
+    }
+    let (mut app, task) = Settings::init(Core::default(), Page::Home);
+    settle_settings(&mut app, task);
+    let original = std::fs::read(Config::path().unwrap()).unwrap();
+    for size in HOME_SIZES {
+        send_settings(&mut app, Message::Resized(size));
+        send_settings(&mut app, Message::Page(Page::Home));
+        let mut native = crate::native_test::Native::new(Size::new(size.width, size.height - 48.));
+        native_click(&mut app, &mut native, "appearance-look-racing-orange");
+        for page in [Page::Home, Page::DesktopProfiles] {
+            assert_eq!(app.page, page);
+            let selection = app.profiles.selection().clone();
+            let domains = app.profiles.selected_domains();
+            let revision = crate::desktop::store::revision();
+            native_click(&mut app, &mut native, "inspect-desktop");
+            assert!(app.inspection_active());
+            for id in [
+                "home-review",
+                "profiles-confirm",
+                "profiles-discard",
+                "settings-search",
+            ] {
+                assert!(native.try_bounds(app.settings_view(), id).is_none(), "{id}");
+            }
+            for id in ["inspect-current", "inspect-compare", "inspect-preview"] {
+                let b = native.bounds(app.settings_view(), id);
+                assert!(b.x + b.width <= size.width, "{id} {b:?}");
+                home_click_at(&mut app, &mut native, b.center());
+                assert!(native.duplicate_ids(app.settings_view()).is_empty());
+                assert!(native.overflowing_text(app.settings_view()).is_empty());
+                if id == "inspect-compare" {
+                    // The two sides share named buttons inside the offline
+                    // sample cards. A second draw used to lose their state.
+                    for (_, theme) in home_themes() {
+                        native.render(app.settings_view(), &theme);
+                    }
+                    send_settings(&mut app, Message::ToggleSampleWindows);
+                    native.render(app.settings_view(), &cosmic::Theme::dark());
+                    send_settings(&mut app, Message::ToggleSampleWindows);
+                }
+            }
+            for input in [
+                Message::KeyboardUndo(false),
+                Message::KeyboardUndo(true),
+                Message::FocusSearch,
+            ] {
+                native_send(&mut app, &mut native, input);
+                assert!(app.inspection_active() && !app.search_open);
+            }
+            native_send(
+                &mut app,
+                &mut native,
+                if page == Page::Home {
+                    Message::Escape
+                } else {
+                    Message::Back
+                },
+            );
+            assert!(!app.inspection_active());
+            assert_eq!(app.page, page);
+            let button = native.bounds(app.settings_view(), "inspect-desktop");
+            assert!(
+                native
+                    .focused(app.settings_view())
+                    .is_some_and(|r| button.contains(r.center()))
+            );
+            assert_eq!(app.profiles.selection(), &selection);
+            assert_eq!(app.profiles.selected_domains(), domains);
+            assert_eq!(crate::desktop::store::revision(), revision);
+            assert_eq!(std::fs::read(Config::path().unwrap()).unwrap(), original);
+            if page == Page::Home {
+                assert_eq!(app.home_edit.shown().unwrap().id, "racing-orange");
+                native_click(&mut app, &mut native, "home-review");
+            }
+        }
+        native_click(&mut app, &mut native, "profiles-discard");
+    }
+}

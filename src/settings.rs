@@ -728,6 +728,7 @@ pub enum Message {
     ToggleScene,
     ToggleSceneObjects,
     ToggleSampleWindows,
+    Inspect(view::inspect::Action),
     /// Open the editor for the selected part of the Home picture.
     HomePart(Page),
     HomeEdit(home_edit::Input),
@@ -1155,6 +1156,8 @@ pub struct Settings {
     page_scroll: std::collections::BTreeMap<String, f32>,
     /// First-run setup, shown instead of the pages while it runs.
     wizard: Option<wizard::Wizard>,
+    /// A read-only view of an existing draft, never a second draft.
+    inspection: Option<view::inspect::Inspection>,
     search_query: String,
     search_selected: Option<navigation::SearchHit>,
     /// The explanation opened with its "?", on the page it belongs to.
@@ -1493,6 +1496,7 @@ impl cosmic::Application for Settings {
             core,
             page,
             wizard,
+            inspection: None,
             search_query: String::new(),
             search_selected: None,
             explained: None,
@@ -2290,6 +2294,24 @@ impl cosmic::Application for Settings {
         Some(Message::FlushEdits)
     }
     fn update(&mut self, message: Message) -> Task<Message> {
+        // The viewer owns navigation and undo keys. A shortcut must never
+        // change the draft or reach through to the desktop behind it.
+        if let Message::Inspect(action) = message {
+            return self.inspect(action);
+        }
+        if self.inspection.is_some() {
+            if !self.inspection_active() {
+                self.inspection = None;
+            } else {
+                match message {
+                    Message::Escape | Message::Back => {
+                        return self.inspect(view::inspect::Action::Close);
+                    }
+                    Message::KeyboardUndo(_) | Message::FocusSearch => return Task::none(),
+                    _ => {}
+                }
+            }
+        }
         if matches!(message, Message::PlacementFrame) {
             self.placement_motion.advance(Instant::now());
             return Task::none();
@@ -2852,6 +2874,7 @@ impl Settings {
             return task;
         }
         match message {
+            Message::Inspect(action) => return self.inspect(action),
             Message::KeyboardUndo(redo) => return self.update(Message::KeyboardUndo(redo)),
             Message::FinishSetupTo(page) => return self.update(Message::FinishSetupTo(page)),
             Message::Updates(message) => return self.update_updates(message),
@@ -5934,6 +5957,7 @@ fn checkpoint_message(message: &Message) -> bool {
             | Message::ToggleSection(..)
             | Message::ToggleSceneObjects
             | Message::ToggleSampleWindows
+            | Message::Inspect(_)
             | Message::HomeEdit(..)
             | Message::HomePart(..)
             | Message::Profiles(
