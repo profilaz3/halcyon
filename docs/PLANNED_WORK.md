@@ -1,5 +1,10 @@
 # Planned work
 
+## Halcyon 1.0
+
+The [1.0 plan](HALCYON-1.0.md) starts with the desktop preview and follows a
+setup through installation, daily use, a display change and recovery.
+
 ## Desktop customization research — 2026-11-19
 
 The [desktop customization tracker](DESKTOP-CUSTOMIZATION-PLAN.md) covers reusable glass finishes, a custom Widget Peek button, the Folder widget, dock magnification and workspace launch. Each feature has research, a first prototype and resource and visual acceptance checks.
