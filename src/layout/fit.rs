@@ -3,6 +3,7 @@
 //! disappear, and decline a fit if it would clip a control or hide a card.
 use super::{EDGE_GAPS, Point, Size, WIDGET_GAP, minimum_size};
 use crate::drawer::{self, Widget};
+use std::collections::BTreeMap;
 
 /// Who keeps their spot when two widgets would overlap: earlier ones stay,
 /// later ones move clear.
@@ -28,6 +29,70 @@ pub(crate) struct Card {
     pub widget: Widget,
     pub at: Point,
     pub size: Size,
+}
+
+/// The visible geometry when editing began and the underlying preferences.
+/// Undo may run after several gestures have already written to disk.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Edit {
+    key: &'static str,
+    shown_at: Point,
+    shown_size: Size,
+    saved_at: Option<Point>,
+    saved_size: Option<Size>,
+}
+
+impl Edit {
+    pub(crate) fn new(
+        card: Card,
+        screen: Size,
+        positions: &BTreeMap<String, Point>,
+        sizes: &BTreeMap<String, Size>,
+    ) -> Self {
+        let key = card.widget.key();
+        Self {
+            key,
+            shown_at: crate::layout_state::encode_position(card.widget, card.at, card.size, screen),
+            shown_size: card.size,
+            saved_at: positions.get(key).copied(),
+            saved_size: sizes.get(key).copied(),
+        }
+    }
+
+    pub(crate) fn show(
+        &self,
+        positions: &mut BTreeMap<String, Point>,
+        sizes: &mut BTreeMap<String, Size>,
+    ) {
+        positions.insert(self.key.into(), self.shown_at);
+        sizes.insert(self.key.into(), self.shown_size);
+    }
+
+    /// An unchanged dimension retains its original preference. If a gesture
+    /// is undone entirely, automatic placement or sizing stays automatic.
+    pub(crate) fn restore(
+        &self,
+        positions: &mut BTreeMap<String, Point>,
+        sizes: &mut BTreeMap<String, Size>,
+    ) {
+        for (values, shown, saved) in [
+            (positions, self.shown_at, self.saved_at),
+            (sizes, self.shown_size, self.saved_size),
+        ] {
+            let Some(value) = values.get_mut(self.key) else {
+                continue;
+            };
+            if let Some(saved) = saved {
+                for i in 0..2 {
+                    if value[i] == shown[i] {
+                        value[i] = saved[i];
+                    }
+                }
+            } else if *value == shown {
+                values.remove(self.key);
+            }
+        }
+    }
 }
 
 fn ordinary_placement_fits(cards: &[Card], screen: Size) -> bool {

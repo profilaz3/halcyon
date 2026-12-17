@@ -195,13 +195,21 @@ pub fn fitted_size(
 pub fn fitted_resize(
     widget: crate::drawer::Widget,
     position: Point,
+    start: Size,
     requested: Size,
     screen: Size,
     snapping: bool,
     markets_limit: Option<f32>,
 ) -> Size {
-    let requested = market_viewport(widget, requested, markets_limit);
-    let mut size = resize(widget, position, requested, screen, snapping);
+    let viewport = market_viewport(widget, requested, markets_limit);
+    let mut size = resize(widget, position, viewport, screen, snapping);
+    // Snap only the axes the gesture changed. A width step must not
+    // round an off-grid height and accidentally make it a saved edit.
+    for axis in 0..2 {
+        if requested[axis] == start[axis] {
+            size[axis] = start[axis];
+        }
+    }
     if widget == crate::drawer::Widget::Markets
         && let Some(limit) = markets_limit
     {
@@ -476,6 +484,23 @@ mod tests {
             "{below:?}"
         );
     }
+    #[test]
+    fn resizing_one_axis_never_snaps_the_other() {
+        let resize = |requested| {
+            fitted_resize(
+                crate::drawer::Widget::Calendar,
+                [50., 50.],
+                [377., 305.],
+                requested,
+                [1280., 720.],
+                true,
+                None,
+            )
+        };
+        assert_eq!(resize([389., 305.]), [384., 305.]);
+        assert_eq!(resize([377., 317.]), [377., 312.]);
+    }
+
     #[test]
     fn a_narrow_opening_can_be_defined_by_two_different_cards() {
         // Only one position will fit, off the old grid on both axes.

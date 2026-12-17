@@ -574,7 +574,7 @@ impl PlacementEditor {
                     let start = drag.size;
                     self.put_kept(&key, top_left, start, size);
                 } else if drag.resize {
-                    self.put_size(&key, size);
+                    self.put_size(&key, drag.size, size);
                 } else {
                     let next = [point[0] - drag.offset[0], point[1] - drag.offset[1]];
                     self.put_point(&key, next);
@@ -823,14 +823,22 @@ impl PlacementEditor {
         self.put_kept(key, point, size, requested);
         true
     }
-    fn put_size(&mut self, key: &str, requested: [f32; 2]) {
+    fn put_size(&mut self, key: &str, start: [f32; 2], requested: [f32; 2]) {
         let Some(widget) = Widget::parse(key) else {
             return;
         };
         let Some(position) = self.position(key) else {
             return;
         };
-        let size = crate::layout::fitted_resize(widget, position, requested, self.screen(), self.snap, self.markets_limit);
+        let size = crate::layout::fitted_resize(
+            widget,
+            position,
+            start,
+            requested,
+            self.screen(),
+            self.snap,
+            self.markets_limit,
+        );
         self.materialize();
         self.sizes.insert(key.into(), size);
         self.positions.insert(
@@ -851,6 +859,7 @@ impl PlacementEditor {
         let step = (if self.snap { 12. } else { 8. }) * if large { 4. } else { 1. };
         self.put_size(
             &key,
+            size,
             [0, 1].map(|axis| size[axis] + f32::from(direction[axis]) * step),
         );
     }
@@ -1461,15 +1470,15 @@ impl Settings {
                     self.failed("Displays changed. Cancel this move and try again.".into());
                     return Task::none();
                 }
-                let baseline = self.placement.save_baseline();
+                let layout = self.placement.canvas_apply_snapshot();
                 let (result, receipts) = crate::desktop::actions::with_receipts(|| {
                     Config::save_layout_on_displays(
-                        &self.placement.contexts,
-                        &self.placement.positions,
-                        &baseline,
-                        &self.placement.sizes,
-                        &self.placement.size_baseline(),
-                        &self.placement.materialized,
+                        &layout.contexts,
+                        &layout.positions,
+                        &layout.saved_positions,
+                        &layout.sizes,
+                        &layout.saved_sizes,
+                        &layout.materialized,
                         PlacementPreferences {
                             snap: self.placement.snap,
                             // Opening a legacy layout leaves it clean. Upgrade its
@@ -2389,6 +2398,23 @@ mod tests {
             editor.positions["weather"],
             config.widget_positions["weather"]
         );
+        let moved = editor.canvas_apply_snapshot();
+        assert_eq!(
+            moved.positions["calendar"][1],
+            config.widget_positions["calendar"][1]
+        );
+        assert_ne!(
+            moved.positions["calendar"][0],
+            config.widget_positions["calendar"][0]
+        );
+        editor.select("calendar");
+        editor.resize_nudge([1, 0], false);
+        let wider = editor.canvas_apply_snapshot();
+        assert_eq!(
+            wider.sizes["calendar"][1],
+            config.widget_sizes["calendar"][1]
+        );
+        assert!(wider.sizes["calendar"][0] > config.widget_sizes["calendar"][0]);
         editor.cancel();
         assert!(!editor.dirty());
         assert_eq!(editor.position("calendar"), Some(calendar));
@@ -3387,6 +3413,20 @@ impl PlacementEditor {
         let mut saved = self.canvas_snapshot();
         saved.saved_positions = self.save_baseline();
         saved.saved_sizes = self.size_baseline();
+        // Only persistence needs the original anchors. The editor, gesture
+        // history and session draft continue to use the visible rectangles.
+        if !self.reset {
+            for &card in &self.fitted {
+                let edit = crate::layout::fit::Edit::new(
+                    card,
+                    self.screen(),
+                    &self.saved_positions,
+                    &self.saved_sizes,
+                );
+                edit.restore(&mut saved.positions, &mut saved.sizes);
+                edit.restore(&mut saved.saved_positions, &mut saved.saved_sizes);
+            }
+        }
         if self.dirty() {
             saved.columns = PlacementPreferences::FINE_COLUMNS;
         }

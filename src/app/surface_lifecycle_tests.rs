@@ -1126,3 +1126,45 @@ fn side_stacks_drag_saves_only_the_moved_card() {
     assert_eq!(positions, after.widget_positions);
     assert!((cards.placed_position(Widget::Calendar)[0] - at[0] - 50.).abs() <= 1.);
 }
+
+#[test]
+fn side_stacks_undo_restores_saved_axes_and_automatic_sizes_on_disk() {
+    if isolated(
+        "app::surface_lifecycle_tests::side_stacks_undo_restores_saved_axes_and_automatic_sizes_on_disk",
+    ) {
+        return;
+    }
+    let mut config = side_stacks_config();
+    config.widget_sizes.remove("clock");
+    let (mut cards, mut desk, _wire) = start(config);
+    let before = Config::load();
+    desk.resize(&mut cards, 5, 960., 1.);
+    desk.resize(&mut cards, 3, 1., 540.);
+    let fitted = cards.widget_size(Widget::Calendar);
+    assert!(fitted[1] < before.widget_sizes["calendar"][1]);
+    desk.send(&mut cards, Message::Arrange);
+    desk.send(&mut cards, Message::LayoutSelect(Widget::Calendar));
+    desk.send(&mut cards, Message::LayoutResize([1, 0]));
+    let wider = Config::load();
+    assert!(wider.widget_sizes["calendar"][0] > before.widget_sizes["calendar"][0]);
+    assert_eq!(
+        wider.widget_sizes["calendar"][1],
+        before.widget_sizes["calendar"][1]
+    );
+    desk.send(&mut cards, Message::LayoutResize([0, -1]));
+    assert!(Config::load().widget_sizes["calendar"][1] < fitted[1]);
+    desk.send(&mut cards, Message::LayoutUndo);
+    assert_eq!(Config::load().widget_sizes, wider.widget_sizes);
+    desk.send(&mut cards, Message::LayoutUndo);
+    assert_eq!(Config::load().widget_sizes, before.widget_sizes);
+    assert_eq!(Config::load().widget_positions, before.widget_positions);
+    desk.send(&mut cards, Message::LayoutSelect(Widget::Clock));
+    desk.send(&mut cards, Message::LayoutResize([-1, 0]));
+    assert!(Config::load().widget_sizes.contains_key("clock"));
+    desk.send(&mut cards, Message::LayoutUndo);
+    desk.send(&mut cards, Message::LayoutFinish(true));
+    let restored = Config::load();
+    assert_eq!(restored.widget_sizes, before.widget_sizes);
+    assert_eq!(restored.widget_positions, before.widget_positions);
+    assert_eq!(cards.widget_size(Widget::Calendar), fitted);
+}

@@ -174,6 +174,8 @@ pub(super) struct LayoutEditor {
     draft: BTreeMap<String, [f32; 2]>,
     sizes: BTreeMap<String, [f32; 2]>,
     baseline_sizes: BTreeMap<String, [f32; 2]>,
+    // Changes are compared in screen coordinates and saved in the original layout.
+    fitted: Vec<crate::layout::fit::Edit>,
     reset: bool,
     // Which widgets are on the desktop. Added and removed widgets are part
     // of the draft, so Undo brings them back and Cancel rolls them back.
@@ -1083,18 +1085,12 @@ impl Cards {
         let mut sizes = self.effective_sizes().clone();
         // The fit is also the editing baseline. Entering and leaving
         // Arrange cannot turn an automatic adjustment into a saved edit.
-        for (&widget, fit) in &self.fitted_cards {
+        let mut fitted = Vec::new();
+        for (&widget, &fit) in &self.fitted_cards {
             if self.arranging_widget(widget) {
-                draft.insert(
-                    widget.key().into(),
-                    crate::layout_state::encode_position(
-                        widget,
-                        fit.at,
-                        fit.size,
-                        self.screen_size,
-                    ),
-                );
-                sizes.insert(widget.key().into(), fit.size);
+                let edit = crate::layout::fit::Edit::new(fit, self.screen_size, &draft, &sizes);
+                edit.show(&mut draft, &mut sizes);
+                fitted.push(edit);
             }
         }
         for widget in Widget::ALL
@@ -1127,6 +1123,7 @@ impl Cards {
                 .and_then(|t| crate::config::parse_config_text(t.as_deref()).ok()),
             baseline_sizes: sizes.clone(),
             sizes,
+            fitted,
             implicit_positions: draft
                 .iter()
                 .filter(|(key, _)| {
@@ -1326,14 +1323,24 @@ impl Cards {
                 }
             }
         }
+        // Translate both sides of the diff. In particular, Undo must restore
+        // the saved layout even when it looks identical on this small output.
+        let mut positions = std::borrow::Cow::Borrowed(&self.layout_editor.draft);
+        let mut sizes = std::borrow::Cow::Borrowed(&self.layout_editor.sizes);
+        for edit in &self.layout_editor.fitted {
+            edit.restore(&mut baseline, &mut size_baseline);
+            if !self.layout_editor.reset {
+                edit.restore(positions.to_mut(), sizes.to_mut());
+            }
+        }
         let (result, receipts) = crate::desktop::actions::with_receipts(|| {
             crate::desktop::actions::in_action("Widget arrangement", || {
                 crate::desktop::actions::guarded(self.layout_editor.guard.as_ref(), || {
                     Config::save_arrangement_on_displays(
                         &self.layout_editor.contexts,
-                        &self.layout_editor.draft,
+                        &positions,
                         &baseline,
-                        &self.layout_editor.sizes,
+                        &sizes,
                         &size_baseline,
                         &self.layout_editor.implicit_positions,
                         self.layout_editor.grid,
@@ -1700,10 +1707,16 @@ impl Cards {
             drag.resize = true;
         }
     }
-    fn put_layout_size(&mut self, widget: Widget, requested: [f32; 2]) {
+    fn put_layout_size(&mut self, widget: Widget, start: [f32; 2], requested: [f32; 2]) {
         let point = self.position_from(widget, &self.layout_editor.draft);
         let size = crate::layout::fitted_resize(
-            widget, point, requested, self.screen_size, self.layout_editor.grid.snap, self.config.markets.height_limit(),
+            widget,
+            point,
+            start,
+            requested,
+            self.screen_size,
+            self.layout_editor.grid.snap,
+            self.config.markets.height_limit(),
         );
         self.layout_editor.sizes.insert(widget.key().into(), size);
         self.layout_editor.draft.insert(
@@ -1724,6 +1737,7 @@ impl Cards {
         }) * if large { 4. } else { 1. };
         self.put_layout_size(
             widget,
+            size,
             [0, 1].map(|axis| size[axis] + f32::from(direction[axis]) * step),
         );
         self.layout_editor.remember(before);
@@ -2010,7 +2024,7 @@ impl Cards {
                             drag.size[0] + position.x - drag.start[0],
                             drag.size[1] + position.y - drag.start[1],
                         ];
-                        self.put_layout_size(widget, size);
+                        self.put_layout_size(widget, drag.size, size);
                     } else {
                         let size = self.widget_size(widget);
                         let placement = if self.explicit_size(widget).is_some() {
