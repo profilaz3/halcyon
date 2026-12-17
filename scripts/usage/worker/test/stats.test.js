@@ -166,3 +166,47 @@ test('summary endpoint is not ready before the first maintenance run', async () 
   const response = await worker.fetch(new Request('https://reports.test/api/summary.json'), {DB: createD1()});
   assert.equal(response.status, 503);
 });
+
+test('adoption counts each latest report once, separates first reports and upgrades, and includes today', async () => {
+  const env = {DB: createD1()};
+  const version = '0.9.0', old = '0.8.5';
+  const fetchImpl = async () => Response.json([{tag_name: 'v' + version, published_at: at(10).toISOString()}]);
+  const send = (i, v, when, rpm = false) => post(env, report(i, {version: v,
+    package_format: rpm ? 'rpm' : 'deb', update_channel: rpm ? 'dnf' : 'apt'}), when);
+  await send(1, old, at(1));
+  await send(1, version, at(10), true); // Upgraded and changed install method.
+  await send(1, version, at(11), true);
+  await send(2, version, at(10));
+  await send(2, version, at(11));
+  await send(3, version, at(10));
+  await send(3, old, at(11)); // Rolled back.
+  await send(4, '0.10.0-dev', at(11)); // Newer build is not the release.
+  await send(5, old, at(11));
+  await send(5, version, new Date(+at(11) + 1)); // Replaces same-day row.
+  await send(6, version, new Date(+at(10) - 1000)); // Before publication.
+  await send(7, version, at(11)); // First report today.
+  const summary = await maintain(env.DB, new Date(+at(11) + 2000), {fetchImpl});
+  const {all, deb, rpm} = summary.by_segment;
+  assert.equal(all.windows[7].active, 7);
+  assert.equal(all.windows[7].new, 6);
+  assert.equal(all.today_new, 3);
+  assert.deepEqual(all.windows[7].adoption, {current: 4, first_seen: 2, upgraded: 2, other: 0});
+  assert.deepEqual(rpm.windows[30].adoption, {current: 1, first_seen: 0, upgraded: 1, other: 0});
+  assert.deepEqual(deb.windows[7].adoption, {current: 3, first_seen: 2, upgraded: 1, other: 0});
+  assert.doesNotMatch(JSON.stringify(summary), /received_at|firstVersion|first_version|[0-9a-f]{64}/);
+  const later = await maintain(env.DB, at(18), {fetchImpl});
+  assert.equal(later.by_segment.all.windows[7].adoption.current, 0);
+  assert.equal(later.by_segment.all.windows[30].adoption.current, 4);
+  await post(env, {schema: 3, kind: 'status', installation: tokenOf(1), revision: 1, enabled: false, changed_at: 1}, at(18));
+  const optedOut = await maintain(env.DB, at(18), {fetchImpl});
+  assert.equal(optedOut.by_segment.all.windows[30].adoption.upgraded, 1);
+});
+
+test('missing history and a missing release are distinct from confirmed upgrades', () => {
+  const now = at(12), day = dayOf(now);
+  const rows = [{n: 1, version: '0.9.0', day, first: day - 100, firstVersion: null, format: 'deb'}];
+  const summary = releases => buildSummary({rows, daily: [], statuses: [], releases, now}).by_segment.all.windows[7];
+  assert.equal(summary([]).adoption, null);
+  assert.deepEqual(summary([{version: '0.9.0', published_day: day - 1}]).adoption,
+    {current: 1, upgraded: 0, first_seen: 0, other: 1});
+});

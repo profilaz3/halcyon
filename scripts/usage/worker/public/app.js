@@ -60,12 +60,36 @@ function showTip(x, y, title, rows) {
 }
 const hideTip = () => { tip.style.display = 'none'; };
 function hover(target, show) {
-  const on = e => { target.style.opacity = .85; const b = target.getBoundingClientRect(); show(e && e.clientX || b.left + 8, e && e.clientY || b.top); };
-  const off = () => { target.style.opacity = 1; hideTip(); };
+  const on = e => { const b = target.getBoundingClientRect(); show(e && e.clientX || b.left + 8, e && e.clientY || b.top); };
   target.addEventListener('pointermove', on);
   target.addEventListener('focus', () => on());
-  target.addEventListener('pointerleave', off);
-  target.addEventListener('blur', off);
+  target.addEventListener('pointerleave', hideTip);
+  target.addEventListener('blur', hideTip);
+}
+
+// A chart can have dozens of values. Tab enters it once, and arrows
+// explore the same labels and tooltips available with a pointer.
+function chartKeys(chart) {
+  const points = [...chart.querySelectorAll('[tabindex]')];
+  if (!points.length) return;
+  chart.setAttribute('role', 'group');
+  chart.setAttribute('aria-label', chart.getAttribute('aria-label') + '. Use arrow keys to explore.');
+  let active = points[0];
+  for (const point of points) point.tabIndex = point === active ? 0 : -1;
+  chart.addEventListener('focusin', e => {
+    if (!points.includes(e.target)) return;
+    active.tabIndex = -1;
+    active = e.target;
+    active.tabIndex = 0;
+  });
+  chart.addEventListener('keydown', e => {
+    if (e.key === 'Escape') return hideTip();
+    const i = points.indexOf(active);
+    const moves = {ArrowLeft: i - 1, ArrowUp: i - 1, ArrowRight: i + 1, ArrowDown: i + 1, Home: 0, End: points.length - 1};
+    if (!Object.hasOwn(moves, e.key)) return;
+    e.preventDefault();
+    points[moves[e.key]]?.focus();
+  });
 }
 
 function table(head, rows) {
@@ -88,7 +112,7 @@ function view() {
 function timeChart(body, opts) {
   const {days, height, label, stacked, series, right = 12} = opts;
   const W = Math.max(200, body.clientWidth), H = height, narrow = W < 520;
-  const svg = el('svg', {width: W, height: H, role: 'img', 'aria-label': label}, body);
+  const svg = el('svg', {width: W, height: H, role: 'group', 'aria-label': label}, body);
   // Stacked charts name each band at the right edge; leave room for the longest.
   const ends = stacked && !narrow ? series.map(ser => txt(svg, 0, -100, ser.name + ' 100%', {class: 'lbl'}).getComputedTextLength()) : [];
   ends.length && svg.replaceChildren();
@@ -170,11 +194,14 @@ function timeChart(body, opts) {
   }
   const cross = el('line', {y1: m.t, y2: m.t + ih, stroke: css('muted'), 'stroke-width': 1, visibility: 'hidden'}, svg);
   const dot = el('circle', {r: 4, fill: css('s1'), stroke: css('surface'), 'stroke-width': 2, visibility: 'hidden'}, svg);
-  const hit = el('rect', {x: m.l, y: m.t, width: iw, height: ih, fill: 'transparent', tabindex: 0, 'aria-label': label + '. Use the arrow keys to read values.'}, svg);
+  const hit = el('rect', {x: m.l, y: m.t, width: iw, height: ih, fill: 'transparent', tabindex: 0,
+    role: 'slider', 'aria-label': 'Chart date', 'aria-valuemin': 1, 'aria-valuemax': n}, svg);
   let cur = opts.selectedIndex ?? n - 1;
   const marker = opts.onSelect ? el('circle', {r: 6, fill: css('surface'), stroke: css('s1'), 'stroke-width': 3, 'pointer-events': 'none'}, svg) : null;
   const select = i => {
     cur = i;
+    hit.setAttribute('aria-valuenow', i + 1);
+    hit.setAttribute('aria-valuetext', dateLabel(i) + '. ' + opts.tipRows(i).map(row => row.label + ' ' + row.value).join(', '));
     if (marker) {
       marker.setAttribute('cx', x(i));
       marker.setAttribute('cy', y(series[0].values[i]));
@@ -190,13 +217,14 @@ function timeChart(body, opts) {
   const hide = () => { cross.setAttribute('visibility', 'hidden'); dot.setAttribute('visibility', 'hidden'); hideTip(); };
   const index = clientX => { const r = svg.getBoundingClientRect(); return Math.max(0, Math.min(n - 1, Math.round((clientX - r.left - m.l) / iw * (n - 1)))); };
   hit.addEventListener('pointermove', e => show(index(e.clientX), e.clientX, e.clientY));
-  if (marker) hit.addEventListener('click', e => select(index(e.clientX)));
+  hit.addEventListener('click', e => select(index(e.clientX)));
   hit.addEventListener('pointerleave', hide);
   hit.addEventListener('blur', hide);
   const keyShow = i => { const r = svg.getBoundingClientRect(); show(i, r.left + x(i), r.top + m.t + 20); };
   hit.addEventListener('focus', () => keyShow(cur));
   hit.addEventListener('keydown', e => {
-    const moves = {ArrowLeft: cur - 1, ArrowRight: cur + 1, Home: 0, End: n - 1};
+    if (e.key === 'Escape') return hide();
+    const moves = {ArrowLeft: cur - 1, ArrowDown: cur - 1, ArrowRight: cur + 1, ArrowUp: cur + 1, Home: 0, End: n - 1};
     if (!Object.hasOwn(moves, e.key)) return;
     e.preventDefault();
     select(Math.max(0, Math.min(n - 1, moves[e.key])));
@@ -256,30 +284,34 @@ function hbars(body, rows, label, valueText) {
   rows.forEach((r, k) => {
     const yy = k * rowH, h = 16, w = Math.max(2, r.value / max * bw), y0 = yy + (rowH - h) / 2;
     txt(svg, 0, yy + rowH / 2 + 4, r.name, {class: 'lbl'});
-    const g = el('g', {tabindex: 0, 'aria-label': r.name + ': ' + valueText(r)}, svg);
+    const g = el('g', {role: 'img', tabindex: 0, 'aria-label': r.name + ': ' + valueText(r)}, svg);
     el('rect', {x: labelW, y: yy + 2, width: bw + right, height: rowH - 4, fill: 'transparent'}, g);
     el('path', {d: w > 4 ? `M${labelW},${y0}h${w - 4}a4,4 0 0 1 4,4v${h - 8}a4,4 0 0 1 -4,4h${-(w - 4)}Z` : `M${labelW},${y0}h${w}v${h}h${-w}Z`, fill: r.muted ? css('gray') : css('s1')}, g);
     txt(svg, labelW + w + 6, yy + rowH / 2 + 4, valueText(r), {class: 'lbl-strong'});
     hover(g, (cx, cy) => showTip(cx, cy, r.name, [{label: r.tipLabel || 'Installations', value: valueText(r)}]));
   });
+  chartKeys(svg);
 }
 
 function segbar(body, items, label) {
   const total = items.reduce((n, i) => n + i.count, 0);
+  const available = body.clientWidth - 2 * (items.length - 1);
   const bar = html('div', 'segbar');
-  bar.setAttribute('role', 'img');
-  bar.setAttribute('aria-label', label + ': ' + items.map(i => `${i.name} ${pct(i.count / total)}`).join(', '));
+  bar.setAttribute('aria-label', label);
   for (const i of items) {
     const d = html('div');
     d.style.flex = String(i.count);
     d.style.background = css(i.slot);
-    if (i.slot === 's4') d.classList.add('dark-ink');
+    if (i.slot === 's1') d.style.color = css('surface');
     if (i.slot === 'gray') d.style.color = css('ink');
-    if (i.count / total >= .1) d.textContent = pct(i.count / total);
+    d.setAttribute('role', 'img');
+    d.setAttribute('aria-label', i.name + ', ' + count(i.count) + ' installations, ' + pct(i.count / total));
+    if (available * i.count / total >= 46) d.textContent = pct(i.count / total);
     d.tabIndex = 0;
     hover(d, (cx, cy) => showTip(cx, cy, i.name, [{label: 'Installations', value: fmt(i.count)}, {label: 'Share', value: pct(i.count / total)}]));
     bar.appendChild(d);
   }
+  chartKeys(bar);
   body.appendChild(bar);
   const list = html('div', 'seglist');
   for (const i of items) {
@@ -303,26 +335,82 @@ const countText = r => `${fmt(r.value)} · ${fmt(r.count)}×`;
 const countCells = r => [r.name, fmt(r.value), fmt(r.count)];
 const detailsEmpty = body => empty(body, 'Shown once an installation on a version that sends these details reports.');
 
+// Always print counts alongside the visual proportions. There is no conversion
+// rate between GitHub file requests and installations sharing usage data.
+function releaseMetric(box, value, description, total, parts, note) {
+  const number = html('div', 'release-number');
+  number.append(html('strong', '', value), html('span', '', description));
+  const bar = html('div', 'release-bar'), key = html('div', 'release-key');
+  bar.setAttribute('aria-hidden', 'true');
+  for (const [amount, label, tone] of parts) {
+    if (amount && total) {
+      const fill = html('i', tone);
+      fill.style.width = (100 * amount / total) + '%';
+      bar.appendChild(fill);
+    }
+    const entry = html('span');
+    entry.append(html('i', tone), html('b', '', count(amount)), document.createTextNode(label));
+    key.appendChild(entry);
+  }
+  box.replaceChildren(number, bar, key, html('p', 'release-note', note));
+}
+
+function latestRelease() {
+  if (!$('c-latest')) return; // A cached page can briefly have the previous markup.
+  const latest = data.latest_release, w = seg().windows[state.range], a = w.adoption;
+  $('c-latest').hidden = !latest || !a;
+  if (!latest || !a) return; // Older cached summaries still support the journal.
+  const link = $('release-link');
+  link.textContent = 'Halcyon ' + latest.version + ' ↗';
+  link.href = 'https://github.com/profilaz3/halcyon/releases/tag/v' + encodeURIComponent(latest.version);
+  const stale = data.release_checked_at && data.release_checked_at.slice(0, 13) !== data.generated_at.slice(0, 13);
+  $('release-date').textContent = 'Released ' + fmtDay(latest.date) + (stale ? ' · GitHub refresh delayed' : '');
+  const period = !w.complete && data.history_start ? 'Since ' + fmtDay(data.history_start) : 'Last ' + state.range + ' days';
+  $('adoption-window').textContent = period + ' · ' + $('segment').selectedOptions[0].textContent;
+  const parts = [[a.upgraded, 'Upgraded', 'upgrade'], [a.first_seen, 'First seen on ' + latest.version, 'first']];
+  if (a.other) parts.push([a.other, 'Other history', 'other']);
+  const adoptionNote = !w.active ? 'No active installations reported with this filter.'
+    : !a.current ? 'No reports on this release yet. Daily reports can lag an update.'
+    : 'Based on the latest report from each active installation.';
+  releaseMetric($('adoption'), w.active ? pct(a.current / w.active) : '—',
+    count(a.current) + ' of ' + count(w.active) + ' active installations', w.active, parts, adoptionNote);
+
+  const d = data.installer_downloads;
+  $('package-table').replaceChildren();
+  if (!d || d.version !== latest.version) {
+    $('downloads').replaceChildren(html('p', 'release-note', 'Installer counts are unavailable for this release.'));
+    return;
+  }
+  const note = d.checks_incomplete ? 'Some checks are unverified. Unclassified downloads may include more automation.'
+    : 'Unclassified downloads can include bots, retries and automatic updates.';
+  releaseMetric($('downloads'), count(d.total), d.assets.length === 1 ? 'for one installer' : 'across ' + d.assets.length + ' installers', d.total,
+    [[d.checks, 'Release checks', 'checks'], [d.unclassified, 'Unclassified', 'unclassified']], note);
+  const breakdown = table(['Package', 'Total', 'Checks', 'Unclassified'],
+    d.assets.map(item => [item.label, count(item.total), count(item.checks), count(item.unclassified)]));
+  breakdown.querySelector('table').setAttribute('aria-label', 'GitHub installer downloads by package');
+  $('package-table').appendChild(breakdown);
+  if (stale) {
+    const asOf = new Date(d.checked_at).toLocaleString('en-GB', {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'UTC'});
+    $('downloads').appendChild(html('p', 'release-note', 'Last checked ' + asOf + ' UTC.'));
+  }
+}
+
 function kpis() {
   const s = seg(), w = s.windows[state.range];
   const tiles = [];
   const delta = (cur, prev) => prev ? cur / prev - 1 : null;
-  const partial = !w.complete && data.history_start ? `since ${fmtDay(data.history_start)}, when reporting began` : null;
+  const partial = !w.complete && data.history_start ? `Since ${fmtDay(data.history_start)}` : null;
   const currentDay = new Date().toISOString().slice(0, 10) === data.today;
   const allMethods = state.segment === 'all' ? '' : ' · all install methods';
-  tiles.push({label: `Active installations, last ${state.range} days`, value: fmt(w.active),
-    delta: delta(w.active, w.previous), vs: `previous ${state.range} days`, note: partial || 'not enough history to compare yet'});
+  tiles.push({label: `Active · ${state.range} days`, value: fmt(w.active),
+    delta: delta(w.active, w.previous), vs: `previous ${state.range} days`, note: partial || 'Distinct installations reporting'});
+  tiles.push({label: `New installations · ${state.range} days`, value: count(w.new),
+    delta: delta(w.new, w.previous_new), vs: `previous ${state.range} days`, note: 'First report in this period'});
   const lastDay = data.days.at(-1);
   tiles.push({label: currentDay ? 'Active yesterday' : 'Last completed day', value: s.yesterday === null ? 'n/a' : fmt(s.yesterday),
-    delta: s.week_earlier ? delta(s.yesterday, s.week_earlier) : null, vs: 'the same day a week earlier', note: lastDay ? `${fmtDay(lastDay)} · full UTC day` : 'No completed day yet'});
-  tiles.push({label: `New, last ${state.range} days`, value: fmt(w.new), delta: delta(w.new, w.previous_new), vs: `previous ${state.range} days`,
-    note: 'first report received in this period'});
-  tiles.push({label: 'Still active after 4 weeks', value: data.retention_4w === null ? 'n/a' : pct(data.retention_4w), delta: null,
-    note: (data.retention_4w === null ? 'needs five complete weeks of data' : 'of new installations, reporting in their fifth week') + allMethods});
-  const baseline = data.latest_release && data.latest_release.version === data.since_version;
-  tiles.push({label: 'On the latest version', value: s.latest_share === null ? 'n/a' : pct(s.latest_share), delta: null,
-    note: baseline ? `counting starts at ${data.since_version}; shown from the next release`
-      : data.latest_release ? `${data.latest_release.version}, released ${fmtDay(data.latest_release.date)}; last 7 days` : 'no release data yet'});
+    delta: s.week_earlier ? delta(s.yesterday, s.week_earlier) : null, vs: 'one week earlier', note: lastDay ? `${fmtDay(lastDay)} · full UTC day` : 'No completed day yet'});
+  tiles.push({label: '4-week retention', value: data.retention_4w === null ? 'n/a' : pct(data.retention_4w), delta: null,
+    note: (data.retention_4w === null ? 'Needs five complete weeks' : 'Active again in week five') + allMethods});
   const sharing = data.sharing, seen = sharing ? sharing.on + sharing.off : 0;
   tiles.push({label: 'Turned sharing off', value: seen ? pct(sharing.off / seen) : 'n/a', delta: null,
     note: (seen ? `${fmt(sharing.off)} of ${fmt(seen)} installations seen in 90 days` : 'no choices received yet') + allMethods});
@@ -350,7 +438,7 @@ const renderers = {
     picker.replaceChildren();
     for (let i = latest; i >= 0; i--) {
       const day = days[i], releases = day.releases.map(version => 'v' + version).join(', ');
-      const option = html('option', '', fmtDay(day.date) + (day.partial ? ' · partial' : '') + (releases ? ' · ' + releases : ''));
+      const option = html('option', '', fmtDay(day.date) + (releases ? ' · ' + releases : day.partial ? ' · partial' : ''));
       option.value = day.date;
       picker.appendChild(option);
     }
@@ -627,11 +715,12 @@ const renderers = {
       txt(svg, 0, yy + ch / 2 + 4, fmtDay(c.start), {class: 'lbl'});
       txt(svg, m.l - 10, yy + ch / 2 + 4, fmt(c.size), {'text-anchor': 'end'});
       c.rates.forEach((v, w) => {
-        const g = el('g', {tabindex: 0, 'aria-label': `Started week of ${fmtDay(c.start)}, week ${w}: ${pct(v)}`}, svg);
+        const g = el('g', {role: 'img', tabindex: 0, 'aria-label': `Started week of ${fmtDay(c.start)}, week ${w}: ${pct(v)}`}, svg);
         el('rect', {x: m.l + w * (cw + gap), y: yy, width: cw, height: ch, rx: 4, fill: colorFor(v)}, g);
         hover(g, (cx, cy) => showTip(cx, cy, `Started week of ${fmtDay(c.start)}`, [{label: `Reporting in week ${w}`, value: pct(v)}, {label: 'Started', value: fmt(c.size)}]));
       });
     });
+    chartKeys(svg);
     const sc = html('div', 'hm-scale');
     sc.appendChild(document.createTextNode('0%'));
     for (const s of steps) { const i = html('i'); i.style.background = css(s); sc.appendChild(i); }
@@ -642,12 +731,16 @@ const renderers = {
 
 function renderAll() {
   if (!data) return;
+  hideTip();
+  latestRelease();
   kpis();
   for (const [id, fn] of Object.entries(renderers)) {
     const card = $(id), body = card.querySelector('.body');
     body.replaceChildren();
     fn(body);
-    card.querySelector('.tbl-toggle').textContent = tableMode[id] ? 'Chart' : 'Table';
+    const toggle = card.querySelector('.tbl-toggle');
+    toggle.textContent = tableMode[id] ? 'Chart' : 'Table';
+    toggle.setAttribute('aria-label', toggle.textContent + ' view for ' + card.querySelector('h2').textContent);
   }
 }
 
@@ -707,10 +800,12 @@ async function refresh() {
     if (!response.ok) throw new Error(response.status === 503 ? 'The first numbers are being prepared. Check back within the hour.' : 'Could not load the numbers.');
     const summary = await response.json();
     if (!data || data.generated_at !== summary.generated_at) {
+      const initial = !data;
       data = summary;
       $('content').hidden = false;
       updateFilters();
       renderAll();
+      if (initial && location.hash === '#c-latest') $('c-latest')?.scrollIntoView();
     } else { kpis(); refreshJournalDate?.(); }
     const {current, delayed} = snapshotState(data);
     const status = $('status');

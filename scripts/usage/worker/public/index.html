@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Halcyon in numbers</title>
-<meta name="description" content="Public usage statistics for Halcyon, a desktop for COSMIC. Aggregates only, from installations that share usage data.">
+<meta name="description" content="Halcyon for COSMIC. Explore active installations, release adoption and GitHub installer downloads.">
 <link rel="stylesheet" href="/style.css">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='2' y='8' width='3' height='6' rx='1' fill='%232a78d6'/%3E%3Crect x='6.5' y='5' width='3' height='9' rx='1' fill='%232a78d6'/%3E%3Crect x='11' y='2' width='3' height='12' rx='1' fill='%232a78d6'/%3E%3C/svg%3E">
 <script src="/app.js" type="module"></script>
@@ -31,15 +31,44 @@
   <div id="content" hidden>
   <article class="card journal" id="c-active">
     <div class="card-head"><h2>Activity journal</h2><div class="journal-actions">
-      <label for="journal-date">Explore a day</label><select id="journal-date"></select>
+      <label for="journal-date">Day</label><select id="journal-date"></select>
       <button class="tbl-toggle" type="button">Table</button>
     </div></div>
     <div class="body"></div>
   </article>
+  <article class="card latest" id="c-latest" aria-labelledby="release-title" hidden>
+    <div class="release-header">
+      <h2 id="release-title"><a id="release-link"></a></h2>
+      <span id="release-date"></span>
+    </div>
+    <div class="release-grid">
+      <section>
+        <div class="release-label"><h3>Release adoption</h3><span id="adoption-window"></span></div>
+        <div id="adoption"></div>
+      </section>
+      <section>
+        <div class="release-label"><h3>GitHub downloads</h3><span>All packages since release</span></div>
+        <div id="downloads"></div>
+      </section>
+    </div>
+    <details>
+      <summary>Downloads by package</summary>
+      <div class="release-grid">
+        <div>
+          <div id="package-table"></div>
+          <p>APT serves packages separately. Fedora updates can count as GitHub downloads.</p>
+        </div>
+        <div>
+          <p><b>Downloads.</b> GitHub counts requests for the main DEB and RPM files. We subtract verified release checks. Remaining requests may include retries or automation.</p>
+          <p><b>Adoption.</b> Each installation counts once, using its latest report. An upgrade needs an earlier report on an older version. A first report can come from a new installation or someone who just enabled sharing.</p>
+        </div>
+      </div>
+    </details>
+  </article>
   <section class="kpis" id="kpis" aria-label="Headline numbers"></section>
   <div class="grid main">
     <article class="card span-7" id="c-versions">
-      <div class="card-head"><div><h2>Which version people run</h2><div class="note">Share of each day's active installations.</div></div><button class="tbl-toggle" type="button">Table</button></div>
+      <div class="card-head"><div><h2>Which version people run</h2><div class="note">Share of active installations on each completed UTC day.</div></div><button class="tbl-toggle" type="button">Table</button></div>
       <div class="body"></div>
     </article>
     <article class="card span-5" id="c-speed">
@@ -95,8 +124,8 @@
   </div>
   </div>
   <footer>
-    <p>Counts include only Halcyon 0.6.1 and newer, with <b>Share usage data</b> on; earlier versions report separately and are not counted here. Counts are exact; no installation identifier is published.</p>
-    <p>An installation is one copy of Halcyon on one computer, not a person or a download. <a href="https://github.com/profilaz3/halcyon/blob/main/docs/PRIVACY.md">What is collected</a> · <a href="/api/summary.json">Data as JSON</a> · <a href="https://github.com/profilaz3/halcyon/tree/main/scripts/usage/worker">Source</a></p>
+    <p>Installation counts include Halcyon 0.6.1 and newer with <b>Share usage data</b> on. GitHub downloads come from public release counters. No installation identifiers are published.</p>
+    <p>One person can have several installations. <a href="https://github.com/profilaz3/halcyon/blob/main/docs/PRIVACY.md">What is collected</a> · <a href="/api/summary.json">Data as JSON</a> · <a href="https://github.com/profilaz3/halcyon/tree/main/scripts/usage/worker">Source</a></p>
   </footer>
 </div>
 <div class="tip" id="tip" role="status" aria-live="polite"></div>
