@@ -683,10 +683,9 @@ fn arrange_overlay_capture() {
     cards.layout_editor.selected = Some(Widget::Weather);
     native.capture(cards.layout_view(), &theme, "arrange-overlay-selected");
     let _ = cards.update(Message::LayoutAddMenu);
-    assert!(cards.layout_editor.adding);
+    assert_eq!(cards.layout_editor.tray, layout::ArrangeTray::Add);
     native.capture(cards.layout_view(), &theme, "arrange-overlay-add");
-    // The narrowest display the tests arrange on keeps the toolbar's text
-    // on screen, its buttons wrapping under the title.
+    // The Add list can wrap. The primary actions must stay on screen.
     cards.screen_size = [820., 600.];
     let mut narrow = Native::new(Size::new(820., 600.));
     assert_eq!(narrow.overflowing_text(cards.layout_view()), Vec::new());

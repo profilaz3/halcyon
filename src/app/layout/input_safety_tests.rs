@@ -1609,7 +1609,7 @@ fn arrange_add_lists_hidden_widgets_and_places_them_apart() {
             .is_none()
     );
     click_overlay(&mut cards, &mut native, "arrange-add");
-    assert!(cards.layout_editor.adding);
+    assert_eq!(cards.layout_editor.tray, ArrangeTray::Add);
     for widget in Widget::ALL {
         let listed = native
             .try_bounds(
@@ -1627,7 +1627,7 @@ fn arrange_add_lists_hidden_widgets_and_places_them_apart() {
     assert!(cards.arranging_widget(Widget::Clock));
     assert!(Config::load().widget_visible(Widget::Clock));
     assert_eq!(cards.layout_editor.selected, Some(Widget::Clock));
-    assert!(!cards.layout_editor.adding);
+    assert_eq!(cards.layout_editor.tray, ArrangeTray::Closed);
     assert_apart(&cards);
     for widget in [Widget::Notes, Widget::Focus, Widget::Glance] {
         click_overlay(&mut cards, &mut native, "arrange-add");
@@ -1659,7 +1659,7 @@ fn arrange_add_lists_hidden_widgets_and_places_them_apart() {
     );
     let task = cards.update(Message::LayoutAddMenu);
     emitted(&mut cards, task);
-    assert!(!cards.layout_editor.adding);
+    assert_eq!(cards.layout_editor.tray, ArrangeTray::Closed);
     let task = cards.update(Message::LayoutFinish(true));
     emitted(&mut cards, task);
     let config = Config::load();
@@ -1800,6 +1800,103 @@ fn arrange_card_buttons_take_the_click_before_the_drag() {
     );
     assert!(cards.layout_editor.drag.is_none());
     assert!(!cards.arranging_widget(Widget::Clock));
+}
+
+#[test]
+fn arrange_toolbars_leave_edge_controls_clickable_at_large_display_scales() {
+    if isolated("arrange_toolbars_leave_edge_controls_clickable_at_large_display_scales") {
+        return;
+    }
+    let (mut cards, _wire) = arranging(&["weather", "clock"]);
+    cards.layout_editor.draft.insert("weather".into(), [1., 0.]);
+    cards.layout_editor.draft.insert("clock".into(), [0., 1.]);
+    for screen in [[820., 600.], [960., 540.], [1097., 617.], [1280., 720.]] {
+        cards.screen_size = screen;
+        let mut native = overlay(&cards);
+        for selected in [None, Some(Widget::Weather)] {
+            cards.layout_editor.selected = selected;
+            let top = native.bounds(cards.layout_view(), "arrange-toolbar");
+            let bottom = native.bounds(cards.layout_view(), "arrange-inspector");
+            let settings = native.bounds(cards.layout_view(), "arrange-settings-weather");
+            let grip = native.bounds(cards.layout_view(), "arrange-grip-clock");
+            assert!(
+                top.y + top.height <= settings.y,
+                "{screen:?} {top:?} {settings:?}"
+            );
+            assert!(
+                bottom.y >= grip.y + grip.height,
+                "{screen:?} {bottom:?} {grip:?}"
+            );
+            assert_eq!(native.overflowing_text(cards.layout_view()), Vec::new());
+        }
+    }
+    cards.screen_size = [960., 540.];
+    let mut native = overlay(&cards);
+    let sent = click_overlay(&mut cards, &mut native, "arrange-grip-clock");
+    assert!(
+        sent.iter()
+            .any(|m| matches!(m, Message::LayoutResizePress(Widget::Clock)))
+    );
+    let sent = click_overlay(&mut cards, &mut native, "arrange-settings-weather");
+    assert!(
+        sent.iter()
+            .any(|m| matches!(m, Message::WidgetSettings(Widget::Weather)))
+    );
+}
+
+#[test]
+fn arrange_size_buttons_edit_one_dimension_and_undo_each_step() {
+    if isolated("arrange_size_buttons_edit_one_dimension_and_undo_each_step") {
+        return;
+    }
+    let (mut cards, _wire) = arranging(&["devbox"]);
+    cards.screen_size = [820., 600.];
+    cards.layout_editor.selected = Some(Widget::Devbox);
+    let mut native = overlay(&cards);
+    let before = cards.widget_size(Widget::Devbox);
+    let width = native.bounds(cards.layout_view(), "arrange-increase-width");
+    let height = native.bounds(cards.layout_view(), "arrange-increase-height");
+    assert_eq!(width.y, height.y);
+    let inspector = native.bounds(cards.layout_view(), "arrange-inspector");
+    assert!(inspector.y >= 600. - crate::layout::EDGE_GAPS[1] + CHROME_OUTSET);
+    click_overlay(&mut cards, &mut native, "arrange-increase-width");
+    let wider = cards.widget_size(Widget::Devbox);
+    assert!(wider[0] > before[0]);
+    assert_eq!(wider[1], before[1]);
+    click_overlay(&mut cards, &mut native, "arrange-increase-height");
+    let both = cards.widget_size(Widget::Devbox);
+    assert_eq!(both[0], wider[0]);
+    assert!(both[1] > wider[1]);
+    click_overlay(&mut cards, &mut native, "arrange-undo");
+    assert_eq!(cards.widget_size(Widget::Devbox), wider);
+    click_overlay(&mut cards, &mut native, "arrange-undo");
+    assert_eq!(cards.widget_size(Widget::Devbox), before);
+}
+
+#[test]
+fn arrange_tips_share_the_tray_with_add_and_escape_keeps_the_selection() {
+    if isolated("arrange_tips_share_the_tray_with_add_and_escape_keeps_the_selection") {
+        return;
+    }
+    let (mut cards, _wire) = arranging(&["weather"]);
+    cards.screen_size = [820., 600.];
+    cards.layout_editor.selected = Some(Widget::Weather);
+    let mut native = overlay(&cards);
+    click_overlay(&mut cards, &mut native, "arrange-add");
+    click_overlay(&mut cards, &mut native, "arrange-tips");
+    assert_eq!(cards.layout_editor.tray, ArrangeTray::Tips);
+    native.bounds(cards.layout_view(), "arrange-shortcuts");
+    assert!(
+        native
+            .try_bounds(cards.layout_view(), "arrange-add-clock")
+            .is_none()
+    );
+    assert_eq!(native.overflowing_text(cards.layout_view()), Vec::new());
+    let task = escape_key(&mut cards);
+    emitted(&mut cards, task);
+    assert_eq!(cards.layout_editor.tray, ArrangeTray::Closed);
+    assert_eq!(cards.layout_editor.selected, Some(Widget::Weather));
+    assert!(cards.layout_editor.active);
 }
 
 #[test]

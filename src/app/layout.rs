@@ -1,5 +1,6 @@
 use super::*;
 use crate::layout::fit::{Card, PLACEMENT_ORDER};
+mod controls;
 #[cfg(test)]
 #[path = "layout_foundation_tests.rs"]
 mod foundation_tests;
@@ -45,9 +46,6 @@ pub(super) const MENU_WIDTH: u32 = 220;
 const MENU_ROW: u32 = 36;
 const MENU_PADDING: u32 = 6;
 
-/// The Arrange toolbar's width, and the narrowest that keeps it on one line.
-const TOOLBAR_WIDTH: f32 = 960.;
-const TOOLBAR_ONE_LINE: f32 = 900.;
 /// The round buttons on a card's top edge while arranging.
 const CARD_CONTROL: f32 = 22.;
 const CARD_CONTROL_GAP: f32 = 6.;
@@ -157,6 +155,14 @@ struct LayoutDrag {
     resize: bool,
     before: LayoutState,
 }
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum ArrangeTray {
+    #[default]
+    Closed,
+    Add,
+    Tips,
+}
+
 #[derive(Default)]
 pub(super) struct LayoutEditor {
     pub active: bool,
@@ -173,8 +179,7 @@ pub(super) struct LayoutEditor {
     // of the draft, so Undo brings them back and Cancel rolls them back.
     shown: BTreeMap<String, bool>,
     baseline_shown: BTreeMap<String, bool>,
-    // The Add widget list is open in the toolbar.
-    pub(super) adding: bool,
+    pub(super) tray: ArrangeTray,
     // A widget's Settings is open: the overlay waits below windows, without
     // the keyboard, until it is clicked.
     pub(super) aside: bool,
@@ -1156,7 +1161,7 @@ impl Cards {
         draft.exit_failed = false;
         draft.pending_resume = None;
         draft.aside = false;
-        draft.adding = false;
+        draft.tray = ArrangeTray::Closed;
         draft.confirm_discard = false;
         draft.retry_failed = false;
         draft.reason = None;
@@ -1223,7 +1228,7 @@ impl Cards {
         {
             use super::finish_menu::Size;
             let placement = self.moves_allowed().then(|| self.arrange_boxes());
-            self.layout_editor.adding = false;
+            self.layout_editor.tray = ArrangeTray::Closed;
             self.layout_editor.selected = Some(widget);
             self.layout_editor.resize_mode = preset != Size::Move;
             if preset == Size::Auto {
@@ -1768,7 +1773,7 @@ impl Cards {
         }
         self.layout_editor.shown = shown.clone();
         self.layout_editor.baseline_shown = shown;
-        self.layout_editor.adding = false;
+        self.layout_editor.tray = ArrangeTray::Closed;
     }
     /// The hidden widgets Add widget can put on the display being arranged.
     pub(super) fn addable_widgets(&self) -> Vec<Widget> {
@@ -1811,7 +1816,7 @@ impl Cards {
             return Task::none();
         }
         self.cancel_layout_drag();
-        self.layout_editor.adding = false;
+        self.layout_editor.tray = ArrangeTray::Closed;
         let before = self.layout_editor.state();
         let was: Vec<Widget> = Widget::ALL
             .into_iter()
@@ -1865,7 +1870,7 @@ impl Cards {
     /// back to the front when clicked.
     pub(super) fn layout_settings(&mut self, widget: Widget) -> Task<Message> {
         self.cancel_layout_drag();
-        self.layout_editor.adding = false;
+        self.layout_editor.tray = ArrangeTray::Closed;
         self.layout_editor.selected = Some(widget);
         let open = self.launch(
             crate::paths::CONTROLLER,
@@ -2203,8 +2208,10 @@ impl Cards {
             keyboard::Key::Named(Named::Escape) if self.layout_editor.drag.is_some() => {
                 self.cancel_layout_drag()
             }
-            keyboard::Key::Named(Named::Escape) if self.layout_editor.adding => {
-                self.layout_editor.adding = false
+            keyboard::Key::Named(Named::Escape)
+                if self.layout_editor.tray != ArrangeTray::Closed =>
+            {
+                self.layout_editor.tray = ArrangeTray::Closed
             }
             keyboard::Key::Named(Named::Escape) if self.layout_editor.selected.is_some() => {
                 self.layout_editor.selected = None
@@ -2213,6 +2220,9 @@ impl Cards {
                 self.layout_editor.confirm_discard = true
             }
             keyboard::Key::Named(Named::Escape) => return self.finish_arrange(false),
+            keyboard::Key::Character(ref value) if value.as_str() == "?" => {
+                self.toggle_arrange_tray(ArrangeTray::Tips);
+            }
             keyboard::Key::Character(ref value) if value.as_str() == "r" => {
                 self.layout_resize_mode()
             }
@@ -2927,242 +2937,8 @@ impl Cards {
             );
         }
         layers.extend(chrome_layers);
-        // With every widget hidden there is nothing to arrange; the line
-        // says why, and the Add button becomes the way to show them.
-        let hidden = !self.config.widgets_visible;
-        let title = column::with_children(vec![
-            label("Arrange widgets", 17., p.foreground),
-            label(
-                self.layout_editor.error.as_deref().unwrap_or(if hidden {
-                    "Widgets are hidden"
-                } else {
-                    "Drag to move · corner to resize · R: resize with arrows"
-                }),
-                11.,
-                p.muted,
-            ),
-            label(
-                arrange_keys_hint(self.layout_editor.selected.is_some()),
-                11.,
-                p.muted,
-            ),
-        ])
-        .spacing(3);
-        let addable = self.addable_widgets();
-        let snap = row::with_children(vec![
-            label("Snap to grid", 12., p.muted),
-            cosmic::widget::toggler(self.layout_editor.grid.snap)
-                .on_toggle(Message::LayoutSnap)
-                .into(),
-        ])
-        .spacing(8)
-        .align_y(Alignment::Center);
-        let add = if hidden {
-            cosmic::widget::button::text("Show widgets")
-                .id(cosmic::widget::Id::new("arrange-show-widgets"))
-                .leading_icon(
-                    cosmic::widget::icon::from_name(
-                        crate::config::edge_menu::Action::ShowWidgets.icon(),
-                    )
-                    .size(14),
-                )
-                .on_press(Message::SetWidgetsVisible(true))
-        } else {
-            cosmic::widget::button::text(if addable.is_empty() {
-                "All widgets added"
-            } else {
-                "Add widget"
-            })
-            .id(cosmic::widget::Id::new("arrange-add"))
-            .leading_icon(cosmic::widget::icon::from_name("list-add-symbolic").size(14))
-            .on_press_maybe((!addable.is_empty()).then_some(Message::LayoutAddMenu))
-        };
-        let actions = vec![
-            add.into(),
-            cosmic::widget::button::text("Undo")
-                .id(cosmic::widget::Id::new("arrange-undo"))
-                .on_press_maybe(
-                    (!self.layout_editor.history.is_empty()).then_some(Message::LayoutUndo),
-                )
-                .into(),
-            cosmic::widget::button::text("Reset layout")
-                .on_press(Message::LayoutDefaults)
-                .into(),
-            cosmic::widget::button::text("Cancel")
-                .id(cosmic::widget::Id::new("arrange-cancel"))
-                .on_press(Message::LayoutFinish(false))
-                .into(),
-            cosmic::widget::button::suggested("Done")
-                .id(cosmic::widget::Id::new("arrange-done"))
-                .on_press(Message::LayoutFinish(true))
-                .into(),
-        ];
-        let toolbar_width = TOOLBAR_WIDTH.min(self.screen_size[0] - 16.).max(0.);
-        // Narrow displays put the buttons under the title.
-        let mut rows: Vec<Element<'_, Message>> = if toolbar_width >= TOOLBAR_ONE_LINE {
-            let mut line = vec![container(title).width(Length::Fill).into(), snap.into()];
-            line.extend(actions);
-            vec![
-                row::with_children(line)
-                    .spacing(10)
-                    .align_y(Alignment::Center)
-                    .into(),
-            ]
-        } else {
-            vec![
-                row::with_children(vec![
-                    container(title).width(Length::Fill).into(),
-                    snap.into(),
-                ])
-                .spacing(10)
-                .align_y(Alignment::Center)
-                .into(),
-                cosmic::widget::flex_row(actions)
-                    .row_spacing(6)
-                    .column_spacing(10)
-                    .into(),
-            ]
-        };
-        if self.layout_editor.adding && !addable.is_empty() {
-            let mut chips = vec![label("Add to this desktop:", 12., p.muted)];
-            chips.extend(addable.iter().map(|widget| {
-                cosmic::widget::button::text(widget.title())
-                    .id(cosmic::widget::Id::new(format!(
-                        "arrange-add-{}",
-                        widget.key()
-                    )))
-                    .leading_icon(cosmic::widget::icon::from_name(widget.icon()).size(14))
-                    .on_press(Message::LayoutShow(*widget, true))
-                    .into()
-            }));
-            rows.push(
-                cosmic::widget::flex_row(chips)
-                    .row_spacing(6)
-                    .column_spacing(6)
-                    .align_items(Alignment::Center)
-                    .into(),
-            );
-        }
-        let toolbar = container(column::with_children(rows).spacing(10))
-            .padding([12, 18])
-            .width(toolbar_width)
-            .class(cosmic::theme::Container::custom(move |_| {
-                cosmic::iced::widget::container::Style {
-                    background: Some(Background::Color(Color {
-                        a: 1.,
-                        ..p.background
-                    })),
-                    border: Border {
-                        radius: 16.into(),
-                        color: Color { a: 0.3, ..p.accent },
-                        width: 1.,
-                    },
-                    ..Default::default()
-                }
-            }));
-        layers.push(
-            pin(opaque(toolbar))
-                .position(Point::new(
-                    ((self.screen_size[0] - toolbar_width) / 2.).max(0.),
-                    8.,
-                ))
-                .into(),
-        );
-        let inspector: Element<'_, Message> = if let Some(widget) = self.layout_editor.selected {
-            let size = self.widget_size(widget);
-            cosmic::widget::flex_row(vec![
-                label(
-                    format!(
-                        "{} · {} × {}",
-                        widget.title(),
-                        size[0].round() as u32,
-                        size[1].round() as u32
-                    ),
-                    13.,
-                    p.foreground,
-                ),
-                // The same words as Arrange in this window: each button
-                // says what it does.
-                cosmic::widget::button::text(if self.layout_editor.resize_mode {
-                    "Move with arrows"
-                } else {
-                    "Resize with arrows"
-                })
-                .on_press(Message::LayoutResizeMode)
-                .into(),
-                cosmic::widget::button::text("W −")
-                    .on_press(Message::LayoutResize([-1, 0]))
-                    .into(),
-                cosmic::widget::button::text("W +")
-                    .on_press(Message::LayoutResize([1, 0]))
-                    .into(),
-                cosmic::widget::button::text("H −")
-                    .on_press(Message::LayoutResize([0, -1]))
-                    .into(),
-                cosmic::widget::button::text("H +")
-                    .on_press(Message::LayoutResize([0, 1]))
-                    .into(),
-                cosmic::widget::button::text("Fit content")
-                    .on_press(Message::LayoutAutomatic)
-                    .into(),
-                cosmic::widget::button::text("Settings")
-                    .id(cosmic::widget::Id::new("arrange-inspector-settings"))
-                    .leading_icon(
-                        cosmic::widget::icon::from_name("emblem-system-symbolic").size(14),
-                    )
-                    .on_press(Message::WidgetSettings(widget))
-                    .into(),
-                cosmic::widget::button::text("Hide")
-                    .id(cosmic::widget::Id::new("arrange-inspector-remove"))
-                    .on_press(Message::LayoutShow(widget, false))
-                    .into(),
-            ])
-            .row_spacing(6)
-            .column_spacing(6)
-            .align_items(Alignment::Center)
-            .into()
-        } else {
-            cosmic::widget::flex_row(
-                Widget::ALL
-                    .into_iter()
-                    .filter(|w| self.arranging_widget(*w))
-                    .map(|w| {
-                        cosmic::widget::button::text(w.title())
-                            .on_press(Message::LayoutSelect(w))
-                            .into()
-                    })
-                    .collect::<Vec<_>>(),
-            )
-            .row_spacing(4)
-            .column_spacing(4)
-            .into()
-        };
-        // Along the bottom edge; on a narrow display it wraps upwards.
-        layers.push(
-            container(opaque(
-                container(inspector)
-                    .padding(8)
-                    .max_width((self.screen_size[0] - 48.).max(0.))
-                    .class(cosmic::theme::Container::custom(move |_| {
-                        cosmic::iced::widget::container::Style {
-                            background: Some(Background::Color(Color {
-                                a: 1.,
-                                ..p.background
-                            })),
-                            border: Border {
-                                radius: 12.into(),
-                                ..Default::default()
-                            },
-                            ..Default::default()
-                        }
-                    })),
-            ))
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .align_y(Alignment::End)
-            .padding([0., 24., 2., 24.])
-            .into(),
-        );
+        layers.push(self.arrange_toolbar(p));
+        layers.push(self.arrange_inspector(p));
         if self.layout_editor.aside {
             // Settings is open in front. The first click anywhere here brings
             // Arrange back, without also moving a widget.

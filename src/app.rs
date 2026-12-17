@@ -266,6 +266,7 @@ pub enum Message {
     LayoutShow(Widget, bool),
     /// Arrange: open or close the Add widget list.
     LayoutAddMenu,
+    LayoutTips,
     /// Arrange: back in front after a widget's Settings.
     LayoutFront,
     LayoutFinish(bool),
@@ -1815,16 +1816,17 @@ impl Cards {
                 Task::none()
             }
             Message::LayoutPress(widget) => {
-                self.layout_editor.adding = false;
+                self.layout_editor.tray = layout::ArrangeTray::Closed;
                 self.layout_press(widget);
                 Task::none()
             }
             Message::LayoutResizePress(widget) => {
+                self.layout_editor.tray = layout::ArrangeTray::Closed;
                 self.layout_resize_press(widget);
                 Task::none()
             }
             Message::LayoutSelect(widget) => {
-                self.layout_editor.adding = false;
+                self.layout_editor.tray = layout::ArrangeTray::Closed;
                 self.layout_editor.selected = Some(widget);
                 Task::none()
             }
@@ -1848,8 +1850,11 @@ impl Cards {
             }
             Message::LayoutShow(widget, visible) => self.layout_show(widget, visible),
             Message::LayoutAddMenu => {
-                self.layout_editor.adding =
-                    !self.layout_editor.adding && !self.addable_widgets().is_empty();
+                self.toggle_arrange_tray(layout::ArrangeTray::Add);
+                Task::none()
+            }
+            Message::LayoutTips => {
+                self.toggle_arrange_tray(layout::ArrangeTray::Tips);
                 Task::none()
             }
             Message::LayoutFront => self.layout_front(),
