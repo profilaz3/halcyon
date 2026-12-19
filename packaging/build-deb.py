@@ -170,7 +170,10 @@ def stage_application(root, binary, wallpapers, google_client, package, magnifyi
     with (docs / "changelog.gz").open("wb") as stream:
         with gzip.GzipFile(filename="", mode="wb", fileobj=stream, mtime=0) as compressed:
             compressed.write((REPO / "packaging/debian/changelog").read_bytes())
-    for name in ("halcyon.1", "halcyon-ctl.1"):
+    manuals = ["halcyon.1", "halcyon-ctl.1"]
+    if magnifying_dock:
+        manuals.append("halcyon-magnifying-app-list.1")
+    for name in manuals:
         destination = usr / "share/man/man1" / (name + ".gz")
         destination.parent.mkdir(parents=True, exist_ok=True)
         with destination.open("wb") as stream:

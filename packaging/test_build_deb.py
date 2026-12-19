@@ -42,7 +42,7 @@ class PackageTests(unittest.TestCase):
             "docs/google-calendar-setup.html", "LICENSE", "THIRD_PARTY.md", "ASSETS.md",
             "packaging/debian/copyright", "packaging/debian/changelog",
             "packaging/systemd/halcyon.service", "packaging/man/halcyon.1",
-            "packaging/man/halcyon-ctl.1",
+            "packaging/man/halcyon-ctl.1", "packaging/man/halcyon-magnifying-app-list.1",
             f"packaging/{builder.APP_ID}.Activity.desktop", f"packaging/{builder.APP_ID}.desktop", f"packaging/{builder.APP_ID}.metainfo.xml",
             "packaging/licenses/THIRD_PARTY_LICENSES.txt", "assets/wallpapers-jpg/scene.jpg",
             "assets/wallpapers/halcyon-ridge.png",
@@ -88,6 +88,7 @@ class PackageTests(unittest.TestCase):
                 self.assertEqual((member.uid, member.gid), (0, 0), name)
                 self.assertEqual(member.mode, 0o755 if member.isdir() or name in executables else 0o644, name)
             self.assertIn(f"usr/share/applications/{builder.APP_ID}.Activity.desktop", members)
+            self.assertNotIn("usr/share/man/man1/halcyon-magnifying-app-list.1.gz", members)
             client = members["usr/share/cosmic-ext-halcyon/google-calendar-client.json"]
             self.assertEqual(archive.extractfile(client).read(), self.client.read_bytes())
             self.assertIn("usr/lib/cosmic-ext-halcyon/islands-status.py", members)
@@ -195,6 +196,10 @@ class PackageTests(unittest.TestCase):
         self.assertEqual((unpacked / "usr/bin/halcyon-magnifying-app-list").read_bytes(),
                          self.args.magnifying_dock.read_bytes())
         self.assertTrue((unpacked / "usr/share/applications" / launcher).is_file())
+        manual = unpacked / "usr/share/man/man1/halcyon-magnifying-app-list.1.gz"
+        self.assertEqual(gzip.decompress(manual.read_bytes()),
+                         (builder.REPO / "packaging/man/halcyon-magnifying-app-list.1").read_bytes())
+        self.assertEqual(manual.read_bytes()[4:8], bytes(4))
         self.assertTrue((unpacked / "usr/share/doc" / builder.PACKAGE / "MAGNIFYING_DOCK_LICENSES.txt").is_file())
 
     def test_package_mode_is_explicit_and_development_cannot_enroll(self):

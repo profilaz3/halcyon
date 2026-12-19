@@ -46,6 +46,16 @@ def write_licenses(tree, output, env, offline):
                            + (work / "about.txt").read_bytes() + b"\n" + (work / "notices.txt").read_bytes())
 
 
+def export_binary(source, output):
+    """Strip before package provenance is recorded. Keep Cargo's binary intact."""
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=output.parent) as work:
+        staged = Path(work) / output.name
+        subprocess.run(["strip", "--strip-unneeded", "-o", str(staged), str(source)], check=True)
+        staged.chmod(0o755)
+        staged.replace(output)
+
+
 def build(output, source, offline, prepare_source=None, license_output=None):
     env = os.environ.copy()
     if shutil.which("rustup") and not env.get("RUSTUP_TOOLCHAIN"):
@@ -70,8 +80,7 @@ def build(output, source, offline, prepare_source=None, license_output=None):
         if offline:
             command.append("--offline")
         subprocess.run(command, cwd=tree, env=env, check=True)
-        output.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(target / "release/cosmic-app-list", output)
+        export_binary(target / "release/cosmic-app-list", output)
 
 
 if __name__ == "__main__":
