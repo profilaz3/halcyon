@@ -317,6 +317,11 @@ impl Cards {
             }
             // The island's Try again on a calendar that couldn't refresh.
             Event::Command(Command::RefreshCalendar) => self.retry_calendar_now(),
+            Event::Command(Command::OpenShelf { output }) => {
+                if let Some(list) = crate::activity_island::floating::List::session() {
+                    return self.open_floating_shelf(&output, list);
+                }
+            }
             Event::Command(Command::PinMusic) if self.config.activity_island.media => {
                 return self.pin_from_island(Widget::Music);
             }

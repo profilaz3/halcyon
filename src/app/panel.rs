@@ -414,6 +414,9 @@ impl Cards {
             Self::still(&mut cfg);
         }
         let mut tasks = Vec::new();
+        if !cfg.activity_island.shelf {
+            tasks.push(self.close_floating_shelf());
+        }
         let now = Instant::now();
         if self.config.workspace_scope() != cfg.workspace_scope() {
             tasks.push(self.close_widget_menu());

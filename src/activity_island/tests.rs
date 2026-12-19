@@ -5328,6 +5328,7 @@ fn island_shelf_renders_for_review() {
                 "activity-shelf-open",
                 "activity-shelf-folder",
                 "activity-shelf-copy",
+                "activity-shelf-float",
                 "activity-shelf-clear",
             ],
             |app, dir| {

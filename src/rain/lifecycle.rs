@@ -1,4 +1,4 @@
-//! Event-driven power/session observations, only subscribed while rain is on.
+//! Event-driven power and session observations for effects and temporary windows.
 use cosmic::iced::{
     Subscription,
     futures::{SinkExt, Stream, StreamExt},

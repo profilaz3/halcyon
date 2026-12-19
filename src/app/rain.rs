@@ -752,8 +752,18 @@ impl Cards {
             }
         }
     }
+    // Keep the session observer alive through unlock, even when the lock
+    // itself just dismissed the last temporary surface using it.
+    pub(super) fn needs_session_lifecycle(&self) -> bool {
+        self.config.rain.wanted()
+            || self.peek.is_some()
+            || self.floating_shelf.is_some()
+            || self.rain.lifecycle.locked
+            || self.rain.lifecycle.sleeping
+    }
+
     pub(super) fn rain_sync(&mut self, pointer_moved: bool) -> Task<Message> {
-        if !self.config.rain.wanted() {
+        if !self.needs_session_lifecycle() {
             self.rain.lifecycle = Default::default();
         }
         let scene = self.effect_scene();

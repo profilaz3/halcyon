@@ -10,6 +10,7 @@
 //! for changes made by the others. File checks and writes run on a worker
 //! thread, one change at a time, never on the UI thread.
 use super::*;
+pub(crate) mod floating;
 use cosmic::iced::clipboard::dnd::DndAction;
 use cosmic::iced::clipboard::mime::AsMimeTypes;
 use serde::{Deserialize, Serialize};
@@ -406,13 +407,19 @@ pub(super) struct Files {
 }
 impl Files {
     fn of(item: &Item, clipboard: bool) -> Self {
+        let mut files = Self::for_drag(std::slice::from_ref(item));
+        files.clipboard = clipboard && item.path().is_some();
+        files
+    }
+
+    fn for_drag(items: &[Item]) -> Self {
         Self {
-            uris: vec![item.uri()],
-            text: match &item.target {
+            uris: items.iter().map(Item::uri).collect(),
+            text: items.iter().map(|item| match &item.target {
                 Target::Path(path) => path.to_string_lossy().into_owned(),
                 Target::Url(url) => url.clone(),
-            },
-            clipboard: clipboard && item.path().is_some(),
+            }).collect::<Vec<_>>().join("\n"),
+            clipboard: false,
         }
     }
 }
@@ -1404,19 +1411,7 @@ impl Applet {
                 if selected { Role::Quiet } else { Role::Ghost },
             ))
             .on_press(Message::Shelf(Msg::Select(index)));
-        let files = Files::of(item, false);
-        let name = item.name.clone();
-        let icon = item.icon();
-        let drag = widget::dnd_source::<Message, Files>(pick)
-            .action(DndAction::Copy)
-            .drag_content(move || files.clone())
-            .drag_icon(move |offset| {
-                (
-                    drag_face(palette, icon, name.clone()),
-                    cosmic::iced::advanced::widget::tree::State::None,
-                    offset,
-                )
-            })
+        let drag = drag_source(pick, std::slice::from_ref(item), palette)
             .on_start(Some(Message::Shelf(Msg::Select(index))));
         widget::row([
             drag.into(),
@@ -1479,8 +1474,7 @@ impl Applet {
                 Some(Message::Shelf(Msg::Reveal(index))),
             ));
         }
-        // The panel may cancel a drag that crosses into another application.
-        // Make the copy action visible without having to discover a tooltip.
+        // Keep both ways to transfer files visible at normal panel widths.
         let copy = match (&item.target, item.folder) {
             (Target::Url(_), _) => "Copy link",
             (_, true) => "Copy folder",
@@ -1489,7 +1483,12 @@ impl Applet {
         let inner = self.card_width() - if self.frame().attached { 24. } else { 28. };
         let icons = 1 + usize::from(item.path().is_some()) + self.shelf.devices.len();
         let available = inner - icons as f32 * 38.;
-        let labeled = available >= 112. + 46.;
+        const COPY_WIDTH: f32 = 112.;
+        const FLOAT_WIDTH: f32 = 104.;
+        const COMPACT: f32 = 38.;
+        const CLEAR_WIDTH: f32 = 92.;
+        let labeled = available >= COPY_WIDTH + 2. * COMPACT;
+        let show_float_label = available >= COPY_WIDTH + FLOAT_WIDTH + COMPACT;
         let press = Some(Message::Shelf(Msg::Copy(index)));
         let copy_button = if labeled {
             self.label_button(
@@ -1497,6 +1496,21 @@ impl Applet {
             )
         } else {
             control("activity-shelf-copy".into(), "edit-copy-symbolic", copy.into(), press)
+        };
+        let float = Some(Message::Control(Command::OpenShelf {
+            output: self.core.applet.output_name.clone(),
+        }));
+        let float_button = if show_float_label {
+            self.label_button(
+                palette, "activity-shelf-float", "Float Shelf", accent, reveal, Role::Quiet, float,
+            )
+        } else {
+            control(
+                "activity-shelf-float".into(),
+                "window-new-symbolic",
+                "Float Shelf to drag into another app".into(),
+                float,
+            )
         };
         let mut send = widget::row([]).spacing(6).width(Length::Fill);
         for (at, device) in self.shelf.devices.iter().enumerate() {
@@ -1508,8 +1522,9 @@ impl Applet {
             ));
         }
         // Crowded by phones, Clear all keeps to a glyph.
-        let copy_width = if labeled { 112. } else { 38. };
-        let clear = if copy_width + 92. > available {
+        let copy_width = if labeled { COPY_WIDTH } else { COMPACT };
+        let float_width = if show_float_label { FLOAT_WIDTH } else { COMPACT };
+        let clear = if copy_width + float_width + CLEAR_WIDTH > available {
             control(
                 "activity-shelf-clear".into(),
                 "edit-clear-all-symbolic",
@@ -1527,7 +1542,7 @@ impl Applet {
                 Some(Message::Shelf(Msg::Clear)),
             )
         };
-        widget::row([open.into(), copy_button, send.into(), clear])
+        widget::row([open.into(), copy_button, float_button, send.into(), clear])
             .spacing(6)
             .align_y(cosmic::iced::Alignment::Center)
             .width(Length::Fill)
@@ -1536,7 +1551,7 @@ impl Applet {
     }
 }
 /// A symbolic glyph in a given colour: buttons do not tint drawn icons.
-pub(super) fn tinted<'a>(name: &'static str, size: u16, color: Color) -> Element<'a, Message> {
+pub(super) fn tinted<'a, M: 'a>(name: &'static str, size: u16, color: Color) -> Element<'a, M> {
     widget::icon::from_name(name)
         .symbolic(true)
         .size(size)
@@ -1546,6 +1561,28 @@ pub(super) fn tinted<'a>(name: &'static str, size: u16, color: Color) -> Element
         }))
         .into()
 }
+fn drag_source<'a, M: Clone + 'static>(
+    content: impl Into<Element<'a, M>>,
+    items: &[Item],
+    palette: Palette,
+) -> widget::DndSource<'a, M, Files> {
+    let files = Files::for_drag(items);
+    let (icon, name) = match items {
+        [item] => (item.icon(), item.name.clone()),
+        _ => (ICON, format!("{} items", items.len())),
+    };
+    widget::dnd_source(content)
+        .action(DndAction::Copy)
+        .drag_content(move || files.clone())
+        .drag_icon(move |offset| {
+            (
+                drag_face(palette, icon, name.clone()),
+                cosmic::iced::advanced::widget::tree::State::None,
+                offset,
+            )
+        })
+}
+
 /// What follows the pointer while an item is dragged out.
 fn drag_face(palette: Palette, icon: &'static str, name: String) -> Element<'static, ()> {
     widget::container(
@@ -1711,6 +1748,19 @@ mod tests {
         assert!(shelf.remove(0));
         assert!(!shelf.remove(0));
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn shelf_drag_all_preserves_file_order_and_escapes_names() {
+        let items = [
+            Item::new(Target::Path("/tmp/Meeting notes".into())),
+            Item::new(Target::Path("/tmp/Plan #2.txt".into())),
+        ];
+        let files = Files::for_drag(&items);
+        let bytes = files.as_bytes(URI_LIST).unwrap();
+        assert_eq!(bytes.as_ref(), b"file:///tmp/Meeting%20notes\r\nfile:///tmp/Plan%20%232.txt\r\n");
+        assert_eq!(parse_uri_list(&bytes), items.map(|i| i.target));
+        assert!(files.as_bytes("x-special/gnome-copied-files").is_none());
     }
 
     #[test]

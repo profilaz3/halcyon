@@ -175,6 +175,128 @@ fn clock_and_focus() -> Config {
 }
 
 #[test]
+fn floating_shelf_survives_resize_and_other_apps_but_dismisses_on_lock_and_disable() {
+    use crate::activity_island::floating::{Action, List, WIDTH};
+    use crate::native_test::Native;
+    use cosmic::iced::{
+        Size,
+        keyboard::{Key, key::Named},
+    };
+    if isolated(
+        "app::surface_lifecycle_tests::floating_shelf_survives_resize_and_other_apps_but_dismisses_on_lock_and_disable",
+    ) {
+        return;
+    }
+    let (mut cards, mut desk, _wire) = start(clock_and_focus());
+    let store = Config::path().unwrap().with_file_name("shelf.json");
+    let targets = serde_json::json!({"items":[{"path":Config::path().unwrap()},{"url":"https://example.org/"}]});
+    std::fs::write(&store, serde_json::to_vec(&targets).unwrap()).unwrap();
+    let open = |cards: &mut Cards, desk: &mut Desk| {
+        let task = cards.open_floating_shelf("DP-1", List::new(store.clone()));
+        desk.run(cards, task);
+    };
+    open(&mut cards, &mut desk);
+    let shelf = cards.floating_shelf.as_ref().unwrap();
+    let id = shelf.id;
+    let size = Size::new(WIDTH as f32, shelf.list.height() as f32);
+    let layer = desk.open.get(&id).expect("one independent Shelf layer");
+    assert_eq!(layer.namespace, "halcyon-floating-shelf");
+    assert_eq!(layer.exclusive_zone, 0);
+    assert!(matches!(
+        layer.keyboard_interactivity,
+        KeyboardInteractivity::OnDemand
+    ));
+    assert!(
+        matches!(&layer.output, IcedOutput::Output(o) if *o == cards.selected_output.as_ref().unwrap().handle)
+    );
+    desk.send(&mut cards, Message::SurfaceResized(id, size));
+    desk.send(&mut cards, Message::Unfocused(id));
+    assert!(desk.open.contains_key(&id));
+    let mut ui = Native::new(size);
+    let first = ui.bounds(cards.view_window(id), "float-shelf-item-0");
+    let second = ui.bounds(cards.view_window(id), "float-shelf-item-1");
+    assert!(first.y + first.height < second.y && second.y + second.height <= size.height);
+    let copy = ui.bounds(cards.view_window(id), "float-shelf-copy-0");
+    assert!(first.x + first.width <= copy.x && copy.x + copy.width <= size.width);
+    assert!(ui.duplicate_ids(cards.view_window(id)).is_empty());
+    open(&mut cards, &mut desk);
+    assert_eq!(cards.floating_shelf.as_ref().unwrap().id, id);
+    desk.send(
+        &mut cards,
+        Message::FloatingShelf(id, Action::Dragging(true)),
+    );
+    desk.send(
+        &mut cards,
+        Message::KeyInput(id, Key::Named(Named::Escape), keyboard::Modifiers::empty()),
+    );
+    assert!(desk.open.contains_key(&id), "first Escape cancels the drag");
+    desk.send(
+        &mut cards,
+        Message::KeyInput(id, Key::Named(Named::Escape), keyboard::Modifiers::empty()),
+    );
+    assert!(cards.floating_shelf.is_none() && !desk.open.contains_key(&id));
+    open(&mut cards, &mut desk);
+    let next = cards.floating_shelf.as_ref().unwrap().id;
+    desk.send(&mut cards, Message::FloatingShelf(id, Action::Close));
+    assert!(desk.open.contains_key(&next));
+    for (locked, sleeping) in [(true, false), (false, true)] {
+        let state = crate::rain::lifecycle::State {
+            ready: true,
+            locked,
+            sleeping,
+            ..Default::default()
+        };
+        desk.send(&mut cards, Message::RainLifecycle(state));
+        open(&mut cards, &mut desk);
+        assert!(cards.floating_shelf.is_none());
+        assert!(!desk.names().iter().any(|n| n == "floating-shelf"));
+        desk.send(&mut cards, Message::RainLifecycle(Default::default()));
+        open(&mut cards, &mut desk);
+        assert!(cards.floating_shelf.is_some());
+    }
+    let mut cfg = cards.config.clone();
+    cfg.activity_island.shelf = false;
+    let close = cards.apply_config(cfg);
+    desk.run(&mut cards, close);
+    open(&mut cards, &mut desk);
+    assert!(cards.floating_shelf.is_none());
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&std::fs::read(&store).unwrap()).unwrap(),
+        targets
+    );
+}
+
+#[test]
+fn floating_shelf_follows_the_invoking_display_and_closes_on_unplug() {
+    use crate::activity_island::floating::List;
+    if isolated(
+        "app::surface_lifecycle_tests::floating_shelf_follows_the_invoking_display_and_closes_on_unplug",
+    ) {
+        return;
+    }
+    let (mut cards, mut desk, _wire, external) = start_two();
+    measure_dp2(&mut cards, &mut desk, DP2_USABLE);
+    let store = Config::path().unwrap().with_file_name("shelf.json");
+    let show = cards.open_floating_shelf("DP-1", List::new(store.clone()));
+    desk.run(&mut cards, show);
+    let first = cards.floating_shelf.as_ref().unwrap().id;
+    let show = cards.open_floating_shelf("DP-2", List::new(store));
+    desk.run(&mut cards, show);
+    let second = cards.floating_shelf.as_ref().unwrap().id;
+    assert_ne!(first, second);
+    assert!(!desk.open.contains_key(&first));
+    assert!(matches!(&desk.open[&second].output, IcedOutput::Output(o) if o == &external));
+    desk.send(&mut cards, Message::SurfaceClosed(first));
+    assert!(cards.floating_shelf.is_some());
+    desk.send(
+        &mut cards,
+        Message::OutputChanged(OutputEvent::Removed, external),
+    );
+    assert!(cards.floating_shelf.is_none());
+    assert!(!desk.open.contains_key(&second));
+}
+
+#[test]
 fn hidden_widgets_have_no_window_and_showing_one_restores_it_with_its_state() {
     if isolated(
         "app::surface_lifecycle_tests::hidden_widgets_have_no_window_and_showing_one_restores_it_with_its_state",

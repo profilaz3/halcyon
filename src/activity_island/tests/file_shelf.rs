@@ -135,6 +135,51 @@ fn shelf_late_drop_saves_items_without_reopening_or_taking_over_the_next_drag() 
 }
 
 #[test]
+fn shelf_float_button_sends_only_the_current_output_and_closes_the_popup() {
+    use cosmic::iced::{Event, mouse};
+    let dir = shelf_fixture("float");
+    let mut app = idle();
+    app.core.applet.output_name = "DP-2".into();
+    let (tx, mut commands) = tokio::sync::mpsc::channel(1);
+    app.commands = Some(tx);
+    let float = || {
+        Message::Control(Command::OpenShelf {
+            output: "DP-2".into(),
+        })
+    };
+    let _ = app.update(float());
+    assert!(commands.try_recv().is_err());
+    shelve(&mut app, &dir, false);
+    let task = hover_open(&mut app);
+    shelf_answer(&mut app, task);
+    let id = app.popup.unwrap();
+    let mut ui = Native::new(Size::new(app.popup_width(), app.surface_height()));
+    let at = ui
+        .bounds(app.view_window(id), "activity-shelf-float")
+        .center();
+    for event in [
+        mouse::Event::ButtonPressed(mouse::Button::Left),
+        mouse::Event::ButtonReleased(mouse::Button::Left),
+    ] {
+        let (messages, _) = ui.event(app.view_window(id), Event::Mouse(event), at);
+        for msg in messages {
+            let _ = app.update(msg);
+        }
+    }
+    let sent = commands.try_recv().unwrap();
+    assert_eq!(
+        serde_json::to_value(sent).unwrap(),
+        serde_json::json!({"action":"open_shelf","output":"DP-2"})
+    );
+    assert!(app.motion.target() == 0. || app.popup.is_none());
+    assert!(!app.shelf.items.is_empty());
+    app.snapshot.preferences.shelf = false;
+    let _ = app.update(float());
+    assert!(commands.try_recv().is_err());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn shelf_hover_opens_populated_rows_without_a_grab_and_leaves_normally() {
     let dir = shelf_fixture("hover");
     let mut app = idle();
@@ -146,6 +191,8 @@ fn shelf_hover_opens_populated_rows_without_a_grab_and_leaves_normally() {
     let mut ui = Native::new(Size::new(app.popup_width(), app.surface_height()));
     let id = app.popup.unwrap();
     let clear = ui.bounds(app.view_window(id), "activity-shelf-clear");
+    let float = ui.bounds(app.view_window(id), "activity-shelf-float");
+    assert!(float.x + float.width < clear.x);
     assert!(clear.y + clear.height <= ui.size.height);
     // Keep the same native tree while the selected type and action count change.
     for (index, label) in [

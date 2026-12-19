@@ -25,6 +25,7 @@ mod display_tests;
 mod edge;
 mod edge_compact;
 pub(crate) use edge_compact::handle as edge_menu_handle;
+mod floating_shelf;
 mod glance;
 mod monitors;
 mod motion;
@@ -202,6 +203,7 @@ use std::time::{Duration, Instant, SystemTime};
 pub enum Message {
     Preview,
     Activity(crate::activity_island::bridge::Event),
+    FloatingShelf(window::Id, crate::activity_island::floating::Action),
     WorkspaceFrame(crate::workspace_feed::Frame),
     Tick,
     /// The wake for this deadline fired, this much earlier than the
@@ -522,6 +524,7 @@ pub struct Cards {
     projects_reserved: Option<projects::Reserved>,
     next_projects: Instant,
     peek: Option<peek::Peek>,
+    floating_shelf: Option<floating_shelf::FloatingShelf>,
     reading_window: Option<(window::Id, Widget)>,
     resume_picker: Option<projects::ResumePicker>,
     project_disclosures: std::collections::BTreeMap<String, bool>,
@@ -674,6 +677,7 @@ impl cosmic::Application for Cards {
             projects_reserved: projects::Reserved::load(),
             next_projects: Instant::now(),
             peek: None,
+            floating_shelf: None,
             reading_window: None,
             resume_picker: None,
             project_disclosures: Default::default(),
@@ -769,7 +773,11 @@ impl cosmic::Application for Cards {
         if self.config.rain.wanted() || self.edge_click_guard() {
             subscriptions.push(crate::rain::desk::watch().map(Message::RainDesk));
         }
-        if self.config.rain.wanted() || self.peek.is_some() {
+        if let Some(shelf) = &self.floating_shelf {
+            let id = shelf.id;
+            subscriptions.push(shelf.list.watch().with(id).map(|(id, action)| Message::FloatingShelf(id, action)));
+        }
+        if self.needs_session_lifecycle() {
             subscriptions.push(crate::rain::lifecycle::watch().map(Message::RainLifecycle));
         }
         if self.motion.active() || self.peek.as_ref().is_some_and(|p| p.entering) {
@@ -952,16 +960,17 @@ impl cosmic::Application for Cards {
                 self.interacting_tool.map(|widget| self.surface_of(widget)),
                 self.reading_window.map(|(id, _)| id),
                 self.peek.as_ref().map(|p| p.id),
+                self.floating_shelf.as_ref().map(|s| s.id),
             ))
             .filter_map(
                 |(
-                    (ids, dragging, arranging, drawer_keys, menu, note, interacting, reading, peek),
+                    (ids, dragging, arranging, drawer_keys, menu, note, interacting, reading, peek, shelf),
                     message,
                 )| {
                     match &message {
-                        Message::PeekEscape(id) => (Some(*id) == peek).then_some(message),
+                        Message::PeekEscape(id) => (Some(*id) == peek || Some(*id) == shelf).then_some(message),
                         Message::KeyInput(id, key, modifiers) => {
-                            if Some(*id) == reading || Some(*id) == peek {
+                            if Some(*id) == reading || Some(*id) == peek || Some(*id) == shelf {
                                 return Some(message);
                             }
                             if arranging {
@@ -1001,7 +1010,7 @@ impl cosmic::Application for Cards {
                             }
                         }
                         Message::SurfaceClosed(id) => {
-                            (Some(*id) == menu || Some(*id) == reading || Some(*id) == peek)
+                            (Some(*id) == menu || Some(*id) == reading || Some(*id) == peek || Some(*id) == shelf)
                                 .then_some(message)
                         }
                         Message::Pointer(id, event) => {
@@ -1049,6 +1058,10 @@ impl cosmic::Application for Cards {
     }
     fn view_window(&self, id: window::Id) -> Element<'_, Message> {
         let _frame = self.transition_scope();
+        if let Some(shelf) = self.floating_shelf.as_ref().filter(|s| s.id == id) {
+            return shelf.list.view(id, self.config.activity_island.style)
+                .map(move |action| Message::FloatingShelf(id, action));
+        }
         if let Some(peek) = &self.peek
             && peek.id == id
         {
@@ -1153,6 +1166,7 @@ impl cosmic::Application for Cards {
                 && self.sidebar.focus.is_none()
                 && !self.layout_editor.active
                 && self.peek.is_none()
+                && self.floating_shelf.is_none()
                 && self.reading_window.is_none()
                 && self.menu.is_none(),
         );
@@ -1524,10 +1538,11 @@ impl Cards {
                 self.workspace_frame = frame;
                 Task::none()
             }
+            Message::FloatingShelf(id, action) => self.floating_shelf_action(id, action),
             Message::RainLifecycle(state) => {
                 self.rain.lifecycle = state;
                 if state.locked || state.sleeping {
-                    self.close_peek()
+                    Task::batch([self.close_peek(), self.close_floating_shelf()])
                 } else {
                     Task::none()
                 }
@@ -1735,7 +1750,7 @@ impl Cards {
                     peek.size = [size.width, size.height];
                     return Task::none();
                 }
-                if self.rain.owns(id) {
+                if self.rain.owns(id) || self.floating_shelf.as_ref().is_some_and(|s| s.id == id) {
                     return Task::none();
                 }
                 // Another display's strips: widgets there wait for both its
@@ -1987,7 +2002,9 @@ impl Cards {
             }
             Message::PeekInside => Task::none(),
             Message::PeekEscape(id) => {
-                if self.peek.as_ref().is_some_and(|peek| peek.id == id) {
+                if self.floating_shelf.as_ref().is_some_and(|s| s.id == id) {
+                    self.escape_floating_shelf()
+                } else if self.peek.as_ref().is_some_and(|peek| peek.id == id) {
                     self.close_peek()
                 } else {
                     Task::none()
@@ -2063,6 +2080,16 @@ impl Cards {
                 vec!["settings".into(), "--page".into(), page.into()],
             ),
             Message::KeyInput(id, key, modifiers) => {
+                if self.floating_shelf.as_ref().is_some_and(|s| s.id == id) {
+                    use cosmic::iced::keyboard::{Key, key::Named};
+                    return match key {
+                        Key::Named(Named::Escape) => self.escape_floating_shelf(),
+                        Key::Named(Named::Tab) => {
+                            Self::step_controls("float-shelf".into(), modifiers.shift())
+                        }
+                        _ => Task::none(),
+                    };
+                }
                 if self.peek.as_ref().is_some_and(|peek| peek.id == id) {
                     use cosmic::iced::keyboard::{Key, key::Named};
                     // A focused note keeps its arrow keys: only keys no
@@ -2158,6 +2185,9 @@ impl Cards {
                 self.reading_window.take().map_or_else(Task::none, |(id, _)| window::close(id))
             }
             Message::SurfaceClosed(id) => {
+                if self.floating_shelf.as_ref().is_some_and(|s| s.id == id) {
+                    self.floating_shelf = None;
+                }
                 if self.peek.as_ref().is_some_and(|p| p.id == id) {
                     self.peek = None;
                 }
@@ -2604,6 +2634,13 @@ impl Cards {
                 }
             }
             Message::OutputChanged(event, output) => {
+                let close_shelf = if matches!(&event, crate::displays::OutputEvent::Removed)
+                    && self.floating_shelf.as_ref().is_some_and(|s| s.output.as_ref() == Some(&output))
+                {
+                    self.close_floating_shelf()
+                } else {
+                    Task::none()
+                };
                 let close_peek = if matches!(&event, crate::displays::OutputEvent::Removed)
                     && self
                         .peek
@@ -2630,6 +2667,7 @@ impl Cards {
                     migration,
                     close_menu,
                     close_peek,
+                    close_shelf,
                     self.automation_displays(),
                     self.identity_scan(),
                     self.refresh_wallpaper_watch(),

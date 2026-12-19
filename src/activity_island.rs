@@ -22,6 +22,7 @@ pub(crate) mod test_bus;
 mod reactive;
 mod renderer;
 mod shelf;
+pub(crate) use shelf::floating;
 mod surface;
 pub(crate) mod system;
 #[cfg(test)]
@@ -1510,9 +1511,13 @@ impl Applet {
                 return self.hold_popup();
             }
             Message::Control(command) => {
-                let pin = matches!(
+                if matches!(command, Command::OpenShelf { .. }) && !self.shelf_ready() {
+                    return Task::none();
+                }
+                let close_after_send = matches!(
                     command,
-                    Command::PinMusic
+                    Command::OpenShelf { .. }
+                        | Command::PinMusic
                         | Command::PinMessages
                         | Command::PinFocus
                         | Command::PinCalendar
@@ -1523,7 +1528,7 @@ impl Applet {
                         self.problem = Some("Please try again".into());
                     } else {
                         self.problem = None;
-                        if pin {
+                        if close_after_send {
                             return self.update(Message::Close);
                         }
                     }

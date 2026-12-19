@@ -96,6 +96,7 @@ impl Cards {
             && self.config_writes.pending == 0
             && self.calendar_details.is_none()
             && self.reading_window.is_none()
+            && self.floating_shelf.is_none()
             && self.notice.is_none()
             && self.tools.settled()
             && !self.automator.busy()
@@ -214,12 +215,19 @@ mod tests {
     #[test]
     fn update_restart_waits_for_whatever_is_in_use() {
         let now = Instant::now();
-        let busy: [(&str, fn(&mut Cards)); 9] = [
+        let busy: [(&str, fn(&mut Cards)); 10] = [
             ("the drawer", |cards| cards.sidebar.visible = true),
             ("the drawer opened from the keyboard", |cards| {
                 cards.sidebar.focus = Some(0)
             }),
             ("the widget controls", |cards| cards.controls_open = true),
+            ("the floating Shelf", |cards| {
+                cards.floating_shelf = Some(floating_shelf::FloatingShelf {
+                    id: window::Id::unique(),
+                    output: None,
+                    list: crate::activity_island::floating::List::new("shelf.json".into()),
+                });
+            }),
             ("the layout editor", |cards| {
                 cards.layout_editor.active = true
             }),
