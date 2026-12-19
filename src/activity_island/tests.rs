@@ -2074,6 +2074,7 @@ fn note(id: u32, app: &str, icon: &str, title: &str, body: &str) -> notification
         entry: String::new(),
         timeout_ms: 0,
         progress: None,
+        outcome: None,
     }
 }
 fn notify(app: &mut Applet, note: notifications::Note) {
@@ -4277,7 +4278,7 @@ fn transfers_from_notifications_show_progress_then_done_then_retract() {
         content.meta, "In progress",
         "no estimate before a steady rate"
     );
-    copy.progress = Some(99);
+    copy.progress = Some(100);
     notify(&mut app, copy);
     let _ = app.update(Message::Notes(notifications::Event::Closed(7)));
     app.kind = Kind::Transfer;
@@ -4286,7 +4287,7 @@ fn transfers_from_notifications_show_progress_then_done_then_retract() {
         app.ui
             .jobs
             .lead(Instant::now())
-            .is_some_and(|j| j.done_at.is_some())
+            .is_some_and(|j| j.done())
     );
     let _ = app.update(Message::Wake(transfers::DONE + Duration::from_secs(1)));
     assert!(app.ui.jobs.is_empty(), "Done retracts after a few seconds");
@@ -4388,7 +4389,7 @@ fn progress_follows_each_apps_rule() {
     assert!(app.popup.is_none());
     notify(&mut app, progress_note(7, "Files", 100));
     settle(&mut app);
-    assert!(app.ui.jobs.for_note(7).is_some_and(|j| j.done_at.is_some()));
+    assert!(app.ui.jobs.for_note(7).is_some_and(|j| j.done()));
     assert!(app.popup.is_none(), "List only never reveals Done");
     // Always show: start and Done reveal even with reveals off.
     snapshot.preferences.reveals = false;
@@ -4424,7 +4425,7 @@ fn download(bytes: u64, rate: Option<f64>, paused: bool, finished: bool) -> tran
         key: "download:41".into(),
         app: "Firefox".into(),
         visible: Some(true),
-        finished,
+        outcome: finished.then_some(transfers::Outcome::Completed),
         file: Some(transfers::FileState {
             name: name.into(),
             bytes,
@@ -4506,7 +4507,7 @@ fn downloads_show_size_and_rate_without_a_percentage_then_done() {
     assert!(text.iter().any(|t| t == "Open"), "{text:?}");
     assert!(matches!(
         click(&mut ui, &app, "activity-transfer-folder").as_slice(),
-        [Message::Live(live::Msg::TransferOpenFolder)]
+        [Message::Live(live::Msg::TransferOpenFolder(_))]
     ));
     close(&mut app);
     // List only for Firefox: followed, but Done is not revealed.
@@ -6124,3 +6125,5 @@ fn the_expanded_island_surfaces_other_activities_without_leaking_meeting_titles(
         }
     }
 }
+
+mod live_activities;

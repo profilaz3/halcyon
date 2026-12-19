@@ -992,6 +992,7 @@ impl Applet {
                     }
                     self.keep_art();
                     if !self.snapshot.preferences.notifications {
+                        self.ui.jobs.forget(|job| job.note.is_some());
                         self.notes.clear();
                         self.pending.clear();
                         self.recent.clear();
@@ -1495,6 +1496,7 @@ impl Applet {
                 self.shelf.open = false;
                 self.batch.clear();
                 self.kind = kind;
+                self.ui.job = None;
                 self.capture_source();
                 self.problem = None;
                 self.now_ms = chrono::Utc::now().timestamp_millis();
@@ -2023,6 +2025,7 @@ impl Applet {
         self.batch.clear();
         self.revealed = false;
         self.selected_source = None;
+        self.ui.job = None;
         self.motion.retarget(0., false, now);
         self.now_ms = chrono::Utc::now().timestamp_millis();
         self.kind = self.automatic_kind();
@@ -3090,6 +3093,10 @@ impl Applet {
             meta = format!("{cue} · {meta}");
             cue.clear();
         }
+        if !popup && self.ui.view == live::View::Jobs && !self.chooser {
+            title = "Live activities".into();
+            cue.clear();
+        }
         let summary = self.summary().is_some();
         let listing = live && self.listing();
         // The timer, the picker or the outputs fill the card below the title.
@@ -3147,10 +3154,16 @@ impl Applet {
         let leads = !self.chooser && matches!(self.kind, Kind::Notification(_));
         let mut more_notes = 0;
         let mut others: Vec<Kind> = Vec::new();
-        for kind in self.eligible_kinds() {
+        for kind in self.presented_kinds() {
             if kind == self.kind
                 // A camera or microphone on is its dot beside the title, not an icon.
                 || (live && matches!(kind, Kind::System(source) if source.privacy()))
+            {
+                continue;
+            }
+            if kind == Kind::Transfer
+                && matches!(self.kind, Kind::Notification(id)
+                if self.ui.jobs.for_note(id).is_some() && self.ui.jobs.iter().len() == 1)
             {
                 continue;
             }
@@ -3249,7 +3262,8 @@ impl Applet {
         let title_width = (room
             - if cue.is_empty() { 0. } else { cue_width }
             - if art_glyph { (surface::ART - 14.) * reveal } else { 0. }
-            - if live { self.devices_trailing_room() } else { 0. })
+            - if live { self.devices_trailing_room() } else { 0. }
+            - if live && !shelf && p < 0.5 { self.transfer_trailing_room() } else { 0. })
         .max(40.);
         let live_glyph = (live && !self.chooser && !heading && !shelf)
             .then(|| self.live_glyph(palette, accent))
@@ -3381,7 +3395,7 @@ impl Applet {
                     .class(cosmic::theme::Text::Color(accent)),
             );
         }
-        if let Some(ring) = (live && !shelf)
+        if let Some(ring) = (live && !shelf && (self.kind != Kind::Transfer || p < 0.5))
             .then(|| self.live_trailing(palette, accent))
             .flatten()
         {
@@ -3474,7 +3488,14 @@ impl Applet {
             Message::Close,
             "Collapse island",
         );
-        let home = if live {
+        let home = if live && !self.chooser && self.ui.view == live::View::Jobs {
+            round(
+                "go-previous-symbolic",
+                "activity-home",
+                Message::Live(live::Msg::Back),
+                "Back to activity",
+            )
+        } else if live {
             round(
                 if self.chooser { "go-previous-symbolic" } else { "view-list-symbolic" },
                 "activity-home",
@@ -3617,7 +3638,8 @@ impl Applet {
         let scrubber = live
             .then(|| self.scrubber(palette, accent, reveal))
             .flatten();
-        let tight = position.is_none() && progress.is_none() && !note;
+        let tight =
+            position.is_none() && progress.is_none() && !note && self.kind != Kind::Transfer;
         let seeking = scrubber.is_some();
         let times = if let Some(scrubber) = scrubber {
             scrubber

@@ -265,6 +265,7 @@ impl Demo {
                     entry: String::new(),
                     timeout_ms: 0,
                     progress: None,
+                    outcome: None,
                 });
                 Kind::Notification(1)
             }

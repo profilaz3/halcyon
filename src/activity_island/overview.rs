@@ -36,8 +36,12 @@ impl Applet {
         ]
         .into_iter()
         .filter(|kind| {
-            *kind != self.kind
-                && (eligible.contains(kind) || (self.kind == Kind::Idle && *kind == Kind::Focus))
+            if *kind == self.kind {
+                // Let additional tasks grow below the active controls.
+                // A second transfer must not displace Open under the pointer.
+                return *kind == Kind::Transfer && self.ui.jobs.iter().len() > 1;
+            }
+            eligible.contains(kind) || (self.kind == Kind::Idle && *kind == Kind::Focus)
         })
         .take(limit)
         .collect()
@@ -62,11 +66,25 @@ impl Applet {
                     status.into(),
                 )
             }
-            Kind::Transfer => {
-                let c = self.transfer_content();
-                let progress = if c.cue.is_empty() { c.meta } else { c.cue };
-                (c.title, progress)
+            Kind::Transfer if self.kind == Kind::Transfer => {
+                let failed = self.ui.jobs.iter().filter(|job| job.failed()).count();
+                let running = self.ui.jobs.running();
+                let total = self.ui.jobs.iter().len();
+                let cue = if failed > 0 {
+                    format!("{failed} failed")
+                } else if running > 0 {
+                    format!("{running} in progress")
+                } else {
+                    "All done".into()
+                };
+                (format!("All tasks ({total})"), cue)
             }
+            Kind::Transfer => self
+                .ui
+                .jobs
+                .lead(Instant::now())
+                .map(|job| self.job_label(job))
+                .unwrap_or_default(),
             Kind::Timer => {
                 let c = self.timer_content();
                 if self.timer_done() {
@@ -113,11 +131,28 @@ impl Applet {
         }
         let mut list = widget::column([]).width(Length::Fill).spacing(GAP);
         for kind in rows.into_iter().take((space / ROW) as usize) {
-            let tint = palette.accent(kind);
+            let (id, icon, press) = if kind == Kind::Transfer && self.kind == Kind::Transfer {
+                (
+                    "activity-job-list".to_owned(),
+                    "view-list-symbolic",
+                    Message::Live(live::Msg::TransferList),
+                )
+            } else {
+                (
+                    format!("activity-also-{}", kind.id()),
+                    kind.icon(),
+                    Message::Select(kind),
+                )
+            };
+            let tint = if kind == Kind::Transfer && self.ui.jobs.iter().any(|job| job.failed()) {
+                palette.readable(accent::URGENT)
+            } else {
+                palette.accent(kind)
+            };
             let (title, cue) = self.secondary_label(kind);
             let name = format!("{} {title} {cue}", kind.label());
             let content = widget::row([
-                shelf::tinted(kind.icon(), 16, alpha(tint, reveal)),
+                shelf::tinted(icon, 16, alpha(tint, reveal)),
                 widget::container(self.text(title, 13., alpha(palette.ink, reveal)))
                     .width(Length::Fill)
                     .into(),
@@ -130,15 +165,12 @@ impl Applet {
             list = list.push(
                 widget::button::custom(content)
                     .name(name)
-                    .id(cosmic::widget::Id::new(format!(
-                        "activity-also-{}",
-                        kind.id()
-                    )))
+                    .id(cosmic::widget::Id::new(id))
                     .padding([0, 14])
                     .height(ROW - GAP)
                     .width(Length::Fill)
                     .class(capsule_button(palette, tint, reveal, Role::Quiet))
-                    .on_press(Message::Select(kind)),
+                    .on_press(press),
             );
         }
         list.into()

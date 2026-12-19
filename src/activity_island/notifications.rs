@@ -45,6 +45,8 @@ pub struct Note {
     pub timeout_ms: u32,
     /// A copy or download's percentage, from the `value` hint.
     pub progress: Option<u8>,
+    /// An explicit freedesktop transfer category, independent of the text.
+    pub outcome: Option<super::transfers::Outcome>,
 }
 impl Note {
     /// The app this notification groups and is ruled under.
@@ -390,6 +392,14 @@ pub(super) fn note(
         entry: desktop_entry(entry),
         timeout_ms: 0,
         progress: super::transfers::note_progress(hint("value")),
+        outcome: match hint("category") {
+            Some(Value::Str(category)) => match category.as_str() {
+                "transfer.complete" => Some(super::transfers::Outcome::Completed),
+                "transfer.error" => Some(super::transfers::Outcome::Failed),
+                _ => None,
+            },
+            _ => None,
+        },
     }
 }
 /// A desktop entry ID safe to look up as a file name, or empty.
@@ -495,12 +505,28 @@ pub async fn open_app(path: std::path::PathBuf) -> Result<(), String> {
                 .file_stem()
                 .and_then(|s| s.to_str())
                 .ok_or_else(failed)?;
-            super::renderer::command("gtk-launch")
-                .arg(entry)
-                .spawn()
-                .map(|_| ())
-                .map_err(|_| failed())
+            launch_entry(entry).await
         }
+    }
+}
+/// Launch the desktop ID as an argument, even when it resembles an option.
+/// A process that starts but cannot find the application is still a failure.
+pub(super) async fn launch_entry(entry: &str) -> Result<(), String> {
+    let status = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        super::renderer::command("gtk-launch")
+            .arg("--")
+            .arg(entry)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .kill_on_drop(true)
+            .status(),
+    )
+    .await;
+    match status {
+        Ok(Ok(status)) if status.success() => Ok(()),
+        _ => Err("Could not open the app".into()),
     }
 }
 /// Closes notifications as if dismissed from a popup; their apps hear it.
@@ -638,6 +664,32 @@ mod tests {
         );
         assert_eq!(clean("abcdefghij", 5), "abcd…");
         assert_eq!(clean("\u{7}bell\tand\u{0}null", 40), "bell and null");
+    }
+    #[test]
+    fn transfer_outcomes_only_come_from_explicit_categories() {
+        use super::super::transfers::Outcome;
+        for (category, outcome) in [
+            ("transfer.complete", Some(Outcome::Completed)),
+            ("transfer.error", Some(Outcome::Failed)),
+            ("transfer", None),
+            ("device.error", None),
+            ("", None),
+        ] {
+            let hints = HashMap::from([(
+                "category".into(),
+                OwnedValue::try_from(Value::from(category)).unwrap(),
+            )]);
+            let n = note(
+                4,
+                "Files",
+                "",
+                "Transfer failed",
+                "100% complete",
+                &[],
+                &hints,
+            );
+            assert_eq!(n.outcome, outcome);
+        }
     }
     #[test]
     fn hints_and_actions_become_a_note() {

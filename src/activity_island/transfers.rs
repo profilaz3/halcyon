@@ -19,6 +19,17 @@ const AGREE: f64 = 0.2;
 /// Jobs followed at once, at most.
 const JOBS: usize = 8;
 
+/// Terminal evidence from a source. Silence and dismissal say neither.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    Completed,
+    Failed,
+}
+
+/// A single run. Launcher keys, notification IDs and inodes can all be reused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Target(u64);
+
 /// One report from an app.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Update {
@@ -32,9 +43,8 @@ pub struct Update {
     pub progress: Option<f64>,
     /// False once the app hides its progress: finished or cancelled.
     pub visible: Option<bool>,
-    /// Finished, whatever the progress said. A download has no total, so
-    /// only its rename to the final name says it is done.
-    pub finished: bool,
+    /// An explicit transfer category or a temporary file's final rename.
+    pub outcome: Option<Outcome>,
     /// A download's file, as the folder shows it.
     pub file: Option<FileState>,
     /// The apps whose island rules govern the job, as (name, desktop entry).
@@ -69,7 +79,7 @@ fn launcher_update_with(
     let desktop = uri.strip_prefix("application://")?.trim();
     if desktop.is_empty()
         || desktop.len() > 255
-        || desktop.starts_with('.')
+        || desktop.starts_with(['.', '-'])
         || desktop.chars().any(|c| c.is_control() || c == '/')
     {
         return None;
@@ -109,13 +119,14 @@ pub fn note_progress(hint: Option<&Value<'_>>) -> Option<u8> {
     };
     Some(value.clamp(0, 100) as u8)
 }
-pub fn note_update(note: &super::notifications::Note, progress: u8) -> Update {
+pub fn note_update(note: &super::notifications::Note) -> Update {
     Update {
         key: format!("note:{}", note.id),
         app: note.app.clone(),
         desktop: None,
         note: Some(note.id),
-        progress: Some(f64::from(progress) / 100.),
+        progress: note.progress.map(|p| f64::from(p) / 100.),
+        outcome: note.outcome,
         visible: Some(true),
         owners: vec![(note.app.clone(), note.entry.clone())],
         ..Default::default()
@@ -263,6 +274,7 @@ pub fn eta_text(seconds: f64) -> String {
 
 #[derive(Clone, Debug)]
 pub struct Job {
+    pub target: Target,
     pub key: String,
     pub app: String,
     pub desktop: Option<String>,
@@ -273,9 +285,45 @@ pub struct Job {
     pub owners: Vec<(String, String)>,
     pub started: Instant,
     pub seen: Instant,
-    pub done_at: Option<Instant>,
+    result: Option<(Instant, Outcome)>,
 }
 impl Job {
+    pub fn done(&self) -> bool {
+        self.result.is_some()
+    }
+    pub fn failed(&self) -> bool {
+        matches!(self.result, Some((_, Outcome::Failed)))
+    }
+    pub fn percent(&self) -> u8 {
+        // Notification values were integer percentages. Avoid losing one to
+        // binary roundoff (e.g. 29 / 100), while never rounding up a launcher.
+        let percent = self.fraction * 100.;
+        if self.note.is_some() {
+            percent.round() as u8
+        } else {
+            percent.floor() as u8
+        }
+    }
+    /// Match only a shared desktop entry, never a display name. Several
+    /// browser IDs may own the same type of temporary file.
+    fn matches_owner(&self, owners: &[(String, String)]) -> bool {
+        self.owners
+            .iter()
+            .any(|(_, entry)| !entry.is_empty() && owners.iter().any(|(_, other)| other == entry))
+    }
+    fn same_notification(&self, u: &Update) -> bool {
+        self.matches_owner(&u.owners)
+            || (self.app == u.app
+                && (self.owners.iter().all(|(_, id)| id.is_empty())
+                    || u.owners.iter().all(|(_, id)| id.is_empty())))
+    }
+    /// A launcher has one aggregate for the entire application. A file
+    /// has a reliable identity but no fraction. Notifications need an
+    /// agreeing progress sample before they can stand in for the launcher.
+    fn mirrors(&self, owners: &[(String, String)], fraction: Option<f64>) -> bool {
+        self.matches_owner(owners)
+            && (self.indeterminate() || fraction.is_some_and(|p| (p - self.fraction).abs() <= 0.05))
+    }
     pub fn remaining(&self, now: Instant) -> Option<f64> {
         self.eta.remaining(now)
     }
@@ -297,28 +345,79 @@ pub const SWEEP: f32 = 0.28;
 #[derive(Clone, Debug, Default)]
 pub struct Tracker {
     jobs: Vec<Job>,
+    sequence: u64,
 }
 impl Tracker {
-    /// True when a job finished with this report: the moment for Done.
-    pub fn update(&mut self, u: Update, now: Instant) -> bool {
-        let index = self.jobs.iter().position(|j| j.key == u.key);
+    /// Prefer per-file and per-notification work over a matching app total.
+    /// Keep the launch action but never combine two distinct notifications
+    /// or two files. Remove the aggregate so it cannot reappear on retirement.
+    fn merge_launcher(&mut self, u: &mut Update) -> bool {
+        if let Some(desktop) = &u.desktop {
+            if let Some(job) = self.jobs.iter_mut().find(|job| {
+                (job.note.is_some() || job.indeterminate())
+                    && !job.done()
+                    && (job.desktop.as_ref() == Some(desktop) || job.mirrors(&u.owners, u.progress))
+            }) {
+                job.desktop = Some(desktop.clone());
+                // Either source may be the first to catch up. Retire an
+                // aggregate that appeared before the two readings agreed.
+                self.jobs.retain(|job| job.key != u.key);
+                return true;
+            }
+        } else if (u.note.is_some() || u.file.is_some()) && !u.owners.is_empty() {
+            if let Some(i) = self.jobs.iter().position(|job| {
+                job.note.is_none()
+                    && !job.done()
+                    && !job.indeterminate()
+                    && job.desktop.is_some()
+                    && (if u.file.is_some() {
+                        job.matches_owner(&u.owners)
+                    } else {
+                        job.mirrors(&u.owners, u.progress)
+                    })
+            }) {
+                u.desktop = self.jobs.remove(i).desktop;
+            }
+        }
+        false
+    }
+    /// True once per newly observed outcome, for the optional reveal.
+    pub fn update(&mut self, mut u: Update, now: Instant) -> bool {
         let hidden = u.visible == Some(false);
+        let running = !hidden
+            && u.outcome.is_none()
+            && (u.file.is_some() || u.progress.is_some_and(|p| p < 1.));
+        if u.note.is_some() {
+            self.jobs
+                .retain(|j| j.key != u.key || j.same_notification(&u));
+        }
+        if running && self.merge_launcher(&mut u) {
+            return false;
+        }
+        let mut index = self.jobs.iter().position(|j| j.key == u.key);
+        if let Some(i) = index
+            && self.jobs[i].done()
+            && running
+        {
+            // An app reused its key. An old button cannot target the new run.
+            self.jobs.remove(i);
+            index = None;
+        }
         let Some(index) = index else {
-            let starts = match &u.file {
-                Some(_) => true,
-                None => u.progress.is_some_and(|p| p < 1.),
-            };
-            if hidden || u.finished || !starts {
+            if !running {
                 return false;
             }
             if self.jobs.len() >= JOBS {
-                self.jobs.remove(0);
+                let i = self.jobs.iter().position(Job::done).unwrap_or(0);
+                self.jobs.remove(i);
             }
             let mut eta = Eta::default();
-            if u.file.is_none() {
-                eta.push(now, u.progress.unwrap_or(0.));
+            if let Some(p) = u.progress {
+                eta.push(now, p);
             }
+            self.sequence = self.sequence.wrapping_add(1);
             self.jobs.push(Job {
+                target: Target(self.sequence),
                 key: u.key,
                 app: u.app,
                 desktop: u.desktop,
@@ -329,92 +428,59 @@ impl Tracker {
                 owners: u.owners,
                 started: now,
                 seen: now,
-                done_at: None,
+                result: None,
             });
             return false;
         };
         let job = &mut self.jobs[index];
+        if job.done() && (u.outcome != Some(Outcome::Failed) || job.failed()) {
+            return false;
+        }
         job.seen = now;
         if !u.owners.is_empty() {
             job.owners = u.owners;
         }
-        if let Some(file) = u.file {
-            if job.done_at.is_some() && !u.finished {
-                // The same name downloaded again.
-                job.done_at = None;
-                job.started = now;
-            }
-            job.file = Some(file);
+        if u.desktop.is_some() {
+            job.desktop = u.desktop;
         }
-        if job.file.is_some() {
-            if job.done_at.is_some() {
-                return false;
-            }
-            if u.finished {
-                job.done_at = Some(now);
-                return true;
-            }
-            if hidden {
-                // Deleted, cancelled or long stalled.
-                self.jobs.remove(index);
-            }
-            return false;
-        }
-        if u.finished && job.done_at.is_none() {
-            job.fraction = 1.;
-            job.done_at = Some(now);
-            return true;
+        if u.file.is_some() {
+            job.file = u.file;
         }
         if let Some(p) = u.progress {
-            if job.done_at.is_some() && p < 0.97 && !hidden {
-                // The same app started another.
-                job.done_at = None;
-                job.eta = Eta::default();
-            }
             job.fraction = p;
             job.eta.push(now, p);
         }
-        if job.done_at.is_some() {
-            return false;
-        }
-        if hidden || job.fraction >= 1. {
-            if job.fraction >= 0.97 {
+        let outcome = u
+            .outcome
+            .or_else(|| (job.fraction >= 1.).then_some(Outcome::Completed));
+        if let Some(outcome) = outcome {
+            if outcome == Outcome::Completed {
                 job.fraction = 1.;
-                job.done_at = Some(now);
-                return true;
             }
-            // Hidden short of the end: cancelled, nothing to announce.
+            job.result = Some((now, outcome));
+            return true;
+        }
+        if hidden {
+            // Even at 99%, a close might be cancellation.
             self.jobs.remove(index);
         }
         false
     }
-    /// The notification carrying a job went away.
-    pub fn closed(&mut self, note: u32, now: Instant) -> bool {
-        let key = format!("note:{note}");
-        if !self.jobs.iter().any(|j| j.key == key) {
-            return false;
-        }
-        self.update(
-            Update {
-                key,
-                note: Some(note),
-                visible: Some(false),
-                ..Default::default()
-            },
-            now,
-        )
+    pub fn closed(&mut self, note: u32) {
+        self.jobs.retain(|j| j.note != Some(note) || j.done());
     }
-    /// Retires Done and silent jobs. True when anything changed.
+    /// Retires completed, failed and silent jobs.
     pub fn tick(&mut self, now: Instant) -> bool {
-        let before = self.jobs.len();
-        self.jobs.retain(|j| match j.done_at {
-            Some(at) => now.saturating_duration_since(at) < DONE,
-            None => now.saturating_duration_since(j.seen) < STALE,
-        });
-        before != self.jobs.len()
+        self.forget(|job| job.deadline() <= now)
     }
-    pub fn dismiss_done(&mut self) {
-        self.jobs.retain(|j| j.done_at.is_none());
+    pub fn dismiss(&mut self, target: Target) -> bool {
+        self.forget(|j| j.target == target && j.done())
+    }
+    pub fn get(&self, target: Target) -> Option<&Job> {
+        self.jobs.iter().find(|j| j.target == target)
+    }
+    pub fn iter(&self) -> impl ExactSizeIterator<Item = &Job> {
+        self.jobs.iter()
     }
     /// Drops jobs no longer wanted, such as those of a muted app.
     pub fn forget(&mut self, unwanted: impl Fn(&Job) -> bool) -> bool {
@@ -430,37 +496,35 @@ impl Tracker {
         self.jobs.is_empty()
     }
     pub fn running(&self) -> usize {
-        self.jobs.iter().filter(|j| j.done_at.is_none()).count()
+        self.jobs.iter().filter(|j| !j.done()).count()
     }
     /// The job the island shows: while any runs, the one finishing last
     /// (an unknown estimate counts as last); otherwise the latest Done.
     pub fn lead(&self, now: Instant) -> Option<&Job> {
-        let running = self
-            .jobs
-            .iter()
-            .filter(|j| j.done_at.is_none())
-            .max_by(|a, b| {
-                let left = |j: &Job| j.remaining(now).unwrap_or(f64::INFINITY);
-                left(a)
-                    .total_cmp(&left(b))
-                    .then(b.fraction.total_cmp(&a.fraction))
-            });
+        let running = self.jobs.iter().filter(|j| !j.done()).max_by(|a, b| {
+            let left = |j: &Job| j.remaining(now).unwrap_or(f64::INFINITY);
+            left(a)
+                .total_cmp(&left(b))
+                .then(b.fraction.total_cmp(&a.fraction))
+        });
         running.or_else(|| {
             self.jobs
                 .iter()
-                .filter(|j| j.done_at.is_some())
-                .max_by_key(|j| j.done_at)
+                .filter(|j| j.done())
+                .max_by_key(|j| j.result.map(|(at, _)| at))
         })
     }
     /// When the next job retires on its own.
     pub fn deadline(&self) -> Option<Instant> {
-        self.jobs
-            .iter()
-            .map(|j| match j.done_at {
-                Some(at) => at + DONE,
-                None => j.seen + STALE,
-            })
-            .min()
+        self.jobs.iter().map(Job::deadline).min()
+    }
+}
+impl Job {
+    fn deadline(&self) -> Instant {
+        match self.result {
+            Some((at, _)) => at + DONE,
+            None => self.seen + STALE,
+        }
     }
 }
 
@@ -617,7 +681,8 @@ mod tests {
             &Default::default(),
         );
         n.entry = "org.example.Files".into();
-        let u = note_update(&n, 30);
+        n.progress = Some(30);
+        let u = note_update(&n);
         assert_eq!(u.owners, [("Files".into(), "org.example.Files".into())]);
         assert_eq!(
             (u.key.as_str(), u.note, u.progress),
@@ -702,7 +767,7 @@ mod tests {
         cancel.visible = Some(false);
         assert!(!tracker.update(cancel, s(7)));
         let lead = tracker.lead(s(7)).unwrap();
-        assert_eq!((lead.key.as_str(), lead.done_at.is_some()), ("a", true));
+        assert_eq!((lead.key.as_str(), lead.done()), ("a", true));
         assert_eq!(tracker.deadline(), Some(s(7) + DONE));
         assert!(!tracker.tick(s(12)));
         assert!(tracker.tick(s(13)), "Done retracts");
@@ -719,10 +784,10 @@ mod tests {
         assert!(tracker.tick(s(20) + STALE));
     }
     #[test]
-    fn transfers_from_notifications_finish_when_closed_near_the_end() {
+    fn notification_dismissal_alone_cannot_mean_success() {
         let t = Instant::now();
         let mut tracker = Tracker::default();
-        let n = crate::activity_island::notifications::note(
+        let mut n = crate::activity_island::notifications::note(
             4,
             "Files",
             "",
@@ -731,18 +796,22 @@ mod tests {
             &[],
             &Default::default(),
         );
-        tracker.update(note_update(&n, 40), t);
-        assert!(!tracker.closed(9, t), "another notification");
-        tracker.update(note_update(&n, 99), t + Duration::from_secs(1));
-        assert!(tracker.closed(4, t + Duration::from_secs(2)));
-        assert!(tracker.lead(t).unwrap().done_at.is_some());
-        tracker.dismiss_done();
+        n.progress = Some(99);
+        tracker.update(note_update(&n), t);
+        tracker.closed(9);
+        assert_eq!(tracker.running(), 1);
+        tracker.closed(4);
+        assert!(tracker.is_empty());
+        tracker.update(note_update(&n), t);
+        n.outcome = Some(Outcome::Completed);
+        assert!(tracker.update(note_update(&n), t));
+        tracker.closed(4);
+        let done = tracker.lead(t).unwrap();
+        assert!(done.done() && !done.failed());
+        let target = done.target;
+        assert!(tracker.dismiss(target));
         assert!(tracker.is_empty());
     }
-
-    /// Idle cost of the always-on listener, measured on the real session
-    /// bus: `HALCYON_IDLE_SECS=60 cargo test --release --bin halcyon --
-    /// --ignored transfers_listener_idles --nocapture`.
     #[test]
     #[ignore = "measures for a minute on the session bus"]
     fn transfers_listener_idles_without_waking() {
@@ -775,7 +844,7 @@ mod tests {
             (after.0 - before.0, after.1 - before.1)
         });
         let mut seen = 0;
-        while let Ok(Some(_)) = reports.try_next() {
+        while reports.try_recv().is_ok() {
             seen += 1;
         }
         // Clock ticks are hundredths of a second.

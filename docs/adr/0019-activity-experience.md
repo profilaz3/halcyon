@@ -21,7 +21,15 @@ Track work in bounded, process-local state. Use existing notification,
 launcher and Downloads events. Keep independently identifiable work
 separate and combine matching observations for presentation. Preserve
 source actions and apply privacy rules before displaying them. Only
-explicit evidence can turn running work into a failure.
+explicit evidence can turn running work into a failure. For a progress
+notification, use the freedesktop [transfer categories](https://specifications.freedesktop.org/notification-spec/latest/categories.html)
+from the same owner and notification ID. A confirmed rename or 100%
+also completes work. Never infer a result from the notification text.
+
+A matching desktop entry and consistent progress can identify a launcher
+aggregate for a more specific notification or browser file. Keep individual
+jobs distinct. Bind controls to a single run even when an application
+reuses an ID. Keep names private when session privacy is unknown.
 
 ## Alternatives
 

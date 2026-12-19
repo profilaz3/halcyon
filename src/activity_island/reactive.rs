@@ -5,6 +5,13 @@ const CHOICE_GAP: f32 = 3.;
 
 impl Applet {
     pub(super) fn capture_source(&mut self) {
+        if self.kind == Kind::Transfer {
+            if self.ui.job.is_none() {
+                self.ui.job = self.ui.jobs.lead(Instant::now()).map(|job| job.target);
+            }
+        } else {
+            self.ui.job = None;
+        }
         self.selected_source = match self.kind {
             Kind::Music => self.snapshot.music_source.clone(),
             Kind::Calendar => self.snapshot.calendar.as_ref().map(|c| c.key.clone()),
@@ -193,8 +200,21 @@ impl Applet {
         }
         kinds
     }
+    /// Keep original notification controls reachable in the inbox. In the
+    /// activity switcher and compact badges the corresponding job already
+    /// represents an ordinary progress notification.
+    pub(super) fn presented_kinds(&self) -> Vec<Kind> {
+        let mut kinds = self.eligible_kinds();
+        kinds.retain(|kind| match *kind {
+            Kind::Notification(id) => {
+                self.ui.jobs.for_note(id).is_none() || self.note(id).is_some_and(|note| note.urgent)
+            }
+            _ => true,
+        });
+        kinds
+    }
     pub(super) fn automatic_kind(&self) -> Kind {
-        let kinds = self.eligible_kinds();
+        let kinds = self.presented_kinds();
         if let Some(urgent) = self
             .snapshot
             .system
@@ -262,7 +282,7 @@ impl Applet {
     }
     /// Show up to eight activity rows before the list needs to scroll.
     pub(super) fn chooser_extra(&self) -> f32 {
-        let rows = self.eligible_kinds().len()
+        let rows = self.presented_kinds().len()
             + usize::from(self.notes.len() > 1 && self.notes_shown())
             + usize::from(self.has_recent() && self.notes_shown())
             + usize::from(self.timer().is_none())
@@ -278,8 +298,9 @@ impl Applet {
         reveal: f32,
     ) -> Element<'_, Message> {
         let mut list = widget::column([]).spacing(CHOICE_GAP);
-        for kind in self.eligible_kinds() {
+        for kind in self.presented_kinds() {
             let label = match kind {
+                Kind::Transfer => "Live activities",
                 Kind::Music => self
                     .snapshot
                     .music
@@ -1078,7 +1099,16 @@ impl Applet {
                     return Task::none();
                 }
                 let before = self.notes.iter().position(|n| n.id == id);
-                match progress_step(before.map(|i| self.notes[i].progress), note.progress) {
+                let previous = before.map(|i| &self.notes[i]);
+                let step = if note.outcome.is_some()
+                    && previous
+                        .is_some_and(|n| n.app_key() == note.app_key() && n.outcome == note.outcome)
+                {
+                    Step::Update
+                } else {
+                    progress_step(previous.map(|n| n.progress), note.progress)
+                };
+                match step {
                     Step::Plain | Step::Start => {}
                     step @ (Step::Update | Step::Finish) => {
                         // In place: same row, same group, no new reveal.
@@ -1090,7 +1120,7 @@ impl Applet {
                             .ui
                             .jobs
                             .for_note(id)
-                            .is_some_and(|j| j.done_at.is_some());
+                            .is_some_and(|j| j.done());
                         if step == Step::Finish && !done_shown {
                             return self.reveal_note(id, now);
                         }

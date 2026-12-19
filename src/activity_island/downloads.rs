@@ -5,7 +5,7 @@
 //!
 //! The folder is watched with inotify. While a download is active its size
 //! is read at most once a second; with none active nothing runs at all.
-use super::transfers::{FileState, Update};
+use super::transfers::{FileState, Outcome, Update};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -198,7 +198,7 @@ impl Folder {
                     return None;
                 }
                 let mut update = Self::update(inode, &file, now);
-                update.finished = true;
+                update.outcome = Some(Outcome::Completed);
                 if let Some(state) = &mut update.file {
                     state.name = name.to_owned();
                     state.path = path.to_owned();
@@ -567,7 +567,7 @@ mod tests {
         let done = folder
             .touched(&dir.join("big.iso"), Some((7, 4_000_000)), s(10))
             .unwrap();
-        assert!(done.finished);
+        assert_eq!(done.outcome, Some(Outcome::Completed));
         let state = done.file.unwrap();
         assert_eq!(
             (state.name.as_str(), state.path.as_path()),
@@ -641,7 +641,7 @@ mod tests {
                         "{:>5.1}s {} finished={} visible={:?} {:?}",
                         start.elapsed().as_secs_f64(),
                         u.key,
-                        u.finished,
+                        u.outcome == Some(Outcome::Completed),
                         u.visible,
                         f.map(|f| (
                             f.name,
