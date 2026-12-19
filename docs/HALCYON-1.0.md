@@ -29,15 +29,15 @@ hardware or desktop checks. Keep unverified claims visible.
 | 02 | **Widget stacks**. Drop one widget onto another to share a slot. Show a position indicator, cycle by wheel or keyboard and separate without losing settings. Optional automatic selection can surface Music when playback starts. Manual choices win. | In progress |
 | 03 | **Live Activities**. Discover real progress from existing notifications, launcher signals, transfers and suitable local sources. Deduplicate, show running, finished and failed work, link back where possible and respect privacy. No required developer integration or new public API. | In progress |
 | 04 | **Dock**. Give grouped windows a usable chooser with previews where available, keyboard switching, relevant actions, transfer progress and theme-aware running marks. Magnification follows the pointer smoothly and settles at idle. | In progress |
-| 05 | **Audio Mixer**. Control app volumes, mute, microphone and output from one card. Handle unplugging, inactive streams and unavailable audio without moving the wrong slider. | Planned |
-| 06 | **Storage**. Show mounted disks, free space and large folders on demand. Let people inspect candidates safely before any cleanup. Never scan continuously or remove personal data automatically. | Planned |
-| 07 | **GitHub**. A separate widget for contributions, repositories, pull requests and checks. Make the next action obvious. Handle offline, rate limits and private access. Keep Projects and its local editor, terminal and resume actions until a replacement preserves those workflows and old setups. | Planned |
-| 08 | **Network**. Show upload and download history, interface and connection quality. Make any active latency probe explicit. Label gaps and the period covered by traffic totals. | Planned |
-| 09 | **Clipboard**. Opt-in, local recent text, links and images with copy, remove, pause and clear. Exclude sensitive formats, bound retention and hide previews while locked. Explain unsupported sessions. | Planned |
-| 10 | **Countdown**. Choose a dated event, see remaining time and a clear ending. Handle local dates, time changes and editing. Avoid a per-second timer for distant dates. | Planned |
-| 11 | **Habits**. Check off today's small list, see a readable streak and undo a mistaken tap. Keep history local and handle midnight and missed days. | Planned |
+| 05 | **Audio Mixer**. Control app volumes, mute, microphone and output from one card. Handle unplugging, inactive streams and unavailable audio without moving the wrong slider. | In progress |
+| 06 | **Storage**. Show mounted disks, free space and large folders on demand. Let people inspect candidates safely before any cleanup. Never scan continuously or remove personal data automatically. | In progress |
+| 07 | **GitHub**. A separate widget for contributions, repositories, pull requests and checks. Make the next action obvious. Handle offline, rate limits and private access. Keep Projects and its local editor, terminal and resume actions until a replacement preserves those workflows and old setups. | In progress |
+| 08 | **Network**. Show upload and download history, interface and connection quality. Make any active latency probe explicit. Label gaps and the period covered by traffic totals. | In progress |
+| 09 | **Clipboard**. Opt-in, local recent text, links and images with copy, remove, pause and clear. Exclude sensitive formats, bound retention and hide previews while locked. Explain unsupported sessions. | In progress |
+| 10 | **Countdown**. Choose a dated event, see remaining time and a clear ending. Handle local dates, time changes and editing. Avoid a per-second timer for distant dates. | In progress |
+| 11 | **Habits**. Check off today's small list, see a readable streak and undo a mistaken tap. Keep history local and handle midnight and missed days. | In progress |
 | 12 | **Living themes**. Extend existing album light, glass and schedules with optional wallpaper accents, evening warmth, subtle pointer highlights and coordinated displays. Preserve contrast, manual choices and a quiet idle desktop. | Planned |
-| 13 | **Workspace identities**. Associate a layout and look with a workspace. Switch without overwriting the previous setup, recover on reconnect and provide a simple off switch. Test Work, Personal and a widget-free Gaming space. | Planned |
+| 13 | **Workspace identities**. Associate a layout and look with a workspace. Switch without overwriting the previous setup, recover on reconnect and provide a simple off switch. Test Work, Personal and a widget-free Gaming space. | In progress |
 | 14 | **Release check**. Repeat setup, recovery and upgrade checks below. Verify hidden widgets stop work, accessibility, performance, compatibility and package builds. Record outstanding issues before recommending release. | Planned |
 
 World Clock and Photo Frame are out of scope. Do not replace saved Projects
@@ -51,6 +51,20 @@ widgets or require anyone to install a Halcyon integration for progress.
   installer for comparison and one shared Rust target. Other projects,
   application data and unrelated worktrees remain untouched.
 
+- **01–04.** Both Island hosts passed the initial pointer and click
+  checks in an isolated COSMIC session. A fixed popup surface resolved a
+  resize crash. Both passed 15 rapid navigation cycles with no replacements
+  or idle animation frames. Stacks kept a single surface
+  through keyboard and wheel changes. Arrange, Done and Unstack restored
+  independent cards. The Dock chooser passed 16 hover and click cycles
+  and window switching on both hosts.
+- **05–11.** All seven cards start off. See [local data decisions](adr/0022-personal-widgets.md).
+  Native renders cover 21 card sizes and the first round of control and
+  failure checks passed. Slider keys now follow stream identity. Seven-day
+  rows fit the standard Habits card. Setup fits every standalone widget on the
+  desktop. A separate read-only check found mounted disks, sound streams,
+  network readings and a public repository. Still check settings, privacy,
+  stale responses, appearance and recovery before review.
 - **Existing setups.** Add optional features with conservative defaults.
   Store personal selections locally and keep secrets, private content and
   machine-specific state out of shared themes. Reusing a widget's identity
