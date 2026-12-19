@@ -58,7 +58,8 @@ def build(output, source, offline, prepare_source=None, license_output=None):
         subprocess.run(["git", "clone", "--quiet", "--no-checkout", str(source or URL), str(tree)], check=True)
         subprocess.run(["git", "-C", str(tree), "checkout", "--quiet", "--detach", REVISION], check=True)
         subprocess.run(["git", "-C", str(tree), "apply", str(ROOT / "app-list.patch")], check=True)
-        shutil.copyfile(ROOT / "magnify.rs", tree / "cosmic-app-list/src/magnify.rs")
+        for module in ("magnify.rs", "capture.rs", "chooser.rs", "hover.rs", "progress.rs"):
+            shutil.copyfile(ROOT / module, tree / "cosmic-app-list/src" / module)
         if license_output:
             write_licenses(tree, license_output, env, offline)
         if prepare_source:
