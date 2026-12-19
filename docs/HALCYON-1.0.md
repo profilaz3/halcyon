@@ -68,6 +68,8 @@ widgets or require anyone to install a Halcyon integration for progress.
 
 ## Decisions and evidence
 
+- **22, meetings.** Tested the COSMIC popup against an isolated calendar event and simulated default input. Mute switched the simulated headset, the verified state changed to Unmute and Enter saved a typed line to the isolated Notes file. The first focused run passed 105 checks including the file actions. Private events expose no meeting controls. The real microphone was untouched.
+
 - **22, files.** In an isolated COSMIC session with Files and the panel, dragged a file into Shelf, compressed it, extracted to a new folder, renamed that folder and checked the contents. Opt-in Screenshots saw a new 3840 × 2160 image. The arrow and box preview matched the drags, the edited PNG kept its dimensions and the source bytes stayed unchanged. The focused run passed 86 checks. Screenshots watches new PNG, JPEG and WebP files in Pictures/Screenshots. Sharing requires a connected device or an explicit drop.
 
 - **21, Visual editor.** Open Themes → Visual editor or the editor inside an existing look. Select a card in the desktop picture, try its glass, adjust shared card style and type, pick or match the wallpaper colors, and hold to compare. Save and review use the existing studio. Checked real COSMIC selection and staging on Quick Launch, plus isolated Apply and Undo, stale picture results, compact controls, and the same collision resolution as the desktop.

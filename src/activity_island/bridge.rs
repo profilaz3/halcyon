@@ -29,6 +29,9 @@ pub struct Snapshot {
     pub music: Option<Music>,
     pub focus: Focus,
     pub calendar: Option<Calendar>,
+    /// Keep an ongoing call reachable when the next event becomes the card.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ongoing: Option<Calendar>,
     pub calendar_problem: bool,
     /// Why the calendar couldn't refresh, when only the person can fix it.
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -636,6 +636,7 @@ impl Application for Applet {
             return Subscription::batch(all);
         }
         all.push(bridge::client().map(Message::Backend));
+        if let Some(mic) = self.meeting_subscription() { all.push(mic); }
         if self.shelf_enabled()
             && let Some(store) = self.shelf.store()
         {
@@ -692,6 +693,11 @@ impl Application for Applet {
     }
     fn update(&mut self, message: Message) -> Task<Message> {
         let task = self.handle(message);
+        let task = if self.expire_meeting() {
+            Task::batch([task, self.resize_popup()])
+        } else {
+            task
+        };
         self.arm_restart(Instant::now());
         task
     }
@@ -1622,6 +1628,12 @@ impl Applet {
                 _ => {}
             },
             Message::Join(url) => {
+                let time = chrono::Utc::now().timestamp_millis();
+                if !self.snapshot.preferences.calendar
+                    || !self.snapshot.calendar.iter().chain(&self.snapshot.ongoing)
+                        .any(|e| e.ends_at_ms > time && e.join.as_ref() == Some(&url)) {
+                    return Task::none();
+                }
                 let close = self.update(Message::Close);
                 let launch = cosmic::task::future(async move {
                     Message::SettingsOpened(
@@ -1786,6 +1798,9 @@ impl Applet {
     /// Wake for the time shown on the visible card. Source changes and activity
     /// boundaries keep their own deadlines while a chooser or a detail is open.
     fn visible_clock_interval(&self) -> Option<Duration> {
+        if self.in_meeting() {
+            return Some(Duration::from_secs(1));
+        }
         if !self.showing_activity_card() {
             return None;
         }
@@ -3055,6 +3070,14 @@ impl Applet {
                         reveal,
                         Role::Quiet,
                         Some(Message::Dismiss),
+                    ));
+                }
+                if let Some(c) = self.meeting_choice(now) {
+                    row = row.push(self.label_button(
+                        palette, "activity-meeting",
+                        if self.snapshot.ongoing.as_ref().is_some_and(|e| e.key == c.key) { "Ongoing" } else { "Meeting" },
+                        tint, reveal, Role::Quiet,
+                        Some(Message::Live(live::Msg::Meeting(live::meeting::Action::Open(c.key.clone())))),
                     ));
                 }
                 row = row.push(self.pin_icon(

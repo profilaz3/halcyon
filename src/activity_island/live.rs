@@ -4,6 +4,7 @@
 //! job blue, done green, the artwork's tint) are the activity's own, made
 //! readable on whichever surface the island has.
 mod jobs;
+pub(super) mod meeting;
 use super::*;
 use cosmic::iced::advanced::{Layout, Renderer as _, Widget, layout, renderer, widget::Tree};
 use cosmic::iced::{Border, Rectangle, Size, mouse};
@@ -30,6 +31,7 @@ pub(super) enum View {
     Outputs,
     /// Every task, including short-lived results.
     Jobs,
+    Meeting,
 }
 /// Where the scrubber was put, until the player reports it.
 #[derive(Clone, Debug, PartialEq)]
@@ -41,6 +43,7 @@ pub(super) struct Hold {
 }
 pub(super) struct Ui {
     pub view: View,
+    pub meeting: meeting::Session,
     /// The picker's custom length, in minutes.
     pub minutes: i64,
     pub sinks: Vec<outputs::Sink>,
@@ -54,6 +57,7 @@ impl Default for Ui {
     fn default() -> Self {
         Self {
             view: View::Card,
+            meeting: meeting::Session::default(),
             minutes: 15,
             sinks: Vec::new(),
             sinks_loading: false,
@@ -65,6 +69,7 @@ impl Default for Ui {
 }
 #[derive(Debug, Clone)]
 pub enum Msg {
+    Meeting(meeting::Action),
     TimerPicker,
     /// Start a timer of this many minutes.
     TimerStart(i64),
@@ -437,6 +442,7 @@ impl Applet {
             View::Picker => Some("New timer".into()),
             View::Outputs => Some("Output".into()),
             View::Jobs => Some("Live activities".into()),
+            View::Meeting => Some("Meeting".into()),
             View::Card if self.kind == Kind::Messages => Some(self.messages_heading(self.frame().attached)),
             View::Card if self.kind == Kind::Devices && self.devices.card => Some("Devices".into()),
             // The ring holds the time, so the title says what it is.
@@ -486,6 +492,7 @@ impl Applet {
             View::Card => 0.,
             View::Picker => PICKER_EXTRA,
             View::Jobs => self.jobs_extra(),
+            View::Meeting => meeting::EXTRA,
             View::Outputs => {
                 // Room for a few while the list loads, so it seldom regrows.
                 let rows = self.ui.sinks.len().max(3) as f32;
@@ -807,6 +814,7 @@ impl Applet {
             View::Picker => self.picker_view(palette, accent, reveal),
             View::Outputs => self.outputs_view(palette, accent, reveal),
             View::Jobs => self.jobs_view(palette, reveal),
+            View::Meeting => self.meeting_view(palette, accent, reveal),
             View::Card if self.kind == Kind::Messages => self.messages_view(palette, accent, reveal),
             View::Card if self.kind == Kind::Devices => self.devices_view(palette, accent, reveal),
             View::Card if self.kind == Kind::Focus => self.focus_view(palette, accent, reveal),
@@ -1318,6 +1326,7 @@ impl Applet {
     pub(super) fn live_update(&mut self, msg: Msg, now: Instant) -> Task<Message> {
         let now_ms = chrono::Utc::now().timestamp_millis();
         match msg {
+            Msg::Meeting(action) => self.meeting_update(action, now),
             Msg::TimerPicker => {
                 self.ui.view = View::Picker;
                 self.regrow(now)

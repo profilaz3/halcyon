@@ -57,6 +57,7 @@ impl Cards {
             next: p.can_control && p.can_next,
             previous: p.can_control && p.can_previous,
         });
+        let mut ongoing: Option<bridge::Calendar> = None;
         let calendar = self
             .calendar_today
             .as_ref()
@@ -95,6 +96,14 @@ impl Cards {
                                 .source_color()
                                 .map(|c| [c.r, c.g, c.b].map(|v| (v * 255.).round() as u8)),
                         })
+                    })
+                    .inspect(|event| {
+                        if event.join.is_some()
+                            && event.starts_at_ms <= now
+                            && ongoing.as_ref().is_none_or(|c| c.starts_at_ms < event.starts_at_ms)
+                        {
+                            ongoing = Some(event.clone());
+                        }
                     })
                     .min_by_key(|e| {
                         (
@@ -157,6 +166,7 @@ impl Cards {
                 done: matches!(focus.status, focus::Status::Done),
                 ready: matches!(focus.status, focus::Status::Ready),
             },
+            ongoing: ongoing.filter(|c| calendar.as_ref().is_none_or(|e| e.key != c.key)),
             calendar,
             calendar_problem: self.calendar_today_error,
             calendar_reason: self
@@ -571,6 +581,7 @@ mod tests {
                 start: now.to_rfc3339(),
                 end: (now + chrono::Duration::minutes(30)).to_rfc3339(),
                 url: "https://private.invalid/secret".into(),
+                meeting_url: Some("https://meet.example.invalid/call".into()),
                 ..Default::default()
             }],
             ..Default::default()
@@ -581,6 +592,7 @@ mod tests {
         let wire = serde_json::to_string(&projected).unwrap();
         assert!(!wire.contains("Private appointment"));
         assert!(!wire.contains("private.invalid"));
+        assert!(!wire.contains("meet.example.invalid"));
         assert!(!wire.contains("example.invalid"));
         let mut next = cards.calendar_today.as_ref().unwrap().events[0].clone();
         next.title = "Next appointment".into();
@@ -595,7 +607,12 @@ mod tests {
             "Next appointment",
             "ongoing meeting cannot obscure the upcoming one"
         );
+        assert_eq!(cards.activity_snapshot().ongoing.unwrap().title, "Private appointment");
+        cards.config.calendar_private = true;
+        assert!(cards.activity_snapshot().ongoing.is_none());
+        cards.config.calendar_private = false;
         cards.config.activity_island.calendar = false;
+        assert!(cards.activity_snapshot().ongoing.is_none());
         assert!(!cards.calendar_demand());
         assert!(cards.activity_snapshot().calendar.is_none());
         cards.config.activity_island.calendar = true;
