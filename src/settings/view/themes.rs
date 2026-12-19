@@ -13,6 +13,8 @@ use crate::settings::profiles::{Message as Edit, NameAction, Selection};
 use cosmic::Apply;
 use cosmic::iced::widget::stack;
 
+mod living;
+
 fn edit(message: Edit) -> Message {
     Message::Profiles(message)
 }
@@ -256,6 +258,7 @@ impl Settings {
         }
         rows.push(group(Some("Dock and panel"), bars));
         rows.push(self.appearance_color(&look));
+        rows.push(self.living_themes());
         rows.push(self.appearance_surfaces());
         rows.push(self.appearance_windows());
         rows.push(self.appearance_looks());
@@ -1526,16 +1529,15 @@ impl Settings {
             .profiles
             .suggestion()
             .is_some_and(|s| s.accents.is_empty() && !s.swatches.is_empty());
-        // A wallpaper with no usable color, or a problem reading it, stays in
-        // view; what each choice means sits behind "?".
-        let live = matches!(choice, Choice::Wallpaper) && (neutral || auto_rgb.is_none());
+        // Always show the scope and status of a wallpaper-linked accent.
+        let live = matches!(choice, Choice::Wallpaper);
         let description = match choice {
             Choice::Wallpaper if neutral => format!(
                 "This wallpaper has no strong color, so {}’s own is used until it changes",
                 family.map_or("your palette", Family::title)
             ),
             Choice::Wallpaper if auto_rgb.is_some() => {
-                "Follows your wallpaper, including when it changes".to_string()
+                "One accent across all displays. Updates when the wallpaper changes.".to_string()
             }
             Choice::Wallpaper => self
                 .profiles

@@ -20,6 +20,7 @@ struct Families {
 }
 thread_local! {
     static ASSIST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static HIGHLIGHT: std::cell::Cell<Option<u16>> = const { std::cell::Cell::new(None) };
     static GLASS: std::cell::Cell<Option<crate::rain::Glass>> = const { std::cell::Cell::new(None) };
     static MOTION: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static MATERIAL: std::cell::Cell<Option<crate::materials::Finish>> = const { std::cell::Cell::new(None) };
@@ -35,6 +36,7 @@ pub struct Scope(
     bool,
     bool,
     Option<crate::rain::Glass>,
+    Option<u16>,
 );
 /// An immutable rendering context captured with a component's inputs. Restoring
 /// it while constructing the native tree cannot pick up another preview's style.
@@ -46,6 +48,7 @@ pub struct Context {
     motion: bool,
     assist: bool,
     glass: Option<crate::rain::Glass>,
+    highlight: Option<u16>,
 }
 impl Context {
     pub fn capture() -> Self {
@@ -56,6 +59,7 @@ impl Context {
             motion: MOTION.get(),
             assist: ASSIST.get(),
             glass: GLASS.get(),
+            highlight: HIGHLIGHT.get(),
         }
     }
     pub fn enter(self) -> Scope {
@@ -66,6 +70,7 @@ impl Context {
             MOTION.replace(self.motion),
             ASSIST.replace(self.assist),
             GLASS.replace(self.glass),
+            HIGHLIGHT.replace(self.highlight),
         )
     }
 }
@@ -77,6 +82,7 @@ impl Drop for Scope {
         MOTION.set(self.3);
         ASSIST.set(self.4);
         GLASS.set(self.5);
+        HIGHLIGHT.set(self.6);
     }
 }
 #[derive(Clone, Copy)]
@@ -137,6 +143,11 @@ pub fn scope(config: &crate::config::Config) -> Scope {
         MOTION.replace(config.material_motion),
         ASSIST.replace(config.appearance.contrast_assist),
         GLASS.replace(selected_glass(config)),
+        HIGHLIGHT.replace(
+            config
+                .pointer_highlight()
+                .then_some(config.appearance.corner_radius),
+        ),
     )
 }
 /// One widget's own families over the widget fonts; None keeps the current.
@@ -486,7 +497,7 @@ pub(crate) fn readable_ink(ink: Color, background: Color) -> Color {
         .find(|candidate| ratio(*candidate, background) >= 4.55)
         .unwrap_or(target)
 }
-fn worst_ratio(ink: Color, background: Color, alpha: f32) -> f32 {
+pub(crate) fn worst_ratio(ink: Color, background: Color, alpha: f32) -> f32 {
     let dark = blend(background, Color::BLACK, alpha);
     let light = blend(background, Color::WHITE, alpha);
     let l = luminance(ink);
@@ -762,9 +773,18 @@ fn glass_backing(p: Palette) -> f32 {
 }
 
 pub fn surface<'a, M: 'a>(content: cosmic::Element<'a, M>, p: Palette) -> cosmic::Element<'a, M> {
-    // Custom glass supplies the edge on the wallpaper layer; the native card owns its opacity.
+    let highlight = HIGHLIGHT
+        .get()
+        .filter(|_| p.background.a > 0.)
+        .map(|r| (p.accent, radius(r)));
+    // Custom glass supplies the edge on the wallpaper layer. Keep pointer
+    // light on the native card so no additional wallpaper frame is needed.
     if GLASS.get().is_some() {
-        return content;
+        return if highlight.is_some() {
+            crate::materials::sheen(content, false, highlight)
+        } else {
+            content
+        };
     }
     if !ASSIST.get()
         && p.background.a > 0.
@@ -776,6 +796,7 @@ pub fn surface<'a, M: 'a>(content: cosmic::Element<'a, M>, p: Palette) -> cosmic
             radius(glass_radius as u16),
             glass_backing(p),
             MOTION.get(),
+            highlight.is_some(),
         );
     }
     crate::materials::sheen(
@@ -785,6 +806,7 @@ pub fn surface<'a, M: 'a>(content: cosmic::Element<'a, M>, p: Palette) -> cosmic
             && MATERIAL
                 .get()
                 .is_some_and(|f| f.kind == crate::materials::Kind::Liquid),
+        highlight,
     )
 }
 

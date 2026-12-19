@@ -216,6 +216,7 @@ pub(super) fn label(message: &Message) -> String {
         },
         Message::MaterialChoose(_) | Message::MaterialSave => "Glass material",
         Message::MaterialMotion(_) => "Liquid widget motion",
+        Message::LivingTheme(effect, _) => effect.label(),
         // Only when turning it off also brings back the clock and weather;
         // turning it off alone is named by its one field.
         Message::Widget(Widget::Glance, false) => "Daily overview off, clock and weather shown",

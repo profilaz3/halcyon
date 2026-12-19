@@ -1,4 +1,5 @@
-//! A 220 ms edge glint on pointer entry; no text animation or idle redraws.
+//! A short liquid sheen on entry and an optional, pointer-driven edge light.
+//! Neither animation owns a timer or changes the card's input region.
 use cosmic::iced::advanced::widget::{Operation, Tree, tree};
 use cosmic::iced::advanced::{Clipboard, Layout, Shell, Widget, layout, overlay, renderer};
 use cosmic::iced::{Event, Length, Point, Rectangle, Size, Vector, mouse, window};
@@ -7,10 +8,12 @@ use cosmic::{Element, Renderer, Theme};
 pub fn sheen<'a, Message: 'a>(
     content: Element<'a, Message>,
     animate: bool,
+    highlight: Option<(cosmic::iced::Color, f32)>,
 ) -> Element<'a, Message> {
     Element::new(Sheen {
         content,
         animate,
+        highlight,
         glass: None,
         album: None,
         backing: None,
@@ -22,10 +25,12 @@ pub fn dark_glass<'a, Message: 'a>(
     radius: f32,
     backing: f32,
     animate: bool,
+    highlight: bool,
 ) -> Element<'a, Message> {
     Element::new(Sheen {
         content,
         animate: false,
+        highlight: highlight.then_some((accent, radius)),
         backing: (backing > 0.).then_some((radius, backing)),
         album: None,
         glass: Some(
@@ -47,6 +52,7 @@ pub fn album_light<'a, M: 'a>(
         content,
         animate: false,
         backing: None,
+        highlight: None,
         album: Some((program.artwork_id.clone(), program.spread, program.radius)),
         glass: Some(cosmic::iced::widget::shader(program).into()),
     })
@@ -54,6 +60,7 @@ pub fn album_light<'a, M: 'a>(
 struct Sheen<'a, Message> {
     content: Element<'a, Message>,
     animate: bool,
+    highlight: Option<(cosmic::iced::Color, f32)>,
     glass: Option<Element<'a, Message>>,
     album: Option<(cosmic::widget::Id, f32, f32)>,
     backing: Option<(f32, f32)>,
@@ -78,6 +85,7 @@ impl Operation for FindArtwork<'_> {
 #[derive(Default)]
 struct State {
     hover: bool,
+    pointer: Option<Point>,
     software_mask: std::cell::RefCell<Option<([f32; 3], cosmic::iced::advanced::svg::Handle)>>,
     start: Option<std::time::Instant>,
 }
@@ -182,6 +190,26 @@ impl<Message> Widget<Message, Theme, Renderer> for Sheen<'_, Message> {
             viewport,
         );
         let state = tree.state.downcast_mut::<State>();
+        if self.highlight.is_none() {
+            state.pointer = None;
+        } else if matches!(
+            event,
+            Event::Mouse(
+                mouse::Event::CursorEntered
+                    | mouse::Event::CursorMoved { .. }
+                    | mouse::Event::CursorLeft
+            )
+        ) {
+            let pointer = match event {
+                Event::Mouse(mouse::Event::CursorLeft) => None,
+                _ if cursor.is_over(*viewport) => cursor.position_in(layout.bounds()),
+                _ => None,
+            };
+            if pointer != state.pointer {
+                state.pointer = pointer;
+                shell.request_redraw();
+            }
+        }
         let hover = cursor.is_over(layout.bounds());
         if hover != state.hover {
             state.hover = hover;
@@ -265,6 +293,18 @@ impl<Message> Widget<Message, Theme, Renderer> for Sheen<'_, Message> {
             renderer.with_layer(*viewport, draw_content);
         } else {
             draw_content(renderer);
+        }
+        if let Some((tint, radius)) = self.highlight
+            && !theme.cosmic().is_high_contrast
+            && tree.state.downcast_ref::<State>().pointer.is_some()
+            && cursor.is_over(*viewport)
+            && let Some(pointer) = cursor.position_in(layout.bounds())
+            && let Some(clip) = layout.bounds().intersection(viewport)
+        {
+            use cosmic::iced::advanced::Renderer as _;
+            renderer.with_layer(clip, |renderer| {
+                highlight_edges(renderer, layout.bounds(), pointer, tint, radius);
+            });
         }
         let strength = if self.animate {
             tree.state.downcast_ref::<State>().strength()
@@ -351,5 +391,60 @@ mod tests {
         assert!(state.strength() > 0.9);
         state.start = Some(std::time::Instant::now() - std::time::Duration::from_millis(221));
         assert_eq!(state.strength(), 0.);
+    }
+}
+
+/// Fade toward the corners and from one edge to the next. Painting only
+/// inside the first few pixels keeps text, faces and artwork unchanged.
+fn highlight_edges(
+    renderer: &mut Renderer,
+    bounds: Rectangle,
+    pointer: Point,
+    tint: cosmic::iced::Color,
+    radius: f32,
+) {
+    use cosmic::iced::{Border, advanced::Renderer as _, gradient};
+    let (w, h) = (bounds.width, bounds.height);
+    let pad = radius.min(w.min(h) * 0.5) + 2.;
+    let stroke = 2.;
+    let reach = (w.min(h) * 0.85).clamp(48., 144.);
+    for (horizontal, at, distance, offset) in [
+        (true, pointer.x, pointer.y, 1.),
+        (true, pointer.x, h - pointer.y, h - stroke - 1.),
+        (false, pointer.y, pointer.x, 1.),
+        (false, pointer.y, w - pointer.x, w - stroke - 1.),
+    ] {
+        let available = if horizontal { w } else { h };
+        let length = (available - 2. * pad).min(120.);
+        if distance >= reach || length < 12. {
+            continue;
+        }
+        let start = (at - length / 2.).clamp(pad, (available - pad - length).max(pad));
+        let center = ((at - start) / length).clamp(0.18, 0.82);
+        let alpha = (1. - distance / reach).clamp(0., 1.).powi(2) * 0.53;
+        let (x, y, width, height, angle) = if horizontal {
+            (start, offset, length, stroke, std::f32::consts::FRAC_PI_2)
+        } else {
+            (offset, start, stroke, length, std::f32::consts::PI)
+        };
+        renderer.fill_quad(
+            renderer::Quad {
+                bounds: Rectangle {
+                    x: bounds.x + x,
+                    y: bounds.y + y,
+                    width,
+                    height,
+                },
+                border: Border {
+                    radius: 1.into(),
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+            gradient::Linear::new(angle)
+                .add_stop(0., tint.scale_alpha(0.))
+                .add_stop(center, tint.scale_alpha(alpha))
+                .add_stop(1., tint.scale_alpha(0.)),
+        );
     }
 }

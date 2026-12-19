@@ -1256,6 +1256,7 @@ impl Config {
             if roles.dark_glass.is_none() || self.appearance.contrast_assist {
                 roles.card = crate::widget_style::legible(roles.card);
             }
+            roles.card = self.living_palette(roles.card);
             if self.materials.widgets().is_some() {
                 roles.frosted = !roles.transparent;
             }
@@ -1267,7 +1268,7 @@ impl Config {
             return frame;
         }
         self.theme_roles()
-            .map_or_else(|| self.palette().on_wallpaper(), |r| r.wallpaper)
+            .map_or_else(|| self.legacy_palette().on_wallpaper(), |r| r.wallpaper)
     }
     pub fn surface_palette(&self) -> Palette {
         if let Some(frame) = crate::widget_style::transition::current(|look| look.surface) {
@@ -1275,7 +1276,7 @@ impl Config {
         }
         self.theme_roles().map_or_else(
             || {
-                let mut p = self.palette();
+                let mut p = self.legacy_palette();
                 if self.materials.widgets().is_some() {
                     p.background.a = p.background.a.max(0.92);
                 }

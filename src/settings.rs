@@ -995,6 +995,7 @@ pub enum Message {
     Corners(corners::Step),
     MaterialMotion(bool),
     ContrastAssist(bool),
+    LivingTheme(crate::config::living::Effect, bool),
     WidgetSurface(Option<crate::desktop_theme::Surface>),
     ResetThemeSurface(crate::desktop::profiles::Domain),
     SaveAppearance,
@@ -5171,6 +5172,10 @@ impl Settings {
                     .update(profiles::Message::ResetSurface(domain));
                 self.profiles.update(profiles::Message::Apply);
                 return self.after_desktop_change();
+            }
+            Message::LivingTheme(effect, on) => {
+                self.flush_edits();
+                self.save_appearance(json!({(effect.key()):on}));
             }
             Message::ContrastAssist(on) => {
                 self.flush_edits();

@@ -840,3 +840,96 @@ fn desktop_content_switches_are_named_and_undoable_from_settings() {
         );
     }
 }
+
+#[test]
+fn living_theme_switches_support_search_keyboard_clicks_and_undo() {
+    use crate::config::living::Effect;
+    use crate::settings::tests::{native_click, native_reveal, send_settings, settle_settings};
+    if child("living_theme_switches_support_search_keyboard_clicks_and_undo") {
+        return;
+    }
+    let (mut app, initial) = Settings::init(Core::default(), Page::Themes);
+    settle_settings(&mut app, initial);
+    send_settings(&mut app, Message::Page(Page::Themes));
+    send_settings(&mut app, Message::Resized(SIZE));
+    let mut ui = Native::new(SIZE);
+    assert_eq!(
+        navigation::search("Living themes")[0].target(),
+        Page::Themes
+    );
+    for (effect, anchor) in [
+        (Effect::Warmth, "living-warmth"),
+        (Effect::Pointer, "living-pointer"),
+    ] {
+        let label = effect.label();
+        let hit = navigation::search(label)[0];
+        assert_eq!((hit.target(), hit.anchor()), (Page::Themes, anchor));
+        assert!(
+            ui.a11y(app.settings_view())
+                .iter()
+                .any(|(role, title, _)| *role == Role::Switch && title.as_deref() == Some(label))
+        );
+        assert!(!effect.enabled(&Config::load()));
+        let id = format!("{anchor}-switch");
+        assert!(
+            (0..100).any(|_| {
+                tab(&mut ui, || app.settings_view());
+                let switch = ui.bounds(app.settings_view(), &id);
+                ui.focused(app.settings_view())
+                    .is_some_and(|focus| focus.intersects(&switch))
+            }),
+            "Tab must reach {label}"
+        );
+        let (messages, status) = key_on(&app, &mut ui, space());
+        assert_eq!(status, Status::Captured);
+        assert!(
+            matches!(&messages[..], [Message::LivingTheme(e,true)] if *e == effect),
+            "{messages:?}"
+        );
+        for message in messages {
+            send_settings(&mut app, message);
+        }
+        assert!(
+            effect.enabled(&Config::load()),
+            "{label} must survive reload"
+        );
+        send_settings(&mut app, Message::UndoPreferences);
+        assert!(!effect.enabled(&Config::load()), "{label} must be undoable");
+        native_click(&mut app, &mut ui, &id);
+        assert!(effect.enabled(&Config::load()));
+    }
+    assert!(Config::load().appearance.evening_warmth);
+    for (size, theme, label) in [
+        (SIZE, cosmic::Theme::dark(), "compact"),
+        (Size::new(1280., 800.), cosmic::Theme::light(), "wide"),
+        (SIZE, cosmic::Theme::light_hc(), "contrast"),
+    ] {
+        send_settings(&mut app, Message::Resized(size));
+        let mut native = Native::new(size);
+        native_reveal(&app, &mut native, "living-themes");
+        native.capture(
+            app.settings_view(),
+            &theme,
+            &format!("living-controls-{label}"),
+        );
+    }
+    // Unknown motion preferences must not be reported as an explicit request.
+    let mut ui = Native::new(SIZE);
+    app.system_animations = false;
+    app.system_reduce_motion = false;
+    let paused = "Paused while Reduce motion is on.";
+    assert!(
+        !ui.all_text(app.settings_view())
+            .iter()
+            .any(|text| text == paused)
+    );
+    app.system_reduce_motion = true;
+    assert!(
+        ui.all_text(app.settings_view())
+            .iter()
+            .any(|text| text == paused)
+    );
+    native_click(&mut app, &mut ui, "living-pointer-switch");
+    let saved = Config::load();
+    assert!(!saved.appearance.pointer_highlight && saved.appearance.evening_warmth);
+}

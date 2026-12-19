@@ -658,6 +658,12 @@ const SEARCH: &[SearchHit] = &[
         false,
     )
     .at("appearance-mode"),
+    hit(Page::Themes, "Living themes", "widget lighting displays", false)
+        .at("living-themes"),
+    hit(Page::Themes, "Evening warmth", "night daytime warm widget backgrounds", false)
+        .at("living-warmth"),
+    hit(Page::Themes, "Pointer highlight", "mouse cursor light edges widgets hover", false)
+        .at("living-pointer"),
     hit(
         Page::Themes,
         "Window tone",

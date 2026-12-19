@@ -3,6 +3,7 @@ use cosmic::iced::Color;
 use serde::{Deserialize, Serialize};
 
 pub mod edge_menu;
+pub(crate) mod living;
 pub mod monitors;
 mod repair;
 pub(crate) mod stacks;
@@ -40,6 +41,9 @@ pub struct Config {
     pub desktop_palette: Option<Palette>,
     #[serde(skip)]
     pub theme_cache: std::cell::RefCell<Option<crate::desktop_theme::Cache>>,
+    /// Snapshot shared by the desktop renderers, never stored in a look.
+    #[serde(skip)]
+    pub local_evening: bool,
     /// Widget choices the saved file holds: the person's own, even where
     /// they equal the defaults. Not saved; filled when a file is read.
     #[serde(skip)]
@@ -149,6 +153,7 @@ impl Default for Config {
             saved: SavedChoices::default(),
             repaired: Vec::new(),
             theme_cache: Default::default(),
+            local_evening: false,
             location: None,
             widgets_visible: true,
             enabled_widgets: Widget::ALL
@@ -307,6 +312,9 @@ impl Config {
         let (value, repaired) = repair_config_value(&value)?;
         let saved = SavedChoices::of(&value);
         let mut config: Self = serde_json::from_value(value).map_err(|e| e.to_string())?;
+        if config.appearance.evening_warmth {
+            config.local_evening = living::local_evening();
+        }
         config.saved = saved;
         config.repaired = repaired;
         Ok(config)
@@ -396,22 +404,27 @@ impl Config {
         }
         Ok(())
     }
+    fn glass_palette(&self, mut palette: Palette) -> Palette {
+        if let Some(glass) = crate::widget_style::selected_glass(self)
+            && palette.background.a > 0.
+            && !self.appearance.contrast_assist
+        {
+            palette.background.a = f32::from(glass.opacity) / 100.;
+        }
+        palette
+    }
     pub fn palette(&self) -> Palette {
-        let glass_palette = |mut p: Palette| {
-            if let Some(glass) = crate::widget_style::selected_glass(self)
-                && p.background.a > 0.
-                && !self.appearance.contrast_assist
-            {
-                p.background.a = f32::from(glass.opacity) / 100.;
-            }
-            p
-        };
         if let Some(frame) = crate::widget_style::transition::current(|look| look.card) {
-            return glass_palette(frame);
+            return self.glass_palette(frame);
         }
         if let Some(roles) = self.theme_roles() {
-            return glass_palette(roles.card);
+            return self.glass_palette(roles.card);
         }
+        self.living_palette(self.legacy_palette())
+    }
+    /// Older looks share one palette across cards, wallpaper and popups.
+    /// Keep a copy without card-only lighting for the latter two roles.
+    pub(crate) fn legacy_palette(&self) -> Palette {
         let mut palette = match self.appearance.color_source {
             ColorSource::Desktop => self
                 .desktop_palette
@@ -425,7 +438,7 @@ impl Config {
         if self.appearance.contrast_assist {
             palette = crate::widget_style::readable(palette);
         }
-        glass_palette(crate::materials::palette(
+        self.glass_palette(crate::materials::palette(
             palette,
             self.materials.widgets(),
             self.appearance.contrast_assist,
@@ -1284,6 +1297,10 @@ pub struct Appearance {
     pub border_opacity: u8,
     /// Opt-in: enough surface opacity for text over any wallpaper.
     pub contrast_assist: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub evening_warmth: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub pointer_highlight: bool,
     pub color_source: ColorSource,
     /// The app-owned source color. Widget ink is adjusted for contrast.
     pub accent: Option<[u8; 3]>,
@@ -1321,6 +1338,8 @@ impl Default for Appearance {
             corner_radius: 24,
             border_opacity: 20,
             contrast_assist: false,
+            evening_warmth: false,
+            pointer_highlight: false,
             color_source: ColorSource::Custom,
             accent: None,
             sync_colors: true,
