@@ -47,9 +47,11 @@ impl Applet {
         .collect()
     }
 
-    fn secondary_label(&self, kind: Kind) -> (String, String) {
+    /// Derive the warning state from the same task as the title and cue.
+    /// Only the All tasks row represents every transfer.
+    fn secondary_label(&self, kind: Kind) -> (String, String, bool) {
         let private = self.snapshot.quiet != Some(false);
-        match kind {
+        let (title, cue) = match kind {
             Kind::Calendar => {
                 let c = self.calendar_content(self.now_ms);
                 (if private { "Meeting".into() } else { c.title }, c.cue)
@@ -77,14 +79,15 @@ impl Applet {
                 } else {
                     "All done".into()
                 };
-                (format!("All tasks ({total})"), cue)
+                return (format!("All tasks ({total})"), cue, failed > 0);
             }
-            Kind::Transfer => self
-                .ui
-                .jobs
-                .lead(Instant::now())
-                .map(|job| self.job_label(job))
-                .unwrap_or_default(),
+            Kind::Transfer => {
+                let Some(job) = self.ui.jobs.lead(Instant::now()) else {
+                    return Default::default();
+                };
+                let (title, cue) = self.job_label(job);
+                return (title, cue, job.failed());
+            }
             Kind::Timer => {
                 let c = self.timer_content();
                 if self.timer_done() {
@@ -116,7 +119,8 @@ impl Applet {
                 (c.title, c.cue)
             }
             _ => (kind.label().into(), String::new()),
-        }
+        };
+        (title, cue, false)
     }
 
     pub(super) fn secondary_view<'a>(
@@ -144,12 +148,12 @@ impl Applet {
                     Message::Select(kind),
                 )
             };
-            let tint = if kind == Kind::Transfer && self.ui.jobs.iter().any(|job| job.failed()) {
+            let (title, cue, failed) = self.secondary_label(kind);
+            let tint = if failed {
                 palette.readable(accent::URGENT)
             } else {
                 palette.accent(kind)
             };
-            let (title, cue) = self.secondary_label(kind);
             let name = format!("{} {title} {cue}", kind.label());
             let content = widget::row([
                 shelf::tinted(icon, 16, alpha(tint, reveal)),

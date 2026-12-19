@@ -145,6 +145,43 @@ fn a_failure_correctly_identifies_its_source_even_when_other_work_continues() {
 }
 
 #[test]
+fn a_secondary_transfer_only_warns_for_the_task_it_names() {
+    let mut app = app();
+    app.supported = true;
+    app.display = Some((800, 560));
+    app.snapshot.reduced_motion = true;
+    app.snapshot.music = Some(music());
+    send(&mut app, launcher("example.Export", 0.41));
+    app.kind = Kind::Music;
+    let _ = app.update(Message::Hold);
+    let theme = cosmic::Theme::dark();
+    let mut row = crate::native_test::Native::new(cosmic::iced::Size::new(416., overview::ROW));
+    let secondary = |app: &Applet| app.secondary_view(app.palette(), 1., overview::ROW);
+    assert!(row.all_text(secondary(&app)).iter().any(|s| s == "41%"));
+    let running = row.render(secondary(&app), &theme);
+
+    notify(&mut app, progress_note(4, "Sync", 91));
+    let mut failed = progress_note(4, "Sync", 100);
+    failed.outcome = Some(Outcome::Failed);
+    notify(&mut app, failed);
+    assert!(app.ui.jobs.for_note(4).unwrap().failed());
+    assert!(
+        running == row.render(secondary(&app), &theme),
+        "another task's failure must not recolor the running job"
+    );
+    let mut ui = regrow(&mut app);
+    ui.capture(app.capsule(true), &theme, "island-unrelated-failure");
+    press(&mut app, "activity-also-transfer");
+    let mut ui = regrow(&mut app);
+    assert!(
+        ui.all_text(app.capsule(true))
+            .iter()
+            .any(|s| s == "1 failed")
+    );
+    ui.capture(app.capsule(true), &theme, "island-aggregate-failure");
+}
+
+#[test]
 fn a_new_notification_owner_cannot_finish_or_open_the_previous_run() {
     let mut app = app();
     notify(&mut app, progress_note(9, "Files", 40));
