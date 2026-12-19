@@ -5444,9 +5444,17 @@ impl Settings {
                 self.city_search.select(String::new());
                 self.cities.clear();
                 if open {
-                    return cosmic::widget::text_input::focus(cosmic::widget::Id::new(
-                        "weather-city",
-                    ));
+                    if self
+                        .wizard
+                        .as_ref()
+                        .is_some_and(wizard::Wizard::shows_city_search)
+                    {
+                        return cosmic::widget::text_input::focus(cosmic::widget::Id::new(
+                            "wizard-city",
+                        ))
+                        .chain(navigation::reveal("wizard-city"));
+                    }
+                    return navigation::focus_city();
                 }
             }
             Message::ClearCitySearch => {
@@ -5470,6 +5478,10 @@ impl Settings {
                     let name = city.name.clone();
                     // Setup stages its city with its other choices.
                     if let Some(wizard) = self.wizard.as_mut() {
+                        if !wizard.shows_city_search() {
+                            return Task::none();
+                        }
+                        self.city_editing = false;
                         wizard.city = Some(location);
                         self.city_search.select(name);
                         self.cities.clear();
@@ -6432,11 +6444,22 @@ impl Settings {
             return Task::none();
         };
         let store = crate::desktop::DesktopStore::from_env().ok();
+        let edit_city = matches!(message, wizard::Message::Show(wizard::Step::Weather));
+        let city_visible = wizard.shows_city_search();
         let outcome = wizard.update(message, store.as_ref(), &self.config);
+        let show_city = wizard.shows_city_search();
         let focus = focus_after
             .then(|| wizard.widgets.focused.clone())
             .flatten();
         let outcome = self.wizard_outcome(outcome);
+        if edit_city && show_city {
+            return outcome.chain(self.update(Message::EditCity(true)));
+        }
+        if city_visible && !show_city {
+            self.city_editing = false;
+            self.city_search.select(String::new());
+            self.cities.clear();
+        }
         if let Some(key) = focus {
             Task::batch([
                 outcome,

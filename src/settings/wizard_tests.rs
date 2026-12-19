@@ -2951,6 +2951,128 @@ fn on15_crowded_widgets_say_so_once(size: Size) {
     );
 }
 
+fn draft_city(name: &str) -> City {
+    City {
+        name: name.into(),
+        latitude: 45.8,
+        longitude: 15.98,
+        admin1: String::new(),
+        country: "Croatia".into(),
+        timezone: Some("Europe/Zagreb".into()),
+    }
+}
+
+#[test]
+fn matched_weather_city_can_be_changed_from_review_and_undone_with_the_layout() {
+    if child("matched_weather_city_can_be_changed_from_review_and_undone_with_the_layout") {
+        return;
+    }
+    seed_desktop();
+    let (mut app, mut frame) = open(Size::new(820., 600.));
+    for id in [
+        "wizard-start",
+        "wizard-look-racing-orange",
+        "wizard-layout-match",
+        "wizard-next",
+        "wizard-next",
+    ] {
+        click(&mut app, &mut frame, id);
+    }
+    assert!(app.wizard.as_ref().unwrap().widgets.signature);
+    reveal(&mut app, &mut frame, "wizard-city");
+    let field = frame.bounds(app.settings_view(), "wizard-city");
+    assert!(field.width >= 160. && field.y + field.height < frame.size.height);
+    frame.capture(
+        app.settings_view(),
+        &cosmic::Theme::dark(),
+        "setup-matched-weather-820",
+    );
+    // Leaving this optional field blank must still allow Review.
+    click(&mut app, &mut frame, "wizard-next");
+    assert_eq!(step(&app), wizard::Step::Ready);
+    click(&mut app, &mut frame, "wizard-review-weather");
+    assert_eq!(step(&app), wizard::Step::Widgets);
+    assert!(app.city_editing);
+    app.cities = vec![draft_city("Zagreb")];
+    reveal(&mut app, &mut frame, "wizard-city-0");
+    click(&mut app, &mut frame, "wizard-city-0");
+    assert!(!app.city_editing);
+    assert!(Config::load().location.is_none());
+    reveal(&mut app, &mut frame, "wizard-edit-city");
+    click(&mut app, &mut frame, "wizard-edit-city");
+    let _ = app.update(Message::CityInput("stale".into()));
+    let generation = app.city_search.generation;
+    reveal(&mut app, &mut frame, "wizard-cancel-city");
+    click(&mut app, &mut frame, "wizard-cancel-city");
+    assert!(app.city_search.deadline.is_none());
+    assert_ne!(app.city_search.generation, generation);
+    click(&mut app, &mut frame, "wizard-next");
+    frame.text_bounds(app.settings_view(), "Zagreb");
+    click(&mut app, &mut frame, "wizard-review-weather");
+    assert!(app.wizard.as_ref().unwrap().widgets.signature);
+    app.cities = vec![draft_city("Rijeka")];
+    let _ = app.update(Message::ChooseCity(0));
+    click(&mut app, &mut frame, "wizard-next");
+    frame.text_bounds(app.settings_view(), "Rijeka");
+    assert!(Config::load().location.is_none());
+    click(&mut app, &mut frame, "wizard-apply");
+    assert_eq!(step(&app), wizard::Step::Done);
+    assert_eq!(Config::load().location.unwrap().name, "Rijeka");
+    click(&mut app, &mut frame, "wizard-undo");
+    assert!(Config::load().location.is_none());
+}
+
+#[test]
+fn removing_weather_cancels_search_and_keeps_the_saved_city() {
+    if child("removing_weather_cancels_search_and_keeps_the_saved_city") {
+        return;
+    }
+    use wizard::{Message as Edit, Step};
+    seed_desktop();
+    let city = draft_city("Zagreb").location();
+    Config::save_changes(json!({
+        "location": city, "enabled_widgets":["clock","weather"], "glance":{"enabled":false}
+    }))
+    .unwrap();
+    let (mut app, mut frame) = open(Size::new(820., 600.));
+    let _ = app.update(Message::Wizard(Edit::Show(Step::Widgets)));
+    reveal(&mut app, &mut frame, "wizard-edit-city");
+    click(&mut app, &mut frame, "wizard-edit-city");
+    app.cities = vec![draft_city("Split")];
+    let _ = app.update(Message::ChooseCity(0));
+    let _ = app.update(Message::EditCity(true));
+    let _ = app.update(Message::CityInput("old query".into()));
+    let generation = app.city_search.generation;
+    assert!(app.city_search.deadline.is_some());
+    let _ = app.update(Message::Wizard(Edit::Widget(Widget::Weather)));
+    assert!(app.city_search.deadline.is_none() && !app.city_editing);
+    assert_ne!(app.city_search.generation, generation);
+    let _ = app.update(Message::Cities(generation, Ok(vec![draft_city("Stale")])));
+    assert!(app.cities.is_empty());
+    click(&mut app, &mut frame, "wizard-next");
+    assert!(
+        frame
+            .try_bounds(app.settings_view(), "wizard-review-weather")
+            .is_none()
+    );
+    let wizard = app.wizard.as_ref().unwrap();
+    assert_eq!(
+        wizard.city.as_ref().unwrap().name,
+        "Split",
+        "preserve the draft"
+    );
+    assert!(
+        !wizard
+            .summary_lines(&app.config)
+            .iter()
+            .any(|s| s.contains("Split"))
+    );
+    click(&mut app, &mut frame, "wizard-apply");
+    assert_eq!(step(&app), Step::Done);
+    assert!(!Config::load().widget_selected(Widget::Weather));
+    assert_eq!(Config::load().location, Some(city));
+}
+
 #[test]
 fn the_weather_city_row_fits_a_narrow_window() {
     if child("the_weather_city_row_fits_a_narrow_window") {

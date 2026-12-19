@@ -56,6 +56,48 @@ fn description(widget: Widget) -> &'static str {
     }
 }
 impl Settings {
+    /// Personalize the forecast without leaving a matched theme layout.
+    fn wizard_city_fields<'a>(&'a self, wizard: &'a Wizard) -> Vec<Element<'a, Message>> {
+        let chosen = wizard.city.as_ref().or(self.config.location.as_ref());
+        if let Some(city) = chosen
+            && !self.city_editing
+        {
+            return vec![group_row(
+                "Weather city",
+                city.name.clone(),
+                button::text("Change city")
+                    .id("wizard-edit-city".into())
+                    .on_press(Message::EditCity(true))
+                    .into(),
+            )];
+        }
+        let mut fields = vec![split_row(
+            "Weather city",
+            "Used for your forecast",
+            container(
+                text_input("City name", &self.city_search.query)
+                    .id(cosmic::widget::Id::new("wizard-city"))
+                    .on_input(Message::CityInput)
+                    .on_submit(|_| Message::SearchCity),
+            )
+            .width(Length::Fill)
+            .into(),
+        )];
+        fields.extend(self.wizard_city_results());
+        if let Some(city) = chosen {
+            fields.push(group_row(
+                "Current choice",
+                city.name.clone(),
+                button::text("Cancel")
+                    .id("wizard-cancel-city".into())
+                    .name("Cancel city change")
+                    .on_press(Message::EditCity(false))
+                    .into(),
+            ));
+        }
+        fields
+    }
+
     pub(super) fn wizard_widgets<'a>(
         &'a self,
         wizard: &'a Wizard,
@@ -127,6 +169,9 @@ impl Settings {
                     })
                     .collect(),
             ));
+            if wizard.shows_city_search() {
+                controls.push(group(None, self.wizard_city_fields(wizard)));
+            }
         } else if arrange {
             let mut list = Vec::new();
             for (index, widget) in plan.visible.iter().copied().enumerate() {
@@ -291,26 +336,8 @@ impl Settings {
             };
             let mut main = vec![pick(Widget::Clock), pick(Widget::Weather)];
             // The city sits under Weather, only while it matters.
-            if wizard.widgets.selected(Widget::Weather) {
-                if self.config.location.is_none() && wizard.city.is_none() {
-                    main.push(split_row(
-                        "Weather city",
-                        "Used for your forecast",
-                        container(
-                            text_input("City name", &self.city_search.query)
-                                .id(cosmic::widget::Id::new("wizard-city"))
-                                .on_input(Message::CityInput)
-                                .on_submit(|_| Message::SearchCity),
-                        )
-                        .width(Length::Fill)
-                        .into(),
-                    ));
-                    if let Some(results) = self.wizard_city_results() {
-                        main.push(results);
-                    }
-                } else if let Some(city) = &wizard.city {
-                    main.push(detail("Weather city", city.name.clone()));
-                }
+            if wizard.shows_city_search() {
+                main.extend(self.wizard_city_fields(wizard));
             }
             main.push(pick(Widget::Calendar));
             main.push(

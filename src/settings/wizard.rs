@@ -22,7 +22,7 @@ pub enum Step {
     Widgets,
     /// The order view of the widgets step.
     Arrange,
-    /// Older saved progress only; the city now lives on the widgets step.
+    /// Older saved progress and the city shortcut on Review. Both open Widgets.
     Weather,
     /// Review: every choice, then Apply and finish.
     Ready,
@@ -56,7 +56,7 @@ impl Step {
     fn back(self) -> Option<Self> {
         self.index().checked_sub(1).map(|index| Self::ALL[index])
     }
-    fn key(self) -> &'static str {
+    pub(super) fn key(self) -> &'static str {
         match self {
             Self::Welcome => "welcome",
             Self::Look => "look",
@@ -998,7 +998,11 @@ impl Wizard {
             }
             Message::Show(step) => {
                 self.returning = self.step == Step::Ready;
-                self.go(step);
+                self.go(if step == Step::Weather {
+                    Step::Widgets
+                } else {
+                    step
+                });
             }
             Message::AskLeave(on) => self.leaving = on,
             Message::KeepForLater => {
@@ -1368,6 +1372,20 @@ impl Wizard {
 
     pub(super) fn preview_snapshot(&self) -> &Snapshot {
         &self.geometry
+    }
+
+    pub(super) fn shows_city_search(&self) -> bool {
+        matches!(self.step, Step::Widgets | Step::Weather)
+            && !self.leaving
+            && self.widgets.selected(Widget::Weather)
+    }
+
+    /// Keep the draft if someone tries another layout, but only apply
+    /// a city that still belongs to the selected widgets on Review.
+    fn selected_city(&self) -> Option<&crate::config::Location> {
+        self.city
+            .as_ref()
+            .filter(|_| self.widgets.selected(Widget::Weather))
     }
 
     pub fn widget_plan(&self, config: &crate::config::Config) -> widgets::Plan {
@@ -1745,7 +1763,7 @@ impl Wizard {
                 return Err(error);
             }
             let mut widget = self.widgets.patch(&plan, &self.displays)?;
-            if let Some(city) = &self.city {
+            if let Some(city) = self.selected_city() {
                 let raw = widgets::raw()?;
                 widget.set(
                     "/location",
@@ -1862,7 +1880,7 @@ impl Wizard {
         } else {
             format!("Widgets: {}", names.join(", "))
         });
-        if let Some(city) = &self.city {
+        if let Some(city) = self.selected_city() {
             lines.push(format!("Weather city: {}", city.name));
         }
         if self.show_edge_handle && new_edge_menu(config) {

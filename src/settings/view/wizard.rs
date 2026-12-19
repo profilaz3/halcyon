@@ -1304,9 +1304,14 @@ impl Settings {
             parts.push(words(error.clone(), 13., DANGER));
         } else if !self.cities.is_empty() {
             for (index, city) in self.cities.iter().enumerate() {
-                let selected = self.config.location.as_ref().is_some_and(|location| {
-                    location.latitude == city.latitude && location.longitude == city.longitude
-                });
+                let selected = self
+                    .wizard
+                    .as_ref()
+                    .and_then(|wizard| wizard.city.as_ref())
+                    .or(self.config.location.as_ref())
+                    .is_some_and(|location| {
+                        location.latitude == city.latitude && location.longitude == city.longitude
+                    });
                 parts.push(
                     button::custom(
                         row::with_children(vec![
@@ -1500,6 +1505,7 @@ impl Settings {
                         .center_y(cosmic::theme::spacing().space_l),
                 )
                 .name(format!("Change {name}"))
+                .id(format!("wizard-review-{}", target.key()).into())
                 .class(cosmic::theme::Button::Standard)
                 .padding(0)
                 .on_press(go(Step::Show(target)))
@@ -1535,7 +1541,7 @@ impl Settings {
                 } else {
                     city
                 },
-                Screen::Widgets,
+                Screen::Weather,
             ));
         }
         if crate::settings::wizard::new_edge_menu(&self.config) {
