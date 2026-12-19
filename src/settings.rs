@@ -59,6 +59,7 @@ mod system_appearance;
 mod tools;
 mod updates;
 mod view;
+mod visual;
 mod wallpaper;
 mod window_rules;
 mod windows;
@@ -1055,6 +1056,7 @@ pub enum Message {
     Moment(moments::Message),
     Recipe(recipes::Message),
     Assisted(assisted::Action),
+    Visual(visual::Action),
     OpenRecipe(crate::recipes::Kind),
     Design(design::Message),
     ClockFace(Option<crate::widget_style::resolver::ClockFace>),
@@ -1179,6 +1181,7 @@ pub struct Settings {
     adaptive_source: crate::automation::solar::Source,
     recipe_editor: recipes::Editor,
     assisted: assisted::Panel,
+    visual: visual::State,
     moment_base_clock: bool,
     /// The clock's own style controls are open although nothing is set yet.
     clock_custom: bool,
@@ -1562,6 +1565,7 @@ impl cosmic::Application for Settings {
             adaptive_source: Default::default(),
             recipe_editor: recipes::Editor::loaded(),
             assisted: assisted::Panel::default(),
+            visual: visual::State::default(),
             moment_base_clock: false,
             clock_custom: false,
             clock_scale: Default::default(),
@@ -1921,6 +1925,7 @@ impl cosmic::Application for Settings {
                 use cosmic::iced::{Event, keyboard};
                 match event {
                     Event::Window(window::Event::Focused) => Some(Message::RefreshInstallation),
+                    Event::Window(window::Event::Unfocused) => Some(Message::Visual(visual::Action::CancelGesture)),
                     Event::A11y(..) if status == cosmic::iced::event::Status::Captured => {
                         Some(Message::RevealFocus)
                     }
@@ -3372,6 +3377,9 @@ impl Settings {
                     };
                     return self.handle(Message::Profiles(profiles::Message::Studio(edit)));
                 }
+                if self.page == Page::DesktopProfiles && self.visual.open {
+                    return self.update_visual(visual::Action::Close);
+                }
                 if self.history.is_empty()
                     && self.page == Page::DesktopProfiles
                     && (self.profiles.mix.is_some()
@@ -4446,6 +4454,9 @@ impl Settings {
                 if self.page == Page::Builder && page != Page::Builder {
                     self.assisted.close();
                 }
+                if page != Page::DesktopProfiles {
+                    self.visual = visual::State::default();
+                }
                 self.page = page;
                 if page.edits_wallpaper() {
                     self.rain.refresh_weather(&self.config);
@@ -5368,6 +5379,7 @@ impl Settings {
                 return task;
             }
             Message::Assisted(action) => return self.update_assisted(action),
+            Message::Visual(action) => return self.update_visual(action),
             Message::Recipe(edit) => self.update_recipe(edit),
             Message::Design(edit) => return self.update_design(edit),
             Message::ClockDepth(value) => {
@@ -6312,6 +6324,16 @@ impl Settings {
     }
     fn update_profiles(&mut self, message: profiles::Message) -> Task<Message> {
         use profiles::Message as Edit;
+        use profiles::studio::Edit as Studio;
+        if self.visual.open {
+            match message {
+                Edit::Studio(Studio::Close | Studio::Start(_) | Studio::Delete(true))
+                    | Edit::Apply | Edit::MixStart => self.visual = visual::State::default(),
+                Edit::Studio(Studio::Undo | Studio::Redo | Studio::Review(_)
+                    | Studio::Discard | Studio::Open(_)) => self.visual.cancel_gesture(),
+                _ => {}
+            }
+        }
         if let Edit::UseTrial(trial) = &message {
             if self.page != Page::Themes || self.style_trial != Some(*trial) {
                 self.theme_instant = false;

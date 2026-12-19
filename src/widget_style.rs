@@ -19,6 +19,7 @@ struct Families {
     italic: Option<bool>,
 }
 thread_local! {
+    static SHADOW: std::cell::Cell<Option<crate::desktop_theme::Shadow>> = const { std::cell::Cell::new(None) };
     static ASSIST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static HIGHLIGHT: std::cell::Cell<Option<u16>> = const { std::cell::Cell::new(None) };
     static GLASS: std::cell::Cell<Option<crate::rain::Glass>> = const { std::cell::Cell::new(None) };
@@ -37,6 +38,7 @@ pub struct Scope(
     bool,
     Option<crate::rain::Glass>,
     Option<u16>,
+    Option<crate::desktop_theme::Shadow>,
 );
 /// An immutable rendering context captured with a component's inputs. Restoring
 /// it while constructing the native tree cannot pick up another preview's style.
@@ -49,6 +51,7 @@ pub struct Context {
     assist: bool,
     glass: Option<crate::rain::Glass>,
     highlight: Option<u16>,
+    shadow: Option<crate::desktop_theme::Shadow>,
 }
 impl Context {
     pub fn capture() -> Self {
@@ -60,6 +63,7 @@ impl Context {
             assist: ASSIST.get(),
             glass: GLASS.get(),
             highlight: HIGHLIGHT.get(),
+            shadow: SHADOW.get(),
         }
     }
     pub fn enter(self) -> Scope {
@@ -71,6 +75,7 @@ impl Context {
             ASSIST.replace(self.assist),
             GLASS.replace(self.glass),
             HIGHLIGHT.replace(self.highlight),
+            SHADOW.replace(self.shadow),
         )
     }
 }
@@ -83,6 +88,7 @@ impl Drop for Scope {
         ASSIST.set(self.4);
         GLASS.set(self.5);
         HIGHLIGHT.set(self.6);
+        SHADOW.set(self.7);
     }
 }
 #[derive(Clone, Copy)]
@@ -148,6 +154,7 @@ pub fn scope(config: &crate::config::Config) -> Scope {
                 .pointer_highlight()
                 .then_some(config.appearance.corner_radius),
         ),
+        SHADOW.replace(config.appearance.widget_shadow),
     )
 }
 /// One widget's own families over the widget fonts; None keeps the current.
@@ -181,7 +188,7 @@ pub fn edge(p: Palette) -> (f32, cosmic::iced::Shadow) {
     if CONTEXT.get().is_some_and(|r| r.dark_glass.is_some()) {
         return (1., cosmic::iced::Shadow::default());
     }
-    if MATERIAL.get().is_some() && p.background.a > 0. {
+    if MATERIAL.get().is_some() && SHADOW.get().is_none() && p.background.a > 0. {
         return (
             1.,
             cosmic::iced::Shadow {
@@ -197,7 +204,7 @@ pub fn edge(p: Palette) -> (f32, cosmic::iced::Shadow) {
     let kind = if p.background.a == 0. {
         Shadow::None
     } else {
-        kind
+        SHADOW.get().unwrap_or(kind)
     };
     let shadow = match kind {
         Shadow::None => cosmic::iced::Shadow::default(),
@@ -254,7 +261,9 @@ pub fn shadow_margin(config: &crate::config::Config) -> f32 {
     {
         return 0.;
     }
-    if config.materials.widgets().is_some() {
+    if let Some(choice) = config.appearance.widget_shadow {
+        choice.margin()
+    } else if config.materials.widgets().is_some() {
         12.
     } else {
         config.theme_roles().map_or(0., |r| r.shadow.margin())

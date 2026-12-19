@@ -671,6 +671,8 @@ impl Settings {
                 "Review your look",
                 "Choose what to apply. Undo restores your previous desktop.",
             )
+        } else if self.visual.open {
+            heading("Visual editor", "Select a widget in the picture to change its glass.")
         } else if !has_parts {
             heading(
                 "Look studio",
@@ -763,6 +765,8 @@ impl Settings {
         } else if let Some(part) = draft.picking {
             let height = self.preview_cap().clamp(124., 156.);
             items.push(self.studio_picker(part, picture(height)));
+        } else if self.visual.open {
+            items.push(self.visual_editor(name.into(), available));
         } else {
             // The identity fields take up the space under the preview. The
             // first four parts stay in view even at 820 × 600.
@@ -772,7 +776,10 @@ impl Settings {
             let width = ((right - (cols - 1.) * 12.) / cols).floor();
             let thumb_height = ((width - 16.) * 0.49).clamp(72., 148.);
             let height = (2. * thumb_height + 38.).min(preview_width * 0.72);
-            let identity = column::with_children(vec![picture(height), name.into(), description.into()])
+            let visual = button::standard("Visual editor")
+                .id("studio-visual".into())
+                .on_press_maybe(writable.then_some(Message::Visual(crate::settings::visual::Action::Open)));
+            let identity = column::with_children(vec![picture(height), name.into(), description.into(), visual.into()])
                 .spacing(8).width(preview_width);
             let choices = self.studio_tiles(primary, width, thumb_height);
             if side_by_side {

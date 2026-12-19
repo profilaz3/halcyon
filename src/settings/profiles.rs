@@ -674,13 +674,25 @@ impl ProfilesEditor {
     /// Colors from the applied wallpaper, for the color row and the style
     /// specimens before a look is selected. Reads only.
     fn queue_current_colors(&mut self) {
-        let Some(store) = self.store() else {
+        // A studio can have a different picture before it has a saved
+        // composition. Analyze that picture without changing the draft.
+        let source = if self.studio.is_some() {
+            self.planned_theme_source()
+        } else {
+            self.store().and_then(|store| {
+                wallpaper::WallpaperDraft::load(store).ok()
+                    .map(|draft| wallpaper::automatic::source(store, &draft))
+            })
+        };
+        let Some(source) = source else {
+            if let Some(old) = self.current_cancel.take() {
+                let _ = old.send(true);
+            }
+            self.current_pending = None;
+            self.analysis = None;
+            self.current_error = Some("Wallpaper colors unavailable".into());
             return;
         };
-        let Ok(draft) = wallpaper::WallpaperDraft::load(store) else {
-            return;
-        };
-        let source = wallpaper::automatic::source(store, &draft);
         let known = self
             .analysis
             .as_ref()
@@ -688,7 +700,17 @@ impl ProfilesEditor {
         let making = self
             .current_pending
             .is_some_and(|(_, stamp)| stamp == source.stamp);
-        if known || making {
+        if known {
+            // Undo can return to an already analyzed picture while a
+            // different one is still decoding. Ignore that late result.
+            if let Some(old) = self.current_cancel.take() {
+                let _ = old.send(true);
+            }
+            self.current_pending = None;
+            self.current_error = None;
+            return;
+        }
+        if making {
             return;
         }
         self.next_request = self.next_request.wrapping_add(1);
@@ -712,14 +734,17 @@ impl ProfilesEditor {
     }
     /// Never offer fixed swatches from a previous picture while the
     /// new wallpaper is being analysed or its source is unavailable.
-    pub fn wallpaper_accents(&self) -> &[[u8; 3]] {
+    pub fn visible_palette(&self) -> Option<&wallpaper::palette::Suggestion> {
         if self.stale || self.theme_pending.is_some() || self.theme_error.is_some()
             || (self.theme_source.is_none()
                 && (self.current_pending.is_some() || self.current_error.is_some()))
         {
-            return &[];
+            return None;
         }
-        self.suggestion().map_or(&[], |s| s.accents.as_slice())
+        self.suggestion()
+    }
+    pub fn wallpaper_accents(&self) -> &[[u8; 3]] {
+        self.visible_palette().map_or(&[], |s| s.accents.as_slice())
     }
     /// Why the applied wallpaper offers no colors.
     pub fn colors_unavailable(&self) -> Option<&str> {

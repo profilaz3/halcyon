@@ -49,7 +49,8 @@ pub enum Family {
 }
 
 /// What surrounds a card besides its border.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
 pub enum Shadow {
     None,
     /// A blurred drop shadow.
@@ -1277,7 +1278,7 @@ fn resolve_with_light(a: Appearance, light: Option<Lighting>) -> Roles {
         shadow: if transparent {
             Shadow::None
         } else {
-            spec.shadow
+            a.widget_shadow.unwrap_or(spec.shadow)
         },
         frosted: spec.frosted && !transparent,
     }

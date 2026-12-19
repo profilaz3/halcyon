@@ -22,6 +22,7 @@ pub(super) use glass::{Strip, card_layer, clock_layer, glass_layer};
 mod library;
 pub(super) use library::palette as profile_palette;
 mod looks;
+mod visual;
 /// Reasons shown before the rest is counted.
 mod mix;
 mod packages;
@@ -731,7 +732,11 @@ impl Settings {
             .config
             .clone()
             .unwrap_or_else(|| self.config.clone());
-        config.wallpaper_lighting = editor.suggestion().map(|suggestion| suggestion.lighting(0));
+        config.wallpaper_lighting = if current {
+            self.config.wallpaper_lighting.clone()
+        } else {
+            editor.visible_palette().map(|suggestion| suggestion.lighting(0))
+        };
         if self.page == Page::Themes && self.appearance_pending.contains(&AppearanceControl::Tint) {
             config.appearance.widget_tint = self.appearance_draft.widget_tint;
         }
@@ -801,6 +806,10 @@ impl Settings {
         // gaps, desktop icons, the weather effect, and a ring on the part
         // the parts list points at.
         let looks = self.page == Page::DesktopProfiles;
+        let painting = looks && self.visual.open && !self.inspection_active()
+            && editor.studio.as_ref().is_some_and(|d| !d.reviewing && d.picking.is_none());
+        let paint = painting && !current;
+        let selected = self.visual.target;
         let highlight = editor
             .highlight
             .filter(|_| looks && !self.inspection_active());
@@ -994,7 +1003,7 @@ impl Settings {
                     continue;
                 }
                 let size = [geometry.size[0] * scale, geometry.size[1] * scale];
-                let sample = if widget == Widget::Clock {
+                let sample = if widget == Widget::Clock && !painting {
                     self.depth_preview
                         .image(current)
                         .map(|handle| {
@@ -1008,7 +1017,9 @@ impl Settings {
                 } else {
                     card(widget, size, &config, scale)
                 };
-                let sample: Element<'_, Message> = if own(super::home::widget_page(widget)) {
+                let sample: Element<'_, Message> = if paint {
+                    visual::pick_card(sample, widget, selected, accent, size)
+                } else if own(super::home::widget_page(widget)) {
                     button::custom(sample)
                         .class(super::home::hotspot(accent, 6.))
                         .id(cosmic::widget::Id::new(format!(
@@ -1069,7 +1080,7 @@ impl Settings {
             }
             let mut avoid = widget_areas.clone();
             avoid.extend(icon_area);
-            if looks
+            if looks && !painting
                 && (!self.previewing_starter_theme() || self.sample_windows)
                 && let Some((pair, area)) = looks::window_pair(
                     &preview,

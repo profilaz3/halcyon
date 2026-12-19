@@ -6,6 +6,7 @@ use crate::desktop::actions::override_for_widget;
 const OPACITY: &str = "/appearance/opacity";
 const CORNERS: &str = "/appearance/corner_radius";
 const OUTLINE: &str = "/appearance/border_opacity";
+const SHADOW: &str = "/appearance/widget_shadow";
 const SURFACE: &str = "/appearance/surface";
 
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -13,6 +14,7 @@ pub struct CardEdits {
     opacity: Option<u8>,
     corners: Option<u16>,
     outline: Option<u8>,
+    shadow: Option<desktop_theme::Shadow>,
     surface: Option<Option<desktop_theme::Surface>>,
 }
 
@@ -26,6 +28,7 @@ impl CardEdits {
                 .then_some(a.corner_radius),
             outline: (owns(OUTLINE) || old.is_some_and(|g| g.2 != a.border_opacity))
                 .then_some(a.border_opacity),
+            shadow: a.widget_shadow,
             surface: (owns(SURFACE) || old.is_some() && a.surface.is_some()).then_some(a.surface),
         }
     }
@@ -44,6 +47,7 @@ impl CardEdits {
         if let Some(v) = self.outline {
             a.border_opacity = v;
         }
+        a.widget_shadow = self.shadow;
         if let Some(v) = self.surface {
             a.surface = v;
         }
@@ -61,6 +65,7 @@ impl CardEdits {
             (OPACITY, own.opacity.map(Value::from)),
             (CORNERS, own.corners.map(Value::from)),
             (OUTLINE, own.outline.map(Value::from)),
+            (SHADOW, own.shadow.map(|v| json!(v))),
             (SURFACE, own.surface.map(|v| json!(v))),
             (assist, keep_assist.then_some(json!(a.contrast_assist))),
         ] {
@@ -71,7 +76,7 @@ impl CardEdits {
         Ok(())
     }
 
-    /// Explicit opt-in for just the four card fields. Leave contrast,
+    /// Explicit opt-in for the card fields. Leave contrast,
     /// personal fonts, optical effects and all native overrides in place.
     pub fn reset(style: &mut Value, family: Family) {
         let (opacity, corners, outline) = family.geometry();
@@ -84,6 +89,7 @@ impl CardEdits {
             (CORNERS, json!(corners)),
             (OUTLINE, json!(outline)),
             (SURFACE, Value::Null),
+            (SHADOW, Value::Null),
         ] {
             bits &= !override_for_widget(key);
             let _ = widget::put(style, key, Some(value));

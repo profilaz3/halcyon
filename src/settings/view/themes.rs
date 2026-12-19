@@ -200,6 +200,11 @@ impl Settings {
                 super::windows::store_pill(editor.store(), self.settings_accent()),
                 self.compare_button(&look),
                 create.into(),
+                button::suggested("Visual editor")
+                    .id("theme-visual-editor".into())
+                    .on_press_maybe((!editor.busy() && !self.native_busy && !resume && editor.writable())
+                        .then_some(Message::Visual(crate::settings::visual::Action::Open)))
+                    .into(),
             ])
             .align_y(Alignment::Center)
             .spacing(8)

@@ -70,16 +70,16 @@ pub(super) fn on_display(layout: &mut crate::layout_state::Snapshot, config: &Co
         });
     }
     if config.has_custom_positions() {
-        for card in crate::layout::fit::preview(layout, |w| config.widget_visible(w), &heights) {
-            if let Some(g) = layout
-                .widgets
-                .iter_mut()
-                .find(|g| g.key == card.widget.key())
-            {
+        let scene = crate::layout::fit::scene(layout, |w| config.widget_visible(w), &heights);
+        layout.widgets.retain_mut(|g| {
+            if let Some(card) = scene.iter().find(|card| card.widget.key() == g.key) {
                 g.position = card.at;
                 g.size = card.size;
+                true
+            } else {
+                Widget::parse(&g.key).is_none_or(|w| !config.widget_visible(w))
             }
-        }
+        });
     }
     if layout.output.is_some() {
         crate::settings::profiles::signature::Area::new(layout, [0.; 4]).preview(layout);
@@ -469,6 +469,35 @@ impl Settings {
 mod tests {
     use super::*;
     use crate::layout_state::{DisplayState, OutputFrame, Snapshot, WidgetGeometry};
+
+    #[test]
+    fn the_preview_moves_the_same_later_card_as_the_desktop() {
+        let mut config = Config::default();
+        config.enabled_widgets = vec!["clock".into(), "weather".into()];
+        config.widget_positions.insert("clock".into(), [0.4, 0.4]);
+        let widget = |key: &str| WidgetGeometry {
+            key: key.into(),
+            position: [400., 240.],
+            size: [300., 120.],
+            natural_size: None, natural_height: None, presence: None,
+        };
+        let mut layout = Snapshot {
+            estimated: false,
+            monitors: Default::default(),
+            widget_displays: Default::default(),
+            display: None,
+            screen: [1280., 860.],
+            widgets: vec![widget("weather"), widget("clock")],
+            output: None,
+        };
+        let expected = crate::layout::free_spot(
+            [400., 240.], [300., 120.], &[[400., 240., 300., 120.]], layout.screen,
+        ).unwrap();
+        on_display(&mut layout, &config);
+        assert_eq!(layout.widgets[1].position, [400., 240.]);
+        assert_eq!(layout.widgets[0].position, expected);
+        assert_ne!(layout.widgets[0].position, layout.widgets[1].position);
+    }
 
     #[test]
     fn an_output_origin_is_added_once_and_other_displays_stay_private() {

@@ -18,6 +18,7 @@ pub(super) enum Closes {
     ProjectApps,
     HomeEdit,
     StyleTrial,
+    VisualEditor,
 }
 
 impl Settings {
@@ -49,6 +50,9 @@ impl Settings {
             Some(Closes::Sidebar)
         } else if self.style_trial.is_some() {
             Some(Closes::StyleTrial)
+        } else if self.page == super::Page::DesktopProfiles && self.visual.open
+            && self.profiles.studio.as_ref().is_some_and(|d| !d.reviewing && d.picking.is_none()) {
+            Some(Closes::VisualEditor)
         } else if self.page == super::Page::Projects && self.project_command_input.is_some() {
             Some(Closes::ProjectCommand)
         } else if self.page == super::Page::Projects && self.project_apps.is_some() {
@@ -74,6 +78,7 @@ impl Settings {
             }
             Some(Closes::HomeEdit) => self.update_home(super::home_edit::Input::Close),
             Some(Closes::Sidebar) => self.handle(Message::CloseSidebarMenu),
+            Some(Closes::VisualEditor) => self.update_visual(super::visual::Action::Close),
             Some(Closes::StyleTrial) => self.handle(Message::CompareStyle(None)),
             Some(Closes::ProjectCommand) => self.handle(Message::CancelProjectCommand),
             Some(Closes::ProjectApps) => self.handle(Message::ProjectAppsBack),

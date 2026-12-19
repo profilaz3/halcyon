@@ -215,7 +215,33 @@ pub(crate) fn preview(
     visible: impl Fn(Widget) -> bool,
     group_heights: &BTreeMap<Widget, f32>,
 ) -> Vec<Card> {
-    let cards = PLACEMENT_ORDER
+    let cards = preview_cards(snapshot, visible);
+    side_stacks(cards, snapshot.screen, |w| group_heights.get(&w).copied()).unwrap_or_default()
+}
+
+/// Draw the same layout as the desktop. The placement editor only asks for
+/// the optional fit. A picture also needs the offsets ordinary placement
+/// chose for cards whose preferred locations are already taken.
+pub(crate) fn scene(
+    snapshot: &crate::layout_state::Snapshot,
+    visible: impl Fn(Widget) -> bool,
+    group_heights: &BTreeMap<Widget, f32>,
+) -> Vec<Card> {
+    let cards = preview_cards(snapshot, visible);
+    let screen = snapshot.screen;
+    if let Some(fitted) = side_stacks(cards.clone(), screen, |w| group_heights.get(&w).copied()) {
+        return fitted;
+    }
+    let mut placed = Vec::with_capacity(cards.len());
+    cards.into_iter().filter_map(|mut card| {
+        card.at = super::free_spot(card.at, card.size, &placed, screen)?;
+        placed.push([card.at[0], card.at[1], card.size[0], card.size[1]]);
+        Some(card)
+    }).collect()
+}
+
+fn preview_cards(snapshot: &crate::layout_state::Snapshot, visible: impl Fn(Widget) -> bool) -> Vec<Card> {
+    PLACEMENT_ORDER
         .into_iter()
         .filter(|w| visible(*w))
         .filter_map(|widget| {
@@ -226,8 +252,7 @@ pub(crate) fn preview(
                 size: g.size,
             })
         })
-        .collect();
-    side_stacks(cards, snapshot.screen, |w| group_heights.get(&w).copied()).unwrap_or_default()
+        .collect()
 }
 
 #[cfg(test)]

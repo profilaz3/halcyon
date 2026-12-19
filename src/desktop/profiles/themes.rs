@@ -33,6 +33,7 @@ pub const STYLE: &[&str] = &[
     "/appearance/contrast_assist",
     "/appearance/window_tone",
     "/appearance/widget_tint",
+    "/appearance/widget_shadow",
     "/glance/style",
     "/glance/opacity",
 ];

@@ -1312,6 +1312,9 @@ pub struct Appearance {
     pub opacity: u8,
     pub corner_radius: u16,
     pub border_opacity: u8,
+    /// None keeps the selected family’s edge treatment.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub widget_shadow: Option<crate::desktop_theme::Shadow>,
     /// Surface saturation, independent of the accent and window tone.
     #[serde(skip_serializing_if = "default_widget_tint")]
     pub widget_tint: u8,
@@ -1360,6 +1363,7 @@ impl Default for Appearance {
             opacity: 92,
             corner_radius: 24,
             border_opacity: 20,
+            widget_shadow: None,
             widget_tint: crate::desktop_theme::DEFAULT_TINT,
             contrast_assist: false,
             evening_warmth: false,

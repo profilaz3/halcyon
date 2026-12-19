@@ -216,6 +216,7 @@ pub static FIELDS: &[WidgetField] = &fields![
     "/appearance/contrast_assist", "Widget readability", Style, boolean;
     "/appearance/window_tone", "Window tone", Style, crate::desktop_theme::WindowTone::accepts;
     "/appearance/widget_tint", "Widget tint", Style, percent;
+    "/appearance/widget_shadow", "Widget shadow", Style, |v| serde_json::from_value::<Option<crate::desktop_theme::Shadow>>(v.clone()).is_ok();
     "/clock/format_24h", "Clock 24-hour time", Style, boolean;
     "/clock/show_date", "Clock date", Style, boolean;
     "/clock/alignment", "Clock alignment", Style, clock_alignment;

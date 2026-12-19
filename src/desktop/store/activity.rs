@@ -584,6 +584,7 @@ fn widget_setting(pointer: &str) -> Option<&'static str> {
         "/appearance/opacity" => "Widget opacity",
         "/appearance/corner_radius" => "Widget corners",
         "/appearance/border_opacity" => "Widget outline",
+        "/appearance/widget_shadow" => "Widget shadow",
         "/activity_island/messages" => "Phone messages",
         "/clock/format_24h" => "Clock format",
         "/clock/scale" => "Clock scale",
