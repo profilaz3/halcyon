@@ -8,7 +8,7 @@ pub(super) fn summary_line(
     color: Color,
 ) -> Element<'static, Message> {
     text::body(value.into())
-        .font(crate::widget_style::font())
+        .font(crate::widget_style::label_font(size))
         .size(size)
         .class(cosmic::theme::Text::Color(color))
         .wrapping(cosmic::iced::advanced::text::Wrapping::None)

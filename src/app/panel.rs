@@ -402,6 +402,7 @@ impl Cards {
         cfg.sidebar_slide = false;
     }
     pub(super) fn apply_config(&mut self, mut cfg: Config) -> Task<Message> {
+        cfg.wallpaper_lighting = self.config.wallpaper_lighting;
         if !cfg.workspace_identities.enabled {
             self.workspace_frame = Default::default();
         }

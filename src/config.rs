@@ -41,6 +41,9 @@ pub struct Config {
     pub desktop_palette: Option<Palette>,
     #[serde(skip)]
     pub theme_cache: std::cell::RefCell<Option<crate::desktop_theme::Cache>>,
+    /// A compact, in-memory observation of the active wallpaper.
+    #[serde(skip)]
+    pub wallpaper_lighting: Option<crate::desktop_theme::Lighting>,
     /// Snapshot shared by the desktop renderers, never stored in a look.
     #[serde(skip)]
     pub local_evening: bool,
@@ -153,6 +156,7 @@ impl Default for Config {
             saved: SavedChoices::default(),
             repaired: Vec::new(),
             theme_cache: Default::default(),
+            wallpaper_lighting: None,
             local_evening: false,
             location: None,
             widgets_visible: true,
@@ -365,6 +369,9 @@ impl Config {
         }
         if self.appearance.border_opacity > 50 {
             return Err("Card outlines must be between 0 and 50 percent".into());
+        }
+        if self.appearance.widget_tint > 100 {
+            return Err("Widget tint must be between 0 and 100 percent".into());
         }
         if self.glance.opacity > 100 {
             return Err("Glance panel opacity must be between 0 and 100 percent".into());
@@ -1295,6 +1302,9 @@ pub struct Appearance {
     pub opacity: u8,
     pub corner_radius: u16,
     pub border_opacity: u8,
+    /// Surface saturation, independent of the accent and window tone.
+    #[serde(skip_serializing_if = "default_widget_tint")]
+    pub widget_tint: u8,
     /// Opt-in: enough surface opacity for text over any wallpaper.
     pub contrast_assist: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -1325,6 +1335,9 @@ pub struct Appearance {
     )]
     pub window_tone: crate::desktop_theme::WindowTone,
 }
+fn default_widget_tint(value: &u8) -> bool {
+    *value == crate::desktop_theme::DEFAULT_TINT
+}
 impl Default for Appearance {
     fn default() -> Self {
         Self {
@@ -1337,6 +1350,7 @@ impl Default for Appearance {
             opacity: 92,
             corner_radius: 24,
             border_opacity: 20,
+            widget_tint: crate::desktop_theme::DEFAULT_TINT,
             contrast_assist: false,
             evening_warmth: false,
             pointer_highlight: false,

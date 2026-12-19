@@ -247,7 +247,7 @@ pub enum Message {
     DepthAnalysed(String, Result<(), crate::depth::analyse::Failure>),
     WallpaperColorsReady(
         u64,
-        Result<Option<crate::desktop::wallpaper::automatic::Prepared>, String>,
+        Result<crate::desktop::wallpaper::automatic::Observation, String>,
     ),
     WallpaperColorsApplied(Result<(), String>),
     Metrics(Result<(Sampler, Metrics), String>),
@@ -2774,7 +2774,7 @@ fn label<'a>(value: impl Into<String>, size: f32, color: Color) -> Element<'a, M
     text::body(value.into())
         .size(size.max(crate::widget_style::META))
         .line_height(1.25)
-        .font(crate::widget_style::font())
+        .font(crate::widget_style::label_font(size))
         .class(cosmic::theme::Text::Color(color))
         .into()
 }
@@ -3050,13 +3050,11 @@ fn padded_card_frame<'a>(
     // The pinned keyed column diffs card roots directly. Keep their root types
     // identical so switching between an agenda and a scroller reconciles state
     // through Tree::diff instead of reusing a different widget's state.
-    let edge = crate::widget_style::edge(p);
-    let radius = crate::widget_style::radius(appearance.corner_radius);
-    let background = crate::widget_style::background(p.background);
-    let material_border = crate::widget_style::border(Color {
-        a: f32::from(appearance.border_opacity.min(50)) / 100.,
-        ..p.accent
-    });
+    let class = crate::widget_style::card_class(
+        p,
+        crate::widget_style::radius(appearance.corner_radius),
+        f32::from(appearance.border_opacity.min(50)) / 100.,
+    );
     let content = container(
         column::with_children(vec![content])
             .width(Length::Fill)
@@ -3069,24 +3067,7 @@ fn padded_card_frame<'a>(
     .height(height)
     .padding(padding)
     .width(width)
-    .class(cosmic::theme::Container::custom(move |_| {
-        cosmic::iced::widget::container::Style {
-            text_color: Some(p.foreground),
-            icon_color: Some(p.foreground),
-            background: Some(background),
-            border: Border {
-                color: if p.background.a == 0. {
-                    Color::TRANSPARENT
-                } else {
-                    material_border
-                },
-                width: edge.0,
-                radius: radius.into(),
-            },
-            shadow: edge.1,
-            ..Default::default()
-        }
-    }))
+    .class(class)
     .into();
     crate::widget_style::surface(content, p)
 }
@@ -3154,6 +3135,9 @@ fn week_label(day: NaiveDate) -> String {
     }
 }
 fn bar<'a>(segments: &[(f32, Color)], p: Palette) -> Element<'a, Message> {
+    if let Some(finish) = crate::widget_style::finish() {
+        return devbox::marks::meter(segments, p, finish);
+    }
     let mut used = 0u16;
     let mut cells = vec![];
     for (fraction, color) in segments {

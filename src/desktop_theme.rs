@@ -4,7 +4,9 @@
 //! One seed color (the wallpaper's or the theme's own) gives every role its
 //! hue. Each role keeps its own lightness in OKLCH (see `tone`), so readable
 //! text and native accents keep the color instead of fading it to gray.
+mod finishes;
 pub mod tone;
+pub use finishes::{DEFAULT_TINT, Finish, Lighting};
 
 use crate::config::{Appearance, Config, Palette};
 use cosmic::iced::{
@@ -35,6 +37,15 @@ pub enum Family {
     TapeDeck,
     Porcelain,
     Blueprint,
+    Ink,
+    Mist,
+    Edge,
+    Orbit,
+    Aurora,
+    Signal,
+    Folio,
+    Soda,
+    Air,
 }
 
 /// What surrounds a card besides its border.
@@ -666,7 +677,7 @@ const BLUEPRINT: StyleSpec = StyleSpec {
 };
 
 impl Family {
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 27] = [
         Self::Soft,
         Self::Outline,
         Self::Paper,
@@ -685,6 +696,15 @@ impl Family {
         Self::TapeDeck,
         Self::Porcelain,
         Self::Blueprint,
+        Self::Ink,
+        Self::Mist,
+        Self::Edge,
+        Self::Orbit,
+        Self::Aurora,
+        Self::Signal,
+        Self::Folio,
+        Self::Soda,
+        Self::Air,
     ];
     pub fn spec(self) -> &'static StyleSpec {
         match self {
@@ -706,6 +726,15 @@ impl Family {
             Self::TapeDeck => &TAPE_DECK,
             Self::Porcelain => &PORCELAIN,
             Self::Blueprint => &BLUEPRINT,
+            Self::Ink => &finishes::INK,
+            Self::Mist => &finishes::MIST,
+            Self::Edge => &finishes::EDGE,
+            Self::Orbit => &finishes::ORBIT,
+            Self::Aurora => &finishes::AURORA,
+            Self::Signal => &finishes::SIGNAL,
+            Self::Folio => &finishes::FOLIO,
+            Self::Soda => &finishes::SODA,
+            Self::Air => &finishes::AIR,
         }
     }
     pub fn id(self) -> &'static str {
@@ -732,6 +761,15 @@ impl Family {
             Self::TapeDeck => "theme-tape-deck",
             Self::Porcelain => "theme-porcelain",
             Self::Blueprint => "theme-blueprint",
+            Self::Ink => "theme-ink",
+            Self::Mist => "theme-mist",
+            Self::Edge => "theme-edge",
+            Self::Orbit => "theme-orbit",
+            Self::Aurora => "theme-aurora",
+            Self::Signal => "theme-signal",
+            Self::Folio => "theme-folio",
+            Self::Soda => "theme-soda",
+            Self::Air => "theme-air",
         }
     }
     pub fn title(self) -> &'static str {
@@ -1060,6 +1098,7 @@ pub enum Surface {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Roles {
+    pub finish: Option<Finish>,
     /// Radius of the optional widget-only dark-glass decoration.
     pub dark_glass: Option<f32>,
     pub card: Palette,
@@ -1078,6 +1117,7 @@ pub struct Roles {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Cache {
     appearance: Appearance,
+    light: Option<Lighting>,
     roles: Roles,
 }
 fn rgb(c: [u8; 3]) -> Color {
@@ -1122,13 +1162,19 @@ fn readable(rgb: [u8; 3], bg: Color) -> Color {
     tone::color(tone::readable(rgb, bg, 4.6))
 }
 pub fn resolve(a: Appearance) -> Roles {
+    resolve_with_light(a, None)
+}
+fn resolve_with_light(a: Appearance, light: Option<Lighting>) -> Roles {
     let family = a.family.expect("shared theme selected");
     let spec = family.spec();
     let seed = a.accent.unwrap_or_else(|| family.accent());
     let tint = tone::lch(seed);
     // Light styles draw dark ink on a light sheet.
     let paper = spec.light;
-    let surface = tone::color(family.card_surface(seed));
+    let surface = tone::color(finishes::card_tint(
+        family.card_surface(seed),
+        a.widget_tint,
+    ));
     let foreground = tone::color(if paper {
         hued(tint, 0.30, 0.03)
     } else {
@@ -1136,7 +1182,7 @@ pub fn resolve(a: Appearance) -> Roles {
     });
     let muted = readable(
         if paper {
-            hued(tint, 0.47, 0.03)
+            hued(tint, if family == Family::Soda { 0.41 } else { 0.47 }, 0.03)
         } else {
             hued(tint, 0.80, 0.03)
         },
@@ -1160,7 +1206,11 @@ pub fn resolve(a: Appearance) -> Roles {
         background: Color { a: fill, ..surface },
         foreground,
         muted,
-        accent: readable(seed, surface),
+        accent: if family == Family::Soda {
+            tone::color(tone::readable(seed, surface, 6.1))
+        } else {
+            readable(seed, surface)
+        },
     };
     if a.contrast_assist {
         card = crate::widget_style::readable(card);
@@ -1212,6 +1262,7 @@ pub fn resolve(a: Appearance) -> Roles {
     let clock = spec.clock.font(font_installed);
     let bg = if transparent { wall_bg } else { surface };
     Roles {
+        finish: Finish::resolve(a, seed, light),
         dark_glass: (family == Family::DarkGlass && !transparent)
             .then_some(f32::from(a.corner_radius.min(32))),
         card,
@@ -1236,13 +1287,13 @@ impl Config {
         let appearance = self.moment_appearance();
         appearance.family?;
         let mut cache = self.theme_cache.borrow_mut();
-        if cache
-            .as_ref()
-            .is_none_or(|cached| cached.appearance != appearance)
-        {
+        if cache.as_ref().is_none_or(|cached| {
+            cached.appearance != appearance || cached.light != self.wallpaper_lighting
+        }) {
             *cache = Some(Cache {
                 appearance,
-                roles: resolve(appearance),
+                light: self.wallpaper_lighting,
+                roles: resolve_with_light(appearance, self.wallpaper_lighting),
             });
         }
         cache.as_ref().map(|c| {

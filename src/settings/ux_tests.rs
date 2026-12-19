@@ -1076,6 +1076,11 @@ fn review_r1_gallery_keyboard_actions_are_reachable() {
                 "fixture must have a ready preview: {:?}",
                 app.profiles.plan()
             );
+            // Exercise both the short row and the full catalog at each width.
+            // Dark glass and the other original choices live under Show all.
+            if matching {
+                let _ = app.update(Message::ToggleSection("appearance-all-styles"));
+            }
             let mut ui =
                 UserInterface::build(app.settings_view(), size, Cache::default(), &mut renderer);
             let mut reached = std::collections::BTreeSet::new();
@@ -1188,11 +1193,15 @@ fn review_r1_gallery_keyboard_actions_are_reachable() {
                     }
                 }
             }
-            // Styles are tiles on the page itself, and every choice applies on
-            // its own, so there is no browser or Apply. Saving, sharing and the
-            // matching wallpaper moved to Looks.
+            // Direct style tiles and the non-destructive comparison are
+            // separate keyboard actions. The active style stays in both rows.
+            assert!(
+                reached.iter().any(|m| m.starts_with("CompareStyle(Some(")),
+                "Compare styles must be reachable at {size:?}"
+            );
             for expected in [
-                r#"Profiles(Select(Preset("theme-dark-glass")))"#,
+                r#"Profiles(Select(Preset("theme-orbit")))"#,
+                r#"Profiles(Select(Preset("theme-soft")))"#,
                 r#"ToggleSection("appearance-all-styles")"#,
                 "Profiles(ThemeColors(true))",
                 "Profiles(ThemeColors(false))",
@@ -1202,6 +1211,16 @@ fn review_r1_gallery_keyboard_actions_are_reachable() {
                 if !reached.contains(expected) {
                     missing.push(format!("{size:?}: keyboard cannot activate {expected}"));
                 }
+            }
+            if matching {
+                let styles = crate::desktop_theme::Family::ALL
+                    .map(|f| format!(r#"Profiles(Select(Preset("{}")))"#, f.preset()));
+                missing.extend(
+                    styles
+                        .iter()
+                        .filter(|expected| !reached.contains(*expected))
+                        .map(|expected| format!("{size:?}: keyboard cannot activate {expected}")),
+                );
             }
             drop(ui);
             let _ = app.update(Message::Profiles(profiles::Message::ThemeWallpaper(

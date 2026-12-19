@@ -17,6 +17,7 @@ pub(super) enum Closes {
     ProjectCommand,
     ProjectApps,
     HomeEdit,
+    StyleTrial,
 }
 
 impl Settings {
@@ -46,6 +47,8 @@ impl Settings {
             Some(Closes::HomeEdit)
         } else if self.sidebar_menu.is_some() {
             Some(Closes::Sidebar)
+        } else if self.style_trial.is_some() {
+            Some(Closes::StyleTrial)
         } else if self.page == super::Page::Projects && self.project_command_input.is_some() {
             Some(Closes::ProjectCommand)
         } else if self.page == super::Page::Projects && self.project_apps.is_some() {
@@ -71,6 +74,7 @@ impl Settings {
             }
             Some(Closes::HomeEdit) => self.update_home(super::home_edit::Input::Close),
             Some(Closes::Sidebar) => self.handle(Message::CloseSidebarMenu),
+            Some(Closes::StyleTrial) => self.handle(Message::CompareStyle(None)),
             Some(Closes::ProjectCommand) => self.handle(Message::CancelProjectCommand),
             Some(Closes::ProjectApps) => self.handle(Message::ProjectAppsBack),
             None => Task::none(),

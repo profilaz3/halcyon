@@ -218,16 +218,29 @@ pub struct Prepared {
     widgets: WidgetPatch,
 }
 
-/// Read-only work for the existing Cards task executor. Only the currently
-/// acknowledged source is skipped, so overrides and Undo survive restart
-/// without suppressing a later return to an older wallpaper.
+#[derive(Clone, Debug, Default)]
+pub struct Observation {
+    pub change: Option<Prepared>,
+    pub lighting: Option<crate::desktop_theme::Lighting>,
+}
+
+#[cfg(test)]
 pub fn prepare(store: &DesktopStore) -> Result<Option<Prepared>, String> {
+    observe(store, None).map(|result| result.change)
+}
+
+/// Acknowledgement protects manual changes and Undo. A newly started
+/// renderer can still measure the light without reapplying any colors.
+pub fn observe(
+    store: &DesktopStore,
+    cached: Option<crate::desktop_theme::Lighting>,
+) -> Result<Observation, String> {
     let epoch = store.restore_epoch().map_err(|e| e.to_string())?;
     let (raw, config) = read_config(store)?;
     if !store.writable()
         || (!config.appearance.wallpaper_colors && config.appearance.family.is_none())
     {
-        return Ok(None);
+        return Ok(Observation::default());
     }
     if paused(store) {
         return Err("Automatic colors will continue when the current gesture finishes".into());
@@ -235,13 +248,28 @@ pub fn prepare(store: &DesktopStore) -> Result<Option<Prepared>, String> {
     let draft = WallpaperDraft::load(store).map_err(|error| error.to_string())?;
     let mut source = source(store, &draft);
     source.epoch = Some(epoch);
-    if store
+    let wants_light = config.appearance.wallpaper_colors
+        && config
+            .appearance
+            .family
+            .is_some_and(|family| family.picture().is_some());
+    let seen = store
         .palette_seen(epoch, source.stamp)
-        .map_err(|e| e.to_string())?
-    {
-        return Ok(None);
+        .map_err(|e| e.to_string())?;
+    if seen && (!wants_light || cached.is_some_and(|l| l.stamp == source.stamp)) {
+        return Ok(Observation {
+            lighting: cached,
+            change: None,
+        });
     }
     let suggestion = source.analyse()?;
+    let lighting = wants_light.then(|| suggestion.lighting(source.stamp));
+    if seen {
+        return Ok(Observation {
+            lighting,
+            change: None,
+        });
+    }
     let rgb = recommended_for(&suggestion, config.appearance.family).expect("analysis checked");
     let mut patch = if config.appearance.sync_colors && config.appearance.wallpaper_colors {
         let mut appearance = AppearanceDraft::load(store).map_err(|error| error.to_string())?;
@@ -297,11 +325,14 @@ pub fn prepare(store: &DesktopStore) -> Result<Option<Prepared>, String> {
         let original = widget::get(&raw, pointer);
         widgets.set(pointer, original.clone(), original)?;
     }
-    Ok(Some(Prepared {
-        source,
-        patch,
-        widgets,
-    }))
+    Ok(Observation {
+        lighting,
+        change: Some(Prepared {
+            source,
+            patch,
+            widgets,
+        }),
+    })
 }
 
 /// The UI has accepted the versioned result. Recheck picture metadata and

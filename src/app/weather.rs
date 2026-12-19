@@ -2,6 +2,7 @@
 //! drawing does not consult Config, the clock, a provider or another widget.
 use super::*;
 use crate::widget_presentation::{Context, Metrics};
+mod symbol;
 
 #[derive(Clone, Copy)]
 pub(super) struct Snapshot<'a> {
@@ -14,6 +15,7 @@ pub(super) struct Snapshot<'a> {
 struct Forecast {
     title: String,
     icon: &'static str,
+    code: Option<u32>,
     low: String,
     high: String,
     range: Option<(f64, f64)>,
@@ -36,6 +38,8 @@ enum Content {
     Unavailable,
     Reading {
         icon: &'static str,
+        code: u32,
+        day: bool,
         temperature: String,
         description: &'static str,
         summary: String,
@@ -138,6 +142,7 @@ impl Presentation {
                             day.format("%a %-d").to_string()
                         },
                         icon: data::weather_icon(*w.daily.weather_code.get(i).unwrap_or(&3), true),
+                        code: w.daily.weather_code.get(i).copied(),
                         condition: w
                             .daily
                             .weather_code
@@ -167,6 +172,8 @@ impl Presentation {
                 );
                 Content::Reading {
                     icon: data::weather_icon(w.current.weather_code, w.current.is_day != 0),
+                    code: w.current.weather_code,
+                    day: w.current.is_day != 0,
                     temperature: forecast_temperature_in(
                         config.weather,
                         Some(&w.current.temperature_2m),
@@ -237,6 +244,7 @@ impl Presentation {
             details,
             forecast,
             status,
+            ..
         } = &self.content
         else {
             let note = match self.content {
@@ -487,6 +495,8 @@ impl Presentation {
         match &self.content {
             Content::Reading {
                 icon,
+                code,
+                day,
                 temperature,
                 description,
                 summary,
@@ -511,13 +521,32 @@ impl Presentation {
                         .into(),
                 ])
                 .spacing(2);
+                let temp_size = if wide { 52. } else { 44. };
+                let image = crate::widget_style::finish()
+                    .and_then(|finish| {
+                        // Reserve real advances for the adjacent text, including a minus sign
+                        // and the widest condition. Never squeeze a reading for decoration.
+                        let available = size[0] - 2. * f32::from(crate::widget_style::PADDING);
+                        let budget =
+                            if wide {
+                                (available - 18.) * 0.4 - 8.
+                            } else {
+                                let needed = super::clock::measure(
+                                    summary,
+                                    crate::widget_style::SECONDARY,
+                                    self.font,
+                                )
+                                .max(super::clock::measure(description, 14., self.font));
+                                available - needed - 20.
+                            };
+                        let width =
+                            budget - super::clock::measure(temperature, temp_size, self.font);
+                        symbol::view(*code, *day, finish, p, width, if wide { 64. } else { 54. })
+                    })
+                    .unwrap_or_else(|| self.label(*icon, if wide { 40. } else { 32. }, p.accent));
                 let reading = row::with_children(vec![
-                    self.label(*icon, if wide { 40. } else { 32. }, p.accent),
-                    self.label(
-                        temperature.clone(),
-                        if wide { 52. } else { 44. },
-                        p.foreground,
-                    ),
+                    image,
+                    self.label(temperature.clone(), temp_size, p.foreground),
                 ])
                 .spacing(8)
                 .align_y(Alignment::Center);
@@ -582,7 +611,18 @@ impl Presentation {
                         .map(|day| {
                             let mut lines = vec![
                                 row::with_children(vec![
-                                    self.label(day.icon, 16., p.accent),
+                                    day.code
+                                        .and_then(|code| {
+                                            symbol::view(
+                                                code,
+                                                true,
+                                                crate::widget_style::finish()?,
+                                                p,
+                                                17.,
+                                                17.,
+                                            )
+                                        })
+                                        .unwrap_or_else(|| self.label(day.icon, 16., p.accent)),
                                     self.label(
                                         day.title.clone(),
                                         crate::widget_style::SECONDARY,

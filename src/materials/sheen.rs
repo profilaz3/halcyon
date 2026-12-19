@@ -10,10 +10,19 @@ pub fn sheen<'a, Message: 'a>(
     animate: bool,
     highlight: Option<(cosmic::iced::Color, f32)>,
 ) -> Element<'a, Message> {
+    painted(content, animate, highlight, None)
+}
+pub fn painted<'a, Message: 'a>(
+    content: Element<'a, Message>,
+    animate: bool,
+    highlight: Option<(cosmic::iced::Color, f32)>,
+    frame: Option<super::wallpaper::Frame>,
+) -> Element<'a, Message> {
     Element::new(Sheen {
         content,
         animate,
         highlight,
+        frame,
         glass: None,
         album: None,
         backing: None,
@@ -31,6 +40,7 @@ pub fn dark_glass<'a, Message: 'a>(
         content,
         animate: false,
         highlight: highlight.then_some((accent, radius)),
+        frame: None,
         backing: (backing > 0.).then_some((radius, backing)),
         album: None,
         glass: Some(
@@ -52,6 +62,7 @@ pub fn album_light<'a, M: 'a>(
         content,
         animate: false,
         backing: None,
+        frame: None,
         highlight: None,
         album: Some((program.artwork_id.clone(), program.spread, program.radius)),
         glass: Some(cosmic::iced::widget::shader(program).into()),
@@ -59,6 +70,7 @@ pub fn album_light<'a, M: 'a>(
 }
 struct Sheen<'a, Message> {
     content: Element<'a, Message>,
+    frame: Option<super::wallpaper::Frame>,
     animate: bool,
     highlight: Option<(cosmic::iced::Color, f32)>,
     glass: Option<Element<'a, Message>>,
@@ -84,6 +96,7 @@ impl Operation for FindArtwork<'_> {
 }
 #[derive(Default)]
 struct State {
+    paint: super::wallpaper::Cache,
     hover: bool,
     pointer: Option<Point>,
     software_mask: std::cell::RefCell<Option<([f32; 3], cosmic::iced::advanced::svg::Handle)>>,
@@ -251,6 +264,16 @@ impl<Message> Widget<Message, Theme, Renderer> for Sheen<'_, Message> {
         viewport: &Rectangle,
     ) {
         // Decoration is behind the card and its fully opaque text and controls.
+        if let Some(frame) = self.frame
+            && !theme.cosmic().is_high_contrast
+        {
+            frame.draw(
+                renderer,
+                layout.bounds(),
+                viewport,
+                &tree.state.downcast_ref::<State>().paint,
+            );
+        }
         if let Some((_, spread, radius)) = &self.album
             && matches!(renderer, Renderer::Secondary(_))
         {
@@ -296,7 +319,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Sheen<'_, Message> {
                 &tree.children[0], renderer, theme, style, layout, cursor, viewport,
             );
         };
-        if self.backing.is_some() {
+        if self.backing.is_some() || self.frame.is_some() {
             // Keep the backing below every foreground quad, image and text run.
             // The native renderer batches each primitive type within a layer.
             use cosmic::iced::advanced::Renderer as _;

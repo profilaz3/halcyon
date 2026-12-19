@@ -133,6 +133,9 @@ pub(super) fn look_image(id: &str) -> Option<cosmic::widget::image::Handle> {
 pub(in crate::settings) fn bundled_handle(name: &str) -> Option<cosmic::widget::image::Handle> {
     images::bundled(name)
 }
+pub(super) fn comparison_image(name: &str) -> Option<cosmic::widget::image::Handle> {
+    images::comparison(name)
+}
 
 /// Resolve the native Light or Dark bar variant for a self-contained look
 /// illustration. Keep the saved variant so COSMIC also selects the right
@@ -728,6 +731,10 @@ impl Settings {
             .config
             .clone()
             .unwrap_or_else(|| self.config.clone());
+        config.wallpaper_lighting = editor.suggestion().map(|suggestion| suggestion.lighting(0));
+        if self.page == Page::Themes && self.appearance_pending.contains(&AppearanceControl::Tint) {
+            config.appearance.widget_tint = self.appearance_draft.widget_tint;
+        }
         // Wallpaper polarity is derived state, not a style choice. Only
         // project a bundled candidate's known polarity when that wallpaper
         // is actually in the plan; excluded/missing backgrounds keep current

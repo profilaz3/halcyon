@@ -71,7 +71,21 @@ fn theme_style(config: &Config) -> Option<&'static str> {
         Some(Family::Pastel) => "pastel",
         Some(Family::Bauhaus) => "bauhaus",
         // The current report schema has no category for these styles.
-        Some(Family::MicaSlate | Family::TapeDeck | Family::Porcelain | Family::Blueprint) => {
+        Some(
+            Family::MicaSlate
+            | Family::TapeDeck
+            | Family::Porcelain
+            | Family::Blueprint
+            | Family::Ink
+            | Family::Mist
+            | Family::Edge
+            | Family::Orbit
+            | Family::Aurora
+            | Family::Signal
+            | Family::Folio
+            | Family::Soda
+            | Family::Air,
+        ) => {
             return None;
         }
     })

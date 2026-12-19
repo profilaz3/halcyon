@@ -42,7 +42,7 @@ The [V1 widget guide](WIDGETS.md) covers first use, shortcuts and local data.
 | 09 | **Clipboard**. Opt-in, local recent text, links and images with copy, remove, pause and clear. Exclude sensitive formats, bound retention and hide previews while locked. Explain unsupported sessions. | Reviewed |
 | 10 | **Countdown**. Choose a dated event, see remaining time and a clear ending. Handle local dates, time changes and editing. Avoid a per-second timer for distant dates. | Reviewed |
 | 11 | **Habits**. Check off today's small list, see a readable streak and undo a mistaken tap. Keep history local and handle midnight and missed days. | Reviewed |
-| 12 | **Living themes**. Extend existing album light, glass and schedules with optional wallpaper accents, evening warmth, subtle pointer highlights and coordinated displays. Preserve contrast, manual choices and a quiet idle desktop. | Reviewed |
+| 12 | **Living themes**. Compare 27 styles on the current or suggested wallpaper. Tune tint independently of opacity, keep custom card settings or use style defaults, and undo one combined change. Preserve contrast, manual choices, optional evening warmth and a quiet idle desktop. | Reviewed |
 | 13 | **Workspace identities**. Associate a layout and look with a workspace. Switch without overwriting the previous setup, recover on reconnect and provide a simple off switch. Test Work, Personal and a widget-free Gaming space. | Reviewed |
 | 14 | **Release check**. Repeat setup, recovery and upgrade checks below. Verify hidden widgets stop work, accessibility, performance, compatibility and package builds. Record outstanding issues before recommending release. | Local checks passed. Physical and distribution checks pending |
 
@@ -69,6 +69,9 @@ widgets or require anyone to install a Halcyon integration for progress.
 - **00, after the Shelf and stack update.** Removing temporary builds
   and duplicate test captures recovered 7.37 GB, leaving 23.0 GB free.
   Retained the optimized executable, shared dependencies and evidence.
+- **00, after wallpaper styles.** Clearing release intermediates, obsolete
+  debug builds and duplicate captures recovered 7.33 GB, leaving 29.19 GB
+  free. Kept the installed build, shared dependencies and final captures.
 - **01, 03.** `abe7c068d` and `2c7e145b7`. Standard and Together passed
   diagonal travel, interrupted hover, click to stay open, outside dismissal
   and 15 rapid chooser/Escape cycles each. A stable popup surface fixed
@@ -127,6 +130,16 @@ widgets or require anyone to install a Halcyon integration for progress.
   18 palettes, four accents, three opacity levels, contrast, reduced
   motion and per-widget glass. Evening warmth follows Day and Night,
   otherwise 19:00–07:00 local time. No new timer in the traced scenarios.
+- **12, wallpaper styles.** [Widget tint and picture choices](adr/0028-wallpaper-styles.md).
+  Ink, Mist, Edge, Orbit, Aurora, Signal, Folio Print, Soda and Air join
+  the original 18 styles. 287 focused checks passed, including the two
+  render exports, keyboard access to all styles and comparison windows
+  from 640 × 540 to 1180 × 965. In isolated COSMIC sessions, Signal kept
+  the wallpaper and layout. Aurora followed Night → Sunwake → Treeline
+  at 79% tint with Settings closed. On the installed build, Undo restored
+  the three wallpaper files and custom Dark glass cards. Quick changes
+  preserved the layout and card settings. Orbit shows each GPU separately,
+  including memory capacities below 1 GB.
 - **13.** [Workspace identities](adr/0023-workspace-identities.md). 27
   checks plus Work → Personal → empty Gaming → Work on nested COSMIC.
   Returning preserved the file. Turning identities off restored the base.

@@ -1223,54 +1223,20 @@ impl Cards {
         } else {
             24.
         };
-        let edge = crate::widget_style::edge(Palette {
+        let p = Palette {
             background: Color {
                 a: if panel { opacity } else { 0. },
                 ..p.background
             },
             ..p
-        });
-        let background = crate::widget_style::background(Color {
-            a: opacity,
-            ..p.background
-        });
-        let material_border = crate::widget_style::border(Color {
-            a: outline,
-            ..p.accent
-        });
+        };
         let content = container(column::with_children(vec![content]).width(Length::Fill))
             .padding(padding)
             .width(width)
             .height(height)
-            .class(cosmic::theme::Container::custom(move |_| {
-                cosmic::iced::widget::container::Style {
-                    text_color: Some(p.foreground),
-                    icon_color: Some(p.foreground),
-                    background: panel.then_some(background),
-                    border: Border {
-                        color: if panel {
-                            material_border
-                        } else {
-                            Color::TRANSPARENT
-                        },
-                        width: if panel { edge.0 } else { 0. },
-                        radius: radius.into(),
-                    },
-                    shadow: edge.1,
-                    ..Default::default()
-                }
-            }))
+            .class(crate::widget_style::card_class(p, radius, outline))
             .into();
-        crate::widget_style::surface(
-            content,
-            Palette {
-                background: Color {
-                    a: if panel { opacity } else { 0. },
-                    ..p.background
-                },
-                ..p
-            },
-        )
+        crate::widget_style::surface(content, p)
     }
 }
 

@@ -230,6 +230,7 @@ impl Settings {
                     "appearance",
                     match control {
                         AppearanceControl::Opacity => "opacity",
+                        AppearanceControl::Tint => "widget_tint",
                         AppearanceControl::Corners => "corner_radius",
                         AppearanceControl::Border => "border_opacity",
                     },

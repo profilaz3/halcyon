@@ -26,6 +26,10 @@ Start with the [violet wing desktop](docs/screenshots/README.md#one-theme-two-pa
 
 Choose **Match cover** for the pictured widgets, dock and panel. **Keep my layout** changes the finish while leaving everything in place. Compare with your desktop before applying, then use **Undo** if you change your mind.
 
+Open **Appearance → Edit theme → Compare styles** to preview all 27 widget styles with **My wallpaper**, choose a suggested pairing, or pick one picture to use across styles. Try Orbit for a watch dial and monitor gauges, Signal for an LED display, or Air for open lettering over the picture.
+
+Choose **Wallpaper** under **Accent** to follow picture changes. **Tint** adjusts how much color shows through on widgets. If you have customized your cards, **Keep mine** retains their background, opacity, corners and outline. **Style defaults** uses the design's own settings. Apply once to save these choices together. **Undo** restores the previous look.
+
 [Browse the theme gallery](docs/screenshots/README.md) · [See the first launch](docs/screenshots/090/themes.png) · [See Treeline with Files open](docs/screenshots/presets/treeline-files.png)
 
 ## 2. Widget design and placement

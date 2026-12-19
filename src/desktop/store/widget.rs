@@ -215,6 +215,7 @@ pub static FIELDS: &[WidgetField] = &fields![
     "/appearance/border_opacity", "Card outlines", Style, card_outline;
     "/appearance/contrast_assist", "Widget readability", Style, boolean;
     "/appearance/window_tone", "Window tone", Style, crate::desktop_theme::WindowTone::accepts;
+    "/appearance/widget_tint", "Widget tint", Style, percent;
     "/clock/format_24h", "Clock 24-hour time", Style, boolean;
     "/clock/show_date", "Clock date", Style, boolean;
     "/clock/alignment", "Clock alignment", Style, clock_alignment;

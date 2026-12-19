@@ -10,6 +10,8 @@ use crate::desktop::{
 };
 use crate::desktop_theme::{self, Family};
 use serde_json::{Value, json};
+mod cards;
+pub use cards::CardEdits;
 
 /// The stable library ID of the appearance retained before the first theme.
 pub const BEFORE_THEMES: &str = "before-themes";
@@ -30,6 +32,7 @@ pub const STYLE: &[&str] = &[
     "/appearance/border_opacity",
     "/appearance/contrast_assist",
     "/appearance/window_tone",
+    "/appearance/widget_tint",
     "/glance/style",
     "/glance/opacity",
 ];
@@ -334,6 +337,9 @@ pub fn style_choices() -> Vec<(String, String)> {
 /// The style `wanted` names, by name without regard to case or by id.
 pub fn find_style(wanted: &str) -> Result<String, String> {
     let wanted = wanted.trim();
+    if let Some(family) = Family::parse(&wanted.to_ascii_lowercase()) {
+        return Ok(family.preset().into());
+    }
     style_choices()
         .into_iter()
         .find(|(id, name)| name.eq_ignore_ascii_case(wanted) || id == wanted)
@@ -675,36 +681,7 @@ pub fn preserve_custom(
         }
     }
     let a = config.appearance;
-    let (opacity, corners, border) = previous.geometry();
-    if let Some(style) = &mut next.widget_style {
-        for (pointer, value, differs) in [
-            ("/appearance/surface", json!(a.surface), a.surface.is_some()),
-            (
-                "/appearance/opacity",
-                json!(a.opacity),
-                a.opacity != opacity,
-            ),
-            (
-                "/appearance/corner_radius",
-                json!(a.corner_radius),
-                a.corner_radius != corners,
-            ),
-            (
-                "/appearance/border_opacity",
-                json!(a.border_opacity),
-                a.border_opacity != border,
-            ),
-            (
-                "/appearance/contrast_assist",
-                json!(a.contrast_assist),
-                a.contrast_assist,
-            ),
-        ] {
-            if differs || a.overrides & crate::desktop::actions::override_for_widget(pointer) != 0 {
-                widget::put(style, pointer, Some(value)).map_err(ProfileError::Invalid)?;
-            }
-        }
-    }
+    CardEdits::keep(a, next)?;
     // Keep native color overrides on their original variants. Exact capture
     // values and hex family roles must be compared as colors, not syntax.
     if let (Some(current), Some(target)) = (&captured.appearance, &mut next.appearance) {
@@ -803,19 +780,7 @@ fn preserve_explicit(
             keep!(background, 4);
         }
     }
-    if let Some(style) = &mut next.widget_style {
-        for (pointer, value) in [
-            ("/appearance/opacity", json!(a.opacity)),
-            ("/appearance/corner_radius", json!(a.corner_radius)),
-            ("/appearance/border_opacity", json!(a.border_opacity)),
-            ("/appearance/surface", json!(a.surface)),
-            ("/appearance/contrast_assist", json!(a.contrast_assist)),
-        ] {
-            if a.overrides & crate::desktop::actions::override_for_widget(pointer) != 0 {
-                widget::put(style, pointer, Some(value)).map_err(ProfileError::Invalid)?;
-            }
-        }
-    }
+    CardEdits::keep(a, next)?;
     if let (Some(current), Some(target)) = (&current.appearance, &mut next.appearance) {
         for variant in ThemeVariant::ALL {
             let target = match variant {
@@ -952,7 +917,19 @@ pub fn applied_named(a: &Appearance) -> Option<&'static Preset> {
             && number("border_opacity") == Some(u64::from(a.border_opacity))
     })
 }
+pub fn picture(name: &str) -> WallpaperLook {
+    WallpaperLook {
+        background: Some(BackgroundLook {
+            source: Some(SourceLook::Bundled(name.into())),
+            ..Default::default()
+        }),
+        ..Default::default()
+    }
+}
 pub fn matching(family: Family) -> WallpaperLook {
+    if let Some(name) = family.picture() {
+        return picture(name);
+    }
     let (a, b) = family.wallpaper();
     let rgb = |[r, g, b]: [u8; 3]| Rgb::Hex(format!("#{r:02x}{g:02x}{b:02x}"));
     WallpaperLook {

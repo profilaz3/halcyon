@@ -725,6 +725,7 @@ impl ServiceState {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AppearanceControl {
     Opacity,
+    Tint,
     Corners,
     Border,
 }
@@ -979,6 +980,7 @@ pub enum Message {
     WidgetColorSource(crate::config::ColorSource),
     DesktopPaletteChanged,
     AppearanceValue(AppearanceControl, u16),
+    CompareStyle(Option<profiles::trial::Trial>),
     AppearancePreview(Widget),
     MaterialTarget(crate::materials::Target),
     MaterialChoose(Option<crate::materials::Kind>),
@@ -1241,6 +1243,7 @@ pub struct Settings {
     /// A style or color choice on Appearance waits to be applied: it is
     /// committed as soon as its plan is ready (instant apply, Undo after).
     theme_instant: bool,
+    style_trial: Option<profiles::trial::Trial>,
     /// A wallpaper choice waiting to apply itself, like `theme_instant`.
     wallpaper_instant: bool,
     /// Families the renderer can draw, read when a font list first opens.
@@ -1577,6 +1580,7 @@ impl cosmic::Application for Settings {
             font_page: 0,
             font_loading: false,
             theme_instant: false,
+            style_trial: None,
             wallpaper_instant: false,
             font_catalog: None,
             #[cfg(test)]
@@ -2875,6 +2879,7 @@ fn instant_theme_edit(edit: &profiles::Message) -> bool {
     matches!(
         edit,
         Edit::Select(_)
+            | Edit::UseTrial(_)
             | Edit::ThemeColors(_)
             | Edit::ThemeAccent(_)
             | Edit::ThemeCustom(None)
@@ -3781,6 +3786,12 @@ impl Settings {
                 }
             }
             Message::IconPacks(message) => return self.update_icon_packs(message),
+            Message::CompareStyle(trial) => {
+                if self.page == Page::Themes {
+                    self.style_trial = trial;
+                }
+                return Task::none();
+            }
             Message::Profiles(message) => return self.update_profiles(message),
             Message::LaunchWorkspace(edit) => return self.workspace_edit(edit),
             // The note card's "Write a note" puts the cursor in the editor
@@ -4351,6 +4362,7 @@ impl Settings {
                 return self.handle(Message::Page(Page::Themes));
             }
             Message::Page(page) => {
+                self.style_trial = None;
                 self.focus_first_city = false;
                 let reveal_widgets = page == Page::Widgets;
                 // The old Day and night style page opens Time of day ready
@@ -5232,6 +5244,9 @@ impl Settings {
                 }
                 match control {
                     AppearanceControl::Opacity => self.appearance_draft.opacity = value as u8,
+                    AppearanceControl::Tint => {
+                        self.appearance_draft.widget_tint = value.min(100) as u8
+                    }
                     AppearanceControl::Corners => self.appearance_draft.corner_radius = value,
                     AppearanceControl::Border => self.appearance_draft.border_opacity = value as u8,
                 }
@@ -6271,6 +6286,13 @@ impl Settings {
     }
     fn update_profiles(&mut self, message: profiles::Message) -> Task<Message> {
         use profiles::Message as Edit;
+        if let Edit::UseTrial(trial) = &message {
+            if self.page != Page::Themes || self.style_trial != Some(*trial) {
+                self.theme_instant = false;
+                return Task::none();
+            }
+            self.style_trial = None;
+        }
         if matches!(message, Edit::WindowTone(_)) {
             self.window_tone_drag = None;
         }
@@ -7029,6 +7051,9 @@ impl Settings {
             for control in pending {
                 let (key, value) = match control {
                     AppearanceControl::Opacity => ("opacity", json!(self.appearance_draft.opacity)),
+                    AppearanceControl::Tint => {
+                        ("widget_tint", json!(self.appearance_draft.widget_tint))
+                    }
                     AppearanceControl::Corners => {
                         ("corner_radius", json!(self.appearance_draft.corner_radius))
                     }

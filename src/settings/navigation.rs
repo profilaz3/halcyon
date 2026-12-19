@@ -703,6 +703,26 @@ const SEARCH: &[SearchHit] = &[
         .open(SearchOpen::Styles).at("preset-theme-porcelain"),
     hit(Page::Themes, "Blueprint", "drafting cyan square ink blue style", false)
         .open(SearchOpen::Styles).at("preset-theme-blueprint"),
+    hit(Page::Themes, "Ink", "deep ink, lit from one side style", false)
+        .open(SearchOpen::Styles).at("preset-theme-ink"),
+    hit(Page::Themes, "Mist", "pearl highlights on pale glass style", false)
+        .open(SearchOpen::Styles).at("preset-theme-mist"),
+    hit(Page::Themes, "Edge", "fine color around graphite style", false)
+        .open(SearchOpen::Styles).at("preset-theme-edge"),
+    hit(Page::Themes, "Orbit", "a watch dial and ring gauges style", false)
+        .open(SearchOpen::Styles).at("preset-theme-orbit"),
+    hit(Page::Themes, "Aurora", "two tones of luminous glass style", false)
+        .open(SearchOpen::Styles).at("preset-theme-aurora"),
+    hit(Page::Themes, "Signal", "led clock and segmented meters style", false)
+        .open(SearchOpen::Styles).at("preset-theme-signal"),
+    hit(Page::Themes, "Folio Print", "warm paper and printed ink style", false)
+        .open(SearchOpen::Styles).at("preset-theme-folio"),
+    hit(Page::Themes, "Soda", "candy colors and bold outlines style", false)
+        .open(SearchOpen::Styles).at("preset-theme-soda"),
+    hit(Page::Themes, "Air", "open type over the wallpaper style", false)
+        .open(SearchOpen::Styles).at("preset-theme-air"),
+    hit(Page::Themes, "Compare styles", "widget tint wallpaper themes preview", false)
+        .at("compare-styles"),
     ACCENT_COLOR,
     KEEP_WALLPAPER_COLOR,
     hit(

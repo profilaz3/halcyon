@@ -1431,6 +1431,7 @@ impl Cards {
         match result {
             Ok(mut config) => {
                 self.layout_editor.error = None;
+                config.wallpaper_lighting = self.config.wallpaper_lighting;
                 if !self.system_animations {
                     Self::still(&mut config);
                 }
@@ -1744,6 +1745,7 @@ impl Cards {
             }
         }) {
             Ok(mut config) => {
+                config.wallpaper_lighting = self.config.wallpaper_lighting;
                 if !self.system_animations {
                     Self::still(&mut config);
                 }

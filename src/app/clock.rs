@@ -9,6 +9,7 @@ mod analog;
 mod faces;
 #[cfg(test)]
 mod foundation_tests;
+mod styled;
 
 #[cfg(test)]
 fn supported_font(mut font: Font) -> Font {
@@ -55,18 +56,30 @@ impl Presentation {
     pub fn new(config: &Config) -> Self {
         let _card = crate::widget_style::for_card(Widget::Clock);
         let has_finish = config.rain.finishes.local.contains_key(&Widget::Clock);
-        let palette = if has_finish { config.palette() } else { config.wallpaper_palette() };
-        Self::project(config, palette, false, BACKDROP.get(), has_finish.then_some(palette.background))
+        let palette = if has_finish {
+            config.palette()
+        } else {
+            config.wallpaper_palette()
+        };
+        Self::project(
+            config,
+            palette,
+            true,
+            false,
+            BACKDROP.get(),
+            has_finish.then_some(palette.background),
+        )
     }
     pub fn part(config: &Config, palette: Palette) -> Self {
-        Self::project(config, palette, false, None, None)
+        Self::project(config, palette, false, false, None, None)
     }
     pub fn grouped(config: &Config, palette: Palette) -> Self {
-        Self::project(config, palette, true, None, None)
+        Self::project(config, palette, false, true, None, None)
     }
     fn project(
         config: &Config,
         palette: Palette,
+        standalone: bool,
         grouped: bool,
         backdrop: Option<f32>,
         finish_backing: Option<Color>,
@@ -78,7 +91,11 @@ impl Presentation {
                 config.glance.clock_font.as_deref(),
             )
         });
-        let mut style = crate::widget_style::presentation(config, palette, true);
+        let mut style = if standalone {
+            crate::widget_style::presentation(config, palette, true)
+        } else {
+            crate::widget_style::clock_part(config, palette)
+        };
         if let Some(backing) = finish_backing {
             // The wallpaper renderer adds the optical edges. Give a formerly
             // text-only clock the same translucent backing as the other cards.
@@ -651,6 +668,9 @@ impl Frame {
         [top, top + face]
     }
     pub fn view(self) -> Element<'static, Message> {
+        self.view_with_face(None)
+    }
+    fn view_with_face(self, face: Option<Element<'static, Message>>) -> Element<'static, Message> {
         let Self {
             presentation,
             reading,
@@ -665,7 +685,8 @@ impl Frame {
             padding,
             gap,
         } = geometry;
-        let mut content = vec![presentation.face(reading, width, font_size)];
+        let mut content =
+            vec![face.unwrap_or_else(|| presentation.face(reading, width, font_size))];
         if presentation.preferences.show_date && !presentation.carries_date() {
             content.push(
                 container(clock_label(
@@ -734,7 +755,17 @@ pub(super) fn view_context(
             size,
         );
     }
-    Presentation::new(config).frame(now, size).view()
+    let frame = Presentation::new(config).frame(now, size);
+    if config
+        .moment_appearance()
+        .family
+        .is_some_and(|f| f.picture().is_some())
+    {
+        let _card = crate::widget_style::for_card(Widget::Clock);
+        let _style = crate::widget_style::scope(config);
+        return styled::view(config, frame, now.date());
+    }
+    frame.view()
 }
 
 /// The share of a Clock page tile's height a dial fills.

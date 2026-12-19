@@ -295,6 +295,28 @@ pub fn font() -> Font {
     );
     with_family(theme, FAMILIES.get().body)
 }
+/// A card's heading uses the same family as its labels unless the style
+/// calls for a display face. Measurement and ink stay with the widget.
+pub fn label_font(size: f32) -> Font {
+    use crate::desktop_theme::Family;
+    use cosmic::iced::font::Weight;
+    let body = font();
+    if size != TITLE || FAMILIES.get().body.is_some() {
+        return body;
+    }
+    match finish().map(|f| f.family) {
+        Some(Family::Folio) => CONTEXT.get().map_or(body, |r| r.clock),
+        Some(Family::Soda | Family::Signal) => Font {
+            weight: Weight::Bold,
+            ..body
+        },
+        Some(_) => Font {
+            weight: Weight::Semibold,
+            ..body
+        },
+        None => body,
+    }
+}
 pub fn clock_font() -> Font {
     let theme = CONTEXT.get().map_or_else(
         || default_font(cosmic::iced::font::Weight::Light),
@@ -323,14 +345,40 @@ pub fn presentation(
     palette: Palette,
     clock: bool,
 ) -> resolver::Style {
+    resolve(
+        config,
+        palette,
+        clock,
+        clock && config.recipes.clock.is_none(),
+    )
+}
+/// A date/time part belongs to its enclosing surface, even when the
+/// standalone clock would inherit a filled background from the style.
+pub fn clock_part(config: &crate::config::Config, palette: Palette) -> resolver::Style {
+    resolve(config, palette, true, false)
+}
+fn resolve(
+    config: &crate::config::Config,
+    palette: Palette,
+    clock: bool,
+    standalone: bool,
+) -> resolver::Style {
     use resolver::{ClockFace, ClockSurface, Constraints, Layers, Patch, Surface, Values};
     let effective = config.moment_clock();
-    let palette = if clock && effective.surface == Some(ClockSurface::Panel) {
+    let styled_clock = standalone
+        && effective.surface.is_none()
+        && !effective.depth
+        && config
+            .moment_appearance()
+            .family
+            .is_some_and(|f| f.picture().is_some())
+        && !config.transparent_widgets();
+    let palette = if styled_clock || (clock && effective.surface == Some(ClockSurface::Panel)) {
         config.palette()
     } else {
         palette
     };
-    let surface = if clock || palette.background.a == 0. {
+    let surface = if (clock && !styled_clock) || palette.background.a == 0. {
         Surface::None
     } else {
         Surface::Solid(palette.background)
@@ -346,7 +394,7 @@ pub fn presentation(
             .get()
             .and_then(|g| g.radius)
             .map_or(config.appearance.corner_radius, u16::from),
-        padding: if clock { 4 } else { PADDING },
+        padding: if clock && !styled_clock { 4 } else { PADDING },
         gap: 8,
         motion: config.material_motion,
         clock_face: ClockFace::Digital,
@@ -715,6 +763,64 @@ mod font_tests {
 }
 
 /// Capture while the widget's lexical style scope is active.
+pub(crate) fn finish() -> Option<crate::desktop_theme::Finish> {
+    if GLASS.get().is_some() || MATERIAL.get().is_some() || ASSIST.get() {
+        return None;
+    }
+    CONTEXT.get()?.finish
+}
+
+fn paint(p: Palette) -> Option<crate::materials::wallpaper::Frame> {
+    let mut finish = finish()?;
+    if p.background.a == 0. && finish.family != crate::desktop_theme::Family::Air {
+        return None;
+    }
+    finish.radius = radius(finish.radius as u16);
+    let widget = match CARD.get() {
+        Some(CardFinish::Widget(widget)) => Some(widget),
+        _ => None,
+    };
+    Some(crate::materials::wallpaper::Frame {
+        finish,
+        palette: p,
+        widget,
+        shadow: edge(p).1,
+    })
+}
+
+/// Keep the container's text, icon and interaction semantics. A decorated
+/// surface draws its fill under the content in the same native widget tree.
+pub fn card_class(p: Palette, radius: f32, outline: f32) -> cosmic::theme::Container<'static> {
+    let (width, shadow) = edge(p);
+    let decorated = paint(p).is_some();
+    let background = background(p.background);
+    let color = border(Color {
+        a: outline,
+        ..p.accent
+    });
+    cosmic::theme::Container::custom(move |theme| {
+        let mut style = cosmic::iced::widget::container::Style {
+            text_color: Some(p.foreground),
+            icon_color: Some(p.foreground),
+            ..Default::default()
+        };
+        if !decorated || theme.cosmic().is_high_contrast {
+            style.background = (p.background.a > 0.).then_some(background);
+            style.border = cosmic::iced::Border {
+                color: if p.background.a == 0. {
+                    Color::TRANSPARENT
+                } else {
+                    color
+                },
+                width,
+                radius: radius.into(),
+            };
+            style.shadow = shadow;
+        }
+        style
+    })
+}
+
 pub fn background(color: Color) -> cosmic::iced::Background {
     crate::materials::background(
         color,
@@ -799,7 +905,7 @@ pub fn surface<'a, M: 'a>(content: cosmic::Element<'a, M>, p: Palette) -> cosmic
             highlight.is_some(),
         );
     }
-    crate::materials::sheen(
+    crate::materials::painted(
         content,
         p.background.a > 0.
             && MOTION.get()
@@ -807,6 +913,7 @@ pub fn surface<'a, M: 'a>(content: cosmic::Element<'a, M>, p: Palette) -> cosmic
                 .get()
                 .is_some_and(|f| f.kind == crate::materials::Kind::Liquid),
         highlight,
+        paint(p),
     )
 }
 

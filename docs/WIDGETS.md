@@ -37,6 +37,24 @@ workspace numbers. Turn off **Show widgets** on any one of them for a
 clear desktop. Assignments follow workspace numbers, including after a
 reorder. Turning identities off restores the default layout.
 
+## Match widgets to your wallpaper
+
+Open **Appearance → Edit theme → Compare styles**. Choose **My wallpaper**
+and try **Aurora**. Set **Accent** to **Wallpaper** to follow the colors
+of each new picture. Drag **Tint** to change how much color reaches the
+cards without changing their opacity. The samples use example data.
+
+Choose **Suggested** to see a pairing for each new style, or click a
+picture to keep it while switching styles. **More styles** includes
+Soft and the other original designs. If you customized your cards,
+**Keep mine** preserves their background, opacity, corners and outline.
+Try **Style defaults** to see the designer’s settings. Individual widget
+overrides still take priority.
+
+**Apply style** keeps the wallpaper. **Apply style and picture** changes
+both together. **Undo** restores the previous choices. Press Escape to
+leave a comparison without applying it.
+
 Search for **Living themes** to try **Evening warmth** or **Pointer
 highlight**. Warmth follows an active Day or Night choice, otherwise
 19:00 to 07:00 local time. Contrast and motion preferences take priority.

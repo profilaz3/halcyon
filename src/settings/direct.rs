@@ -288,6 +288,8 @@ pub(super) fn property(app: &Settings, message: &Message) -> u64 {
             .iter()
             .map(|control| match control {
                 AppearanceControl::Opacity => widget_property("opacity"),
+                // Built-in styles never replace a user's tint setting.
+                AppearanceControl::Tint => 0,
                 AppearanceControl::Corners => widget_property("corner_radius"),
                 AppearanceControl::Border => widget_property("border_opacity"),
             })

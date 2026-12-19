@@ -3,6 +3,7 @@ use super::*;
 use crate::config::{DevboxPreferences, DevboxSection};
 use cosmic::iced::Size;
 use cosmic::iced::advanced::text::{self as advanced_text, Paragraph};
+pub(super) mod marks;
 
 // Primary readings share header and indicator slots, including optional swap.
 const HEADER_HEIGHT: f32 = 16.;
@@ -67,14 +68,28 @@ pub(super) fn view<'a>(
         }
     };
     let mut rows = Vec::new();
-    let sections = preferences.ordered_sections();
+    let mut sections = preferences.ordered_sections();
+    sections.retain(|section| section.enabled(preferences));
     let mut available = height - 36. - TITLE_HEIGHT;
     let row_height = HEADER_HEIGHT + LINE_GAP + indicator_height + SECTION_GAP;
     let mut hidden = 0;
-    for section in sections
-        .into_iter()
-        .filter(|section| section.enabled(preferences))
+    let finish = crate::widget_style::finish();
+    let mut extra = (height - natural_height(config, m.gpus.len())).max(0.);
+    if let Some(finish) = finish
+        && finish.family == crate::desktop_theme::Family::Orbit
     {
+        let capacity = ((available + 0.5) / (2. * row_height)) as usize;
+        let gauges = marks::orbit_gauges(&sections, preferences, m, capacity);
+        let pairs = gauges.len();
+        let bonus = extra.min(pairs as f32 * marks::ROW_GROWTH);
+        for (i, pair) in gauges.into_iter().enumerate() {
+            rows.push(marks::orbit_row(pair, i, finish, p, bonus / pairs as f32));
+        }
+        sections.drain(..2 * pairs);
+        available -= 2. * pairs as f32 * row_height + bonus;
+        extra -= bonus;
+    }
+    for section in sections {
         let cost = row_height
             * if section == DevboxSection::Gpu {
                 m.gpus.len().max(1) as f32
@@ -202,33 +217,19 @@ pub(super) fn view<'a>(
                         .enumerate()
                         .map(|(index, gpu)| {
                             let title = gpu_title(index, m.gpus.len());
+                            let utilization = gpu.utilization.filter(|_| !gpu.asleep);
                             let usage = if gpu.asleep {
                                 "Sleeping".into()
                             } else {
-                                gpu.utilization
+                                utilization
                                     .map(|load| format!("{load:.0}%"))
                                     .unwrap_or_else(|| "No reading".into())
                             };
-                            let memory = (!gpu.asleep)
-                                .then(|| {
-                                    gpu.memory.map(|(used, total)| {
-                                        format!(
-                                            "{:.1} / {:.0} GB",
-                                            used as f64 / 1_073_741_824.,
-                                            total as f64 / 1_073_741_824.
-                                        )
-                                    })
-                                })
-                                .flatten();
-                            let detail =
-                                [memory, gpu.temperature.map(|value| format!("{value:.0}°C"))]
-                                    .into_iter()
-                                    .flatten()
-                                    .collect::<Vec<_>>();
+                            let detail = gpu_detail(gpu);
                             let indicator = if MetricHistories::enabled(preferences, section) {
                                 histories.view(section, Some(&gpu.id), p)
                             } else {
-                                gpu.utilization
+                                utilization
                                     .map(|load| bar(&[(load / 100., p.accent)], p))
                                     .unwrap_or_else(|| neutral_rule(p))
                             };
@@ -237,7 +238,7 @@ pub(super) fn view<'a>(
                                     metric_name(section, title, p),
                                     reading(
                                         usage,
-                                        (!detail.is_empty()).then(|| detail.join(" · ")),
+                                        (!detail.is_empty()).then_some(detail),
                                         p.foreground,
                                         p,
                                     ),
@@ -324,6 +325,18 @@ pub(super) fn view<'a>(
         .align_y(Alignment::Center)
         .into(),
     );
+    if finish.is_some() && extra > 0. && rows.len() > 1 {
+        let gap = SECTION_GAP + (extra / (rows.len() - 1) as f32).min(19.);
+        return card_frame(
+            column::with_children(rows)
+                .spacing(gap)
+                .width(Length::Fill)
+                .into(),
+            p,
+            config.appearance,
+            height.into(),
+        );
+    }
     card(rows, p, config.appearance, Widget::Devbox, height)
 }
 
@@ -453,6 +466,43 @@ fn memory_header(
     .into()
 }
 
+fn gpu_detail(gpu: &data::GpuMetrics) -> String {
+    if gpu.asleep {
+        return String::new();
+    }
+    let memory = gpu
+        .memory
+        .filter(|&(_, total)| total > 0)
+        .map(|(used, total)| {
+            // Integrated GPUs can reserve less than a gigabyte. Keep the same
+            // units on both sides and never round a real capacity down to zero.
+            const MIB: u64 = 1 << 20;
+            const GIB: u64 = 1 << 30;
+            if total < MIB {
+                let size = super::widget_details::size_text;
+                format!("{} / {}", size(used), size(total))
+            } else if total < GIB {
+                format!(
+                    "{:.0} / {:.0} MB",
+                    used as f64 / MIB as f64,
+                    total as f64 / MIB as f64
+                )
+            } else {
+                let precision = usize::from(!total.is_multiple_of(GIB));
+                let capacity = total as f64 / GIB as f64;
+                format!(
+                    "{:.1} / {capacity:.precision$} GB",
+                    used as f64 / GIB as f64
+                )
+            }
+        });
+    [memory, gpu.temperature.map(|value| format!("{value:.0}°C"))]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+
 fn gpu_title(index: usize, count: usize) -> String {
     // The model name stays out of the card: the row is about load, not
     // hardware, and long names crowded the readings.
@@ -579,6 +629,22 @@ mod tests {
     fn gpu_labels_name_the_device_without_its_model() {
         assert_eq!(gpu_title(0, 1), "GPU");
         assert_eq!(gpu_title(1, 2), "GPU 2");
+    }
+
+    #[test]
+    fn gpu_memory_uses_the_capacity_unit_and_hides_stale_samples() {
+        let mut gpu = data::GpuMetrics {
+            memory: Some((384 << 20, 512 << 20)),
+            ..Default::default()
+        };
+        assert_eq!(gpu_detail(&gpu), "384 / 512 MB");
+        gpu.memory = Some((1 << 30, 4 << 30));
+        assert_eq!(gpu_detail(&gpu), "1.0 / 4 GB");
+        gpu.memory = Some((1 << 30, 3 << 29));
+        assert_eq!(gpu_detail(&gpu), "1.0 / 1.5 GB");
+        gpu.temperature = Some(47.);
+        gpu.asleep = true;
+        assert!(gpu_detail(&gpu).is_empty());
     }
 
     #[test]

@@ -31,6 +31,7 @@ pub mod previews;
 mod sharing;
 pub(super) mod signature;
 pub mod studio;
+pub mod trial;
 
 static NEXT_FILE: AtomicU64 = AtomicU64::new(0);
 /// Backdrops fill a Settings scene. Four stable handles cap retained CPU pixels
@@ -129,6 +130,7 @@ pub enum Message {
     /// The Look studio: a look made part by part.
     Studio(studio::Edit),
     Select(Selection),
+    UseTrial(trial::Trial),
     StyleMenu(ProfileId),
     ExportStyle(ProfileId),
     ConfirmStyleDelete(ProfileId, bool),
@@ -1536,6 +1538,9 @@ impl ProfilesEditor {
     }
 
     fn select(&mut self, selection: Selection) {
+        self.select_with_trial(selection, None);
+    }
+    fn select_with_trial(&mut self, selection: Selection, trial: Option<trial::Trial>) {
         self.islands_off = false;
         self.preview_baseline = None;
         self.preview_source = None;
@@ -1610,7 +1615,7 @@ impl ProfilesEditor {
         // dock and panel: floating or attached, margins, corners and
         // spacing stay as they are. "Use this style's dock and panel" asks
         // for the style's own, for that one choice.
-        let own_bars = std::mem::take(&mut self.own_bars);
+        let own_bars = std::mem::take(&mut self.own_bars) || trial.is_some_and(|t| t.shape_bars);
         if let Selection::Preset(id) = self.selection
             && (profiles::themes::is_named(id) || crate::desktop_theme::Family::parse(id).is_some())
             && let Some(record) = self
@@ -1619,6 +1624,9 @@ impl ProfilesEditor {
                 .filter(|p| p.appearance_only)
         {
             let mut p = self.theme_override.take().unwrap_or_else(|| record.clone());
+            if let Some(trial) = trial {
+                trial.stage(&mut p);
+            }
             if own_bars {
                 profiles::themes::use_bar_shape(&mut p, &record);
             } else {
@@ -2120,6 +2128,7 @@ impl ProfilesEditor {
         }
         let step = match &message {
             Message::Select(_) if self.owner == previews::PreviewKind::Theme => Some("theme"),
+            Message::UseTrial(_) => Some("theme"),
             Message::Color(_) => Some("colors"),
             Message::Include(..) | Message::SignatureLayout(_) | Message::CoverBars(_) => {
                 Some("included part")
@@ -2173,6 +2182,12 @@ impl ProfilesEditor {
                     self.confirm_style_delete = false;
                     self.delete(id);
                 }
+            }
+            Message::UseTrial(trial) => {
+                let colors = self.color_options.clone();
+                self.select_with_trial(Selection::Preset(trial.family.preset()), Some(trial));
+                self.color_options = colors;
+                self.replan();
             }
             Message::Select(selection) => {
                 if self.owner == previews::PreviewKind::Theme {
