@@ -23,9 +23,16 @@ pub enum Widget {
     Folder,
     /// Values from JSON files the person chooses (ADR 0015).
     Tiles,
+    Mixer,
+    Storage,
+    Github,
+    Network,
+    Clipboard,
+    Countdown,
+    Habits,
 }
 impl Widget {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 21] = [
         Self::Calendar,
         Self::Projects,
         Self::Devbox,
@@ -40,6 +47,13 @@ impl Widget {
         Self::Markets,
         Self::Folder,
         Self::Tiles,
+        Self::Mixer,
+        Self::Storage,
+        Self::Github,
+        Self::Network,
+        Self::Clipboard,
+        Self::Countdown,
+        Self::Habits,
     ];
     /// The widgets that existed before desktop tools; their surfaces share
     /// one geometry and are recreated together.
@@ -54,7 +68,7 @@ impl Widget {
     pub const CARDS: [Self; 4] = [Self::Calendar, Self::Projects, Self::Devbox, Self::Weather];
     /// Tools keep their visibility in their own config section (like Glance)
     /// and have a surface of their own while shown, placed freely.
-    pub const TOOLS: [Self; 8] = [
+    pub const TOOLS: [Self; 15] = [
         Self::Music,
         Self::Notes,
         Self::Focus,
@@ -63,10 +77,17 @@ impl Widget {
         Self::Markets,
         Self::Folder,
         Self::Tiles,
+        Self::Mixer,
+        Self::Storage,
+        Self::Github,
+        Self::Network,
+        Self::Clipboard,
+        Self::Countdown,
+        Self::Habits,
     ];
     /// Every widget past the daily ones, as Settings lists them under More
     /// widgets: on the Widgets page and in setup.
-    pub const MORE: [Self; 10] = [
+    pub const MORE: [Self; 17] = [
         Self::Devbox,
         Self::Projects,
         Self::Music,
@@ -77,6 +98,22 @@ impl Widget {
         Self::Markets,
         Self::Folder,
         Self::Tiles,
+        Self::Mixer,
+        Self::Storage,
+        Self::Github,
+        Self::Network,
+        Self::Clipboard,
+        Self::Countdown,
+        Self::Habits,
+    ];
+    pub const PERSONAL: [Self; 7] = [
+        Self::Mixer,
+        Self::Storage,
+        Self::Github,
+        Self::Network,
+        Self::Clipboard,
+        Self::Countdown,
+        Self::Habits,
     ];
     pub fn is_tool(self) -> bool {
         Self::TOOLS.contains(&self)
@@ -102,6 +139,13 @@ impl Widget {
             Self::Markets => "markets",
             Self::Folder => "folder",
             Self::Tiles => "tiles",
+            Self::Mixer => "mixer",
+            Self::Storage => "storage",
+            Self::Github => "github",
+            Self::Network => "network",
+            Self::Clipboard => "clipboard",
+            Self::Countdown => "countdown",
+            Self::Habits => "habits",
         }
     }
     pub fn title(self) -> &'static str {
@@ -120,6 +164,13 @@ impl Widget {
             Self::Markets => "Markets",
             Self::Folder => "Folder",
             Self::Tiles => "Data tiles",
+            Self::Mixer => "Audio mixer",
+            Self::Storage => "Storage",
+            Self::Github => "GitHub",
+            Self::Network => "Network",
+            Self::Clipboard => "Clipboard",
+            Self::Countdown => "Countdown",
+            Self::Habits => "Habits",
         }
     }
     pub fn icon(self) -> &'static str {
@@ -138,6 +189,13 @@ impl Widget {
             Self::Markets => "utilities-system-monitor-symbolic",
             Self::Folder => "folder-symbolic",
             Self::Tiles => "x-office-spreadsheet-symbolic",
+            Self::Mixer => "audio-volume-high-symbolic",
+            Self::Storage => "drive-harddisk-symbolic",
+            Self::Github => "utilities-terminal-symbolic",
+            Self::Network => "network-wireless-symbolic",
+            Self::Clipboard => "edit-paste-symbolic",
+            Self::Countdown => "alarm-symbolic",
+            Self::Habits => "emblem-ok-symbolic",
         }
     }
     pub fn parse(key: &str) -> Option<Self> {

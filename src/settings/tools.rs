@@ -14,6 +14,7 @@ use cosmic::app::Task;
 use cosmic::widget::image::Handle;
 use cosmic::widget::text_editor;
 mod note_history;
+pub mod personal;
 pub mod tile_editor;
 
 #[derive(Clone, Debug)]
@@ -63,9 +64,11 @@ pub enum Message {
     MarketKeyDone(bool, Result<(), crate::markets::Problem>),
     /// The Data tiles page.
     Tile(tile_editor::Message),
+    Personal(personal::Edit),
 }
 
 pub struct ToolsEditor {
+    pub personal: personal::Editor,
     pub market_symbols: String,
     pub market_key: crate::markets::Secret,
     pub market_busy: bool,
@@ -121,6 +124,7 @@ impl Default for ToolsEditor {
         };
         let mut editor = Self {
             market_symbols: String::new(),
+            personal: Default::default(),
             market_alert_drafts: Default::default(),
             alert_error: None,
             market_key: crate::markets::Secret::default(),
@@ -702,6 +706,7 @@ impl ToolsEditor {
                 return (Task::none(), Some(Saved::Tool(widget, key, value)));
             }
             Message::Tile(message) => return self.tiles.update(message, config),
+            Message::Personal(message) => return (Task::none(), self.personal.update(message, config)),
             Message::OpenKdeConnect => {
                 return (
                     crate::settings::run_command(

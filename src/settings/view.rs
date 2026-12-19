@@ -31,6 +31,7 @@ mod moments;
 mod motion;
 mod navigation;
 mod pages;
+mod personal;
 mod preview;
 mod project_apps;
 mod privacy;
@@ -745,6 +746,13 @@ impl Settings {
             Page::Folder => self.folder_page(),
             Page::Markets => self.markets_page(),
             Page::Tiles => self.tiles_page(),
+            Page::Mixer => self.personal_page(Widget::Mixer),
+            Page::Storage => self.personal_page(Widget::Storage),
+            Page::Github => self.personal_page(Widget::Github),
+            Page::Network => self.personal_page(Widget::Network),
+            Page::Clipboard => self.personal_page(Widget::Clipboard),
+            Page::Countdown => self.personal_page(Widget::Countdown),
+            Page::Habits => self.personal_page(Widget::Habits),
             Page::General => self.general_page(),
             Page::Home => self.home_page(),
             Page::AppearanceMenu | Page::DesktopMenu => self.settings_directory(),

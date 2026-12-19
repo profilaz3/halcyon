@@ -108,6 +108,10 @@ pub(super) fn fields(c: &Config, widget: Widget) -> Vec<Field> {
             f("Source and details", "show_details", c.markets.show_details),
         ],
         Tiles => vec![f("Last updated", "show_updated", c.tiles.show_updated)],
+        Mixer | Storage | Github | Network | Clipboard | Countdown | Habits => {
+            let (label, key, value) = crate::widgets::display_option(c, widget).expect("a display switch for this widget");
+            vec![f(label, key, value)]
+        }
     };
     if (widget == Devbox && c.recipes.devbox.is_some())
         || (widget == Music && c.recipes.music.is_some())

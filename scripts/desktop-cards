@@ -54,7 +54,14 @@ WIDGETS = {'calendar': 'Calendar — today and meeting links', 'projects': 'Proj
            'messages': 'Messages — conversations from your phone',
            'markets': 'Markets — watchlist and price charts',
            'folder': 'Folder — recent local files',
-           'tiles': 'Data tiles — numbers and words from your own data'}
+           'tiles': 'Data tiles — numbers and words from your own data',
+           'mixer': 'Audio mixer — Volumes, microphone and sound output',
+           'storage': 'Storage — Free space and large folders',
+           'github': 'GitHub — Repository activity, pull requests and checks',
+           'network': 'Network — Live upload and download history',
+           'clipboard': 'Clipboard — Recent copies, only with your permission',
+           'countdown': 'Countdown — Time until a date you choose',
+           'habits': 'Habits — Daily checkmarks and streaks'}
 FOCUS_ACTIONS = ('start', 'pause', 'toggle', 'reset', 'skip')
 # Everything `halcyon --toggle` takes besides the widgets, by the name it takes.
 TOGGLE_OTHERS = {'peek': 'peek', 'drawer': 'drawer', 'menu': 'drawer',
@@ -396,7 +403,9 @@ def restore(desktop=False):
 # Every page the native Settings window accepts (`Page::key` in src/settings.rs), plus the old
 # `layout` alias for Widgets.
 SETTINGS_PAGES = ('home', 'adaptive', 'builder', 'moments', 'overview', 'pending', 'themes', 'presets', 'schedules', 'widget-style', 'system-monitor', 'daily-overview', 'focus-timer', 'app-settings', 'appearance', 'widgets', 'layout', 'glance', 'calendar', 'weather', 'devbox', 'clock',
-                  'projects', 'music', 'notes', 'focus', 'devices', 'messages', 'markets', 'folder', 'tiles', 'general', 'appearance-menu', 'desktop-controls', 'desktop', 'desktop-panel', 'desktop-dock', 'activity-island',
+                  'projects', 'music', 'notes', 'focus', 'devices', 'messages', 'markets', 'folder', 'tiles',
+                  'mixer', 'storage', 'github', 'network', 'clipboard', 'countdown', 'habits',
+                  'general', 'appearance-menu', 'desktop-controls', 'desktop', 'desktop-panel', 'desktop-dock', 'activity-island',
                   'panel', 'dock', 'island', 'effects', 'looks',
                   'desktop-appearance', 'desktop-wallpaper', 'weather-effects', 'desktop-icons', 'desktop-profiles',
                   'desktop-windows', 'desktop-workspaces', 'desktop-motion', 'desktop-window-rules',

@@ -78,6 +78,9 @@ pub(super) fn example_tool(
             let quotes = EXAMPLE.get_or_init(|| cards::sample_markets_for(&Default::default()));
             cards::markets(quotes, config, None, size)
         }
+        Card::Mixer | Card::Storage | Card::Github | Card::Network | Card::Clipboard
+        | Card::Countdown | Card::Habits => cards::personal::sample(widget, config, viewport)
+            .map(|_| Message::Preview),
         Card::Projects => crate::app::settings_projects_preview(config).map(|_| Message::Preview),
         Card::Glance | Card::Clock | Card::Weather | Card::Calendar | Card::Devbox => return None,
     })

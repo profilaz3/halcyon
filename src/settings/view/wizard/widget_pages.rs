@@ -46,6 +46,13 @@ fn description(widget: Widget) -> &'static str {
         Widget::Folder => "Recent files from a local folder",
         Widget::Markets => "Stocks, currency pairs and charts",
         Widget::Tiles => "Values from JSON files or URLs",
+        Widget::Mixer => "Volumes, microphone and sound output",
+        Widget::Storage => "Free space and large folders",
+        Widget::Github => "Repository activity, pull requests and checks",
+        Widget::Network => "Live upload and download history",
+        Widget::Clipboard => "Recent copies, only with your permission",
+        Widget::Countdown => "Time until a date you choose",
+        Widget::Habits => "Daily checkmarks and streaks",
     }
 }
 impl Settings {

@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 
 /// Who keeps their spot when two widgets would overlap: earlier ones stay,
 /// later ones move clear.
-pub(crate) const PLACEMENT_ORDER: [Widget; 14] = [
+pub(crate) const PLACEMENT_ORDER: [Widget; 21] = [
     Widget::Glance,
     Widget::Clock,
     Widget::Weather,
@@ -20,6 +20,13 @@ pub(crate) const PLACEMENT_ORDER: [Widget; 14] = [
     Widget::Markets,
     Widget::Folder,
     Widget::Tiles,
+    Widget::Mixer,
+    Widget::Storage,
+    Widget::Github,
+    Widget::Network,
+    Widget::Clipboard,
+    Widget::Countdown,
+    Widget::Habits,
     Widget::Notes,
     Widget::Music,
 ];
@@ -108,7 +115,11 @@ fn ordinary_placement_fits(cards: &[Card], screen: Size) -> bool {
 
 /// Use the existing height budgeter without ever crossing a card's minimum.
 /// Keep as much of each saved vertical position as the rest of its stack allows.
-fn stack(cards: &mut [Card], height: f32) -> Option<()> {
+fn stack(
+    cards: &mut [Card],
+    height: f32,
+    group_height: &impl Fn(Widget) -> Option<f32>,
+) -> Option<()> {
     if cards.is_empty() {
         return Some(());
     }
@@ -123,7 +134,10 @@ fn stack(cards: &mut [Card], height: f32) -> Option<()> {
         .map(|c| drawer::ColumnCard {
             widget: c.widget,
             wanted: c.size[1].ceil(),
-            least: minimum_size(c.widget)[1].min(c.size[1]).ceil(),
+            least: group_height(c.widget)
+                .unwrap_or_else(|| minimum_size(c.widget)[1])
+                .min(c.size[1])
+                .ceil(),
         })
         .collect();
     let gaps = (column.len() - 1) as f32 * WIDGET_GAP;
@@ -151,7 +165,11 @@ fn stack(cards: &mut [Card], height: f32) -> Option<()> {
 
 /// Takes a single output's visible cards in placement order. All results
 /// are derived from the original positions, never from a previous fit.
-pub(crate) fn side_stacks(cards: Vec<Card>, screen: Size) -> Option<Vec<Card>> {
+pub(crate) fn side_stacks(
+    cards: Vec<Card>,
+    screen: Size,
+    group_height: impl Fn(Widget) -> Option<f32>,
+) -> Option<Vec<Card>> {
     if cards.len() < 2 || ordinary_placement_fits(&cards, screen) {
         return None;
     }
@@ -159,8 +177,8 @@ pub(crate) fn side_stacks(cards: Vec<Card>, screen: Size) -> Option<Vec<Card>> {
     let (mut left, mut right): (Vec<_>, Vec<_>) = cards
         .into_iter()
         .partition(|c| c.at[0] + c.size[0] * 0.5 <= width * 0.5);
-    stack(&mut left, height)?;
-    stack(&mut right, height)?;
+    stack(&mut left, height, &group_height)?;
+    stack(&mut right, height, &group_height)?;
     // Keep the two sides apart, shifting only cards that cross the gap.
     let widest = |side: &[Card]| side.iter().map(|c| c.size[0].ceil()).fold(0., f32::max);
     let gap = if left.is_empty() || right.is_empty() {
@@ -192,6 +210,7 @@ pub(crate) fn side_stacks(cards: Vec<Card>, screen: Size) -> Option<Vec<Card>> {
 pub(crate) fn preview(
     snapshot: &crate::layout_state::Snapshot,
     visible: impl Fn(Widget) -> bool,
+    group_heights: &BTreeMap<Widget, f32>,
 ) -> Vec<Card> {
     let cards = PLACEMENT_ORDER
         .into_iter()
@@ -205,7 +224,7 @@ pub(crate) fn preview(
             })
         })
         .collect();
-    side_stacks(cards, snapshot.screen).unwrap_or_default()
+    side_stacks(cards, snapshot.screen, |w| group_heights.get(&w).copied()).unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -233,7 +252,7 @@ mod tests {
     fn side_stacks_keep_card_order_and_fit_inside_fractional_outputs() {
         for screen in [[960., 540.], [1097.1428, 617.1429]] {
             let original = example(screen);
-            let cards = side_stacks(original.clone(), screen).unwrap();
+            let cards = side_stacks(original.clone(), screen, |_| None).unwrap();
             assert_eq!(
                 cards.iter().map(|c| c.widget).collect::<Vec<_>>(),
                 vec![Clock, Calendar, Weather, Devbox]
@@ -260,7 +279,7 @@ mod tests {
     #[test]
     fn side_stacks_leave_ordinary_or_impossible_layouts_alone() {
         for screen in [[1920., 1080.], [1280., 720.], [960., 420.], [800., 540.]] {
-            assert!(side_stacks(example(screen), screen).is_none(), "{screen:?}");
+            assert!(side_stacks(example(screen), screen, |_| None).is_none(), "{screen:?}");
         }
         let mut grid = example([960., 540.]);
         grid.push(Card {
@@ -268,6 +287,6 @@ mod tests {
             at: [23., 89.],
             size: [280., 160.],
         });
-        assert!(side_stacks(grid, [960., 540.]).is_none());
+        assert!(side_stacks(grid, [960., 540.], |_| None).is_none());
     }
 }

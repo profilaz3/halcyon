@@ -153,6 +153,7 @@ mod panel;
 mod peek;
 mod projects;
 mod providers;
+mod personal;
 mod settings_preview;
 pub(crate) use edge::{
     availability as edge_availability, item_icon as edge_item_icon, item_title as edge_item_title,
@@ -337,6 +338,7 @@ pub enum Message {
     Messages(crate::messages::State),
     Markets(crate::markets::State),
     Tiles(crate::tiles::State),
+    Personal((crate::widgets::runtime::Session, crate::widgets::runtime::Event)),
     Folder(crate::folder::Listing),
     /// Show this subfolder of the chosen folder in the Folder card, or the
     /// chosen folder again with `None`.
@@ -465,7 +467,7 @@ static POINTER: std::sync::Mutex<Option<(window::Id, cosmic::iced::Point)>> =
 pub struct Cards {
     activity: crate::activity_island::bridge::Owner,
     core: Core,
-    ids: [window::Id; 18],
+    ids: [window::Id; Widget::ALL.len() + 4],
     layout_editor: layout::LayoutEditor,
     stack_playback: layout::StackPlayback,
     surface_geometry: Option<layout::SurfaceGeometry>,
@@ -751,6 +753,7 @@ impl cosmic::Application for Cards {
                 .subscription(self.config.activity_island.clone())
                 .map(Message::Activity),
             self.restart_subscription(),
+            self.tools.personal.subscriptions(&self.config).map(Message::Personal),
         ];
         // What covers each display: the weather effect holds still under a
         // maximized window, and a click on the invisible edge strip over
@@ -938,7 +941,7 @@ impl cosmic::Application for Cards {
                 self.sidebar.focus.is_some(),
                 self.menu.map(|(id, _)| id),
                 self.note_typing_surface(),
-                self.interacting_tool.map(|widget| self.widget_id(widget)),
+                self.interacting_tool.map(|widget| self.surface_of(widget)),
                 self.reading_window.map(|(id, _)| id),
                 self.peek.as_ref().map(|p| p.id),
             ))
@@ -959,8 +962,10 @@ impl cosmic::Application for Cards {
                                     Box::new(Message::LayoutKey(key.clone(), modifiers.shift())),
                                 ))
                             } else {
-                                    ((drawer_keys && *id == ids[2]) || Some(*id) == menu || Some(*id) == interacting
-                                        || (ids.contains(id) && layout::stack_key(key).is_some()))
+                                ((drawer_keys && *id == ids[2])
+                                    || Some(*id) == menu
+                                    || Some(*id) == interacting
+                                    || (ids.contains(id) && layout::stack_key(key).is_some()))
                                     .then_some(message)
                             }
                         }
@@ -1141,6 +1146,7 @@ impl cosmic::Application for Cards {
         self.rain
             .watch_sync(self.display_generation, Instant::now());
         let glass = self.glass_sync();
+        self.sync_personal();
         if !self.provider_visible(Widget::Folder) && !self.tools.folder.entries.is_empty() {
             self.tools.folder = Default::default();
         }
@@ -2045,13 +2051,15 @@ impl Cards {
                 if self.reading_window.is_some_and(|(reading, _)| reading == id) {
                     return self.reading_key(key, modifiers.shift());
                 }
-                if modifiers.is_empty() && let Some(action) = layout::stack_key(&key)
-                    && let Some(widget) = Widget::ALL.into_iter().find(|&w| self.widget_id(w) == id)
-                    && self.stack_for(widget).is_some()
+                if modifiers.is_empty()
+                    && let Some(action) = layout::stack_key(&key)
+                    && let Some(owner) = Widget::ALL.into_iter().find(|&w| self.widget_id(w) == id)
+                    && self.stack_for(owner).is_some()
+                    && self.slot_owner(owner) == owner
                 {
-                    return self.stack_action(widget, action);
+                    return self.stack_action(self.stack_page(owner), action);
                 }
-                if self.interacting_tool.is_some_and(|widget| self.widget_id(widget) == id) {
+                if self.interacting_tool.is_some_and(|widget| self.surface_of(widget) == id) {
                     use cosmic::iced::keyboard::{Key, key::Named};
                     return match key {
                         Key::Named(Named::Escape) => self.leave_tool(),
@@ -2087,7 +2095,7 @@ impl Cards {
             Message::Unfocused(id)
                 if self
                     .interacting_tool
-                    .is_some_and(|widget| self.widget_id(widget) == id) =>
+                    .is_some_and(|widget| self.surface_of(widget) == id) =>
             {
                 self.leave_tool()
             }
@@ -2531,6 +2539,7 @@ impl Cards {
                 }
                 return Task::none();
             }
+            Message::Personal(delivery) => self.personal_event(delivery),
             Message::Tiles(state) => {
                 // A round read for tiles since edited is dropped.
                 if self.provider_visible(Widget::Tiles) && state.tiles == self.config.tiles.tiles {

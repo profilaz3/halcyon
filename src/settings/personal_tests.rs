@@ -1,0 +1,169 @@
+//! Exercise the real page, config writer and native scroll surface in a
+//! disposable desktop. No account, clipboard or sound service is required.
+use super::*;
+use crate::displays::test_support::isolated;
+use crate::native_test::Native;
+use tests::{native_reveal, send_settings, settle_settings};
+use tools::personal::Edit;
+
+fn fixture(page: Page) -> Settings {
+    std::fs::write(
+        Config::path().unwrap(),
+        r#"{"setup_dismissed":true,"future_option":7,"notes":{"size":"large"}}"#,
+    )
+    .unwrap();
+    let (mut app, task) = Settings::init(Core::default(), page);
+    settle_settings(&mut app, task);
+    app
+}
+
+fn apply(app: &mut Settings, edit: Edit) {
+    send_settings(app, Message::Tools(tools::Message::Personal(edit)));
+}
+
+#[test]
+fn personal_pages_open_off_and_every_option_is_reachable() {
+    if isolated("settings::personal_tests::personal_pages_open_off_and_every_option_is_reachable") {
+        return;
+    }
+    let mut app = fixture(Page::Mixer);
+    for size in [Size::new(820., 600.), Size::new(1240., 810.)] {
+        send_settings(&mut app, Message::Resized(size));
+        let mut ui = Native::new(Size::new(size.width, size.height - 48.));
+        for widget in Widget::PERSONAL {
+            let page = Page::parse(widget.key());
+            assert_eq!(navigation::widget_of(page), Some(widget));
+            assert_eq!(page.sidebar(), Page::Overview);
+            send_settings(&mut app, Message::Page(page));
+            assert_eq!(app.page, page);
+            assert!(!app.config.widget_visible(widget));
+            assert!(
+                ui.duplicate_ids(app.settings_view()).is_empty(),
+                "{widget:?}"
+            );
+            let tag = format!("settings-{}-{}", widget.key(), size.width);
+            ui.capture(app.settings_view(), &cosmic::Theme::dark(), &tag);
+            let (_, key, value) = crate::widgets::display_option(&app.config, widget).unwrap();
+            for &id in match widget {
+                Widget::Github => &["github-repository", "github-save"][..],
+                Widget::Countdown => &[
+                    "countdown-title",
+                    "countdown-date",
+                    "countdown-time",
+                    "countdown-save",
+                ],
+                Widget::Habits => &["habit-name", "habit-save"],
+                Widget::Clipboard => &["clipboard-capture"],
+                _ => &[],
+            } {
+                native_reveal(&app, &mut ui, id);
+            }
+            native_reveal(&app, &mut ui, &format!("{}-{key}", widget.key()));
+            ui.capture(
+                app.settings_view(),
+                &cosmic::Theme::light(),
+                &format!("{tag}-options"),
+            );
+            for requested in [!value, value] {
+                send_settings(
+                    &mut app,
+                    Message::Tools(tools::Message::Option(widget, key, requested.into())),
+                );
+                assert_eq!(
+                    crate::widgets::display_option(&Config::load(), widget)
+                        .unwrap()
+                        .2,
+                    requested
+                );
+            }
+        }
+    }
+    assert!(!Config::load().clipboard.capture);
+    assert!(!Config::load().clipboard.show_preview);
+}
+
+#[test]
+fn personal_editors_validate_cancel_and_save_to_their_own_section() {
+    if isolated(
+        "settings::personal_tests::personal_editors_validate_cancel_and_save_to_their_own_section",
+    ) {
+        return;
+    }
+    use Edit::*;
+    let mut app = fixture(Page::Github);
+    apply(&mut app, Repo("https://bad.example/user/private".into()));
+    apply(&mut app, SaveRepo);
+    assert_eq!(app.tools.personal.problem.unwrap().0, Widget::Github);
+    assert!(Config::load().github.repository.is_none());
+    apply(&mut app, Repo("octocat/hello-world".into()));
+    apply(&mut app, Cli(true));
+    apply(&mut app, SaveRepo);
+    let repo = Config::load().github.repository.unwrap();
+    assert_eq!(repo.name, "octocat/hello-world");
+    assert!(repo.cli);
+    assert!(!app.config.github.enabled);
+    assert!(app.tools.personal.repo.is_none());
+    apply(&mut app, Repo("other/later".into()));
+    apply(&mut app, Cancel(Widget::Github));
+    assert_eq!(
+        app.tools.personal.repository(&app.config),
+        ("octocat/hello-world", true)
+    );
+    apply(&mut app, ForgetRepo);
+    assert!(Config::load().github.repository.is_none());
+    send_settings(&mut app, Message::Page(Page::Countdown));
+    for edit in [
+        Title("Train".into()),
+        Date("2027-02-29".into()),
+        Time("18:04".into()),
+        SaveEvent,
+    ] {
+        apply(&mut app, edit);
+    }
+    assert_eq!(app.tools.personal.problem.unwrap().0, Widget::Countdown);
+    assert!(Config::load().countdown.event.is_none());
+    apply(&mut app, Date("2028-02-29".into()));
+    apply(&mut app, SaveEvent);
+    let event = Config::load().countdown.event.unwrap();
+    assert_eq!(event.title, "Train");
+    assert_eq!(event.time.as_deref(), Some("18:04"));
+    apply(&mut app, Title("Train home".into()));
+    apply(&mut app, SaveEvent);
+    assert_eq!(
+        Config::load().countdown.event.unwrap().created,
+        event.created
+    );
+    apply(&mut app, ClearEvent);
+    assert!(Config::load().countdown.event.is_none());
+
+    send_settings(&mut app, Message::Page(Page::Habits));
+    for label in ["Read", "Walk", " walk "] {
+        apply(&mut app, Name(label.into()));
+        apply(&mut app, SaveHabit);
+    }
+    assert_eq!(app.tools.personal.problem.unwrap().0, Widget::Habits);
+    let list = Config::load().habits.items;
+    assert_eq!(list.len(), 2);
+    let id = list[1].id;
+    apply(&mut app, Move(id, true));
+    apply(&mut app, Rename(id));
+    assert_eq!(app.tools.personal.name, "Walk");
+    apply(&mut app, Name("Walk the dog".into()));
+    apply(&mut app, SaveHabit);
+    let last = Config::load().habits.items;
+    assert_eq!(last[0].id, id);
+    assert_eq!(last[0].name, "Walk the dog");
+    apply(&mut app, Remove(id));
+    apply(&mut app, Cancel(Widget::Habits));
+    apply(&mut app, Confirm(id));
+    assert_eq!(Config::load().habits.items, last);
+    apply(&mut app, Remove(id));
+    apply(&mut app, Confirm(id));
+    assert_eq!(Config::load().habits.items, &list[..1]);
+    let raw: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(Config::path().unwrap()).unwrap()).unwrap();
+    assert_eq!(raw["future_option"], 7);
+    assert_eq!(raw["notes"]["size"], "large");
+    assert!(!raw.to_string().contains("bad.example"));
+    assert!(!raw.to_string().contains("Train"));
+}

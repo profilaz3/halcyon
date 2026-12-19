@@ -168,7 +168,7 @@ macro_rules! fields {
 }
 
 /// Every member a profile, its Undo or its recovery may write.
-pub static FIELDS: [WidgetField; 140] = fields![
+pub static FIELDS: [WidgetField; 161] = fields![
     "/recipes/music", "Music recipe", Style, |v| crate::recipes::accepts(v, crate::recipes::Kind::Music);
     "/recipes/focus", "Focus recipe", Style, |v| crate::recipes::accepts(v, crate::recipes::Kind::Focus);
     "/recipes/notes", "Notes recipe", Style, |v| crate::recipes::accepts(v, crate::recipes::Kind::Notes);
@@ -288,6 +288,13 @@ pub static FIELDS: [WidgetField; 140] = fields![
     "/folder/enabled", "Folder", Layout, boolean;
     "/markets/enabled", "Markets", Layout, boolean;
     "/tiles/enabled", "Data tiles", Layout, boolean;
+    "/mixer/enabled", "Audio mixer", Layout, boolean;
+    "/storage/enabled", "Storage", Layout, boolean;
+    "/github/enabled", "GitHub", Layout, boolean;
+    "/network/enabled", "Network", Layout, boolean;
+    "/clipboard/enabled", "Clipboard", Layout, boolean;
+    "/countdown/enabled", "Countdown", Layout, boolean;
+    "/habits/enabled", "Habits", Layout, boolean;
     "/widget_positions/music", "Music position", Layout, position;
     "/widget_positions/notes", "Notes position", Layout, position;
     "/widget_positions/focus", "Focus position", Layout, position;
@@ -296,6 +303,13 @@ pub static FIELDS: [WidgetField; 140] = fields![
     "/widget_positions/folder", "Folder position", Layout, position;
     "/widget_positions/markets", "Markets position", Layout, position;
     "/widget_positions/tiles", "Data tiles position", Layout, position;
+    "/widget_positions/mixer", "Audio mixer position", Layout, position;
+    "/widget_positions/storage", "Storage position", Layout, position;
+    "/widget_positions/github", "GitHub position", Layout, position;
+    "/widget_positions/network", "Network position", Layout, position;
+    "/widget_positions/clipboard", "Clipboard position", Layout, position;
+    "/widget_positions/countdown", "Countdown position", Layout, position;
+    "/widget_positions/habits", "Habits position", Layout, position;
     "/widget_sizes/clock", "Clock size", Layout, size;
     "/widget_sizes/weather", "Weather size", Layout, size;
     "/widget_sizes/calendar", "Calendar size", Layout, size;
@@ -310,6 +324,13 @@ pub static FIELDS: [WidgetField; 140] = fields![
     "/widget_sizes/folder", "Folder size", Layout, size;
     "/widget_sizes/markets", "Markets size", Layout, size;
     "/widget_sizes/tiles", "Data tiles size", Layout, size;
+    "/widget_sizes/mixer", "Audio mixer size", Layout, size;
+    "/widget_sizes/storage", "Storage size", Layout, size;
+    "/widget_sizes/github", "GitHub size", Layout, size;
+    "/widget_sizes/network", "Network size", Layout, size;
+    "/widget_sizes/clipboard", "Clipboard size", Layout, size;
+    "/widget_sizes/countdown", "Countdown size", Layout, size;
+    "/widget_sizes/habits", "Habits size", Layout, size;
 ];
 
 // Local preferences participate in transactions and Undo but are never
@@ -319,6 +340,17 @@ pub static LOCAL_FIELDS: &[WidgetField] = &fields![
     "/devices/hide_names", "Hide device names", Style, boolean;
     "/tiles/show_updated", "Data tile update times", Style, boolean;
     "/tiles/tiles", "Data tiles", Style, crate::tiles::valid_tiles;
+    "/mixer/show_microphone", "Audio mixer · Microphone", Style, boolean;
+    "/storage/show_used", "Storage · Used space", Style, boolean;
+    "/github/show_chart", "GitHub · Activity graph", Style, boolean;
+    "/network/show_totals", "Network · Traffic totals", Style, boolean;
+    "/clipboard/capture", "Clipboard history", Style, boolean;
+    "/github/repository", "GitHub repository", Style, crate::widgets::github::valid;
+    "/countdown/event", "Countdown event", Style, crate::widgets::countdown::valid;
+    "/habits/items", "Habits", Style, crate::widgets::habits::valid;
+    "/clipboard/show_preview", "Clipboard · Show previews", Style, boolean;
+    "/countdown/show_progress", "Countdown · Progress bar", Style, boolean;
+    "/habits/show_streaks", "Habits · Streaks", Style, boolean;
     "/folder/path", "Local widget folder", Style, |v| v.is_null() || v.as_str().is_some_and(|s| std::path::Path::new(s).is_absolute());
     "/devbox/watched", "Watched services", Style, crate::config::valid_watched;
     "/markets/provider", "Market data source", Style, |v| matches!(v.as_str(), Some("public" | "twelve_data"));
@@ -419,6 +451,27 @@ pub static LOCAL_FIELDS: &[WidgetField] = &fields![
     "/widget_monitors/tiles/display", "Widget display", Layout, |v| v.is_null() || v.as_str().is_some_and(crate::displays::valid_name);
     "/widget_monitors/tiles/hide_disconnected", "Disconnected widget", Layout, boolean;
     "/monitor_layouts/tiles", "Display layout", Layout, monitor_layout;
+    "/widget_monitors/mixer/display", "Widget display", Layout, |v| v.is_null() || v.as_str().is_some_and(crate::displays::valid_name);
+    "/widget_monitors/mixer/hide_disconnected", "Disconnected widget", Layout, boolean;
+    "/monitor_layouts/mixer", "Display layout", Layout, monitor_layout;
+    "/widget_monitors/storage/display", "Widget display", Layout, |v| v.is_null() || v.as_str().is_some_and(crate::displays::valid_name);
+    "/widget_monitors/storage/hide_disconnected", "Disconnected widget", Layout, boolean;
+    "/monitor_layouts/storage", "Display layout", Layout, monitor_layout;
+    "/widget_monitors/github/display", "Widget display", Layout, |v| v.is_null() || v.as_str().is_some_and(crate::displays::valid_name);
+    "/widget_monitors/github/hide_disconnected", "Disconnected widget", Layout, boolean;
+    "/monitor_layouts/github", "Display layout", Layout, monitor_layout;
+    "/widget_monitors/network/display", "Widget display", Layout, |v| v.is_null() || v.as_str().is_some_and(crate::displays::valid_name);
+    "/widget_monitors/network/hide_disconnected", "Disconnected widget", Layout, boolean;
+    "/monitor_layouts/network", "Display layout", Layout, monitor_layout;
+    "/widget_monitors/clipboard/display", "Widget display", Layout, |v| v.is_null() || v.as_str().is_some_and(crate::displays::valid_name);
+    "/widget_monitors/clipboard/hide_disconnected", "Disconnected widget", Layout, boolean;
+    "/monitor_layouts/clipboard", "Display layout", Layout, monitor_layout;
+    "/widget_monitors/countdown/display", "Widget display", Layout, |v| v.is_null() || v.as_str().is_some_and(crate::displays::valid_name);
+    "/widget_monitors/countdown/hide_disconnected", "Disconnected widget", Layout, boolean;
+    "/monitor_layouts/countdown", "Display layout", Layout, monitor_layout;
+    "/widget_monitors/habits/display", "Widget display", Layout, |v| v.is_null() || v.as_str().is_some_and(crate::displays::valid_name);
+    "/widget_monitors/habits/hide_disconnected", "Disconnected widget", Layout, boolean;
+    "/monitor_layouts/habits", "Display layout", Layout, monitor_layout;
     "/widget_display", "Widget display", Layout, |v| v.is_null() || v.as_str().is_some_and(crate::displays::valid_name);
     "/appearance/match_wallpaper", "Matching wallpaper", Style, boolean;
     "/appearance/match_cosmic_colors", "Follow COSMIC colors", Style, boolean;

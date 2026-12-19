@@ -148,6 +148,13 @@ pub fn minimum_size(widget: crate::drawer::Widget) -> Size {
         Markets => [280., 90.],
         Folder => [240., 108.],
         Tiles => [240., 110.],
+        Mixer => [284., 176.],
+        Storage => [272., 168.],
+        Github => [286., 198.],
+        Network => [282., 188.],
+        Clipboard => [280., 172.],
+        Countdown => [260., 154.],
+        Habits => [266., 158.],
     }
 }
 

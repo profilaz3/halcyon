@@ -112,6 +112,13 @@ pub struct Config {
     pub markets: crate::markets::Preferences,
     pub folder: crate::folder::Preferences,
     pub tiles: crate::tiles::Preferences,
+    pub mixer: crate::widgets::mixer::Preferences,
+    pub storage: crate::widgets::storage::Preferences,
+    pub github: crate::widgets::github::Preferences,
+    pub network: crate::widgets::network::Preferences,
+    pub clipboard: crate::widgets::clipboard::Preferences,
+    pub countdown: crate::widgets::countdown::Preferences,
+    pub habits: crate::widgets::habits::Preferences,
     /// The edge sidebar slides in and out; off, it appears and hides at
     /// once (Pop!_OS › Motion).
     pub sidebar_slide: bool,
@@ -189,6 +196,13 @@ impl Default for Config {
             markets: crate::markets::Preferences::default(),
             folder: Default::default(),
             tiles: Default::default(),
+            mixer: Default::default(),
+            storage: Default::default(),
+            github: Default::default(),
+            network: Default::default(),
+            clipboard: Default::default(),
+            countdown: Default::default(),
+            habits: Default::default(),
             sidebar_slide: true,
             edge_menu: edge_menu::EdgeMenu::default(),
             settings_animations: true,
@@ -311,6 +325,7 @@ impl Config {
         self.recipes.validate()?;
         self.validate_monitors()?;
         stacks::validate(&self.widget_stacks)?;
+        crate::widgets::validate(self)?;
         if self
             .widget_display
             .as_deref()
@@ -454,6 +469,13 @@ impl Config {
             Widget::Markets => return self.markets.enabled,
             Widget::Folder => return self.folder.enabled,
             Widget::Tiles => return self.tiles.enabled,
+            Widget::Mixer => return self.mixer.enabled,
+            Widget::Storage => return self.storage.enabled,
+            Widget::Github => return self.github.enabled,
+            Widget::Network => return self.network.enabled,
+            Widget::Clipboard => return self.clipboard.enabled,
+            Widget::Countdown => return self.countdown.enabled,
+            Widget::Habits => return self.habits.enabled,
             _ => {}
         }
         self.enabled_widgets.iter().any(|key| key == widget.key())
@@ -766,29 +788,6 @@ impl Config {
             baseline_placement,
         )
     }
-    pub fn save_layout_on_displays(
-        contexts: &monitors::Contexts,
-        positions: &std::collections::BTreeMap<String, [f32; 2]>,
-        baseline_positions: &std::collections::BTreeMap<String, [f32; 2]>,
-        sizes: &std::collections::BTreeMap<String, [f32; 2]>,
-        baseline_sizes: &std::collections::BTreeMap<String, [f32; 2]>,
-        implicit_positions: &std::collections::BTreeMap<String, [f32; 2]>,
-        placement: PlacementPreferences,
-        baseline_placement: PlacementPreferences,
-    ) -> Result<Self, String> {
-        let path = Self::path().ok_or("Configuration directory unavailable")?;
-        Self::save_layout_context_at(
-            &path,
-            contexts,
-            positions,
-            baseline_positions,
-            sizes,
-            baseline_sizes,
-            implicit_positions,
-            placement,
-            baseline_placement,
-        )
-    }
     /// Saves an Arrange gesture: the layout and the widgets shown or hidden
     /// in it, in one change. `shown` lists only the widgets this gesture
     /// showed or hid; one already as asked is left alone, so a side effect
@@ -832,6 +831,7 @@ impl Config {
         }
         Ok(())
     }
+    #[cfg(test)]
     fn save_layout_context_at(
         path: &std::path::Path,
         contexts: &monitors::Contexts,
@@ -2005,6 +2005,13 @@ impl RefreshIntervals {
             | Widget::Folder
             | Widget::Markets
             | Widget::Tiles
+            | Widget::Mixer
+            | Widget::Storage
+            | Widget::Github
+            | Widget::Network
+            | Widget::Clipboard
+            | Widget::Countdown
+            | Widget::Habits
             | Widget::Messages => self.clock,
         }
     }
@@ -2024,6 +2031,13 @@ impl RefreshIntervals {
             | Widget::Folder
             | Widget::Markets
             | Widget::Tiles
+            | Widget::Mixer
+            | Widget::Storage
+            | Widget::Github
+            | Widget::Network
+            | Widget::Clipboard
+            | Widget::Countdown
+            | Widget::Habits
             | Widget::Messages => (1, 60),
             Widget::Weather => (300, 10800),
             Widget::Calendar => (60, 3600),
@@ -2045,6 +2059,13 @@ impl RefreshIntervals {
             | Widget::Folder
             | Widget::Markets
             | Widget::Tiles
+            | Widget::Mixer
+            | Widget::Storage
+            | Widget::Github
+            | Widget::Network
+            | Widget::Clipboard
+            | Widget::Countdown
+            | Widget::Habits
             | Widget::Messages => &[1, 15, 30, 60],
         }
     }

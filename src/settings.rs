@@ -102,6 +102,13 @@ pub enum Page {
     Folder,
     /// Data tiles: values read from JSON files.
     Tiles,
+    Mixer,
+    Storage,
+    Github,
+    Network,
+    Clipboard,
+    Countdown,
+    Habits,
     General,
     Desktop,
     /// The dock's editor. The panel's is the same page on the other bar.
@@ -161,7 +168,7 @@ impl Page {
     ];
     /// Pinned below the roots, at the bottom of the sidebar.
     const PINNED: Self = Self::Changes;
-    const ALL: [Self; 44] = [
+    const ALL: [Self; 51] = [
         Self::Home,
         Self::AppearanceMenu,
         Self::DesktopMenu,
@@ -184,6 +191,13 @@ impl Page {
         Self::Markets,
         Self::Folder,
         Self::Tiles,
+        Self::Mixer,
+        Self::Storage,
+        Self::Github,
+        Self::Network,
+        Self::Clipboard,
+        Self::Countdown,
+        Self::Habits,
         Self::General,
         Self::Desktop,
         Self::DesktopDock,
@@ -366,6 +380,13 @@ impl Page {
             Self::Markets => Some(Widget::Markets),
             Self::Folder => Some(Widget::Folder),
             Self::Tiles => Some(Widget::Tiles),
+            Self::Mixer => Some(Widget::Mixer),
+            Self::Storage => Some(Widget::Storage),
+            Self::Github => Some(Widget::Github),
+            Self::Network => Some(Widget::Network),
+            Self::Clipboard => Some(Widget::Clipboard),
+            Self::Countdown => Some(Widget::Countdown),
+            Self::Habits => Some(Widget::Habits),
             _ => None,
         }
     }
@@ -393,6 +414,13 @@ impl Page {
             Self::Markets => "markets",
             Self::Folder => "folder",
             Self::Tiles => "tiles",
+            Self::Mixer => "mixer",
+            Self::Storage => "storage",
+            Self::Github => "github",
+            Self::Network => "network",
+            Self::Clipboard => "clipboard",
+            Self::Countdown => "countdown",
+            Self::Habits => "habits",
             Self::General => "general",
             Self::Desktop => "desktop",
             Self::DesktopDock => "desktop-dock",
@@ -441,6 +469,13 @@ impl Page {
             Self::Markets => "Markets",
             Self::Folder => "Folder",
             Self::Tiles => "Data tiles",
+            Self::Mixer => "Audio mixer",
+            Self::Storage => "Storage",
+            Self::Github => "GitHub",
+            Self::Network => "Network",
+            Self::Clipboard => "Clipboard",
+            Self::Countdown => "Countdown",
+            Self::Habits => "Habits",
             Self::General => "App settings",
             Self::Desktop => "Desktop",
             Self::DesktopDock => "Dock",
@@ -524,6 +559,7 @@ impl Page {
             Self::DesktopPanel | Self::ActivityIsland => Self::DesktopDock.key(),
             // Preserve the historical usage key for the edge menu.
             Self::EdgeMenu => Self::Widgets.key(),
+            page if page.tool().is_some_and(|w| Widget::PERSONAL.contains(&w)) => Self::Widgets.key(),
             page => page.key(),
         }
     }
@@ -579,6 +615,13 @@ impl Page {
             Self::Markets => "utilities-system-monitor-symbolic",
             Self::Folder => "folder-symbolic",
             Self::Tiles => "x-office-spreadsheet-symbolic",
+            Self::Mixer => "audio-volume-high-symbolic",
+            Self::Storage => "drive-harddisk-symbolic",
+            Self::Github => "utilities-terminal-symbolic",
+            Self::Network => "network-wireless-symbolic",
+            Self::Clipboard => "edit-paste-symbolic",
+            Self::Countdown => "alarm-symbolic",
+            Self::Habits => "emblem-ok-symbolic",
             Self::General => "preferences-system-symbolic",
             Self::DesktopWallpaper => "preferences-desktop-wallpaper-symbolic",
             Self::WeatherEffects => "weather-showers-symbolic",
@@ -6958,6 +7001,7 @@ impl Settings {
             Some(tools::Saved::Tool(widget, key, value)) => {
                 match Config::save_tool(widget, json!({ key: value })) {
                     Ok(config) => {
+                        self.tools.personal.committed(widget, key);
                         if widget == Widget::Markets {
                             self.tools.sync_markets(&config.markets);
                             if adding_market {
@@ -8506,6 +8550,8 @@ mod onboarding_tests;
 mod theme_journey_tests;
 #[cfg(test)]
 mod keyboard_tests;
+#[cfg(test)]
+mod personal_tests;
 #[cfg(test)]
 mod ux_tests;
 #[cfg(test)]

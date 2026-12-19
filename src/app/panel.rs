@@ -423,6 +423,13 @@ impl Cards {
                     | Widget::Folder
                     | Widget::Markets
                     | Widget::Tiles
+                    | Widget::Mixer
+                    | Widget::Storage
+                    | Widget::Github
+                    | Widget::Network
+                    | Widget::Clipboard
+                    | Widget::Countdown
+                    | Widget::Habits
                     | Widget::Messages => {}
                 }
             }

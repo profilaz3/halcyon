@@ -44,6 +44,10 @@ impl Settings {
             Widget::Folder if self.config.folder.path.is_none() => "Choose a folder",
             Widget::Markets if self.config.markets.symbols.is_empty() => "Add a symbol",
             Widget::Tiles if self.config.tiles.tiles.is_empty() => "Add a data source",
+            Widget::Github if self.config.github.repository.is_none() => "Choose a repository",
+            Widget::Countdown if self.config.countdown.event.is_none() => "Choose a date",
+            Widget::Habits if self.config.habits.items.is_empty() => "Add your first habit",
+            Widget::Clipboard if !self.config.clipboard.capture => "Set up history",
             _ => "",
         }
     }
@@ -204,9 +208,19 @@ impl Settings {
         } else {
             "Enabled"
         };
+        let group = c.widget_stacks.iter().find(|s| s.members.contains(&host))
+            .and_then(|stack| {
+                let pages = stack.pages_in(snapshot, |w| c.widget_visible(w));
+                let index = pages.iter().position(|w| *w == host)?;
+                (pages.len() >= 2).then_some((index + 1, pages.len()))
+            });
+        let title = match group {
+            Some((page, total)) if setup.is_empty() => format!("Stack · {page} of {total}"),
+            _ => title.to_owned(),
+        };
         let text = match screen {
             Some(name) => format!("{title} on {name}"),
-            None => title.to_owned(),
+            None => title,
         };
         let state = Status::new(text);
         if presence == Some(Presence::DisplayUnavailable) || self.canvas_visible() {
@@ -214,7 +228,8 @@ impl Settings {
         } else if desktop_command_path().is_none() {
             state.action("arrange-here", "Arrange", Message::EditWidgetLayout(host))
         } else {
-            state.action("locate", "Locate", Message::LocateWidget(widget))
+            let action = if group.is_some() { "Locate stack" } else { "Locate" };
+            state.action("locate", action, Message::LocateWidget(widget))
         }
     }
 }

@@ -6,6 +6,7 @@ mod devices;
 mod folder;
 mod markets;
 mod tiles;
+pub(crate) mod personal;
 pub use folder::{folder, folder_in};
 pub use markets::{markets, sample_for as sample_markets_for};
 #[cfg(test)]
@@ -100,6 +101,13 @@ pub fn size(widget: Widget, config: &Config) -> [f32; 2] {
         Widget::Messages => [320., 260.],
         Widget::Folder => [344., 234.],
         Widget::Tiles => tiles::size(&config.tiles.tiles),
+        Widget::Mixer => [360., 242.],
+        Widget::Storage => [344., 204.],
+        Widget::Github => [362., 246.],
+        Widget::Network => [348., 222.],
+        Widget::Clipboard => [344., 236.],
+        Widget::Countdown => [316., 188.],
+        Widget::Habits => [320., 232.],
         Widget::Markets => [
             if !config.markets.show_chart && config.markets.symbols.len() == 1 { 280. } else { 360. },
             config.markets.height_limit().unwrap_or(420.),

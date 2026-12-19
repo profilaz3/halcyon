@@ -95,6 +95,7 @@ pub(super) struct Tools {
     pub note_page: usize,
     /// The Data tiles' readings, while the widget shows.
     pub tiles: crate::tiles::State,
+    pub personal: crate::widgets::runtime::State,
 }
 
 impl Tools {
@@ -128,6 +129,7 @@ impl Tools {
             folder_reading: None,
             note_page: 0,
             tiles: Default::default(),
+            personal: Default::default(),
         }
     }
     pub(super) fn sample() -> Self {
@@ -160,6 +162,7 @@ impl Tools {
             folder_reading: None,
             note_page: 0,
             tiles: Default::default(),
+            personal: Default::default(),
         }
     }
     /// No note being written, saved, checked or waiting for Undo.
@@ -365,6 +368,12 @@ impl Cards {
                 Some(size),
                 Some(Message::SettingsPage("tiles")),
             ),
+            w if Widget::PERSONAL.contains(&w) => {
+                let session = self.tools.personal.session(w);
+                cards::personal::view(w, &self.config, size, &self.tools.personal)
+                    .map(move |a| session.map_or(Message::Preview, |id|
+                        Message::Personal((id, crate::widgets::runtime::Event::Click(a)))))
+            }
             _ => cards::focus(
                 &self.tools.focus,
                 &self.config,
@@ -608,6 +617,13 @@ impl Cards {
                 | Widget::Markets
                 | Widget::Folder
                 | Widget::Tiles
+                | Widget::Mixer
+                | Widget::Storage
+                | Widget::Github
+                | Widget::Network
+                | Widget::Clipboard
+                | Widget::Countdown
+                | Widget::Habits
                 | Widget::Messages
         ) && self.tool_shown(widget)
             && !self.layout_editor.active
@@ -645,7 +661,7 @@ impl Cards {
             return leave.chain(release_drawer).chain(self.update(Message::ReadingDetails(widget)));
         }
         self.interacting_tool = Some(widget);
-        let id = self.widget_id(widget);
+        let id = self.surface_of(widget);
         leave
             .chain(release_drawer)
             .chain(set_layer(id, Layer::Top))
@@ -660,12 +676,12 @@ impl Cards {
         let Some(widget) = self.interacting_tool.take() else {
             return Task::none();
         };
-        let id = self.widget_id(widget);
+        let id = self.surface_of(widget);
         Task::batch([
             set_keyboard_interactivity(id, self.widget_keyboard(widget)),
             set_layer(
                 id,
-                if self.pin_highlight.is_some_and(|(w, _)| w == widget) {
+                if self.pin_highlight.is_some_and(|(w, _)| self.slot_owner(w) == self.slot_owner(widget)) {
                     Layer::Top
                 } else {
                     Layer::Bottom
@@ -694,7 +710,7 @@ impl Cards {
 
     /// The note surface while it holds the keyboard for typing.
     pub(super) fn note_typing_surface(&self) -> Option<window::Id> {
-        self.note_lifted().then(|| self.peek_note_surface().unwrap_or_else(|| self.widget_id(Widget::Notes)))
+        self.note_lifted().then(|| self.peek_note_surface().unwrap_or_else(|| self.surface_of(Widget::Notes)))
     }
 
     /// The pointer left the note while typing: keep the keys here, but let
@@ -703,7 +719,7 @@ impl Cards {
         if self.peek_note_surface().is_some() {
             return Task::none();
         }
-        let id = self.widget_id(Widget::Notes);
+        let id = self.surface_of(Widget::Notes);
         match &mut self.tools.draft {
             Some(draft) if draft.typing && !draft.on_demand => {
                 draft.on_demand = true;
@@ -744,7 +760,7 @@ impl Cards {
                 Task::none()
             };
         }
-        let id = self.widget_id(Widget::Notes);
+        let id = self.surface_of(Widget::Notes);
         let mut tasks = vec![
             set_layer(id, if editing { Layer::Top } else { Layer::Bottom }),
             set_keyboard_interactivity(
@@ -1210,10 +1226,17 @@ impl Cards {
         focus.into_iter().chain(music).min()
     }
 
+    /// The first available member keeps its native window. A tool can be
+    /// the host for a different page, or visible inside a different host.
+    fn tool_surface_needed(&self, widget: Widget) -> bool {
+        self.slot_owner(widget) == widget
+            && (self.stack_for(widget).is_some() || self.tool_shown(widget))
+    }
+
     /// A shown tool's surface size. A hidden tool has no surface: an open
     /// window that draws nothing still holds its buffers and renderer.
     fn tool_surface_size(&self, widget: Widget) -> Option<[u32; 2]> {
-        self.tool_shown(widget).then(|| {
+        self.tool_surface_needed(widget).then(|| {
             let (_, mu) = self.shadow_px();
             self.widget_size(widget)
                 .map(|value| value.ceil() as u32 + mu)
@@ -1221,6 +1244,9 @@ impl Cards {
     }
 
     fn tool_input_zone(&self, widget: Widget) -> Vec<cosmic::iced::Rectangle> {
+        if self.stack_for(widget).is_some() {
+            return layout::zone(&self.card_input_rects(widget));
+        }
         if !self.tool_shown(widget) {
             return Vec::new();
         }
@@ -1235,19 +1261,17 @@ impl Cards {
     }
 
     fn tool_surface(&self, widget: Widget, size: [u32; 2]) -> Task<Message> {
-        let position = if self.tool_shown(widget)
-            && !self.arrange_hides_surface(widget)
+        let position = if self.tool_surface_needed(widget) && !self.arrange_hides_surface(widget)
         {
             self.placed_position(widget)
         } else {
             [-10000., 0.]
         };
-        let editing =
-            widget == Widget::Notes && self.note_lifted() || self.interacting_tool == Some(widget);
+        let editing = self.stack_editing(widget);
         get_layer_surface(SctkLayerSurfaceSettings {
             id: self.widget_id(widget),
             output: self.widget_layer_output(widget),
-            layer: if editing || self.pin_highlight.is_some_and(|(w, _)| w == widget) {
+            layer: if editing || self.pin_highlight.is_some_and(|(w, _)| self.slot_owner(w) == widget) {
                 Layer::Top
             } else {
                 Layer::Bottom
@@ -1334,9 +1358,10 @@ impl Cards {
                 tasks.push(release);
                 continue;
             }
-            let point = if self.tool_shown(widget)
-                && !self.arrange_hides_surface(widget)
-            {
+            if self.stack_for(widget).is_some() {
+                tasks.push(layout::set_input_zone(self.widget_id(widget), &self.card_input_rects(widget)));
+            }
+            let point = if !self.arrange_hides_surface(widget) {
                 self.placed_position(widget)
             } else {
                 [-10000., 0.]

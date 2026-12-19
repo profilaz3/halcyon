@@ -7,7 +7,7 @@ use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The daily widgets, then [`Widget::MORE`] (a test keeps them together).
-pub const CHOICES: [Widget; 13] = [
+pub const CHOICES: [Widget; 20] = [
     Widget::Clock,
     Widget::Weather,
     Widget::Calendar,
@@ -21,9 +21,16 @@ pub const CHOICES: [Widget; 13] = [
     Widget::Markets,
     Widget::Folder,
     Widget::Tiles,
+    Widget::Mixer,
+    Widget::Storage,
+    Widget::Github,
+    Widget::Network,
+    Widget::Clipboard,
+    Widget::Countdown,
+    Widget::Habits,
 ];
 const DAILY: [Widget; 3] = [Widget::Clock, Widget::Weather, Widget::Calendar];
-const VISIBILITY: [&str; 15] = [
+const VISIBILITY: [&str; 22] = [
     "/widgets_visible",
     "/enabled_widgets",
     "/glance/enabled",
@@ -39,6 +46,13 @@ const VISIBILITY: [&str; 15] = [
     "/markets/enabled",
     "/folder/enabled",
     "/tiles/enabled",
+    "/mixer/enabled",
+    "/storage/enabled",
+    "/github/enabled",
+    "/network/enabled",
+    "/clipboard/enabled",
+    "/countdown/enabled",
+    "/habits/enabled",
 ];
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -146,6 +160,40 @@ fn ordered_positions(sizes: &[[f32; 2]], area: [f32; 2]) -> Vec<[f32; 2]> {
         }
     }
     best
+}
+
+/// Existing cards keep their positions. Try the normal anchors first. If
+/// they fragment the remaining space, place the tallest additions first
+/// from the corners. The search is bounded by the number of widget kinds.
+fn added_positions(
+    additions: &[(Widget, [f32; 2], [f32; 2])],
+    fixed: &[[f32; 4]],
+    area: [f32; 2],
+) -> BTreeMap<Widget, [f32; 2]> {
+    let place = |order: &[(Widget, [f32; 2], [f32; 2])], anchor: Option<[f32; 2]>| {
+        let mut occupied = fixed.to_vec();
+        let mut result = BTreeMap::new();
+        for &(widget, preferred, size) in order {
+            let Some(point) = crate::layout::free_spot_in_area(
+                anchor.unwrap_or(preferred), size, &occupied, area,
+            ) else { break; };
+            occupied.push([point[0], point[1], size[0], size[1]]);
+            result.insert(widget, point);
+        }
+        result
+    };
+    let preferred = place(additions, None);
+    if preferred.len() < additions.len() && additions.len() > 1 {
+        let mut tall_first = additions.to_vec();
+        tall_first.sort_by(|a,b| b.2[1].total_cmp(&a.2[1]));
+        for anchor in [[0.,0.], [area[0],0.], [0.,area[1]], area] {
+            let placed = place(&tall_first,Some(anchor));
+            if placed.len() == additions.len() {
+                return placed;
+            }
+        }
+    }
+    preferred
 }
 
 impl Draft {
@@ -496,6 +544,13 @@ impl Draft {
         config.markets.enabled = self.selected(Widget::Markets);
         config.folder.enabled = self.selected(Widget::Folder);
         config.tiles.enabled = self.selected(Widget::Tiles);
+        config.mixer.enabled = self.selected(Widget::Mixer);
+        config.storage.enabled = self.selected(Widget::Storage);
+        config.github.enabled = self.selected(Widget::Github);
+        config.network.enabled = self.selected(Widget::Network);
+        config.clipboard.enabled = self.selected(Widget::Clipboard);
+        config.countdown.enabled = self.selected(Widget::Countdown);
+        config.habits.enabled = self.selected(Widget::Habits);
         for (key, destination) in &self.destinations {
             config
                 .widget_monitors
@@ -612,58 +667,27 @@ impl Draft {
             let minimum = crate::layout::minimum_size(widget);
             [size[0].max(minimum[0]), size[1].max(minimum[1])]
         };
-        let ordered = if arranged {
-            let sizes: Vec<_> = visible
-                .iter()
-                .map(|w| {
-                    let g = snapshot
-                        .widgets
-                        .iter()
-                        .find(|g| g.key == w.key())
-                        .expect("complete geometry");
-                    footprint(*w, g.size)
-                })
-                .collect();
-            ordered_positions(&sizes, available)
+        let additions: Vec<_> = visible.iter().copied().filter(|&w| !fixed(w)).map(|w| {
+            let g = snapshot.widgets.iter().find(|g| g.key == w.key()).expect("complete geometry");
+            (w, [g.position[0] - left, g.position[1] - top], footprint(w, g.size))
+        }).collect();
+        let points = if arranged {
+            let sizes: Vec<_> = additions.iter().map(|(_,_,size)| *size).collect();
+            additions.iter().map(|(w,_,_)| *w).zip(ordered_positions(&sizes,available)).collect()
         } else {
-            Vec::new()
+            added_positions(&additions, &occupied, available)
         };
-        for (index, w) in visible.iter().enumerate() {
-            if fixed(*w) {
-                continue;
-            }
-            let g = snapshot
-                .widgets
-                .iter_mut()
-                .find(|g| g.key == w.key())
-                .expect("complete geometry");
-            let size = footprint(*w, g.size);
-            let point = if arranged {
-                ordered.get(index).copied()
-            } else if size[0] > available[0] || size[1] > available[1] {
-                None
-            } else {
-                crate::layout::free_spot_in_area(
-                    [g.position[0] - left, g.position[1] - top],
-                    size,
-                    &occupied,
-                    available,
-                )
-            };
-            let Some(point) = point else {
-                // The wizard says how to fix it, which depends on the step.
+        for (w,_,_) in additions {
+            let Some(point) = points.get(&w) else {
                 error = Some(format!("{} needs more room.", w.title()));
                 break;
             };
-            if !arranged {
-                occupied.push([point[0], point[1], size[0], size[1]]);
-            }
+            let g = snapshot.widgets.iter_mut().find(|g| g.key == w.key()).expect("complete geometry");
             g.position = [point[0] + left, point[1] + top];
-            // Do not change saved sizes. The plan uses the same effective dimensions as the desktop.
-            positions.insert(
-                w.key().into(),
-                crate::layout_state::encode_position(*w, g.position, g.size, snapshot.screen),
-            );
+            // Use the desktop's effective dimensions without changing saved sizes.
+            positions.insert(w.key().into(), crate::layout_state::encode_position(
+                w, g.position, g.size, snapshot.screen,
+            ));
         }
         Plan {
             config,
