@@ -559,7 +559,6 @@ impl Page {
             Self::DesktopPanel | Self::ActivityIsland => Self::DesktopDock.key(),
             // Preserve the historical usage key for the edge menu.
             Self::EdgeMenu => Self::Widgets.key(),
-            page if page.tool().is_some_and(|w| Widget::PERSONAL.contains(&w)) => Self::Widgets.key(),
             page => page.key(),
         }
     }

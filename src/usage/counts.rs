@@ -55,6 +55,13 @@ pub const UNCOUNTED_PAGES: &[&str] = &[
     "markets",
     "folder",
     "tiles",
+    "mixer",
+    "storage",
+    "github",
+    "network",
+    "clipboard",
+    "countdown",
+    "habits",
     "appearance-menu",
     "desktop-controls",
 ];
@@ -193,7 +200,9 @@ fn recording() -> Option<PathBuf> {
         .flatten()
 }
 pub fn page(key: &str) {
-    record(Kind::Page, key);
+    if !UNCOUNTED_PAGES.contains(&key) {
+        record(Kind::Page, key);
+    }
 }
 pub fn problem(key: &str) {
     record(Kind::Problem, key);

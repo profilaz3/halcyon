@@ -194,6 +194,20 @@ mod tests {
     }
 
     #[test]
+    fn enabled_personal_widgets_are_left_out_of_the_feature_report() {
+        let mut raw = serde_json::json!({ "widgets_visible": true });
+        for widget in Widget::PERSONAL {
+            raw[widget.key()] = serde_json::json!({ "enabled": true });
+        }
+        let config: Config = serde_json::from_value(raw).unwrap();
+        let sent = snapshot(Some(&config), None, None).widgets.unwrap();
+        for widget in Widget::PERSONAL {
+            assert!(config.widget_visible(widget), "{widget:?}");
+            assert!(!sent.contains(&widget.key()), "{widget:?}");
+        }
+    }
+
+    #[test]
     fn snapshot_reports_only_fixed_feature_values() {
         let mut config = Config {
             widgets_visible: true,

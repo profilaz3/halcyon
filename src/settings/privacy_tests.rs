@@ -194,6 +194,12 @@ fn every_settings_page_is_a_known_usage_count() {
             page.key()
         );
     }
+    // Personal editors are neither reported by name nor folded into Widgets.
+    for widget in Widget::PERSONAL {
+        let page = Page::parse(widget.key());
+        assert_eq!(page.usage_key(), widget.key());
+        assert!(UNCOUNTED_PAGES.contains(&page.usage_key()));
+    }
     // A page left out is never also counted.
     assert!(UNCOUNTED_PAGES.iter().all(|key| !PAGES.contains(key)));
 }
