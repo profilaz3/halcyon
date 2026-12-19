@@ -115,6 +115,7 @@ impl Cards {
                     s.habits.history = history;
                 }
             }
+            Event::Selection(ticket, status) => s.clips.status(ticket, status),
             Event::Private(value) if s.clips.private != value => {
                 s.clips.private = value;
                 s.clips.generation = s.clips.generation.wrapping_add(1);
@@ -283,22 +284,10 @@ impl Cards {
                 s.clips.generation = s.clips.generation.wrapping_add(1);
                 s.clips.supported = None;
             }
-            Action::Copy(id) if !s.clips.private && self.config.clipboard.capture => {
-                if let Some(index) = s.clips.items.iter().position(|(key, _)| id == *key) {
-                    let item = s.clips.items.remove(index);
-                    let clip = item.1.clone();
-                    s.clips.items.insert(0, item);
-                    s.clips.copied = Some(id);
-                    s.offsets.remove(&Widget::Clipboard);
-                    return cosmic::iced::clipboard::write_data(clip);
-                }
+            Action::Copy(id) if self.config.clipboard.capture && s.clips.select(id) => {
+                s.offsets.remove(&Widget::Clipboard);
             }
-            Action::Remove(id) => {
-                s.clips.items.retain(|(key, _)| id != *key);
-                if s.clips.copied == Some(id) {
-                    s.clips.copied = None;
-                }
-            }
+            Action::Remove(id) => s.clips.remove(id),
             Action::Clear => {
                 s.clips.clear();
                 s.offsets.remove(&Widget::Clipboard);

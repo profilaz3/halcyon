@@ -208,7 +208,9 @@ impl Pane<'_> {
             ));
         }
         rows.push(pad());
-        let status = if clips.paused {
+        let status = if clips.copy_failed {
+            "Copy failed · try again"
+        } else if clips.paused {
             "Paused"
         } else if self.config.clipboard.show_preview {
             "Only on this desktop"
@@ -216,10 +218,18 @@ impl Pane<'_> {
             "Previews hidden"
         };
         rows.push(across(
-            vec![wide(line(status, 12., p.muted))]
-                .into_iter()
-                .chain(page)
-                .collect(),
+            vec![wide(line(
+                status,
+                12.,
+                if clips.copy_failed {
+                    warning()
+                } else {
+                    p.muted
+                },
+            ))]
+            .into_iter()
+            .chain(page)
+            .collect(),
             4,
         ));
         down(rows, 4)

@@ -1,9 +1,9 @@
 //! A visible, opt-in, session-only clipboard history. Never read the old
 //! selection on start or resume, primary selection, or a sensitive offer.
-use cosmic::iced::{Subscription, clipboard::mime::AsMimeTypes, futures::SinkExt};
+use cosmic::iced::{Subscription, futures::SinkExt};
 use cosmic::widget::image::Handle;
 use serde::{Deserialize, Serialize};
-use std::{borrow::Cow, sync::Arc};
+use std::sync::Arc;
 
 mod wayland;
 
@@ -135,22 +135,42 @@ fn likely_secret(text: &str) -> bool {
             || b.iter().any(u8::is_ascii_punctuation))
 }
 
-impl AsMimeTypes for Clip {
-    fn available(&self) -> Cow<'static, [String]> {
-        Cow::Owned(match self {
-            Self::Text(_) => vec!["text/plain;charset=utf-8".into(), "text/plain".into()],
-            Self::Png { .. } => vec!["image/png".into()],
-        })
-    }
-    fn as_bytes(&self, mime: &str) -> Option<Cow<'static, [u8]>> {
-        match (self, mime) {
-            (Self::Text(text), "text/plain" | "text/plain;charset=utf-8") => {
-                Some(Cow::Owned(text.as_bytes().to_vec()))
-            }
-            (Self::Png { bytes, .. }, "image/png") => Some(Cow::Owned(bytes.to_vec())),
-            _ => None,
+impl Clip {
+    fn mimes(&self) -> &'static [&'static str] {
+        match self {
+            Self::Text(_) => &["text/plain;charset=utf-8", "text/plain", "UTF8_STRING"],
+            Self::Png { .. } => &["image/png"],
         }
     }
+    fn bytes(&self, mime: &str) -> Option<&[u8]> {
+        self.mimes().contains(&mime).then(|| match self {
+            Self::Text(text) => text.as_bytes(),
+            Self::Png { bytes, .. } => bytes.as_ref(),
+        })
+    }
+}
+
+/// A layer surface often has no keyboard serial. A data-control source
+/// owns the selection without moving focus away from the destination app.
+#[derive(Clone)]
+struct Selection {
+    ticket: u64,
+    entry: u64,
+    clip: Clip,
+}
+
+impl std::hash::Hash for Selection {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        // No clipboard bytes or thumbnails in the subscription identity.
+        self.ticket.hash(state);
+    }
+}
+
+#[derive(Clone, Copy)]
+pub enum Status {
+    Accepted,
+    Replaced,
+    Failed,
 }
 
 #[derive(Clone)]
@@ -167,6 +187,8 @@ pub struct History {
     pub supported: Option<bool>,
     pub generation: u64,
     pub copied: Option<u64>,
+    pub copy_failed: bool,
+    selection: Option<Selection>,
     serial: u64,
 }
 impl Default for History {
@@ -178,6 +200,8 @@ impl Default for History {
             supported: None,
             generation: 0,
             copied: None,
+            copy_failed: false,
+            selection: None,
             serial: 0,
         }
     }
@@ -197,9 +221,76 @@ impl History {
         self.items.truncate(CAPACITY);
         self.copied = None;
     }
+    pub fn select(&mut self, id: u64) -> bool {
+        if self.private {
+            return false;
+        }
+        let Some(index) = self.items.iter().position(|(key, _)| *key == id) else {
+            return false;
+        };
+        let item = self.items.remove(index);
+        self.serial = self.serial.wrapping_add(1);
+        self.selection = Some(Selection {
+            ticket: self.serial,
+            entry: id,
+            clip: item.1.clone(),
+        });
+        self.items.insert(0, item);
+        self.copy_failed = false;
+        self.copied = None;
+        true
+    }
+
+    pub fn status(&mut self, ticket: u64, status: Status) {
+        let Some(active) = self.selection.as_ref().filter(|s| s.ticket == ticket) else {
+            return;
+        };
+        match status {
+            Status::Accepted => self.copied = Some(active.entry),
+            Status::Failed | Status::Replaced => {
+                self.copy_failed = matches!(status, Status::Failed);
+                self.copied = None;
+                self.selection = None;
+            }
+        }
+    }
+
+    pub fn source(&self) -> Option<Subscription<(u64, Status)>> {
+        // Pausing collection does not prevent a deliberate copy of a saved item.
+        Some(Subscription::run_with(self.selection.clone()?, |s| {
+            let Selection { ticket, clip, .. } = s.clone();
+            cosmic::iced::stream::channel(2, async move |mut out| {
+                let (tx, mut rx) = tokio::sync::mpsc::channel(1);
+                let publish = wayland::run(tx, Some(clip));
+                tokio::pin!(publish);
+                let accepted = tokio::select! {
+                    _ = &mut publish => false,
+                    event = rx.recv() => matches!(event,Some(Event::Ready)),
+                };
+                if !accepted {
+                    let _ = out.send((ticket, Status::Failed)).await;
+                    return;
+                }
+                if out.send((ticket, Status::Accepted)).await.is_ok() {
+                    publish.await;
+                    let _ = out.send((ticket, Status::Replaced)).await;
+                }
+            })
+        }))
+    }
+
+    pub fn remove(&mut self, id: u64) {
+        self.items.retain(|(key, _)| *key != id);
+        if self.selection.as_ref().is_some_and(|s| s.entry == id) {
+            self.selection = None;
+            self.copied = None;
+        }
+    }
     pub fn clear(&mut self) {
         self.items.clear();
         self.copied = None;
+        self.selection = None;
+        self.copy_failed = false;
         self.generation = self.generation.wrapping_add(1);
     }
     pub fn listening(&self) -> bool {
@@ -213,7 +304,7 @@ pub fn subscription(generation: u64) -> Subscription<(u64, Event)> {
         cosmic::iced::stream::channel(2, async move |mut out| {
             let (tx, mut rx) = tokio::sync::mpsc::channel(2);
             // Dropping this subscription also closes the Wayland socket.
-            let observe = wayland::observe(tx);
+            let observe = wayland::run(tx, None);
             tokio::pin!(observe);
             loop {
                 tokio::select! {
@@ -248,6 +339,44 @@ mod tests {
         assert!(Clip::decode(b"https://example.org/photos".to_vec(), false).is_some());
         assert!(Clip::decode(vec![0; 100], true).is_none());
     }
+    #[test]
+    fn copying_waits_for_the_owner_and_rejects_outdated_replies() {
+        let mut h = History::default();
+        h.private = false;
+        for text in ["First", "Second"] {
+            h.push(Clip::Text(text.into()));
+        }
+        let first = h.items[1].0;
+        let second = h.items[0].0;
+        h.paused = true;
+        assert!(h.select(first));
+        assert!(h.copied.is_none());
+        let old = h.selection.as_ref().unwrap().ticket;
+        assert!(h.select(second));
+        let current = h.selection.as_ref().unwrap().ticket;
+        h.status(old, Status::Accepted);
+        assert!(h.copied.is_none());
+        h.status(current, Status::Accepted);
+        h.status(old, Status::Replaced);
+        assert_eq!(h.copied, Some(second));
+        h.remove(first);
+        assert!(h.source().is_some());
+        h.remove(second);
+        assert!(h.source().is_none());
+        assert!(h.copied.is_none());
+        h.paused = false;
+        h.push(Clip::Text("New".into()));
+        h.private = true;
+        assert!(!h.select(h.items[0].0));
+        h.private = false;
+        assert!(h.select(h.items[0].0));
+        h.status(h.selection.as_ref().unwrap().ticket, Status::Failed);
+        assert!(h.copy_failed && h.copied.is_none());
+        h.clear();
+        assert!(h.source().is_none());
+        assert!(h.items.is_empty());
+    }
+
     #[test]
     fn clipboard_starts_private_and_limits_history() {
         let mut h = History::default();

@@ -98,6 +98,7 @@ pub enum Event {
     ),
     History(Result<habits::History, String>),
     Clipboard(u64, clipboard::Event),
+    Selection(u64, clipboard::Status),
     Private(bool),
     Tick,
 }
@@ -314,6 +315,9 @@ impl State {
                 Clipboard if self.capture && !crate::tools::preview() => {
                     add(crate::activity_island::quiet::subscription()
                         .map(|s| Event::Private(s.quiet)));
+                    if let Some(source) = self.clips.source() {
+                        add(source.map(|(ticket, status)| Event::Selection(ticket, status)));
+                    }
                     if self.clips.listening() {
                         add(clipboard::subscription(self.clips.generation)
                             .map(|(id, event)| Event::Clipboard(id, event)));

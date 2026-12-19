@@ -8,7 +8,7 @@ use std::{os::fd::AsFd, time::Duration};
 use tokio::{io::AsyncReadExt, net::UnixStream, sync::mpsc::Sender};
 use wayland_protocols_wlr::data_control::v1::client::{
     zwlr_data_control_device_v1 as device, zwlr_data_control_manager_v1 as manager,
-    zwlr_data_control_offer_v1 as offer,
+    zwlr_data_control_offer_v1 as offer, zwlr_data_control_source_v1 as source,
 };
 
 #[derive(Default)]
@@ -70,6 +70,8 @@ struct State {
     finished: bool,
     offer: Option<(offer::ZwlrDataControlOfferV1, Offers)>,
     read: Option<(UnixStream, bool)>,
+    output: Option<Clip>,
+    sends: tokio::task::JoinSet<()>,
 }
 wayland_client::delegate_noop!(State: ignore wl_seat::WlSeat);
 wayland_client::delegate_noop!(State: ignore manager::ZwlrDataControlManagerV1);
@@ -97,8 +99,17 @@ impl Dispatch<wl_registry::WlRegistry, ()> for State {
                 }
                 state.globals.push(name);
                 if let (Some(seat), Some(manager)) = (&state.seat, &state.manager) {
-                    state.device = Some(manager.get_data_device(seat, q, ()));
-                    // Wait for the initial selection to pass without receiving it.
+                    let device = manager.get_data_device(seat, q, ());
+                    if let Some(output) = state.output.as_ref() {
+                        let source = manager.create_data_source(q, ());
+                        for mime in output.mimes() {
+                            source.offer((*mime).to_owned());
+                        }
+                        device.set_selection(Some(&source));
+                    }
+                    state.device = Some(device);
+                    // For a reader this skips the initial selection. For a
+                    // writer wait for the compositor to process set_selection.
                     c.display().sync(q, true);
                 }
             }
@@ -162,6 +173,7 @@ impl Dispatch<device::ZwlrDataControlDeviceV1, ()> for State {
                     return;
                 };
                 if state.ready
+                    && state.output.is_none()
                     && id.as_ref() == Some(&offer)
                     && let Some((mime, png)) = types.choice()
                     && let Ok((input, output)) = std::os::unix::net::UnixStream::pair()
@@ -180,7 +192,57 @@ impl Dispatch<device::ZwlrDataControlDeviceV1, ()> for State {
     wayland_client::event_created_child!(State,device::ZwlrDataControlDeviceV1,[0=>(offer::ZwlrDataControlOfferV1,())]);
 }
 
-pub(super) async fn observe(tx: Sender<Event>) -> Option<()> {
+// Some clients request the same selection for a preview and for paste.
+// Keep slow receivers off the Wayland event queue and bound their lifetime.
+impl Dispatch<source::ZwlrDataControlSourceV1, ()> for State {
+    fn event(
+        state: &mut Self,
+        source: &source::ZwlrDataControlSourceV1,
+        event: source::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        match event {
+            source::Event::Cancelled => {
+                source.destroy();
+                state.finished = true;
+            }
+            source::Event::Send { mime_type, fd } => {
+                let Some(clip) = state.output.clone() else {
+                    return;
+                };
+                while state.sends.try_join_next().is_some() {}
+                if state.sends.len() < 4 && clip.bytes(&mime_type).is_some() {
+                    state.sends.spawn(async move {
+                        if let Some(bytes) = clip.bytes(&mime_type) {
+                            let _ = tokio::time::timeout(Duration::from_secs(3), serve(fd, bytes))
+                                .await;
+                        }
+                    });
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+async fn serve(fd: std::os::fd::OwnedFd, bytes: &[u8]) -> std::io::Result<()> {
+    use std::os::unix::fs::FileTypeExt;
+    use tokio::io::AsyncWriteExt;
+    let file = std::fs::File::from(fd);
+    if file.metadata()?.file_type().is_socket() {
+        let stream = std::os::unix::net::UnixStream::from(std::os::fd::OwnedFd::from(file));
+        stream.set_nonblocking(true)?;
+        UnixStream::from_std(stream)?.write_all(bytes).await
+    } else {
+        tokio::net::unix::pipe::Sender::from_file(file)?
+            .write_all(bytes)
+            .await
+    }
+}
+
+pub(super) async fn run(tx: Sender<Event>, output: Option<Clip>) -> Option<()> {
     let path = std::path::PathBuf::from(std::env::var_os("WAYLAND_DISPLAY")?);
     let path = if path.is_absolute() {
         path
@@ -199,7 +261,10 @@ pub(super) async fn observe(tx: Sender<Event>) -> Option<()> {
     let q = queue.handle();
     let _registry = connection.display().get_registry(&q, ());
     connection.display().sync(&q, false);
-    let mut state = State::default();
+    let mut state = State {
+        output,
+        ..State::default()
+    };
     loop {
         let was_ready = state.ready;
         queue.dispatch_pending(&mut state).ok()?;
@@ -247,6 +312,35 @@ pub(super) async fn observe(tx: Sender<Event>) -> Option<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn copy_to_another_app_supports_pipes_and_sockets_without_a_keyboard_grab() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let bytes = vec![0x63; 196_608];
+            let (mut reader, writer) = UnixStream::pair().unwrap();
+            let mut output = Vec::new();
+            let (sent, received) = tokio::join!(
+                serve(writer.into_std().unwrap().into(), &bytes),
+                reader.read_to_end(&mut output)
+            );
+            sent.unwrap();
+            assert_eq!(received.unwrap(), bytes.len());
+            assert_eq!(output, bytes);
+            let (writer, mut reader) = tokio::net::unix::pipe::pipe().unwrap();
+            output.clear();
+            let (sent, received) = tokio::join!(
+                serve(writer.into_nonblocking_fd().unwrap(), &bytes),
+                reader.read_to_end(&mut output)
+            );
+            sent.unwrap();
+            assert_eq!(received.unwrap(), bytes.len());
+            assert_eq!(output, bytes);
+        });
+    }
+
     #[test]
     fn ignored_or_sensitive_mimes_override_even_a_valid_offer() {
         for marker in [
