@@ -247,8 +247,7 @@ impl Settings {
         let clock = crate::app::settings_clock_tile(config, size).map(|_| Message::Preview);
         let radius = cosmic::theme::active().cosmic().corner_radii.radius_s;
         let background: Element<'static, Message> = match self
-            .profiles
-            .home_image()
+            .home_preview()
             .and_then(|h| tile_backdrop(h, size))
         {
             Some(handle) => cosmic::widget::image(handle)
@@ -316,7 +315,7 @@ fn cover(picture: [u32; 2], tile: [f32; 2]) -> cosmic::iced::Rectangle<u32> {
 /// picture and its corners round with the tile. Covering a tile by drawing
 /// the whole picture larger spills past it wherever the renderer does not
 /// clip. Cut once per picture and tile shape.
-fn tile_backdrop(
+pub(super) fn tile_backdrop(
     handle: &cosmic::widget::image::Handle,
     tile: [f32; 2],
 ) -> Option<cosmic::widget::image::Handle> {
@@ -334,12 +333,15 @@ fn tile_backdrop(
     else {
         return None;
     };
-    let key = (id.clone(), tile.map(|side| side.round() as u32));
+    let region = cover([*width, *height], tile);
+    if [region.width, region.height] == [*width, *height] {
+        return Some(handle.clone());
+    }
+    let key = (id.clone(), [region.width, region.height]);
     CUT.with_borrow_mut(|cut| {
         if let Some((_, handle)) = cut.iter().find(|(known, _)| *known == key) {
             return Some(handle.clone());
         }
-        let region = cover([*width, *height], tile);
         let row = *width as usize * 4;
         if pixels.len() < row * *height as usize {
             return None;

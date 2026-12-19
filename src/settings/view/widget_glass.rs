@@ -537,22 +537,10 @@ impl Settings {
     }
 
     fn glass_sample(&self, prefs: &Preferences, w: f32, target: Widget) -> Element<'_, Message> {
-        static SAMPLE: std::sync::OnceLock<Handle> = std::sync::OnceLock::new();
-        let fallback = || {
-            SAMPLE.get_or_init(|| {
-                let image = ::image::load_from_memory(include_bytes!(
-                    "../../../assets/looks/evening-wallpaper.jpg"
-                ))
-                .expect("bundled glass preview wallpaper")
-                .resize_to_fill(800, 450, ::image::imageops::FilterType::Triangle)
-                .into_rgba8();
-                Handle::from_rgba(image.width(), image.height(), image.into_raw())
-            })
-        };
         // The wallpaper and refracting pane share the sample's exact frame.
         let h = (w * 9. / 16.).max(186.);
-        let picture = self.wallpaper.picture([w, h]);
-        let handle = picture.as_ref().unwrap_or_else(fallback);
+        let picture = self.effect_picture([w, h]);
+        let handle = picture.as_ref().unwrap_or_else(|| self.sample_wallpaper());
         let cw = (w - 40.).min(472.);
         let ch = (h - 42.).min(212.);
         let mut cfg = self.config.clone();

@@ -70,6 +70,23 @@ widgets or require anyone to install a Halcyon integration for progress.
 
 ## Decisions and evidence
 
+- **20 and 21, Settings backdrops, 19 December.** When COSMIC uses its
+  default nebula or another Pop!_OS picture, show Focus or Paper behind
+  Settings examples to suit the wallpaper contrast. Keep personal pictures
+  and Halcyon looks. Wallpaper → System, Compare styles → My wallpaper,
+  clock depth, contrast warnings and color matching use the real source.
+  Tested identical pictures in a system folder and a personal folder,
+  applying the system picture, switching contrast and fitting a portrait
+  display. Checked the visual editor and glass controls at 820 and 1280 px.
+  All 31 focused checks passed. One clock depth check missed the map on a
+  parallel run and passed both serially and alongside the resize check on
+  repeat. In isolated COSMIC sessions, Orion stayed on the desktop while
+  the editor and widget pages used Focus. A light COSMIC picture showed
+  Paper. The installed build kept a personal sunset intact. Verified the
+  desktop and Activity Island picked up the update and the saved layout
+  and wallpaper settings were unchanged. Cleared 5.30 GB of temporary
+  builds. The drive had about 23 GiB free at the start and 20 GiB at the end.
+
 - **20 and 21, 19 December.** Retired Liquid Glass from the widget menu,
   Settings, the visual editor and rendering. Older designs open as Smoked
   Glass. Shared, linked and individual choices keep their stored values.

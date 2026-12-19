@@ -461,7 +461,12 @@ impl Settings {
     /// out from the picture's darker and lighter parts: low only where the
     /// picture is busy under it.
     pub(super) fn clock_stage_contrast(&self) -> Option<f32> {
-        let [dark, middle, light] = self.clock_stage_brightness()?;
+        // A low-contrast warning is advice about the user's actual desktop.
+        let image = self
+            .clock_stage
+            .backdrop()
+            .or_else(|| self.profiles.home_image())?;
+        let [dark, middle, light] = self.clock_stage_brightness(image)?;
         let style = {
             let _scope = crate::widget_style::scope(&self.config);
             crate::widget_style::presentation(&self.config, self.config.wallpaper_palette(), true)
@@ -470,14 +475,31 @@ impl Settings {
         let contrast = |back: f32| (ink.max(back) + 0.05) / (ink.min(back) + 0.05);
         Some(contrast(dark).min(contrast(light)))
     }
+    /// Depth placement needs the real picture so the mask lines up. Otherwise
+    /// the clock, ink contrast and glass share the same backdrop as its tiles.
+    pub(super) fn clock_stage_picture(&self) -> Option<(&Handle, cosmic::iced::ContentFit)> {
+        use cosmic::iced::ContentFit;
+        if !self.config.clock.depth && self.profiles.use_sample_wallpaper(true) {
+            return Some((self.sample_wallpaper(), ContentFit::Cover));
+        }
+        self.clock_stage
+            .backdrop()
+            .map(|image| (image, ContentFit::Fill))
+            .or_else(|| {
+                self.profiles
+                    .home_image()
+                    .map(|image| (image, ContentFit::Cover))
+            })
+    }
     /// The picture's middle brightness under a clock drawn straight on it,
     /// which the desktop measures too to pick the clock's ink.
     pub(super) fn clock_stage_backdrop(&self) -> Option<f32> {
-        self.clock_stage_brightness().map(|[_, middle, _]| middle)
+        self.clock_stage_brightness(self.clock_stage_picture()?.0)
+            .map(|[_, middle, _]| middle)
     }
     /// The brightness of the picture under the clock, darker tenth, middle
     /// and lighter tenth, when the clock is drawn straight on the picture.
-    fn clock_stage_brightness(&self) -> Option<[f32; 3]> {
+    fn clock_stage_brightness(&self, image: &Handle) -> Option<[f32; 3]> {
         if !self.config.widget_visible(Widget::Clock) || self.config.recipes.clock.is_some() {
             return None;
         }
@@ -493,7 +515,7 @@ impl Settings {
             height,
             pixels,
             ..
-        } = self.clock_stage.backdrop().or(self.profiles.home_image())?
+        } = image
         else {
             return None;
         };

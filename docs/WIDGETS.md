@@ -76,6 +76,11 @@ and try **Aurora**. Set **Accent** to **Wallpaper** to follow the colors
 of each new picture. Drag **Tint** to change how much color reaches the
 cards without changing their opacity. The samples use example data.
 
+If you use a Pop!_OS wallpaper, most Settings previews use a quiet
+landscape to keep the controls easy to read. **My wallpaper** shows
+the real picture. Find the full Pop!_OS collection in **Wallpaper →
+System**. Color matching and clock depth still use the actual wallpaper.
+
 Choose **Suggested** to see a pairing for each new style, or click a
 picture to keep it while switching styles. **More styles** includes
 Soft and the other original designs. If you customized your cards,
@@ -101,7 +106,7 @@ the individual finish. Older Liquid Glass designs open as Smoked Glass
 and keep their custom adjustments.
 
 Try **Cards** for shape, outline and shadow, and **Type** for text.
-**Match wallpaper** suggests colors from the picture. Press **Hold to
+**Match wallpaper** suggests colors from your wallpaper. Press **Hold to
 compare** and keep the button down to see the original. Release it or
 move away to return to the draft.
 **Save to my looks** keeps a reusable copy. Choose **Review and apply**

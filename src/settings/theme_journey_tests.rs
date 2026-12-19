@@ -480,6 +480,75 @@ fn system_wallpaper(file: &str) -> Option<std::path::PathBuf> {
 }
 
 #[test]
+fn preview_backgrounds_keep_the_picker_and_the_real_desktop_independent() {
+    use crate::desktop::wallpaper::{BgEntry, BgSource};
+    use wallpaper::{Message as Edit, Pick, Tab};
+    if child(
+        "preview_backgrounds_keep_the_picker_and_the_real_desktop_independent",
+        REPORTED,
+    ) {
+        return;
+    }
+    let stock = desktop_root().join("backgrounds/cosmic/landscape.jpg");
+    let own = desktop_root().join("Pictures/cosmic/landscape.jpg");
+    for path in [&stock, &own] {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::copy(amber(), path).unwrap();
+    }
+    let (mut app, _) = Settings::init(Core::default(), Page::Home);
+    goto(&mut app, Page::Home);
+    assert_eq!(app.profiles.home_entry(), Some(&BgEntry::fallback()));
+    assert_eq!(app.home_preview(), Some(app.sample_wallpaper()));
+
+    wallpaper(&own);
+    goto(&mut app, Page::DesktopWallpaper);
+    assert!(app.profiles.home_image().is_some());
+    assert_eq!(app.home_preview(), app.profiles.home_image());
+    assert_eq!(app.wallpaper.tab, Tab::Bundled);
+    app.wallpaper.update(Edit::Tab(Tab::Cosmic));
+    drive(&mut app);
+    let pick = Pick::Image(stock.clone());
+    assert!(app.wallpaper.tiles().iter().any(|tile| tile.pick == pick));
+    app.wallpaper.update(Edit::Select(pick));
+    drive(&mut app);
+    let size = [640., 360.];
+    let draft = app.wallpaper.picture(size).expect("System picture");
+    assert_eq!(app.effect_picture(size).as_ref(), Some(&draft));
+    assert_eq!(app.wallpaper.current(), Some(&BgSource::Path(own.clone())));
+    assert!(app.wallpaper.can_apply());
+    app.wallpaper.update(Edit::Apply);
+    drive(&mut app);
+    goto(&mut app, Page::DesktopWallpaper);
+    let source = BgSource::Path(stock);
+    assert_eq!(app.wallpaper.current(), Some(&source));
+    assert_eq!(&app.profiles.home_entry().unwrap().source, &source);
+    let picked = app.wallpaper.picture(size).unwrap();
+    let dark = app.sample_wallpaper();
+    assert_ne!(&picked, dark);
+    assert_eq!(app.home_preview(), Some(dark));
+    assert_eq!(app.effect_picture(size).as_ref(), Some(dark));
+    let portrait = app.effect_picture([360., 640.]).expect("portrait sample");
+    assert!(matches!(
+        &portrait,
+        cosmic::widget::image::Handle::Rgba { width, height, .. } if width < height
+    ));
+    assert_eq!(app.effect_picture([360., 640.]), Some(portrait));
+    assert_eq!(app.profiles.depth_background(true), None);
+    app.config.clock.depth = false;
+    assert_eq!(app.clock_stage_picture().unwrap().0, dark);
+    app.config.clock.depth = true;
+    assert_eq!(
+        app.clock_stage_picture().unwrap().0,
+        app.profiles.home_image().unwrap()
+    );
+    app.config.appearance.wallpaper_light = !app.config.appearance.wallpaper_light;
+    assert_ne!(app.home_preview(), Some(dark));
+    assert_eq!(app.wallpaper.picture(size), Some(picked));
+    assert!(!app.wallpaper.dirty());
+    assert_eq!(app.wallpaper.current(), Some(&source));
+}
+
+#[test]
 fn journey_apply_customize_and_follow_other_wallpapers() {
     if child(
         "journey_apply_customize_and_follow_other_wallpapers",

@@ -159,8 +159,7 @@ impl Settings {
     /// The draft's planned wallpaper, as the preview shows it.
     fn studio_backdrop(&self) -> Option<Handle> {
         let editor = &self.profiles;
-        editor
-            .backdrop_image()
+        self.plan_preview()
             .cloned()
             .or_else(|| {
                 editor
@@ -168,14 +167,14 @@ impl Settings {
                     .and_then(bundled_name)
                     .and_then(bundled_handle)
             })
-            .or_else(|| editor.home_image().cloned())
+            .or_else(|| self.home_preview().cloned())
     }
 
     /// The wallpaper a choice shows: its own picture, or the desktop's.
     fn choice_wallpaper(&self, pick: &Pick, profile: &Profile) -> Option<Handle> {
         let editor = &self.profiles;
         match pick {
-            Pick::Desktop | Pick::Leave => editor.home_image().cloned(),
+            Pick::Desktop | Pick::Leave => self.home_preview().cloned(),
             Pick::Wallpaper(name) => bundled_handle(name),
             Pick::Look(Selection::Preset(id)) => bundled_name(profile)
                 .and_then(bundled_handle)
@@ -185,7 +184,7 @@ impl Settings {
                     .studio
                     .as_ref()
                     .filter(|draft| Part::Wallpaper.same(draft.desktop(), profile))
-                    .and_then(|_| editor.home_image().cloned())
+                    .and_then(|_| self.home_preview().cloned())
             }),
         }
     }

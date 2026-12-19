@@ -811,7 +811,7 @@ impl Settings {
     }
 
     fn wizard_current_thumbnail<'a>(&'a self, height: f32) -> Element<'a, Message> {
-        match self.profiles.home_image() {
+        match self.home_preview() {
             Some(handle) => super::gallery::cover(handle.clone(), Length::Fill, height, 7.),
             None => fill_box(
                 container(icon::from_name("video-display-symbolic").size(32).icon())
@@ -1192,7 +1192,7 @@ impl Settings {
                             .and_then(super::profiles::bundled_handle)
                     })
             })
-            .or_else(|| self.profiles.home_image().cloned())
+            .or_else(|| self.home_preview().cloned())
             .or_else(|| backdrop(false))
     }
 

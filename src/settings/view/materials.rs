@@ -530,7 +530,7 @@ impl Settings {
                 container(self.bars_sample(
                     bars,
                     Bars::current(config, installed, self.desktop.bar_colors),
-                    self.profiles.home_image().cloned(),
+                    self.home_preview().cloned(),
                     height,
                 ))
                 .id("material-bars-preview")

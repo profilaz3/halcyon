@@ -638,7 +638,7 @@ impl Settings {
                     .into(),
             ];
             // The already decoded wallpaper: no image work starts here.
-            let band = self.profiles.home_image().and_then(|handle| {
+            let band = self.home_preview().and_then(|handle| {
                 Some((
                     handle,
                     wallpaper_band(handle, Some(look.anchor), screen, frame)?,

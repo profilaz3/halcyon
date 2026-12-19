@@ -158,7 +158,7 @@ impl Settings {
             .into()
     }
 
-    /// The real wallpaper behind the shared placement editor. The backdrop
+    /// The backdrop behind the shared placement editor. The backdrop
     /// deliberately has no actions: clicking empty space clears selection.
     pub(in crate::settings) fn home_backdrop(&self, size: [f32; 2]) -> Vec<Element<'_, Message>> {
         // A missing image must not substitute Settings' own light/dark theme
@@ -189,7 +189,7 @@ impl Settings {
                 .add_stop(0.55, middle)
                 .add_stop(1., bottom),
         ));
-        let background: Element<'_, Message> = match self.profiles.home_image() {
+        let background: Element<'_, Message> = match self.home_preview() {
             Some(handle) => cosmic::widget::image(handle.clone())
                 .width(size[0])
                 .height(size[1])

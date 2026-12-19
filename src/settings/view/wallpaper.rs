@@ -229,7 +229,11 @@ impl Settings {
         let width = (frame / ratio.max(1.)).round();
         let height = (width * ratio).round();
         let shown = editor.shown();
-        let handle = editor.picture(screen);
+        let handle = if self.page == Page::WeatherEffects {
+            self.effect_picture(screen)
+        } else {
+            editor.picture(screen)
+        };
         let picture: Element<'_, Message> = match &handle {
             Some(handle) => cosmic::widget::image(handle.clone())
                 .width(Length::Fill)

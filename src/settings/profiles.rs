@@ -571,6 +571,8 @@ pub struct ProfilesEditor {
     share_cancel: Option<tokio::sync::watch::Sender<bool>>,
     share_jobs: Vec<super::sharing::Job>,
     store: Option<Result<DesktopStore, String>>,
+    /// Resolve XDG roots once, outside the render loop.
+    system_dirs: Vec<PathBuf>,
     /// The Islands panel component answered when the looks were fitted.
     islands: bool,
     /// A widget style leaves the dock and panel as they are
@@ -661,6 +663,7 @@ impl ProfilesEditor {
             });
             if let Ok(store) = &store {
                 self.installed = Installed::discover(store);
+                self.system_dirs = wallpaper::background_dirs(store);
             }
             self.store = Some(store);
         }
@@ -831,6 +834,7 @@ impl ProfilesEditor {
     pub(super) fn with_store(store: DesktopStore) -> Self {
         let mut editor = Self {
             installed: Installed::discover(&store),
+            system_dirs: wallpaper::background_dirs(&store),
             store: Some(Ok(store)),
             ..Default::default()
         };
@@ -992,6 +996,22 @@ impl ProfilesEditor {
     pub fn home_entry(&self) -> Option<&BgEntry> {
         Some(&self.home_background.as_ref()?.entry)
     }
+    /// A wallpaper selected by a look is part of the change under review.
+    /// Only replace stock art when it is incidental to the preview.
+    pub(super) fn use_sample_wallpaper(&self, current: bool) -> bool {
+        let entry = if current {
+            self.home_entry()
+        } else {
+            self.backdrop_key
+                .as_ref()
+                .map(|key| &key.entry)
+                .filter(|entry| {
+                    self.home_entry()
+                        .is_none_or(|home| entry.source == home.source)
+                })
+        };
+        entry.is_some_and(|entry| super::wallpaper::pop_artwork(&entry.source, &self.system_dirs))
+    }
     pub fn home_image(&self) -> Option<&Handle> {
         let entry = self.home_background.as_ref()?;
         self.backdrops
@@ -1114,6 +1134,10 @@ impl ProfilesEditor {
     }
     /// The backdrop's finished picture, if it has one.
     pub(super) fn depth_background(&self, current: bool) -> Option<(String, BgEntry)> {
+        // A depth mask belongs to the actual image, never its stand-in.
+        if self.use_sample_wallpaper(current) {
+            return None;
+        }
         let key = if current {
             self.home_background.as_ref()
         } else {

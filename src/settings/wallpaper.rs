@@ -33,6 +33,25 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 mod effect;
 
+/// Only artwork from the distribution's own collections needs a stand-in.
+/// Check system roots, never just a filename (a copy in Pictures is personal).
+/// COSMIC's built-in fallback lives in /usr/share even with custom XDG roots.
+pub(super) fn pop_artwork(source: &BgSource, system_dirs: &[PathBuf]) -> bool {
+    let BgSource::Path(path) = source else {
+        return false;
+    };
+    std::iter::once(Path::new("/usr/share/backgrounds"))
+        .chain(system_dirs.iter().map(PathBuf::as_path))
+        .filter_map(|root| path.strip_prefix(root).ok())
+        .filter_map(|relative| relative.iter().next()?.to_str())
+        .any(|collection| {
+            ["cosmic", "pop", "pop-os", "pop_os", "pop!_os", "system76"]
+                .iter()
+                .any(|name| collection.eq_ignore_ascii_case(name))
+                || collection.starts_with("System76-")
+        })
+}
+
 /// Thumbnails kept in memory.
 const CACHE: usize = 48;
 /// Decodes running at once.
@@ -677,6 +696,8 @@ impl Tile {
 /// What the header preview shows for the selected display.
 #[derive(Clone, Debug, Default)]
 pub struct Shown {
+    /// Only for incidental effects. The wallpaper picker shows the source.
+    pub(super) use_sample: bool,
     pub folder: bool,
     pub missing: bool,
     /// The picture the preview shows (a slideshow's current or first).
@@ -2709,6 +2730,10 @@ impl WallpaperEditor {
 
         // The picture the header shows.
         let mut shown = Shown {
+            use_sample: source == self.current
+                && source
+                    .as_ref()
+                    .is_some_and(|s| pop_artwork(s, &self.system_dirs)),
             folder: source_folder,
             ..Default::default()
         };

@@ -869,21 +869,21 @@ impl Settings {
             .map(|swatch| crate::desktop_theme::tone::color(swatch.rgb))
             .filter(|color| crate::desktop_theme::contrast(ink, *color) >= 4.5)
             .unwrap_or(neutral);
-        let loading = editor.backdrop_loading(current);
+        let loading = !editor.use_sample_wallpaper(current) && editor.backdrop_loading(current);
         let scene = responsive(move |available| {
             let scale = (available.width.max(1.) / screen_size[0].max(1.))
                 .min(available.height.max(1.) / screen_size[1].max(1.));
             let screen = [screen_size[0] * scale, screen_size[1] * scale];
             let picture = if current {
-                editor.home_image()
+                self.home_preview()
             } else {
-                editor.backdrop_image().or_else(|| {
+                self.plan_preview().or_else(|| {
                     // A theme must wait for its analyzed image/version. Home
                     // may still hold an older picture at the very same path.
                     if editor.profile().is_some_and(|p| p.appearance_only) {
                         None
                     } else {
-                        editor.home_image()
+                        self.home_preview()
                     }
                 })
             };
@@ -1232,7 +1232,7 @@ impl Settings {
             .or_else(|| {
                 family
                     .is_none()
-                    .then(|| self.profiles.home_image().cloned())
+                    .then(|| self.home_preview().cloned())
                     .flatten()
             });
         let id = preset.id;

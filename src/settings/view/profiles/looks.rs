@@ -270,7 +270,7 @@ impl Settings {
             "looks-keep-constellation",
             !appearance && !wallpaper,
             Some(edit(Edit::UseLookTheme(false))),
-            picture(editor.home_image().cloned(), Some(native)),
+            picture(self.home_preview().cloned(), Some(native)),
             Length::Fill,
         );
         let title = split(

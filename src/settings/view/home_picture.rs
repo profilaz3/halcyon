@@ -606,7 +606,7 @@ impl Settings {
         let config = candidate.map_or(&self.config, |look| &look.config);
         let accent = if candidate.is_some() { config.palette().accent } else { self.settings_accent() };
         let candidate_image = candidate.and_then(|look| self.inspected_wallpaper().or(look.image.as_ref()));
-        let wallpaper = candidate_image.or_else(|| self.profiles.home_image());
+        let wallpaper = candidate_image.or_else(|| self.home_preview());
         let mut layout = if let Some(wizard) = &self.wizard {
             // The monitor chosen during setup can differ from the one last
             // edited on Home. Compare against its existing assignments.
@@ -1036,7 +1036,7 @@ impl Settings {
                 }
                 Some(Page::DesktopWallpaper) => {
                     // The picture itself comes forward, the parts stay hinted.
-                    if let Some(handle) = self.profiles.home_image() {
+                    if let Some(handle) = self.home_preview() {
                         layers.push(quiet(
                             cosmic::widget::image(handle.clone())
                                 .width(screen[0])

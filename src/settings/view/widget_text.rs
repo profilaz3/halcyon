@@ -285,7 +285,7 @@ impl Settings {
             .center_y(size[1])
             .into()
         };
-        let background: Element<'static, Message> = match self.profiles.home_image() {
+        let background: Element<'static, Message> = match self.home_preview() {
             Some(handle) => cosmic::widget::image(handle.clone())
                 .width(size[0])
                 .height(size[1])
