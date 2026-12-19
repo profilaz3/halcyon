@@ -24,11 +24,11 @@ hardware or desktop checks. Keep unverified claims visible.
 
 | ID | Goal and acceptance check | Status |
 | --- | --- | --- |
-| 00 | Reclaim disk space before building. Record initial and final free space and repeat the check between features. | Next |
-| 01 | **Activity Island**. Keep a quiet glance in the panel. Hover for a forgiving peek, click for a roomy view that stays open. Fit content to the display, keep controls steady as the view grows, and return home in one step. Test diagonal pointer travel, interrupted animations, keyboard, reduced motion and both panel hosts. | Planned |
-| 02 | **Widget stacks**. Drop one widget onto another to share a slot. Show a position indicator, cycle by wheel or keyboard and separate without losing settings. Optional automatic selection can surface Music when playback starts. Manual choices win. | Planned |
-| 03 | **Live Activities**. Discover real progress from existing notifications, launcher signals, transfers and suitable local sources. Deduplicate, show running, finished and failed work, link back where possible and respect privacy. No required developer integration or new public API. | Planned |
-| 04 | **Dock**. Give grouped windows a usable chooser with previews where available, keyboard switching, relevant actions, transfer progress and theme-aware running marks. Magnification follows the pointer smoothly and settles at idle. | Planned |
+| 00 | Reclaim disk space before building. Record initial and final free space and repeat the check between features. | Initial cleanup done |
+| 01 | **Activity Island**. Keep a quiet glance in the panel. Hover for a forgiving peek, click for a roomy view that stays open. Fit content to the display, keep controls steady as the view grows, and return home in one step. Test diagonal pointer travel, interrupted animations, keyboard, reduced motion and both panel hosts. | In progress |
+| 02 | **Widget stacks**. Drop one widget onto another to share a slot. Show a position indicator, cycle by wheel or keyboard and separate without losing settings. Optional automatic selection can surface Music when playback starts. Manual choices win. | In progress |
+| 03 | **Live Activities**. Discover real progress from existing notifications, launcher signals, transfers and suitable local sources. Deduplicate, show running, finished and failed work, link back where possible and respect privacy. No required developer integration or new public API. | In progress |
+| 04 | **Dock**. Give grouped windows a usable chooser with previews where available, keyboard switching, relevant actions, transfer progress and theme-aware running marks. Magnification follows the pointer smoothly and settles at idle. | In progress |
 | 05 | **Audio Mixer**. Control app volumes, mute, microphone and output from one card. Handle unplugging, inactive streams and unavailable audio without moving the wrong slider. | Planned |
 | 06 | **Storage**. Show mounted disks, free space and large folders on demand. Let people inspect candidates safely before any cleanup. Never scan continuously or remove personal data automatically. | Planned |
 | 07 | **GitHub**. A separate widget for contributions, repositories, pull requests and checks. Make the next action obvious. Handle offline, rate limits and private access. Keep Projects and its local editor, terminal and resume actions until a replacement preserves those workflows and old setups. | Planned |
@@ -45,13 +45,19 @@ widgets or require anyone to install a Halcyon integration for progress.
 
 ## Decisions and evidence
 
+- **00, 19 December.** Free space rose from 2.10 GB to 29.54 GB (decimal).
+  Removed old Go compiler and lint caches, cached installers, stale Halcyon
+  targets and 97 local release build artifacts. Kept test evidence, the 0.9
+  installer for comparison and one shared Rust target. Other projects,
+  application data and unrelated worktrees remain untouched.
+
 - **Existing setups.** Add optional features with conservative defaults.
   Store personal selections locally and keep secrets, private content and
   machine-specific state out of shared themes. Reusing a widget's identity
   for another purpose would break saved layouts. Test old and partial files.
 - **Baseline.** The built-in System monitor and new builder designs group
   CPU, Memory, Disk and GPU above Network and Uptime. Existing orders remain
-  intact. See `5b76a4f6d` and the setup work below.
+  intact. See `22d046a67` and the setup work below.
 
 ## What we learned from 0.9.0
 
