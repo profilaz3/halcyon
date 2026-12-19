@@ -5890,6 +5890,19 @@ fn a_focused_peek_expands_without_replacing_the_popup_and_closes_on_focus_loss()
     assert!(a.held && a.in_player() && a.promote_popup.is_none());
     assert_eq!(a.popup, Some(peek));
     assert!(a.surface_height() > initial_surface);
+    let child = a.expansion().unwrap();
+    assert_ne!(child.id, peek);
+    assert_eq!(child.preview_height, initial_surface);
+    assert!(!child.ready);
+    let detail = child.id;
+    let _ = a.update(Message::Leave(true));
+    let _ = a.update(Message::FocusLost(peek));
+    assert!(a.held && a.motion.target() == 1.);
+    let _ = a.update(Message::Focused(detail));
+    assert!(!a.expansion().unwrap().ready);
+    let _ = a.update(Message::ExpansionDrawn(detail));
+    let _ = a.update(Message::Enter(true));
+    assert!(a.expansion().unwrap().ready);
     let height = &a.resize.as_ref().unwrap().height;
     assert_eq!(height.value, initial);
     assert!(height.active());
@@ -5905,10 +5918,61 @@ fn a_focused_peek_expands_without_replacing_the_popup_and_closes_on_focus_loss()
     let _ = a.update(Message::FocusLost(window::Id::unique()));
     assert!(a.popup_focused && a.held);
     let _ = a.update(Message::FocusLost(peek));
+    assert!(a.popup_focused && a.held);
+    let _ = a.update(Message::FocusLost(detail));
     assert!(!a.popup_focused && !a.held);
     assert_eq!(a.surface_height(), room);
     let _ = a.update(Message::Frame(now + Duration::from_secs(3)));
     assert!(a.popup.is_none());
+}
+
+#[test]
+fn a_quick_exit_after_expanding_a_peek_does_not_keep_the_parent_hovered() {
+    use cosmic::iced::{Event, Point, Size};
+    let mut a = app();
+    timed(&mut a, 15_000);
+    a.snapshot.reduced_motion = true;
+    a.supported = true;
+    a.display = Some((1200, 800));
+    let _ = a.update(Message::Open);
+    let root = a.popup.unwrap();
+    let _ = a.update(Message::Enter(true));
+    let _ = a.update(Message::Focused(root));
+    let _ = a.update(Message::Hold);
+    let child = a.expansion().unwrap().id;
+    let _ = a.update(Message::FocusLost(root));
+    let _ = a.update(Message::Focused(child));
+    assert!(a.held && !a.hovered && !a.popup_entered);
+    let _ = a.update(Message::ExpansionDrawn(window::Id::unique()));
+    let mut ui = crate::native_test::Native::new(Size::new(a.popup_width(), a.surface_height()));
+    let start = Instant::now();
+    for frame in 0..3 {
+        let (messages, _) = ui.event(
+            a.view_window(child),
+            Event::Window(window::Event::RedrawRequested(start + Duration::from_millis(frame * 16))),
+            Point::new(120., 32.),
+        );
+        assert!(!messages.iter().any(|m| matches!(m, Message::Frame(_))));
+        assert_eq!(
+            messages.iter().any(|m| matches!(m, Message::ExpansionDrawn(id) if *id == child)),
+            frame == 1,
+        );
+        for message in messages {
+            let _ = a.update(message);
+        }
+        assert_eq!(a.expansion().unwrap().ready, frame >= 1);
+    }
+    // Leaving directly from the old preview can skip CursorEntered on
+    // the new window. Focus loss must still dismiss both.
+    let _ = a.update(Message::FocusLost(child));
+    assert!(a.popup.is_none() && a.expansion().is_none());
+    let _ = a.update(Message::Hold);
+    let direct = a.popup.unwrap();
+    assert_ne!(direct, root);
+    assert!(a.expansion().is_none() && a.held);
+    let _ = a.update(Message::PopupGone(root));
+    let _ = a.update(Message::PopupGone(child));
+    assert_eq!(a.popup, Some(direct));
 }
 
 #[test]

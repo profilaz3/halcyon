@@ -388,11 +388,19 @@ struct CardLayout {
     note: bool,
     position: Option<(i64, i64)>,
 }
+/// The panel snapshots a popup's input region when creating it. Keep the
+/// preview small, then cover it with a child only after a deliberate click.
+struct Expansion {
+    id: window::Id,
+    preview_height: f32,
+    ready: bool,
+}
 struct Resize {
+    expansion: Option<Expansion>,
     /// Bottom of the visible outline in popup coordinates.
     height: motion::Motion,
-    /// Fixed through a visit, except for one increase when a focused peek
-    /// becomes interactive. The card animates within this extra space.
+    /// A preview reserves just its content. The expanded surface reserves
+    /// space to navigate. The card animates inside the active surface.
     room: f32,
 }
 pub struct Applet {
@@ -540,6 +548,7 @@ pub enum Message {
     Open,
     Close,
     PopupGone(window::Id),
+    ExpansionDrawn(window::Id),
     Focused(window::Id),
     FocusLost(window::Id),
     Frame(Instant),
@@ -743,8 +752,25 @@ impl Application for Applet {
         let pill = self.shelf_target(self.capsule(false));
         self.core.applet.autosize_window(pill).into()
     }
-    fn view_window(&self, _: window::Id) -> Element<'_, Message> {
-        self.shelf_target(self.capsule(true))
+    fn view_window(&self, id: window::Id) -> Element<'_, Message> {
+        if self.popup == Some(id)
+            && let Some(child) = self.expansion()
+        {
+            if child.ready {
+                return widget::Space::new()
+                    .width(self.popup_width())
+                    .height(child.preview_height)
+                    .into();
+            }
+            let mut preview = self.card_surface(true, false);
+            preview.window_height = child.preview_height;
+            return preview.into();
+        }
+        let mut card = self.card_surface(true, false);
+        if self.expansion().is_some_and(|child| child.id == id && !child.ready) {
+            card.handoff = Some(id);
+        }
+        self.shelf_target(card.into())
     }
 }
 impl Applet {
@@ -1205,13 +1231,23 @@ impl Applet {
                 }
                 return cleared;
             }
+            Message::ExpansionDrawn(id) => {
+                // The keyboard can arrive before the first configure. Keep
+                // the original painted until the child has sent a frame.
+                if let Some(child) = self.resize.as_mut().and_then(|s| s.expansion.as_mut())
+                    && child.id == id
+                {
+                    child.ready = true;
+                }
+            }
             Message::Focused(id) => {
-                if self.popup == Some(id) {
+                if self.active_card() == Some(id) {
                     self.popup_focused = true;
                 }
             }
             Message::FocusLost(id) => {
-                if self.popup == Some(id) {
+                let active = self.active_card();
+                if active == Some(id) {
                     self.popup_focused = false;
                 }
                 if self.promote_popup == Some(id) {
@@ -1219,7 +1255,7 @@ impl Applet {
                 }
                 // The panel can briefly transfer keyboard focus while a
                 // pointer click is delivered inside its embedded popup.
-                if self.popup == Some(id)
+                if active == Some(id)
                     && !self.shelf.dragging()
                     && !self.hovered
                     && (self.held || self.leave_deadline.is_none())
@@ -1228,6 +1264,9 @@ impl Applet {
                 }
             }
             Message::PopupGone(id) => {
+                if self.expansion().is_some_and(|child| child.id == id) {
+                    return self.destroy_popup();
+                }
                 if self.promote_popup == Some(id) && self.active {
                     self.promote_popup = None;
                     self.popup = None;
@@ -1898,6 +1937,12 @@ impl Applet {
             self.resize_popup()
         }
     }
+    fn expansion(&self) -> Option<&Expansion> {
+        self.resize.as_ref()?.expansion.as_ref()
+    }
+    fn active_card(&self) -> Option<window::Id> {
+        self.expansion().map(|child| child.id).or(self.popup)
+    }
     fn hold_popup(&mut self) -> Task<Message> {
         self.reveal_deadline = None;
         self.revealed = false;
@@ -1909,9 +1954,9 @@ impl Applet {
             return self.resize_popup();
         }
         self.held = true;
-        // A click inside a focused COSMIC popup already has keyboard focus.
-        // Enlarge the surface once and animate inside it, preserving the
-        // buffer across the handoff. A panel click still needs a native grab.
+        // A focused preview already owns keyboard input. Map a child at its
+        // origin so the panel never replaces the buffer in a visible frame.
+        // A press on the panel itself still needs a native grab.
         if let Some(id) = self.popup
             && self.popup_entered
             && self.popup_focused
@@ -1920,16 +1965,22 @@ impl Applet {
             && self.resize.is_some()
         {
             let room = self.extra_room();
-            let mut size = Task::none();
+            let preview_height = self.surface_height();
             if let Some(resize) = &mut self.resize && resize.room < room {
+                // The pointer might leave before the child receives its
+                // first Enter. Never carry the old surface's hover across.
+                self.hovered = false;
+                self.popup_entered = false;
+                let child = window::Id::unique();
                 resize.room = room;
-                size = cosmic::iced::platform_specific::shell::commands::popup::set_size(
-                    id,
-                    self.popup_width() as u32,
-                    self.surface_height() as u32,
-                );
+                resize.expansion = Some(Expansion {
+                    id: child,
+                    preview_height,
+                    ready: false,
+                });
+                return Task::batch([self.resize_popup(), self.map_card(child, Some(id))]);
             }
-            return Task::batch([size, self.resize_popup()]);
+            return self.resize_popup();
         }
         self.remap_popup()
     }
@@ -2080,6 +2131,7 @@ impl Applet {
         height.retarget(target, self.animates(), now);
         self.resize = Some(Resize {
             height,
+            expansion: None,
             // A peek reserves only its own space. If a drop needs more
             // room, the Shelf remaps it to fit the new items.
             room: if self.held {
@@ -2092,6 +2144,9 @@ impl Applet {
         self.popup_entered = false;
         self.format_24h = read_24h();
         self.motion.retarget(1., self.animates(), Instant::now());
+        self.map_card(id, None)
+    }
+    fn map_card(&mut self, id: window::Id, parent: Option<window::Id>) -> Task<Message> {
         // The host reserves this fixed slot. The popup never asks the panel to relayout.
         self.update(Message::Surface(
             cosmic::surface::action::app_popup::<Self>(
@@ -2101,26 +2156,31 @@ impl Applet {
                 },
                 move |s| {
                     let mut p = s.core.applet.get_popup_settings(
-                        s.core.main_window_id().unwrap(),
+                        parent.unwrap_or_else(|| s.core.main_window_id().unwrap()),
                         id,
                         Some((s.popup_width() as u32, s.surface_height() as u32)),
                         None,
                         None,
                     );
-                    p.grab = s.held;
-                    if s.supported {
+                    p.grab = parent.is_none() && s.held;
+                    if parent.is_some() {
+                        // A child is positioned relative to the preview itself.
+                        p.positioner.anchor_rect = cosmic::iced::Rectangle {
+                            x: 0,
+                            y: 0,
+                            width: s.popup_width() as i32,
+                            height: 1,
+                        };
+                        p.positioner.offset = (0, -1);
+                    } else if s.supported {
                         p.positioner.anchor_rect = cosmic::iced::Rectangle {
                             x: 0,
                             y: 0,
                             width: s.slot_width() as i32,
                             height: 1,
                         };
+                        p.positioner.offset = (0, -1 - s.frame().padding as i32);
                     }
-                    p.positioner.offset = if s.supported {
-                        (0, -1 - s.frame().padding as i32)
-                    } else {
-                        p.positioner.offset
-                    };
                     p.positioner.size_limits = cosmic::iced::Limits::NONE
                         .width(s.popup_width())
                         .min_height(1.);
@@ -3238,6 +3298,9 @@ impl Applet {
         self.capsule_view(popup, false)
     }
     fn capsule_view(&self, popup: bool, embedded: bool) -> Element<'_, Message> {
+        self.card_surface(popup, embedded).into()
+    }
+    fn card_surface(&self, popup: bool, embedded: bool) -> surface::Surface<'_> {
         let palette = self.palette();
         let p = if popup {
             self.motion.value.clamp(0., 1.)
@@ -3846,7 +3909,6 @@ impl Applet {
         };
         let extra = if popup { self.popup_extra } else { 0. };
         let resize = self.resize.as_ref().filter(|_| popup);
-        let window_height = self.surface_height();
         let height_delta = resize.map_or(0., |size| size.height.value - size.height.target());
         surface::Surface {
             embedded,
@@ -3854,8 +3916,9 @@ impl Applet {
             frame: self.frame(),
             slot_width: self.slot_width(),
             width,
-            window_height,
+            window_height: self.surface_height(),
             height_delta,
+            handoff: None,
             peek: popup && !self.held && self.motion.target() > 0.,
             outline,
             tools,
@@ -3911,6 +3974,5 @@ impl Applet {
                 .filter(|_| !seeking)
                 .map(|fraction| (bar_start, fraction, accent)),
         }
-        .into()
     }
 }

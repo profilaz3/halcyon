@@ -20,18 +20,32 @@ the same dependency-free timing module alongside its other source files.
 
 In the pinned iced window runtime, configure the drawing buffer for
 the final physical viewport after redraw messages settle. Keep hover
-previews small. Allow a click inside a focused panel popup to enlarge
-the native surface once when it can keep focus and dismissal. Animate
-subsequent height changes inside the available area. Use the painted
-bottom edge as the animation target. The space reserved below a compact
-track differs from the expanded player's padding. Interpolating the full
-window height made the card dip before expanding.
+previews small. Animate height changes inside the available area. Use
+the painted bottom edge as the animation target. The space reserved below
+a compact track differs from the expanded player's padding. Interpolating
+the full window height made the card dip before expanding.
 
-Direct opens from the panel still request the native grab. A click inside
-the preview uses the panel's existing popup focus. Clicking a regular
-app, the COSMIC file desktop or the transparent popup margin dismisses the
-card. On a bare compositor with no desktop client, clicking empty space
-sends no focus change. Escape and Collapse remain available.
+Clicking a regular app, the COSMIC file desktop or the transparent popup
+margin dismisses the card. On a bare compositor with no desktop client,
+clicking empty space sends no focus change. Escape and Collapse remain
+available.
+
+## Native handoff
+
+A renderer can present the new size correctly while the panel's EGL proxy
+still submits one frame from its old, smaller buffer. Repeated captures
+showed the wallpaper through the entire card during two of twelve opens.
+COSMIC takes the applet's input region when creating a popup. Reserving a
+large rectangle on hover would intercept clicks below the preview.
+
+Keep the original small popup mapped. On a deliberate interaction inside
+it, ask for a child at the same origin with room to navigate. Transfer
+keyboard control and reset the pointer state. Focus can arrive before
+the compositor configures the child. Keep the preview visible until the
+child has submitted its first frame. Then only the child renders the
+card. Closing the root also closes the child. A direct open still takes
+one surface with the normal grab. Verify repeated opens, outside clicks,
+the initial input region and keyboard focus on both panels.
 
 ## Alternatives and consequences
 

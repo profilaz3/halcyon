@@ -61,6 +61,7 @@ struct State {
     /// Remember a press on the card, never a press on one of its controls.
     press_to_hold: bool,
     last_frame: Option<std::time::Instant>,
+    submitted: bool,
     /// Vertical touchpad travel in the current gesture.
     swipe: f32,
     swipe_at: Option<std::time::Instant>,
@@ -136,6 +137,8 @@ pub(super) struct Surface<'a> {
     pub width: f32,
     pub window_height: f32,
     pub height_delta: f32,
+    /// Only the new window may retire its preview, after the first frame.
+    pub handoff: Option<window::Id>,
     pub peek: bool,
     /// Buttons the open title line keeps before Collapse: the list's Clear
     /// all, 0 for other cards.
@@ -530,6 +533,18 @@ impl Widget<Message, Theme, Renderer> for Surface<'_> {
                 && matches!(event, Event::Mouse(mouse::Event::CursorMoved { .. }))
             {
                 shell.publish(Message::Moved);
+            }
+        }
+        if let Some(id) = self.handoff
+            && matches!(event, Event::Window(window::Event::RedrawRequested(_)))
+        {
+            // RedrawRequested runs before the buffer is submitted. On the
+            // next redraw we can safely retire the smaller preview.
+            if state.submitted {
+                shell.publish(Message::ExpansionDrawn(id));
+            } else {
+                state.submitted = true;
+                shell.request_redraw();
             }
         }
         if let Event::Window(window::Event::RedrawRequested(at)) = event
