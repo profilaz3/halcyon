@@ -4,6 +4,21 @@ use super::Service;
 use crate::settings::{Message, Task, setup_restore_steps, setup_start_steps};
 use std::{path::Path, time::Duration};
 
+pub(in crate::settings) const RETRY_BUTTON: &str = "wizard-retry-service";
+
+/// Retry disappears during the request. When it comes back, keep the
+/// keyboard near the error unless the user has moved to another control.
+pub(in crate::settings) fn focus_retry() -> Task<Message> {
+    use cosmic::iced::{advanced::widget::operation::focusable, runtime::task};
+    task::widget(focusable::count()).then(|count| {
+        if count.focused.is_some() {
+            Task::none()
+        } else {
+            cosmic::widget::button::focus(RETRY_BUTTON.into())
+        }
+    })
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Goal {
     Start(bool),

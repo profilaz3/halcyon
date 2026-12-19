@@ -5680,6 +5680,12 @@ impl Settings {
                     }
                     Err(failure) => {
                         wizard.service_change = Change::Failed(request, failure);
+                        if wizard.step == wizard::Step::Done
+                            && !wizard.leaving
+                            && !self.inspection_active()
+                        {
+                            return Task::batch([service_task(), wizard::service::focus_retry()]);
+                        }
                         return service_task();
                     }
                 }

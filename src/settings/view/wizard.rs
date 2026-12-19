@@ -256,18 +256,13 @@ impl Settings {
             Host::Running => {
                 "The Islands panel is running. Your floating groups can appear in this session."
             }
-            Host::SignIn => "The Islands panel is ready. Sign out and back in when convenient.",
-            Host::Restoring => {
-                "COSMIC starts at your next sign-in. Your Islands layout will stay saved."
-            }
-            Host::Switch => {
-                "Setup saves the layout. On the final screen, switch to the Islands panel to use it at your next sign-in."
-            }
-            Host::Checking | Host::Switching => {
-                "Setup saves the layout. The final screen shows the panel’s activation status."
-            }
+            Host::SignIn => "Sign out and back in to start the Islands panel.",
+            Host::Restoring => "The standard panel returns at your next sign-in.",
+            Host::Switch => "Turn on Islands at the last step, then sign in again.",
+            Host::Checking => "Checking whether the Islands panel is ready…",
+            Host::Switching => "Changing the panel for your next sign-in…",
             Host::Failed(_) | Host::Unavailable(_) => {
-                "Setup can save the layout. The Islands panel needs attention before it can show floating groups."
+                "Check the Islands panel in Halcyon’s Updates page."
             }
         }
     }
@@ -436,7 +431,11 @@ impl Settings {
             Screen::Done => self.wizard_done(wizard),
             Screen::Welcome => cosmic::iced::widget::space().into(),
         };
-        let compact_theme = step == Screen::Look && self.compact_theme_picker();
+        // COSMIC can tile a 1280 × 800 desktop into an 852 × 532 window.
+        // Keep the disclosure and setup hints above the fixed footer.
+        let compact_review = step == Screen::Ready && self.window.height < 600.;
+        let compact_heading =
+            compact_review || (step == Screen::Look && self.compact_theme_picker());
         let title = heading(
             match step {
                 Screen::Look => "Choose a theme",
@@ -450,7 +449,7 @@ impl Settings {
                 Screen::Done => "Your layout is saved",
                 Screen::Welcome => "Welcome",
             },
-            if compact_theme { 22. } else { 26. },
+            if compact_heading { 22. } else { 26. },
         );
         let progress = container(words(
             if step == Screen::Done && wizard.undone {
@@ -471,7 +470,15 @@ impl Settings {
         } else {
             cosmic::widget::space().width(0).height(0).into()
         };
-        let mut parts = if compact_theme {
+        let mut parts = if compact_heading {
+            let title = if compact_review {
+                row::with_children(vec![title, words("You can undo setup.", 13., SOFT)])
+                    .align_y(Alignment::Center)
+                    .spacing(12)
+                    .into()
+            } else {
+                title
+            };
             vec![
                 row::with_children(vec![
                     container(title).width(Length::Fill).into(),
@@ -609,7 +616,7 @@ impl Settings {
             if let Change::Failed(request, _) = &wizard.service_change {
                 alert.push(
                     button::standard("Try again")
-                        .id("wizard-retry-service".into())
+                        .id(crate::settings::wizard::service::RETRY_BUTTON.into())
                         .on_press_maybe(
                             (!self.native_busy).then_some(Message::RetrySetupService(request.id)),
                         )

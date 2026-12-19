@@ -3772,7 +3772,10 @@ fn starter_reviews_follow_the_chosen_widgets_and_the_observed_desktop() {
     use wizard::{Message as Edit, Step};
     seed_desktop();
     let original = wizard::widgets::raw().unwrap();
-    let (mut app, mut frame) = open(Size::new(820., 552.));
+    // On a 1280 × 800 display, COSMIC can tile Settings at 852 × 532
+    // including its title bar, even when the app requested more space.
+    let (mut app, mut frame) = open(Size::new(852., 532.));
+    frame.size = Size::new(852., 484.);
     let mut saw_islands = false;
     for ready in [false, true] {
         app.desktop.islands.compatible = ready;
@@ -3847,7 +3850,25 @@ fn starter_reviews_follow_the_chosen_widgets_and_the_observed_desktop() {
                 frame.overflowing_text(app.settings_view()).is_empty(),
                 "{id}"
             );
+            let body = frame.bounds(app.settings_view(), "wizard-body");
+            let disclosure = frame.text_bounds(app.settings_view(), view::USAGE_SHARED);
+            assert!(
+                disclosure.y + disclosure.height <= body.y + body.height,
+                "{id} disclosure {disclosure:?} outside {body:?}"
+            );
             if matches!(id, "halcyon-wing" | "racing-orange") {
+                for control in [
+                    "wizard-review-weather",
+                    "wizard-review-host",
+                    "wizard-review-music",
+                ] {
+                    if let Some(bounds) = frame.try_bounds(app.settings_view(), control) {
+                        assert!(
+                            bounds.y + bounds.height <= body.y + body.height,
+                            "{id} {control} {bounds:?} outside {body:?}"
+                        );
+                    }
+                }
                 frame.capture(
                     app.settings_view(),
                     &cosmic::Theme::dark(),
@@ -4180,6 +4201,9 @@ fn first_run_review_fits_the_disclosure_below_the_title_bar() {
     // The window reports its full size. Only the area below the COSMIC
     // header is allocated to Settings, including around the padding change.
     for (width, height) in [
+        (852., 532.),
+        (820., 552.),
+        (820., 599.),
         (820., 600.),
         (820., 679.),
         (820., 680.),
@@ -4523,6 +4547,28 @@ fn ending_retries_only_widget_service_and_keeps_the_original_undo() {
             .is_empty()
     );
     let target = native.bounds(app.settings_view(), "wizard-retry-service");
+    {
+        use cosmic::iced::advanced::widget::operation::focusable;
+        use cosmic::iced::futures::{FutureExt, StreamExt};
+        use cosmic::iced::runtime::{Action, task};
+
+        let restore_focus = |frame: &mut Native| {
+            let mut stream = task::into_stream(wizard::service::focus_retry()).unwrap();
+            while let Some(Some(Action::Widget(operation))) = stream.next().now_or_never() {
+                frame.operate(app.settings_view(), operation);
+            }
+        };
+        native.operate(app.settings_view(), Box::new(focusable::unfocus()));
+        restore_focus(&mut native);
+        assert_eq!(native.focused(app.settings_view()), Some(target));
+        let other = native.bounds(app.settings_view(), "wizard-undo");
+        native.operate(
+            app.settings_view(),
+            Box::new(focusable::focus("wizard-undo".into())),
+        );
+        restore_focus(&mut native);
+        assert_eq!(native.focused(app.settings_view()), Some(other));
+    }
     click(&mut app, &mut native, "wizard-error-details");
     assert_eq!(app.error_details.as_deref(), Some("Test bus unavailable"));
     assert_eq!(target, native.bounds(app.settings_view(), "wizard-retry-service"));
