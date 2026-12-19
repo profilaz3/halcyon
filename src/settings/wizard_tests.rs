@@ -2639,6 +2639,123 @@ fn on14_look_step_starts_on_the_current_desktop(size: Size) {
     }
 }
 
+#[test]
+fn setup_explains_optional_content_and_links_to_clipboard_without_collecting() {
+    if child("setup_explains_optional_content_and_links_to_clipboard_without_collecting") {
+        return;
+    }
+    seed_desktop();
+    let (mut app, mut native) = open(Size::new(820., 600.));
+    click(&mut app, &mut native, "wizard-start");
+    let _ = app.update(Message::Wizard(wizard::Message::Show(
+        wizard::Step::Widgets,
+    )));
+    let selected = [
+        Widget::Github,
+        Widget::Countdown,
+        Widget::Habits,
+        Widget::Clipboard,
+    ];
+    for widget in wizard::widgets::CHOICES {
+        if app.wizard.as_ref().unwrap().widgets.selected(widget) != selected.contains(&widget) {
+            let _ = app.update(Message::Wizard(wizard::Message::Widget(widget)));
+        }
+    }
+    click(&mut app, &mut native, "wizard-next");
+    assert_eq!(step(&app), wizard::Step::Ready);
+    assert!(
+        native
+            .try_bounds(app.settings_view(), "wizard-followups")
+            .is_some()
+    );
+    assert!(!app.config.clipboard.capture);
+    assert!(
+        !Config::load().clipboard.enabled,
+        "a preview never enables widgets"
+    );
+    native.capture(
+        app.settings_view(),
+        &cosmic::Theme::light(),
+        "setup-optional-review-820",
+    );
+    let draft = app.wizard.as_ref().unwrap();
+    let plan = draft.widget_plan(&app.config);
+    assert_eq!(plan.visible.len(), selected.len());
+    for w in selected {
+        assert!(plan.visible.contains(&w));
+        let card = plan
+            .snapshot
+            .widgets
+            .iter()
+            .find(|g| g.key == w.key())
+            .unwrap();
+        for axis in 0..2 {
+            assert!(card.size[axis] > 0. && card.position[axis] >= 0.);
+            assert!(card.position[axis] + card.size[axis] <= plan.snapshot.screen[axis]);
+        }
+    }
+    click(&mut app, &mut native, "inspect-desktop");
+    native.capture(
+        app.settings_view(),
+        &cosmic::Theme::dark(),
+        "setup-optional-full-820",
+    );
+    click(&mut app, &mut native, "inspect-back");
+    click(&mut app, &mut native, "wizard-apply");
+    assert_eq!(step(&app), wizard::Step::Done);
+    assert!(Config::load().clipboard.enabled);
+    assert!(!Config::load().clipboard.capture);
+    let footer = native.bounds(app.settings_view(), "wizard-finish");
+    for (key, page) in [
+        ("github", Page::Github),
+        ("countdown", Page::Countdown),
+        ("habits", Page::Habits),
+        ("clipboard", Page::Clipboard),
+    ] {
+        native.scroll(app.settings_view(), "wizard-body", 0.);
+        let id = format!("wizard-done-{key}");
+        let bounds = native.bounds(app.settings_view(), &id);
+        let overflow = bounds.y + bounds.height - (footer.y - 46.);
+        if overflow > 0. {
+            native.scroll(app.settings_view(), "wizard-body", overflow);
+        }
+        let target = native.bounds(app.settings_view(), &id);
+        assert!(target.y > 0. && target.y + target.height < footer.y);
+        assert!(target.x > 0. && target.x + target.width <= native.size.width);
+        if key == "clipboard" {
+            native.capture(
+                app.settings_view(),
+                &cosmic::Theme::dark(),
+                "setup-optional-done-820",
+            );
+            click(&mut app, &mut native, &id);
+            assert!(app.wizard.is_none());
+            assert_eq!(app.page, page);
+            native.bounds(app.settings_view(), "clipboard-capture");
+        } else {
+            let point = target.center();
+            let _ = native.event(
+                app.settings_view(),
+                Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+                point,
+            );
+            let messages = native
+                .event(
+                    app.settings_view(),
+                    Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+                    point,
+                )
+                .0;
+            assert!(
+                matches!(messages.as_slice(), [Message::FinishSetupTo(p)] if *p == page),
+                "{key}: {messages:?}"
+            );
+        }
+    }
+    assert!(!Config::load().clipboard.capture);
+    assert!(Config::load().github.repository.is_none());
+}
+
 /// ON-04: Done says where the way back lives once it closes, and Show
 /// Changes finishes setup there.
 #[test]

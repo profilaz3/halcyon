@@ -1411,16 +1411,17 @@ impl Settings {
         }
         let mut pending: Vec<Element<'a, Message>> = crate::settings::wizard::follow_up::Task::ALL
             .into_iter()
-            .filter(|task| task.needed(&self.config, self.calendar.connection.connected()))
+            .filter(|task| {
+                applied.is_some()
+                    && !wizard.undone
+                    && task.needed(&self.config, self.calendar.connection.connected())
+            })
             .map(|task| {
                 group_row(
                     task.title(),
-                    match task.key() {
-                        "weather" => "So the forecast shows your city",
-                        "calendar" => "So your events show on the desktop",
-                        _ => "So the Projects widget lists your work",
-                    },
+                    task.description(),
                     button::standard(task.action())
+                        .id(format!("wizard-done-{}", task.widget().key()).into())
                         .on_press_maybe(
                             (!self.native_busy).then_some(Message::FinishSetupTo(task.page())),
                         )
@@ -1585,7 +1586,7 @@ impl Settings {
         if !pending.is_empty() {
             parts.push(
                 container(words(
-                    format!("Finish later in Widgets · {}", pending.join(" · ")),
+                    format!("Optional in Widgets · {}", pending.join(" · ")),
                     12.,
                     SOFT,
                 ))

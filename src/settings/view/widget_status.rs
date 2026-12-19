@@ -36,20 +36,12 @@ impl Status {
 
 impl Settings {
     pub(super) fn widget_readiness(&self, widget: Widget) -> &'static str {
-        match widget {
-            Widget::Notes if self.tools.unsaved() => "Unsaved note",
-            Widget::Calendar if !self.calendar.connection.connected() => "Connect your calendar",
-            Widget::Weather if self.config.location.is_none() => "Choose a city",
-            Widget::Projects if self.config.project_roots.is_empty() => "Choose project folders",
-            Widget::Folder if self.config.folder.path.is_none() => "Choose a folder",
-            Widget::Markets if self.config.markets.symbols.is_empty() => "Add a symbol",
-            Widget::Tiles if self.config.tiles.tiles.is_empty() => "Add a data source",
-            Widget::Github if self.config.github.repository.is_none() => "Choose a repository",
-            Widget::Countdown if self.config.countdown.event.is_none() => "Choose a date",
-            Widget::Habits if self.config.habits.items.is_empty() => "Add your first habit",
-            Widget::Clipboard if !self.config.clipboard.capture => "Set up history",
-            _ => "",
+        use crate::settings::wizard::follow_up::Task;
+        if widget == Widget::Notes && self.tools.unsaved() {
+            return "Unsaved note";
         }
+        Task::missing(widget, &self.config, self.calendar.connection.connected())
+            .map_or("", Task::title)
     }
 
     pub(super) fn widget_status(&self, widget: Widget) -> Status {
