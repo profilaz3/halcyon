@@ -279,6 +279,82 @@ pub fn subscription(revision: u64) -> Subscription<Result<Mix, &'static str>> {
 mod tests {
     use super::*;
     #[test]
+    #[ignore = "uses isolated PipeWire, WirePlumber, pactl and pacat"]
+    fn isolated_pipewire_controls() {
+        let Ok(home) = std::env::var("HALCYON_MIXER_FIXTURE") else {
+            let test = std::env::current_exe().unwrap();
+            let fixture = concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/scripts/native/mixer-fixture.py"
+            );
+            assert!(
+                std::process::Command::new("python3")
+                    .arg(fixture)
+                    .arg(test)
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+            return;
+        };
+        assert!(home.starts_with("/tmp/halcyon-mix-"));
+        assert_eq!(
+            std::env::var("PULSE_SERVER").unwrap(),
+            format!("unix:{home}/run/pulse/native")
+        );
+        let harness = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        harness.block_on(async {
+            let mix = read().await.unwrap();
+            let out = mix.main(Kind::Output).unwrap();
+            let next = mix.next_output().unwrap();
+            let mic = mix.main(Kind::Input).unwrap();
+            let app = mix
+                .channels
+                .iter()
+                .find(|c| c.label == "Halcyon-Lab")
+                .unwrap();
+            assert_eq!(
+                (out.label.as_str(), next.label.as_str()),
+                ("Halcyon-Left", "Halcyon-Right")
+            );
+            assert!(mic.target.identity.contains("test_mic"));
+            let mut stale = app.target.clone();
+            stale.identity.push('X');
+            assert!(apply(stale, Control::Volume(12)).await.is_err());
+            for (channel, control) in [
+                (app, Control::Volume(42)),
+                (out, Control::Volume(63)),
+                (mic, Control::Mute(true)),
+                (next, Control::Default),
+            ] {
+                apply(channel.target.clone(), control).await.unwrap();
+            }
+            for _ in 0..25 {
+                let mix = read().await.unwrap();
+                let contains = |channel: &Channel, level| {
+                    mix.channels
+                        .iter()
+                        .any(|c| c.target == channel.target && c.level == level)
+                };
+                if contains(app, 42)
+                    && contains(out, 63)
+                    && mix.main(Kind::Input).is_some_and(|c| c.muted)
+                    && mix
+                        .main(Kind::Output)
+                        .is_some_and(|c| c.target == next.target)
+                {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(80)).await;
+            }
+            panic!("Isolated sound controls did not converge");
+        });
+    }
+
+    #[test]
     fn mixer_checks_identity_when_stream_indices_are_reused() {
         let mut inputs = serde_json::json!([{"index":8,"client":55,"mute":false,"properties":{
             "application.name":"Browser", "object.serial":"42"},"volume":{"left":{"value":32768}}}]);

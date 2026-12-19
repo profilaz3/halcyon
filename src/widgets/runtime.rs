@@ -17,6 +17,7 @@ pub struct State {
     pub offsets: BTreeMap<Widget, usize>,
     active: BTreeMap<Widget, u64>,
     capture: bool,
+    chart: bool,
     next: u64,
 }
 
@@ -157,13 +158,13 @@ pub fn traffic() -> Subscription<Event> {
     })
 }
 
-pub fn repository(repo: github::Repository, refresh: u64) -> Subscription<Event> {
+pub fn repository(repo: github::Repository, refresh: u64, chart: bool) -> Subscription<Event> {
     use cosmic::iced::futures::SinkExt;
-    Subscription::run_with((repo, refresh), |seed| {
-        let (repo, revision) = seed.clone();
+    Subscription::run_with((repo, refresh, chart), |seed| {
+        let (repo, revision, chart) = seed.clone();
         cosmic::iced::stream::channel(1, async move |mut out| {
             loop {
-                let result = github::fetch(&repo).await;
+                let result = github::fetch(&repo, chart).await;
                 let seconds = if github::limited(&result) { 3600 } else { 900 };
                 if out
                     .send(Event::Github(repo.clone(), revision, result))
@@ -228,7 +229,10 @@ impl State {
     /// compositor. A reopened card cannot accept the old feed's reply.
     pub fn sync(&mut self, widget: Widget, visible: bool, config: &crate::config::Config) {
         let changed = match widget {
-            Widget::Github => self.github.repository != config.github.repository,
+            Widget::Github => {
+                self.github.repository != config.github.repository
+                    || self.chart != config.github.show_chart
+            }
             Widget::Clipboard => self.capture != config.clipboard.capture,
             _ => false,
         };
@@ -259,6 +263,7 @@ impl State {
             self.active.insert(widget, self.next);
             if widget == Widget::Github {
                 self.github.repository = config.github.repository.clone();
+                self.chart = config.github.show_chart;
             }
             if widget == Widget::Clipboard {
                 self.capture = config.clipboard.capture;
@@ -292,7 +297,7 @@ impl State {
                 Network => add(traffic()),
                 Github => {
                     if let Some(repo) = self.github.repository.clone() {
-                        add(repository(repo, self.github.refresh));
+                        add(repository(repo, self.github.refresh, self.chart));
                     }
                 }
                 Habits if !config.habits.items.is_empty() => {

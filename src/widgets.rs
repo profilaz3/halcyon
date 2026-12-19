@@ -121,10 +121,12 @@ mod tests {
             let mix = mixer::read().await.unwrap();
             assert!(mix.main(mixer::Kind::Output).is_some());
             eprintln!("audio channels: {}", mix.channels.len());
-            let snapshot =
-                github::fetch(&github::Repository::new("profilaz3/halcyon", false).unwrap())
-                    .await
-                    .unwrap();
+            let snapshot = github::fetch(
+                &github::Repository::new("profilaz3/halcyon", false).unwrap(),
+                true,
+            )
+            .await
+            .unwrap();
             eprintln!(
                 "public repository: {} PRs, workflow {}, chart {}, warning {:?}",
                 snapshot.pulls.len(),

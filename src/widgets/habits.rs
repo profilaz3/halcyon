@@ -42,7 +42,10 @@ impl Habit {
         if !super::valid_label(name, 40) {
             return Err("Use a name of up to 40 characters.");
         }
-        if existing.iter().any(|h| h.name.eq_ignore_ascii_case(name)) {
+        if existing
+            .iter()
+            .any(|h| h.name.trim().to_lowercase() == name.to_lowercase())
+        {
             return Err("This habit is already on the list.");
         }
         Ok(name)
@@ -62,10 +65,13 @@ impl Habit {
 pub fn valid(value: &serde_json::Value) -> bool {
     serde_json::from_value::<Vec<Habit>>(value.clone()).is_ok_and(|items| {
         let mut ids = BTreeSet::new();
+        let mut names = BTreeSet::new();
         items.len() <= LIMIT
-            && items
-                .iter()
-                .all(|h| ids.insert(h.id) && super::valid_label(&h.name, 40))
+            && items.iter().all(|h| {
+                ids.insert(h.id)
+                    && names.insert(h.name.trim().to_lowercase())
+                    && super::valid_label(&h.name, 40)
+            })
     })
 }
 
@@ -118,6 +124,16 @@ impl History {
     // reading or a midnight rollover cannot invert a newer check mark.
     pub fn change(id: u64, day: NaiveDate, done: bool, ids: &[u64]) -> Result<Self, String> {
         let path = crate::tools::data_path("habit-days.json").ok_or("No data folder")?;
+        // The config writer may have removed or added a row while this
+        // click was in flight. Never prune another habit from a stale list.
+        let config_path = crate::config::Config::path().ok_or("No settings file")?;
+        let _config = crate::config::lock_config(&config_path)?;
+        let saved = crate::config::Config::try_load()?;
+        if saved.habits.items.len() != ids.len()
+            || !saved.habits.items.iter().all(|h| ids.contains(&h.id))
+        {
+            return Err("That list has changed".into());
+        }
         Self::change_at(&path, id, day, done, ids)
     }
     fn change_at(
@@ -130,6 +146,7 @@ impl History {
         if !ids.contains(&id) || ids.len() > LIMIT {
             return Err("That list has changed".into());
         }
+        let _write = crate::config::lock_config(path)?;
         let mut history = Self::load(path)?;
         history.set(id, day, done);
         history.0.retain(|id, dates| {

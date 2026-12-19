@@ -265,7 +265,7 @@ async fn request(
     serde_json::from_slice(&bytes).map_err(|_| INVALID)
 }
 
-pub async fn fetch(repo: &Repository) -> Result<Snapshot, &'static str> {
+pub async fn fetch(repo: &Repository, show_chart: bool) -> Result<Snapshot, &'static str> {
     // Recheck saved input too. Form validation is not a trust boundary.
     if &Repository::new(&repo.name, repo.cli)? != repo {
         return Err(UNAVAILABLE);
@@ -279,6 +279,9 @@ pub async fn fetch(repo: &Repository) -> Result<Snapshot, &'static str> {
     let today = Local::now().date_naive();
     let date = today - chrono::Duration::days(DAYS as i64);
     let activity = async {
+        if !show_chart {
+            return Ok(None);
+        }
         let json = if repo.cli {
             // The viewer's contribution calendar, not a count of repo commits.
             let query = format!(
@@ -293,7 +296,7 @@ pub async fn fetch(repo: &Repository) -> Result<Snapshot, &'static str> {
             )
             .await?
         };
-        graph(&json, repo.cli, today)
+        graph(&json, repo.cli, today).map(Some)
     };
     let (prs, runs, chart) = tokio::join!(
         request(
@@ -315,7 +318,7 @@ pub async fn fetch(repo: &Repository) -> Result<Snapshot, &'static str> {
     Ok(Snapshot {
         pulls,
         run: run.ok().flatten(),
-        chart: chart.ok(),
+        chart: chart.ok().flatten(),
         checked: Local::now(),
         warning,
     })

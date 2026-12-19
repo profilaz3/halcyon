@@ -8,13 +8,21 @@ use crate::widgets::{
 
 impl Cards {
     pub(super) fn sync_personal(&mut self) {
+        let peek_page = self.peek.as_ref().map(|peek| {
+            let first = peek.page.min(peek.widgets.len().saturating_sub(1));
+            let end = self.peek_next(peek).unwrap_or(peek.widgets.len());
+            &peek.widgets[first..end]
+        });
         for w in Widget::PERSONAL {
-            let desktop = self.config.widget_visible(w)
+            let desktop = self.output_known
+                && self.config.widget_visible(w)
+                && self.widget_output(w).is_some()
                 && self.widget_available(w)
                 && self.page_visible(w)
                 && self.placed_position(w)[0] >= 0.;
-            let peek = w != Widget::Clipboard
-                && self.peek.as_ref().is_some_and(|p| p.widgets.contains(&w));
+            // A transient Peek can show current measurements. It cannot grant
+            // permission to collect copies while the desktop card is hidden.
+            let peek = w != Widget::Clipboard && peek_page.is_some_and(|page| page.contains(&w));
             self.tools.personal.sync(w, desktop || peek, &self.config);
         }
     }
@@ -300,3 +308,6 @@ impl Cards {
         Task::none()
     }
 }
+
+#[cfg(test)]
+mod tests;
