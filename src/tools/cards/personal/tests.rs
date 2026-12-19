@@ -61,6 +61,33 @@ fn personal_cards_fit_their_minimum_standard_and_wide_viewports() {
 }
 
 #[test]
+fn briefing_keeps_saved_weather_labeled_at_every_size() {
+    let mut config = Config::default();
+    let w = Widget::Briefing;
+    let state = samples::readings(w, &mut config);
+    let _card = crate::widget_style::for_card(w);
+    let mut brief = crate::widgets::desk::Brief::example();
+    let status = "Saved · 4h ago · Refresh failed";
+    brief.weather_status = Some(status.into());
+    for size in [
+        crate::layout::minimum_size(w),
+        super::super::size(w, &config),
+        [490., 290.],
+    ] {
+        let mut ui = Native::new(Size::new(size[0], size[1]));
+        let render = || briefing(&config, size, &state, &brief);
+        assert_fits(&mut ui, render, "briefing-offline");
+        let text = ui.placed_text(render());
+        for expected in [status, "21°", "Design review"] {
+            assert!(
+                text.iter().any(|(s, _)| s == expected),
+                "{expected} {size:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn personal_cards_have_real_targets_and_hide_sensitive_previews() {
     let mut ui = Native::new(Size::new(420., 300.));
     for (w, id) in [

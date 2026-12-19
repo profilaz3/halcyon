@@ -60,8 +60,15 @@ impl Pane<'_> {
             };
             rows.push(line(text, 12., p.muted));
         }
+        // Even a compact briefing must distinguish saved temperatures
+        // from current ones. Reserve a row before counting appointments.
+        if let Some(status) = &b.weather_status {
+            rows.push(line(status, 12., p.muted));
+        }
         let header_height = if short {
-            if b.weather.is_some() { 28. } else { 48. }
+            if rows.is_empty() { 28. } else { 48. }
+        } else if b.weather_status.is_some() {
+            85.
         } else {
             65.
         };

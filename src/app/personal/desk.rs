@@ -12,9 +12,7 @@ impl Cards {
         let city = c.location.as_ref().map(|l| l.name.clone());
         let weather = self.weather.as_ref().filter(|_| city.is_some()).map(|w| {
             let current = &w.current;
-            let description =
-                weather_status(c, self.weather_at.as_deref(), self.weather_error, now)
-                    .unwrap_or_else(|| data::weather_description(current.weather_code).into());
+            let description = data::weather_description(current.weather_code).into();
             let icon = match current.weather_code {
                 0 | 1 if current.is_day == 0 => "weather-clear-night-symbolic",
                 0 | 1 => "weather-clear-symbolic",
@@ -30,7 +28,12 @@ impl Cards {
                 icon,
             )
         });
+        let weather_status = weather.as_ref().and_then(|_| {
+            weather_status(c, self.weather_at.as_deref(), self.weather_error, now)
+                .map(|status| status.replace('\n', " · "))
+        });
         let mut brief = Brief {
+            weather_status,
             weather,
             city,
             ..Default::default()

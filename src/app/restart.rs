@@ -201,6 +201,34 @@ mod tests {
     }
 
     #[test]
+    fn unattended_restart_waits_for_scratchpad_to_be_cleared() {
+        let now = Instant::now();
+        let mut cards = cards();
+        waiting(&mut cards, now);
+        cards.arm_restart(now);
+        assert!(cards.restart.at.is_some());
+        cards.tools.personal.pad.dropping = true;
+        cards.arm_restart(now);
+        assert!(cards.restart.at.is_none());
+        cards.tools.personal.pad.dropping = false;
+        cards.tools.personal.pad.receiving = true;
+        assert!(!cards.restart_idle());
+        cards.tools.personal.pad.receiving = false;
+        cards.tools.personal.pad.draft = Some("Keep this until I clear it".into());
+        assert!(!cards.restart_idle());
+        let pad = &mut cards.tools.personal.pad;
+        pad.history.private = false;
+        pad.history.push(crate::widgets::clipboard::Clip::Text(
+            pad.draft.take().unwrap().into(),
+        ));
+        cards.arm_restart(now);
+        assert!(!cards.restart_due(now + RESTART_QUIET * 2, None));
+        cards.tools.personal.pad.history.clear();
+        cards.arm_restart(now);
+        assert!(cards.restart_due(now + RESTART_QUIET, None));
+    }
+
+    #[test]
     fn update_restart_keeps_the_ledger_back_off() {
         let now = Instant::now();
         let mut cards = cards();

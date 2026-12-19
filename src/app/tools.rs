@@ -162,9 +162,17 @@ impl Tools {
             personal: Default::default(),
         }
     }
-    /// No note being written, saved, checked or waiting for Undo.
+    /// An unattended restart must not lose pending Notes edits or the
+    /// contents of Scratchpad, which exist only in this process.
     pub(super) fn settled(&self) -> bool {
-        self.draft.is_none() && self.discarded.is_none() && !self.checking_note
+        let pad = &self.personal.pad;
+        self.draft.is_none()
+            && self.discarded.is_none()
+            && !self.checking_note
+            && pad.draft.is_none()
+            && !pad.receiving
+            && !pad.dropping
+            && pad.history.items.is_empty()
     }
     fn players(&self) -> &[music::Player] {
         match &self.feed {

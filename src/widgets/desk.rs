@@ -184,6 +184,7 @@ pub fn valid(value: &serde_json::Value) -> bool {
 #[derive(Clone, Default)]
 pub struct Brief {
     pub weather: Option<(String, String, &'static str)>,
+    pub weather_status: Option<String>,
     pub city: Option<String>,
     pub events: Vec<Appointment>,
     pub calendar_note: Option<String>,
@@ -205,6 +206,7 @@ impl Brief {
                 "Partly cloudy".into(),
                 "weather-few-clouds-symbolic",
             )),
+            weather_status: None,
             city: Some("Zagreb".into()),
             events: vec![
                 Appointment {
