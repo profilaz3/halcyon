@@ -60,7 +60,7 @@ widgets or require anyone to install a Halcyon integration for progress.
 | 17 | **Quick Launch**. Make a compact grid of the apps, folders and web links a person chooses. Open them without shell evaluation. | Local checks passed |
 | 18 | **Scratchpad**. Catch temporary text, links and pictures. Make removing an item easy and keep private contents out of shared looks. | Local checks passed |
 | 19 | **Assisted widget design**. Investigate Linux widget creators. Let installed coding assistants propose a bounded native widget, preview it, refine it and use the normal save path. No generated programs. | Local checks passed |
-| 20 | **Adaptive Glass**. Let a card respond to the part of its wallpaper underneath it. Keep labels readable when dragging, resizing or changing pictures. | Local checks passed |
+| 20 | **Adaptive Glass**. Smoked Glass and Frosted Silk follow the wallpaper under each card. Keep labels readable when dragging, resizing or changing pictures. Preserve custom settings when opening retired finishes. | Local checks passed |
 | 21 | **Visual editor**. Preview the actual arrangement, adjust card appearance, compare with the original and save or discard deliberately. Keep individual overrides and reusable looks. | Local checks passed |
 | 22 | **Activity Island**. Act on completed downloads and screenshots, work with files in Shelf, join and manage calls, and expand music with artwork, progress and local lyrics. Preserve privacy and the original files. | Local checks passed |
 | 23 | **Motion**. Coordinate transitions across widgets, Settings and Islands. Use bounded curves, continuous reversals and immediate input. Avoid springs and overshoot. Respect reduced motion. | Local checks passed |
@@ -69,6 +69,21 @@ widgets or require anyone to install a Halcyon integration for progress.
 <summary>Feature decisions, test evidence and space recovered</summary>
 
 ## Decisions and evidence
+
+- **20 and 21, 19 December.** Retired Liquid Glass from the widget menu,
+  Settings, the visual editor and rendering. Older designs open as Smoked
+  Glass. Shared, linked and individual choices keep their stored values.
+  The two remaining adaptive previews show the full pane at 820 and
+  1280 px. All 34 focused checks passed, covering saved looks, editing,
+  undo, desktop menus and rendering on bright, dark and sunset pictures.
+  In the sunset test, an old individual Quick Launch finish and a linked
+  Scratchpad finish matched the Smoked Glass reference pixel for pixel.
+  Both launching and copying worked. [Decision](adr/0031-adaptive-glass.md).
+  The optimized editor also restored the exact draft on releasing Compare.
+  Installed the updated executable locally and repeated the sunset check
+  with the original shared finish. Verified the desktop and Activity Island
+  loaded the update. The saved layout and wallpaper settings were unchanged.
+  Two cleanup passes freed 5.41 GB of temporary test and release files.
 
 - **19 December, local installation.** The last 94 focused Island checks
   passed. Repeated playback with the standard and Islands panels. Both
@@ -144,7 +159,7 @@ widgets or require anyone to install a Halcyon integration for progress.
 
 - **21, Visual editor.** Open Themes → Visual editor or the editor inside an existing look. Select a card in the desktop picture, try its glass, adjust shared card style and type, pick or match the wallpaper colors, and hold to compare. Save and review use the existing studio. Checked real COSMIC selection and staging on Quick Launch, plus isolated Apply and Undo, stale picture results, compact controls, and the same collision resolution as the desktop.
 
-- **20, Adaptive Glass.** Liquid Glass, Smoked Glass and Frosted Silk read a small sample of each card's wallpaper. Sampling is cached while the card remains still. Shared, linked and local choices use the same renderer. Checked all three on bright, dark and sunset images, including a switch with identical slider values and the compact finish picker. Real rendered thumbnails are part of the build.
+- **20, Adaptive Glass.** Each card samples its own area of the wallpaper. Sampling is cached while the card remains still. Shared, linked and local choices use the same renderer. Checked switching finishes with identical slider values and the compact finish picker. The thumbnails come from the renderer.
 
 - **19, assisted designs.** 37 focused checks covered eight native types,
   undo, rejection of executable fields and stale replies, response limits,

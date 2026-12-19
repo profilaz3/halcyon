@@ -276,7 +276,7 @@ impl Settings {
             if finish.kind == Kind::Liquid && !bar_only {
                 controls.push(
                     container(split(
-                        detail("Liquid motion", "Liquid glass moves gently"),
+                        detail("Liquid motion", "Let the surface move gently"),
                         toggler(self.config.material_motion)
                             .on_toggle(Message::MaterialMotion)
                             .into(),

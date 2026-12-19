@@ -432,7 +432,7 @@ struct Resources {
     // the previous sample even while the card is animating.
     light: [Option<([f32; 4], super::adaptive::Light)>; MAX_PANES],
     pane_scale: f32,
-    shared_adaptive: [f32; 4],
+    shared_adaptive: [f32; 2],
     params: wgpu::BindGroup,
     instances: wgpu::Buffer,
     fields: Fields,
@@ -880,7 +880,7 @@ impl Resources {
             panes: None,
             light: [None; MAX_PANES],
             pane_scale: 0.,
-            shared_adaptive: [0.; 4],
+            shared_adaptive: [0.; 2],
             params,
             instances,
             fields,
@@ -1330,7 +1330,7 @@ impl shader::Primitive for Primitive {
             let count = panes.rects.len().min(MAX_PANES);
             // Shared optics live on Preferences, outside the pane geometry.
             // A mode-only change must still refresh the per-pane light data.
-            let shared_adaptive = p.active_glass().map_or([0.; 4], |g| g.mode.adaptive());
+            let shared_adaptive = p.active_glass().map_or([0.; 2], |g| g.mode.adaptive());
             if r.panes.as_ref() != Some(&*panes)
                 || r.pane_scale != scale
                 || r.shared_adaptive != shared_adaptive
@@ -1353,7 +1353,7 @@ impl shader::Primitive for Primitive {
                     let mut source = 1.;
                     let mut weights = [0.; 4];
                     let mut adaptive = finish.map_or(shared_adaptive, |f| {
-                        f.0.map_or([0.; 4], |g| g.mode.adaptive())
+                        f.0.map_or([0.; 2], |g| g.mode.adaptive())
                     });
                     if let Some(frame) = &panes.transition
                         && let Some(&(widget, height)) = panes.owners.get(i)
@@ -1382,9 +1382,10 @@ impl shader::Primitive for Primitive {
                         data.extend([0.; 12]);
                     }
                     data.extend(weights);
-                    data.extend([adaptive[0], adaptive[1], adaptive[2],
-                        f32::from(u8::from(pipeline.background_format.is_srgb()))]);
-                    let illumination = if adaptive == [0.; 4] {
+                    data.extend(adaptive);
+                    // Linear light flag and padding to align the next vec4.
+                    data.extend([f32::from(u8::from(pipeline.background_format.is_srgb())), 0.]);
+                    let illumination = if adaptive == [0.; 2] {
                         [0.; 4]
                     } else {
                         let light = match r.light[i] {
@@ -1572,9 +1573,8 @@ fn glass_optics(
             super::GlassMode::Frosted => 3.,
             super::GlassMode::Crystal => 4.,
             super::GlassMode::Prism => 5.,
-            super::GlassMode::LiquidGlass => 6.,
-            super::GlassMode::SmokedGlass => 7.,
-            super::GlassMode::FrostedSilk => 8.,
+            super::GlassMode::SmokedGlass => 6.,
+            super::GlassMode::FrostedSilk => 7.,
         };
         let [r, g, b] = glass.color.unwrap_or_else(|| accent);
         let color = cosmic::iced::Color::from_rgb8(r, g, b);

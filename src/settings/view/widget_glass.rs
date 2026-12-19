@@ -313,8 +313,12 @@ impl Settings {
             && widget.is_none()
             && enabled
             && (p.glass.is_none()
-                || (matches!(glass.mode, GlassMode::Polished | GlassMode::Crystal | GlassMode::Prism | GlassMode::LiquidGlass | GlassMode::SmokedGlass | GlassMode::FrostedSilk)
-                    && self.rain.glass_tab == GlassTab::Surface))
+                || (self.rain.glass_tab == GlassTab::Surface
+                    && (glass.mode.follows_picture()
+                        || matches!(
+                            glass.mode,
+                            GlassMode::Polished | GlassMode::Crystal | GlassMode::Prism
+                        ))))
         {
             let next = lens.clone();
             controls.push(self.glass_slider(

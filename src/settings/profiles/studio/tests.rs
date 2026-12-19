@@ -860,7 +860,7 @@ fn visual_card_changes_save_apply_and_undo_without_capturing_personal_data() {
     let mut editor = desk.editor();
     studio(&mut editor, Edit::Start(Start::Plain));
     for change in [
-        Change::Glass(None, Some(GlassMode::LiquidGlass)),
+        Change::Glass(None, Some(GlassMode::SmokedGlass)),
         Change::Glass(Some(Widget::Clock), Some(GlassMode::FrostedSilk)),
         Change::Set(Dial::Color, 21, Some(Widget::Clock)),
         Change::Shadow(Some(crate::desktop_theme::Shadow::Glow)),
@@ -896,7 +896,7 @@ fn visual_card_changes_save_apply_and_undo_without_capturing_personal_data() {
     );
     let prefs: crate::rain::Preferences =
         serde_json::from_value(member(&painted, "/rain").unwrap()).unwrap();
-    assert_eq!(prefs.active_glass().unwrap().mode, GlassMode::LiquidGlass);
+    assert_eq!(prefs.active_glass().unwrap().mode, GlassMode::SmokedGlass);
     let clock = prefs.finishes.individual(Widget::Clock).unwrap();
     assert_eq!((clock.mode, clock.tint), (GlassMode::FrostedSilk, 21));
     studio(&mut editor, Edit::Paint(Change::Set(Dial::Blur, 33, None)));

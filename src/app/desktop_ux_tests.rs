@@ -2077,6 +2077,12 @@ fn music_finishes_are_scoped_shared_and_undoable_in_place() {
     };
     send(&mut app, Edit::Open);
     let mut view = Native::new(Size::new(super::finish_menu::WIDTH as f32, super::finish_menu::HEIGHT as f32));
+    assert!(view.try_bounds(app.view_window(id), "music-finish-liquid glass").is_none());
+    let smoke = view.bounds(app.view_window(id), "music-finish-smoked glass");
+    let silk = view.bounds(app.view_window(id), "music-finish-frosted silk");
+    assert_eq!(smoke.y, silk.y);
+    assert!(smoke.x + smoke.width <= silk.x && silk.x + silk.width <= view.size.width);
+    assert!(silk.y + silk.height <= view.bounds(app.view_window(id), "quick-tune").y);
     let preset = view
         .bounds(app.view_window(id), "music-finish-frosted")
         .center();

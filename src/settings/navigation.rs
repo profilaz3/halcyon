@@ -578,7 +578,7 @@ pub(super) const DOCK_MAGNIFICATION: SearchHit = hit(
 pub(super) const WIDGET_GLASS: SearchHit = hit(
     Page::WeatherEffects,
     "Widget glass",
-    "edit widget glass smoked polished crystal frosted prism refraction shader blur liquid lens tint color shape corner radius saved finishes",
+    "edit widget glass smoked polished crystal frosted prism adaptive smoked glass frosted silk refraction shader blur liquid lens tint color shape corner radius saved finishes",
     false,
 )
 .open(SearchOpen::WidgetGlass);

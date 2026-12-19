@@ -18,7 +18,8 @@
 struct Pane {
     rect: vec4<f32>, optics: vec4<f32>, tint: vec4<f32>, shape: vec4<f32>,
     weights: vec4<f32>, // smoked, polished, crystal, prism when shape.x == 2
-    adaptive: vec4<f32>, // liquid glass, smoked glass, frosted silk, linear light
+    adaptive: vec2<f32>, // smoked glass and frosted silk
+    linear_light: f32,
     light: vec4<f32>, // average local color and contrast of this region
 };
 struct Params {
@@ -621,14 +622,13 @@ fn hourly_blend() -> f32 { return smoothstep(PERIOD-BLEND,PERIOD,p.frame.y); }
                 // The single scene sample path and cached blur levels are shared.
                 let changing = linked && saved.shape.x == 2.;
                 let smoked = select(select(0., 1., optics.x == 1.), saved.weights.x, changing);
-                let liquid = saved.adaptive.x;
-                let smoke = saved.adaptive.y;
-                let silk = saved.adaptive.z;
-                let adaptive = min(1., liquid + smoke + silk);
+                let smoke = saved.adaptive.x;
+                let silk = saved.adaptive.y;
+                let adaptive = min(1., smoke + silk);
                 let polished = select(select(0., 1., optics.x == 2.), saved.weights.y, changing)
-                    + 0.52 * liquid + 0.22 * smoke + 0.18 * silk;
+                    + 0.22 * smoke + 0.18 * silk;
                 let crystal = select(select(0., 1., optics.x == 4.), saved.weights.z, changing);
-                let prism = select(select(0., 1., optics.x == 5.), saved.weights.w, changing) + 0.76 * liquid;
+                let prism = select(select(0., 1., optics.x == 5.), saved.weights.w, changing);
                 if polished > 0. {
                     let lip = 1. - smoothstep(0., 12., depth);
                     uv = clamp(uv - normal / aspect * px * lip * 21. * bend * polished, vec2(0.), vec2(1.));
@@ -764,15 +764,15 @@ fn hourly_blend() -> f32 { return smoothstep(PERIOD-BLEND,PERIOD,p.frame.y); }
                 }
                 if adaptive > 0. {
                     // Use this pane's clean wallpaper, including while the wallpaper
-                    // effect behind it is animated. Preserve detail through liquid
-                    // and reduce local contrast as the frost gets denser.
+                    // effect behind it is animated. Reduce local contrast as the
+                    // frost gets denser.
                     let scene = saved.light.rgb;
                     let density = saved.light.a;
                     let energy = dot(scene, vec3(0.213, 0.715, 0.072));
                     let location = (v.uv - v.rect.xy) / v.rect.zw;
                     let band = clamp(1. - 0.78 * location.y - 0.22 * location.x, 0., 1.);
-                    let linear_rgb = saved.adaptive.w > 0.5;
-                    let spread = (0.085 * liquid + 0.24 * smoke + 0.46 * silk) + 0.08 * density * adaptive;
+                    let linear_rgb = saved.linear_light > 0.5;
+                    let spread = 0.24 * smoke + 0.46 * silk + 0.08 * density * adaptive;
                     let hue = scene / (0.21 + max(max(scene.r,scene.g),scene.b));
                     let reflected = mix(scene, hue, 0.23 + 0.22 * band);
                     let clear = mix(clear_face, color, 0.28 + 0.72 * polish);
@@ -789,11 +789,10 @@ fn hourly_blend() -> f32 { return smoothstep(PERIOD-BLEND,PERIOD,p.frame.y); }
                     let toward = dot(normal, vec2(-0.6, -0.8));
                     let facing_light = 0.20 + 0.48 * max(toward, 0.) + 0.26 * max(-toward, 0.);
                     let lip = exp(-max(0., depth - 0.85) * 1.15);
-                    let specular = 0.20 + 0.80 * liquid + 0.15 * silk;
+                    let specular = 0.20 + 0.15 * silk;
                     // The reflected edge sits above the tinted film. Compressing
                     // both together loses the contour on pale backgrounds.
-                    let line = lip * facing_light * specular * (0.48 + 0.52 * hue);
-                    let edge = line + (1. - line) * min(caustic * (0.66 * liquid), vec3(0.68));
+                    let edge = lip * facing_light * specular * (0.48 + 0.52 * hue);
                     let face = select(darkFace, paleFace, p.pane.x == 2.);
                     color = mix(color, face + (1. - face) * edge, adaptive);
                 }

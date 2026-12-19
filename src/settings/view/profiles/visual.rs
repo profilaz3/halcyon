@@ -279,18 +279,14 @@ impl Settings {
         controls.push(split(choice.into(), unset.into()));
         let glass = visual::glass(c, target);
         let accent = self.settings_accent();
-        let modes = [
-            GlassMode::LiquidGlass,
-            GlassMode::SmokedGlass,
-            GlassMode::FrostedSilk,
-        ];
-        let tiles: Vec<Element<'static, Message>> = modes
+        let tiles: Vec<Element<'static, Message>> = GlassMode::ALL
             .into_iter()
+            .filter(|mode| mode.follows_picture())
             .map(|mode| {
                 let image = cosmic::widget::image(super::super::widget_glass::still(Some(mode)))
                     .width(Length::Fill)
-                    .height(40.)
-                    .content_fit(cosmic::iced::ContentFit::Cover)
+                    .height(Length::Shrink)
+                    .content_fit(cosmic::iced::ContentFit::Contain)
                     .border_radius(6.);
                 let active = glass.is_some_and(|g| g.mode == mode);
                 let content = column::with_children(vec![

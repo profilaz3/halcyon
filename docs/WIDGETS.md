@@ -94,10 +94,11 @@ highlight**. Warmth follows an active Day or Night choice, otherwise
 ## Edit the desktop in the picture
 
 In **Themes**, open **Visual editor**. Click a widget in the desktop
-picture, then select **Liquid Glass**, **Smoked Glass** or **Frosted Silk**.
+picture, then select **Smoked Glass** or **Frosted Silk**.
 Each finish samples the part of the wallpaper under that widget. Move it
 from sky to shadow in Arrange to see the difference. **Use shared** removes
-the individual finish.
+the individual finish. Older Liquid Glass designs open as Smoked Glass
+and keep their custom adjustments.
 
 Try **Cards** for shape, outline and shadow, and **Type** for text.
 **Match wallpaper** suggests colors from the picture. Press **Hold to

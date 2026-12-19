@@ -14,7 +14,7 @@ pub(crate) struct Optics {
     pub bend: u8,
     // Smoked, polished, crystal and prism contributions. Frost is continuous.
     pub weights: [f32; 4],
-    pub adaptive: [f32; 4],
+    pub adaptive: [f32; 2],
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -92,7 +92,7 @@ impl Optics {
             glass,
             bend,
             weights,
-            adaptive: glass.map_or([0.; 4], |g| g.mode.adaptive()),
+            adaptive: glass.map_or([0.; 2], |g| g.mode.adaptive()),
         }
     }
 

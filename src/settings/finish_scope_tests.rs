@@ -350,10 +350,20 @@ fn glass_samples_compare_on_the_same_desktop_without_applying_a_finish() {
                 &format!("glass-picker-{w}-{key}"),
             );
         }
-        for name in ["liquid glass", "smoked glass", "frosted silk"] {
+        assert!(
+            native
+                .try_bounds(app.settings_view(), "widget-glass-liquid glass")
+                .is_none()
+        );
+        for name in ["smoked glass", "frosted silk"] {
             let tile = native_reveal(&app, &mut native, &format!("widget-glass-{name}"));
             assert!(tile.y >= 0. && tile.center_y() < h - 48., "{tile:?}");
         }
+        native.capture(
+            app.settings_view(),
+            &cosmic::Theme::dark(),
+            &format!("glass-picker-{w}-adaptive"),
+        );
         native_reveal(&app, &mut native, "widget-glass-prism");
         native_click(&mut app, &mut native, "widget-glass-prism");
         drive_wallpaper(&mut app);

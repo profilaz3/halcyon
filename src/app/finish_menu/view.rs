@@ -252,15 +252,14 @@ impl Cards {
                 } else {
                     format!("Following {follows}")
                 }));
-                for modes in GlassMode::ALL.chunks(3) {
+                // Keep the adaptive pair together, with room for both full names.
+                let groups = GlassMode::ALL.chunk_by(|a, b| {
+                    a.follows_picture() == b.follows_picture()
+                });
+                for modes in groups.flat_map(|group| group.chunks(3)) {
                     body = body.push(group(modes.iter().map(|&m| {
                         select(
-                            match m {
-                                GlassMode::LiquidGlass => "Liquid",
-                                GlassMode::SmokedGlass => "Smoke",
-                                GlassMode::FrostedSilk => "Silk",
-                                _ => m.title(),
-                            },
+                            m.title(),
                             format!("{}-finish-{}", widget.key(), m.title().to_lowercase()),
                             local.is_some_and(|glass| glass.mode == m),
                             ready.then_some(Edit::Choose(Some(m))),

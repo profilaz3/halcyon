@@ -2239,11 +2239,16 @@ fn visual_editor_edits_the_picture_and_keeps_the_desktop_until_review() {
         &format!("visual-card-{}", card.key()),
     );
     assert_eq!(app.visual.target, Some(card));
-    native_click(&mut app, &mut native, "visual-liquid-glass");
+    assert!(
+        native
+            .try_bounds(app.settings_view(), "visual-liquid-glass")
+            .is_none()
+    );
+    native_click(&mut app, &mut native, "visual-smoked-glass");
     looks_drive(&mut app);
     let first = config(&app);
     let own = |app: &Settings| config(app).rain.finishes.individual(card).unwrap();
-    assert_eq!(own(&app).mode, GlassMode::LiquidGlass);
+    assert_eq!(own(&app).mode, GlassMode::SmokedGlass);
     let mut rest = first.rain.clone();
     rest.finishes
         .set_individual(card, before.rain.finishes.individual(card));
