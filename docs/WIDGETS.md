@@ -20,8 +20,11 @@ use sample data, so you can try a layout before connecting anything.
 
 In **Arrange**, drag a widget onto the middle of another one on the same
 display. Wait for **Release to stack**, release, then choose **Done**.
-Use the page arrows, dots, scroll wheel or Page Up and Page Down while
-the stack has focus. To separate the pages, choose **Unstack** in Arrange.
+Hover over a dot on the right edge to see the widget name. Click it to
+jump to that page. You can also scroll, swipe across an empty part of the
+card or use Page Up and Page Down while the stack has focus. Lists and
+controls keep their own gestures. On a click-through page, use the dots.
+Choose **Unstack** in Arrange to restore the individual widgets.
 
 If the stack includes Music, try **Show Music on play**. Starting playback
 can surface Music. Choosing another page takes priority. When playback
@@ -50,8 +53,15 @@ With **File shelf** on, drag files or folders over the island. Shelf opens
 automatically. Release on the island or anywhere in the open Shelf. It
 keeps references for this session and leaves the originals in place.
 When there are no live activities or notifications, hover to see your
-items. Select one, choose **Copy file** or **Copy folder**, then paste in
-Files. Click the Shelf heading to return to Quick actions.
+items. Click the Shelf heading to return to Quick actions.
+
+COSMIC can cancel a drag that starts inside the panel.
+Choose **Float Shelf** to keep a small list above your windows while you
+open a destination. Drag a row into Files or another app that accepts it.
+When everything on Shelf is a local file or folder, **Drag all** lets you
+take several together. Escape cancels an active drag. The close button
+dismisses the list and keeps your items for later. You can also choose
+**Copy file** or **Copy folder** in the island and paste in Files.
 
 Halcyon can show progress from notifications, launcher updates and
 recognized temporary downloads. Some apps never provide these signals.

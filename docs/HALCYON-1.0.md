@@ -32,7 +32,7 @@ The [V1 widget guide](WIDGETS.md) covers first use, shortcuts and local data.
 | --- | --- | --- |
 | 00 | Reclaim disk space before building. Record initial and final free space and repeat the check between features. | Complete |
 | 01 | **Activity Island**. Keep a quiet glance in the panel. Hover for a forgiving peek, click for a roomy view that stays open. Fit content to the display, keep controls steady as the view grows, and return home in one step. Test diagonal pointer travel, interrupted animations, keyboard, reduced motion and both panel hosts. | Reviewed |
-| 02 | **Widget stacks**. Drop one widget onto another to share a slot. Show a position indicator, cycle by wheel or keyboard and separate without losing settings. Optional automatic selection can surface Music when playback starts. Manual choices win. | Reviewed |
+| 02 | **Widget stacks**. Drop one widget onto another to share a slot. Use the full card, choose pages from the right edge, swipe, scroll or use the keyboard. Unstack without losing settings. Optional automatic selection can surface Music when playback starts. Manual choices win. | Reviewed |
 | 03 | **Live Activities**. Discover real progress from existing notifications, launcher signals, transfers and suitable local sources. Deduplicate, show running, finished and failed work, link back where possible and respect privacy. No required developer integration or new public API. | Reviewed |
 | 04 | **Dock**. Give grouped windows a usable chooser with previews where available, keyboard switching, relevant actions, transfer progress and theme-aware running marks. Magnification follows the pointer smoothly and settles at idle. | Reviewed |
 | 05 | **Audio Mixer**. Control app volumes, mute, microphone and output from one card. Handle unplugging, inactive streams and unavailable audio without moving the wrong slider. | Reviewed |
@@ -66,6 +66,9 @@ widgets or require anyone to install a Halcyon integration for progress.
   clearing obsolete compiler output and extracted packages returned
   7.53 GB. Final free space was 32.8 GB. The build cache, optimized
   executable, current package and review evidence remain available.
+- **00, after the Shelf and stack update.** Removing temporary builds
+  and duplicate test captures recovered 7.37 GB, leaving 23.0 GB free.
+  Retained the optimized executable, shared dependencies and evidence.
 - **01, 03.** `abe7c068d` and `2c7e145b7`. Standard and Together passed
   diagonal travel, interrupted hover, click to stay open, outside dismissal
   and 15 rapid chooser/Escape cycles each. A stable popup surface fixed
@@ -78,13 +81,27 @@ widgets or require anyone to install a Halcyon integration for progress.
 - **01, File shelf.** In isolated COSMIC sessions, Standard and Together
   both accepted successive folder and file drops from Files. Idle hover
   opened the saved items. Copy and paste preserved the original and the
-  copied file matched byte for byte. Both panel hosts cancelled a direct
-  drag from Shelf to another app. Retest that path before advertising it.
+  copied file matched byte for byte. Both panel hosts cancelled direct
+  drags out of the popup. [Float Shelf](adr/0027-floating-shelf.md)
+  (`e48da165e`) now starts the drag from a separate surface. Files received
+  single files, folders and a mixed group. Escape, release outside a drop
+  target and a second drag all worked. Removing a row on the island updated
+  the floating list. Closing the window kept the session list intact.
 - **02.** `c41f85be3`, `07a512820`, `25dfbd3fd`. 122 focused checks
   passed, including two input deadlines repeated under lower load. A nested
   COSMIC session kept one window across switches, edits and Unstack. A
   private MPRIS player surfaced Music and restored Focus on stop without
-  changing the saved choice. Still check a physical trackpad.
+  changing the saved choice. In `fab9ebc09`, the page regained 34 logical
+  pixels. The right-edge dots, swipe, Page Up and Page Down, scroll,
+  Arrange and Unstack preserved the individual layouts. Simulated finger
+  scrolling in both axes ignored jitter and momentum. Check physical
+  trackpad and touchscreen feel before release.
+- **01 and 02, local preview.** 74 focused tests and 14 isolated COSMIC runs
+  passed with the new interactions, including reduced motion and pasting
+  from both Shelf views. After installation the desktop service and island
+  ran the same optimized build and connected on the v7 socket. Settings
+  and both panel applet lists were unchanged. The development package
+  below predates these changes.
 - **04.** `12100be02`. Optimized applet, 19 tests and both hosts passed
   for previews, switching, progress, actions, light/dark and reduced motion.
   Zero measured CPU time in four idle seconds. On the stock panel, click the
