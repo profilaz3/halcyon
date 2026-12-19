@@ -267,7 +267,7 @@ fn architecture_local_design_ownership_stays_separate_from_export_scope() {
             "local identity leaked to portable scope: {pointer}"
         );
     }
-    for field in &widget::FIELDS {
+    for field in widget::FIELDS {
         assert!(
             legacy::owned(field.pointer),
             "portable field lost design ownership: {}",

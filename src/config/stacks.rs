@@ -130,7 +130,16 @@ pub fn validate(stacks: &[WidgetStack]) -> Result<(), String> {
 }
 
 pub fn valid_value(value: &Value) -> bool {
-    Vec::<WidgetStack>::deserialize(value).is_ok_and(|stacks| validate(&stacks).is_ok())
+    // Portable profiles preserve the original JSON. Reject extra members
+    // before that JSON can travel, even if normal deserialization ignores them.
+    let known = ["members", "selected", "position", "size", "follow_music"];
+    value.as_array().is_some_and(|items| {
+        items.len() <= Widget::ALL.len() / 2
+            && items.iter().all(|item| {
+                item.as_object()
+                    .is_some_and(|map| map.keys().all(|key| known.contains(&key.as_str())))
+            })
+    }) && Vec::<WidgetStack>::deserialize(value).is_ok_and(|stacks| validate(&stacks).is_ok())
 }
 
 pub(crate) fn patch(

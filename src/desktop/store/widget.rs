@@ -168,7 +168,7 @@ macro_rules! fields {
 }
 
 /// Every member a profile, its Undo or its recovery may write.
-pub static FIELDS: [WidgetField; 161] = fields![
+pub static FIELDS: &[WidgetField] = &fields![
     "/recipes/music", "Music recipe", Style, |v| crate::recipes::accepts(v, crate::recipes::Kind::Music);
     "/recipes/focus", "Focus recipe", Style, |v| crate::recipes::accepts(v, crate::recipes::Kind::Focus);
     "/recipes/notes", "Notes recipe", Style, |v| crate::recipes::accepts(v, crate::recipes::Kind::Notes);
@@ -511,25 +511,23 @@ pub static LOCAL_FIELDS: &[WidgetField] = &fields![
     "/messages/show_text", "Message text", Style, boolean;
 ];
 
-/// The desktop tool a member belongs to (`music`, `notes`, `focus`,
-/// `devices`, `messages`), if any. Tool members are version 4 profile members, and are captured only
-/// once that tool has been set up.
+/// Use the desktop catalog for both version checks and capture. Unconfigured
+/// tools stay absent when applying a look on a different desktop.
 pub fn tool_of(pointer: &str) -> Option<&'static str> {
     let rest = pointer
         .strip_prefix("/widget_positions/")
         .or_else(|| pointer.strip_prefix("/widget_sizes/"))
         .or_else(|| pointer.strip_prefix('/'))?;
     let name = rest.split('/').next()?;
-    [
-        "music", "notes", "focus", "devices", "messages", "markets", "folder",
-    ]
-    .into_iter()
-    .find(|tool| {
-        *tool == name
-            && (rest.contains('/')
-                || pointer.starts_with("/widget_positions/")
-                || pointer.starts_with("/widget_sizes/"))
-    })
+    crate::drawer::Widget::TOOLS
+        .into_iter()
+        .map(crate::drawer::Widget::key)
+        .find(|tool| {
+            *tool == name
+                && (rest.contains('/')
+                    || pointer.starts_with("/widget_positions/")
+                    || pointer.starts_with("/widget_sizes/"))
+        })
 }
 
 /// The allowlisted member at `pointer`.

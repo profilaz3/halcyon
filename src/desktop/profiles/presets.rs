@@ -714,14 +714,21 @@ pub fn occasion(id: &str) -> &'static str {
     }
 }
 
-const CLEAN_RECORD: &str = r##"{
-  "format": "desktop-cards-profile", "version": 4, "name": "Clean desktop",
-  "dock": { "autohide": "Always" },
-  "widget_layout": { "enabled_widgets": [],
-                     "glance": { "enabled": false, "show_weather": false, "show_calendar": false },
-                     "music": { "enabled": false }, "notes": { "enabled": false },
-                     "focus": { "enabled": false } }
-}"##;
+fn clean_desktop() -> Profile {
+    let mut layout = json!({
+        "enabled_widgets": [],
+        "glance": {"enabled":false, "show_weather":false, "show_calendar":false}
+    });
+    for tool in crate::drawer::Widget::TOOLS {
+        layout[tool.key()] = json!({"enabled": false});
+    }
+    let record = json!({
+        "format": "desktop-cards-profile", "version": super::format::VERSION,
+        "name": "Clean desktop", "dock": {"autohide": "Always"},
+        "widget_layout": layout
+    });
+    import(record.to_string().as_bytes()).expect("built-in presets are valid")
+}
 
 /// The earlier "halcyon" ID belongs to Everyday and stays stable for saved setups.
 pub const SIGNATURE: &str = "halcyon-wing";
@@ -773,7 +780,7 @@ fn starter_presets() -> &'static [Preset] {
             .chain(std::iter::once(Preset {
                 id: CLEAN,
                 description: "Hide all widgets and let the dock hide. Handy for screen sharing.",
-                profile: import(CLEAN_RECORD.as_bytes()).expect("built-in presets are valid"),
+                profile: clean_desktop(),
             }))
             .collect()
     })
