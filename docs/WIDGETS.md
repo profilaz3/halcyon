@@ -46,6 +46,13 @@ paused, choose **Start Halcyon**. Hover for a glance, click to keep the
 island open, and click outside or press Escape to dismiss it. Use the
 activity list to switch tasks.
 
+With **File shelf** on, drag files or folders over the island. Shelf opens
+automatically. Release on the island or anywhere in the open Shelf. It
+keeps references for this session and leaves the originals in place.
+When there are no live activities or notifications, hover to see your
+items. Select one, choose **Copy file** or **Copy folder**, then paste in
+Files. Click the Shelf heading to return to Quick actions.
+
 Halcyon can show progress from notifications, launcher updates and
 recognized temporary downloads. Some apps never provide these signals.
 A download with an unknown total can show bytes and speed. A quiet app

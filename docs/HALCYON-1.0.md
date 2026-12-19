@@ -75,6 +75,11 @@ widgets or require anyone to install a Halcyon integration for progress.
   eight active jobs, two minutes of silence before expiry, six seconds
   for results. After `1e6b81931`, a failed transfer colors its own warning
   without making an unrelated task look broken. Verified in rendered pixels.
+- **01, File shelf.** In isolated COSMIC sessions, Standard and Together
+  both accepted successive folder and file drops from Files. Idle hover
+  opened the saved items. Copy and paste preserved the original and the
+  copied file matched byte for byte. Both panel hosts cancelled a direct
+  drag from Shelf to another app. Retest that path before advertising it.
 - **02.** `c41f85be3`, `07a512820`, `25dfbd3fd`. 122 focused checks
   passed, including two input deadlines repeated under lower load. A nested
   COSMIC session kept one window across switches, edits and Unstack. A

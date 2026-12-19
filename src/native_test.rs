@@ -38,6 +38,21 @@ impl Native {
     pub fn renderer_name(&self) -> String {
         self.renderer.name()
     }
+    /// The drop targets registered with the window after layout.
+    pub fn drop_targets<M>(
+        &mut self,
+        view: cosmic::Element<'_, M>,
+    ) -> Vec<cosmic::iced::clipboard::dnd::DndDestinationRectangle> {
+        let ui = UserInterface::build(
+            view,
+            self.size,
+            std::mem::take(&mut self.cache),
+            &mut self.renderer,
+        );
+        let targets = ui.dnd_rectangles(0, &self.renderer).into_rectangles();
+        self.cache = ui.into_cache();
+        targets
+    }
     pub fn bounds<M>(&mut self, view: cosmic::Element<'_, M>, id: &str) -> Rectangle {
         self.try_bounds(view, id)
             .unwrap_or_else(|| panic!("native control exists: {id}"))

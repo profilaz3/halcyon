@@ -69,7 +69,7 @@ impl Settings {
             ))
             .push(toggle(
                 "File shelf",
-                "Keeps files you drop on the island, ready to drag into an app.",
+                "Drag files or folders over the island to open Shelf. Hover when idle to see saved items.",
                 "shelf",
                 p.shelf,
                 false,

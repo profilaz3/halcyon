@@ -873,13 +873,23 @@ impl Surface<'_> {
                     },
                 )
             };
+            // Meet a translucent panel at its own opacity, then give names
+            // and controls a solid background above the window being dragged from.
+            let background: cosmic::iced::Background = if self.joined && fill.a < 1. {
+                cosmic::iced::gradient::Linear::new(cosmic::iced::Radians::PI)
+                    .add_stop(0., fill)
+                    .add_stop((CARD_HEADER / card.height).min(1.), self.palette.surface)
+                    .into()
+            } else {
+                fill.into()
+            };
             r.fill_quad(
                 renderer::Quad {
                     bounds: card,
                     border: Border { radius, ..border },
                     ..Default::default()
                 },
-                fill,
+                background,
             );
             let s = (SHOULDER * p).min(card.height).round();
             if s >= 1. && self.joined {

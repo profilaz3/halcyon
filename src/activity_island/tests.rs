@@ -5310,12 +5310,12 @@ fn island_shelf_renders_for_review() {
         ),
         ("drop-zone", 1., &["activity-shelf-zone"], |app, _| {
             app.shelf.open = true;
-            app.shelf.over = true;
+            app.shelf.drag = shelf::Drag::Over;
         }),
         ("drop-zone-over-shelf", 1., &["activity-shelf-zone"], |app, dir| {
             shelve(app, dir, false);
             app.shelf.open = true;
-            app.shelf.over = true;
+            app.shelf.drag = shelf::Drag::Over;
         }),
         ("empty", 1., &["activity-shelf-empty"], |app, _| app.shelf.open = true),
         (
@@ -5394,6 +5394,7 @@ fn island_shelf_renders_for_review() {
                 }
                 setup(&mut app, &dir);
                 app.popup = Some(window::Id::unique());
+                app.open_slot = Some(app.slot_width());
                 app.held = true;
                 app.popup_extra = if app.shelf_shown() { app.shelf_extra() } else { app.live_extra() };
                 app.motion.retarget(*p, false, Instant::now());
@@ -5439,14 +5440,14 @@ fn shelf_drag_opens_a_drop_zone_and_a_drop_keeps_the_files() {
     let _ = app.update(Message::Shelf(Msg::DragEnter));
     // Open, but not in hand: a grab would take the drag away.
     assert!(app.popup.is_some() && !app.held);
-    assert!(app.shelf.over && app.shelf_shown());
+    assert!(app.shelf.drag == shelf::Drag::Over && app.shelf_shown());
     // The pointer leaving for the drag does not close the island under it.
     app.leave_deadline = Some(now);
     let _ = app.update(Message::Wake(Duration::ZERO));
-    assert!(app.popup.is_some() && app.shelf.over);
+    assert!(app.popup.is_some() && app.shelf.drag == shelf::Drag::Over);
     // Crossing between the pill and the island leaves, then enters again.
     let _ = app.update(Message::Shelf(Msg::DragLeave));
-    assert!(!app.shelf.over && app.leave_deadline.is_some());
+    assert!(app.shelf.drag == shelf::Drag::Crossing && app.leave_deadline.is_some());
     let _ = app.update(Message::Shelf(Msg::DragEnter));
     assert!(app.leave_deadline.is_none());
     let list = format!(
@@ -5462,11 +5463,13 @@ fn shelf_drag_opens_a_drop_zone_and_a_drop_keeps_the_files() {
     shelf_answer(&mut app, task);
     assert_eq!(app.shelf.items.len(), 2);
     assert_eq!(app.shelf.items[0].name, "Quarterly report.pdf");
-    // Dropped, the island stays open in hand on the list.
-    assert!(app.held && app.shelf_shown() && !app.shelf.over);
+    // Keep a peek so the next press in Files can start another drag.
+    assert!(!app.held && app.shelf_shown() && !app.shelf.dragging());
+    let previous = app.popup.unwrap();
+    assert_eq!(app.promote_popup, Some(previous));
+    let _ = app.update(Message::PopupGone(previous));
+    assert!(!app.held && app.popup.is_some() && app.popup_extra == app.shelf_extra());
     // Its title goes back to the card.
-    app.popup = Some(window::Id::unique());
-    app.popup_extra = app.shelf_extra();
     app.motion.retarget(1., false, now);
     let mut ui = crate::native_test::Native::new(cosmic::iced::Size::new(
         app.frame().popup_width(),
@@ -5504,7 +5507,7 @@ fn shelf_drop_of_nothing_usable_closes_and_switched_off_ignores_drags() {
     shelve(&mut app, &dir, false);
     app.snapshot.preferences.shelf = false;
     let _ = app.update(Message::Shelf(Msg::DragEnter));
-    assert!(app.popup.is_none() && !app.shelf.over);
+    assert!(app.popup.is_none() && !app.shelf.dragging());
     let palette = app.palette();
     assert!(app.shelf_trailing(palette).is_none());
     let _ = std::fs::remove_dir_all(dir);
@@ -5525,6 +5528,10 @@ fn d8_an_island_follows_and_keeps_what_another_monitor_shelved() {
     let palette_list = format!("file://{}", dir.join("Beach.png").display());
     let task = left.update(Message::Shelf(Msg::Dropped(palette_list.into_bytes())));
     shelf_answer(&mut left, task);
+    let task = left.update(Message::Open);
+    shelf_answer(&mut left, task);
+    let first = left.popup.unwrap();
+    assert!(left.shelf_shown() && !left.held);
     let report = format!("file://{}", dir.join("Quarterly report.pdf").display()).replace(' ', "%20");
     let task = right.update(Message::Shelf(Msg::Dropped(report.into_bytes())));
     shelf_answer(&mut right, task);
@@ -5535,6 +5542,9 @@ fn d8_an_island_follows_and_keeps_what_another_monitor_shelved() {
     shelf_answer(&mut left, task);
     let names: Vec<_> = left.shelf.items.iter().map(|i| i.name.as_str()).collect();
     assert_eq!(names, ["Quarterly report.pdf", "Beach.png"]);
+    assert_eq!(left.promote_popup, Some(first));
+    let _ = left.update(Message::PopupGone(first));
+    assert!(!left.held && left.popup_extra == left.shelf_extra());
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -6126,4 +6136,5 @@ fn the_expanded_island_surfaces_other_activities_without_leaking_meeting_titles(
     }
 }
 
+mod file_shelf;
 mod live_activities;

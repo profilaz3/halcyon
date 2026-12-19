@@ -676,12 +676,13 @@ impl Application for Applet {
                 .into();
         }
         if !self.supported {
-            return self
+            let button = self
                 .core
                 .applet
                 .icon_button("view-more-symbolic")
                 .on_press(Message::Hold)
                 .into();
+            return self.shelf_target(button);
         }
         let pill = self.shelf_target(self.capsule(false));
         self.core.applet.autosize_window(pill).into()
@@ -990,6 +991,9 @@ impl Applet {
                     if !self.snapshot.preferences.open_on_hover {
                         self.hover_deadline = None;
                     }
+                    if !self.snapshot.preferences.shelf {
+                        self.shelf_closed();
+                    }
                     self.keep_art();
                     if !self.snapshot.preferences.notifications {
                         self.ui.jobs.forget(|job| job.note.is_some());
@@ -1040,6 +1044,10 @@ impl Applet {
                     return Task::batch([popups, reveal, resize]);
                 }
             },
+            // Panel crossings during a drag are synthetic. Remember a real
+            // popup entry for the drop, without changing the drag's grace.
+            Message::Enter(popup) if self.shelf.dragging() => self.popup_entered |= popup,
+            Message::Leave(popup) if self.shelf.dragging() => self.popup_entered &= !popup,
             Message::Enter(popup) => {
                 self.hovered = true;
                 self.leave_deadline = None;
@@ -1093,8 +1101,7 @@ impl Applet {
                 self.now_ms = chrono::Utc::now().timestamp_millis();
                 self.paused_until = None;
                 if self.popup.is_none() {
-                    self.seen_pending();
-                    return self.open_popup();
+                    return self.open_from_panel();
                 }
                 self.motion.retarget(1., self.animates(), now);
             }
@@ -1108,8 +1115,7 @@ impl Applet {
                 if self.popup.is_none() {
                     self.held = true;
                     self.paused_until = None;
-                    self.seen_pending();
-                    return self.open_popup();
+                    return self.open_from_panel();
                 }
                 // A press during dismissal also needs a native grab. Otherwise
                 // outside clicks and keyboard focus would still belong to a peek.
@@ -1142,6 +1148,7 @@ impl Applet {
                 // The panel can briefly transfer keyboard focus while a
                 // pointer click is delivered inside its embedded popup.
                 if self.popup == Some(id)
+                    && !self.shelf.dragging()
                     && !self.hovered
                     && (self.held || self.leave_deadline.is_none())
                 {
@@ -1153,7 +1160,7 @@ impl Applet {
                     self.promote_popup = None;
                     self.popup = None;
                     let source = self.selected_source.clone();
-                    // Reopened in hand, it keeps what it was showing.
+                    // Keep the current content across a grab or a larger peek.
                     let open = self.open_popup_sized();
                     self.selected_source = source;
                     return open;
@@ -1261,7 +1268,7 @@ impl Applet {
                 }
                 if self.leave_deadline.is_some_and(|at| at <= now) {
                     self.leave_deadline = None;
-                    if !self.held && !self.hovered && !self.shelf.over {
+                    if !self.held && !self.hovered && self.shelf.drag != shelf::Drag::Over {
                         return self.update(Message::Close);
                     }
                 }
@@ -1809,9 +1816,11 @@ impl Applet {
             return self.resize_popup();
         }
         self.held = true;
-        // Retire the hover popup before requesting a new native grab. Sending
-        // both lifecycle requests together can let the old popup's teardown
-        // remove the replacement's keyboard focus in the panel proxy.
+        self.remap_popup()
+    }
+    /// Retire a peek before requesting a new grab or a larger surface.
+    /// Otherwise the old popup's teardown can remove the new one's focus.
+    fn remap_popup(&mut self) -> Task<Message> {
         if let Some(id) = self.popup {
             self.promote_popup = Some(id);
             self.update(Message::Surface(cosmic::surface::action::destroy_popup(id)))
@@ -1887,6 +1896,18 @@ impl Applet {
             |size| self.frame().popup_height() + self.header_room() + size.room,
         )
     }
+    /// Hover, click and keyboard opens agree with the resting capsule.
+    /// An automatic reveal or a return from a detail keeps its own selection.
+    fn open_from_panel(&mut self) -> Task<Message> {
+        self.seen_pending();
+        if self.live() && self.kind == Kind::Idle {
+            self.kind = self.automatic_kind();
+            if self.kind == Kind::Idle && self.shelf_ready() {
+                return self.open_panel_shelf();
+            }
+        }
+        self.open_popup()
+    }
     fn open_popup(&mut self) -> Task<Message> {
         self.list = self.wants_list();
         self.open_popup_sized()
@@ -1942,8 +1963,8 @@ impl Applet {
         height.retarget(target, self.animates(), now);
         self.resize = Some(Resize {
             height,
-            // Only a grabbed popup can navigate. A peek requests just
-            // its own space so it cannot intercept clicks further down.
+            // A peek reserves only its own space. If a drop needs more
+            // room, the Shelf remaps it to fit the new items.
             room: if self.held {
                 available
             } else {
@@ -1995,7 +2016,9 @@ impl Applet {
                     p.input_zone = None;
                     p
                 },
-                Some(Box::new(|s| s.capsule(true).map(cosmic::Action::App))),
+                // Use view_window so the popup keeps accepting files when
+                // it takes the drag from the panel. A custom view bypasses it.
+                None,
             ),
         ))
     }
@@ -3048,7 +3071,11 @@ impl Applet {
         // Open on the shelf, or something dragged over the island.
         let shelf = popup && live && !self.chooser && !self.listing() && self.shelf_shown();
         let shelf_title = shelf && p >= 0.5;
-        let (icon, accent) = if shelf {
+        let shelf_count = (live && p < 0.5 && !self.chooser && self.kind == Kind::Idle)
+            .then(|| self.shelf_trailing(palette))
+            .flatten();
+        let shelf_pill = shelf_count.is_some();
+        let (icon, accent) = if shelf || shelf_pill {
             (shelf::ICON, self.shelf_accent(palette))
         } else if recent_only {
             (
@@ -3116,9 +3143,12 @@ impl Applet {
             && !shelf
         {
             title = "Quick actions".into();
-            if self.held && self.shelf_enabled() && self.eligible_kinds().is_empty() {
-                meta = "Drop files here to keep them on your shelf".into();
+            if self.shelf_enabled() && self.eligible_kinds().is_empty() {
+                meta = "Drag files or folders here to add them to Shelf".into();
             }
+        }
+        if shelf_pill {
+            title = "Shelf".into();
         }
         if shelf_title {
             title = self.shelf_heading();
@@ -3225,10 +3255,6 @@ impl Applet {
             cue.chars().count() as f32 * 7. + 12.
         };
         let dnd = live && self.snapshot.dnd;
-        // Resting with nothing going on, the shelf shows how many it holds.
-        let shelf_count = (live && p < 0.5 && !self.chooser && self.kind == Kind::Idle)
-            .then(|| self.shelf_trailing(palette))
-            .flatten();
         let room = slot
             - if shelf_count.is_some() { self.shelf_trailing_width() } else { 0. }
             - 24.
@@ -3274,7 +3300,7 @@ impl Applet {
                 .into()
         } else if let Some(glyph) = live_glyph {
             glyph
-        } else if shelf {
+        } else if shelf || shelf_pill {
             shelf::tinted(icon, 16, accent)
         } else if live
             && !self.chooser

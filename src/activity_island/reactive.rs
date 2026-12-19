@@ -56,7 +56,7 @@ impl Applet {
             return width;
         }
         if self.kind == Kind::Idle && self.live() {
-            // The shelf's tray and count sit beside the title.
+            // The Shelf title can also show the saved item count.
             112. + self.shelf_trailing_width()
         } else {
             COMPACT_WIDTH
