@@ -5,6 +5,10 @@ after an update or a change of monitor. The other test is daily use. Can
 someone glance at an activity, act on it and get back to work without
 losing their place?
 
+**19 December.** Items 01–13 passed local review. Start with the
+[development package results](#development-package-check-19-december)
+and [remaining release checks](#release-decision) before scheduling V1.
+
 ## Working agreement
 
 **First and between features, check free space.** Remove obsolete Halcyon
@@ -22,26 +26,31 @@ hardware or desktop checks. Keep unverified claims visible.
 
 ## V1 scope, agreed 19 December
 
+The [V1 widget guide](WIDGETS.md) covers first use, shortcuts and local data.
+
 | ID | Goal and acceptance check | Status |
 | --- | --- | --- |
-| 00 | Reclaim disk space before building. Record initial and final free space and repeat the check between features. | Initial cleanup done |
-| 01 | **Activity Island**. Keep a quiet glance in the panel. Hover for a forgiving peek, click for a roomy view that stays open. Fit content to the display, keep controls steady as the view grows, and return home in one step. Test diagonal pointer travel, interrupted animations, keyboard, reduced motion and both panel hosts. | In progress |
-| 02 | **Widget stacks**. Drop one widget onto another to share a slot. Show a position indicator, cycle by wheel or keyboard and separate without losing settings. Optional automatic selection can surface Music when playback starts. Manual choices win. | In progress |
-| 03 | **Live Activities**. Discover real progress from existing notifications, launcher signals, transfers and suitable local sources. Deduplicate, show running, finished and failed work, link back where possible and respect privacy. No required developer integration or new public API. | In progress |
-| 04 | **Dock**. Give grouped windows a usable chooser with previews where available, keyboard switching, relevant actions, transfer progress and theme-aware running marks. Magnification follows the pointer smoothly and settles at idle. | In progress |
-| 05 | **Audio Mixer**. Control app volumes, mute, microphone and output from one card. Handle unplugging, inactive streams and unavailable audio without moving the wrong slider. | In progress |
-| 06 | **Storage**. Show mounted disks, free space and large folders on demand. Let people inspect candidates safely before any cleanup. Never scan continuously or remove personal data automatically. | In progress |
-| 07 | **GitHub**. A separate widget for contributions, repositories, pull requests and checks. Make the next action obvious. Handle offline, rate limits and private access. Keep Projects and its local editor, terminal and resume actions until a replacement preserves those workflows and old setups. | In progress |
-| 08 | **Network**. Show upload and download history, interface and connection quality. Make any active latency probe explicit. Label gaps and the period covered by traffic totals. | In progress |
-| 09 | **Clipboard**. Opt-in, local recent text, links and images with copy, remove, pause and clear. Exclude sensitive formats, bound retention and hide previews while locked. Explain unsupported sessions. | In progress |
-| 10 | **Countdown**. Choose a dated event, see remaining time and a clear ending. Handle local dates, time changes and editing. Avoid a per-second timer for distant dates. | In progress |
-| 11 | **Habits**. Check off today's small list, see a readable streak and undo a mistaken tap. Keep history local and handle midnight and missed days. | In progress |
-| 12 | **Living themes**. Extend existing album light, glass and schedules with optional wallpaper accents, evening warmth, subtle pointer highlights and coordinated displays. Preserve contrast, manual choices and a quiet idle desktop. | Planned |
-| 13 | **Workspace identities**. Associate a layout and look with a workspace. Switch without overwriting the previous setup, recover on reconnect and provide a simple off switch. Test Work, Personal and a widget-free Gaming space. | In progress |
-| 14 | **Release check**. Repeat setup, recovery and upgrade checks below. Verify hidden widgets stop work, accessibility, performance, compatibility and package builds. Record outstanding issues before recommending release. | Planned |
+| 00 | Reclaim disk space before building. Record initial and final free space and repeat the check between features. | Complete |
+| 01 | **Activity Island**. Keep a quiet glance in the panel. Hover for a forgiving peek, click for a roomy view that stays open. Fit content to the display, keep controls steady as the view grows, and return home in one step. Test diagonal pointer travel, interrupted animations, keyboard, reduced motion and both panel hosts. | Reviewed |
+| 02 | **Widget stacks**. Drop one widget onto another to share a slot. Show a position indicator, cycle by wheel or keyboard and separate without losing settings. Optional automatic selection can surface Music when playback starts. Manual choices win. | Reviewed |
+| 03 | **Live Activities**. Discover real progress from existing notifications, launcher signals, transfers and suitable local sources. Deduplicate, show running, finished and failed work, link back where possible and respect privacy. No required developer integration or new public API. | Reviewed |
+| 04 | **Dock**. Give grouped windows a usable chooser with previews where available, keyboard switching, relevant actions, transfer progress and theme-aware running marks. Magnification follows the pointer smoothly and settles at idle. | Reviewed |
+| 05 | **Audio Mixer**. Control app volumes, mute, microphone and output from one card. Handle unplugging, inactive streams and unavailable audio without moving the wrong slider. | Reviewed |
+| 06 | **Storage**. Show mounted disks, free space and large folders on demand. Let people inspect candidates safely before any cleanup. Never scan continuously or remove personal data automatically. | Reviewed |
+| 07 | **GitHub**. A separate widget for contributions, repositories, pull requests and checks. Make the next action obvious. Handle offline, rate limits and private access. Keep Projects and its local editor, terminal and resume actions until a replacement preserves those workflows and old setups. | Reviewed |
+| 08 | **Network**. Show upload and download history, interface and connection quality. Make any active latency probe explicit. Label gaps and the period covered by traffic totals. | Reviewed |
+| 09 | **Clipboard**. Opt-in, local recent text, links and images with copy, remove, pause and clear. Exclude sensitive formats, bound retention and hide previews while locked. Explain unsupported sessions. | Reviewed |
+| 10 | **Countdown**. Choose a dated event, see remaining time and a clear ending. Handle local dates, time changes and editing. Avoid a per-second timer for distant dates. | Reviewed |
+| 11 | **Habits**. Check off today's small list, see a readable streak and undo a mistaken tap. Keep history local and handle midnight and missed days. | Reviewed |
+| 12 | **Living themes**. Extend existing album light, glass and schedules with optional wallpaper accents, evening warmth, subtle pointer highlights and coordinated displays. Preserve contrast, manual choices and a quiet idle desktop. | Reviewed |
+| 13 | **Workspace identities**. Associate a layout and look with a workspace. Switch without overwriting the previous setup, recover on reconnect and provide a simple off switch. Test Work, Personal and a widget-free Gaming space. | Reviewed |
+| 14 | **Release check**. Repeat setup, recovery and upgrade checks below. Verify hidden widgets stop work, accessibility, performance, compatibility and package builds. Record outstanding issues before recommending release. | Local checks passed. Physical and distribution checks pending |
 
 World Clock and Photo Frame are out of scope. Do not replace saved Projects
 widgets or require anyone to install a Halcyon integration for progress.
+
+<details>
+<summary>Feature decisions, test evidence and space recovered</summary>
 
 ## Decisions and evidence
 
@@ -50,28 +59,118 @@ widgets or require anyone to install a Halcyon integration for progress.
   targets and 97 local release build artifacts. Kept test evidence, the 0.9
   installer for comparison and one shared Rust target. Other projects,
   application data and unrelated worktrees remain untouched.
-
-- **01–04.** Both Island hosts passed the initial pointer and click
-  checks in an isolated COSMIC session. A fixed popup surface resolved a
-  resize crash. Both passed 15 rapid navigation cycles with no replacements
-  or idle animation frames. Stacks kept a single surface
-  through keyboard and wheel changes. Arrange, Done and Unstack restored
-  independent cards. The Dock chooser passed 16 hover and click cycles
-  and window switching on both hosts.
-- **05–11.** All seven cards start off. See [local data decisions](adr/0022-personal-widgets.md).
-  Native renders cover 21 card sizes and the first round of control and
-  failure checks passed. Slider keys now follow stream identity. Seven-day
-  rows fit the standard Habits card. Setup fits every standalone widget on the
-  desktop. A separate read-only check found mounted disks, sound streams,
-  network readings and a public repository. Still check settings, privacy,
-  stale responses, appearance and recovery before review.
+- **00, between builds.** The dock runs retired 2.15 GB of debug and
+  1.61 GB of regenerated release intermediates. Replaced duplicate screenshots
+  and fixtures with final evidence. Clearing stale profile builds before
+  the accessibility work recovered another 5.30 GB. After verification,
+  clearing obsolete compiler output and extracted packages returned
+  7.53 GB. Final free space was 32.8 GB. The build cache, optimized
+  executable, current package and review evidence remain available.
+- **01, 03.** `abe7c068d` and `2c7e145b7`. Standard and Together passed
+  diagonal travel, interrupted hover, click to stay open, outside dismissal
+  and 15 rapid chooser/Escape cycles each. A stable popup surface fixed
+  a resize crash. 232 focused tests plus isolated discovery and failure
+  checks. The idle launcher observer recorded zero wakes in 12 seconds.
+  Sources need a progress signal or recognized temporary download. Up to
+  eight active jobs, two minutes of silence before expiry, six seconds
+  for results. After `1e6b81931`, a failed transfer colors its own warning
+  without making an unrelated task look broken. Verified in rendered pixels.
+- **02.** `c41f85be3`, `07a512820`, `25dfbd3fd`. 122 focused checks
+  passed, including two input deadlines repeated under lower load. A nested
+  COSMIC session kept one window across switches, edits and Unstack. A
+  private MPRIS player surfaced Music and restored Focus on stop without
+  changing the saved choice. Still check a physical trackpad.
+- **04.** `12100be02`. Optimized applet, 19 tests and both hosts passed
+  for previews, switching, progress, actions, light/dark and reduced motion.
+  Zero measured CPU time in four idle seconds. On the stock panel, click the
+  keyboard hint or header to focus keys. Islands accepts them immediately.
+- **05–11.** `25dfbd3fd`, `2de01b80e`. See [local data decisions](adr/0022-personal-widgets.md).
+  All start off. 21 native card views and Settings at 820 × 600 and
+  1240 × 810 passed. The 20 standalone widgets fit the setup test.
+  Visibility, validation, cancellation and stale responses are covered.
+  A read-only check found disks, streams, network readings and public
+  repository activity. Private accounts still need an authorized session.
+- **05, 09.** A disposable PipeWire server verified real clicks, dragging,
+  microphone mute, app volume and output changes. A private Wayland session
+  caught a false copy confirmation. The data-control source now returns
+  identical text and PNG bytes to another client. Lock, pause, remove,
+  resume and clear passed with synthetic selections. Unmarked passwords
+  can evade filtering. Clipboard history and previews start disabled.
+- **07–11.** The GitHub editor keeps Projects intact. A simulated GitHub
+  CLI covered private responses, rate limits and expired access. Network
+  graphs leave gaps for missing samples. The Countdown checks cover
+  local daylight saving changes. Personal editor visits stay out of usage
+  reports. See [personal widget privacy](PRIVACY.md#personal-widgets).
+- **12.** [Living themes](adr/0024-living-themes.md). 27 checks covered
+  18 palettes, four accents, three opacity levels, contrast, reduced
+  motion and per-widget glass. Evening warmth follows Day and Night,
+  otherwise 19:00–07:00 local time. No new timer in the traced scenarios.
+- **13.** [Workspace identities](adr/0023-workspace-identities.md). 27
+  checks plus Work → Personal → empty Gaming → Work on nested COSMIC.
+  Returning preserved the file. Turning identities off restored the base.
+  Arrange waits for Done or Cancel before switching. Both selectors
+  stayed reachable by keyboard in compact Settings.
+- **14.** 38 compatibility checks covered older looks, Clean desktop and
+  Undo with [format 31](adr/0025-portable-widget-layouts.md). The new
+  widgets share only layout and visibility. History, collection permission
+  and personal preferences stay local. 19 setup and recovery checks passed.
+- **Setup.** All 14 starter themes passed compact Review checks with
+  and without a city, visible Music and a ready panel. Weather can be
+  changed from Review. Leaving a widget out also leaves out its pending
+  choices. The last screen links unfinished widgets to the right editor.
+  See `0ccc61ee4`, `cc2a045c1` and `008126c07`. COSMIC gave the app
+  an 852 × 532 tile. A shorter heading now keeps the privacy disclosure
+  and relevant hints visible there. See `16fcd198d`.
+- **Accessibility.** [Window runtime decision](adr/0026-window-accessibility.md).
+  A private AT-SPI session found an empty frame and a crash on reopening.
+  The pinned iced window runtime now sends the actual controls and routes
+  actions by target. Orca's speech log identified buttons and toggle state
+  with sound off. Still check speech and braille on a physical desktop.
+- **Review scores.** For items marked Reviewed, clarity, appearance and
+  control each scored at least 9/10 in the isolated interactions above.
+  These are developer assessments. They do not represent user research.
 - **Existing setups.** Add optional features with conservative defaults.
   Store personal selections locally and keep secrets, private content and
   machine-specific state out of shared themes. Reusing a widget's identity
   for another purpose would break saved layouts. Test old and partial files.
 - **Baseline.** The built-in System monitor and new builder designs group
   CPU, Memory, Disk and GPU above Network and Uptime. Existing orders remain
-  intact. See `22d046a67` and the setup work below.
+  intact. Halcyon and Treeline covers reflect the new order. See
+  `22d046a67` and `d4825a5fe`.
+
+</details>
+
+## Development package check, 19 December
+
+**Local review only.** Build `49f6889a4` is an unsigned amd64 development
+DEB. It conflicts with the stable package. We ran its extracted binaries.
+It includes the dock, with no bundled Islands host or APT enrollment. Both
+panel hosts were available separately. The build worktree keeps the
+package, its SHA-256 file and `Halcyon-V1-review-49f6889a4.zip` under
+`.task-100/v1/packages/`. The archive contains 33 screenshots and test results.
+
+- **Package.** All 64 payload hashes matched. Desktop entries, AppStream,
+  three manuals, 64 installation checks and 38 package policy checks
+  passed. Lintian flagged existing reads of the dpkg database. The dock
+  now ships stripped with its own manual.
+- **Upgrade.** Going from 0.9.0 to the preview and back preserved an
+  unfinished setup, opt-out and Notes. A second profile kept all nine
+  files, including custom monitor order and panel configuration. Both
+  original screens matched pixel for pixel on return.
+- **Interaction.** All 89 interaction checks and 56 additional compatibility,
+  privacy and display checks passed. AT-SPI read and activated controls
+  at 1024 × 700 and 1280 × 800, including three reopens per size.
+  With the service unavailable, keyboard retry kept focus and left
+  all 68 files unchanged. Undo restored the previous settings and
+  recorded the undo in the setup draft.
+- **Idle.** In 30 seconds on nested COSMIC at 1280 × 800, the Ryzen 5
+  5600H with software Vulkan recorded 0.46 CPU seconds and 323 MiB RSS
+  on 0.9.0 Review, 0.49 and 234 MiB on preview Review, 0.35 and 275 MiB
+  on Compare. No other build ran. These single samples cannot establish
+  a performance gain.
+
+<details>
+<summary>Background from 0.9.0</summary>
 
 ## What we learned from 0.9.0
 
@@ -108,7 +207,9 @@ that the widgets had failed to start. Undo restored the bar and theme
 settings but could not confirm the service state either. A saved layout and
 a working desktop need separate checks.
 
-## Delivery order
+</details>
+
+## Setup and release checklist
 
 ### 1. See the desktop before committing
 
@@ -145,7 +246,7 @@ preview a theme.
   panel. When a widget operation fails after Apply or Undo, keep the error
   and a retry together. Retry just that operation. Check both widget startup
   and the sign-in preference before reporting success.
-- [ ] Review all starter themes with and without a running music player,
+- [x] Review all starter themes with and without a running music player,
   a weather city and a compatible Islands host. For missing content, point
   to the relevant action from Review. Keep quiet when everything is ready.
 - [ ] Verify the same recipe through first launch, Home and Appearance. Test
@@ -191,12 +292,16 @@ preview a theme.
   idle CPU and memory on real hardware, first preview, theme switches and
   Activity island expansion. Record the hardware, renderer and raw samples.
   Investigate regressions and check that idle previews have no frame timer.
-- [ ] Follow a keyboard-only path through setup, desktop changes and recovery.
-  Check focus return, reduced motion, light and dark colors, large type and a
-  screen reader. Include first-time users in validation before claiming that
-  a flow is easy to understand.
+- [x] Use the keyboard alone for setup, Compare, Apply, retry, Undo and
+  return to Home. Verify focus return, reduced motion and light and dark
+  colors. Exercise screen reader actions on a private accessibility bus.
+- [ ] Check large type, audible speech and keyboard navigation on a physical
+  desktop. Include first-time users before calling this flow easy to use.
 
-## Initial measurements
+<details>
+<summary>Initial measurements and profiling notes from 17 December</summary>
+
+## Initial measurements, 17 December
 
 The 17 December development build passed 2,658 optimized Rust tests
 with 41 ignored by default. Three of those rendering and responsiveness
@@ -265,6 +370,11 @@ people see. To repeat one run, use the optimized test binary.
 cargo test --release --locked -- settings::wizard_tests::rendering_probe --ignored --nocapture
 ```
 
+</details>
+
+<details>
+<summary>Manual steps for preview, display changes and recovery</summary>
+
 ## How to check this increment
 
 1. In a fresh profile, choose Halcyon and match its layout. Open Preview
@@ -301,7 +411,14 @@ The tests under `expanded_preview_`, `settings::view::inspect`,
 `arrange_toolbars_`, `settings::wizard::service` and
 `ending_retries_only_widget_service` exercise these paths.
 
+</details>
+
 ## Release decision
+
+**Hold public release.** Check real trackpad and GPU behavior, a private
+GitHub account with permission and audible screen reader output. Observe
+first-time users going through setup. Keep the real panel switch and
+sign-in checks open.
 
 Repeat the [0.9.0 package matrix](releases/0.9.0-acceptance.md) from a clean
 install and an existing personalized desktop. Include upgrades from 0.8.5
