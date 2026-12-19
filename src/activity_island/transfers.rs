@@ -288,6 +288,9 @@ pub struct Job {
     result: Option<(Instant, Outcome)>,
 }
 impl Job {
+    pub fn screenshot(&self) -> bool {
+        self.file.is_some() && self.key.starts_with("shot:")
+    }
     pub fn done(&self) -> bool {
         self.result.is_some()
     }
@@ -404,7 +407,11 @@ impl Tracker {
             index = None;
         }
         let Some(index) = index else {
-            if !running {
+            // Screenshots arrive as a single completion. We never synthesize
+            // a running job for a writer that has already closed its file.
+            let arrival = u.key.starts_with("shot:") && u.file.is_some()
+                && u.outcome == Some(Outcome::Completed) && !hidden;
+            if !running && !arrival {
                 return false;
             }
             if self.jobs.len() >= JOBS {
@@ -422,15 +429,15 @@ impl Tracker {
                 app: u.app,
                 desktop: u.desktop,
                 note: u.note,
-                fraction: u.progress.unwrap_or(0.),
+                fraction: u.progress.unwrap_or(if arrival { 1. } else { 0. }),
                 eta,
                 file: u.file,
                 owners: u.owners,
                 started: now,
                 seen: now,
-                result: None,
+                result: arrival.then_some((now, Outcome::Completed)),
             });
-            return false;
+            return arrival;
         };
         let job = &mut self.jobs[index];
         if job.done() && (u.outcome != Some(Outcome::Failed) || job.failed()) {
@@ -522,6 +529,7 @@ impl Tracker {
 impl Job {
     fn deadline(&self) -> Instant {
         match self.result {
+            Some((at, Outcome::Completed)) if self.file.is_some() => at + Duration::from_secs(24),
             Some((at, _)) => at + DONE,
             None => self.seen + STALE,
         }

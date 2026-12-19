@@ -322,6 +322,12 @@ impl Cards {
                     return self.open_floating_shelf(&output, list);
                 }
             }
+            Event::Command(Command::ShelfTools { output, item, annotate }) => {
+                if let Some(mut list) = crate::activity_island::floating::List::session() {
+                    list.request_tools(item, annotate);
+                    return self.open_floating_shelf(&output, list);
+                }
+            }
             Event::Command(Command::PinMusic) if self.config.activity_island.media => {
                 return self.pin_from_island(Widget::Music);
             }

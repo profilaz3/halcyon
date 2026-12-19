@@ -87,6 +87,9 @@ pub enum Msg {
     TransferShow(transfers::Target),
     TransferOpen(transfers::Target),
     TransferOpenFolder(transfers::Target),
+    TransferShelf(transfers::Target, bool),
+    CopyImage(transfers::Target),
+    CopiedImage(transfers::Target, Result<shelf::Picture, String>),
     TransferDismiss(transfers::Target),
     TransferDetails(transfers::Target),
     /// From the picker or the outputs back to the card.
@@ -1449,6 +1452,20 @@ impl Applet {
             }
             Msg::TransferList | Msg::TransferShow(_) => Task::none(),
             Msg::TransferOpenFolder(target) => self.transfer_open(target, true),
+            Msg::TransferShelf(target, annotate) => self.transfer_to_shelf(target, annotate),
+            Msg::CopyImage(target) => self.copy_screenshot(target),
+            Msg::CopiedImage(target, result) => {
+                if !self.screenshots_enabled() || self.ui.jobs.get(target).is_none() {
+                    return Task::none();
+                }
+                match result {
+                    Ok(data) => Task::batch([
+                        cosmic::iced::clipboard::write_data(data),
+                        self.transfer_dismiss(target),
+                    ]),
+                    Err(error) => { self.problem = Some(error); Task::none() }
+                }
+            }
             Msg::TransferOpen(target) => self.transfer_open(target, false),
             Msg::TransferDismiss(target) => self.transfer_dismiss(target),
             Msg::TransferDetails(target) => self.transfer_details(target),

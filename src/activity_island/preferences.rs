@@ -69,6 +69,9 @@ pub struct Preferences {
     pub open_on_hover: bool,
     /// Files dropped on the island, kept on its shelf.
     pub shelf: bool,
+    /// Local opt-in. Excluded from portable looks and Island presets.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub screenshots: bool,
     pub lead_minutes: u8,
     /// Desktop notifications the panel shares with notification applets.
     pub notifications: bool,
@@ -124,6 +127,7 @@ impl Default for Preferences {
             reveals: true,
             open_on_hover: true,
             shelf: true,
+            screenshots: false,
             lead_minutes: 5,
             notifications: true,
             notification_text: true,

@@ -153,6 +153,8 @@ pub enum Command {
     OpenMessages,
     /// Open the shared session Shelf directly on the panel's display.
     OpenShelf { output: String },
+    /// Resolve an item from the shared Shelf. Paths never cross this socket.
+    ShelfTools { output: String, item: u64, annotate: bool },
     PinMusic,
     PinMessages,
     PinFocus,
@@ -409,10 +411,10 @@ pub fn socket_path() -> Option<PathBuf> {
         let path = crate::config::Config::path()?;
         let digest = Sha256::digest(path.as_os_str().as_encoded_bytes());
         let key: String = digest[..8].iter().map(|b| format!("{b:02x}")).collect();
-        format!("preview-{key}-v7.sock")
+        format!("preview-{key}-v8.sock")
     } else {
-        // v7 adds OpenShelf to the strict command format.
-        "session-v7.sock".into()
+        // v8 adds file tools and expanded activity controls.
+        "session-v8.sock".into()
     };
     Some(directory.join(name))
 }

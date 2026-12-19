@@ -1,6 +1,7 @@
 //! Shelf rows for Halcyon's own Wayland connection. Each handle offers only
 //! its own item or explicit group. The session store remains authoritative.
 use super::*;
+pub(crate) mod tools;
 use crate::activity_island::preferences::IslandStyle;
 use cosmic::iced::advanced::text::{Ellipsize, EllipsizeHeightLimit, Wrapping};
 use cosmic::iced::{Alignment, Border, mouse};
@@ -19,6 +20,7 @@ pub(crate) enum Action {
     Loaded(u64, Result<Changed, String>),
     Copy(usize),
     Dragging(bool),
+    Tools(tools::Edit),
 }
 
 pub(crate) struct List {
@@ -28,6 +30,9 @@ pub(crate) struct List {
     status: &'static str,
     pub dragging: bool,
     cancelled: u64,
+    result: Option<String>,
+    editor: Option<tools::Editor>,
+    request: Option<(u64, bool)>,
 }
 
 impl List {
@@ -43,6 +48,9 @@ impl List {
             status: "Opening Shelf…",
             dragging: false,
             cancelled: 0,
+            result: None,
+            editor: None,
+            request: None,
         }
     }
 
@@ -76,9 +84,9 @@ impl List {
         async move { Action::Loaded(revision, work.await) }
     }
 
-    pub fn loaded(&mut self, revision: u64, result: Result<Changed, String>) {
+    pub fn loaded(&mut self, revision: u64, result: Result<Changed, String>) -> bool {
         if revision != self.requested {
-            return;
+            return false;
         }
         match result {
             Ok(changed) => {
@@ -90,6 +98,7 @@ impl List {
                 self.status = "Couldn’t read Shelf";
             }
         }
+        true
     }
 
     pub fn copy<M: 'static>(&self, index: usize) -> Task<M> {
@@ -101,6 +110,10 @@ impl List {
     fn list_height(&self) -> f32 {
         let count = self.items.len().clamp(1, VISIBLE) as f32;
         count * ITEM_HEIGHT + (count - 1.) * GAP
+    }
+
+    pub fn size(&self) -> [u32; 2] {
+        self.editor.as_ref().map_or_else(|| [WIDTH, self.height()], tools::Editor::size)
     }
 
     pub fn height(&self) -> u32 {
@@ -117,6 +130,9 @@ impl List {
             }
         };
         let accent = palette.readable(accent::SHELF);
+        if let Some(editor) = &self.editor {
+            return editor.view(palette, accent);
+        }
         let title = widget::column([
             line("Shelf", 16., palette.ink),
             line(
@@ -125,7 +141,7 @@ impl List {
                 } else if self.dragging {
                     "Esc to cancel this drag"
                 } else {
-                    "Drag into another app"
+                    self.result.as_deref().unwrap_or("Drag into another app")
                 },
                 12.,
                 palette.quiet,
@@ -280,7 +296,18 @@ fn entry(
         widget::text("Copy").size(12),
         widget::tooltip::Position::Left,
     );
-    widget::container(widget::row([drag, copy.into()]).align_y(Alignment::Center))
+    let mut buttons = widget::row([drag, copy.into()]).align_y(Alignment::Center);
+    if item.path().is_some() {
+        let tools = widget::button::icon(widget::icon::from_name("view-more-symbolic").symbolic(true))
+            .id(format!("float-shelf-tools-{index}").into())
+            .name(format!("File tools for {}", item.name))
+            .icon_size(16)
+            .padding(8)
+            .class(capsule_button(p, accent, 1., Role::Ghost))
+            .on_press(Action::Tools(tools::Edit::Open(item.selection())));
+        buttons = buttons.push(widget::tooltip(tools, widget::text("File tools").size(12), widget::tooltip::Position::Left));
+    }
+    widget::container(buttons)
         .padding([0, 6, 0, 0])
         .width(Length::Fill)
         .height(ITEM_HEIGHT)

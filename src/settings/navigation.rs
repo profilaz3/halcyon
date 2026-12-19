@@ -1277,6 +1277,7 @@ const ROWS: &[SearchHit] = &[
     hit(Page::ActivityIsland, "Camera in use", "", false).at("island-row-camera"),
     hit(Page::ActivityIsland, "Device connected", "", false).at("island-row-device_banners"),
     hit(Page::ActivityIsland, "File shelf", "", false).at("island-row-shelf"),
+    hit(Page::ActivityIsland, "Screenshot actions", "annotate copy markup images", false).at("island-row-screenshots"),
     hit(Page::ActivityIsland, "Island style", "", false).at("island-row-style"),
     hit(Page::ActivityIsland, "Low battery", "", false).at("island-row-low_battery"),
     hit(Page::ActivityIsland, "Meeting reminder", "", false).at("island-row-reminder"),

@@ -11,6 +11,8 @@
 //! thread, one change at a time, never on the UI thread.
 use super::*;
 pub(crate) mod floating;
+pub(super) mod files;
+mod markup;
 use cosmic::iced::clipboard::dnd::DndAction;
 use cosmic::iced::clipboard::mime::AsMimeTypes;
 use serde::{Deserialize, Serialize};
@@ -55,6 +57,7 @@ pub(super) struct Item {
     pub size: Option<u64>,
     pub folder: bool,
     pub modified: Option<SystemTime>,
+    identity: Option<(u64, u64)>,
 }
 impl Item {
     fn new(target: Target) -> Self {
@@ -71,6 +74,7 @@ impl Item {
             size: None,
             folder: false,
             modified: None,
+            identity: None,
         }
     }
     /// Reads the file's size and kind. False only once the file is gone:
@@ -82,6 +86,8 @@ impl Item {
         };
         match std::fs::metadata(path) {
             Ok(meta) => {
+                use std::os::unix::fs::MetadataExt;
+                self.identity = Some((meta.dev(), meta.ino()));
                 self.folder = meta.is_dir();
                 self.size = (!self.folder).then_some(meta.len());
                 self.modified = meta.modified().ok();
@@ -89,6 +95,15 @@ impl Item {
             }
             Err(error) => !gone(&error),
         }
+    }
+    /// Resolves only against the current Shelf, never as a filesystem path.
+    fn selection(&self) -> u64 {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let mut hasher = DefaultHasher::new();
+        self.target.hash(&mut hasher);
+        self.identity.hash(&mut hasher);
+        self.modified.hash(&mut hasher);
+        hasher.finish()
     }
     pub fn path(&self) -> Option<&Path> {
         match &self.target {
@@ -423,6 +438,23 @@ impl Files {
         }
     }
 }
+#[derive(Clone)]
+pub struct Picture(std::sync::Arc<Vec<u8>>);
+impl AsMimeTypes for Picture {
+    fn available(&self) -> Cow<'static, [String]> {
+        Cow::Owned(vec!["image/png".into()])
+    }
+    fn as_bytes(&self, mime: &str) -> Option<Cow<'static, [u8]>> {
+        (mime == "image/png").then(|| Cow::Owned((*self.0).clone()))
+    }
+}
+
+impl std::fmt::Debug for Picture {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Screenshot")
+    }
+}
+
 impl AsMimeTypes for Files {
     fn available(&self) -> Cow<'static, [String]> {
         let mut mimes = vec![URI_LIST.to_owned()];
@@ -521,6 +553,8 @@ pub enum After {
     Nothing,
     /// Display the added items after a drop.
     Grow,
+    /// A completed file was sent here from this job.
+    Transfer(transfers::Target, bool),
     /// Fetch thumbnails and phones for the list, if it is shown.
     Look,
 }
@@ -979,6 +1013,41 @@ impl Applet {
         Task::batch([thumbs, phones])
     }
     /// Sends `change` to the worker; its answer comes back as `Changed`.
+    pub(super) fn transfer_to_shelf(&mut self, target: transfers::Target, annotate: bool) -> Task<Message> {
+        if !self.shelf_enabled() { return Task::none(); }
+        let Some(job) = self.ui.jobs.get(target).filter(|job| job.done() && !job.failed()) else {
+            return Task::none();
+        };
+        if annotate && (!job.screenshot() || !self.screenshots_enabled()) {
+            return Task::none();
+        }
+        let Some(file) = &job.file else { return Task::none() };
+        self.shelf_change(Change::Add(vec![Target::Path(file.path.clone())]), After::Transfer(target, annotate))
+    }
+
+    pub(super) fn copy_screenshot(&self, target: transfers::Target) -> Task<Message> {
+        if !self.screenshots_enabled() { return Task::none() }
+        let Some(job) = self.ui.jobs.get(target).filter(|job| job.screenshot() && job.done() && !job.failed()) else {
+            return Task::none();
+        };
+        let Some(file) = &job.file else { return Task::none() };
+        let path = file.path.clone();
+        let key = job.key.clone();
+        cosmic::task::future(async move {
+            let result = tokio::task::spawn_blocking(move || {
+                let mut item = Item::new(Target::Path(path.clone()));
+                if !item.stat() || screenshots::key(&path).as_deref() != Some(key.as_str()) {
+                    return Err("Screenshot changed".to_string());
+                }
+                match files::perform(&item, files::Operation::Copy(Vec::new()))? {
+                    files::Product::Clipboard(bytes) => Ok(Picture(bytes)),
+                    _ => Err("Couldn’t copy image".into()),
+                }
+            }).await.unwrap_or_else(|_| Err("Couldn’t copy image".into()));
+            Message::Live(live::Msg::CopiedImage(target, result))
+        })
+    }
+
     fn shelf_change(&self, change: Change, after: After) -> Task<Message> {
         let store = self.shelf.store.clone();
         let current = self.shelf.items.clone();
@@ -1153,6 +1222,30 @@ impl Applet {
                 let added = changed.added;
                 self.shelf.changed(changed);
                 match after {
+                    After::Transfer(target, annotate) => {
+                        // A worker finishing late must not reopen a dismissed
+                        // popup or replace another task's controls.
+                        if self.popup.is_none() || self.motion.target() == 0. || self.kind != Kind::Transfer
+                            || self.ui.job.is_some_and(|shown| shown != target) || self.shelf.dragging() {
+                            return Task::none();
+                        }
+                        let Some(file) = self.ui.jobs.get(target).and_then(|job| job.file.as_ref()) else {
+                            return Task::none();
+                        };
+                        let Some(index) = self.shelf.items.iter().position(|item| item.path() == Some(file.path.as_path())) else {
+                            self.problem = Some("File no longer available".into());
+                            return Task::none();
+                        };
+                        self.shelf.selected = index;
+                        if annotate {
+                            if !self.screenshots_enabled() { return Task::none(); }
+                            return self.update(Message::Control(Command::ShelfTools {
+                                output: self.core.applet.output_name.clone(),
+                                item: self.shelf.items[index].selection(), annotate: true,
+                            }));
+                        }
+                        Task::batch([self.shelf_grow(now), self.shelf_fit(), self.shelf_look()])
+                    }
                     After::Grow if added == 0 => self.shelf_dropped_nothing(),
                     After::Grow => {
                         self.shelf.selected = 0;
@@ -1468,6 +1561,15 @@ impl Applet {
         .align_y(cosmic::iced::Alignment::Center);
         if item.path().is_some() {
             open = open.push(control(
+                "activity-shelf-tools".into(),
+                "view-more-symbolic",
+                "File tools".into(),
+                Some(Message::Control(Command::ShelfTools {
+                    output: self.core.applet.output_name.clone(),
+                    item: item.selection(),
+                    annotate: false,
+                })),
+            )).push(control(
                 "activity-shelf-folder".into(),
                 "folder-open-symbolic",
                 "Show in folder".into(),
@@ -1481,7 +1583,7 @@ impl Applet {
             _ => "Copy file",
         };
         let inner = self.card_width() - if self.frame().attached { 24. } else { 28. };
-        let icons = 1 + usize::from(item.path().is_some()) + self.shelf.devices.len();
+        let icons = 1 + 2 * usize::from(item.path().is_some()) + self.shelf.devices.len();
         let available = inner - icons as f32 * 38.;
         const COPY_WIDTH: f32 = 112.;
         const FLOAT_WIDTH: f32 = 104.;

@@ -49,7 +49,7 @@ impl Applet {
             let private = self.snapshot.quiet != Some(false);
             if job.done() {
                 return Content {
-                    title: "Done".into(),
+                    title: if job.screenshot() { "Screenshot saved" } else { "Done" }.into(),
                     meta: format!(
                         "{} · {}",
                         if private { &job.app } else { &file.name },
@@ -137,7 +137,8 @@ impl Applet {
         self.kind = Kind::Transfer;
         self.ui.job = Some(target);
         self.last_reveal = Some(now);
-        self.reveal_deadline = Some(now + Duration::from_secs(3));
+        let dwell = if self.ui.jobs.get(target).is_some_and(|job| job.file.is_some()) { 6 } else { 3 };
+        self.reveal_deadline = Some(now + Duration::from_secs(dwell));
         self.revealed = true;
         self.open_popup()
     }
@@ -147,6 +148,9 @@ impl Applet {
         now: Instant,
         allow_reveal: bool,
     ) -> Task<Message> {
+        if update.key.starts_with("shot:") && !self.screenshots_enabled() {
+            return Task::none();
+        }
         let rule = update
             .owners
             .iter()
@@ -373,7 +377,19 @@ impl Applet {
         };
         let target = job.target;
         let note = job.note.and_then(|id| self.note(id));
+        if job.screenshot() && self.screenshots_enabled() {
+            if self.shelf_enabled() {
+                row = row.push(button("activity-transfer-shelf", "Shelf", Role::Quiet, Msg::TransferShelf(target, false)))
+                    .push(button("activity-shot-edit", "Annotate", Role::Quiet, Msg::TransferShelf(target, true)));
+            } else {
+                row = row.push(button("activity-transfer-folder", "Open folder", Role::Quiet, Msg::TransferOpenFolder(target)));
+            }
+            return row.push(button("activity-shot-copy", "Copy image", Role::Primary, Msg::CopyImage(target))).into();
+        }
         if job.file.is_some() {
+            if self.shelf_enabled() && job.done() && !job.failed() {
+                row = row.push(button("activity-transfer-shelf", "Shelf", Role::Quiet, Msg::TransferShelf(target, false)));
+            }
             row = row.push(button(
                 "activity-transfer-folder",
                 "Open folder",

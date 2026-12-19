@@ -22,6 +22,7 @@ pub(crate) mod test_bus;
 mod reactive;
 mod renderer;
 mod shelf;
+mod screenshots;
 pub(crate) use shelf::floating;
 mod surface;
 pub(crate) mod system;
@@ -155,6 +156,29 @@ fn pin_glyph() -> widget::icon::Named {
             "view-pin-symbolic".into(),
         ])))
 }
+fn entry_style(p: Palette, tint: Color) -> cosmic::theme::TextInput {
+    let appearance = move |border_color| widget::text_input::Appearance {
+        background: alpha(p.ink, 0.06).into(),
+        border_radius: 9.0.into(),
+        border_offset: None,
+        border_width: 1.5,
+        border_color,
+        label_color: p.quiet,
+        placeholder_color: p.quiet,
+        selected_text_color: p.on_accent(tint),
+        text_color: Some(p.ink),
+        icon_color: Some(p.ink),
+        selected_fill: tint,
+    };
+    cosmic::theme::TextInput::Custom {
+        active: Box::new(move |_| appearance(p.line)),
+        hovered: Box::new(move |_| appearance(p.quiet)),
+        focused: Box::new(move |_| appearance(tint)),
+        error: Box::new(move |_| appearance(p.line)),
+        disabled: Box::new(move |_| appearance(p.line)),
+    }
+}
+
 fn capsule_button(palette: Palette, tint: Color, reveal: f32, role: Role) -> cosmic::theme::Button {
     let style = move |focused: bool, level: usize, disabled: bool| {
         let ink = match role {
@@ -624,6 +648,9 @@ impl Application for Applet {
         all.push(notifications::subscription().map(Message::Notes));
         all.push(transfers::subscription().map(|u| Message::Live(live::Msg::Transfer(u))));
         all.push(downloads::subscription().map(|u| Message::Live(live::Msg::Transfer(u))));
+        if self.screenshots_enabled() {
+            all.push(screenshots::subscription().map(|u| Message::Live(live::Msg::Transfer(u))));
+        }
         if let Some(at) = self
             .hover_deadline
             .into_iter()
@@ -932,6 +959,7 @@ impl Applet {
                         self.paused_until = None;
                         self.commands = None;
                         self.snapshot = Snapshot::default();
+                        self.ui.jobs.forget(transfers::Job::screenshot);
                         self.priority_deadline = None;
                         self.motion.retarget(0., false, now);
                         return Task::batch([self.destroy_popup(), self.sync_popups()]);
@@ -951,6 +979,7 @@ impl Applet {
                     }
                     self.priority_deadline = None;
                     self.commands = None;
+                    self.ui.jobs.forget(transfers::Job::screenshot);
                     self.snapshot = Snapshot {
                         preferences: self.snapshot.preferences.clone(),
                         ..Snapshot::default()
@@ -991,6 +1020,9 @@ impl Applet {
                     self.snapshot = snapshot;
                     if !self.snapshot.preferences.open_on_hover {
                         self.hover_deadline = None;
+                    }
+                    if !self.screenshots_enabled() {
+                        self.ui.jobs.forget(transfers::Job::screenshot);
                     }
                     if !self.snapshot.preferences.shelf {
                         self.shelf_closed();
@@ -1511,12 +1543,13 @@ impl Applet {
                 return self.hold_popup();
             }
             Message::Control(command) => {
-                if matches!(command, Command::OpenShelf { .. }) && !self.shelf_ready() {
+                if matches!(command, Command::OpenShelf { .. } | Command::ShelfTools { .. }) && !self.shelf_ready() {
                     return Task::none();
                 }
                 let close_after_send = matches!(
                     command,
                     Command::OpenShelf { .. }
+                        | Command::ShelfTools { .. }
                         | Command::PinMusic
                         | Command::PinMessages
                         | Command::PinFocus
@@ -1741,6 +1774,10 @@ impl Applet {
     }
     fn live(&self) -> bool {
         self.commands.is_some() && !self.snapshot.focus.key.is_empty()
+    }
+    fn screenshots_enabled(&self) -> bool {
+        self.live() && self.active && self.snapshot.preferences.screenshots
+            && self.snapshot.quiet == Some(false) && !self.snapshot.dnd
     }
     fn showing_activity_card(&self) -> bool {
         self.live() && !self.chooser && self.ui.view == live::View::Card

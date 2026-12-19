@@ -69,9 +69,16 @@ impl Settings {
             ))
             .push(toggle(
                 "File shelf",
-                "Drag files or folders onto the island. Hover when idle to see them. Choose Float Shelf to drag into another app.",
+                "Drop files or folders on the island. Float Shelf supports outgoing drags. File tools can annotate images, convert, rename and pack files.",
                 "shelf",
                 p.shelf,
+                false,
+            ))
+            .push(toggle(
+                "Screenshot actions",
+                "Show new images from Pictures/Screenshots. Copy on request. Turn on File shelf to annotate, drag or share them.",
+                "screenshots",
+                p.screenshots,
                 false,
             ));
         let mut controls = options("Notification privacy")

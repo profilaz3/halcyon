@@ -21,6 +21,9 @@ impl Cards {
                 set_keyboard_interactivity(shelf.id, KeyboardInteractivity::OnDemand),
             ]);
         }
+        if let Some(shelf) = self.floating_shelf.as_ref().filter(|s| s.list.editing()) {
+            return self.floating_shelf_action(shelf.id, List::back());
+        }
         self.close_floating_shelf()
     }
 
@@ -50,10 +53,13 @@ impl Cards {
             .find(|o| o.info.name.as_deref() == Some(name))
             .or(self.selected_output.as_ref())
             .map(|o| o.handle.clone());
-        if let Some(open) = &self.floating_shelf
-            && open.output == output
-        {
-            return self.floating_shelf_action(open.id, Action::Refresh);
+        if let Some(open) = &self.floating_shelf {
+            if open.list.editing() || open.list.dragging {
+                return Task::none();
+            }
+            if open.output == output && !list.requested_tools() {
+                return self.floating_shelf_action(open.id, Action::Refresh);
+            }
         }
         let close = self.close_floating_shelf();
         let id = window::Id::unique();
@@ -92,14 +98,23 @@ impl Cards {
                 let load = shelf.list.refresh();
                 cosmic::task::future(async move { Message::FloatingShelf(id, load.await) })
             }
-            Action::Loaded(rev, result) => {
-                let before = shelf.list.height();
-                shelf.list.loaded(rev, result);
-                let height = shelf.list.height();
-                if height == before {
-                    Task::none()
+            Action::Loaded(..) | Action::Tools(_) => {
+                let before = shelf.list.size();
+                let task = match action {
+                    Action::Loaded(rev, result) => {
+                        if !shelf.list.loaded(rev, result) {
+                            return Task::none();
+                        }
+                        shelf.list.tools_ready()
+                    }
+                    Action::Tools(edit) => shelf.list.tools(edit),
+                    _ => unreachable!(),
+                }.map(move |value| cosmic::Action::App(Message::FloatingShelf(id, value)));
+                let [width, height] = shelf.list.size();
+                if [width, height] == before {
+                    task
                 } else {
-                    set_size(id, Some(WIDTH), Some(height))
+                    Task::batch([set_size(id, Some(width), Some(height)), task])
                 }
             }
             Action::Copy(index) => shelf.list.copy(index),

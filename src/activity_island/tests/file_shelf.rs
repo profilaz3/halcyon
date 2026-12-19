@@ -283,3 +283,55 @@ fn shelf_drag_is_independent_of_the_open_on_hover_preference() {
     )));
     assert!(app.shelf.items.is_empty() && app.popup.is_none());
 }
+
+#[test]
+fn finished_file_opens_the_same_item_on_shelf_and_keeps_a_drag_handle() {
+    let (mut island, _) = revealing();
+    let dir = shelf_fixture("done-to-shelf");
+    downloading(&mut island);
+    let mut done = download(4, None, false, true);
+    let file = done.file.as_mut().unwrap();
+    file.path = dir.join("Beach.png");
+    file.name = "Beach.png".into();
+    let _ = island.update(Message::Live(live::Msg::Transfer(done)));
+    let mut ui = regrow(&mut island);
+    ui.capture(island.capsule(true), &cosmic::Theme::dark(), "island-download-ready");
+    let actions = click(&mut ui, &island, "activity-transfer-shelf");
+    assert!(matches!(actions.as_slice(), [Message::Live(live::Msg::TransferShelf(_,false))]));
+    let task = island.update(actions.into_iter().next().unwrap());
+    shelf_answer(&mut island, task);
+    assert!(island.shelf_shown());
+    assert_eq!(island.shelf.items[island.shelf.selected].name, "Beach.png");
+    let mut ui = regrow(&mut island);
+    let tools = click(&mut ui, &island, "activity-shelf-tools");
+    assert!(matches!(tools.as_slice(), [Message::Control(Command::ShelfTools { annotate:false, .. })]));
+    ui.capture(island.capsule(true), &cosmic::Theme::dark(), "island-file-tools");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn screenshot_actions_require_opt_in_and_leave_no_shelf_or_quiet_history() {
+    let (mut island, mut snapshot) = revealing();
+    let mut shot = download(1872,None,false,true);
+    shot.key = "shot:1".into();
+    shot.app = "Screenshot".into();
+    shot.file.as_mut().unwrap().name = "Screenshot.png".into();
+    let event = ||Message::Live(live::Msg::Transfer(shot.clone()));
+    assert!(!snapshot.preferences.screenshots);
+    let _ = island.update(event());
+    assert!(island.ui.jobs.is_empty());
+    snapshot.preferences.screenshots = true;
+    let _ = island.update(Message::Backend(ClientEvent::Snapshot(snapshot.clone())));
+    let _ = island.update(event());
+    assert_eq!(island.kind,Kind::Transfer);
+    let mut ui=regrow(&mut island);
+    for id in ["activity-shot-copy","activity-shot-edit","activity-transfer-shelf"] {
+        assert_eq!(click(&mut ui,&island,id).len(),1);
+    }
+    ui.capture(island.capsule(true),&cosmic::Theme::dark(),"island-screenshot");
+    assert!(island.shelf.items.is_empty());
+    snapshot.quiet=Some(true);
+    let _ = island.update(Message::Backend(ClientEvent::Snapshot(snapshot)));
+    let _ = island.update(event());
+    assert!(island.ui.jobs.is_empty());
+}
