@@ -1011,6 +1011,30 @@ mod tests {
         assert_eq!(d.active().len(), CHOICES.len());
         let p = d.plan(&c, s, &Registry::default(), [24.; 4]);
         assert!(p.error.is_none(), "{:?}", p.error);
+        assert_eq!(p.visible.len(), CHOICES.len());
+        for added in &p.snapshot.widgets {
+            let Some(encoded) = p.positions.get(&added.key) else { continue };
+            let widget = Widget::parse(&added.key).unwrap();
+            let at = crate::layout_state::decode_position(
+                widget, *encoded, added.size, p.snapshot.screen,
+            );
+            for axis in 0..2 {
+                let inset = crate::layout::EDGE_GAPS[axis];
+                assert!(at[axis] >= inset - 0.01);
+                assert!(at[axis] + added.size[axis] <= p.snapshot.screen[axis] - inset + 0.01);
+                assert!((at[axis] - added.position[axis]).abs() < 0.01);
+            }
+            for other in &p.snapshot.widgets {
+                if added.key == other.key || !p.visible.contains(&Widget::parse(&other.key).unwrap()) {
+                    continue;
+                }
+                let gap = crate::layout::WIDGET_GAP - 0.01;
+                assert!((0..2).any(|axis|
+                    at[axis] + added.size[axis] + gap <= other.position[axis]
+                        || other.position[axis] + other.size[axis] + gap <= at[axis]),
+                    "{} is too close to {}", added.key, other.key);
+            }
+        }
         let patch = d.patch(&p, &Registry::default()).unwrap();
         let mut applied = raw.clone();
         for (ptr, e) in patch.changes() {
