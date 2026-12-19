@@ -39,6 +39,8 @@ Choose a project folder in Projects. Music follows a playing browser or media ap
 
 ## Settings
 
+See [Widgets in the V1 development build](WIDGETS.md) for the new cards, stacks, workspace layouts and Activity island controls.
+
 Settings follows the COSMIC light or dark theme, accent, fonts and controls. A local widget palette only changes the widget and its previews. A look that includes Appearance can also change COSMIC window colors.
 
 - **Home** shows the selected display. Click a widget, dock, panel, sample window or wallpaper to edit it. When space is tight, open **Desktop → Windows** instead of the sample window. Drag a widget to move it. Try a look to compare it with the current arrangement.
@@ -308,6 +310,15 @@ changing those areas. The controller transaction tests need
 alone does not include `scripts/apt`, `scripts/compatibility`, `scripts/usage`,
 `companion` or the separate packaging directories. APT tests use the isolated
 user namespace shown in CI; do not substitute a live system install.
+
+For setup changes, exercise the actual accessibility bus with
+`/usr/bin/python3 scripts/native/setup-accessibility.py target/release/halcyon`.
+The fixture needs Sway, COSMIC, bubblewrap, D-Bus, AT-SPI 2 with Python GI
+bindings and software Vulkan. It runs a private Wayland session and a fresh
+setup draft at 1024 × 700 and 1280 × 800. It checks focus after a refresh,
+scrolling to the last widget, the space warning, Compare and three cycles
+of closing and resuming an unapplied draft. For changes to screen reader
+speech, also listen with Orca.
 
 Additional acceptance is documented in [compatibility](COMPATIBILITY.md),
 [APT operations](APT-OPERATIONS.md), [usage reporting](../scripts/usage/README.md)

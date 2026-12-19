@@ -1,0 +1,72 @@
+# Widgets in the V1 development build
+
+Open **Widgets** in Halcyon Settings. Select a widget to see an example
+and its controls. All seven widgets below are off by default. The examples
+use sample data, so you can try a layout before connecting anything.
+
+## Pick a widget
+
+| Widget | First step | What to expect |
+| --- | --- | --- |
+| Audio mixer | Start audio in an app. Drag its slider or click its speaker to mute it. | Switch outputs at the bottom. The microphone has its own volume and mute. Audio controls need a PulseAudio-compatible service and `pactl`. |
+| Storage | Choose a disk, or select **Scan Home** for a folder breakdown. | The scan skips symlinks and other mounts. It stops after 12 seconds or 350,000 entries and labels partial results. Select a folder to inspect it in Files. Halcyon never deletes files here. |
+| GitHub | Enter `owner/repository` or a GitHub URL and select **Follow repository**. | Click the name, a pull request or the latest workflow to open it. Public mode shows repository commits. **Use GitHub CLI** uses the account already signed in with `gh` for private access and your contribution graph. Use Projects for local checkouts, editors and terminals. |
+| Network | Show the card to start measuring. | The arrows show download and upload rates. Totals include only traffic measured today while visible in this session. **Test router** makes one request to the local IPv4 gateway with `ping`. |
+| Clipboard | Enable **Remember new copies** separately. | Select an item to copy it again. Previews are optional. **Pause** stops collection. **Clear** forgets all entries. Pause before copying secrets. See [Clipboard privacy](PRIVACY.md#personal-widgets). |
+| Countdown | Give the event a name and date. Add a local time if the hour matters. | An all-day event shows **Today** on its date. A timed event counts down to the chosen minute. Use the pencil to edit it. |
+| Habits | Add up to eight daily goals. Click a row to mark it done, then click again to undo. | An unfinished day breaks a streak only after local midnight. A rename keeps the streak. |
+
+## Share a space
+
+In **Arrange**, drag a widget onto the middle of another one on the same
+display. Wait for **Release to stack**, release, then choose **Done**.
+Use the page arrows, dots, scroll wheel or Page Up and Page Down while
+the stack has focus. To separate the pages, choose **Unstack** in Arrange.
+
+If the stack includes Music, try **Show Music on play**. Starting playback
+can surface Music. Choosing another page takes priority. When playback
+ends, the saved page returns. Hiding Clipboard, including by changing
+stack pages, erases its history.
+
+To keep different arrangements for work and play, search Settings for
+**Workspace identities**. Assign Work, Personal and Gaming to COSMIC
+workspace numbers. Turn off **Show widgets** on any one of them for a
+clear desktop. Assignments follow workspace numbers, including after a
+reorder. Turning identities off restores the default layout.
+
+Search for **Living themes** to try **Evening warmth** or **Pointer
+highlight**. Warmth follows an active Day or Night choice, otherwise
+19:00 to 07:00 local time. Contrast and motion preferences take priority.
+
+## Use the panel
+
+Open **Activity island** in Settings and choose **Add Activity island**.
+This works immediately on the standard COSMIC panel. If activities are
+paused, choose **Start Halcyon**. Hover for a glance, click to keep the
+island open, and click outside or press Escape to dismiss it. Use the
+activity list to switch tasks.
+
+Halcyon can show progress from notifications, launcher updates and
+recognized temporary downloads. Some apps never provide these signals.
+A download with an unknown total can show bytes and speed. A quiet app
+can disappear without a completion message.
+
+For floating groups, open **Desktop → Panel → Islands**. Sign out and
+back in to switch. Turn Islands off and sign out and back in to restore
+the standard panel. **Undo switch** cancels a pending change.
+
+When a dock icon represents several windows, open its chooser and select
+a preview. On the standard panel, click the keyboard hint inside the
+chooser to give it keyboard focus.
+
+## Keyboard shortcuts
+
+Bind `halcyon --toggle drawer` to a COSMIC keyboard shortcut. Use Tab
+or the arrow keys to move, Enter to change visibility, and Shift+Enter
+to reach a visible widget’s controls or full reading. Escape releases
+focus. In Audio mixer, Tab to a slider, then use the arrows to adjust
+its volume. Shift+Tab moves back. You can also hold Ctrl and scroll
+over a slider.
+
+Run `halcyon --help` for all widget names. For example,
+`halcyon --settings github` opens the repository editor.

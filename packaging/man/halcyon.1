@@ -33,25 +33,33 @@ or
 .BI --toggle " target"
 Ask the running widgets to open or close the edge menu
 .RB ( drawer ),
-or to show or hide one widget
-.RB ( calendar ,
-.BR projects ,
-.BR devbox ,
-.BR weather ,
-.BR clock ,
-.BR glance ,
-.BR music ,
-.B notes
-or
-.BR focus ).
-Bind it to a key in COSMIC Settings, Keyboard shortcuts.
-In the edge menu, Tab and the arrow keys move, Enter shows or hides a widget,
-Alt+Up and Alt+Down reorder the right column, and Esc closes the menu.
-On a visible Music, Notes, Focus, Messages or Markets entry, Shift+Enter
-moves keyboard focus to the widget. Tab moves between controls, Enter
-activates one, and Esc releases widget focus. On Calendar, Daily Overview with
-an agenda, System Monitor, Projects, Weather or Devices, Shift+Enter opens the
-full reading.
+show the selected widgets over the current window
+.RB ( peek ),
+or toggle a widget by name.
+Run
+.B halcyon --help
+for the current list, including
+.BR mixer ,
+.BR storage ,
+.BR github ,
+.BR network ,
+.BR clipboard ,
+.B countdown
+and
+.BR habits .
+Showing Clipboard does not enable collection.
+Open
+.B halcyon --settings clipboard
+and enable Remember new copies separately.
+.PP
+In COSMIC Settings, assign a keyboard shortcut to
+.BR "halcyon --toggle drawer" .
+Tab and the arrow keys move through the menu.
+Enter changes visibility. Alt+Up and Alt+Down reorder the right column.
+Shift+Enter focuses a visible interactive widget or opens its full reading.
+Tab moves between controls and Enter activates one.
+Page Up and Page Down change pages in a focused stack.
+Esc releases widget focus or closes the menu.
 .TP
 .B --looks
 List the Looks you can switch to, one name per line.

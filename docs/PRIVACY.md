@@ -399,6 +399,38 @@ The preview tells you which will happen. You decide whether to post the issue.
 - **Projects, notes and settings:** remain local; activity reports do not include
   their contents.
 
+### Personal widgets
+
+The seven [V1 widgets](WIDGETS.md) are off by default. Settings previews use
+sample data. The app leaves their names and individual Settings visits out
+of usage reports. A shared look can carry visibility, placement, size and
+stack membership. It cannot carry permission to collect copies, repository
+choices, widget contents or workspace assignments.
+
+- **Clipboard** needs both a visible desktop widget and **Remember new
+  copies**. It keeps up to ten recent text items, links or PNG images in
+  memory. Entries are limited to 16 KiB of text or a 2 MiB PNG. It skips
+  the selection already present at startup or resume,
+  mouse selections and copies marked sensitive. **Unmarked passwords can
+  still be captured.** Pause before copying sensitive information. Locking
+  the session or using a fullscreen app pauses collection and hides the
+  list. Clearing, hiding or closing the widget erases its history. An app
+  that already received a copy may still have it. Previews start hidden.
+- **GitHub** sends the selected repository name to GitHub while the card
+  is visible. Public mode requests open pull requests, the latest workflow
+  and, if the graph is on, recent commits. With **Use GitHub CLI** enabled,
+  the local `gh` program handles authentication and the graph requests your
+  contribution calendar. Halcyon stores the repository selection locally.
+  It keeps responses in memory and never asks for a token.
+- **Network** reads local interface counters. **Test router** sends one
+  ping to the active IPv4 gateway. Rates and measured daily totals stay
+  in memory. **Audio mixer** reads device and stream controls from the
+  local audio server. It does not record microphone audio.
+- **Storage** reads disk capacity. **Scan Home** reads folder entries and
+  file sizes on request. It skips symlinks and other mounts. **Countdown**
+  keeps the event in local settings. **Habits** keeps names there and
+  stores daily checkmarks separately in an owner-only file.
+
 ## Scene model
 
 “Let the scene cover the clock” on your own pictures needs a scene model. It
