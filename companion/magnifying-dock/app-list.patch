@@ -1300,9 +1300,10 @@ diff --git a/cosmic-app-list/src/lib.rs b/cosmic-app-list/src/lib.rs
 index 51079cc4..2c788440 100644
 --- a/cosmic-app-list/src/lib.rs
 +++ b/cosmic-app-list/src/lib.rs
-@@ -3,6 +3,8 @@
+@@ -3,6 +3,9 @@
 
  mod app;
++mod easing;
  mod localize;
 +mod magnify;
 +mod progress;

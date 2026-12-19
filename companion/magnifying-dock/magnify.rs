@@ -1,6 +1,7 @@
 //! Optical magnification inside the app-list's existing icon slots.
 //! Icon artwork scales around its center. The button, running indicator,
 //! drag target and rectangle the compositor uses to minimize a window stay put.
+use crate::easing::{Curve, Segment};
 use cosmic::iced::{
     Border, Color, Event, Length, Point, Rectangle, Size, Transformation, Vector,
     advanced::{
@@ -153,8 +154,7 @@ pub fn button_style() -> Button {
 #[derive(Debug)]
 struct Motion {
     scale: f32,
-    target: f32,
-    last: Option<Instant>,
+    change: Option<Segment>,
     pointer: Option<Point>,
     over: bool,
 }
@@ -162,27 +162,49 @@ impl Default for Motion {
     fn default() -> Self {
         Self {
             scale: REST,
-            target: REST,
-            last: None,
+            change: None,
             pointer: None,
             over: false,
         }
     }
 }
 impl Motion {
-    fn advance(&mut self, now: Instant) -> bool {
-        let dt = self
-            .last
-            .replace(now)
-            .map_or(0., |t| now.saturating_duration_since(t).as_secs_f32());
-        self.scale += (self.target - self.scale) * (1. - (-dt / 0.052).exp());
-        if (self.scale - self.target).abs() < 0.001 {
-            self.scale = self.target;
-            self.last = None;
-            false
-        } else {
-            true
+    fn retarget(&mut self, target: f32, now: Instant) -> bool {
+        let previous = self.change.map_or(self.scale, |c| c.to);
+        if (target - previous).abs() <= f32::EPSILON {
+            return false;
         }
+        self.advance(now);
+        let distance = (target - self.scale).abs() / (PEAK - REST);
+        if distance <= 0.0001 {
+            self.change = None;
+            self.scale = target;
+            return true;
+        }
+        // Follow a moving pointer without adding a fresh full-length delay
+        // for every pixel. Once it leaves the dock the artwork eases down.
+        let curve = if target > self.scale {
+            Curve::Open
+        } else if self.pointer.is_some() {
+            Curve::Release
+        } else {
+            Curve::Close
+        };
+        let duration =
+            std::time::Duration::from_millis(172).mul_f32(0.35 + 0.65 * distance.min(1.).sqrt());
+        self.change = Some(Segment::new(self.scale, target, now, duration, curve));
+        true
+    }
+
+    fn advance(&mut self, now: Instant) -> bool {
+        let Some(change) = self.change else {
+            return false;
+        };
+        self.scale = change.at(now);
+        if !change.active(now) {
+            self.change = None;
+        }
+        self.change.is_some()
     }
 }
 
@@ -296,24 +318,13 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Magnify<'_, M> {
                 matches!(self.anchor, PanelAnchor::Top | PanelAnchor::Bottom),
             ),
         };
-        let changed = (target - motion.target).abs() > f32::EPSILON;
-        motion.target = target;
-        if !changed && motion.last.is_none() {
-            return;
-        }
-        if !matches!(event, Event::Window(window::Event::RedrawRequested(_))) {
-            // A fast pointer may send several positions before the next paint.
-            // Update the destination without postponing an outstanding frame.
-            if motion.last.is_none() {
-                motion.last = Some(now);
-                shell.request_redraw();
+        let changed = motion.retarget(target, now);
+        if matches!(event, Event::Window(window::Event::RedrawRequested(_))) {
+            if motion.advance(now) {
+                shell.request_redraw_at(now + std::time::Duration::from_micros(4_100));
             }
-            return;
-        }
-        if motion.advance(now) {
-            // The panel also schedules a frame after ours. Half a 60 Hz
-            // interval leaves it time to present and bounds fast nested outputs.
-            shell.request_redraw_at(now + std::time::Duration::from_micros(8_333));
+        } else if changed {
+            shell.request_redraw();
         }
     }
     fn draw(
@@ -450,14 +461,14 @@ mod tests {
     fn growth_reversal_and_exit_settle_without_idle_frames() {
         let start = Instant::now();
         let mut state = Motion::default();
-        state.target = PEAK;
+        state.retarget(PEAK, start);
         for i in 0..8 {
             let old = state.scale;
             assert!(state.advance(start + Duration::from_millis(i * 16)));
             assert!(state.scale >= old && state.scale < PEAK);
         }
         let peak = state.scale;
-        state.target = REST;
+        state.retarget(REST, start + Duration::from_millis(112));
         for i in 8..40 {
             let before = state.scale;
             state.advance(start + Duration::from_millis(i * 16));
@@ -465,7 +476,28 @@ mod tests {
         }
         assert!(peak > 1.);
         assert_eq!(state.scale, REST);
-        assert!(state.last.is_none());
+        assert!(state.change.is_none());
+    }
+
+    #[test]
+    fn following_the_pointer_does_not_postpone_the_last_frame() {
+        let start = Instant::now();
+        let mut motion = Motion::default();
+        for i in 0..=48 {
+            let at = start + Duration::from_millis(i * 2);
+            let target = REST + (PEAK - REST) * (i as f32 / 48.);
+            let before = motion.scale;
+            motion.retarget(target, at);
+            assert!(motion.scale >= before && motion.scale <= target);
+        }
+        assert!(motion.scale > REST);
+        let at = start + Duration::from_millis(110);
+        assert!(!motion.retarget(PEAK, at));
+        assert!(!motion.advance(start + Duration::from_millis(268)));
+        assert_eq!(motion.scale, PEAK);
+        motion.retarget(REST, start + Duration::from_millis(301));
+        assert!(!motion.advance(start + Duration::from_secs(5)));
+        assert_eq!(motion.scale, REST);
     }
 }
 

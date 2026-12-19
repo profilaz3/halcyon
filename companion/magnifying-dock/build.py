@@ -70,6 +70,10 @@ def build(output, source, offline, prepare_source=None, license_output=None):
         subprocess.run(["git", "-C", str(tree), "apply", str(ROOT / "app-list.patch")], check=True)
         for module in ("magnify.rs", "capture.rs", "chooser.rs", "hover.rs", "progress.rs"):
             shutil.copyfile(ROOT / module, tree / "cosmic-app-list/src" / module)
+        # Use the same monotone timing as Halcyon's widgets. Include it in
+        # the prepared corresponding source as well as the binary build.
+        shutil.copyfile(ROOT.parents[1] / "src/transition/easing.rs",
+                        tree / "cosmic-app-list/src/easing.rs")
         if license_output:
             write_licenses(tree, license_output, env, offline)
         if prepare_source:
