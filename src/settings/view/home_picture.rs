@@ -4,7 +4,7 @@
 //! the changes. The small copy on an editor page takes no input.
 use crate::settings::home_edit::{Input, Map};
 use super::activate::{activate, quiet};
-use super::profiles::{card, scene_geometry, schematic_window};
+use super::profiles::{scene_geometry, schematic_window};
 use super::*;
 use crate::desktop::panels::{Anchor, PanelDraft, PanelKind};
 use cosmic::iced::widget::{pin, stack};
@@ -632,6 +632,10 @@ impl Settings {
         };
         if picks != Picks::Select {
             super::inspect::on_display(&mut layout, config);
+        } else {
+            layout.widgets.retain(|g| {
+                Widget::parse(&g.key).is_none_or(|w| self.placement.stack_front(w) == w)
+            });
         }
         let screen_size = layout.screen;
         let bars = candidate.map_or_else(|| self.home_bars(), |look| look.bars.iter().collect());
@@ -749,7 +753,19 @@ impl Settings {
                         .content_fit(cosmic::iced::ContentFit::Fill)
                         .into();
                 }
-                card(widget, size, config, scale)
+                let pages = config
+                    .widget_stacks
+                    .iter()
+                    .find(|s| s.members.contains(&widget))
+                    .map(|s| s.pages_in(&layout, |w| config.widget_visible(w)))
+                    .filter(|pages| pages.contains(&widget));
+                crate::settings::placement::stacks::thumbnail(
+                    widget,
+                    size,
+                    scale,
+                    config,
+                    pages.as_deref(),
+                )
             };
             // The bars at their real edges.
             let output = layout

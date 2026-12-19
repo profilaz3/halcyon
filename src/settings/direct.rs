@@ -149,6 +149,7 @@ pub(super) fn completion(message: &Message) -> Option<Message> {
             if matches!(
                 edit,
                 placement::Message::Release
+                    | placement::Message::Stack(_)
                     | placement::Message::Nudge(..)
                     | placement::Message::Resize(..)
                     | placement::Message::Automatic

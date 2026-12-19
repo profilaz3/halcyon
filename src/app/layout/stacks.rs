@@ -1,13 +1,13 @@
-//! A stack is one placement slot. Its front page keeps its own native surface,
-//! input targets and widget identity. Hidden pages retain their providers.
+//! One placement slot and native surface per stack. Keeping the window while
+//! changing pages preserves pointer and keyboard focus. Each page still owns
+//! its controls, input regions and widget identity.
 use super::*;
 mod controls;
 #[cfg(test)]
 mod tests;
-use crate::layout::{self as geometry, EDGE_GAPS};
+use crate::config::stacks::{self as groups, MIN_DRAG, STRIP};
+use crate::layout as geometry;
 
-const STRIP: f32 = 34.;
-const MIN_DRAG: f32 = 12.;
 const WHEEL_DISTANCE: f32 = 42.;
 const WHEEL_PAUSE: Duration = Duration::from_millis(180);
 
@@ -28,9 +28,50 @@ pub(in crate::app) fn stack_key(key: &keyboard::Key) -> Option<StackAction> {
     }
 }
 
+/// When a smaller output needs a tighter column, edit the rectangle people
+/// can see. Keep the original preferences for every axis they leave alone.
+pub(super) struct StackFit {
+    members: Vec<Widget>,
+    saved_at: [f32; 2],
+    saved_size: [f32; 2],
+    shown_at: [f32; 2],
+    shown_size: [f32; 2],
+}
+
+impl StackFit {
+    pub(super) fn show(stack: &mut WidgetStack, card: Card, screen: [f32; 2]) -> Self {
+        let shown_at = geometry::encode(card.at, card.size, screen);
+        Self {
+            members: stack.members.clone(),
+            saved_at: std::mem::replace(&mut stack.position, shown_at),
+            saved_size: std::mem::replace(&mut stack.size, card.size),
+            shown_at,
+            shown_size: card.size,
+        }
+    }
+
+    pub(super) fn restore(&self, stacks: &mut [WidgetStack]) {
+        let Some(group) = stacks
+            .iter_mut()
+            .find(|group| group.members == self.members)
+        else {
+            return;
+        };
+        for axis in 0..2 {
+            if group.position[axis] == self.shown_at[axis] {
+                group.position[axis] = self.saved_at[axis];
+            }
+            if group.size[axis] == self.shown_size[axis] {
+                group.size[axis] = self.saved_size[axis];
+            }
+        }
+    }
+}
+
 #[derive(Default)]
 pub(in crate::app) struct StackPlayback {
     automatic_music: bool,
+    hosts: std::collections::BTreeSet<Widget>,
     wheel: Option<(Widget, Instant, f32)>,
 }
 
@@ -45,6 +86,9 @@ impl StackPlayback {
                     *w == owner && now.saturating_duration_since(*time) < WHEEL_PAUSE
                 });
                 if previous.is_some_and(|(_, _, distance)| distance == 0.) {
+                    // Momentum can outlast the pause. Require a real gap
+                    // between gestures, including after their last event.
+                    self.wheel = Some((owner, now, 0.));
                     return 0;
                 }
                 let sum = previous.map_or(y, |(_, _, distance)| distance + y);
@@ -74,6 +118,46 @@ impl Cards {
             KeyboardInteractivity::None
         }
     }
+    pub(in crate::app) fn stack_editing(&self, owner: Widget) -> bool {
+        let page = self.stack_page(owner);
+        self.interacting_tool == Some(page)
+            || (page == Widget::Notes && self.note_lifted() && self.peek_note_surface().is_none())
+    }
+
+    /// The slot can become a stack or a single card without changing size.
+    /// In that case Wayland keeps the window and its old keyboard mode.
+    pub(super) fn sync_stack_hosts(&mut self) -> Task<Message> {
+        if self.stacks().is_empty() && self.stack_playback.hosts.is_empty() {
+            return Task::none();
+        }
+        let hosts = self
+            .stacks()
+            .iter()
+            .filter_map(|s| {
+                let mut members = self.stack_members(s);
+                let first = members.next()?;
+                members.next().map(|_| first)
+            })
+            .collect::<std::collections::BTreeSet<_>>();
+        let previous = std::mem::replace(&mut self.stack_playback.hosts, hosts);
+        let mut tasks = Vec::new();
+        for &widget in previous.symmetric_difference(&self.stack_playback.hosts) {
+            if !self.stack_editing(widget) {
+                tasks.push(set_keyboard_interactivity(
+                    self.widget_id(widget),
+                    self.widget_keyboard(widget),
+                ));
+            }
+            if widget.is_tool() && !self.stack_playback.hosts.contains(&widget) {
+                tasks.push(set_input_zone(
+                    self.widget_id(widget),
+                    &self.card_input_rects(widget),
+                ));
+            }
+        }
+        Task::batch(tasks)
+    }
+
     fn stacks(&self) -> &[WidgetStack] {
         if self.layout_editor.active && self.layout_editor.pinning.is_none() {
             &self.layout_editor.stacks
@@ -140,15 +224,15 @@ impl Cards {
         self.arranging_widget(widget) && self.slot_owner(widget) == widget
     }
 
+    pub(super) fn stack_minimum_height(&self, widget: Widget) -> Option<f32> {
+        let stack = self.stack_for(widget)?;
+        Some(groups::minimum_size(self.stack_members(stack))[1])
+    }
+
     pub(super) fn stack_size(&self, stack: &WidgetStack) -> [f32; 2] {
-        let screen = self.widget_screen(stack.members[0]);
-        let mut size = stack.size;
-        for &widget in &stack.members {
-            let min = geometry::minimum_size(widget);
-            size[0] = size[0].max(min[0]);
-            size[1] = size[1].max(min[1] + STRIP);
-        }
-        [0, 1].map(|axis| size[axis].min((screen[axis] - 2. * EDGE_GAPS[axis]).max(1.)))
+        let screen =
+            self.widget_screen(self.stack_members(stack).next().unwrap_or(stack.members[0]));
+        groups::fitted_size(self.stack_members(stack), stack.size, screen)
     }
 
     pub(super) fn stack_content_size(size: [f32; 2]) -> [f32; 2] {
@@ -198,7 +282,8 @@ impl Cards {
         } else if !self.layout_editor.active {
             Widget::ALL
                 .into_iter()
-                .find(|&w| self.widget_id(w) == id && self.page_visible(w))
+                .find(|&w| self.widget_id(w) == id && self.slot_owner(w) == w)
+                .map(|owner| self.stack_page(owner))
         } else {
             None
         };
@@ -216,8 +301,9 @@ impl Cards {
         if self.layout_editor.drag.is_some()
             || self.layout_editor.confirm_discard
             || self.layout_editor.aside
-            || self.note_lifted()
-            || self.interacting_tool.is_some()
+            || self.layout_editor.pinning.is_some()
+            || self.menu.is_some()
+            || self.stack_editing(widget)
         {
             return Task::none();
         }
@@ -239,12 +325,10 @@ impl Cards {
         match action {
             StackAction::Step(0) => return Task::none(),
             StackAction::Step(direction) => {
-                let Some(index) = pages.iter().position(|w| *w == current) else {
+                let Some(next) = groups::step(&pages, current, direction) else {
                     return Task::none();
                 };
-                let next =
-                    (index as isize + isize::from(direction)).rem_euclid(pages.len() as isize);
-                stacks[i].selected = pages[next as usize];
+                stacks[i].selected = next;
             }
             StackAction::Separate => {
                 stacks.remove(i);
@@ -257,6 +341,9 @@ impl Cards {
         if self.layout_editor.active {
             let before = self.layout_editor.state();
             self.layout_editor.stacks = stacks;
+            if pages.contains(&Widget::Music) {
+                self.stack_playback.automatic_music = false;
+            }
             self.layout_editor.selected = Some(owner);
             self.layout_editor.remember(before);
             self.commit_arrange();
@@ -308,36 +395,19 @@ impl Cards {
                 return false;
             }
             let b = self.arrange_box(w);
-            // Keep edges free for ordinary placement and near misses.
-            [pointer.x, pointer.y]
-                .into_iter()
-                .enumerate()
-                .all(|(axis, value)| {
-                    let inset = (b.size[axis] * 0.16).min(48.);
-                    (b.at[axis] + inset..=b.at[axis] + b.size[axis] - inset).contains(&value)
-                })
+            groups::inside_target([pointer.x, pointer.y], b.at, b.size)
         })
     }
 
     pub(super) fn join_stack(&mut self, member: Widget, owner: Widget) {
         let b = self.arrange_box(owner);
-        if let Some(stack) = self
-            .layout_editor
-            .stacks
-            .iter_mut()
-            .find(|s| s.members.contains(&owner))
-        {
-            stack.members.push(member);
-            stack.selected = member;
-        } else {
-            self.layout_editor.stacks.push(WidgetStack {
-                members: vec![owner, member],
-                selected: member,
-                position: geometry::encode(b.at, b.size, self.screen_size),
-                size: b.size,
-                follow_music: false,
-            });
-        }
+        groups::join(
+            &mut self.layout_editor.stacks,
+            member,
+            owner,
+            geometry::encode(b.at, b.size, self.screen_size),
+            b.size,
+        );
         self.layout_editor.selected = Some(owner);
         self.set_stack_box(owner, b.at, b.size);
     }

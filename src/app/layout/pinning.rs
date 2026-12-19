@@ -174,7 +174,7 @@ impl Cards {
 
     pub(in crate::app) fn clear_pin_highlight(&mut self) -> Task<Message> {
         if let Some((widget, _)) = self.pin_highlight.take()
-            && self.interacting_tool != Some(widget)
+            && !self.stack_editing(widget)
         {
             return set_layer(self.surface_of(widget), Layer::Bottom);
         }
@@ -198,7 +198,7 @@ impl Cards {
         };
         let others: Vec<_> = Widget::ALL
             .into_iter()
-            .filter(|other| *other != widget && self.arranging_widget(*other))
+            .filter(|other| *other != widget && self.arrange_slot(*other))
             .map(|other| {
                 let [x, y] = self.position_from(other, &self.layout_editor.draft);
                 let [w, h] = self.widget_size(other);

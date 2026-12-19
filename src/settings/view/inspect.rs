@@ -58,6 +58,9 @@ pub(super) fn expandable(picture: Element<'_, Message>) -> Element<'_, Message> 
 /// and its glass on the same output. A signature arrangement may already
 /// have translated its positions and consumed the output frame.
 pub(super) fn on_display(layout: &mut crate::layout_state::Snapshot, config: &Config) {
+    let heights = crate::settings::placement::stacks::project(layout, &config.widget_stacks, |w| {
+        config.widget_visible(w)
+    });
     if let Some(output) = layout.display.as_ref().and_then(|d| d.output.as_ref()) {
         layout.widgets.retain(|widget| {
             layout
@@ -67,7 +70,7 @@ pub(super) fn on_display(layout: &mut crate::layout_state::Snapshot, config: &Co
         });
     }
     if config.has_custom_positions() {
-        for card in crate::layout::fit::preview(layout, |w| config.widget_visible(w)) {
+        for card in crate::layout::fit::preview(layout, |w| config.widget_visible(w), &heights) {
             if let Some(g) = layout
                 .widgets
                 .iter_mut()

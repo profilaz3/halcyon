@@ -5,8 +5,39 @@ const MAX_DOTS: usize = 7;
 const DOT: f32 = 6.;
 const DOT_GAP: f32 = 6.;
 const BUTTON: f32 = 28.;
+const COUNTER: f32 = 48.;
+
+fn indicator_width(count: usize) -> f32 {
+    if count > MAX_DOTS {
+        COUNTER
+    } else {
+        DOT * (count as f32 + 1.5) + DOT_GAP * count.saturating_sub(1) as f32
+    }
+}
 
 impl Cards {
+    /// Input follows the page, including a click-through clock. Leave the
+    /// transparent space on either side of the page switcher to the desktop.
+    pub(in crate::app::layout) fn stack_input_rects(&self, owner: Widget) -> Vec<[u32; 4]> {
+        let Some(stack) = self.stack_for(owner) else {
+            return Vec::new();
+        };
+        let page = self.stack_page(owner);
+        let size = self.widget_size(owner);
+        let content = Self::stack_content_size(size);
+        let mut rects = motion::draw_at(page, Some(content), || self.page_input_rects(page));
+        let (margin, border) = self.shadow_px();
+        let m = margin.max(0) as f32;
+        let width =
+            (2. * BUTTON + 18. + indicator_width(self.stack_members(stack).count())).min(size[0]);
+        rects.extend(crate::widget_presentation::input_rect(
+            [m + (size[0] - width) / 2., m + content[1]],
+            [width, STRIP],
+            size.map(|v| v.ceil() + border as f32),
+        ));
+        rects
+    }
+
     pub(in crate::app::layout) fn stack_strip(
         &self,
         owner: Widget,
@@ -38,6 +69,7 @@ impl Cards {
                     .center_y(BUTTON),
             )
             .id(Id::new(format!("stack-{name}-{}", owner.key())))
+            .name(format!("Show {} · {key}", pages[target].title()))
             .padding(0)
             .width(BUTTON)
             .height(BUTTON)
@@ -50,11 +82,13 @@ impl Cards {
             .into()
         };
         let indicator: Element<'_, Message> = if pages.len() > MAX_DOTS {
-            label(
+            container(label(
                 format!("{} / {}", index + 1, pages.len()),
                 12.,
                 style.foreground,
-            )
+            ))
+            .center_x(COUNTER)
+            .into()
         } else {
             row::with_children(
                 (0..pages.len())
@@ -146,14 +180,23 @@ impl Cards {
     pub(in crate::app::layout) fn stack_hint(&self, target: Widget) -> Element<'_, Message> {
         let b = self.arrange_box(target);
         let p = self.config.surface_palette();
-        let hint = if self.stack_for(target).is_some() {
-            "Add to stack".into()
-        } else {
-            format!("Stack with {}", target.title())
+        let target_page = self.stack_page(target);
+        let caption = match self.layout_editor.drag.as_ref() {
+            Some(drag) if b.size[0] >= 290. => {
+                format!("{} + {}", drag.widget.title(), target_page.title())
+            }
+            _ => target_page.title().to_owned(),
         };
-        let prompt = container(label(hint, 15., p.accent))
+        let copy = column::with_children(vec![
+            label("Release to stack", 15., p.accent),
+            label(caption, 12., p.foreground),
+        ])
+        .spacing(3)
+        .align_x(Alignment::Center);
+        let prompt = container(copy)
             .id(Id::new("arrange-stack-drop"))
-            .padding([8, 14])
+            .max_width((b.size[0] - 20.).max(1.))
+            .padding([9, 14])
             .class(cosmic::theme::Container::custom(move |_| chrome_style(p)));
         let highlight = container(prompt)
             .center_x(b.size[0])
@@ -161,7 +204,7 @@ impl Cards {
             .class(cosmic::theme::Container::custom(move |_| {
                 cosmic::iced::widget::container::Style {
                     background: Some(Background::Color(Color {
-                        a: 0.20,
+                        a: 0.30,
                         ..p.accent
                     })),
                     border: Border {

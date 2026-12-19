@@ -293,7 +293,7 @@ impl Cards {
                 .into(),
             ];
             if let Some(stack) = self.stack_for(widget) {
-                if stack.members.contains(&Widget::Music) {
+                if self.stack_for(Widget::Music) == Some(stack) {
                     controls.push(
                         row::with_children(vec![
                             label("Show Music on play", 13., p.foreground),

@@ -13,6 +13,101 @@ pub struct WidgetStack {
     pub follow_music: bool,
 }
 
+/// One control strip irrespective of which page is at the front.
+pub(crate) const STRIP: f32 = 34.;
+pub(crate) const MIN_DRAG: f32 = 12.;
+
+pub(crate) fn minimum_size(members: impl IntoIterator<Item = Widget>) -> [f32; 2] {
+    let mut minimum = [0_f32; 2];
+    for widget in members {
+        let min = crate::layout::minimum_size(widget);
+        minimum[0] = minimum[0].max(min[0]);
+        minimum[1] = minimum[1].max(min[1] + STRIP);
+    }
+    minimum
+}
+
+pub(crate) fn fitted_size(
+    members: impl IntoIterator<Item = Widget>,
+    size: [f32; 2],
+    screen: [f32; 2],
+) -> [f32; 2] {
+    let min = minimum_size(members);
+    [0, 1].map(|axis| {
+        size[axis]
+            .max(min[axis])
+            .min((screen[axis] - 2. * crate::layout::EDGE_GAPS[axis]).max(1.))
+    })
+}
+
+/// Keep edges free for ordinary placement and near misses.
+pub(crate) fn inside_target(pointer: [f32; 2], at: [f32; 2], size: [f32; 2]) -> bool {
+    [0, 1].into_iter().all(|axis| {
+        let inset = (size[axis] * 0.16).min(48.);
+        (at[axis] + inset..=at[axis] + size[axis] - inset).contains(&pointer[axis])
+    })
+}
+
+pub(crate) fn step(pages: &[Widget], current: Widget, direction: i8) -> Option<Widget> {
+    let index = pages.iter().position(|w| *w == current)?;
+    let next = (index as isize + isize::from(direction)).rem_euclid(pages.len() as isize);
+    Some(pages[next as usize])
+}
+
+pub(crate) fn join(
+    stacks: &mut Vec<WidgetStack>,
+    member: Widget,
+    owner: Widget,
+    position: [f32; 2],
+    size: [f32; 2],
+) {
+    if let Some(stack) = stacks.iter_mut().find(|s| s.members.contains(&owner)) {
+        stack.members.push(member);
+        stack.selected = member;
+    } else {
+        stacks.push(WidgetStack {
+            members: vec![owner, member],
+            selected: member,
+            position,
+            size,
+            follow_music: false,
+        });
+    }
+}
+
+impl WidgetStack {
+    /// Resolve the same-output group from a Settings snapshot. A disconnected
+    /// display with Hide selected has no entry in a live placement map.
+    pub(crate) fn pages_in(
+        &self,
+        snapshot: &crate::layout_state::Snapshot,
+        enabled: impl Fn(Widget) -> bool,
+    ) -> Vec<Widget> {
+        let outputs = &snapshot.widget_displays;
+        let enabled =
+            |w: &Widget| enabled(*w) && (outputs.is_empty() || outputs.contains_key(w.key()));
+        let Some(first) = self.members.iter().copied().find(enabled) else {
+            return Vec::new();
+        };
+        self.members
+            .iter()
+            .copied()
+            .filter(|w| enabled(w) && outputs.get(w.key()) == outputs.get(first.key()))
+            .collect()
+    }
+
+    pub(crate) fn front(&self, pages: &[Widget]) -> Option<Widget> {
+        if pages.len() < 2 {
+            return None;
+        }
+        Some(if pages.contains(&self.selected) {
+            self.selected
+        } else {
+            pages[0]
+        })
+    }
+}
+
 pub fn validate(stacks: &[WidgetStack]) -> Result<(), String> {
     let mut seen = [false; Widget::ALL.len()];
     for stack in stacks {
@@ -38,7 +133,7 @@ pub fn valid_value(value: &Value) -> bool {
     Vec::<WidgetStack>::deserialize(value).is_ok_and(|stacks| validate(&stacks).is_ok())
 }
 
-pub(super) fn patch(
+pub(crate) fn patch(
     value: &mut Value,
     before: &[WidgetStack],
     after: &[WidgetStack],
@@ -105,6 +200,30 @@ mod tests {
         assert_eq!(Config::deserialize(&value).unwrap().widget_stacks, [pair()]);
         patch(&mut value, &[pair()], &[]).unwrap();
         assert_eq!(value, original);
+    }
+
+    #[test]
+    fn widget_stack_uses_available_members_on_one_display() {
+        let mut stack = pair();
+        stack.members.push(Widget::Weather);
+        let mut snapshot = crate::layout_state::public_preview(&Config::default());
+        let all = stack.pages_in(&snapshot, |_| true);
+        assert_eq!(all, stack.members);
+        assert_eq!(minimum_size(all), [300., 240. + STRIP]);
+        snapshot.widget_displays = [
+            ("calendar".into(), "DP-1".into()),
+            ("music".into(), "DP-2".into()),
+            ("weather".into(), "DP-2".into()),
+        ]
+        .into();
+        let pages = stack.pages_in(&snapshot, |_| true);
+        assert_eq!(pages, [Widget::Calendar]);
+        assert!(stack.front(&pages).is_none());
+        let pages = stack.pages_in(&snapshot, |w| w != Widget::Calendar);
+        assert_eq!(pages, [Widget::Music, Widget::Weather]);
+        assert_eq!(stack.front(&pages), Some(Widget::Music));
+        snapshot.widget_displays.remove("calendar");
+        assert_eq!(stack.pages_in(&snapshot, |_| true), pages);
     }
 
     #[test]

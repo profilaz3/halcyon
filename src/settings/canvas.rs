@@ -8,7 +8,8 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 static NEXT: AtomicU64 = AtomicU64::new(1);
-const ROOTS: [&str; 10] = [
+const ROOTS: [&str; 11] = [
+    "widget_stacks",
     "clock",
     "moments",
     "widget_font",
@@ -194,6 +195,7 @@ impl Apply {
                         columns: p.saved_columns,
                     },
                     |raw| {
+                        crate::config::stacks::patch(raw, &p.saved_stacks, &p.stacks)?;
                         for (pointer, value) in self.styles {
                             widget::put(raw, &pointer, Some(value))?;
                         }

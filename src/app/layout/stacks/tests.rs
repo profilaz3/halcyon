@@ -148,15 +148,23 @@ fn widget_stack_native_drag_switch_separate_and_restart() {
     assert_eq!(Config::load().widget_stacks[0].selected, Widget::Weather);
     assert_eq!(cards.widget_size(Widget::Weather), size);
     assert_eq!(cards.placed_position(Widget::Weather), at);
-    assert!(cards.card_input_rects(Widget::Calendar).is_empty());
-    assert!(!cards.card_input_rects(Widget::Weather).is_empty());
+    // A page switch must not replace the window, take the keyboard away
+    // or leave an invisible target over the old page.
+    assert!(cards.card_surface_needed(Widget::Calendar));
+    assert!(!cards.card_surface_needed(Widget::Weather));
+    assert!(!cards.card_input_rects(Widget::Calendar).is_empty());
+    assert!(cards.card_input_rects(Widget::Weather).is_empty());
+    assert_eq!(
+        cards.surface_of(Widget::Weather),
+        cards.widget_id(Widget::Calendar)
+    );
     page.capture(
         cards.individual_widget(view(&cards)),
         &theme,
         "desktop-weather",
     );
     let _ = cards.update(Message::KeyInput(
-        cards.widget_id(Widget::Weather),
+        cards.surface_of(Widget::Weather),
         Key::Named(Named::PageUp),
         keyboard::Modifiers::empty(),
     ));
@@ -281,5 +289,123 @@ fn widget_stack_touchpad_ignores_momentum_and_tiny_scrolls() {
     assert_eq!(wheel(0, 8.), 0);
     assert_eq!(wheel(20, 35.), -1);
     assert_eq!(wheel(60, 58.), 0);
-    assert_eq!(wheel(300, -56.), 1);
+    assert_eq!(wheel(160, 32.), 0);
+    assert_eq!(wheel(240, 46.), 0);
+    assert_eq!(wheel(450, -56.), 1);
+}
+
+#[test]
+fn widget_stack_tool_host_preserves_click_through_and_keyboard_focus() {
+    if isolated(
+        "app::layout::stacks::tests::widget_stack_tool_host_preserves_click_through_and_keyboard_focus",
+    ) {
+        return;
+    }
+    let _ = fixture();
+    let cfg = Config::save_changes(serde_json::json!({
+        "enabled_widgets":["clock","weather"],
+        "focus":{"enabled":true}, "clock":{"click_through":true},
+        "widget_stacks":[{"members":["focus","clock","weather"],"selected":"clock","position":[0.5,0.5],"size":[430.,340.]}]
+    })).unwrap();
+    let (mut cards, _) = Cards::init(Core::default(), cfg);
+    let _wire = cards.test_output_ready();
+    cards.screen_size = [1280., 720.];
+    let _ = cards.sync_widget_surfaces();
+    let owner = Widget::Focus;
+    assert!(cards.tool_surface_open(owner));
+    assert!(!cards.tool_shown(owner));
+    assert!(!cards.card_surface_needed(Widget::Clock));
+    let strip = cards.card_input_rects(owner);
+    assert_eq!(strip.len(), 1, "the clock body must pass clicks through");
+    assert_eq!(strip[0][3], STRIP as u32);
+    assert!(strip[0][2] < 200);
+    let id = cards.widget_id(owner);
+    for page in [Widget::Weather, Widget::Focus, Widget::Clock] {
+        let _ = cards.update(Message::KeyInput(
+            id,
+            Key::Named(Named::PageDown),
+            keyboard::Modifiers::empty(),
+        ));
+        assert_eq!(cards.stack_page(owner), page);
+        assert_eq!(cards.surface_of(page), id);
+        assert!(cards.tool_surface_open(owner));
+        assert_eq!(cards.tool_shown(owner), page == Widget::Focus);
+        assert!(!cards.card_surface_needed(Widget::Weather));
+        let rects = cards.card_input_rects(owner);
+        assert_eq!(rects.last(), strip.last());
+        assert_eq!(rects.len(), if page == Widget::Clock { 1 } else { 2 });
+    }
+}
+
+#[test]
+fn widget_stack_hide_and_restore_keeps_individual_positions() {
+    if isolated(
+        "app::layout::stacks::tests::widget_stack_hide_and_restore_keeps_individual_positions",
+    ) {
+        return;
+    }
+    let _ = fixture();
+    let original = Config::save_changes(serde_json::json!({
+        "widget_stacks":[{"members":["calendar","weather"],"selected":"weather","position":[0.5,0.5],"size":[340.,290.]}]
+    })).unwrap();
+    let (mut cards, _) = Cards::init(Core::default(), original.clone());
+    let _wire = cards.test_output_ready();
+    cards.screen_size = [1280., 720.];
+    let _ = cards.update(Message::Arrange);
+    for page in [Widget::Weather, Widget::Calendar] {
+        let _ = cards.update(Message::LayoutShow(page, false));
+        assert!(cards.stack_for(Widget::Weather).is_none());
+        assert_eq!(Config::load().widget_stacks, original.widget_stacks);
+        let _ = cards.update(Message::LayoutShow(page, true));
+        assert_eq!(cards.layout_editor.selected, Some(Widget::Calendar));
+        assert_eq!(cards.stack_page(Widget::Calendar), Widget::Weather);
+        assert_eq!(Config::load().widget_positions, original.widget_positions);
+    }
+    let _ = cards.update(Message::LayoutFinish(true));
+    let saved = Config::load();
+    assert_eq!(saved.widget_sizes, original.widget_sizes);
+    assert_eq!(saved.widget_stacks, original.widget_stacks);
+}
+
+#[test]
+fn widget_stack_crowded_fit_keeps_page_controls_and_original_saved_dimensions() {
+    if isolated(
+        "app::layout::stacks::tests::widget_stack_crowded_fit_keeps_page_controls_and_original_saved_dimensions",
+    ) {
+        return;
+    }
+    let original = Config::save_changes(serde_json::json!({
+        "enabled_widgets":["calendar","weather"],
+        "focus":{"enabled":true}, "music":{"enabled":false}, "glance":{"enabled":false},
+        "widget_positions":{"weather":[0.02,0.95],"calendar":[0.9,0.1]},
+        "widget_sizes":{"weather":[360.,340.],"calendar":[315.,255.]},
+        "placement":{"snap":false}, "settings_animations":false,
+        "widget_stacks":[{"members":["focus","calendar"],"selected":"focus","position":[0.02,0.05],"size":[360.,380.]}],
+        "future_option":{"keep":42}
+    })).unwrap();
+    let (mut cards, _) = Cards::init(Core::default(), original.clone());
+    let _wire = cards.test_output_ready();
+    cards.screen_size = [740., 620.];
+    let _ = cards.sync_widget_surfaces();
+    let owner = Widget::Focus;
+    let fit = cards.fitted_cards[&owner];
+    assert!(fit.size[1] >= crate::layout::minimum_size(Widget::Calendar)[1] + STRIP);
+    assert!(fit.size[1] < original.widget_stacks[0].size[1]);
+    let _ = cards.update(Message::Arrange);
+    let _ = cards.sync_widget_surfaces();
+    assert_eq!(cards.widget_size(owner), fit.size);
+    assert_eq!(
+        cards.arrange_box(owner).at.map(f32::round),
+        fit.at.map(f32::round)
+    );
+    let _ = cards.update(Message::LayoutSelect(owner));
+    let _ = cards.update(Message::LayoutKey(Key::Named(Named::PageDown), false));
+    assert_eq!(cards.stack_page(owner), Widget::Calendar);
+    assert_eq!(cards.widget_size(owner), fit.size);
+    let _ = cards.update(Message::LayoutFinish(true));
+    let saved = Config::load();
+    assert_preferences(&saved, &original);
+    let mut expected = original.widget_stacks;
+    expected[0].selected = Widget::Calendar;
+    assert_eq!(saved.widget_stacks, expected);
 }
