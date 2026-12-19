@@ -625,10 +625,7 @@ impl Settings {
             .into_iter()
             .take(6)
             .filter_map(|id| self.theme_shortcut(id, tile_width, tile_height, tile_height >= 94.));
-        let themes = cosmic::iced::widget::Grid::with_children(cards)
-            .columns(2)
-            .spacing(gap)
-            .height(Length::Shrink);
+        let themes = row::with_children(cards).spacing(gap).grid(2);
         let choices = container(themes).width(Length::FillPortion(3));
         row::with_children(vec![
             self.style_poster((area - 12.) * 0.4 - 4., height - 4.),

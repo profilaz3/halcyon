@@ -227,6 +227,57 @@ fn ax02_arrows_step_a_focused_slider() {
     );
 }
 
+/// A named Settings row may wrap a slider with its own focus handler.
+/// The row should neither consume arrows nor add a second Tab stop.
+#[test]
+fn ax02_click_follows_the_slider_and_hover_never_steals_its_arrows() {
+    use super::view::focus::{control, slider};
+    use cosmic::iced::mouse;
+    let view = || -> cosmic::Element<'static, Message> {
+        let row = |id: &'static str, value| {
+            let level = slider(1u16..=60, value, Message::Notice);
+            cosmic::widget::container(control(Some(id.into()), None, level.into()))
+                .id(cosmic::widget::Id::new(id))
+                .into()
+        };
+        super::view::slider_completion::route_arrows(
+            cosmic::widget::column::with_children(vec![row("one", 10), row("two", 20)])
+                .spacing(10)
+                .padding(10)
+                .into(),
+        )
+    };
+    let mut native = Native::new(Size::new(400., 140.));
+    let one = native.bounds(view(), "one").center();
+    let two = native.bounds(view(), "two").center();
+    let up = || named(key::Named::ArrowUp, key::Code::ArrowUp);
+    assert_eq!(native.focus_stops(view()).len(), 2);
+    // With no keyboard focus, Settings keeps the native hover shortcut.
+    assert!(matches!(
+        native.event(view(), up(), one).0.as_slice(),
+        [Message::Notice(11)]
+    ));
+    tab(&mut native, view);
+    assert!(matches!(
+        native.event(view(), up(), two).0.as_slice(),
+        [Message::Notice(11)]
+    ));
+    for (clicked, hover, expected) in [(two, one, 21), (one, two, 11)] {
+        for event in [
+            mouse::Event::ButtonPressed(mouse::Button::Left),
+            mouse::Event::ButtonReleased(mouse::Button::Left),
+        ] {
+            let _ = native.event(view(), Event::Mouse(event), clicked);
+        }
+        assert!(native.focused(view()).is_some_and(|r| r.contains(clicked)));
+        let messages = native.event(view(), up(), hover).0;
+        assert!(
+            matches!(messages.as_slice(), [Message::Notice(v)] if *v == expected),
+            "{messages:?}"
+        );
+    }
+}
+
 /// A slider that saves on release saves when the arrow key comes up.
 #[test]
 fn ax02_arrow_release_completes_a_saving_slider() {

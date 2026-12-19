@@ -494,6 +494,11 @@ fn every_screen_fits_and_cancel_puts_the_desktop_back() {
         shot(&app, &mut native, "1-welcome");
         click(&mut app, &mut native, "wizard-start");
         assert_eq!(step(&app), wizard::Step::Look);
+        check_setup_actions(
+            &app,
+            &mut native,
+            &["My desktop", "Halcyon", "Treeline", "Slow morning"],
+        );
         click(&mut app, &mut native, "wizard-look-calm");
         let wizard = app.wizard.as_ref().unwrap();
         assert_eq!(wizard.error, None);
@@ -542,6 +547,20 @@ fn every_screen_fits_and_cancel_puts_the_desktop_back() {
         assert_eq!(app.wizard.as_ref().unwrap().error, None);
         assert_eq!(step(&app), wizard::Step::Widgets);
         assert_eq!(user(DOCK, "border_radius"), None, "bars wait for Apply");
+        let nodes = native.a11y(app.settings_view());
+        for widget in Widget::ALL {
+            if widget == Widget::Glance {
+                continue;
+            }
+            assert!(
+                nodes.iter().any(|(role, name, _)| {
+                    *role == iced_accessibility::accesskit::Role::Switch
+                        && name.as_deref() == Some(widget.title())
+                }),
+                "Setup must name the switch for {}",
+                widget.title()
+            );
+        }
         shot(&app, &mut native, "4-widgets");
         if !app
             .wizard
@@ -565,6 +584,32 @@ fn every_screen_fits_and_cancel_puts_the_desktop_back() {
                 .any(|line| line == edge_line)
         );
         assert!(Config::load().edge_menu.is_default(), "it waits for Apply");
+        let actions = native.a11y(app.settings_view());
+        for label in [
+            "Start Halcyon at sign-in",
+            "Show edge menu handle",
+            "Share usage data",
+        ] {
+            assert!(
+                actions.iter().any(|(role, name, _)| {
+                    *role == iced_accessibility::accesskit::Role::Switch
+                        && name.as_deref() == Some(label)
+                }),
+                "Missing Review switch {label}"
+            );
+        }
+        let changes = actions
+            .iter()
+            .filter_map(|(role, name, _)| {
+                (*role == iced_accessibility::accesskit::Role::Button)
+                    .then_some(name.as_deref()?)
+                    .filter(|name| name.starts_with("Change "))
+            })
+            .collect::<std::collections::HashSet<_>>();
+        assert!(
+            changes.len() >= 3,
+            "Review actions need distinct names: {changes:?}"
+        );
         shot(&app, &mut native, "5-ready");
         let startup = native.bounds(app.settings_view(), "wizard-startup");
         let apply = native.bounds(app.settings_view(), "wizard-apply");

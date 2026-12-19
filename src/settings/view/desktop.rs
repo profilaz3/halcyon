@@ -206,6 +206,7 @@ fn value_slider<'a>(
     column::with_children(vec![
         split(label(title, 14., FG), label(value_label, 13., accent)),
         slider(range, value, move |value| edit(message(value)))
+            .name(title)
             .on_release(edit(Edit::Apply))
             .step(step)
             .width(Length::Fill)

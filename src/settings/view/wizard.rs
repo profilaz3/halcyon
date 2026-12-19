@@ -714,6 +714,7 @@ impl Settings {
                     "Next"
                 })
                 .id(cosmic::widget::Id::new("wizard-next"))
+                .description(placement_note.clone().unwrap_or_default())
                 .on_press_maybe((!self.native_busy && !crowded).then_some(go(
                     if placement_error.is_some() {
                         Step::Show(Screen::Widgets)
@@ -908,12 +909,9 @@ impl Settings {
             .iter()
             .filter_map(|id| presets.iter().find(|p| p.id == *id))
             .map(|p| tile(Some(p), true));
-        let gallery = cosmic::iced::widget::Grid::with_children(
-            std::iter::once(tile(None, true)).chain(themes),
-        )
-        .columns(columns)
-        .height(Length::Shrink)
-        .spacing(gap);
+        let gallery = row::with_children(std::iter::once(tile(None, true)).chain(themes))
+            .spacing(gap)
+            .grid(columns);
 
         // Keep older setups available alongside, without mixing their
         // automatic widget choices into the opt-in theme layouts.
@@ -928,10 +926,7 @@ impl Settings {
                     && !p.profile.appearance_only
             }))
             .map(|p| tile(Some(p), false));
-        let setups = cosmic::iced::widget::Grid::with_children(older)
-            .columns(setup_columns)
-            .height(Length::Shrink)
-            .spacing(gap);
+        let setups = row::with_children(older).spacing(gap).grid(setup_columns);
         column::with_children(vec![
             gallery.into(),
             row::with_children(vec![
@@ -1325,6 +1320,7 @@ impl Settings {
                         ])
                         .align_y(Alignment::Center),
                     )
+                    .name(format!("{}, {}", city.name, city.region()))
                     .id(cosmic::widget::Id::new(format!("wizard-city-{index}")))
                     .class(button_style(
                         TILE,
@@ -1497,9 +1493,16 @@ impl Settings {
             group_row(
                 name,
                 value,
-                button::standard("Change")
-                    .on_press(go(Step::Show(target)))
-                    .into(),
+                button::custom(
+                    container(text::body("Change").size(14.))
+                        .padding([0, cosmic::theme::spacing().space_s])
+                        .center_y(cosmic::theme::spacing().space_l),
+                )
+                .name(format!("Change {name}"))
+                .class(cosmic::theme::Button::Standard)
+                .padding(0)
+                .on_press(go(Step::Show(target)))
+                .into(),
             )
         };
         let mut choices = vec![
@@ -1539,7 +1542,9 @@ impl Settings {
                 "Show edge menu handle",
                 "Open widget shortcuts from the right edge",
                 container(
-                    toggler(wizard.show_edge_handle).on_toggle(|on| go(Step::ShowEdgeHandle(on))),
+                    toggler(wizard.show_edge_handle)
+                        .name("Show edge menu handle")
+                        .on_toggle(|on| go(Step::ShowEdgeHandle(on))),
                 )
                 .id(cosmic::widget::Id::new("wizard-edge-handle"))
                 .into(),
@@ -1554,9 +1559,13 @@ impl Settings {
             running.push(group_row(
                 "Start Halcyon at sign-in",
                 "",
-                container(toggler(wizard.startup).on_toggle(|on| go(Step::Startup(on))))
-                    .id(cosmic::widget::Id::new("wizard-startup"))
-                    .into(),
+                container(
+                    toggler(wizard.startup)
+                        .name("Start Halcyon at sign-in")
+                        .on_toggle(|on| go(Step::Startup(on))),
+                )
+                .id(cosmic::widget::Id::new("wizard-startup"))
+                .into(),
             ));
         }
         running.push(self.usage_control());

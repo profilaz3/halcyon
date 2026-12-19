@@ -90,9 +90,13 @@ impl Settings {
                         ))
                         .width(Length::Fill)
                         .into(),
-                        container(toggler(matching).on_toggle(|on| go(Step::SignatureLayout(on))))
-                            .id(cosmic::widget::Id::new("wizard-signature-layout"))
-                            .into(),
+                        container(
+                            toggler(matching)
+                                .name(format!("{} layout", preset.profile.name))
+                                .on_toggle(|on| go(Step::SignatureLayout(on))),
+                        )
+                        .id(cosmic::widget::Id::new("wizard-signature-layout"))
+                        .into(),
                     ])
                     .spacing(12)
                     .align_y(Alignment::Center)
@@ -133,6 +137,7 @@ impl Settings {
                     match message {
                         Some(message) => button::icon(icon::from_name(name).size(16))
                             .id(cosmic::widget::Id::new(id))
+                            .name(format!("{tip} · {}", widget.title()))
                             .tooltip(tip)
                             .on_press(message)
                             .into(),
@@ -195,6 +200,7 @@ impl Settings {
                     .spacing(10)
                     .align_y(Alignment::Center),
                 )
+                .name(format!("{}. {}", index + 1, widget.title()))
                 .id(cosmic::widget::Id::new(format!("wizard-order-{key}")))
                 .class(nav_style(false, self.settings_accent())) // native focus and keyboard activation
                 .padding([2, 4])
@@ -268,9 +274,16 @@ impl Settings {
                     container(detail(widget.title(), description(widget)))
                         .width(Length::Fill)
                         .into(),
-                    container(toggler(on).on_toggle(move |_| go(Step::Widget(widget))))
-                        .id(cosmic::widget::Id::new(format!("wizard-widget-{}", widget.key())))
-                        .into(),
+                    container(
+                        toggler(on)
+                            .name(widget.title())
+                            .on_toggle(move |_| go(Step::Widget(widget))),
+                    )
+                    .id(cosmic::widget::Id::new(format!(
+                        "wizard-widget-{}",
+                        widget.key()
+                    )))
+                    .into(),
                 ])
                 .spacing(12)
                 .align_y(Alignment::Center)
@@ -311,6 +324,7 @@ impl Settings {
                     .into(),
                     container(
                         toggler(wizard.widgets.grouped)
+                            .name("Combine into a Daily overview card")
                             .on_toggle(|on| go(Step::GroupWidgets(on))),
                     )
                     .id(cosmic::widget::Id::new("wizard-widget-group"))

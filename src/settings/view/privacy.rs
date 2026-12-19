@@ -17,6 +17,7 @@ impl Settings {
             label("Share usage data", BODY, FG),
             container(
                 toggler(self.usage_enabled)
+                    .name("Share usage data")
                     .on_toggle_maybe((!self.usage_busy).then_some(Message::ShareUsage)),
             )
             .id(cosmic::widget::Id::new("share-usage-data"))

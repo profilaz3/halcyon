@@ -85,6 +85,8 @@ where
                     resize_border as f64 * window.scale_factor(),
                 ),
                 raw: window,
+                #[cfg(feature = "a11y")]
+                accessibility: None,
                 state,
                 exit_on_close_request,
                 surface,
@@ -184,6 +186,8 @@ where
     P::Theme: theme::Base,
 {
     pub raw: Arc<dyn winit::window::Window>,
+    #[cfg(feature = "a11y")]
+    pub(crate) accessibility: Option<crate::a11y::WindowAdapter>,
     pub state: State<P>,
     pub viewport_version: u64,
     pub drag_resize_window_func: Option<

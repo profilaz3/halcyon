@@ -132,9 +132,8 @@ pub(super) fn grid(
             .on_press(choice.action)
             .into()
     });
-    cosmic::iced::widget::Grid::with_children(tiles)
-        .columns(columns)
-        .height(Length::Shrink)
+    row::with_children(tiles)
         .spacing(space)
+        .grid(columns)
         .into()
 }

@@ -14,7 +14,7 @@ use cosmic::iced::{Background, Border, Color, Event, Length, Point, Rectangle, S
 use cosmic::iced::{keyboard, mouse};
 use cosmic::{Element, Renderer, Theme};
 use iced_accessibility::A11yTree;
-use iced_accessibility::accesskit::{Node, Rect, Role, Toggled};
+use iced_accessibility::accesskit::{Action, Node, NodeId, Rect, Role, Toggled};
 use std::cell::Cell;
 
 /// Wraps a row's control. `name` is what a screen reader calls it;
@@ -28,6 +28,20 @@ pub(crate) fn control<'a, Message: 'a>(
         name,
         checked,
         content,
+        hover_arrows: false,
+    })
+}
+
+/// Settings routes arrows to the pointer only when no control has focus.
+/// Desktop controls always require focus, especially live audio streams.
+pub(crate) fn settings_slider<'a, Message: 'a>(
+    content: Element<'a, Message>,
+) -> Element<'a, Message> {
+    Element::new(Control {
+        name: None,
+        checked: None,
+        content,
+        hover_arrows: true,
     })
 }
 
@@ -35,6 +49,7 @@ struct Control<'a, Message> {
     name: Option<String>,
     checked: Option<bool>,
     content: Element<'a, Message>,
+    hover_arrows: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,10 +74,12 @@ struct State {
     open: bool,
     /// The option highlighted from the keyboard in an open list.
     option: Option<usize>,
-    /// The target found at layout, relative to the control, for the
-    /// accessibility tree, which is built without a renderer.
+    /// The target this wrapper owns, relative to its layout. An inner
+    /// focusable control owns its own input, including keyboard events.
     target: Cell<Option<Target>>,
     id: cosmic::widget::Id,
+    // When iced supplies the slider node, its ID must also receive focus.
+    native_id: Cell<Option<NodeId>>,
 }
 impl Default for State {
     fn default() -> Self {
@@ -72,6 +89,7 @@ impl Default for State {
             option: None,
             target: Cell::new(None),
             id: cosmic::widget::Id::unique(),
+            native_id: Cell::new(None),
         }
     }
 }
@@ -244,8 +262,24 @@ impl<Message> Widget<Message, Theme, Renderer> for Control<'_, Message> {
             .content
             .as_widget_mut()
             .layout(&mut tree.children[0], renderer, limits);
-        let target = self.target(tree, Layout::new(&node), renderer);
-        tree.state.downcast_ref::<State>().target.set(target);
+        let layout = Layout::new(&node);
+        let target = self.target(tree, layout, renderer).filter(|_| {
+            // A containing row can see the same slider as its child.
+            // Give it exactly one focus stop and one keyboard handler.
+            let mut count = Count(0);
+            self.content.as_widget_mut().operate(
+                &mut tree.children[0],
+                layout,
+                renderer,
+                &mut count,
+            );
+            count.0 == 0
+        });
+        let state = tree.state.downcast_mut::<State>();
+        if target.is_none() {
+            operation::Focusable::unfocus(state);
+        }
+        state.target.set(target);
         node
     }
     fn operate(
@@ -255,20 +289,14 @@ impl<Message> Widget<Message, Theme, Renderer> for Control<'_, Message> {
         renderer: &Renderer,
         operation: &mut dyn Operation,
     ) {
-        let mut count = Count(0);
-        self.content
-            .as_widget_mut()
-            .operate(&mut tree.children[0], layout, renderer, &mut count);
-        let target = self.target(tree, layout, renderer);
         let state = tree.state.downcast_mut::<State>();
-        // A control with focusable parts of its own keeps them; adding
-        // the row as well would make Tab stop twice.
-        if count.0 == 0 {
-            if let Some(target) = target {
-                operation.focusable(None, target.bounds, state);
-            } else {
-                state.focused = false;
-            }
+        if let Some(target) = state.target.get() {
+            let id = state
+                .native_id
+                .get()
+                .map_or_else(|| state.id.clone(), |node| cosmic::widget::Id::from(node.0));
+            let bounds = target.bounds + (layout.position() - Point::ORIGIN);
+            operation.focusable(Some(&id), bounds, state);
         }
         self.content
             .as_widget_mut()
@@ -286,16 +314,27 @@ impl<Message> Widget<Message, Theme, Renderer> for Control<'_, Message> {
         viewport: &Rectangle,
     ) {
         use keyboard::key::Named;
-        if let Event::Mouse(mouse::Event::ButtonPressed(_)) = event {
-            operation::Focusable::unfocus(tree.state.downcast_mut::<State>());
+        if let Event::Mouse(mouse::Event::ButtonPressed(button)) = event {
+            let state = tree.state.downcast_mut::<State>();
+            operation::Focusable::unfocus(state);
+            // A deliberate press transfers focus. Moving the pointer to
+            // another slider after releasing must leave the keys here.
+            if *button == mouse::Button::Left
+                && cursor.is_over(*viewport)
+                && let Some(target) = state.target.get()
+                && target.kind == Kind::Slider
+                && cursor.is_over(target.bounds + (layout.position() - Point::ORIGIN))
+            {
+                operation::Focusable::focus(state);
+            }
         }
         let (focused, open) = {
             let state = tree.state.downcast_ref::<State>();
             (state.focused, state.open)
         };
-        // Iced also handles arrows when the pointer happens to be over an
-        // unfocused slider. Only the focus ring should choose which one moves.
-        if !focused
+        // Iced also handles arrows when the pointer is over a slider.
+        if !self.hover_arrows
+            && !focused
             && matches!(
                 key(event),
                 Some(Key::Up | Key::Down | Key::Left | Key::Right)
@@ -505,20 +544,29 @@ impl<Message> Widget<Message, Theme, Renderer> for Control<'_, Message> {
             .chain(child.children())
             .filter(|node| interactive(node.node()))
             .count();
-        let named = found > 0;
-        if found == 1
-            && let Some(name) = &self.name
-        {
+        let state = tree.state.downcast_ref::<State>();
+        state.native_id.set(None);
+        if found == 1 {
             let label = |node: &mut iced_accessibility::A11yNode| {
-                if interactive(node.node()) && node.node().label().is_none() {
+                if !interactive(node.node()) {
+                    return;
+                }
+                if let Some(name) = &self.name
+                    && node.node().label().is_none()
+                {
                     node.node_mut().set_label(name.clone());
+                }
+                if node.node().role() == Role::Slider
+                    && state.target.get().is_some_and(|t| t.kind == Kind::Slider)
+                {
+                    state.native_id.set(Some(NodeId::from(node.id().clone())));
+                    add_actions(node.node_mut(), Kind::Slider);
                 }
             };
             child.root_mut().iter_mut().for_each(label);
             child.children_mut().iter_mut().for_each(label);
         }
-        let state = tree.state.downcast_ref::<State>();
-        let Some(target) = state.target.get().filter(|_| !named) else {
+        let Some(target) = state.target.get().filter(|_| found == 0) else {
             return child;
         };
         let mut node = Node::new(match target.kind {
@@ -526,6 +574,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Control<'_, Message> {
             Kind::Slider => Role::Slider,
             Kind::Press => Role::Switch,
         });
+        add_actions(&mut node, target.kind);
         let b = target.bounds + (layout.position() - Point::ORIGIN);
         node.set_bounds(Rect::new(
             b.x as f64,
@@ -542,6 +591,17 @@ impl<Message> Widget<Message, Theme, Renderer> for Control<'_, Message> {
             node.set_toggled(Toggled::from(checked));
         }
         A11yTree::join([A11yTree::leaf(node, state.id.clone()), child].into_iter())
+    }
+}
+
+fn add_actions(node: &mut Node, kind: Kind) {
+    node.add_action(Action::Focus);
+    match kind {
+        Kind::Slider => {
+            node.add_action(Action::Increment);
+            node.add_action(Action::Decrement);
+        }
+        Kind::Press | Kind::Dropdown => node.add_action(Action::Click),
     }
 }
 

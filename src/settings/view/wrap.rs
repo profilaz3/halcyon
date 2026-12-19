@@ -2,6 +2,8 @@
 //! iced's, and `.wrap()` gives the same wrapping layout, but the wrapped row
 //! also tells screen readers about what it holds: iced's wrapping row
 //! reports nothing, so every title, button and switch inside one vanished.
+//! A fixed column count lets the same flat row expose responsive tile grids
+//! without changing a button's parent or losing focus when the window resizes.
 use cosmic::iced::advanced::widget::{Operation, Tree};
 use cosmic::iced::advanced::{Clipboard, Layout, Shell, Widget, layout, overlay, renderer};
 use cosmic::iced::{
@@ -84,10 +86,18 @@ impl<'a, M: 'a> Row<'a, M> {
     ) -> Self {
         children.into_iter().fold(self, Self::push)
     }
+    /// Equal-width cells, each line as tall as its tallest tile.
+    pub(super) fn grid(self, columns: usize) -> Wrap<'a, M> {
+        let mut grid = self.width(Length::Fill).height(Length::Shrink).wrap();
+        grid.columns = Some(columns.max(1));
+        grid
+    }
+
     /// Lines up the children and starts a new line when one doesn't fit.
     pub(in crate::settings) fn wrap(self) -> Wrap<'a, M> {
         Wrap {
             row: self,
+            columns: None,
             vertical_spacing: None,
             align_x: alignment::Horizontal::Left,
         }
@@ -109,6 +119,7 @@ impl<'a, M: 'a> From<Row<'a, M>> for Element<'a, M> {
 
 pub(in crate::settings) struct Wrap<'a, M> {
     row: Row<'a, M>,
+    columns: Option<usize>,
     vertical_spacing: Option<f32>,
     align_x: alignment::Horizontal,
 }
@@ -161,7 +172,7 @@ impl<M> Widget<M, Theme, Renderer> for Wrap<'_, M> {
     fn size(&self) -> Size<Length> {
         Size::new(self.row.width, self.row.height)
     }
-    /// iced's wrapping row layout, unchanged.
+    /// Wrap naturally or use the same cell constraints as iced's shrink-height grid.
     fn layout(
         &mut self,
         tree: &mut Tree,
@@ -173,10 +184,15 @@ impl<M> Widget<M, Theme, Renderer> for Wrap<'_, M> {
             .width(row.width)
             .height(row.height)
             .shrink(row.padding);
-        let child_limits = limits.loose();
         let spacing = row.spacing;
         let vertical_spacing = self.vertical_spacing.unwrap_or(spacing);
         let max_width = limits.max().width;
+        let child_limits = if let Some(columns) = self.columns {
+            let width = ((max_width - spacing * (columns - 1) as f32) / columns as f32).max(0.);
+            layout::Limits::new(Size::new(width, 0.), Size::new(width, limits.max().height))
+        } else {
+            limits.loose()
+        };
 
         let mut children: Vec<layout::Node> = Vec::new();
         let mut intrinsic_size = Size::ZERO;
@@ -205,7 +221,11 @@ impl<M> Widget<M, Theme, Renderer> for Wrap<'_, M> {
                 .as_widget_mut()
                 .layout(&mut tree.children[i], renderer, &child_limits);
             let child_size = node.size();
-            if x != 0.0 && x + child_size.width > max_width {
+            let new_line = match self.columns {
+                Some(columns) => i > 0 && i % columns == 0,
+                None => x != 0.0 && x + child_size.width > max_width,
+            };
+            if new_line {
                 intrinsic_size.width = intrinsic_size.width.max(x - spacing);
                 align_y(row_start..i, row_height, &mut children);
                 y += row_height + vertical_spacing;

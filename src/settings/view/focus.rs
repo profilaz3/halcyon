@@ -9,16 +9,26 @@ pub(super) use crate::control_focus::name_from_title;
 pub(in crate::settings) struct Toggler<'a> {
     toggler: cosmic::widget::Toggler<'a, Message>,
     value: bool,
+    name: Option<String>,
 }
 pub(in crate::settings) fn toggler<'a>(value: bool) -> Toggler<'a> {
     Toggler {
         toggler: cosmic::widget::toggler(value),
+        name: None,
         value,
     }
 }
 impl<'a> Toggler<'a> {
+    /// The visible label can be in a separate column alongside the switch.
+    pub(in crate::settings) fn name(self, name: impl Into<String>) -> Self {
+        Self {
+            name: Some(name.into()),
+            ..self
+        }
+    }
     pub(in crate::settings) fn label(self, label: &'static str) -> Self {
         Self {
+            name: Some(label.into()),
             toggler: self
                 .toggler
                 .label(label.to_owned())
@@ -52,7 +62,7 @@ impl<'a> Toggler<'a> {
 }
 impl<'a> From<Toggler<'a>> for Element<'a, Message> {
     fn from(toggler: Toggler<'a>) -> Self {
-        control(None, Some(toggler.value), toggler.toggler.into())
+        control(toggler.name, Some(toggler.value), toggler.toggler.into())
     }
 }
 
@@ -91,6 +101,6 @@ where
     cosmic::iced::widget::Slider<'a, T, Message, Theme>: Into<Element<'a, Message>>,
 {
     fn from(slider: Slider<'a, T>) -> Self {
-        control(None, None, slider.0.into())
+        crate::control_focus::settings_slider(slider.0.into())
     }
 }

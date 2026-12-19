@@ -11,18 +11,48 @@ pub(in crate::settings) fn completed_slider<'a>(
     content: Element<'a, Message>,
     complete: Message,
 ) -> Element<'a, Message> {
-    Element::new(Completion { content, complete })
+    Element::new(SliderKeys {
+        content,
+        complete: Some(complete),
+    })
 }
 
-struct Completion<'a> {
+/// Route arrows once at the page boundary. In Settings, pointing at
+/// a slider also permits arrow edits until something takes focus.
+pub(in crate::settings) fn route_arrows(content: Element<'_, Message>) -> Element<'_, Message> {
+    Element::new(SliderKeys {
+        content,
+        complete: None,
+    })
+}
+
+#[derive(Default)]
+struct Focused(bool);
+impl Operation for Focused {
+    fn traverse(&mut self, visit: &mut dyn FnMut(&mut dyn Operation)) {
+        if !self.0 {
+            visit(self);
+        }
+    }
+    fn focusable(
+        &mut self,
+        _: Option<&cosmic::widget::Id>,
+        _: Rectangle,
+        state: &mut dyn cosmic::iced::advanced::widget::operation::Focusable,
+    ) {
+        self.0 |= state.is_focused();
+    }
+}
+
+struct SliderKeys<'a> {
     content: Element<'a, Message>,
-    complete: Message,
+    complete: Option<Message>,
 }
 #[derive(Default)]
 struct State {
     key: Option<keyboard::key::Physical>,
 }
-impl Widget<Message, Theme, Renderer> for Completion<'_> {
+impl Widget<Message, Theme, Renderer> for SliderKeys<'_> {
     fn tag(&self) -> tree::Tag {
         tree::Tag::of::<State>()
     }
@@ -83,6 +113,38 @@ impl Widget<Message, Theme, Renderer> for Completion<'_> {
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
+        use keyboard::key::Named::{ArrowDown, ArrowLeft, ArrowRight, ArrowUp};
+        let arrow = match event {
+            Event::Keyboard(keyboard::Event::KeyPressed {
+                key: keyboard::Key::Named(ArrowUp | ArrowDown | ArrowLeft | ArrowRight),
+                physical_key,
+                ..
+            }) => Some(*physical_key),
+            _ => None,
+        };
+        let Some(complete) = &self.complete else {
+            let mut cursor = cursor;
+            let child = self.content.as_widget_mut();
+            if arrow.is_some() && cursor.position().is_some() {
+                let mut focus = Focused::default();
+                child.operate(&mut tree.children[0], layout, renderer, &mut focus);
+                if focus.0 {
+                    // The focused control supplies its own keyboard target.
+                    cursor = mouse::Cursor::Unavailable;
+                }
+            }
+            child.update(
+                &mut tree.children[0],
+                event,
+                layout,
+                cursor,
+                renderer,
+                clipboard,
+                shell,
+                viewport,
+            );
+            return;
+        };
         let mut messages = Vec::new();
         let mut child = Shell::new(&mut messages);
         self.content.as_widget_mut().update(
@@ -99,32 +161,20 @@ impl Widget<Message, Theme, Renderer> for Completion<'_> {
         shell.merge(child, |message| message);
         let state = tree.state.downcast_mut::<State>();
         match event {
-            Event::Keyboard(keyboard::Event::KeyPressed {
-                key:
-                    keyboard::Key::Named(
-                        keyboard::key::Named::ArrowUp
-                        | keyboard::key::Named::ArrowDown
-                        | keyboard::key::Named::ArrowLeft
-                        | keyboard::key::Named::ArrowRight,
-                    ),
-                physical_key,
-                ..
-            }) if changed => {
-                state.key = Some(*physical_key);
-            }
+            _ if changed && arrow.is_some() => state.key = arrow,
             Event::Keyboard(keyboard::Event::KeyReleased { physical_key, .. })
                 if state.key == Some(*physical_key) =>
             {
                 state.key = None;
-                shell.publish(self.complete.clone());
+                shell.publish(complete.clone());
             }
             Event::Window(window::Event::Unfocused) if state.key.take().is_some() => {
-                shell.publish(self.complete.clone());
+                shell.publish(complete.clone());
             }
             // Ctrl+wheel is a discrete native slider edit, with no pointer release.
             Event::Mouse(mouse::Event::WheelScrolled { .. }) if changed => {
                 state.key = None;
-                shell.publish(self.complete.clone());
+                shell.publish(complete.clone());
             }
             _ => {}
         }

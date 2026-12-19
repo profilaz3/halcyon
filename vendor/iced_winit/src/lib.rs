@@ -188,12 +188,6 @@ where
         system_theme: Option<oneshot::Sender<theme::Mode>>,
         control_sender: mpsc::UnboundedSender<Control>,
 
-        #[cfg(feature = "a11y")]
-        adapters: std::collections::HashMap<
-            window::Id,
-            (u64, iced_accessibility::accesskit_winit::Adapter),
-        >,
-
         #[cfg(target_arch = "wasm32")]
         is_booted: std::rc::Rc<std::cell::RefCell<bool>>,
         #[cfg(target_arch = "wasm32")]
@@ -215,9 +209,6 @@ where
         control_sender: control_sender.clone(),
         error: None,
         system_theme: Some(system_theme_sender),
-
-        #[cfg(feature = "a11y")]
-        adapters: Default::default(),
 
         #[cfg(target_arch = "wasm32")]
         canvas: None,
@@ -372,6 +363,10 @@ where
             if let Some(event) = event {
                 self.sender.start_send(event).expect("Send event");
             }
+            // Forward control messages through the same queue. Never
+            // recursively poll the application here. An accessibility
+            // action can close the last window, leaving an outer poll
+            // with an already completed future.
             loop {
                 let poll = self.instance.as_mut().poll(&mut self.context);
 
@@ -502,40 +497,39 @@ where
                                     dyn winit::window::Window + 'static,
                                 > = Arc::from(window);
                                 #[cfg(feature = "a11y")]
-                                self.init_adapter(
+                                let adapter = a11y::WindowAdapter::new(
                                     event_loop,
                                     id,
-                                    window.clone(),
+                                    window.as_ref(),
+                                    self.control_sender.clone(),
                                 );
 
-                                self.process_event(
-                                    event_loop,
-                                    Some(Event::WindowCreated {
+                                self.sender
+                                    .start_send(Event::WindowCreated {
                                         id,
                                         window,
                                         exit_on_close_request,
                                         make_visible: visible,
                                         on_open,
                                         resize_border,
-                                    }),
-                                );
+                                    })
+                                    .expect("Send event");
                                 #[cfg(feature = "a11y")]
-                                self.process_event(
-                                    event_loop,
-                                    Some(Event::A11yAdapter(id)),
-                                );
+                                self.sender
+                                    .start_send(Event::A11yAdapter(id, adapter))
+                                    .expect("Send event");
                             }
                             Control::Exit => {
-                                self.process_event(
-                                    event_loop,
-                                    Some(Event::Exit),
-                                );
-                                event_loop.exit();
-                                break;
+                                // Let run_instance drop its interfaces and
+                                // signal completion via Poll::Ready below.
+                                self.sender
+                                    .start_send(Event::Exit)
+                                    .expect("Send event");
                             }
                             Control::Crash(error) => {
                                 self.error = Some(error);
                                 event_loop.exit();
+                                break;
                             }
                             Control::SetAutomaticWindowTabbing(_enabled) => {
                                 #[cfg(target_os = "macos")]
@@ -552,17 +546,15 @@ where
                             }
                             #[cfg(feature = "a11y")]
                             Control::Accessibility(id, event) => {
-                                self.process_event(
-                                    event_loop,
-                                    Some(Event::Accessibility(id, event)),
-                                );
+                                self.sender
+                                    .start_send(Event::Accessibility(id, event))
+                                    .expect("Send event");
                             }
                             #[cfg(feature = "a11y")]
-                            Control::AccessibilityEnabled(event) => {
-                                self.process_event(
-                                    event_loop,
-                                    Some(Event::AccessibilityEnabled(event)),
-                                );
+                            Control::RefreshAccessibility(id) => {
+                                self.sender
+                                    .start_send(Event::RefreshAccessibility(id))
+                                    .expect("Send event");
                             }
                             Control::PlatformSpecific(e) => {
                                 self.sender
@@ -614,16 +606,16 @@ where
                             }
                             #[cfg(feature = "a11y")]
                             Control::InitAdapter(id, window) => {
-                                self.init_adapter(event_loop, id, window);
-
-                                self.process_event(
+                                let adapter = a11y::WindowAdapter::new(
                                     event_loop,
-                                    Some(Event::A11yAdapter(id)),
+                                    id,
+                                    window.as_ref(),
+                                    self.control_sender.clone(),
                                 );
-                            }
-                            #[cfg(feature = "a11y")]
-                            Control::Cleanup(id) => {
-                                _ = self.adapters.remove(&id);
+
+                                self.sender
+                                    .start_send(Event::A11yAdapter(id, adapter))
+                                    .expect("Send event");
                             }
                         },
                         _ => {
@@ -638,49 +630,6 @@ where
             }
         }
 
-        #[cfg(feature = "a11y")]
-        fn init_adapter(
-            &mut self,
-            event_loop: &(dyn winit::event_loop::ActiveEventLoop + 'static),
-            id: core::window::Id,
-            window: Arc<dyn winit::window::Window + 'static>,
-        ) {
-            use crate::a11y::*;
-            use iced_accessibility::accesskit::{
-                ActivationHandler, Node, NodeId, Role, Tree, TreeUpdate,
-            };
-            use iced_accessibility::accesskit_winit::Adapter;
-
-            let node_id = iced_runtime::core::id::window_node_id();
-
-            let activation_handler = WinitActivationHandler {
-                proxy: self.control_sender.clone(),
-                title: String::new(),
-            };
-
-            let action_handler = WinitActionHandler {
-                id,
-                proxy: self.control_sender.clone(),
-            };
-
-            let deactivation_handler = WinitDeactivationHandler {
-                proxy: self.control_sender.clone(),
-            };
-
-            _ = self.adapters.insert(
-                id,
-                (
-                    node_id,
-                    Adapter::with_direct_handlers(
-                        event_loop,
-                        window.as_ref(),
-                        activation_handler,
-                        action_handler,
-                        deactivation_handler,
-                    ),
-                ),
-            );
-        }
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -711,9 +660,9 @@ enum Event<Message: 'static> {
     #[cfg(feature = "a11y")]
     Accessibility(window::Id, iced_accessibility::accesskit::ActionRequest),
     #[cfg(feature = "a11y")]
-    AccessibilityEnabled(bool),
+    RefreshAccessibility(window::Id),
     #[cfg(feature = "a11y")]
-    A11yAdapter(window::Id),
+    A11yAdapter(window::Id, a11y::WindowAdapter),
     Winit(winit::window::WindowId, winit::event::WindowEvent),
     AboutToWait,
     UserEvent(Action<Message>),
@@ -726,8 +675,6 @@ enum Control {
     ChangeFlow(winit::event_loop::ControlFlow),
     Exit,
     Crash(Error),
-    #[cfg(feature = "a11y")]
-    Cleanup(window::Id),
     CreateWindow {
         id: window::Id,
         settings: window::Settings,
@@ -741,7 +688,7 @@ enum Control {
     #[cfg(feature = "a11y")]
     Accessibility(window::Id, iced_accessibility::accesskit::ActionRequest),
     #[cfg(feature = "a11y")]
-    AccessibilityEnabled(bool),
+    RefreshAccessibility(window::Id),
     #[cfg(feature = "a11y")]
     InitAdapter(window::Id, Arc<dyn winit::window::Window>),
     PlatformSpecific(crate::platform_specific::Event),
@@ -804,8 +751,6 @@ async fn run_instance<P>(
     > = None;
     let mut dnd_surface_id: Option<window::Id> = None;
 
-    #[cfg(feature = "a11y")]
-    let mut a11y_enabled = false;
 
     #[cfg(all(feature = "linux-theme-detection", target_os = "linux"))]
     let mut system_theme = {
@@ -1223,6 +1168,17 @@ async fn run_instance<P>(
                     },
                     cursor,
                 );
+                #[cfg(feature = "a11y")]
+                if let Some(adapter) = &mut window.accessibility {
+                    adapter.draw(
+                        interface,
+                        &window.renderer,
+                        cursor,
+                        &window.state.title,
+                        window.state.logical_size(),
+                        window.state.scale_factor(),
+                    );
+                }
                 platform_specific_handler
                     .update_subsurfaces(id, window.raw.rwh_06_window_handle());
                 draw_span.finish();
@@ -1322,6 +1278,10 @@ async fn run_instance<P>(
                 else {
                     continue;
                 };
+                #[cfg(feature = "a11y")]
+                if let Some(adapter) = &mut window.accessibility {
+                    adapter.process_event(window.raw.as_ref(), &event);
+                }
                 // Initiates a drag resize window state when found.
                 if let Some(func) = window.drag_resize_window_func.as_mut() {
                     if func(window.raw.as_ref(), &event) {
@@ -1620,18 +1580,38 @@ async fn run_instance<P>(
                 };
             }
             #[cfg(feature = "a11y")]
-            Event::Accessibility(id, action_request) => {
-                match action_request.action {
-                    iced_accessibility::accesskit::Action::Focus => {
-                        // TODO send a command for this
-                    }
-                    _ => {}
+            Event::Accessibility(id, mut request) => {
+                let Some(window) = window_manager.get_mut(id) else {
+                    continue;
+                };
+                let Some(adapter) = &window.accessibility else {
+                    continue;
+                };
+                if let Some(ui) = user_interfaces.get_mut(&id)
+                    && a11y::handle_action(
+                        adapter,
+                        &mut request,
+                        ui,
+                        &mut window.renderer,
+                        &mut clipboard,
+                        &mut messages,
+                    )
+                {
+                    // Notify subscriptions after delivery. In particular, the
+                    // application can reveal the focus within nested panes.
+                    runtime.broadcast(subscription::Event::Interaction {
+                        window: id,
+                        event: conversion::a11y(request),
+                        status: core::event::Status::Captured,
+                    });
+                    window.raw.request_redraw();
                 }
-                events.push((Some(id), conversion::a11y(action_request)));
             }
             #[cfg(feature = "a11y")]
-            Event::AccessibilityEnabled(enabled) => {
-                a11y_enabled = enabled;
+            Event::RefreshAccessibility(id) => {
+                if let Some(window) = window_manager.get_mut(id) {
+                    window.raw.request_redraw();
+                }
             }
             Event::PlatformSpecific(e) => {
                 crate::platform_specific::handle_event(
@@ -1879,9 +1859,11 @@ async fn run_instance<P>(
                 }
             }
             #[cfg(feature = "a11y")]
-            Event::A11yAdapter(window_id) => {
+            Event::A11yAdapter(window_id, adapter) => {
                 if let Some(window) = window_manager.get_mut(window_id) {
+                    window.accessibility = Some(adapter);
                     window.state.set_a11y_ready(true);
+                    window.raw.request_redraw();
                 }
             }
             _ => {}
@@ -2121,10 +2103,6 @@ where
             window::Action::Close(id) => {
                 let _ = ui_caches.remove(&id);
                 let _ = interfaces.remove(&id);
-                #[cfg(feature = "a11y")]
-                {
-                    _ = control_sender.start_send(Control::Cleanup(id)).ok();
-                }
                 let proxy = clipboard.proxy();
                 #[cfg(all(feature = "cctk", target_os = "linux"))]
                 platform_specific

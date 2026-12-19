@@ -1632,9 +1632,6 @@ fn is_private_use(c: char) -> bool {
 pub(crate) fn a11y(
     event: iced_accessibility::accesskit::ActionRequest,
 ) -> Event {
-    // TODO include newly added target tree
-    let id = iced_runtime::core::id::Id::from(
-        u128::from(event.target_node.0) as u64
-    );
+    let id = iced_runtime::core::id::Id::from(event.target_node.0);
     Event::A11y(id, event)
 }

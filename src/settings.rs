@@ -779,6 +779,7 @@ pub enum Message {
     Updates(updates::Message),
     Support(support::Message),
     KeyboardFocus(bool),
+    RevealFocus,
     Fullscreen,
     ShareUsage(bool),
     UsageSaved(Result<bool, String>),
@@ -1894,6 +1895,9 @@ impl cosmic::Application for Settings {
                 use cosmic::iced::{Event, keyboard};
                 match event {
                     Event::Window(window::Event::Focused) => Some(Message::RefreshInstallation),
+                    Event::A11y(..) if status == cosmic::iced::event::Status::Captured => {
+                        Some(Message::RevealFocus)
+                    }
                     Event::Keyboard(keyboard::Event::KeyPressed {
                         key: keyboard::Key::Named(keyboard::key::Named::Tab),
                         modifiers,
@@ -2285,14 +2289,38 @@ impl cosmic::Application for Settings {
             .sharp_corners(core.window.sharp_corners)
             .on_drag(control(WindowControl::Drag))
             .on_right_click(control(WindowControl::Menu))
-            .on_double_click(control(WindowControl::Maximize))
-            .on_close(control(WindowControl::Close));
-        if cosmic::config::show_maximize() {
-            header = header.on_maximize(control(WindowControl::Maximize));
-        }
+            .on_double_click(control(WindowControl::Maximize));
+        // The stock titlebar buttons have icons but no accessible names.
+        // Keep COSMIC's order, sizing, styling and visibility preferences.
+        let action = |icon: &'static str, name: &'static str, command| {
+            cosmic::widget::button::icon(cosmic::widget::icon::from_name(icon))
+                .name(name)
+                .padding(8)
+                .class(cosmic::theme::Button::HeaderBar)
+                .selected(focused)
+                .icon_size(16)
+                .on_press(control(command))
+        };
         if cosmic::config::show_minimize() {
-            header = header.on_minimize(control(WindowControl::Minimize));
+            header = header.end(action(
+                "window-minimize-symbolic",
+                "Minimize",
+                WindowControl::Minimize,
+            ));
         }
+        if cosmic::config::show_maximize() {
+            let (icon, name) = if maximized {
+                ("window-restore-symbolic", "Restore window")
+            } else {
+                ("window-maximize-symbolic", "Maximize")
+            };
+            header = header.end(action(icon, name, WindowControl::Maximize));
+        }
+        let header = header.end(action(
+            "window-close-symbolic",
+            "Close window",
+            WindowControl::Close,
+        ));
         let page = shortcuts::recording_view(
             self.settings_view(),
             self.page == Page::DesktopShortcuts && self.shortcuts.recording(),
@@ -2466,6 +2494,7 @@ impl cosmic::Application for Settings {
                 | Message::RevealSearch(_)
                 | Message::FocusSearch
                 | Message::KeyboardFocus(_)
+                | Message::RevealFocus
                 | Message::ToggleHelp(_)
                 | Message::ToggleSection(_)
                 | Message::Explain(_)
@@ -2948,6 +2977,11 @@ impl Settings {
             Message::FinishSetupTo(page) => return self.update(Message::FinishSetupTo(page)),
             Message::Updates(message) => return self.update_updates(message),
             Message::Support(message) => return self.update_support(message),
+            Message::RevealFocus => {
+                return cosmic::iced::runtime::task::effect(cosmic::iced::runtime::Action::widget(
+                    navigation::FocusReveal::default(),
+                ));
+            }
             Message::KeyboardFocus(backwards) => {
                 let focus = navigation::keyboard_focus(backwards);
                 // The stage clock shows its resize handle while it has focus.
@@ -6111,6 +6145,7 @@ fn checkpoint_message(message: &Message) -> bool {
             | Message::Rain(rain::Edit::Draft(_) | rain::Edit::Lifecycle(_))
             | Message::Support(..)
             | Message::KeyboardFocus(..)
+            | Message::RevealFocus
             | Message::Fullscreen
             | Message::AppSettingsPage(..)
             | Message::ToggleScene

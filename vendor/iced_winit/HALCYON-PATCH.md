@@ -1,0 +1,28 @@
+# Halcyon's iced window runtime patch
+
+This is the MIT-licensed `winit/` directory and `LICENSE` from the
+[locked iced revision](https://github.com/profilaz3/iced/tree/22c073b9e305d1d4738fd21547763cfcdf852b74/winit).
+The manifest expands the workspace metadata, lints and dependency pins.
+The two root Cargo patches keep iced and libcosmic on the same runtime.
+Commit `0050a690c` contains the baseline before source edits.
+
+The change in `src/a11y.rs`, `src/lib.rs`, `src/window.rs` and
+`src/conversion.rs` connects the existing AccessKit adapter to the actual
+window. See [ADR 0026](../../docs/adr/0026-window-accessibility.md).
+
+- Keep the adapter with the window so closing a layer also drops its tree.
+- Queue window creation, accessibility events and exit in order. Closing
+  the last window from an AT-SPI action can finish the application.
+  Reentering its event loop used to poll the completed future and panic.
+- On activation, request a frame. Only an active adapter walks the layout.
+  Give each named control a stable identity across refreshes. Include
+  the current focus, display scale and nested scroll translations.
+- Resolve actions against the current tree, check for a matching focus
+  target and use its normal keyboard action. The locked COSMIC button
+  consumes a broadcast click without checking the requested node ID.
+  Let subscriptions reveal the target after the action.
+
+Remove this patch once a pinned toolkit update passes the isolated
+[setup walkthrough](../../scripts/native/setup-accessibility.py) and an
+Orca check of focus, actions, scrolling and idle behavior. Retain the
+separate image atlas patch until it has landed upstream too.

@@ -151,10 +151,7 @@ impl Settings {
         };
         // A flat grid keeps button state and focus when the window crosses
         // from three columns to five.
-        let chooser = cosmic::iced::widget::Grid::with_children(tiles)
-            .columns(per_row)
-            .height(Length::Shrink)
-            .spacing(8);
+        let chooser = row::with_children(tiles).spacing(8).grid(per_row);
         let scopes = segmented(
             Target::ALL
                 .into_iter()
@@ -456,6 +453,7 @@ impl Settings {
                 slider(range, current, move |v| {
                     Message::MaterialValue(opacity, if opacity { 100 - v } else { v })
                 })
+                .name(title)
                 .on_release(Message::MaterialSave)
                 .width(Length::Fill)
                 .apply(|v| completed_slider(v.into(), Message::MaterialSave)),

@@ -704,6 +704,10 @@ impl Settings {
         cosmic::theme::active().cosmic().accent_text_color().into()
     }
     pub(super) fn settings_view(&self) -> Element<'_, Message> {
+        slider_completion::route_arrows(self.settings_content())
+    }
+
+    fn settings_content(&self) -> Element<'_, Message> {
         // Setup and recovery explain every step in full.
         explain::begin(explain::Frame {
             show: self.config.show_explanations
