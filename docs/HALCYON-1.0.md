@@ -1,8 +1,57 @@
-# Halcyon 1.0
+# Halcyon V1 release tracker
 
 Someone should be able to try a desktop, make it theirs and get back to it
-after an update or a change of monitor. Make those three tasks the release
-test. Keep new widget types and effects on the existing backlog.
+after an update or a change of monitor. The other test is daily use. Can
+someone glance at an activity, act on it and get back to work without
+losing their place?
+
+## Working agreement
+
+**First and between features, check free space.** Remove obsolete Halcyon
+build outputs, duplicate test fixtures and disposable caches. Reuse one
+current build cache. Keep source, local edits, personal files, active jobs,
+signing material, release evidence and anything needed to continue. Record
+the space recovered below. Never purge a user's setup.
+
+Use this file for handoffs. Work down the list. For each item, check what
+already exists, build the shortest useful interaction, inspect real small
+and wide renders, try failure and recovery, refine, then record evidence.
+Mark **Reviewed** only after the interaction works and scores at least 9/10
+for clarity, appearance and control. **Ready** also needs the relevant
+hardware or desktop checks. Keep unverified claims visible.
+
+## V1 scope, agreed 19 December
+
+| ID | Goal and acceptance check | Status |
+| --- | --- | --- |
+| 00 | Reclaim disk space before building. Record initial and final free space and repeat the check between features. | Next |
+| 01 | **Activity Island**. Keep a quiet glance in the panel. Hover for a forgiving peek, click for a roomy view that stays open. Fit content to the display, keep controls steady as the view grows, and return home in one step. Test diagonal pointer travel, interrupted animations, keyboard, reduced motion and both panel hosts. | Planned |
+| 02 | **Widget stacks**. Drop one widget onto another to share a slot. Show a position indicator, cycle by wheel or keyboard and separate without losing settings. Optional automatic selection can surface Music when playback starts. Manual choices win. | Planned |
+| 03 | **Live Activities**. Discover real progress from existing notifications, launcher signals, transfers and suitable local sources. Deduplicate, show running, finished and failed work, link back where possible and respect privacy. No required developer integration or new public API. | Planned |
+| 04 | **Dock**. Give grouped windows a usable chooser with previews where available, keyboard switching, relevant actions, transfer progress and theme-aware running marks. Magnification follows the pointer smoothly and settles at idle. | Planned |
+| 05 | **Audio Mixer**. Control app volumes, mute, microphone and output from one card. Handle unplugging, inactive streams and unavailable audio without moving the wrong slider. | Planned |
+| 06 | **Storage**. Show mounted disks, free space and large folders on demand. Let people inspect candidates safely before any cleanup. Never scan continuously or remove personal data automatically. | Planned |
+| 07 | **GitHub**. A separate widget for contributions, repositories, pull requests and checks. Make the next action obvious. Handle offline, rate limits and private access. Keep Projects and its local editor, terminal and resume actions until a replacement preserves those workflows and old setups. | Planned |
+| 08 | **Network**. Show upload and download history, interface and connection quality. Make any active latency probe explicit. Label gaps and the period covered by traffic totals. | Planned |
+| 09 | **Clipboard**. Opt-in, local recent text, links and images with copy, remove, pause and clear. Exclude sensitive formats, bound retention and hide previews while locked. Explain unsupported sessions. | Planned |
+| 10 | **Countdown**. Choose a dated event, see remaining time and a clear ending. Handle local dates, time changes and editing. Avoid a per-second timer for distant dates. | Planned |
+| 11 | **Habits**. Check off today's small list, see a readable streak and undo a mistaken tap. Keep history local and handle midnight and missed days. | Planned |
+| 12 | **Living themes**. Extend existing album light, glass and schedules with optional wallpaper accents, evening warmth, subtle pointer highlights and coordinated displays. Preserve contrast, manual choices and a quiet idle desktop. | Planned |
+| 13 | **Workspace identities**. Associate a layout and look with a workspace. Switch without overwriting the previous setup, recover on reconnect and provide a simple off switch. Test Work, Personal and a widget-free Gaming space. | Planned |
+| 14 | **Release check**. Repeat setup, recovery and upgrade checks below. Verify hidden widgets stop work, accessibility, performance, compatibility and package builds. Record outstanding issues before recommending release. | Planned |
+
+World Clock and Photo Frame are out of scope. Do not replace saved Projects
+widgets or require anyone to install a Halcyon integration for progress.
+
+## Decisions and evidence
+
+- **Existing setups.** Add optional features with conservative defaults.
+  Store personal selections locally and keep secrets, private content and
+  machine-specific state out of shared themes. Reusing a widget's identity
+  for another purpose would break saved layouts. Test old and partial files.
+- **Baseline.** The built-in System monitor and new builder designs group
+  CPU, Memory, Disk and GPU above Network and Uptime. Existing orders remain
+  intact. See `5b76a4f6d` and the setup work below.
 
 ## What we learned from 0.9.0
 
