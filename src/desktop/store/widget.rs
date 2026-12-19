@@ -297,6 +297,9 @@ pub static FIELDS: &[WidgetField] = &fields![
     "/clipboard/enabled", "Clipboard", Layout, boolean;
     "/countdown/enabled", "Countdown", Layout, boolean;
     "/habits/enabled", "Habits", Layout, boolean;
+    "/briefing/enabled", "Daily Briefing", Layout, boolean;
+    "/quick_launch/enabled", "Quick Launch", Layout, boolean;
+    "/scratchpad/enabled", "Scratchpad", Layout, boolean;
     "/widget_positions/music", "Music position", Layout, position;
     "/widget_positions/notes", "Notes position", Layout, position;
     "/widget_positions/focus", "Focus position", Layout, position;
@@ -312,6 +315,9 @@ pub static FIELDS: &[WidgetField] = &fields![
     "/widget_positions/clipboard", "Clipboard position", Layout, position;
     "/widget_positions/countdown", "Countdown position", Layout, position;
     "/widget_positions/habits", "Habits position", Layout, position;
+    "/widget_positions/briefing", "Daily Briefing position", Layout, position;
+    "/widget_positions/quick_launch", "Quick Launch position", Layout, position;
+    "/widget_positions/scratchpad", "Scratchpad position", Layout, position;
     "/widget_sizes/clock", "Clock size", Layout, size;
     "/widget_sizes/weather", "Weather size", Layout, size;
     "/widget_sizes/calendar", "Calendar size", Layout, size;
@@ -333,6 +339,9 @@ pub static FIELDS: &[WidgetField] = &fields![
     "/widget_sizes/clipboard", "Clipboard size", Layout, size;
     "/widget_sizes/countdown", "Countdown size", Layout, size;
     "/widget_sizes/habits", "Habits size", Layout, size;
+    "/widget_sizes/briefing", "Daily Briefing size", Layout, size;
+    "/widget_sizes/quick_launch", "Quick Launch size", Layout, size;
+    "/widget_sizes/scratchpad", "Scratchpad size", Layout, size;
 ];
 
 // Local preferences participate in transactions and Undo but are never
@@ -352,6 +361,10 @@ pub static LOCAL_FIELDS: &[WidgetField] = &fields![
     "/clipboard/capture", "Clipboard history", Style, boolean;
     "/github/repository", "GitHub repository", Style, crate::widgets::github::valid;
     "/countdown/event", "Countdown event", Style, crate::widgets::countdown::valid;
+    "/quick_launch/items", "Quick Launch targets", Style, crate::widgets::desk::valid;
+    "/quick_launch/show_labels", "Quick Launch labels", Style, boolean;
+    "/scratchpad/show_preview", "Scratchpad previews", Style, boolean;
+    "/briefing/show_agenda", "Daily Briefing agenda", Style, boolean;
     "/habits/items", "Habits", Style, crate::widgets::habits::valid;
     "/clipboard/show_preview", "Clipboard · Show previews", Style, boolean;
     "/countdown/show_progress", "Countdown · Progress bar", Style, boolean;
@@ -475,8 +488,17 @@ pub static LOCAL_FIELDS: &[WidgetField] = &fields![
     "/widget_monitors/countdown/hide_disconnected", "Disconnected widget", Layout, boolean;
     "/monitor_layouts/countdown", "Display layout", Layout, monitor_layout;
     "/widget_monitors/habits/display", "Widget display", Layout, |v| v.is_null() || v.as_str().is_some_and(crate::displays::valid_name);
+    "/widget_monitors/briefing/display", "Widget display", Layout, |v| v.is_null() || v.as_str().is_some_and(crate::displays::valid_name);
+    "/widget_monitors/quick_launch/display", "Widget display", Layout, |v| v.is_null() || v.as_str().is_some_and(crate::displays::valid_name);
+    "/widget_monitors/scratchpad/display", "Widget display", Layout, |v| v.is_null() || v.as_str().is_some_and(crate::displays::valid_name);
     "/widget_monitors/habits/hide_disconnected", "Disconnected widget", Layout, boolean;
+    "/widget_monitors/briefing/hide_disconnected", "Disconnected widget", Layout, boolean;
+    "/widget_monitors/quick_launch/hide_disconnected", "Disconnected widget", Layout, boolean;
+    "/widget_monitors/scratchpad/hide_disconnected", "Disconnected widget", Layout, boolean;
     "/monitor_layouts/habits", "Display layout", Layout, monitor_layout;
+    "/monitor_layouts/briefing", "Display layout", Layout, monitor_layout;
+    "/monitor_layouts/quick_launch", "Display layout", Layout, monitor_layout;
+    "/monitor_layouts/scratchpad", "Display layout", Layout, monitor_layout;
     "/widget_display", "Widget display", Layout, |v| v.is_null() || v.as_str().is_some_and(crate::displays::valid_name);
     "/appearance/match_wallpaper", "Matching wallpaper", Style, boolean;
     "/appearance/match_cosmic_colors", "Follow COSMIC colors", Style, boolean;

@@ -1,6 +1,7 @@
-//! Editors for the seven personal tools. The preview is isolated from all
+//! Editors for the personal tools. The preview is isolated from all
 //! providers, even if a permission or a repository has already been saved.
 use super::*;
+mod launcher;
 use crate::settings::tools::{Message as Tool, personal::Edit};
 use crate::widgets::habits;
 use chrono::Local;
@@ -58,6 +59,19 @@ impl Settings {
             Widget::Github => sections.push(self.repository_form()),
             Widget::Countdown => sections.push(self.countdown_form()),
             Widget::Habits => sections.push(self.habits_form()),
+            Widget::QuickLaunch => sections.push(self.shortcut_form()),
+            Widget::Briefing => {
+                rows.push(label("See today's weather, your next appointments and your active countdown together. Uses the city, calendar and countdown you already set up.", 13., MUTED));
+                rows.push(actions(vec![
+                    button::standard("Weather").on_press(Message::Page(Page::Weather)).into(),
+                    button::standard("Calendar").on_press(Message::Page(Page::Calendar)).into(),
+                    button::standard("Countdown").on_press(Message::Page(Page::Countdown)).into(),
+                ]));
+            }
+            Widget::Scratchpad => rows.push(label(
+                "Drop a note, web link or picture here, or choose Paste on the desktop. Click an item to copy it. Keeps the last ten items in memory until you disable the widget or exit Halcyon.",
+                13., MUTED,
+            )),
             Widget::Clipboard => {
                 rows.push(group_row_state("Remember new copies",
                     "Keep up to 10 texts, links or PNG images in memory while this widget is visible. Hiding the widget or quitting erases them.",
@@ -84,6 +98,15 @@ impl Settings {
             }
             Widget::Countdown => {
                 "Count from the day you set the event. Dates follow your local time zone."
+            }
+            Widget::QuickLaunch => {
+                "Show a name below each shortcut. Hover over an icon to see its name."
+            }
+            Widget::Scratchpad => {
+                "Show text and thumbnails on the desktop. Turn off to show only item types. Scratchpad never listens for new copies."
+            }
+            Widget::Briefing => {
+                "Include upcoming events. Calendar privacy settings also apply here."
             }
             Widget::Habits => {
                 "Show consecutive days beside each habit. Missing today only ends the streak after midnight."

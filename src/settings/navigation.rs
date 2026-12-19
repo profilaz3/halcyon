@@ -976,6 +976,9 @@ const SEARCH: &[SearchHit] = &[
     hit(Page::Clipboard, "Clipboard", "copy paste history text links images privacy pause clear", false).names_page(),
     hit(Page::Countdown, "Countdown", "date event days remaining trip timer milestone", false).names_page(),
     hit(Page::Habits, "Habits", "habit tracker daily routine checklist streaks completion", false).names_page(),
+    hit(Page::Briefing, "Daily Briefing", "morning today agenda weather countdown reminders", false).names_page(),
+    hit(Page::QuickLaunch, "Quick Launch", "launch open apps shortcuts favorites files folder link bookmark", false).names_page(),
+    hit(Page::Scratchpad, "Scratchpad", "temporary snippets clipboard paste drop text links pictures", false).names_page(),
     hit(Page::Tiles, "Show last update", "data tiles last updated timestamp age", false)
         .at("tiles-show-updated"),
     hit(Page::Tiles, "Your tiles", "data tiles list remove", false).at("tiles-list"),
@@ -1016,6 +1019,9 @@ const SEARCH: &[SearchHit] = &[
     finish_hit(Page::Clipboard),
     finish_hit(Page::Countdown),
     finish_hit(Page::Habits),
+    finish_hit(Page::Briefing),
+    finish_hit(Page::QuickLaunch),
+    finish_hit(Page::Scratchpad),
     finish_hit(Page::Weather),
     hit(Page::Markets, "Data source", "public yahoo ECB exchange rates free no key provider", false),
     hit(Page::Markets, "Show on widget", "markets display options", false).at("markets-display"),
@@ -3082,6 +3088,9 @@ pub(super) fn widget_of(page: Page) -> Option<crate::drawer::Widget> {
         Page::Clipboard => Widget::Clipboard,
         Page::Countdown => Widget::Countdown,
         Page::Habits => Widget::Habits,
+        Page::Briefing => Widget::Briefing,
+        Page::QuickLaunch => Widget::QuickLaunch,
+        Page::Scratchpad => Widget::Scratchpad,
         _ => return None,
     })
 }
@@ -3109,6 +3118,9 @@ pub(super) fn widget_page(widget: crate::drawer::Widget) -> Page {
         Widget::Clipboard => Page::Clipboard,
         Widget::Countdown => Page::Countdown,
         Widget::Habits => Page::Habits,
+        Widget::Briefing => Page::Briefing,
+        Widget::QuickLaunch => Page::QuickLaunch,
+        Widget::Scratchpad => Page::Scratchpad,
     }
 }
 

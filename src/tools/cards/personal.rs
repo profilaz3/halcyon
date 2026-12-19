@@ -1,5 +1,6 @@
 //! Each card uses the same desktop renderer in Settings, with synthetic
 //! inputs and no actions connected. Layout thresholds use the inner viewport.
+mod desk;
 mod graphs;
 mod lists;
 mod readings;
@@ -19,7 +20,12 @@ type Card = Element<'static, Action>;
 pub(crate) fn sample(widget: Widget, config: &Config, size: [f32; 2]) -> Card {
     let mut config = config.clone();
     let state = samples::readings(widget, &mut config);
-    view(widget, &config, size, &state)
+    sample_view(widget, &config, size, &state)
+}
+
+fn sample_view(widget: Widget, config: &Config, size: [f32; 2], state: &State) -> Card {
+    let example = (widget == Widget::Briefing).then(crate::widgets::desk::Brief::example);
+    render(widget, config, size, state, example.as_ref())
 }
 
 pub(crate) fn view(
@@ -27,6 +33,25 @@ pub(crate) fn view(
     config: &Config,
     [width, height]: [f32; 2],
     state: &State,
+) -> Card {
+    render(widget, config, [width, height], state, None)
+}
+
+pub(crate) fn briefing(
+    config: &Config,
+    size: [f32; 2],
+    state: &State,
+    brief: &crate::widgets::desk::Brief,
+) -> Card {
+    render(Widget::Briefing, config, size, state, Some(brief))
+}
+
+fn render(
+    widget: Widget,
+    config: &Config,
+    [width, height]: [f32; 2],
+    state: &State,
+    brief: Option<&crate::widgets::desk::Brief>,
 ) -> Card {
     let _scope = crate::widget_style::scope(config);
     let p = config.palette();
@@ -46,9 +71,17 @@ pub(crate) fn view(
         Widget::Clipboard => pane.clipboard(),
         Widget::Countdown => pane.countdown(),
         Widget::Habits => pane.habits(),
+        Widget::QuickLaunch => pane.launcher(),
+        Widget::Scratchpad => pane.scratchpad(),
+        Widget::Briefing => pane.brief(brief.unwrap_or(&crate::widgets::desk::Brief::default())),
         _ => unreachable!("not a personal widget"),
     };
-    frame(body, config, height)
+    let frame = frame(body, config, height);
+    if widget == Widget::Scratchpad && !state.pad.history.private && state.pad.draft.is_none() {
+        desk::drop_area(frame)
+    } else {
+        frame
+    }
 }
 
 struct Pane<'a> {

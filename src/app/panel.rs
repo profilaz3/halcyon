@@ -492,6 +492,9 @@ impl Cards {
                     | Widget::Clipboard
                     | Widget::Countdown
                     | Widget::Habits
+                    | Widget::Briefing
+                    | Widget::QuickLaunch
+                    | Widget::Scratchpad
                     | Widget::Messages => {}
                 }
             }

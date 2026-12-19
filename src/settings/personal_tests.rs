@@ -54,6 +54,7 @@ fn personal_pages_open_off_and_every_option_is_reachable() {
                 ],
                 Widget::Habits => &["habit-name", "habit-save"],
                 Widget::Clipboard => &["clipboard-capture"],
+                Widget::QuickLaunch => &["launch-apps", "launch-folder", "launch-link"],
                 _ => &[],
             } {
                 native_reveal(&app, &mut ui, id);
@@ -166,4 +167,38 @@ fn personal_editors_validate_cancel_and_save_to_their_own_section() {
     assert_eq!(raw["notes"]["size"], "large");
     assert!(!raw.to_string().contains("bad.example"));
     assert!(!raw.to_string().contains("Train"));
+}
+
+#[test]
+fn launcher_validates_and_reorders_local_destinations() {
+    if isolated("settings::personal_tests::launcher_validates_and_reorders_local_destinations") {
+        return;
+    }
+    use tools::personal::launch::Input::*;
+    let mut app = fixture(Page::QuickLaunch);
+    for edit in [
+        Link,
+        Address("https://example.org".into()),
+        Label("Site".into()),
+        Save,
+    ] {
+        apply(&mut app, Edit::Launcher(edit));
+    }
+    let site = Config::load().quick_launch.items[0].clone();
+    for edit in [Link, Address("https://example.org/".into()), Save] {
+        apply(&mut app, Edit::Launcher(edit));
+    }
+    assert_eq!(app.tools.personal.problem.unwrap().0, Widget::QuickLaunch);
+    assert_eq!(Config::load().quick_launch.items, [site.clone()]);
+    for edit in [Cancel, FolderChosen(Ok(Some("/tmp/design".into()))), Save] {
+        apply(&mut app, Edit::Launcher(edit));
+    }
+    assert_eq!(Config::load().quick_launch.items.len(), 2);
+    apply(&mut app, Edit::Launcher(Move(site.clone(), false)));
+    assert_eq!(Config::load().quick_launch.items[1], site);
+    apply(&mut app, Edit::Launcher(Remove(site.clone())));
+    assert_eq!(Config::load().quick_launch.items[0].name, "design");
+    apply(&mut app, Edit::Launcher(Remove(site)));
+    assert_eq!(Config::load().quick_launch.items.len(), 1);
+    assert!(!Config::load().quick_launch.enabled);
 }

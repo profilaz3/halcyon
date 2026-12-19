@@ -647,7 +647,7 @@ impl<'de> Deserialize<'de> for Item {
 
 /// The edge menu's second group: every widget outside the right column.
 /// A customized menu keeps its own saved list.
-pub const ELSEWHERE: [Widget; 18] = [
+pub const ELSEWHERE: [Widget; 21] = [
     Widget::Calendar,
     Widget::Clock,
     Widget::Glance,
@@ -666,6 +666,9 @@ pub const ELSEWHERE: [Widget; 18] = [
     Widget::Clipboard,
     Widget::Countdown,
     Widget::Habits,
+    Widget::Briefing,
+    Widget::QuickLaunch,
+    Widget::Scratchpad,
 ];
 
 /// The built-in menu as a list: where a customized menu starts. `right` is

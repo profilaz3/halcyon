@@ -375,6 +375,9 @@ impl Cards {
                 Widget::Clipboard => 22,
                 Widget::Countdown => 23,
                 Widget::Habits => 24,
+                Widget::Briefing => 25,
+                Widget::QuickLaunch => 26,
+                Widget::Scratchpad => 27,
             }],
         )
     }
@@ -958,6 +961,7 @@ impl Cards {
             Widget::Github => self.config.github.repository.is_none(),
             Widget::Countdown => self.config.countdown.event.is_none(),
             Widget::Habits => self.config.habits.items.is_empty(),
+            Widget::QuickLaunch => self.config.quick_launch.items.is_empty(),
             Widget::Clipboard => !self.config.clipboard.capture,
             Widget::Folder => self.tools.folder.problem.is_some()
                 && self.config.folder.path.as_ref() == Some(&self.tools.folder.source),
@@ -2816,6 +2820,9 @@ impl Cards {
             | Widget::Clipboard
             | Widget::Countdown
             | Widget::Habits
+            | Widget::Briefing
+            | Widget::QuickLaunch
+            | Widget::Scratchpad
             | Widget::Messages => self.tool_card(widget),
         }
     }

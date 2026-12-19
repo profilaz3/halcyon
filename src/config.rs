@@ -131,6 +131,9 @@ pub struct Config {
     pub clipboard: crate::widgets::clipboard::Preferences,
     pub countdown: crate::widgets::countdown::Preferences,
     pub habits: crate::widgets::habits::Preferences,
+    pub briefing: crate::widgets::desk::Briefing,
+    pub quick_launch: crate::widgets::desk::QuickLaunch,
+    pub scratchpad: crate::widgets::desk::Scratchpad,
     /// The edge sidebar slides in and out; off, it appears and hides at
     /// once (Pop!_OS › Motion).
     pub sidebar_slide: bool,
@@ -219,6 +222,9 @@ impl Default for Config {
             clipboard: Default::default(),
             countdown: Default::default(),
             habits: Default::default(),
+            briefing: Default::default(),
+            quick_launch: Default::default(),
+            scratchpad: Default::default(),
             sidebar_slide: true,
             edge_menu: edge_menu::EdgeMenu::default(),
             settings_animations: true,
@@ -505,6 +511,9 @@ impl Config {
             Widget::Clipboard => return self.clipboard.enabled,
             Widget::Countdown => return self.countdown.enabled,
             Widget::Habits => return self.habits.enabled,
+            Widget::Briefing => return self.briefing.enabled,
+            Widget::QuickLaunch => return self.quick_launch.enabled,
+            Widget::Scratchpad => return self.scratchpad.enabled,
             _ => {}
         }
         self.enabled_widgets.iter().any(|key| key == widget.key())
@@ -2095,6 +2104,9 @@ impl RefreshIntervals {
             | Widget::Clipboard
             | Widget::Countdown
             | Widget::Habits
+            | Widget::Briefing
+            | Widget::QuickLaunch
+            | Widget::Scratchpad
             | Widget::Messages => self.clock,
         }
     }
@@ -2121,6 +2133,9 @@ impl RefreshIntervals {
             | Widget::Clipboard
             | Widget::Countdown
             | Widget::Habits
+            | Widget::Briefing
+            | Widget::QuickLaunch
+            | Widget::Scratchpad
             | Widget::Messages => (1, 60),
             Widget::Weather => (300, 10800),
             Widget::Calendar => (60, 3600),
@@ -2149,6 +2164,9 @@ impl RefreshIntervals {
             | Widget::Clipboard
             | Widget::Countdown
             | Widget::Habits
+            | Widget::Briefing
+            | Widget::QuickLaunch
+            | Widget::Scratchpad
             | Widget::Messages => &[1, 15, 30, 60],
         }
     }

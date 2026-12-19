@@ -53,6 +53,9 @@ fn description(widget: Widget) -> &'static str {
         Widget::Clipboard => "Recent copies, only with your permission",
         Widget::Countdown => "Time until a date you choose",
         Widget::Habits => "Daily checkmarks and streaks",
+        Widget::Briefing => "Weather, events and reminders",
+        Widget::QuickLaunch => "Favorite apps, folders and links",
+        Widget::Scratchpad => "Keep temporary text, links and images",
     }
 }
 impl Settings {

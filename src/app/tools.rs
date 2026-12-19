@@ -367,9 +367,17 @@ impl Cards {
             ),
             w if Widget::PERSONAL.contains(&w) => {
                 let session = self.tools.personal.session(w);
-                cards::personal::view(w, &self.config, size, &self.tools.personal)
-                    .map(move |a| session.map_or(Message::Preview, |id|
-                        Message::Personal((id, crate::widgets::runtime::Event::Click(a)))))
+                let card = if w == Widget::Briefing {
+                    let brief = self.daily_brief();
+                    cards::personal::briefing(&self.config, size, &self.tools.personal, &brief)
+                } else {
+                    cards::personal::view(w, &self.config, size, &self.tools.personal)
+                };
+                card.map(move |a| {
+                    session.map_or(Message::Preview, |id| {
+                        Message::Personal((id, crate::widgets::runtime::Event::Click(a)))
+                    })
+                })
             }
             _ => cards::focus(
                 &self.tools.focus,
@@ -621,6 +629,9 @@ impl Cards {
                 | Widget::Clipboard
                 | Widget::Countdown
                 | Widget::Habits
+                | Widget::Briefing
+                | Widget::QuickLaunch
+                | Widget::Scratchpad
                 | Widget::Messages
         ) && self.tool_shown(widget)
             && !self.layout_editor.active
@@ -671,6 +682,9 @@ impl Cards {
         let Some(widget) = self.interacting_tool.take() else {
             return Task::none();
         };
+        if widget == Widget::Scratchpad {
+            self.tools.personal.pad.draft = None;
+        }
         use cosmic::iced::advanced::widget::operation::{focusable, scoped};
         let id = self.surface_of(widget);
         Task::batch([

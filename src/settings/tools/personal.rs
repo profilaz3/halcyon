@@ -1,6 +1,7 @@
 //! Draft input stays local to the window. Enter and the action button
 //! validate and save the same value. Cancelling never overwrites a newer file.
 use super::Saved;
+pub mod launch;
 use crate::{
     config::Config,
     drawer::Widget,
@@ -10,6 +11,7 @@ use serde_json::json;
 
 #[derive(Clone)]
 pub enum Edit {
+    Launcher(launch::Input),
     Repo(String),
     Cli(bool),
     SaveRepo,
@@ -35,6 +37,7 @@ impl std::fmt::Debug for Edit {
 
 #[derive(Default)]
 pub struct Editor {
+    pub launcher: launch::Editor,
     pub name: String,
     pub editing: Option<u64>,
     pub removing: Option<u64>,
@@ -76,6 +79,7 @@ impl Editor {
     }
     pub fn committed(&mut self, w: Widget, key: &str) {
         match (w, key) {
+            (Widget::QuickLaunch, "items") => self.launcher.saved(),
             (Widget::Github, "repository") => {
                 self.repo = None;
                 self.cli = None;
@@ -180,6 +184,12 @@ impl Editor {
                     items.swap(index, dest);
                     return Ok(Some(Saved::Tool(Habits, "items", json!(items))));
                 }
+            }
+            Launcher(input) => {
+                return self
+                    .launcher
+                    .change(input, &c.quick_launch)
+                    .map_err(|why| (Widget::QuickLaunch, why));
             }
             Cancel(w) => match w {
                 Countdown => self.committed(w, "event"),

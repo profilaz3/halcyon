@@ -108,6 +108,9 @@ pub fn size(widget: Widget, config: &Config) -> [f32; 2] {
         Widget::Clipboard => [344., 236.],
         Widget::Countdown => [316., 188.],
         Widget::Habits => [320., 232.],
+        Widget::Briefing => [324., 208.],
+        Widget::QuickLaunch => [322., 206.],
+        Widget::Scratchpad => [322., 236.],
         Widget::Markets => [
             if !config.markets.show_chart && config.markets.symbols.len() == 1 { 280. } else { 360. },
             config.markets.height_limit().unwrap_or(420.),

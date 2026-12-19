@@ -1,6 +1,7 @@
 //! Start a feed only while its card has a visible place on this desktop.
 //! Settings uses the same renderers but never constructs a live session.
 use super::*;
+mod desk;
 use crate::widgets::{
     clipboard, habits, mixer, network,
     runtime::{Action, Event, Session},
@@ -115,6 +116,38 @@ impl Cards {
                     s.habits.history = history;
                 }
             }
+            Event::PadPrivate(value) if s.pad.history.private != value => {
+                s.pad.history.private = value;
+                s.pad.history.generation = s.pad.history.generation.wrapping_add(1);
+                s.pad.receiving = false;
+                s.pad.dropping = false;
+                s.pad.history.copied = None;
+                s.pad.draft = None;
+                if value && self.interacting_tool == Some(Widget::Scratchpad) {
+                    return self.leave_tool();
+                }
+            }
+            Event::PadSelection(ticket, status) => s.pad.history.status(ticket, status),
+            Event::PadClip(ticket, clip)
+                if ticket == s.pad.history.generation
+                    && s.pad.receiving
+                    && !s.pad.history.private =>
+            {
+                s.pad.receiving = false;
+                if let Some(clip) = clip {
+                    s.pad.history.push(clip);
+                    s.offsets.remove(&Widget::Scratchpad);
+                    s.pad.problem = None;
+                } else {
+                    s.pad.problem = Some("Try plain text, a link or a smaller image.");
+                }
+            }
+            Event::OpenFolder(item, exists) if self.config.quick_launch.items.contains(&item) => {
+                if exists && let crate::widgets::desk::Target::Folder { path } = item.target {
+                    return self.launch("xdg-open", vec![path.display().to_string()]);
+                }
+                s.launch_problem = Some("Folder unavailable");
+            }
             Event::Selection(ticket, status) => s.clips.status(ticket, status),
             Event::Private(value) if s.clips.private != value => {
                 s.clips.private = value;
@@ -144,6 +177,9 @@ impl Cards {
     fn personal_action(&mut self, session: Session, action: Action) -> Task<Message> {
         let s = &mut self.tools.personal;
         match action {
+            Action::Pad(edit) => return self.pad_action(session, edit),
+            Action::Launch(item) => return self.shortcut_action(session, item),
+            Action::Brief(action) => return self.brief_action(action),
             Action::Settings(w) => return self.handle_update(Message::WidgetSettings(w)),
             Action::Page(w, start) => {
                 s.offsets.insert(w, start);

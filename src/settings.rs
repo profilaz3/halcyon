@@ -109,6 +109,9 @@ pub enum Page {
     Clipboard,
     Countdown,
     Habits,
+    Briefing,
+    QuickLaunch,
+    Scratchpad,
     General,
     Desktop,
     /// The dock's editor. The panel's is the same page on the other bar.
@@ -168,7 +171,7 @@ impl Page {
     ];
     /// Pinned below the roots, at the bottom of the sidebar.
     const PINNED: Self = Self::Changes;
-    const ALL: [Self; 51] = [
+    const ALL: [Self; 54] = [
         Self::Home,
         Self::AppearanceMenu,
         Self::DesktopMenu,
@@ -198,6 +201,9 @@ impl Page {
         Self::Clipboard,
         Self::Countdown,
         Self::Habits,
+        Self::Briefing,
+        Self::QuickLaunch,
+        Self::Scratchpad,
         Self::General,
         Self::Desktop,
         Self::DesktopDock,
@@ -387,6 +393,9 @@ impl Page {
             Self::Clipboard => Some(Widget::Clipboard),
             Self::Countdown => Some(Widget::Countdown),
             Self::Habits => Some(Widget::Habits),
+            Self::Briefing => Some(Widget::Briefing),
+            Self::QuickLaunch => Some(Widget::QuickLaunch),
+            Self::Scratchpad => Some(Widget::Scratchpad),
             _ => None,
         }
     }
@@ -421,6 +430,9 @@ impl Page {
             Self::Clipboard => "clipboard",
             Self::Countdown => "countdown",
             Self::Habits => "habits",
+            Self::Briefing => "briefing",
+            Self::QuickLaunch => "quick_launch",
+            Self::Scratchpad => "scratchpad",
             Self::General => "general",
             Self::Desktop => "desktop",
             Self::DesktopDock => "desktop-dock",
@@ -476,6 +488,9 @@ impl Page {
             Self::Clipboard => "Clipboard",
             Self::Countdown => "Countdown",
             Self::Habits => "Habits",
+            Self::Briefing => "Daily Briefing",
+            Self::QuickLaunch => "Quick Launch",
+            Self::Scratchpad => "Scratchpad",
             Self::General => "App settings",
             Self::Desktop => "Desktop",
             Self::DesktopDock => "Dock",
@@ -621,6 +636,9 @@ impl Page {
             Self::Clipboard => "edit-paste-symbolic",
             Self::Countdown => "alarm-symbolic",
             Self::Habits => "emblem-ok-symbolic",
+            Self::Briefing => "view-calendar-day-symbolic",
+            Self::QuickLaunch => "view-app-grid-symbolic",
+            Self::Scratchpad => "edit-paste-symbolic",
             Self::General => "preferences-system-symbolic",
             Self::DesktopWallpaper => "preferences-desktop-wallpaper-symbolic",
             Self::WeatherEffects => "weather-showers-symbolic",

@@ -45,14 +45,18 @@ fn personal_cards_fit_their_minimum_standard_and_wide_viewports() {
             let mut c = config.clone();
             let state = samples::readings(w, &mut c);
             ui.size = Size::new(size[0], size[1]);
-            ui.capture(view(w, &c, size, &state), &cosmic::Theme::dark(), &key);
+            ui.capture(
+                sample_view(w, &c, size, &state),
+                &cosmic::Theme::dark(),
+                &key,
+            );
             captures.push((w, key, c, size, state));
         }
     }
     for (w, key, c, size, state) in captures {
         let _card = crate::widget_style::for_card(w);
         ui.size = Size::new(size[0], size[1]);
-        assert_fits(&mut ui, || view(w, &c, size, &state), &key);
+        assert_fits(&mut ui, || sample_view(w, &c, size, &state), &key);
     }
 }
 
@@ -66,11 +70,14 @@ fn personal_cards_have_real_targets_and_hide_sensitive_previews() {
         (Widget::Network, "network-probe"),
         (Widget::Clipboard, "clipboard-pause"),
         (Widget::Habits, "habit-1"),
+        (Widget::Briefing, "briefing-weather"),
+        (Widget::QuickLaunch, "quick_launch-0"),
+        (Widget::Scratchpad, "scratchpad-paste"),
     ] {
         let mut c = Config::default();
         let size = super::super::size(w, &c);
         let state = samples::readings(w, &mut c);
-        let render = || view(w, &c, size, &state);
+        let render = || sample_view(w, &c, size, &state);
         ui.size = Size::new(size[0], size[1]);
         let r = ui.bounds(render(), id);
         assert!(r.width >= 20. && r.height >= 18., "{id} target {r:?}");
@@ -263,6 +270,7 @@ fn each_setup_action_opens_the_right_editor_and_uses_a_bounded_hit_area() {
         Widget::Countdown,
         Widget::Clipboard,
         Widget::Habits,
+        Widget::QuickLaunch,
     ] {
         let config = Config::default();
         let size = crate::layout::minimum_size(w);

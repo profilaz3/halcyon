@@ -54,10 +54,10 @@ widgets or require anyone to install a Halcyon integration for progress.
 | ID | Goal and acceptance check | Status |
 | --- | --- | --- |
 | 15 | **Power in System Monitor**. Show battery state, watts and an estimate when hardware supplies enough information. Distinguish battery flow from wall consumption. Preserve saved orders. | Local checks passed |
-| 16 | **Daily Briefing**. Show the local day, weather, next calendar event and reminders using existing sources. Offer a useful next action when a source is missing. | Planned |
-| 17 | **Quick Launch**. Make a compact grid of the apps, folders and web links a person chooses. Open them without shell evaluation. | Planned |
-| 18 | **Scratchpad**. Catch temporary text, links and pictures. Make removing an item easy and keep private contents out of shared looks. | Planned |
-| 19 | **Assisted widget design**. Investigate Linux widget creators. Let installed coding assistants propose a bounded native widget, preview it, refine it and use the normal save path. No generated programs. | Research |
+| 16 | **Daily Briefing**. Show the local day, weather, next calendar event and reminders using existing sources. Offer a useful next action when a source is missing. | Local checks passed |
+| 17 | **Quick Launch**. Make a compact grid of the apps, folders and web links a person chooses. Open them without shell evaluation. | Local checks passed |
+| 18 | **Scratchpad**. Catch temporary text, links and pictures. Make removing an item easy and keep private contents out of shared looks. | Local checks passed |
+| 19 | **Assisted widget design**. Investigate Linux widget creators. Let installed coding assistants propose a bounded native widget, preview it, refine it and use the normal save path. No generated programs. | In progress |
 | 20 | **Adaptive Glass**. Let a card respond to the part of its wallpaper underneath it. Keep labels readable when dragging, resizing or changing pictures. | Planned |
 | 21 | **Visual editor**. Preview the actual arrangement, adjust card appearance, compare with the original and save or discard deliberately. Keep individual overrides and reusable looks. | Planned |
 | 22 | **Activity Island**. Act on completed downloads and screenshots, work with files in Shelf, join and manage calls, and expand music with artwork, progress and local lyrics. Preserve privacy and the original files. | Planned |
@@ -67,6 +67,14 @@ widgets or require anyone to install a Halcyon integration for progress.
 <summary>Feature decisions, test evidence and space recovered</summary>
 
 ## Decisions and evidence
+
+- **16–18, desktop tools.** 112 focused checks covered native rendering at
+  three sizes, settings, data visibility, stacks, input, late results,
+  private data and export boundaries. A disposable COSMIC session confirmed
+  a real clipboard offer reached Scratchpad only after Paste. Simulated
+  login state kept private items hidden before unlock. Quick Launch showed
+  eight shortcuts and Daily Briefing offered weather and calendar setup
+  beside an existing countdown. [Decision](adr/0029-power-and-personal-widgets.md).
 
 - **15, Power.** An optional reading in System Monitor and the widget
   builder. 62 focused checks passed. With the battery full this laptop

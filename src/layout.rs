@@ -155,6 +155,9 @@ pub fn minimum_size(widget: crate::drawer::Widget) -> Size {
         Clipboard => [280., 172.],
         Countdown => [260., 154.],
         Habits => [266., 158.],
+        Briefing => [286., 164.],
+        QuickLaunch => [246., 146.],
+        Scratchpad => [274., 176.],
     }
 }
 

@@ -30,9 +30,12 @@ pub enum Widget {
     Clipboard,
     Countdown,
     Habits,
+    Briefing,
+    QuickLaunch,
+    Scratchpad,
 }
 impl Widget {
-    pub const ALL: [Self; 21] = [
+    pub const ALL: [Self; 24] = [
         Self::Calendar,
         Self::Projects,
         Self::Devbox,
@@ -54,6 +57,9 @@ impl Widget {
         Self::Clipboard,
         Self::Countdown,
         Self::Habits,
+        Self::Briefing,
+        Self::QuickLaunch,
+        Self::Scratchpad,
     ];
     /// The widgets that existed before desktop tools; their surfaces share
     /// one geometry and are recreated together.
@@ -68,7 +74,7 @@ impl Widget {
     pub const CARDS: [Self; 4] = [Self::Calendar, Self::Projects, Self::Devbox, Self::Weather];
     /// Tools keep their visibility in their own config section (like Glance)
     /// and have a surface of their own while shown, placed freely.
-    pub const TOOLS: [Self; 15] = [
+    pub const TOOLS: [Self; 18] = [
         Self::Music,
         Self::Notes,
         Self::Focus,
@@ -84,10 +90,13 @@ impl Widget {
         Self::Clipboard,
         Self::Countdown,
         Self::Habits,
+        Self::Briefing,
+        Self::QuickLaunch,
+        Self::Scratchpad,
     ];
     /// Every widget past the daily ones, as Settings lists them under More
     /// widgets: on the Widgets page and in setup.
-    pub const MORE: [Self; 17] = [
+    pub const MORE: [Self; 20] = [
         Self::Devbox,
         Self::Projects,
         Self::Music,
@@ -105,8 +114,11 @@ impl Widget {
         Self::Clipboard,
         Self::Countdown,
         Self::Habits,
+        Self::Briefing,
+        Self::QuickLaunch,
+        Self::Scratchpad,
     ];
-    pub const PERSONAL: [Self; 7] = [
+    pub const PERSONAL: [Self; 10] = [
         Self::Mixer,
         Self::Storage,
         Self::Github,
@@ -114,6 +126,9 @@ impl Widget {
         Self::Clipboard,
         Self::Countdown,
         Self::Habits,
+        Self::Briefing,
+        Self::QuickLaunch,
+        Self::Scratchpad,
     ];
     pub fn is_tool(self) -> bool {
         Self::TOOLS.contains(&self)
@@ -146,6 +161,9 @@ impl Widget {
             Self::Clipboard => "clipboard",
             Self::Countdown => "countdown",
             Self::Habits => "habits",
+            Self::Briefing => "briefing",
+            Self::QuickLaunch => "quick_launch",
+            Self::Scratchpad => "scratchpad",
         }
     }
     pub fn title(self) -> &'static str {
@@ -171,6 +189,9 @@ impl Widget {
             Self::Clipboard => "Clipboard",
             Self::Countdown => "Countdown",
             Self::Habits => "Habits",
+            Self::Briefing => "Daily Briefing",
+            Self::QuickLaunch => "Quick Launch",
+            Self::Scratchpad => "Scratchpad",
         }
     }
     pub fn icon(self) -> &'static str {
@@ -196,6 +217,9 @@ impl Widget {
             Self::Clipboard => "edit-paste-symbolic",
             Self::Countdown => "alarm-symbolic",
             Self::Habits => "emblem-ok-symbolic",
+            Self::Briefing => "view-calendar-day-symbolic",
+            Self::QuickLaunch => "view-app-grid-symbolic",
+            Self::Scratchpad => "edit-paste-symbolic",
         }
     }
     pub fn parse(key: &str) -> Option<Self> {

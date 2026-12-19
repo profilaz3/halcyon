@@ -14,11 +14,44 @@ pub struct State {
     pub traffic: network::Traffic,
     pub clips: clipboard::History,
     pub habits: Days,
+    pub pad: Pad,
+    pub launch_problem: Option<&'static str>,
     pub offsets: BTreeMap<Widget, usize>,
     active: BTreeMap<Widget, u64>,
     capture: bool,
     chart: bool,
     next: u64,
+}
+
+#[derive(Default)]
+pub struct Pad {
+    pub draft: Option<String>,
+    pub history: clipboard::History,
+    pub receiving: bool,
+    pub dropping: bool,
+    pub problem: Option<&'static str>,
+}
+
+#[derive(Clone)]
+pub enum PadEdit {
+    New,
+    Write(String),
+    Keep,
+    Cancel,
+    Paste,
+    Hover(bool),
+    Drop(String, Vec<u8>),
+    Copy(u64),
+    Forget(u64),
+    Clear,
+}
+
+#[derive(Clone)]
+pub enum BriefAction {
+    Weather,
+    Calendar,
+    Event(String),
+    Countdown,
 }
 
 #[derive(Default)]
@@ -74,6 +107,9 @@ pub enum Action {
     GitOpen(github::Repository, String),
     Habit(u64, NaiveDate, bool),
     RetryHistory,
+    Launch(super::desk::Shortcut),
+    Pad(PadEdit),
+    Brief(BriefAction),
     PauseClips,
     RetryClips,
     Copy(u64),
@@ -100,6 +136,10 @@ pub enum Event {
     Clipboard(u64, clipboard::Event),
     Selection(u64, clipboard::Status),
     Private(bool),
+    PadPrivate(bool),
+    PadClip(u64, Option<clipboard::Clip>),
+    PadSelection(u64, clipboard::Status),
+    OpenFolder(super::desk::Shortcut, bool),
     Tick,
 }
 
@@ -229,6 +269,9 @@ impl State {
     /// End a closed card's work, including any old clicks queued by the
     /// compositor. A reopened card cannot accept the old feed's reply.
     pub fn sync(&mut self, widget: Widget, visible: bool, config: &crate::config::Config) {
+        if widget == Widget::Scratchpad && !config.scratchpad.enabled && !visible {
+            self.pad = Default::default();
+        }
         let changed = match widget {
             Widget::Github => {
                 self.github.repository != config.github.repository
@@ -256,6 +299,17 @@ impl State {
                     self.capture = false;
                 }
                 Widget::Habits => self.habits = Default::default(),
+                Widget::QuickLaunch => self.launch_problem = None,
+                Widget::Scratchpad => {
+                    self.pad.receiving = false;
+                    self.pad.dropping = false;
+                    self.pad.draft = None;
+                    self.pad.history.private = true;
+                    self.pad.history.copied = None;
+                    if !config.scratchpad.enabled {
+                        self.pad = Default::default();
+                    }
+                }
                 _ => {}
             }
         }
@@ -312,6 +366,14 @@ impl State {
                         add(clock(event.time.is_some()));
                     }
                 }
+                Briefing => add(clock(false)),
+                Scratchpad if !crate::tools::preview() => {
+                    add(crate::activity_island::quiet::subscription()
+                        .map(|s| Event::PadPrivate(s.quiet)));
+                    if let Some(source) = self.pad.history.source() {
+                        add(source.map(|(ticket, status)| Event::PadSelection(ticket, status)));
+                    }
+                }
                 Clipboard if self.capture && !crate::tools::preview() => {
                     add(crate::activity_island::quiet::subscription()
                         .map(|s| Event::Private(s.quiet)));
@@ -342,6 +404,9 @@ impl Action {
             Self::Ping(_) => Widget::Network,
             Self::GitRefresh | Self::GitOpen(..) => Widget::Github,
             Self::Habit(..) | Self::RetryHistory => Widget::Habits,
+            Self::Launch(_) => Widget::QuickLaunch,
+            Self::Pad(_) => Widget::Scratchpad,
+            Self::Brief(_) => Widget::Briefing,
             Self::RetryClips | Self::PauseClips | Self::Copy(_) | Self::Remove(_) | Self::Clear => {
                 Widget::Clipboard
             }

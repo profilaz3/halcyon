@@ -62,6 +62,9 @@ pub const UNCOUNTED_PAGES: &[&str] = &[
     "clipboard",
     "countdown",
     "habits",
+    "briefing",
+    "quick_launch",
+    "scratchpad",
     "appearance-menu",
     "desktop-controls",
 ];

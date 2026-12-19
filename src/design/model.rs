@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 #[serde(transparent)]
 pub struct InstanceId(std::borrow::Cow<'static, str>);
 /// Widget kinds added after the instance format, in the order they arrived.
-const LATER_KINDS: [Widget; 12] = [
+const LATER_KINDS: [Widget; 15] = [
     Widget::Devices,
     Widget::Messages,
     Widget::Markets,
@@ -22,6 +22,9 @@ const LATER_KINDS: [Widget; 12] = [
     Widget::Clipboard,
     Widget::Countdown,
     Widget::Habits,
+    Widget::Briefing,
+    Widget::QuickLaunch,
+    Widget::Scratchpad,
 ];
 
 impl InstanceId {
@@ -48,6 +51,9 @@ impl InstanceId {
             Widget::Clipboard => "legacy:clipboard",
             Widget::Countdown => "legacy:countdown",
             Widget::Habits => "legacy:habits",
+            Widget::Briefing => "legacy:briefing",
+            Widget::QuickLaunch => "legacy:quick_launch",
+            Widget::Scratchpad => "legacy:scratchpad",
         }))
     }
     pub fn new() -> Result<Self, String> {

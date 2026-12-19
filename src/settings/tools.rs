@@ -706,7 +706,15 @@ impl ToolsEditor {
                 return (Task::none(), Some(Saved::Tool(widget, key, value)));
             }
             Message::Tile(message) => return self.tiles.update(message, config),
-            Message::Personal(message) => return (Task::none(), self.personal.update(message, config)),
+            Message::Personal(message) => {
+                if let personal::Edit::Launcher(input) = &message
+                    && let Some(task) = self.personal.launcher.load(input)
+                {
+                    self.personal.problem = None;
+                    return (task, None);
+                }
+                return (Task::none(), self.personal.update(message, config));
+            }
             Message::OpenKdeConnect => {
                 return (
                     crate::settings::run_command(

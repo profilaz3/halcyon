@@ -11,7 +11,7 @@ use std::time::Duration;
 /// Widgets newer than the report's schema, left out of `widgets`: naming one
 /// would change what usage sharing sends, and the collector refuses keys it
 /// doesn't know.
-pub const UNREPORTED: [Widget; 11] = [
+pub const UNREPORTED: [Widget; 14] = [
     Widget::Messages,
     Widget::Markets,
     Widget::Folder,
@@ -23,6 +23,9 @@ pub const UNREPORTED: [Widget; 11] = [
     Widget::Clipboard,
     Widget::Countdown,
     Widget::Habits,
+    Widget::Briefing,
+    Widget::QuickLaunch,
+    Widget::Scratchpad,
 ];
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]

@@ -1,6 +1,7 @@
 //! Read-only providers and private state for personal desktop widgets (ADR 0022).
 pub mod clipboard;
 pub mod countdown;
+pub mod desk;
 pub mod github;
 pub mod habits;
 pub mod mixer;
@@ -37,6 +38,17 @@ pub fn display_option(
             "show_progress",
             config.countdown.show_progress,
         ),
+        Widget::Briefing => (
+            "Calendar agenda",
+            "show_agenda",
+            config.briefing.show_agenda,
+        ),
+        Widget::QuickLaunch => ("Labels", "show_labels", config.quick_launch.show_labels),
+        Widget::Scratchpad => (
+            "Show previews",
+            "show_preview",
+            config.scratchpad.show_preview,
+        ),
         Widget::Habits => ("Streaks", "show_streaks", config.habits.show_streaks),
         _ => return None,
     })
@@ -48,6 +60,9 @@ pub fn validate(config: &Config) -> Result<(), String> {
     }
     if !countdown::valid(&serde_json::json!(config.countdown.event)) {
         return Err("Check the countdown title, date and time.".into());
+    }
+    if !desk::valid(&serde_json::json!(config.quick_launch.items)) {
+        return Err("Check your Quick Launch shortcuts.".into());
     }
     if !habits::valid(&serde_json::json!(config.habits.items)) {
         return Err("Check your list of habits.".into());

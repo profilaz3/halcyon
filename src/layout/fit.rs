@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 
 /// Who keeps their spot when two widgets would overlap: earlier ones stay,
 /// later ones move clear.
-pub(crate) const PLACEMENT_ORDER: [Widget; 21] = [
+pub(crate) const PLACEMENT_ORDER: [Widget; 24] = [
     Widget::Glance,
     Widget::Clock,
     Widget::Weather,
@@ -27,6 +27,9 @@ pub(crate) const PLACEMENT_ORDER: [Widget; 21] = [
     Widget::Clipboard,
     Widget::Countdown,
     Widget::Habits,
+    Widget::Briefing,
+    Widget::QuickLaunch,
+    Widget::Scratchpad,
     Widget::Notes,
     Widget::Music,
 ];

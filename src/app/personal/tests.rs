@@ -246,3 +246,62 @@ fn repository_access_and_hidden_charts_do_not_reuse_a_previous_subscription() {
     app.tools.personal.sync(w, true, &app.config);
     assert_eq!(app.tools.personal.subscriptions(&app.config).units(), 0);
 }
+
+#[test]
+fn scratchpad_only_keeps_explicit_items_and_discards_late_transfers() {
+    if isolated(
+        "app::personal::tests::scratchpad_only_keeps_explicit_items_and_discards_late_transfers",
+    ) {
+        return;
+    }
+    use crate::widgets::runtime::PadEdit;
+    let mut config = Config::default();
+    config.enabled_widgets.clear();
+    config.scratchpad.enabled = true;
+    let (mut app, _) = Cards::init(Core::default(), config);
+    let _wire = app.test_output_ready();
+    app.screen_size = [1200., 800.];
+    app.sync_personal();
+    let id = app.tools.personal.session(Widget::Scratchpad).unwrap();
+    let click = |op| Event::Click(Action::Pad(op));
+    let data = |generation| {
+        Event::PadClip(
+            generation,
+            Some(clipboard::Clip::Text("Temporary note".into())),
+        )
+    };
+    send(&mut app, id, click(PadEdit::Paste));
+    assert!(!app.tools.personal.pad.receiving);
+    send(&mut app, id, Event::PadPrivate(false));
+    let unsolicited = app.tools.personal.pad.history.generation;
+    send(&mut app, id, data(unsolicited));
+    assert!(app.tools.personal.pad.history.items.is_empty());
+    send(&mut app, id, click(PadEdit::Paste));
+    let ticket = app.tools.personal.pad.history.generation;
+    send(&mut app, id, click(PadEdit::Clear));
+    send(&mut app, id, click(PadEdit::Paste));
+    let current = app.tools.personal.pad.history.generation;
+    send(&mut app, id, data(ticket));
+    assert!(app.tools.personal.pad.history.items.is_empty());
+    send(&mut app, id, data(current));
+    assert_eq!(app.tools.personal.pad.history.items.len(), 1);
+    assert!(app.tools.personal.clips.items.is_empty());
+    send(&mut app, id, click(PadEdit::New));
+    assert_eq!(app.interacting_tool, Some(Widget::Scratchpad));
+    send(&mut app, id, click(PadEdit::Write("Another note".into())));
+    send(&mut app, id, click(PadEdit::Keep));
+    assert!(app.interacting_tool.is_none());
+    assert_eq!(app.tools.personal.pad.history.items.len(), 2);
+    send(&mut app, id, click(PadEdit::New));
+    send(&mut app, id, click(PadEdit::Write("Unfinished".into())));
+    let _ = app.leave_tool();
+    assert!(app.tools.personal.pad.draft.is_none());
+    assert_eq!(app.tools.personal.pad.history.items.len(), 2);
+    send(&mut app, id, click(PadEdit::Paste));
+    send(&mut app, id, Event::PadPrivate(true));
+    assert!(!app.tools.personal.pad.receiving);
+    app.config.scratchpad.enabled = false;
+    app.sync_personal();
+    assert!(app.tools.personal.pad.history.items.is_empty());
+    assert!(app.tools.personal.session(Widget::Scratchpad).is_none());
+}

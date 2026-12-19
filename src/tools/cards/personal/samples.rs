@@ -7,6 +7,39 @@ pub(super) fn readings(widget: Widget, c: &mut Config) -> State {
     let day = now.date_naive();
     let mut s = State::default();
     match widget {
+        Widget::Briefing => {}
+        Widget::QuickLaunch => {
+            use crate::widgets::desk::{Shortcut, Target};
+            c.quick_launch.items = [
+                ("Files", "system-file-manager"),
+                ("Web", "web-browser"),
+                ("Terminal", "utilities-terminal"),
+                ("Photos", "folder-pictures"),
+                ("Music", "folder-music"),
+                ("Editor", "accessories-text-editor"),
+                ("Calendar", "x-office-calendar"),
+                ("Design", "folder"),
+            ]
+            .into_iter()
+            .map(|(name, icon)| Shortcut {
+                name: name.into(),
+                target: Target::App {
+                    id: name.into(),
+                    icon: icon.into(),
+                },
+            })
+            .collect();
+        }
+        Widget::Scratchpad => {
+            s.pad.history.private = false;
+            for note in [
+                "Train tickets for Friday",
+                "https://example.org/trails",
+                "Pack a spare battery",
+            ] {
+                s.pad.history.push(clipboard::Clip::Text(note.into()));
+            }
+        }
         Widget::Countdown => {
             c.countdown.event = countdown::Event::new(
                 "Coastal weekend",

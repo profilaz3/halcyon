@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
 mod wayland;
+pub(crate) use wayland::paste;
 
 pub const CAPACITY: usize = 10;
 const IMAGE_LIMIT: usize = 2 * 1024 * 1024;
@@ -50,7 +51,7 @@ impl Clip {
             Self::Png { width, height, .. } => format!("Image · {width} × {height}"),
         }
     }
-    fn decode(bytes: Vec<u8>, png: bool) -> Option<Self> {
+    pub(crate) fn decode(bytes: Vec<u8>, png: bool) -> Option<Self> {
         if png {
             if bytes.len() > IMAGE_LIMIT {
                 return None;
@@ -83,6 +84,64 @@ impl Clip {
         }
         Some(Self::Text(text.into()))
     }
+}
+
+/// A deliberate drop accepts one local image or a plain-text selection.
+/// Check the file type and limit the read before decoding a dragged file.
+pub(crate) fn from_drop(mime: &str, data: Vec<u8>) -> Option<Clip> {
+    let (data, format) = match mime {
+        "text/plain" | "text/plain;charset=utf-8" | "UTF8_STRING" => {
+            return Clip::decode(data, false);
+        }
+        "image/png" => return Clip::decode(data, true),
+        "image/jpeg" if data.len() <= IMAGE_LIMIT => (data, image::ImageFormat::Jpeg),
+        "text/uri-list" if data.len() <= TEXT_LIMIT => {
+            use std::io::Read;
+            let text = std::str::from_utf8(&data).ok()?;
+            let mut items = text
+                .lines()
+                .filter(|s| !s.starts_with('#') && !s.trim().is_empty());
+            let url = reqwest::Url::parse(items.next()?).ok()?;
+            if items.next().is_some() {
+                return None;
+            }
+            if matches!(url.scheme(), "http" | "https") {
+                return Clip::decode(url.as_str().as_bytes().to_vec(), false);
+            }
+            let path = url.to_file_path().ok()?;
+            let metadata = std::fs::symlink_metadata(&path).ok()?;
+            if !metadata.is_file() || metadata.len() > IMAGE_LIMIT as u64 {
+                return None;
+            }
+            let file = std::fs::File::open(path).ok()?;
+            let mut bytes = Vec::new();
+            file.take(IMAGE_LIMIT as u64 + 1)
+                .read_to_end(&mut bytes)
+                .ok()?;
+            if bytes.len() > IMAGE_LIMIT {
+                return None;
+            }
+            let format = image::guess_format(&bytes).ok()?;
+            (bytes, format)
+        }
+        _ => return None,
+    };
+    if format == image::ImageFormat::Png {
+        return Clip::decode(data, true);
+    }
+    if format != image::ImageFormat::Jpeg {
+        return None;
+    }
+    let mut reader = image::ImageReader::with_format(std::io::Cursor::new(data), format);
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(4096);
+    limits.max_image_height = Some(4096);
+    limits.max_alloc = Some(64 * 1024 * 1024);
+    reader.limits(limits);
+    let photo = reader.decode().ok()?;
+    let mut output = std::io::Cursor::new(Vec::new());
+    photo.write_to(&mut output, image::ImageFormat::Png).ok()?;
+    Clip::decode(output.into_inner(), true)
 }
 
 // Extra guard for common unmarked secrets. Apps must still flag sensitive
@@ -323,6 +382,20 @@ pub fn subscription(generation: u64) -> Subscription<(u64, Event)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn manual_drops_accept_one_item_and_apply_clipboard_limits() {
+        let uri = |s: &str| from_drop("text/uri-list", s.as_bytes().to_vec());
+        assert!(
+            matches!(uri("# note\r\nhttps://example.org/a\r\n"), Some(Clip::Text(s)) if s.as_ref() == "https://example.org/a")
+        );
+        assert!(uri("https://example.org/a\nhttps://example.org/b").is_none());
+        assert!(uri("https://example.org/a?token=redacted").is_none());
+        assert!(uri("file:///dev/null").is_none());
+        assert!(from_drop("text/plain", vec![b' '; TEXT_LIMIT + 1]).is_none());
+        assert!(from_drop("image/jpeg", vec![1, 2, 3]).is_none());
+        assert!(from_drop("text/html", b"<b>ABC</b>".to_vec()).is_none());
+    }
+
     #[test]
     fn clipboard_rejects_unmarked_secret_shapes_and_oversized_values() {
         for item in [

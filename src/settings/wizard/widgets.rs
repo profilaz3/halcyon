@@ -7,7 +7,7 @@ use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The daily widgets, then [`Widget::MORE`] (a test keeps them together).
-pub const CHOICES: [Widget; 20] = [
+pub const CHOICES: [Widget; 23] = [
     Widget::Clock,
     Widget::Weather,
     Widget::Calendar,
@@ -28,9 +28,12 @@ pub const CHOICES: [Widget; 20] = [
     Widget::Clipboard,
     Widget::Countdown,
     Widget::Habits,
+    Widget::Briefing,
+    Widget::QuickLaunch,
+    Widget::Scratchpad,
 ];
 const DAILY: [Widget; 3] = [Widget::Clock, Widget::Weather, Widget::Calendar];
-const VISIBILITY: [&str; 22] = [
+const VISIBILITY: [&str; 25] = [
     "/widgets_visible",
     "/enabled_widgets",
     "/glance/enabled",
@@ -53,6 +56,9 @@ const VISIBILITY: [&str; 22] = [
     "/clipboard/enabled",
     "/countdown/enabled",
     "/habits/enabled",
+    "/briefing/enabled",
+    "/quick_launch/enabled",
+    "/scratchpad/enabled",
 ];
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -551,6 +557,9 @@ impl Draft {
         config.clipboard.enabled = self.selected(Widget::Clipboard);
         config.countdown.enabled = self.selected(Widget::Countdown);
         config.habits.enabled = self.selected(Widget::Habits);
+        config.briefing.enabled = self.selected(Widget::Briefing);
+        config.quick_launch.enabled = self.selected(Widget::QuickLaunch);
+        config.scratchpad.enabled = self.selected(Widget::Scratchpad);
         for (key, destination) in &self.destinations {
             config
                 .widget_monitors

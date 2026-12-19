@@ -67,6 +67,8 @@ struct State {
     device: Option<device::ZwlrDataControlDeviceV1>,
     globals: Vec<u32>,
     ready: bool,
+    once: bool,
+    seen_selection: bool,
     finished: bool,
     offer: Option<(offer::ZwlrDataControlOfferV1, Offers)>,
     read: Option<(UnixStream, bool)>,
@@ -169,10 +171,15 @@ impl Dispatch<device::ZwlrDataControlDeviceV1, ()> for State {
                 }
             }
             device::Event::Selection { id } => {
+                let accept = if state.once {
+                    !state.ready && !std::mem::replace(&mut state.seen_selection, true)
+                } else {
+                    state.ready
+                };
                 let Some((offer, types)) = state.offer.take() else {
                     return;
                 };
-                if state.ready
+                if accept
                     && state.output.is_none()
                     && id.as_ref() == Some(&offer)
                     && let Some((mime, png)) = types.choice()
@@ -243,6 +250,25 @@ async fn serve(fd: std::os::fd::OwnedFd, bytes: &[u8]) -> std::io::Result<()> {
 }
 
 pub(super) async fn run(tx: Sender<Event>, output: Option<Clip>) -> Option<()> {
+    transfer(tx, output, false).await
+}
+
+/// An explicit Paste consumes the initial selection and immediately disconnects.
+/// A later copy can never satisfy an earlier, empty paste.
+pub(crate) async fn paste() -> Option<Clip> {
+    let (tx, mut rx) = tokio::sync::mpsc::channel(2);
+    tokio::time::timeout(Duration::from_secs(4), transfer(tx, None, true))
+        .await
+        .ok()??;
+    while let Some(event) = rx.recv().await {
+        if let Event::Item(clip) = event {
+            return Some(clip);
+        }
+    }
+    None
+}
+
+async fn transfer(tx: Sender<Event>, output: Option<Clip>, once: bool) -> Option<()> {
     let path = std::path::PathBuf::from(std::env::var_os("WAYLAND_DISPLAY")?);
     let path = if path.is_absolute() {
         path
@@ -262,6 +288,7 @@ pub(super) async fn run(tx: Sender<Event>, output: Option<Clip>) -> Option<()> {
     let _registry = connection.display().get_registry(&q, ());
     connection.display().sync(&q, false);
     let mut state = State {
+        once,
         output,
         ..State::default()
     };
@@ -288,6 +315,9 @@ pub(super) async fn run(tx: Sender<Event>, output: Option<Clip>) -> Option<()> {
             {
                 tx.send(Event::Item(clip)).await.ok()?;
             }
+        }
+        if once && state.ready {
+            return Some(());
         }
         let mut ready = if state.ready {
             fd.readable().await.ok()?
