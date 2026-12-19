@@ -22,12 +22,16 @@ In the pinned iced window runtime, configure the drawing buffer for
 the final physical viewport after redraw messages settle. Keep hover
 previews small. Allow a click inside a focused panel popup to enlarge
 the native surface once when it can keep focus and dismissal. Animate
-subsequent height changes inside the available area. Direct opens from
-the panel still request the native grab. A click inside the preview uses
-the panel's existing popup focus. Clicking a regular app, the COSMIC file
-desktop or the transparent popup margin dismisses the card. On a bare
-compositor with no desktop client, clicking empty space sends no focus
-change. Escape and Collapse remain available.
+subsequent height changes inside the available area. Use the painted
+bottom edge as the animation target. The space reserved below a compact
+track differs from the expanded player's padding. Interpolating the full
+window height made the card dip before expanding.
+
+Direct opens from the panel still request the native grab. A click inside
+the preview uses the panel's existing popup focus. Clicking a regular
+app, the COSMIC file desktop or the transparent popup margin dismisses the
+card. On a bare compositor with no desktop client, clicking empty space
+sends no focus change. Escape and Collapse remain available.
 
 ## Alternatives and consequences
 

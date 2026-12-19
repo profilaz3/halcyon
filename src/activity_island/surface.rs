@@ -71,6 +71,57 @@ struct State {
 const SWIPE: f32 = 40.;
 /// A pause this long starts a new gesture.
 const SWIPE_GAP: std::time::Duration = std::time::Duration::from_millis(250);
+/// Visible geometry of a fully open card. The popup surface reserves room
+/// for the tallest body, but the compact and expanded controls end at
+/// different offsets inside it. Interpolate the edge that is actually drawn.
+#[derive(Clone, Copy)]
+pub(super) struct Outline {
+    /// The chooser or the notification list fills the card below the title.
+    pub chooser: bool,
+    /// A Standard panel keeps its resting identity above the card header.
+    pub card_header: bool,
+    /// Additional space for the rows below the header.
+    pub card_extra: f32,
+    /// On a Standard bar the card continues the bar, in its colour. When the
+    /// island has a colour of its own the card floats beneath it instead.
+    pub joined: bool,
+    /// Music's artwork disc leads the card, beside the title and artist.
+    pub art: bool,
+    /// Nothing sits between the details and the actions.
+    pub tight: bool,
+}
+impl Outline {
+    pub(super) fn bottom(self, frame: super::host::Frame) -> f32 {
+        if frame.attached {
+            self.card_top(frame) + self.card_height()
+        } else {
+            self.floating_bottom(frame)
+        }
+    }
+    fn floating_bottom(self, frame: super::host::Frame) -> f32 {
+        frame.popup_height() + self.card_extra - self.lift()
+    }
+    fn card_top(self, frame: super::host::Frame) -> f32 {
+        frame.bar() + if self.joined { 0. } else { GAP }
+    }
+    fn top_padding(self) -> f32 {
+        let inset = if self.joined { JOINED_TOP } else { DETACHED_TOP };
+        inset + if self.card_header { CARD_HEADER } else { 0. }
+    }
+    fn card_height(self) -> f32 {
+        let body = if self.chooser {
+            HEIGHT - 50.
+        } else if self.art {
+            MUSIC_BODY - self.lift()
+        } else {
+            ACTIONS_Y - META_Y - self.lift() + ACTIONS_HEIGHT
+        };
+        self.top_padding() + body + self.card_extra + CARD_BOTTOM
+    }
+    fn lift(self) -> f32 {
+        if self.tight && !self.chooser { TIGHT } else { 0. }
+    }
+}
 pub(super) struct Surface<'a> {
     /// A Settings specimen shares its window with other controls. Its host
     /// bar is drawn here, and clicks or scrolls elsewhere belong to the page.
@@ -79,18 +130,13 @@ pub(super) struct Surface<'a> {
     pub frame: super::host::Frame,
     pub show_content: bool,
     pub slot_width: f32,
-    /// The chooser or the notification list fills the card below the title.
-    pub chooser: bool,
+    pub outline: Outline,
     /// The final reading width and native window are independent of the
     /// expanding outline. Changing the clip never reflows the controls.
     pub width: f32,
     pub window_height: f32,
     pub height_delta: f32,
     pub peek: bool,
-    /// A Standard panel keeps its resting identity above the card header.
-    pub card_header: bool,
-    /// Additional space for the rows below the header.
-    pub card_extra: f32,
     /// Buttons the open title line keeps before Collapse: the list's Clear
     /// all, 0 for other cards.
     pub tools: f32,
@@ -100,11 +146,6 @@ pub(super) struct Surface<'a> {
     pub balance: f32,
     /// The details may wrap onto a second line (a notification's message).
     pub wrap_meta: bool,
-    /// On a Standard bar the card continues the bar, in its colour. When the
-    /// island has a colour of its own the card floats beneath it instead.
-    pub joined: bool,
-    /// Music's artwork disc leads the card, beside the title and artist.
-    pub art: bool,
     /// In reading and keyboard order: title, pin, details, actions,
     /// activities, times, artwork and secondary activities.
     pub children: Vec<Element<'a, Message>>,
@@ -116,8 +157,6 @@ pub(super) struct Surface<'a> {
     /// Start, elapsed share and color of an optional line beneath the
     /// details.
     pub bar: Option<(f32, f32, Color)>,
-    /// Nothing sits between the details and the actions.
-    pub tight: bool,
 }
 impl Surface<'_> {
     /// The resting slot. On a Standard bar it is also where the title stays.
@@ -139,33 +178,13 @@ impl Surface<'_> {
             self.slot_width + (self.width - self.slot_width) * self.progress;
         Rectangle {
             x: (b.x + (b.width - width) / 2.).round(),
-            y: b.y + self.card_top(),
+            y: b.y + self.outline.card_top(self.frame),
             width: width.round(),
-            height: (self.card_height() + self.height_delta).max(0.) * self.progress,
+            height: (self.outline.card_height() + self.height_delta).max(0.) * self.progress,
         }
     }
-    /// An attached card's top edge, in popup coordinates.
-    fn card_top(&self) -> f32 {
-        self.frame.bar() + if self.joined { 0. } else { GAP }
-    }
-    /// An attached card's first line, in popup coordinates.
     fn content_top(&self) -> f32 {
-        self.card_top() + if self.joined { JOINED_TOP } else { DETACHED_TOP }
-            + self.header_room()
-    }
-    fn header_room(&self) -> f32 {
-        if self.card_header { CARD_HEADER } else { 0. }
-    }
-    /// An attached card's full height: its margins around what it holds.
-    fn card_height(&self) -> f32 {
-        let body = if self.chooser {
-            HEIGHT - 50. + self.card_extra
-        } else if self.art {
-            MUSIC_BODY - self.lift() + self.card_extra
-        } else {
-            ACTIONS_Y - META_Y - self.lift() + ACTIONS_HEIGHT + self.card_extra
-        };
-        self.content_top() - self.card_top() + body + CARD_BOTTOM
+        self.outline.card_top(self.frame) + self.outline.top_padding()
     }
     fn contains(&self, b: Rectangle, cursor: mouse::Cursor) -> bool {
         if self.frame.attached && self.popup {
@@ -186,11 +205,7 @@ impl Surface<'_> {
         };
         let y = point.y - bounds.y;
         let first = self.frame.bar();
-        let bottom = if self.frame.attached {
-            self.card_top() + self.card_height()
-        } else {
-            self.frame.popup_height() + self.card_extra - self.lift()
-        };
+        let bottom = self.outline.bottom(self.frame);
         let distance = (point.x - bounds.center_x()).abs();
         // A trapezoid grows out of the slot towards the card's first row.
         let travel = (y / first.max(1.)).clamp(0., 1.);
@@ -216,8 +231,7 @@ impl Surface<'_> {
             y: b.y,
             width,
             height: start
-                + (self.frame.popup_height() + self.card_extra + self.height_delta
-                    - self.lift()
+                + (self.outline.floating_bottom(self.frame) + self.height_delta
                     - start)
                     * self.progress,
         }
@@ -254,9 +268,6 @@ impl Surface<'_> {
             width: lerp(pill.x + pill.width, rect.x + rect.width) - x,
             height: lerp(pill.y + pill.height, rect.y + rect.height) - y,
         }
-    }
-    fn lift(&self) -> f32 {
-        if self.tight && !self.chooser { TIGHT } else { 0. }
     }
     /// Child `i` is drawn: the title line always, the rest once the island
     /// has opened far enough.
@@ -302,7 +313,7 @@ impl Widget<Message, Theme, Renderer> for Surface<'_> {
         let attached = self.frame.attached;
         let compact = COMPACT_WIDTH.min(self.slot_width);
         // A full-size Standard slot keeps its title in the bar.
-        let w = if attached && !self.card_header {
+        let w = if attached && !self.outline.card_header {
             compact
         } else {
             compact + (self.width - compact) * p
@@ -323,18 +334,18 @@ impl Widget<Message, Theme, Renderer> for Surface<'_> {
         } else {
             (edge + 14., self.width - 28., edge + 14., self.width - 28.)
         };
-        let rise = if self.card_header {
+        let rise = if self.outline.card_header {
             self.content_top() - CARD_HEADER - top
         } else if attached {
             0.
         } else {
             6. * p
         };
-        let lift = self.lift();
+        let lift = self.outline.lift();
         // The first line of an attached card, and what follows it.
         let first = self.content_top() - top;
-        let art = if self.art { ART + 10. } else { 0. };
-        let (meta, times_y, actions_y, art_y) = match (attached, self.art) {
+        let art = if self.outline.art { ART + 10. } else { 0. };
+        let (meta, times_y, actions_y, art_y) = match (attached, self.outline.art) {
             (true, true) => (
                 (card_left + art, first + 2., card_inner - art, ART - 4.),
                 first + ART + 6.,
@@ -344,7 +355,7 @@ impl Widget<Message, Theme, Renderer> for Surface<'_> {
             (true, false) => (
                 (card_left, first, card_inner, 0.),
                 first + 26.,
-                first + if self.chooser { 0. } else { ACTIONS_Y - META_Y - lift },
+                first + if self.outline.chooser { 0. } else { ACTIONS_Y - META_Y - lift },
                 first,
             ),
             (false, true) => (
@@ -361,7 +372,7 @@ impl Widget<Message, Theme, Renderer> for Surface<'_> {
                     0.,
                 ),
                 66.,
-                if self.chooser { 40. } else { ACTIONS_Y - lift },
+                if self.outline.chooser { 40. } else { ACTIONS_Y - lift },
                 MUSIC_ART_Y,
             ),
         };
@@ -385,8 +396,8 @@ impl Widget<Message, Theme, Renderer> for Surface<'_> {
             0.,
             actions_y,
             action_inner,
-            if self.chooser {
-                HEIGHT - 50. + self.card_extra
+            if self.outline.chooser {
+                HEIGHT - 50. + self.outline.card_extra
             } else {
                 ACTIONS_HEIGHT
             },
@@ -403,7 +414,7 @@ impl Widget<Message, Theme, Renderer> for Surface<'_> {
             ),
             place(
                 1,
-                (if attached && !self.card_header {
+                (if attached && !self.outline.card_header {
                     right
                 } else {
                     action_left + action_inner
@@ -433,7 +444,7 @@ impl Widget<Message, Theme, Renderer> for Surface<'_> {
                 action_left,
                 actions_y + ACTIONS_HEIGHT + 8.,
                 action_inner,
-                self.card_extra,
+                self.outline.card_extra,
             ),
         ];
         layout::Node::with_children(
@@ -584,7 +595,7 @@ impl Widget<Message, Theme, Renderer> for Surface<'_> {
                 match button {
                     mouse::Button::Left
                         if (self.peek
-                            || (self.card_header && cursor.is_over(self.slot(l.bounds()))))
+                            || (self.outline.card_header && cursor.is_over(self.slot(l.bounds()))))
                             && !shell.is_event_captured() =>
                     {
                         state.press_to_hold = true;
@@ -700,7 +711,7 @@ impl Widget<Message, Theme, Renderer> for Surface<'_> {
             if self.embedded {
                 if let Some(clip) = l.bounds().intersection(v) {
                     r.with_layer(clip, |r| {
-                        if self.joined {
+                        if self.outline.joined {
                             r.fill_quad(renderer::Quad {
                                 bounds: Rectangle { height: self.frame.bar(), ..l.bounds() },
                                 border: Border { radius: 8.into(), ..Default::default() },
@@ -762,7 +773,7 @@ impl Widget<Message, Theme, Renderer> for Surface<'_> {
                     .zip(l.children())
                     .enumerate()
                 {
-                    if !(self.chooser && matches!(i, 2 | 5 | 6)) && self.content_shown(i) {
+                    if !(self.outline.chooser && matches!(i, 2 | 5 | 6)) && self.content_shown(i) {
                         c.as_widget().draw(t, r, theme, style, l, cursor, &clip)
                     }
                 }
@@ -777,7 +788,7 @@ impl Surface<'_> {
         let Some(((start, fraction, color), details)) = self.bar.zip(l.children().nth(2)) else {
             return;
         };
-        if self.progress <= 0.5 || self.chooser {
+        if self.progress <= 0.5 || self.outline.chooser {
             return;
         }
         let reveal = ((self.progress - 0.5) / 0.4).clamp(0., 1.);
@@ -832,12 +843,12 @@ impl Surface<'_> {
     ) {
         let card = self.card(l.bounds());
         let p = self.progress;
-        let fill = if self.joined {
+        let fill = if self.outline.joined {
             alpha(self.palette.surface, self.frame.opacity.max(MIN_OPACITY))
         } else {
             self.palette.surface
         };
-        if self.palette.own_pill && !self.card_header {
+        if self.palette.own_pill && !self.outline.card_header {
             let pill = self.pill(l.bounds());
             r.fill_quad(
                 renderer::Quad {
@@ -853,7 +864,7 @@ impl Surface<'_> {
         }
         if card.height > 0.5 {
             let radius = CARD_RADIUS.min(card.height / 2.).min(card.width / 2.);
-            let (radius, border) = if self.joined {
+            let (radius, border) = if self.outline.joined {
                 // The bar continued: square on top, rounding as it opens.
                 (
                     cosmic::iced::border::Radius {
@@ -877,7 +888,7 @@ impl Surface<'_> {
             };
             // Meet a translucent panel at its own opacity, then give names
             // and controls a solid background above the window being dragged from.
-            let background: cosmic::iced::Background = if self.joined && fill.a < 1. {
+            let background: cosmic::iced::Background = if self.outline.joined && fill.a < 1. {
                 cosmic::iced::gradient::Linear::new(cosmic::iced::Radians::PI)
                     .add_stop(0., fill)
                     .add_stop((CARD_HEADER / card.height).min(1.), self.palette.surface)
@@ -894,7 +905,7 @@ impl Surface<'_> {
                 background,
             );
             let s = (SHOULDER * p).min(card.height).round();
-            if s >= 1. && self.joined {
+            if s >= 1. && self.outline.joined {
                 for (corner, centre) in [
                     (card.x - s, card.x - s),
                     (card.x + card.width, card.x + card.width + s),
@@ -935,7 +946,7 @@ impl Surface<'_> {
         let children = self.children.iter().zip(&t.children).zip(l.children());
         for (i, ((c, t), l)) in children.enumerate() {
             // A header that fits the panel slot stays on the bar.
-            if !self.card_header && (i == 0 || i == 4 || (i == 1 && self.content_shown(i))) {
+            if !self.outline.card_header && (i == 0 || i == 4 || (i == 1 && self.content_shown(i))) {
                 c.as_widget().draw(t, r, theme, style, l, cursor, v)
             }
         }
@@ -943,8 +954,8 @@ impl Surface<'_> {
             r.with_layer(clip, |r| {
                 let children = self.children.iter().zip(&t.children).zip(l.children());
                 for (i, ((c, t), l)) in children.enumerate() {
-                    if (self.card_header || matches!(i, 2 | 3 | 5 | 6 | 7))
-                        && !(self.chooser && matches!(i, 2 | 5 | 6))
+                    if (self.outline.card_header || matches!(i, 2 | 3 | 5 | 6 | 7))
+                        && !(self.outline.chooser && matches!(i, 2 | 5 | 6))
                         && self.content_shown(i)
                     {
                         c.as_widget().draw(t, r, theme, style, l, cursor, &clip)

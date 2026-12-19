@@ -380,7 +380,16 @@ enum ActivitySelection {
     Card,
     Detail,
 }
+struct CardLayout {
+    outline: surface::Outline,
+    listing: bool,
+    shelf: bool,
+    panel: bool,
+    note: bool,
+    position: Option<(i64, i64)>,
+}
 struct Resize {
+    /// Bottom of the visible outline in popup coordinates.
     height: motion::Motion,
     /// Fixed through a visit, except for one increase when a focused peek
     /// becomes interactive. The card animates within this extra space.
@@ -2044,7 +2053,7 @@ impl Applet {
             .as_ref()
             .map_or_else(|| self.extra_room(), |s| s.room);
         self.popup_extra = self.content_extra().min(room);
-        let height = self.popup_height();
+        let height = self.outline_bottom();
         let animate = self.animates();
         if let Some(size) = &mut self.resize
             && (size.height.target() != height || !animate)
@@ -2060,7 +2069,10 @@ impl Applet {
         // A promoted hover keeps its current outline while the native
         // popup acquires the grab and makes room for the expanded card.
         let now = Instant::now();
-        let target = self.popup_height();
+        let id = window::Id::unique();
+        self.capture_source();
+        self.popup = Some(id);
+        let target = self.outline_bottom();
         let mut height = self.resize.take().map_or_else(
             || motion::Motion::pixels(target, now),
             |previous| previous.height,
@@ -2076,9 +2088,6 @@ impl Applet {
                 self.popup_extra
             },
         });
-        let id = window::Id::unique();
-        self.capture_source();
-        self.popup = Some(id);
         self.popup_focused = false;
         self.popup_entered = false;
         self.format_24h = read_24h();
@@ -3171,6 +3180,60 @@ impl Applet {
             host::Frame::default()
         }
     }
+    /// Resolve the card once for each view. Resizing uses the same geometry
+    /// as painting, including the shorter controls inside a taller surface.
+    fn card_layout(&self, popup: bool, palette: Palette, progress: Option<f32>) -> CardLayout {
+        let live = self.live();
+        let listing = live && self.listing();
+        let shelf = popup && live && !self.chooser && !listing && self.shelf_shown();
+        let panel = popup && live && self.live_panel() && !shelf;
+        let note = live
+            && !self.chooser
+            && !listing
+            && !shelf
+            && matches!(self.kind, Kind::Notification(_));
+        // The artwork beside the title changes the height of a compact track.
+        let art = popup
+            && live
+            && !shelf
+            && !self.chooser
+            && !listing
+            && !panel
+            && self.kind == Kind::Music
+            && self.snapshot.music.is_some();
+        let position = (self.kind == Kind::Music)
+            .then(|| self.music_progress())
+            .flatten();
+        let tight =
+            position.is_none() && progress.is_none() && !note && self.kind != Kind::Transfer;
+        let extra = if popup { self.popup_extra } else { 0. };
+        let outline = surface::Outline {
+            chooser: self.chooser || listing || panel || shelf,
+            card_header: popup && self.card_header(),
+            card_extra: if self.chooser {
+                self.chooser_extra().min(extra)
+            } else if listing {
+                self.list_card_extra(extra)
+            } else if panel {
+                self.live_extra().clamp(0., extra)
+            } else if shelf {
+                self.shelf_extra().clamp(0., extra)
+            } else {
+                extra
+            },
+            joined: palette.joins(
+                Palette::new(&self.core.applet, preferences::IslandStyle::Theme).surface,
+            ),
+            art,
+            tight,
+        };
+        CardLayout { outline, listing, shelf, panel, note, position }
+    }
+    fn outline_bottom(&self) -> f32 {
+        self.card_layout(true, self.palette(), self.content().progress)
+            .outline
+            .bottom(self.frame())
+    }
     fn capsule(&self, popup: bool) -> Element<'_, Message> {
         self.capsule_view(popup, false)
     }
@@ -3183,10 +3246,13 @@ impl Applet {
         };
         let width = if embedded { 380. } else { self.card_width() };
         let live = self.live();
+        let content = self.content();
+        let CardLayout { outline, listing, shelf, panel, note, position } =
+            self.card_layout(popup, palette, content.progress);
+        let art = outline.art;
+        let card_header = outline.card_header;
         let chooser_title = self.chooser && (popup || !self.card_header());
-        let recent_only = live && self.listing() && self.notes.is_empty();
-        // Open on the shelf, or something dragged over the island.
-        let shelf = popup && live && !self.chooser && !self.listing() && self.shelf_shown();
+        let recent_only = listing && self.notes.is_empty();
         let shelf_title = shelf && p >= 0.5;
         let shelf_count = (live && p < 0.5 && !self.chooser && self.kind == Kind::Idle)
             .then(|| self.shelf_trailing(palette))
@@ -3231,7 +3297,7 @@ impl Applet {
             mut meta,
             progress,
             bar_start,
-        } = self.content();
+        } = content;
         // Open, a meeting name gets the whole first line; when moves under it.
         if self.kind == Kind::Calendar && p >= 0.5 && !cue.is_empty() && !self.chooser {
             meta = format!("{cue} · {meta}");
@@ -3242,9 +3308,6 @@ impl Applet {
             cue.clear();
         }
         let summary = self.summary().is_some();
-        let listing = live && self.listing();
-        // The timer, the picker or the outputs fill the card below the title.
-        let panel = popup && live && self.live_panel() && !shelf;
         if let Some(heading) = self.live_heading(p).filter(|_| !shelf) {
             title = heading;
             cue.clear();
@@ -3351,7 +3414,6 @@ impl Applet {
         let compact = COMPACT_WIDTH.min(self.slot_width());
         // A narrow Standard slot puts the full header inside the attached card.
         let attached = self.frame().attached;
-        let card_header = popup && self.card_header();
         let slot = if attached && !card_header {
             compact - 24.
         } else {
@@ -3390,17 +3452,6 @@ impl Applet {
         } else {
             cue
         };
-        // Open on a track, the artwork disc leads the card: floating, it
-        // takes the glyph's place beside the title; attached, the card
-        // repeats the title beside it under the bar.
-        let art = popup
-            && live
-            && !shelf
-            && !self.chooser
-            && !listing
-            && !panel
-            && self.kind == Kind::Music
-            && self.snapshot.music.is_some();
         let art_glyph = art && !attached && p >= 0.5;
         let title_width = (room
             - if cue.is_empty() { 0. } else { cue_width }
@@ -3655,7 +3706,6 @@ impl Applet {
             ));
         }
         let pin = widget::row([buttons.into(), collapse]).spacing(2).into();
-        let note = live && !self.chooser && !listing && !shelf && matches!(self.kind, Kind::Notification(_));
         let meta = if note {
             // A notification's message may take a second line. Clipped, not
             // ellipsized: wrapped ellipsis keeps a space at the line start.
@@ -3775,14 +3825,9 @@ impl Applet {
             }
             row.into()
         };
-        let position = (self.kind == Kind::Music)
-            .then(|| self.music_progress())
-            .flatten();
         let scrubber = (live && !panel)
             .then(|| self.scrubber(palette, accent, reveal))
             .flatten();
-        let tight =
-            position.is_none() && progress.is_none() && !note && self.kind != Kind::Transfer;
         let seeking = scrubber.is_some();
         let times = if let Some(scrubber) = scrubber {
             scrubber
@@ -3812,28 +3857,11 @@ impl Applet {
             window_height,
             height_delta,
             peek: popup && !self.held && self.motion.target() > 0.,
-            // The list takes the chooser's place below the title line.
-            chooser: self.chooser || listing || panel || shelf,
-            card_header,
+            outline,
             tools,
-            card_extra: if self.chooser {
-                self.chooser_extra().min(extra)
-            } else if listing {
-                self.list_card_extra(extra)
-            } else if panel {
-                self.live_extra().clamp(0., extra)
-            } else if shelf {
-                self.shelf_extra().clamp(0., extra)
-            } else {
-                extra
-            },
             others_width: if others > 0 { others_width } else { 0. },
             balance: if others > 0 { balance } else { 0. },
             wrap_meta: note,
-            joined: palette.joins(
-                Palette::new(&self.core.applet, preferences::IslandStyle::Theme).surface,
-            ),
-            art,
             // Hand the title to the popup after its first frame. Restore it at
             // the exact resting frame before destroying the closing popup.
             show_content: popup || self.popup.is_none() || self.motion.value == 0. || self.card_header(),
@@ -3882,7 +3910,6 @@ impl Applet {
             bar: progress
                 .filter(|_| !seeking)
                 .map(|fraction| (bar_start, fraction, accent)),
-            tight,
         }
         .into()
     }

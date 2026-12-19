@@ -5880,7 +5880,8 @@ fn a_focused_peek_expands_without_replacing_the_popup_and_closes_on_focus_loss()
     a.display = Some((1200, 800));
     let _ = a.update(Message::Open);
     let peek = a.popup.unwrap();
-    let initial = a.surface_height();
+    let initial_surface = a.surface_height();
+    let initial = a.outline_bottom();
     let now = Instant::now();
     let _ = a.update(Message::Frame(now + Duration::from_secs(1)));
     let _ = a.update(Message::Enter(true));
@@ -5888,7 +5889,7 @@ fn a_focused_peek_expands_without_replacing_the_popup_and_closes_on_focus_loss()
     let _ = a.update(Message::Live(live::Msg::Player("track-1".into())));
     assert!(a.held && a.in_player() && a.promote_popup.is_none());
     assert_eq!(a.popup, Some(peek));
-    assert!(a.surface_height() > initial);
+    assert!(a.surface_height() > initial_surface);
     let height = &a.resize.as_ref().unwrap().height;
     assert_eq!(height.value, initial);
     assert!(height.active());
@@ -5911,6 +5912,57 @@ fn a_focused_peek_expands_without_replacing_the_popup_and_closes_on_focus_loss()
 }
 
 #[test]
+fn the_music_card_edge_moves_continuously_in_both_panel_styles() {
+    fn edge(a: &Applet) -> f32 {
+        let height = &a.resize.as_ref().unwrap().height;
+        a.outline_bottom() + (height.value - height.target())
+    }
+
+    for attached in [true, false] {
+        let (mut a, _rx) = listening();
+        timed(&mut a, 15_000);
+        a.snapshot.quiet = Some(false);
+        a.snapshot.music_source = Some("player".into());
+        a.snapshot.reduced_motion = false;
+        a.supported = true;
+        a.panel_frame.attached = attached;
+        a.display = Some((1200, 800));
+        let _ = a.update(Message::Open);
+        let peek = a.popup.unwrap();
+        let mut time = Instant::now() + Duration::from_secs(1);
+        let _ = a.update(Message::Frame(time));
+        let _ = a.update(Message::Enter(true));
+        let _ = a.update(Message::Focused(peek));
+        let compact = a.outline_bottom();
+        for expand in [true, false] {
+            let before = edge(&a);
+            let action = if expand {
+                live::Msg::Player("track-1".into())
+            } else {
+                live::Msg::Back
+            };
+            let _ = a.update(Message::Live(action));
+            let after = a.outline_bottom();
+            assert_eq!(a.in_player(), expand);
+            assert!(if expand { after > before } else { after == compact });
+            // The first frame after the controls change must share the old
+            // bottom edge, even when their inner padding differs.
+            assert_eq!(edge(&a), before);
+            let mut previous = before;
+            for _ in 0..18 {
+                time += Duration::from_millis(16);
+                let _ = a.update(Message::Frame(time));
+                let current = edge(&a);
+                assert!((previous.min(after)..=previous.max(after)).contains(&current));
+                previous = current;
+            }
+            assert_eq!(previous, after);
+            assert_eq!(a.popup, Some(peek));
+        }
+    }
+}
+
+#[test]
 fn island_resize_keeps_the_surface_and_settles_after_an_interruption() {
     let mut a = app();
     a.kind = Kind::Idle;
@@ -5920,10 +5972,10 @@ fn island_resize_keeps_the_surface_and_settles_after_an_interruption() {
     let id = a.popup.unwrap();
     let opened = Instant::now() + Duration::from_secs(1);
     let _ = a.update(Message::Frame(opened));
-    let start = a.popup_height();
+    let start = a.outline_bottom();
     let surface = a.surface_height();
     let _ = a.update(Message::Choose);
-    let end = a.popup_height();
+    let end = a.outline_bottom();
     assert!(end > start);
     let _ = a.update(Message::Frame(opened + Duration::from_millis(56)));
     let current = a.resize.as_ref().unwrap().height.value;
