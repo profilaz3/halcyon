@@ -401,7 +401,7 @@ The preview tells you which will happen. You decide whether to post the issue.
 
 ### Personal widgets
 
-The seven [V1 widgets](WIDGETS.md) are off by default. Settings previews use
+The ten [V1 widgets](WIDGETS.md) are off by default. Settings previews use
 sample data. The app leaves their names and individual Settings visits out
 of usage reports. A shared look can carry visibility, placement, size and
 stack membership. It cannot carry permission to collect copies, repository
@@ -430,6 +430,42 @@ choices, widget contents or workspace assignments.
   file sizes on request. It skips symlinks and other mounts. **Countdown**
   keeps the event in local settings. **Habits** keeps names there and
   stores daily checkmarks separately in an owner-only file.
+- **Daily Briefing** reuses weather, calendar and countdown sources. It
+  follows your calendar privacy setting.
+- **Quick Launch** keeps app identifiers, paths and links in your local
+  settings. Opening a link hands it to the default browser.
+- **Scratchpad** reads only what you type, drop or choose to paste. It
+  holds up to ten entries in memory. Disabling the widget or exiting
+  Halcyon clears the entries. Clicking an entry copies it to the system
+  clipboard, where another clipboard manager may retain it.
+
+### Widget builder
+
+**Design with AI** is optional. An installed CLI can use a paid service
+and send requests to its configured provider. Halcyon builds a prompt from
+the chosen type, allowed parts, current layout and your instructions.
+It leaves out live readings, account details, existing captions and notes.
+Anything you type into the request is included. Avoid putting secrets in
+it. You can copy the prompt yourself and inspect it before sending.
+
+Direct drafting starts only on request. Halcyon passes the prompt to the
+selected installed assistant and accepts only a validated native design.
+Direct mode skips custom configuration. If you depend on a specific
+provider or local model, use **Copy prompt** in your chosen environment.
+Halcyon never runs returned code. It keeps prompts and replies out of its
+logs and usage reports. The assistant and its provider have their own
+retention settings.
+
+### Activity island files and media
+
+The optional Screenshots source watches for new local pictures in
+Pictures/Screenshots. File tools act only on the selected Shelf reference.
+Edited pictures use new files. Sharing requires a destination you choose.
+Meeting notes go into Notes locally.
+
+Choosing Lyrics reads the matching local LRC file. The panel receives the
+current and next lines. Halcyon does not send a track name to a lyrics
+service.
 
 ## Scene model
 
@@ -461,5 +497,6 @@ enrollment is unavailable until the source and bootstrap assets are verified.
 Spectrum and circular Music visualizers are optional and off by default. When
 enabled, Halcyon reads the default output monitor locally while the selected media
 player is playing. This includes other sound on that output. It does not select
-the microphone, save audio, or transmit samples. Capture stops when Music is hidden,
-playback stops, Arrange is open, or Reduce motion is enabled.
+the microphone, save audio, or transmit samples. The expanded Island player
+shares that monitor with the desktop visualizer. Capture stops when neither
+shows levels, playback stops, Arrange opens or Reduce motion is enabled.

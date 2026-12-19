@@ -5,9 +5,11 @@ after an update or a change of monitor. The other test is daily use. Can
 someone glance at an activity, act on it and get back to work without
 losing their place?
 
-**19 December.** Items 01–13 passed local review. Start with the
-[development package results](#development-package-check-19-december)
-and [remaining release checks](#release-decision) before scheduling V1.
+**19 December.** Items 01–13 passed local review. Items 15–23 passed
+[focused local checks](#next-desktop-work-19-december) in the development
+build. The [earlier package checks](#development-package-check-19-december)
+predate those additions. Check the [release decision](#release-decision)
+before scheduling V1.
 
 ## Working agreement
 
@@ -61,14 +63,74 @@ widgets or require anyone to install a Halcyon integration for progress.
 | 20 | **Adaptive Glass**. Let a card respond to the part of its wallpaper underneath it. Keep labels readable when dragging, resizing or changing pictures. | Local checks passed |
 | 21 | **Visual editor**. Preview the actual arrangement, adjust card appearance, compare with the original and save or discard deliberately. Keep individual overrides and reusable looks. | Local checks passed |
 | 22 | **Activity Island**. Act on completed downloads and screenshots, work with files in Shelf, join and manage calls, and expand music with artwork, progress and local lyrics. Preserve privacy and the original files. | Local checks passed |
-| 23 | **Motion**. Coordinate transitions across widgets, Settings and Islands. Use bounded curves, continuous reversals and immediate input. Avoid springs and overshoot. Respect reduced motion. | In progress |
+| 23 | **Motion**. Coordinate transitions across widgets, Settings and Islands. Use bounded curves, continuous reversals and immediate input. Avoid springs and overshoot. Respect reduced motion. | Local checks passed |
 
 <details>
 <summary>Feature decisions, test evidence and space recovered</summary>
 
 ## Decisions and evidence
 
-- **23, window runtime.** The focused COSMIC peek used to disappear when it gained a grab. A single live resize initially reproduced a tiny-skia buffer crash. Configuring after the final layout fixed it. The measured edge grew from the music card through the expanded player and lyrics without a missing frame. Tested dismissal with Files, the COSMIC desktop and the popup margin using tiny-skia and wgpu on software Vulkan. An empty compositor with no desktop client sends no focus change on a background click. [Details](adr/0034-bounded-motion.md).
+- **19 December, local installation.** The last 94 focused Island checks
+  passed. Repeated playback with the standard and Islands panels. Both
+  released audio capture on pause, output selection and close. Rechecked
+  the file tools, original screenshot preservation, meeting notes and
+  simulated mute. Installed the optimized development build and matching
+  magnifying dock in the user account. The package version remains 0.9.0.
+  Verified both binaries, the running desktop and panel applets, an active
+  v8 connection, and unchanged hashes for configuration, design and the
+  three wallpaper settings. An existing Settings window can restart when
+  the user is ready. No system panel restart or public release.
+- **23, idle.** In an isolated session with desktop widgets hidden and a
+  test song playing, observed the installed desktop and panel applet for
+  eight seconds before opening the player and eight seconds after closing
+  it. Both periods showed zero new Wayland buffers and no measurable CPU
+  time for either process.
+- **00, cleanup after installation.** Removed 9.27 GB of generated builds,
+  intermediate objects and superseded test captures. Available space rose
+  from 19.64 to 28.91 GB in this pass. Kept shared build dependencies,
+  final evidence, source, settings and the installer's two recent backups.
+
+- **23, native motion checks.** Compared the standard panel on disk, a
+  private copy of the running panel and the Islands host. The optimized
+  build passed 6, 6 and 12 expansion and collapse cycles respectively.
+  Across 1,966 samples the edge never vanished or moved backwards. All
+  48 surfaces closed. Separate captures covered opening, the large player,
+  lyrics, returning to the small card, closing and reduced motion. The
+  underlying desktop received a click directly below a hover preview.
+- **Local upgrade rehearsal.** Four focused installer checks passed. In
+  a temporary home, checked a first install, replacing both binaries and
+  installing the same version again. Preserved previous program bytes,
+  custom preferences and the existing service unit.
+
+- **23, dock motion.** Six focused tests and both optimized dock runs
+  passed. On the standard and Islands panels the test icon grew from
+  24 to 35 px. Turning motion off held it at 32 px. Both processes used
+  0.00 CPU seconds over four idle seconds. Checked preview refresh, focus,
+  keyboard and wheel navigation, narrow and vertical layouts, completion
+  and watcher shutdown. Removed 2.63 GiB of temporary dock build files.
+- **16–18, live data and updates.** Opened a fixture app from Quick Launch,
+  read the most recent Scratchpad entry back via Wayland, and showed two
+  appointments from a local calendar file with a countdown and cached
+  weather. 21 focused checks cover the small offline label and waiting to
+  restart until temporary entries are cleared. The monitor showed 21.0 W
+  AMD SoC on a full battery during that check.
+- **20–21, regression checks.** 99 checks passed with software Vulkan,
+  including contrast on bright, dark and sunset pictures. The separate
+  export check passed for all 12 fixtures. Six checks also passed with
+  hardware Vulkan on the AMD Radeon GPU. Verified the desktop running
+  on that GPU with the panel's default software renderer.
+
+- **23, window runtime.** A mapped Wayland resize reproduced a tiny-skia
+  crash. Configuring after the final layout fixed it. The panel still
+  briefly submitted its old buffer at the new size during two of twelve
+  opens. A focused preview now keeps its own small surface while a child
+  submits the first expanded frame. A bare compositor without a desktop
+  client sends no focus change for a background click. Escape and Collapse
+  still work. [Details](adr/0034-bounded-motion.md).
+- **23, renderers.** The normal Radeon desktop and tiny-skia applet worked
+  together. Software Vulkan also drew the panel popup. Forcing a hardware
+  Vulkan applet inside the COSMIC panel's private display failed in the
+  isolated test. Leave the applet on its default renderer.
 
 - **15, plugged-in power.** The system's battery was full and reporting no flow. The AMD hwmon interface supplied live SoC power, including an 8.0 W sample in this session. The monitor uses that separately labeled number when battery watts are missing or idle. Fixtures cover two batteries, sleeping devices, primary device selection and average power. [Sensor coverage](adr/0029-power-and-personal-widgets.md).
 
@@ -86,10 +148,12 @@ widgets or require anyone to install a Halcyon integration for progress.
 
 - **19, assisted designs.** 37 focused checks covered eight native types,
   undo, rejection of executable fields and stale replies, response limits,
-  timeout and cancellation. The installed Codex and Claude Code accepted
-  the command options with help only. A private COSMIC desktop tested a
-  dummy CLI and the OpenCode-compatible clipboard flow end to end without
-  sending a model request. [Decision and sources](adr/0030-assisted-widget-design.md).
+  timeout and cancellation. Codex 0.179.0 and Claude Code 2.1.353 returned
+  designs from test services on isolated loopback with no model tools.
+  Ran the COSMIC Builder with both installed tools, reviewed the clock,
+  undid it, then pasted a second design. Neither draft changed the desktop.
+  No online account was used. OpenCode was absent.
+  [Decision and sources](adr/0030-assisted-widget-design.md).
 
 - **18, first click.** Request keyboard focus on the initial Scratchpad
   press. A fresh COSMIC session accepted typing from the first click,

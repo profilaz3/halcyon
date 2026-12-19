@@ -1,7 +1,7 @@
 # Widgets in the V1 development build
 
 Open **Widgets** in Halcyon Settings. Select a widget to see an example
-and its controls. All seven widgets below are off by default. The examples
+and its controls. All ten widgets in the table are off by default. The examples
 use sample data, so you can try a layout before connecting anything.
 
 ## Pick a widget
@@ -15,6 +15,38 @@ use sample data, so you can try a layout before connecting anything.
 | Clipboard | Enable **Remember new copies** separately. | Select an item to copy it again. Previews are optional. **Pause** stops collection. **Clear** forgets all entries. Pause before copying secrets. See [Clipboard privacy](PRIVACY.md#personal-widgets). |
 | Countdown | Give the event a name and date. Add a local time if the hour matters. | An all-day event shows **Today** on its date. A timed event counts down to the chosen minute. Use the pencil to edit it. |
 | Habits | Add up to eight daily goals. Click a row to mark it done, then click again to undo. | An unfinished day breaks a streak only after local midnight. A rename keeps the streak. |
+| Daily Briefing | Choose **Weather**, **Calendar** or **Countdown** to set up a source. | Today's forecast, upcoming appointments and your active countdown share one card. You can use it with just one source. |
+| Quick Launch | Pick **Add app**, **Folder…** or **Link or path**. | Give each shortcut a short label. Click a tile on the desktop to open it. The grid holds up to 16 shortcuts. |
+| Scratchpad | Write a note or drop a link, text or a picture onto the card. **Paste** takes the current clipboard item. | Click an entry to copy it. The last ten entries stay in memory until you clear them, turn off Scratchpad or quit Halcyon. |
+
+Scratchpad is temporary. While it holds entries, the desktop widgets wait
+to restart automatically after an update. Save anything you need elsewhere
+before you clear the pad, quit Halcyon or sign out.
+
+Open **System Monitor** to include **Power** in the list of readings and
+choose its position. Watts show how fast the battery is charging or
+discharging. A full battery can be idle even when the computer is using
+power. If battery watts are missing or idle, **AMD SoC** shows an active
+AMD chip's power where supported. On an APU this includes the CPU.
+Neither reading measures the whole computer's consumption at the wall.
+
+## Design with an assistant
+
+In **Widget builder**, choose Clock, Weather, Calendar, System monitor,
+Music, Focus, Notes or Devices. Select **Design with AI**. For System
+monitor, try “Put Power first, then CPU and memory. Leave out the other
+readings.” Use **Example** for a starting point specific to each widget.
+
+* With Codex or Claude Code installed and signed in, select the assistant
+  and choose **Draft design**. The tool may use an online, paid account.
+* For OpenCode or any other assistant, choose **Copy prompt**, give the
+  prompt to the tool, copy its JSON answer and choose **Paste design**.
+
+Halcyon checks the returned parts and shows the draft with example data.
+Refine it, adjust the parts yourself or undo the change. Saving is a
+separate action. The assistant can arrange the selected widget's existing
+parts. New data sources and executable code are outside the format.
+[What leaves the computer](PRIVACY.md#widget-builder).
 
 ## Share a space
 
@@ -59,6 +91,25 @@ Search for **Living themes** to try **Evening warmth** or **Pointer
 highlight**. Warmth follows an active Day or Night choice, otherwise
 19:00 to 07:00 local time. Contrast and motion preferences take priority.
 
+## Edit the desktop in the picture
+
+In **Themes**, open **Visual editor**. Click a widget in the desktop
+picture, then select **Liquid Glass**, **Smoked Glass** or **Frosted Silk**.
+Each finish samples the part of the wallpaper under that widget. Move it
+from sky to shadow in Arrange to see the difference. **Use shared** removes
+the individual finish.
+
+Try **Cards** for shape, outline and shadow, and **Type** for text.
+**Match wallpaper** suggests colors from the picture. Press **Hold to
+compare** and keep the button down to see the original. Release it or
+move away to return to the draft.
+**Save to my looks** keeps a reusable copy. Choose **Review and apply**
+to see which parts of the desktop will change before applying them.
+
+Open a saved look and expand its export options. **Save image…** makes
+a preview with sample content. Select **Look file (.json)…** for settings
+or **Portable package (.halcyon)…** to include a wallpaper you can share.
+
 ## Use the panel
 
 Open **Activity island** in Settings and choose **Add Activity island**.
@@ -85,6 +136,32 @@ Halcyon can show progress from notifications, launcher updates and
 recognized temporary downloads. Some apps never provide these signals.
 A download with an unknown total can show bytes and speed. A quiet app
 can disappear without a completion message.
+
+### Files and screenshots
+
+When a completed download has a known local file, add it to Shelf.
+Open **File tools** from a Shelf item. Compress creates a tar.gz archive.
+Extract writes into a new folder. Conversion and annotation create new
+images. Rename changes the original name after confirmation.
+
+Turn on **Screenshots** in the Activity island settings to see new pictures
+in Pictures/Screenshots. With File shelf on, add an arrow or rectangle
+and save a new PNG. You can copy or drag the result to its destination.
+
+### Meetings and music
+
+Open a meeting for its time, joining link when available, microphone
+control and a quick note. Notes go to the existing Notes store. Private
+calendar entries keep their details hidden.
+
+On **Now playing**, click the expand icon to see artwork and transport
+controls. Choose **Lyrics** on a local song with a known duration. Put a
+timed UTF-8 file beside the track, for example `Harbour.lrc` beside
+`Harbour.flac`. Each line starts with a timestamp such as `[01:24.50]`.
+The Island shows the current and next lines. Enable the audio visualizer
+in Music for live levels.
+
+### Panel and dock
 
 For floating groups, open **Desktop → Panel → Islands**. Sign out and
 back in to switch. Turn Islands off and sign out and back in to restore

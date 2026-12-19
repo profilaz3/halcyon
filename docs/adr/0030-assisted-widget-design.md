@@ -19,13 +19,15 @@ control of the widget type, identity, version and checks. No generated scripts,
 markup, provider definitions or file access.
 
 Offer a manual copy/paste path for any assistant, including
-[OpenCode](https://opencode.ai/docs/cli/). Where available, explicitly initiated
-one-shot runs use [Codex](https://learn.chatgpt.com/docs/non-interactive-mode)
+[OpenCode](https://opencode.ai/docs/cli/). OpenCode normally delegates tool
+execution and permissions to its shared background service. Keep the user in
+control of that session. Where available, explicitly initiated one-shot runs use [Codex](https://learn.chatgpt.com/docs/non-interactive-mode)
 or [Claude Code](https://code.claude.com/docs/en/cli-reference). Use fixed
 arguments, non-interactive input over stdin, a temporary working directory,
 tool restrictions and a time limit. Explain the assistant may use a paid,
 online account. Do not install tools, request secrets, send silent prompts
-or log requests and replies. Leave login and provider choice to that tool.
+or log requests and replies. Direct mode skips custom settings to avoid
+project hooks and integrations. Use copy and paste for a custom provider.
 
 ## Consequences
 
