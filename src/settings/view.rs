@@ -96,6 +96,28 @@ pub(crate) const BODY: f32 = 14.;
 /// Ink for an option that can't be picked right now.
 pub(super) const DIMMED: Color = Color { a: 0.35, ..MUTED };
 
+/// One button owns both halves of a hold. An inner mouse area could take the
+/// press, leaving the containing button with no release to dispatch.
+fn hold_compare(
+    held: bool,
+    id: &'static str,
+    target: &'static str,
+    value: impl Fn(bool) -> Message,
+) -> Element<'static, Message> {
+    let label = if held { "Current desktop" } else { "Hold to compare" };
+    let button = button::custom(
+        container(text::body(label).size(14)).id(target).center_x(144.).center_y(32.),
+    )
+    .padding(0)
+    .name("Compare with current desktop")
+    .id(id.into())
+    .class(cosmic::theme::Button::Standard)
+    .on_press_down(value(true))
+    // Keyboard and accessible activations have no press-down, so toggle.
+    .on_press(value(!held));
+    mouse_area(button).on_exit(value(false)).into()
+}
+
 pub(super) fn text_style(color: Color) -> cosmic::theme::Text {
     if color == FG {
         cosmic::theme::Text::Default

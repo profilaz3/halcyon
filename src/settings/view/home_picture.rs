@@ -515,7 +515,7 @@ impl Settings {
         let config = &self.config;
         let palette = config.palette();
         let material = if config.rain.enabled && config.rain.effect == crate::rain::Effect::Lens {
-            format!("{} glass", config.rain.glass.map_or("Classic", |g| g.mode.title()))
+            crate::rain::Glass::description(config.rain.glass)
         } else if let Some(finish) = config.materials.widgets() {
             finish.kind.title().to_owned()
         } else {
@@ -1145,18 +1145,12 @@ impl Settings {
 
     fn home_compare(&self, id: &'static str) -> Element<'_, Message> {
         let before = self.home_edit.comparing;
-        let hold = cosmic::widget::mouse_area(
-            container(text::body(if before { "Current" } else { "Hold to compare" }).size(14))
-                .id("home-compare-target").center_x(142.).center_y(34.))
-            .on_press(Message::HomeEdit(Input::Hold(true)))
-            .on_release(Message::HomeEdit(Input::Hold(false)))
-            .on_exit(Message::HomeEdit(Input::Hold(false)));
-        let compare = button::custom(hold).padding(0).name("Compare with current desktop")
-            .id("home-compare".into()).class(cosmic::theme::Button::Standard)
-            .on_press(Message::HomeEdit(Input::Hold(!before)));
+        let compare = hold_compare(before, "home-compare", "home-compare-target", |on| {
+            Message::HomeEdit(Input::Hold(on))
+        });
         let controls = row::with_children(vec![
             button::text("Cancel").id("home-cancel".into()).on_press(Message::HomeEdit(Input::Close)).into(),
-            compare.into(),
+            compare,
             button::suggested("Review changes").id("home-review".into()).on_press(Message::TryPreset(id)).into(),
         ]).spacing(8).align_y(Alignment::Center).wrap().vertical_spacing(6);
         container(controls).center_x(Length::Fill).into()

@@ -795,6 +795,7 @@ pub enum Message {
     /// Open the editor for the selected part of the Home picture.
     HomePart(Page),
     HomeEdit(home_edit::Input),
+    EndComparison,
     ContentScrolled(f32),
     GalleryVisible(&'static str),
     Updates(updates::Message),
@@ -2042,7 +2043,20 @@ impl cosmic::Application for Settings {
                 },
             ));
         }
-        if self.home_edit.grab.is_some() || self.home_edit.comparing {
+        if self.visual.compare || self.home_edit.comparing {
+            // Release may be captured by another control after a pointer
+            // leaves the button, or by the compositor during a touch drag.
+            subscriptions.push(cosmic::iced::event::listen_with(|event, _, _| {
+                use cosmic::iced::{Event, mouse, touch};
+                match event {
+                    Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left) | mouse::Event::CursorLeft)
+                    | Event::Touch(touch::Event::FingerLifted { .. } | touch::Event::FingerLost { .. })
+                    | Event::Window(window::Event::Unfocused) => Some(Message::EndComparison),
+                    _ => None,
+                }
+            }));
+        }
+        if self.home_edit.grab.is_some() {
             subscriptions.push(cosmic::iced::event::listen_with(|event, status, _| {
                 use cosmic::iced::{Event, mouse};
                 match event {
@@ -3902,6 +3916,11 @@ impl Settings {
                 if self.page == Page::Home && self.home_edit.look.is_none() {
                     return self.handle(Message::Page(part));
                 }
+            }
+            Message::EndComparison => {
+                self.visual.compare = false;
+                self.home_edit.comparing = false;
+                return Task::none();
             }
             Message::HomeEdit(input) => return self.update_home(input),
             Message::GalleryVisible(_) => return Task::none(),
@@ -6225,6 +6244,7 @@ fn checkpoint_message(message: &Message) -> bool {
             | Message::ToggleSceneObjects
             | Message::ToggleSampleWindows
             | Message::Inspect(_)
+            | Message::EndComparison
             | Message::HomeEdit(..)
             | Message::HomePart(..)
             | Message::Profiles(

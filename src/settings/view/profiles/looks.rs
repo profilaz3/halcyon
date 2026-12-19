@@ -211,10 +211,7 @@ pub(super) fn finish_name(prefs: &crate::rain::Preferences) -> String {
     } else if prefs.weather {
         "Follows the weather".into()
     } else if prefs.effect == crate::rain::Effect::Lens {
-        format!(
-            "{} glass",
-            prefs.glass.map_or("Classic", |g| g.mode.title())
-        )
+        crate::rain::Glass::description(prefs.glass)
     } else if prefs.confined_to_widgets() {
         "Rain on widgets".into()
     } else {

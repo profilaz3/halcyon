@@ -116,28 +116,9 @@ impl Settings {
         } else {
             label("Reading desktop…", 14., MUTED)
         };
-        let hold = mouse_area(
-            container(
-                text::body(if before {
-                    "Current desktop"
-                } else {
-                    "Hold to compare"
-                })
-                .size(14),
-            )
-            .id("visual-hold")
-            .center_x(144.)
-            .center_y(32.),
-        )
-        .on_press(action(Action::Compare(true)))
-        .on_release(action(Action::Compare(false)))
-        .on_exit(action(Action::Compare(false)));
-        let compare = button::custom(hold)
-            .padding(0)
-            .name("Compare with current desktop")
-            .id("visual-compare".into())
-            .class(cosmic::theme::Button::Standard)
-            .on_press(action(Action::Compare(!before)));
+        let compare = hold_compare(before, "visual-compare", "visual-hold", |on| {
+            action(Action::Compare(on))
+        });
         let left = column::with_children(vec![
             container(picture)
                 .width(Length::Fill)
@@ -148,7 +129,7 @@ impl Settings {
                     .id("visual-close".into())
                     .on_press(action(Action::Close))
                     .into(),
-                compare.into(),
+                compare,
             ),
             name,
             self.visual_colors(&config),

@@ -2263,12 +2263,24 @@ fn visual_editor_edits_the_picture_and_keeps_the_desktop_until_review() {
     studio_send(&mut app, Studio::Redo);
     assert_eq!(own(&app).blur, 18);
     studio_capture(&app, &mut native, "visual", 0.);
-    send_settings(&mut app, Message::Visual(V::Compare(true)));
+    use cosmic::iced::{Event, mouse};
+    let press = native.bounds(app.settings_view(), "visual-hold").center();
+    let point = |app: &mut Settings, native: &mut crate::native_test::Native, event| {
+        for message in native.event(app.settings_view(), Event::Mouse(event), press).0 {
+            send_settings(app, message);
+        }
+    };
+    point(&mut app, &mut native, mouse::Event::CursorMoved { position: press });
+    point(&mut app, &mut native, mouse::Event::ButtonPressed(mouse::Button::Left));
+    assert!(app.visual.compare);
     assert!(
         native
             .try_bounds(app.settings_view(), "profile-scene-current")
             .is_some()
     );
+    point(&mut app, &mut native, mouse::Event::ButtonReleased(mouse::Button::Left));
+    assert!(!app.visual.compare);
+    send_settings(&mut app, Message::Visual(V::Compare(true)));
     send_settings(&mut app, Message::Visual(V::CancelGesture));
     assert!(!app.visual.compare);
     let visits = [

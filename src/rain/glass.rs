@@ -74,6 +74,14 @@ impl Default for Glass {
     }
 }
 impl Glass {
+    pub(crate) fn description(finish: Option<Self>) -> String {
+        match finish.map(|g| g.mode) {
+            Some(mode) if mode.follows_picture() => mode.title().into(),
+            Some(mode) => format!("{} glass", mode.title()),
+            None => "Classic glass".into(),
+        }
+    }
+
     pub fn preset(self, mode: GlassMode) -> Self {
         if mode.follows_picture() {
             let (frost, blur, tint, opacity) = match mode {
