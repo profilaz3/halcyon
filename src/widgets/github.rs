@@ -128,16 +128,17 @@ const INVALID: &str = "GitHub returned an unexpected response.";
 const UNREACHABLE: &str = "Can't reach GitHub. Check your connection.";
 const UNAVAILABLE: &str = "Check the repository name or use GitHub CLI for private access.";
 const AUTH: &str = "Check GitHub CLI sign-in and repository access.";
-const LIMITED: &str = "GitHub request limit reached. Try again later.";
+const LIMITED: &str = "GitHub rate limit reached. Retrying automatically.";
 const LIMIT: usize = 2 * 1024 * 1024;
 
 /// A successful pull request list can share a rate limit with a failed
 /// calendar or workflow request. Back off the whole feed in either case.
-pub fn limited(result: &Result<Snapshot, &'static str>) -> bool {
-    match result {
+pub fn retry_after(result: &Result<Snapshot, &'static str>) -> Duration {
+    let limited = match result {
         Err(message) => *message == LIMITED,
         Ok(snapshot) => snapshot.warning == Some(LIMITED),
-    }
+    };
+    Duration::from_secs(if limited { 3600 } else { 900 })
 }
 
 fn clean(s: &str) -> String {
@@ -222,9 +223,32 @@ fn graph(value: &Value, personal: bool, today: NaiveDate) -> Result<Activity, &'
     })
 }
 
+fn cli_json(success: bool, bytes: &[u8]) -> Result<Value, &'static str> {
+    let json: Value =
+        serde_json::from_slice(bytes).map_err(|_| if success { INVALID } else { AUTH })?;
+    let limited = |error: &Value| {
+        error["type"] == "RATE_LIMITED"
+            || error["status"] == "429"
+            || error["status"] == 429
+            || error["message"]
+                .as_str()
+                .is_some_and(|m| m.to_ascii_lowercase().contains("rate limit"))
+    };
+    let errors = json["errors"].as_array();
+    if limited(&json) || errors.is_some_and(|errors| errors.iter().any(limited)) {
+        return Err(LIMITED);
+    }
+    if !success || errors.is_some_and(|errors| !errors.is_empty()) {
+        return Err(AUTH);
+    }
+    Ok(json)
+}
+
 async fn gh(args: &[&str]) -> Result<Value, &'static str> {
-    let bytes = super::run("gh", args, LIMIT, 14).await.map_err(|_| AUTH)?;
-    serde_json::from_slice(&bytes).map_err(|_| INVALID)
+    let (success, bytes) = super::bounded_output("gh", args, LIMIT, 14)
+        .await
+        .map_err(|_| AUTH)?;
+    cli_json(success, &bytes)
 }
 
 async fn request(
@@ -245,10 +269,11 @@ async fn request(
     match response.status().as_u16() {
         200 => (),
         429 => return Err(LIMITED),
-        403 if response
-            .headers()
-            .get("x-ratelimit-remaining")
-            .is_some_and(|v| v == "0") =>
+        403 if response.headers().contains_key("retry-after")
+            || response
+                .headers()
+                .get("x-ratelimit-remaining")
+                .is_some_and(|v| v == "0") =>
         {
             return Err(LIMITED);
         }
@@ -307,7 +332,6 @@ pub async fn fetch(repo: &Repository, show_chart: bool) -> Result<Snapshot, &'st
         request(&client, repo, "actions/runs?per_page=1"),
         activity
     );
-    let pulls = pulls(&prs?)?;
     let run = runs.and_then(|json| workflow(&json));
     let errors = [run.as_ref().err().copied(), chart.as_ref().err().copied()];
     let warning = if errors.contains(&Some(LIMITED)) {
@@ -315,6 +339,13 @@ pub async fn fetch(repo: &Repository, show_chart: bool) -> Result<Snapshot, &'st
     } else {
         errors.into_iter().flatten().next()
     };
+    let pulls = prs.and_then(|json| pulls(&json)).map_err(|reason| {
+        if warning == Some(LIMITED) {
+            LIMITED
+        } else {
+            reason
+        }
+    })?;
     Ok(Snapshot {
         pulls,
         run: run.ok().flatten(),
@@ -327,6 +358,40 @@ pub async fn fetch(repo: &Repository, show_chart: bool) -> Result<Snapshot, &'st
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn github_rate_limits_back_off_without_displaying_an_api_error_or_confusing_it_with_access() {
+        for (success, body) in [
+            (
+                false,
+                r#"{"message":"API rate limit exceeded for a private address"}"#,
+            ),
+            (false, r#"{"message":"secondary rate limit"}"#),
+            (false, r#"{"status":"429"}"#),
+            (
+                true,
+                r#"{"errors":[{"type":"RATE_LIMITED","message":"account information"}]}"#,
+            ),
+        ] {
+            let reason = cli_json(success, body.as_bytes()).unwrap_err();
+            assert_eq!(reason, LIMITED);
+            assert_eq!(retry_after(&Err(reason)).as_secs(), 3600);
+        }
+        let snapshot = Snapshot {
+            pulls: vec![],
+            run: None,
+            chart: None,
+            checked: Local::now(),
+            warning: Some(LIMITED),
+        };
+        assert_eq!(retry_after(&Ok(snapshot)).as_secs(), 3600);
+        assert_eq!(retry_after(&Err(AUTH)).as_secs(), 900);
+        assert_eq!(
+            cli_json(false, br#"{"message":"No access to private data"}"#).unwrap_err(),
+            AUTH
+        );
+        assert_eq!(cli_json(false, b"").unwrap_err(), AUTH);
+        assert_eq!(cli_json(true, b"[]").unwrap(), serde_json::json!([]));
+    }
     #[test]
     fn github_only_accepts_one_repository_on_the_fixed_host() {
         for invalid in [

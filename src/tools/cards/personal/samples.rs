@@ -145,10 +145,13 @@ pub(super) fn readings(widget: Widget, c: &mut Config) -> State {
                 6, 4, 5, 4, 3, 2, 2, 4, 8, 14, 13, 7, 7, 8, 12, 14, 11, 9, 8,
             ];
             for (i, n) in downloads.iter().enumerate() {
-                s.traffic.points.push_back(Some([
-                    *n as f32 * 1_050_000.,
-                    downloads[(i + 14) % downloads.len()] as f32 * 268_000.,
-                ]));
+                s.traffic.points.push_back(Some(network::Rate {
+                    elapsed: network::INTERVAL,
+                    per_second: [
+                        *n as f32 * 1_050_000.,
+                        downloads[(i + 14) % downloads.len()] as f32 * 268_000.,
+                    ],
+                }));
             }
         }
         _ => {}

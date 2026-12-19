@@ -30,11 +30,22 @@ fn symbol(kind: Symbol, c: Color) -> Card {
 }
 
 enum Plot {
+    Repository(Palette),
+    Waiting(Palette),
     Icon(Symbol, Color),
     Week(Vec<bool>, Palette),
     Capacity(f32, Color, Color),
-    Rates(Vec<Option<[f32; 2]>>, Palette),
+    Rates(Vec<Option<network::Rate>>, Palette),
     Activity([u16; github::DAYS], Palette),
+}
+
+pub(super) fn welcome(widget: Widget, p: Palette) -> Option<Card> {
+    let art = match widget {
+        Widget::Github => Plot::Repository(p),
+        Widget::Network => Plot::Waiting(p),
+        _ => return None,
+    };
+    Some(cosmic::widget::canvas(art).width(152.).height(46.).into())
 }
 
 pub(super) fn week(days: Vec<bool>, p: Palette) -> Card {
@@ -180,6 +191,61 @@ impl canvas::Program<Action, cosmic::Theme> for Plot {
                     }
                 }
             }
+            Self::Repository(p) => {
+                let point = Point::new;
+                let path = canvas::Path::new(|b| {
+                    b.move_to(point(23., 32.));
+                    b.bezier_curve_to(point(49., 32.), point(34., 12.), point(60., 12.));
+                    b.line_to(point(90., 12.));
+                    b.bezier_curve_to(point(116., 12.), point(102., 32.), point(129., 32.));
+                });
+                let rail = mix(p.accent, p.background, 0.45);
+                frame.stroke(
+                    &canvas::Path::line(point(4., 32.), point(148., 32.)),
+                    stroke(rail, 2.),
+                );
+                frame.stroke(&path, stroke(p.accent, 2.));
+                for (x, y, color) in [
+                    (23., 32., rail),
+                    (60., 12., p.accent),
+                    (90., 12., p.accent),
+                    (129., 32., p.accent),
+                ] {
+                    let node = canvas::Path::circle(point(x, y), 4.5);
+                    frame.fill(&node, p.background);
+                    frame.stroke(&node, stroke(color, 2.));
+                }
+                frame.fill(&canvas::Path::circle(point(129., 32.), 2.), p.accent);
+            }
+            Self::Waiting(p) => {
+                let center = Point::new(w / 2., h / 2.);
+                for sign in [-1., 1.] {
+                    for i in 0..5 {
+                        let x = center.x + sign * (30. + 10. * i as f32);
+                        let dot = canvas::Path::circle(Point::new(x, center.y), 1.8);
+                        frame.fill(&dot, mix(p.accent, p.background, 0.60 - i as f32 * 0.1));
+                    }
+                }
+                frame.fill(
+                    &canvas::Path::circle(center, 22.),
+                    Color { a: 0.1, ..p.accent },
+                );
+                for radius in [7., 12., 17.] {
+                    let wave = canvas::Path::new(|b| {
+                        b.arc(canvas::path::Arc {
+                            center: Point::new(center.x, center.y + 8.),
+                            radius,
+                            start_angle: Radians(-FRAC_PI_2 - 0.74),
+                            end_angle: Radians(-FRAC_PI_2 + 0.74),
+                        })
+                    });
+                    frame.stroke(&wave, stroke(p.accent, 2.));
+                }
+                frame.fill(
+                    &canvas::Path::circle(Point::new(center.x, center.y + 7.), 1.8),
+                    p.accent,
+                );
+            }
             Self::Week(days, p) => {
                 for (i, &complete) in days.iter().enumerate() {
                     let point = Point::new(3.5 + i as f32 * 9., h / 2.);
@@ -237,11 +303,17 @@ impl canvas::Program<Action, cosmic::Theme> for Plot {
                 let max = samples
                     .iter()
                     .flatten()
-                    .flatten()
-                    .copied()
+                    .flat_map(|sample| sample.per_second)
                     .fold(1_f32, f32::max);
-                let left = network::SAMPLES.saturating_sub(samples.len());
-                let dx = (w - 6.) / (network::SAMPLES - 1) as f32;
+                // Start with a short readable span. Expand to the actual
+                // measured history and leave a break for each missed reading.
+                let interval = |sample: &Option<network::Rate>| {
+                    sample
+                        .map_or(network::INTERVAL, |r| r.elapsed)
+                        .as_secs_f32()
+                };
+                let span = samples.iter().map(interval).sum::<f32>().max(12.);
+                let scale = (w - 6.) / span;
                 let bottom = h - 3.;
                 for y in [3., h * 0.5, bottom] {
                     frame.stroke(
@@ -251,14 +323,17 @@ impl canvas::Program<Action, cosmic::Theme> for Plot {
                 }
                 for (channel, color) in [p.accent, upload_color(*p)].into_iter().enumerate() {
                     let mut last = None;
-                    for (index, sample) in samples.iter().enumerate() {
-                        let Some(values) = sample else {
+                    let mut x = w - 3.;
+                    for sample in samples.iter().rev() {
+                        let right = x;
+                        x -= interval(sample) * scale;
+                        let Some(rate) = sample else {
                             last = None;
                             continue;
                         };
                         let current = Point::new(
-                            3. + (index + left) as f32 * dx,
-                            bottom - (h - 6.) * (values[channel] / max).clamp(0., 1.),
+                            right,
+                            bottom - (h - 6.) * (rate.per_second[channel] / max).clamp(0., 1.),
                         );
                         if let Some(previous) = last {
                             let line = canvas::Path::line(previous, current);
@@ -274,12 +349,9 @@ impl canvas::Program<Action, cosmic::Theme> for Plot {
                             );
                             frame.stroke(&line, stroke(color, 1.7));
                         } else {
-                            frame.fill(&canvas::Path::circle(current, 1.4), color);
+                            frame.fill(&canvas::Path::circle(current, 2.5), color);
                         }
                         last = Some(current);
-                    }
-                    if let Some(end) = last {
-                        frame.fill(&canvas::Path::circle(end, 2.5), color);
                     }
                 }
             }

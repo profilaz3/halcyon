@@ -63,6 +63,19 @@ fn valid_label(name: &str, limit: usize) -> bool {
 /// reader on cancellation, cap each response and never display stderr from a
 /// third-party program (it may include account or device information).
 async fn run(program: &str, args: &[&str], max: usize, seconds: u64) -> Result<Vec<u8>, ()> {
+    let (success, data) = bounded_output(program, args, max, seconds).await?;
+    success.then_some(data).ok_or(())
+}
+
+// GitHub CLI can put a structured API error on stdout and exit nonzero.
+// Return the status separately so the caller can recognize a rate limit
+// without ever reading, logging or showing third-party stderr.
+async fn bounded_output(
+    program: &str,
+    args: &[&str],
+    max: usize,
+    seconds: u64,
+) -> Result<(bool, Vec<u8>), ()> {
     let mut cmd = tokio::process::Command::new(program);
     cmd.args(args)
         .stdin(Stdio::null())
@@ -86,10 +99,10 @@ async fn run(program: &str, args: &[&str], max: usize, seconds: u64) -> Result<V
             .read_to_end(&mut data)
             .await
             .map_err(|_| ())?;
-        if data.len() > max || !child.wait().await.map_err(|_| ())?.success() {
+        if data.len() > max {
             return Err(());
         }
-        Ok(data)
+        Ok((child.wait().await.map_err(|_| ())?.success(), data))
     })
     .await
     .map_err(|_| ())?

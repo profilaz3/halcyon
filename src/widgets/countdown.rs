@@ -68,23 +68,30 @@ impl Event {
         })
     }
 
-    pub fn reading(&self, now: DateTime<Local>, format_24h: bool) -> Option<Reading> {
+    pub fn reading<Tz: TimeZone>(&self, now: DateTime<Tz>, format_24h: bool) -> Option<Reading>
+    where
+        Tz::Offset: std::fmt::Display,
+    {
+        let zone = now.timezone();
         let date: NaiveDate = self.date.parse().ok()?;
         let days = (date - now.date_naive()).num_days();
-        let created = Local.timestamp_opt(self.created, 0).single()?;
+        let created = zone.timestamp_opt(self.created, 0).single()?;
         let mut when = date.format("%a, %b %-d, %Y").to_string();
         let mut value = days.max(0).to_string();
         let mut unit = if days == 1 { "day" } else { "days" };
         let progress = if let Some(time) = self.time.as_ref() {
             let time = NaiveTime::parse_from_str(time, "%H:%M").ok()?;
-            let at = Local.from_local_datetime(&date.and_time(time)).earliest()?;
+            let at = zone.from_local_datetime(&date.and_time(time)).earliest()?;
             when.push_str(" · ");
             when.push_str(&crate::config::time_of_day(&at, format_24h));
-            let seconds = (at - now).num_seconds();
+            // Never announce completion up to a second early. A local day with a
+            // clock change can also have more than 24 hours remaining.
+            let remaining = at.naive_utc() - now.naive_utc();
+            let seconds = remaining.num_seconds() + i64::from(remaining.subsec_nanos() > 0);
             if seconds <= 0 {
                 value = "Reached".into();
                 unit = "";
-            } else if seconds < 86_400 {
+            } else if seconds < 86_400 || days == 0 {
                 let minutes = (seconds + 59) / 60;
                 if minutes < 60 {
                     value = minutes.to_string();
@@ -127,6 +134,39 @@ pub fn valid(value: &serde_json::Value) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn local_clock_changes_and_subsecond_deadlines_keep_their_meaning() {
+        use chrono_tz::Europe::Zagreb;
+        let now = Zagreb
+            .with_ymd_and_hms(2026, 10, 25, 0, 5, 0)
+            .single()
+            .unwrap();
+        let mut event = Event {
+            title: "Last train".into(),
+            date: "2026-10-25".into(),
+            time: Some("23:55".into()),
+            created: now.timestamp(),
+        };
+        let reading = event.reading(now, true).unwrap();
+        assert_eq!(reading.value, "24h 50m");
+        assert!(reading.when.ends_with("23:55"));
+        let due = Zagreb
+            .with_ymd_and_hms(2026, 10, 25, 23, 55, 0)
+            .single()
+            .unwrap();
+        let almost = event
+            .reading(due - chrono::Duration::milliseconds(25), false)
+            .unwrap();
+        assert_eq!((almost.value.as_str(), almost.unit), ("1", "minute"));
+        assert_eq!(event.reading(due, false).unwrap().value, "Reached");
+        event.date = "2027-03-28".into();
+        event.time = Some("02:30".into());
+        assert!(
+            event.reading(now, true).is_none(),
+            "time skipped after a zone change"
+        );
+    }
+
     #[test]
     fn countdown_observes_local_midnight_and_the_final_minute() {
         let now = Local

@@ -163,7 +163,7 @@ impl Pane<'_> {
                 if traffic.points.is_empty() {
                     "Finding the active connection…"
                 } else {
-                    "Offline · waiting for a connection."
+                    "Offline · waiting to reconnect."
                 },
                 None,
             );
@@ -179,7 +179,7 @@ impl Pane<'_> {
         let rates = traffic.points.back().copied().flatten();
         let figure = |i: usize, arrow: &str, color: Color| {
             let value = rates
-                .map(|r| format!("{}/s", bytes(r[i].max(0.) as u64)))
+                .map(|r| format!("{}/s", bytes(r.per_second[i].max(0.) as u64)))
                 .unwrap_or_else(|| "—".into());
             wide(across(
                 vec![
@@ -210,13 +210,7 @@ impl Pane<'_> {
             );
             pieces.push(line(totals, if self.w < 272. { 11. } else { 12. }, p.muted));
         }
-        let duration = if rates.is_none() {
-            "Measuring…".to_owned()
-        } else if traffic.points.iter().skip(1).any(Option::is_none) {
-            "Gaps in data".to_owned()
-        } else {
-            format!("Last {} s", traffic.points.iter().flatten().count() * 2)
-        };
+        let duration = traffic.window();
         let probe = if sample.link.gateway.is_none() {
             line("No IPv4 router", 12., p.muted)
         } else if traffic.probing {
@@ -285,22 +279,16 @@ impl Pane<'_> {
             .as_ref()
             .filter(|_| hub.repository.as_ref() == Some(repo))
         else {
-            let mut body = vec![
-                head,
-                pad(),
-                label(hub.error.unwrap_or("Checking GitHub…"), 13., p.muted),
-                pad(),
-            ];
-            if hub.error.is_some() {
-                body.push(chip(
-                    None,
-                    "Edit repository",
-                    Some(Action::Settings(w)),
-                    p,
-                    false,
-                ));
+            let mut body = Vec::new();
+            if self.h >= 188. {
+                body.extend(graphs::welcome(w, p));
             }
-            return down(body, 6);
+            let status = self.explanation(
+                body,
+                hub.error.unwrap_or("Checking GitHub…"),
+                hub.error.map(|_| ("Edit repository", Action::Settings(w))),
+            );
+            return down(vec![head, status], 6);
         };
         let mut parts = vec![head];
         let notice = hub.error.or(snapshot.warning);

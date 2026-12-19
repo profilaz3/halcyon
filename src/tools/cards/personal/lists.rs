@@ -7,11 +7,7 @@ impl Pane<'_> {
         let items = &self.config.habits.items;
         let days = &self.state.habits;
         if items.is_empty() {
-            return self.setup(
-                w,
-                "Start with something small to do each day.",
-                "Add a habit",
-            );
+            return self.setup(w, "Track a small daily goal.", "Add a habit");
         }
         if days.error {
             return self.message(

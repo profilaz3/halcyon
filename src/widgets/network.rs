@@ -23,7 +23,8 @@ impl Default for Preferences {
     }
 }
 
-pub const SAMPLES: usize = 45;
+pub const INTERVAL: Duration = Duration::from_secs(2);
+const SAMPLES: usize = 45;
 #[derive(Clone, Default, Debug, PartialEq, Eq)]
 pub struct Link {
     pub name: String,
@@ -41,10 +42,16 @@ pub struct Sample {
     pub day: NaiveDate,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rate {
+    pub per_second: [f32; 2],
+    pub elapsed: Duration,
+}
+
 #[derive(Clone, Default)]
 pub struct Traffic {
     pub latest: Option<Sample>,
-    pub points: VecDeque<Option<[f32; 2]>>,
+    pub points: VecDeque<Option<Rate>>,
     pub today: [u64; 2],
     pub day: Option<NaiveDate>,
     pub latency: Option<Result<f32, &'static str>>,
@@ -52,6 +59,25 @@ pub struct Traffic {
 }
 
 impl Traffic {
+    pub fn window(&self) -> String {
+        if self.points.back().is_none_or(Option::is_none) {
+            return "Measuring…".into();
+        }
+        // The first counter reading establishes a baseline. Any later
+        // missing interval breaks the line and makes a single span misleading.
+        let span = self
+            .points
+            .iter()
+            .skip_while(|r| r.is_none())
+            .try_fold(Duration::ZERO, |total, sample| {
+                Some(total + sample.as_ref()?.elapsed)
+            });
+        match span {
+            None => "Gaps in data".into(),
+            Some(time) => format!("Last {:.0} s", time.as_secs_f64().max(1.)),
+        }
+    }
+
     pub fn record(&mut self, next: Option<Sample>) {
         let day = next.as_ref().map(|s| s.day);
         if day.is_some() && self.day != day {
@@ -75,10 +101,13 @@ impl Traffic {
                 let up = sample.up.checked_sub(old.up)?;
                 self.today[0] = self.today[0].saturating_add(down);
                 self.today[1] = self.today[1].saturating_add(up);
-                Some([
-                    down as f32 / elapsed.as_secs_f32(),
-                    up as f32 / elapsed.as_secs_f32(),
-                ])
+                Some(Rate {
+                    per_second: [
+                        down as f32 / elapsed.as_secs_f32(),
+                        up as f32 / elapsed.as_secs_f32(),
+                    ],
+                    elapsed,
+                })
             });
         if self.latest.as_ref().map(|s| &s.link) != next.as_ref().map(|s| &s.link) {
             self.latency = None;
@@ -250,12 +279,30 @@ mod tests {
         let mut traffic = Traffic::default();
         traffic.record(reading(0, 20, day));
         traffic.record(reading(2, 80, day));
-        assert_eq!(traffic.points.back().unwrap(), &Some([30., 0.]));
+        assert_eq!(
+            traffic.points.back().unwrap().unwrap().per_second,
+            [30., 0.]
+        );
+        assert_eq!(traffic.window(), "Last 2 s");
         traffic.record(reading(3, 10, day));
         traffic.record(reading(90, 8000, day));
         assert_eq!(traffic.today[0], 60);
         assert_eq!(traffic.points.back(), Some(&None));
-        traffic.record(reading(91, 9000, day.succ_opt().unwrap()));
+        assert_eq!(traffic.window(), "Measuring…");
+        traffic.record(reading(94, 8200, day));
+        assert_eq!(traffic.window(), "Gaps in data");
+        traffic.record(reading(95, 9000, day.succ_opt().unwrap()));
         assert_eq!(traffic.today, [0, 0]);
+        traffic.record(None);
+        let tomorrow = day.succ_opt().unwrap();
+        traffic.record(reading(101, 12000, tomorrow));
+        traffic.record(reading(104, 12040, tomorrow));
+        traffic.record(reading(109, 12150, tomorrow));
+        assert_eq!(traffic.window(), "Last 8 s");
+        assert_eq!(traffic.today, [150, 0]);
+        for i in 1..=SAMPLES as u64 {
+            traffic.record(reading(109 + i * 3, 12150 + i * 10, tomorrow));
+        }
+        assert_eq!(traffic.window(), "Last 135 s");
     }
 }

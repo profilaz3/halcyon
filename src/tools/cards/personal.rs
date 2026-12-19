@@ -144,21 +144,54 @@ impl Pane<'_> {
     }
     fn message(&self, w: Widget, note: &str, action: Option<(&str, Action)>) -> Card {
         let p = self.p;
-        let mut body = vec![
-            across(
-                vec![
-                    ink_icon(w.icon(), 18, p.accent),
-                    wide(card_title(w.title(), p)),
-                ],
-                8,
-            ),
-            pad(),
-            label(note, 13., p.muted),
-        ];
-        if let Some((title, action)) = action {
-            body.extend([pad(), chip(None, title, Some(action), p, true)]);
+        // Keep the explanation and its action together at every card size.
+        // Empty plots use an illustration, never made-up data points.
+        let mut parts = Vec::new();
+        if let Some(art) = graphs::welcome(w, p) {
+            parts.extend([art, card_title(w.title(), p)]);
+        } else {
+            let glyph = if w == Widget::Storage {
+                graphs::disk(p.accent)
+            } else {
+                ink_icon(w.icon(), 18, p.accent)
+            };
+            parts.push(
+                row::with_children(vec![glyph, card_title(w.title(), p)])
+                    .spacing(7)
+                    .align_y(Alignment::Center)
+                    .into(),
+            );
         }
-        down(body, 4)
+        self.explanation(parts, note, action)
+    }
+
+    fn explanation(
+        &self,
+        mut parts: Vec<Card>,
+        note: &str,
+        action: Option<(&str, Action)>,
+    ) -> Card {
+        let p = self.p;
+        parts.push(
+            text::body(note.to_owned())
+                .size(13.)
+                .line_height(1.25)
+                .font(font())
+                .align_x(Alignment::Center)
+                .class(cosmic::theme::Text::Color(p.muted))
+                .into(),
+        );
+        if let Some((title, action)) = action {
+            let id = format!("{}-action", action.widget().key());
+            parts.push(identified(chip(None, title, Some(action), p, true), id));
+        }
+        let content = column::with_children(parts)
+            .spacing(if self.h >= 174. { 12 } else { 7 })
+            .align_x(Alignment::Center);
+        container(content)
+            .center_x(Length::Fill)
+            .center_y(Length::Fill)
+            .into()
     }
     fn setup(&self, w: Widget, note: &str, title: &str) -> Card {
         self.message(w, note, Some((title, Action::Settings(w))))
@@ -216,7 +249,7 @@ impl Pane<'_> {
         let Some(event) = &self.config.countdown.event else {
             return self.setup(
                 Widget::Countdown,
-                "Give a day something to look forward to.",
+                "Days until your next event.",
                 "Choose a date",
             );
         };

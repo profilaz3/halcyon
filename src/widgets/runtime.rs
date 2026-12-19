@@ -153,7 +153,7 @@ pub fn traffic() -> Subscription<Event> {
                 if out.send(Event::Network(sample)).await.is_err() {
                     break;
                 }
-                tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                tokio::time::sleep(network::INTERVAL).await;
             }
         })
     })
@@ -166,7 +166,7 @@ pub fn repository(repo: github::Repository, refresh: u64, chart: bool) -> Subscr
         cosmic::iced::stream::channel(1, async move |mut out| {
             loop {
                 let result = github::fetch(&repo, chart).await;
-                let seconds = if github::limited(&result) { 3600 } else { 900 };
+                let retry = github::retry_after(&result);
                 if out
                     .send(Event::Github(repo.clone(), revision, result))
                     .await
@@ -174,7 +174,7 @@ pub fn repository(repo: github::Repository, refresh: u64, chart: bool) -> Subscr
                 {
                     break;
                 }
-                tokio::time::sleep(std::time::Duration::from_secs(seconds)).await;
+                tokio::time::sleep(retry).await;
             }
         })
     })
