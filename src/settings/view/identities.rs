@@ -225,14 +225,25 @@ impl Settings {
             );
             rows.push(adaptive::columns(
                 column::with_children(vec![
-                    label(format!("{} workspace", role.title()), 14., FG),
-                    number.into(),
+                    label("Workspace number", 14., FG),
+                    focus::control(
+                        Some(format!("Workspace number for {}", role.title())),
+                        None,
+                        number.into(),
+                    ),
                 ])
                 .spacing(5)
                 .into(),
-                column::with_children(vec![label("Widget style", 14., FG), family.into()])
-                    .spacing(5)
-                    .into(),
+                column::with_children(vec![
+                    label("Widget style", 14., FG),
+                    focus::control(
+                        Some(format!("Widget style for {}", role.title())),
+                        None,
+                        family.into(),
+                    ),
+                ])
+                .spacing(5)
+                .into(),
                 [195., 195.],
                 false,
             ));
@@ -318,7 +329,9 @@ mod tests {
     use crate::native_test::Native;
     use crate::settings::tests::{send_settings, settle_settings};
     use crate::workspace_feed::Frame;
+    use cosmic::iced::advanced::widget::operation::focusable::focus_next;
     use cosmic::{Application, app::Core};
+    use iced_accessibility::accesskit::Role as AccessibleRole;
 
     fn raw() -> serde_json::Value {
         serde_json::from_slice(&std::fs::read(Config::path().unwrap()).unwrap()).unwrap()
@@ -377,6 +390,24 @@ mod tests {
             assert!(work.x < personal.x && personal.x < gaming.x);
             assert!(gaming.x + gaming.width <= width);
             assert!(ui.duplicate_ids(stage(&app)).is_empty());
+            let nodes = ui.a11y(stage(&app));
+            for (kind, name) in [
+                (AccessibleRole::Switch, "Workspace identities"),
+                (AccessibleRole::ComboBox, "Workspace number for Work"),
+                (AccessibleRole::ComboBox, "Widget style for Work"),
+                (AccessibleRole::Switch, "Show widgets on this workspace"),
+            ] {
+                let (_, _, area) = nodes
+                    .iter()
+                    .find(|(role, title, _)| *role == kind && title.as_deref() == Some(name))
+                    .unwrap_or_else(|| panic!("Missing accessible control {name}: {nodes:?}"));
+                let reached = (0..12).any(|_| {
+                    ui.operate(stage(&app), Box::new(focus_next::<()>()));
+                    ui.focused(stage(&app))
+                        .is_some_and(|at| at.intersects(area))
+                });
+                assert!(reached, "Tab must reach {name}");
+            }
         }
         send_settings(&mut app, Message::SelectIdentity(Role::Gaming));
         send_settings(&mut app, Message::Identity(Edit::Assign(Role::Gaming, 1)));
