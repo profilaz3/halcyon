@@ -28,12 +28,11 @@ impl canvas::Program<Message, cosmic::Theme> for PinOutline {
             return None;
         }
         let fade_start = deadline - FADE;
-        let next = if *now < fade_start {
-            fade_start
+        Some(if *now < fade_start {
+            canvas::Action::request_redraw_at(fade_start)
         } else {
-            (*now + Duration::from_millis(32)).min(deadline)
-        };
-        Some(canvas::Action::request_redraw_at(next))
+            canvas::Action::request_redraw()
+        })
     }
 
     fn draw(
@@ -46,8 +45,9 @@ impl canvas::Program<Message, cosmic::Theme> for PinOutline {
     ) -> Vec<canvas::Geometry> {
         let mut frame = canvas::Frame::new(renderer, bounds.size());
         let strength = self.deadline.map_or(1., |end| {
-            (end.saturating_duration_since(Instant::now()).as_secs_f32() / FADE.as_secs_f32())
-                .min(1.)
+            crate::transition::easing::Curve::Fade.progress(
+                end.saturating_duration_since(Instant::now()), FADE,
+            )
         });
         let size =
             cosmic::iced::Size::new((bounds.width - 2.).max(0.), (bounds.height - 2.).max(0.));

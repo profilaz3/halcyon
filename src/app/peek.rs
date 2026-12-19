@@ -211,7 +211,7 @@ impl Cards {
         )
         .on_press(Message::PeekInside);
         let opacity = if peek.entering {
-            (peek.started.elapsed().as_secs_f32() / 0.116).clamp(0., 1.)
+            crate::transition::easing::Curve::Open.progress(peek.started.elapsed(), motion::PEEK)
         } else {
             1.
         };

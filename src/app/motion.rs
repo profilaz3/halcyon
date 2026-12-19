@@ -6,7 +6,8 @@ use crate::widget_style::transition::{self, Look};
 use std::cell::Cell;
 
 pub(super) use crate::transition::{BoxOnScreen, Positions};
-use crate::transition::{Movement, Transition};
+use crate::transition::{Movement, Transition, easing::Curve};
+pub(super) const PEEK: Duration = Duration::from_millis(158);
 const MATERIAL: Duration = Duration::from_millis(210);
 
 #[derive(Default)]
@@ -49,7 +50,7 @@ impl Motion {
     }
 
     fn advance(&mut self, now: Instant) {
-        Transition::advance(&mut self.paint, now, Look::between);
+        Transition::advance(&mut self.paint, now, Curve::Fade, Look::between);
         self.placement.advance(now);
     }
 }
@@ -58,7 +59,7 @@ impl Cards {
     pub(super) fn transition_frame(&mut self, now: Instant) {
         if let Some(p) = &mut self.peek {
             p.entering = self.config.settings_animations
-                && now.saturating_duration_since(p.started) < Duration::from_millis(116);
+                && now.saturating_duration_since(p.started) < PEEK;
         }
         let glass = self.motion.look().is_some();
         self.motion.advance(now);

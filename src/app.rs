@@ -628,7 +628,7 @@ impl cosmic::Application for Cards {
         let ids = std::array::from_fn(|_| window::Id::unique());
         let mut sidebar = Sidebar::new();
         sidebar.dwell = config.edge_menu.dwell();
-        sidebar.rate = config.edge_menu.speed.rate();
+        sidebar.duration = config.edge_menu.speed.duration();
         let mut tasks = Vec::new();
         let today = Local::now().date_naive();
         let month = today.with_day(1).unwrap();

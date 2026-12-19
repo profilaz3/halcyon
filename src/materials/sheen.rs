@@ -105,7 +105,8 @@ struct State {
 impl State {
     fn strength(&self) -> f32 {
         self.start.map_or(0., |start| {
-            (1. - start.elapsed().as_secs_f32() / 0.22).max(0.)
+            1. - crate::transition::easing::Curve::Fade
+                .progress(start.elapsed(), std::time::Duration::from_millis(220))
         })
     }
 }

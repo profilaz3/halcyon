@@ -616,7 +616,7 @@ impl Cards {
             return Task::none();
         }
         self.sidebar.dwell = menu.dwell();
-        self.sidebar.rate = menu.speed.rate();
+        self.sidebar.duration = menu.speed.duration();
         self.sidebar.width = self.controls_width();
         self.edge.tip = None;
         let mut tasks = Vec::new();

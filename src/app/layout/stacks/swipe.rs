@@ -75,8 +75,8 @@ impl State {
             return pull.offset();
         }
         self.settle.map_or(Vector::ZERO, |(start, from)| {
-            let elapsed = now.saturating_duration_since(start).as_secs_f32();
-            from * (1. - elapsed / SETTLE.as_secs_f32()).max(0.).powi(3)
+            let elapsed = now.saturating_duration_since(start);
+            from * (1. - crate::transition::easing::Curve::Release.progress(elapsed, SETTLE))
         })
     }
 

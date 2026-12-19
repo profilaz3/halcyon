@@ -129,13 +129,13 @@ impl Speed {
             Self::Fast => "Fast",
         }
     }
-    /// The slide's easing rate: how much of the way is covered per second.
-    pub fn rate(self) -> f32 {
-        match self {
-            Self::Slow => 11.,
-            Self::Normal => 22.,
-            Self::Fast => 40.,
-        }
+    /// Time to cover the full menu width. Partial reversals take less time.
+    pub fn duration(self) -> std::time::Duration {
+        std::time::Duration::from_millis(match self {
+            Self::Slow => 355,
+            Self::Normal => 235,
+            Self::Fast => 155,
+        })
     }
 }
 
@@ -819,7 +819,9 @@ mod tests {
         assert!(!old.handle);
         assert_eq!(old.strip_thickness(), HIDDEN_STRIP);
         assert_eq!(old.close, Close::Actions);
-        assert_eq!(old.speed.rate(), crate::drawer::SLIDE_RATE);
+        assert_eq!(old.speed.duration(), crate::drawer::Sidebar::new().duration);
+        assert!(Speed::Slow.duration() > old.speed.duration());
+        assert!(Speed::Fast.duration() < old.speed.duration());
         assert_eq!(old.displays, Displays::Main);
         assert!(old.classic(), "drawn as the built-in menu");
         assert!(old.validate().is_ok());

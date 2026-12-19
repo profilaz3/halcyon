@@ -524,7 +524,9 @@ impl Widget<Message, Theme, Renderer> for Surface<'_> {
         if let Event::Window(window::Event::RedrawRequested(at)) = event
             && self.animate
         {
-            let cadence = std::time::Duration::from_micros(8_333);
+            // Keep up with high refresh displays. Schedule with the next
+            // compositor frame and bound repeat requests from one draw.
+            let cadence = std::time::Duration::from_micros(4_100);
             if state
                 .last_frame
                 .is_none_or(|last| at.saturating_duration_since(last) >= cadence)

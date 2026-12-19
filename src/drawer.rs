@@ -1,3 +1,4 @@
+use crate::transition::easing::Segment;
 use cosmic::iced::Point;
 use std::time::{Duration, Instant};
 
@@ -244,8 +245,6 @@ pub const CARD_GAP: f32 = 14.;
 pub const EDGE_DWELL: Duration = Duration::from_secs(1);
 /// How far past the edge a hidden menu waits, beyond its own width.
 const HIDDEN_PAST: i32 = 8;
-/// The slide's easing rate, as it always was.
-pub const SLIDE_RATE: f32 = 22.;
 
 pub struct Sidebar {
     pub visible: bool,
@@ -262,11 +261,10 @@ pub struct Sidebar {
     pub dwell: Option<Duration>,
     /// The menu surface's width, which it slides out of sight by.
     pub width: u32,
-    /// The slide's easing rate (`SLIDE_RATE` as it always was).
-    pub rate: f32,
+    pub duration: Duration,
     dismiss_at: Option<Instant>,
     reveal_at: Option<Instant>,
-    last_frame: Instant,
+    slide: Option<Segment>,
 }
 impl Sidebar {
     pub fn new() -> Self {
@@ -280,17 +278,22 @@ impl Sidebar {
             focus: None,
             dwell: Some(EDGE_DWELL),
             width: SIDEBAR_WIDTH,
-            rate: SLIDE_RATE,
+            duration: crate::config::edge_menu::Speed::default().duration(),
             dismiss_at: None,
             reveal_at: None,
-            last_frame: Instant::now(),
+            slide: None,
+        }
+    }
+    fn slide_to(&mut self, visible: bool, now: Instant) {
+        if self.visible != visible {
+            self.visible = visible;
+            self.slide = Some(Segment::reveal(self.progress, visible, now, self.duration));
         }
     }
     pub fn show(&mut self, now: Instant) {
-        self.visible = true;
+        self.slide_to(true, now);
         self.dismiss_at = None;
         self.reveal_at = None;
-        self.last_frame = now;
     }
     /// Shows the menu for `time`, then lets it slide away unless the
     /// pointer is on it.
@@ -299,11 +302,10 @@ impl Sidebar {
         self.dismiss_at = Some(now + time);
     }
     pub fn hide(&mut self) {
-        self.visible = false;
+        self.slide_to(false, Instant::now());
         self.focus = None;
         self.dismiss_at = None;
         self.reveal_at = None;
-        self.last_frame = Instant::now();
     }
     pub fn hover(&mut self, edge: bool, entered: bool, now: Instant) {
         if edge {
@@ -314,7 +316,6 @@ impl Sidebar {
             } else if !self.visible {
                 if !was_hovered && let Some(dwell) = self.dwell {
                     self.reveal_at = Some(now + dwell);
-                    self.last_frame = now;
                 }
                 self.dismiss_at = None;
                 return;
@@ -348,7 +349,7 @@ impl Sidebar {
         self.visible || self.progress > 0. || self.drag.is_some()
     }
     pub fn animating(&self) -> bool {
-        (self.progress - if self.visible { 1. } else { 0. }).abs() > 0.001
+        self.progress != if self.visible { 1. } else { 0. }
     }
     pub fn next_transition(&self) -> Option<Instant> {
         self.dismiss_at.into_iter().chain(self.reveal_at).min()
@@ -365,23 +366,17 @@ impl Sidebar {
         if self.dismiss_at.is_some_and(|at| now >= at) {
             self.dismiss_at = None;
             if !self.hovered && !self.edge_hovered && self.drag.is_none() {
-                self.visible = false;
+                self.slide_to(false, now);
                 self.focus = None;
             }
         }
-        let dt = now
-            .saturating_duration_since(self.last_frame)
-            .as_secs_f32()
-            .min(0.05);
-        self.last_frame = now;
         let target = if self.visible { 1. } else { 0. };
-        if !slide {
-            self.progress = target;
-            return;
+        if !slide || self.progress == target {
+            self.slide = None;
         }
-        self.progress += (target - self.progress) * (1. - (-self.rate * dt).exp());
-        if (target - self.progress).abs() < 0.005 {
-            self.progress = target;
+        self.progress = self.slide.map_or(target, |s| s.at(now));
+        if self.progress == target {
+            self.slide = None;
         }
     }
     pub fn margin(&self) -> i32 {
@@ -599,6 +594,33 @@ pub fn card_layout(widgets: &[Widget], available: f32) -> Vec<(Widget, f32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn slide_reverses_in_place_and_repeated_entry_does_not_extend_it() {
+        let now = Instant::now();
+        for speed in crate::config::edge_menu::Speed::ALL {
+            let mut sidebar = Sidebar::new();
+            sidebar.duration = speed.duration();
+            sidebar.show(now);
+            let mid = now + sidebar.duration / 3;
+            sidebar.tick(mid, true);
+            let seen = sidebar.progress;
+            assert!(seen > 0. && seen < 1.);
+            sidebar.slide_to(false, mid);
+            sidebar.tick(mid, true);
+            assert_eq!(sidebar.progress, seen);
+            sidebar.tick(mid + sidebar.duration / 6, true);
+            assert!(sidebar.progress < seen);
+            sidebar.show(mid + sidebar.duration / 6);
+            sidebar.show(mid + sidebar.duration);
+            sidebar.tick(mid + sidebar.duration * 7 / 6, true);
+            assert_eq!(sidebar.progress, 1.);
+            assert!(!sidebar.animating());
+            sidebar.hide();
+            sidebar.tick(now + Duration::from_secs(5), true);
+            assert_eq!(sidebar.progress, 0.);
+            assert!(!sidebar.needs_surface());
+        }
+    }
     #[test]
     fn edge_dwell_and_dismissal_wait_without_animation_frames() {
         let now = Instant::now();
