@@ -6,6 +6,17 @@ use dock_islands_core::{MAX_WIRE_BYTES, Request, Response};
 use std::{path::PathBuf, time::Duration};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 
+const GEOMETRY_KEYS: [&str; 8] = [
+    "padding",
+    "border_radius",
+    "opacity",
+    "padding_override",
+    "border_radius_override",
+    "anchor_gap",
+    "expand_to_edges",
+    "autohide",
+];
+
 /// Applet extent and the panel's own outer padding/corners. These are read once
 /// per host observation, never in the animation or view path.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -38,11 +49,15 @@ impl Frame {
     pub fn bar(self) -> f32 {
         self.height + 2. * self.padding
     }
+    #[cfg(test)]
     pub fn popup_width(self) -> f32 {
+        self.outer_width(super::WIDTH)
+    }
+    pub fn outer_width(self, width: f32) -> f32 {
         if self.attached {
-            super::WIDTH + 2. * super::surface::SHOULDER
+            width + 2. * super::surface::SHOULDER
         } else {
-            super::WIDTH + 2. * self.padding
+            width + 2. * self.padding
         }
     }
     pub fn popup_height(self) -> f32 {
@@ -53,31 +68,53 @@ impl Frame {
         }
     }
     fn load(height: u32, attached: bool) -> Self {
-        use crate::desktop::store::{ConfigKey, DesktopStore};
+        let store = crate::desktop::store::DesktopStore::from_env().ok();
+        Self::from_store(store.as_ref(), height, attached)
+    }
+    fn from_store(
+        store: Option<&crate::desktop::store::DesktopStore>,
+        height: u32,
+        attached: bool,
+    ) -> Self {
+        use crate::desktop::panels::{MAX_PADDING, MAX_RADIUS, PanelDraft, PanelKind};
+        use crate::desktop::store::ConfigKey;
         use cosmic::applet::cosmic_panel_config::CosmicPanelConfig;
         let defaults = CosmicPanelConfig::default();
-        let keys = ["padding", "border_radius", "autohide", "opacity"].map(|key| {
+        let keys = GEOMETRY_KEYS.map(|key| {
             ConfigKey::new("com.system76.CosmicPanel.Panel", 1, key).expect("fixed panel key")
         });
-        let snapshot = DesktopStore::from_env()
-            .ok()
-            .and_then(|s| s.load(&keys).ok());
-        let value = |i, default| {
-            snapshot
-                .as_ref()
-                .and_then(|s| s.effective(&keys[i]))
-                .and_then(|v| v.decode::<u32>().ok())
-                .unwrap_or(default)
-        };
+        // Stock COSMIC can inherit padding and corners from the theme, while
+        // older hosts read numeric fields. A stale legacy value leaves a
+        // strip of wallpaper between the bar and the attached card.
+        let panel = store.and_then(|store| {
+            if attached {
+                let snapshot = store.load(&keys).ok()?;
+                Some(PanelDraft::from_store_snapshot(
+                    store,
+                    PanelKind::Panel,
+                    snapshot,
+                ))
+            } else {
+                // A verified Islands host reads the original numeric fields.
+                // Do not depend on a second socket probe to rediscover it.
+                let snapshot = store.load(&keys[..3]).ok()?;
+                Some(PanelDraft::from_snapshot(PanelKind::Panel, snapshot))
+            }
+        });
+        let panel = panel.as_ref();
+        let padding = panel
+            .and_then(|p| p.padding().known().copied())
+            .unwrap_or(defaults.padding);
+        let radius = panel
+            .and_then(|p| p.radius().known().copied())
+            .unwrap_or(defaults.border_radius);
         Self {
             height: (height as f32).clamp(super::COMPACT_HEIGHT, 512.),
-            padding: value(0, defaults.padding).min(crate::desktop::panels::MAX_PADDING) as f32,
-            radius: value(1, defaults.border_radius).min(crate::desktop::panels::MAX_RADIUS) as f32,
+            padding: padding.min(MAX_PADDING) as f32,
+            radius: radius.min(MAX_RADIUS) as f32,
             attached,
-            opacity: snapshot
-                .as_ref()
-                .and_then(|s| s.effective(&keys[3]))
-                .and_then(|v| v.decode::<f32>().ok())
+            opacity: panel
+                .and_then(|p| p.opacity().known().copied())
                 .filter(|o| o.is_finite())
                 .unwrap_or(defaults.opacity)
                 .clamp(0., 1.),
@@ -200,7 +237,7 @@ fn observe(host: Host) -> impl cosmic::iced::futures::Stream<Item = Observation>
             .cloned()
             .collect::<Vec<_>>();
         if let Some(config) = dirs::config_dir() {
-            paths.extend(["padding", "border_radius", "autohide", "opacity"].map(|key| {
+            paths.extend(GEOMETRY_KEYS.map(|key| {
                 config
                     .join("cosmic/com.system76.CosmicPanel.Panel/v1")
                     .join(key)

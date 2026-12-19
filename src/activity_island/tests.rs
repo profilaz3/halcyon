@@ -1070,6 +1070,9 @@ fn pressing_the_closing_capsule_reopens_and_keeps_it() {
     let _ = app.update(Message::Hold);
     assert_eq!(app.motion.target(), 1.);
     assert!(app.held);
+    assert_eq!(app.promote_popup, app.popup);
+    let _ = app.update(Message::PopupGone(app.promote_popup.unwrap()));
+    assert!(app.popup.is_some() && app.held && app.promote_popup.is_none());
 }
 
 #[test]
@@ -1752,8 +1755,8 @@ fn slim_compact_identity_is_centered_and_popup_retains_full_transport_targets() 
         assert_eq!(b.height, 44.);
         assert!(b.y + b.height <= HEIGHT - 8.);
     }
-    assert_eq!(a.frame().popup_width(), 380.);
-    assert_eq!(a.frame().popup_height(), 128.);
+    assert_eq!(a.frame().popup_width(), 472.);
+    assert_eq!(a.frame().popup_height(), 148.);
 }
 
 #[test]
@@ -3491,6 +3494,9 @@ fn regrow(app: &mut Applet) -> crate::native_test::Native {
         let _ = app.update(Message::PopupGone(id));
     }
     app.motion.retarget(1., false, Instant::now());
+    // Finish the independent content-height transition before clicking
+    // rows that were below the previous card's visible edge.
+    let _ = app.update(Message::Frame(Instant::now() + Duration::from_secs(1)));
     crate::native_test::Native::new(cosmic::iced::Size::new(
         app.popup_width(),
         app.popup_height(),
@@ -5849,4 +5855,272 @@ fn the_timer_card_turns_the_timer_into_a_focus_session() {
     let sent = press(&mut app, &mut rx, "activity-timer-focus");
     assert!(matches!(sent, Command::TimerToFocus), "{sent:?}");
     assert!(!app.held, "the island closes for the desktop to place Focus");
+}
+
+#[test]
+fn island_resize_keeps_the_surface_and_settles_after_an_interruption() {
+    let mut a = app();
+    a.kind = Kind::Idle;
+    a.supported = true;
+    a.snapshot.reduced_motion = false;
+    let _ = a.update(Message::Hold);
+    let id = a.popup.unwrap();
+    let opened = Instant::now() + Duration::from_secs(1);
+    let _ = a.update(Message::Frame(opened));
+    let start = a.popup_height();
+    let surface = a.surface_height();
+    let _ = a.update(Message::Choose);
+    let end = a.popup_height();
+    assert!(end > start);
+    let _ = a.update(Message::Frame(opened + Duration::from_millis(56)));
+    let current = a.resize.as_ref().unwrap().height.value;
+    assert!(current > start && current < end);
+    let _ = a.update(Message::Choose);
+    let resize = a.resize.as_ref().unwrap();
+    assert!(surface >= end);
+    assert_eq!(a.surface_height(), surface);
+    assert_eq!(resize.height.value, current);
+    assert_eq!(resize.height.target(), start);
+    let _ = a.update(Message::Frame(Instant::now() + Duration::from_secs(2)));
+    let resize = a.resize.as_ref().unwrap();
+    assert!(!resize.height.active());
+    assert_eq!(a.surface_height(), surface);
+    assert_eq!(resize.height.value, start);
+    assert_eq!(a.popup, Some(id));
+    let _ = a.update(Message::Close);
+    assert!(a.motion.active());
+    let mut snapshot = a.snapshot.clone();
+    snapshot.reduced_motion = true;
+    let _ = a.update(Message::Backend(ClientEvent::Snapshot(snapshot)));
+    assert!(a.popup.is_none() && a.resize.is_none());
+}
+
+#[test]
+fn island_popup_follows_its_logical_display_and_preserves_control_positions() {
+    use cosmic::iced::Size;
+    for attached in [false, true] {
+        for (w, h) in [(360, 540), (800, 360), (1280, 720), (2560, 1440)] {
+            let mut a = app();
+            a.supported = true;
+            a.panel_frame.attached = attached;
+            a.display = Some((w, h));
+            a.kind = Kind::Idle;
+            a.snapshot.reduced_motion = true;
+            let _ = a.update(Message::Hold);
+            let mut ui =
+                crate::native_test::Native::new(Size::new(a.popup_width(), a.popup_height()));
+            let base = ui.bounds(a.capsule(true), "activity-timer");
+            assert!(base.width >= 32. && base.x >= 0.);
+            for progress in [0.55, 0.72, 0.9, 1.] {
+                a.motion.retarget(progress, false, Instant::now());
+                assert_eq!(base, ui.bounds(a.capsule(true), "activity-timer"));
+            }
+            for key in [
+                "activity-timer",
+                "activity-shelf",
+                "activity-dnd",
+                "activity-preferences",
+            ] {
+                let Some(rect) = ui.try_bounds(a.capsule(true), key) else {
+                    continue;
+                };
+                assert!(
+                    rect.width >= 32. && rect.x + rect.width <= a.popup_width(),
+                    "{w} {attached} {key} {rect:?}"
+                );
+            }
+            ui.capture(
+                a.capsule(true),
+                &cosmic::Theme::dark(),
+                &format!("island-{w}-{attached}"),
+            );
+            let id = a.popup;
+            let _ = a.update(Message::Choose);
+            assert!(a.popup_width() <= w as f32 - 16.);
+            assert!(a.popup_height() <= h as f32 - 16.);
+            let mut ui =
+                crate::native_test::Native::new(Size::new(a.popup_width(), a.popup_height()));
+            let timer = ui.bounds(a.capsule(true), "activity-choice-timer");
+            assert!(timer.width > 160. && timer.y + timer.height <= a.popup_height());
+            let _ = a.update(Message::Key(keyboard::Key::Named(
+                keyboard::key::Named::Escape,
+            )));
+            assert_eq!(a.popup, id);
+            assert!(a.held && !a.chooser);
+        }
+    }
+}
+
+#[test]
+fn holding_an_attached_island_waits_for_button_release_and_cancels_outside() {
+    use cosmic::iced::{Event, Point, Size, mouse};
+    let mut a = app();
+    a.kind = Kind::Idle;
+    a.supported = true;
+    a.panel_frame.attached = true;
+    a.snapshot.reduced_motion = true;
+    let _ = a.update(Message::Open);
+    let mut ui = crate::native_test::Native::new(Size::new(a.popup_width(), a.popup_height()));
+    let slot = Point::new(a.popup_width() / 2., 14.);
+    let mut hold = |event, at| {
+        ui.event(a.capsule(true), Event::Mouse(event), at)
+            .0
+            .iter()
+            .any(|msg| matches!(msg, Message::Hold))
+    };
+    let press = mouse::Event::ButtonPressed(mouse::Button::Left);
+    let release = mouse::Event::ButtonReleased(mouse::Button::Left);
+    assert!(!hold(press, slot));
+    assert!(!hold(release, Point::new(0., 2.)));
+    assert!(!hold(press, slot));
+    assert!(!hold(mouse::Event::CursorLeft, slot));
+    assert!(!hold(mouse::Event::CursorEntered, slot));
+    assert!(!hold(release, slot));
+    assert!(!hold(press, slot));
+    assert!(hold(release, slot));
+    assert!(!hold(release, slot));
+}
+
+#[test]
+fn island_diagonal_crossing_keeps_a_peek_alive_without_expanding_hit_targets() {
+    use cosmic::iced::{Event, Point, Size, mouse};
+    let mut a = app();
+    a.kind = Kind::Idle;
+    a.supported = true;
+    a.panel_frame.attached = true;
+    a.snapshot.preferences.style = preferences::IslandStyle::Dark;
+    a.core.applet.background = cosmic::applet::cosmic_panel_config::CosmicPanelBackground::Light;
+    let _ = a.update(Message::Open);
+    a.motion.retarget(0.25, false, Instant::now());
+    let mut ui = crate::native_test::Native::new(Size::new(a.popup_width(), a.popup_height()));
+    let x = a.popup_width() / 2.;
+    let mut move_to = |a: &mut Applet, position: Point| {
+        let (messages, _) = ui.event(
+            a.capsule(true),
+            Event::Mouse(mouse::Event::CursorMoved { position }),
+            position,
+        );
+        for message in messages {
+            let _ = a.update(message);
+        }
+    };
+    for at in [
+        Point::new(x, 14.),
+        Point::new(x + 64., a.frame().bar() + 3.),
+        Point::new(x + 130., 94.),
+    ] {
+        move_to(&mut a, at);
+        assert!(a.hovered && a.leave_deadline.is_none() && !a.held);
+    }
+    move_to(&mut a, Point::new(1., 2.));
+    assert!(a.leave_deadline.is_some());
+    let _ = a.update(Message::FocusLost(a.popup.unwrap()));
+    assert!(a.motion.target() > 0.);
+    move_to(&mut a, Point::new(x, 16.));
+    assert!(a.leave_deadline.is_none());
+    let _ = a.update(Message::Key(keyboard::Key::Named(
+        keyboard::key::Named::ArrowDown,
+    )));
+    assert!(a.held);
+}
+
+#[test]
+fn a_click_expands_the_peek_without_moving_controls_and_opens_focus() {
+    use cosmic::iced::Size;
+    for attached in [false, true] {
+        let mut island = app();
+        island.supported = true;
+        island.panel_frame.attached = attached;
+        island.kind = Kind::Idle;
+        island.snapshot.reduced_motion = true;
+        let _ = island.update(Message::Open);
+        let peek = island.popup_height();
+        assert_eq!(island.surface_height(), peek);
+        let mut ui = crate::native_test::Native::new(Size::new(island.popup_width(), peek));
+        let first = ui.bounds(island.capsule(true), "activity-timer");
+        assert!(
+            ui.try_bounds(island.capsule(true), "activity-also-focus")
+                .is_none()
+        );
+        let _ = island.update(Message::Hold);
+        let _ = island.update(Message::PopupGone(island.promote_popup.unwrap()));
+        let expanded = island.popup_height();
+        assert_eq!(expanded, peek + overview::ROW);
+        let mut ui = crate::native_test::Native::new(Size::new(island.popup_width(), expanded));
+        assert_eq!(first, ui.bounds(island.capsule(true), "activity-timer"));
+        let row = ui.bounds(island.capsule(true), "activity-also-focus");
+        assert!(row.y >= first.y + first.height && row.y + row.height <= expanded);
+        let popup = island.popup;
+        for message in click(&mut ui, &island, "activity-also-focus") {
+            let _ = island.update(message);
+        }
+        assert_eq!(island.kind, Kind::Focus);
+        assert!(!island.snapshot.focus.running && island.held);
+        assert_eq!(island.popup, popup);
+    }
+}
+
+#[test]
+fn the_expanded_island_surfaces_other_activities_without_leaking_meeting_titles() {
+    use cosmic::iced::Size;
+    for attached in [false, true] {
+        for (width, height) in [(360, 320), (800, 560), (1440, 900)] {
+            let mut island = app();
+            island.supported = true;
+            island.panel_frame.attached = attached;
+            island.snapshot.reduced_motion = true;
+            island.display = Some((width, height));
+            island.snapshot.music = Some(music());
+            island.snapshot.quiet = Some(false);
+            island.snapshot.calendar = Some(bridge::Calendar {
+                key: "event".into(),
+                title: "Design review".into(),
+                starts_at_ms: island.now_ms + 240_000,
+                ends_at_ms: island.now_ms + 1_000_000,
+                all_day: false,
+                join: None,
+                color: None,
+            });
+            copying(&mut island);
+            island.kind = Kind::Music;
+            let _ = island.update(Message::Hold);
+            let height = island.popup_height();
+            assert!(height <= island.surface_height());
+            assert!(island.surface_height() <= island.display.unwrap().1 as f32 - 16.);
+            let mut ui = crate::native_test::Native::new(Size::new(island.popup_width(), height));
+            let play = ui.bounds(island.capsule(true), "activity-pause");
+            let row = ui.bounds(island.capsule(true), "activity-also-transfer");
+            assert!(row.y >= play.y + play.height && row.y + row.height <= height);
+            assert!(ui.duplicate_ids(island.capsule(true)).is_empty());
+            let cal = ui.try_bounds(island.capsule(true), "activity-also-calendar");
+            if width >= 800 {
+                assert_eq!(
+                    island.visible_clock_interval(),
+                    Some(Duration::from_secs(60))
+                );
+                let cal = cal.unwrap();
+                assert!(cal.y >= row.y + row.height && cal.y + cal.height <= height);
+                assert!(
+                    ui.all_text(island.capsule(true))
+                        .iter()
+                        .any(|s| s == "Design review")
+                );
+                ui.capture(
+                    island.capsule(true),
+                    &cosmic::Theme::dark(),
+                    &format!("island-dashboard-{width}-{attached}"),
+                );
+                island.snapshot.quiet = Some(true);
+                assert!(
+                    !ui.all_text(island.capsule(true))
+                        .iter()
+                        .any(|s| s == "Design review")
+                );
+            }
+            for message in click(&mut ui, &island, "activity-also-transfer") {
+                let _ = island.update(message);
+            }
+            assert_eq!(island.kind, Kind::Transfer);
+        }
+    }
 }

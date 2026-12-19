@@ -872,27 +872,6 @@ impl Applet {
         ))
         .into()
     }
-    /// The Idle card's way to a timer.
-    pub(super) fn timer_button<'a>(
-        &self,
-        palette: Palette,
-        tint: Color,
-        reveal: f32,
-    ) -> Element<'a, Message> {
-        self.tip(
-            palette,
-            widget::button::icon(widget::icon::from_name("alarm-symbolic").symbolic(true))
-                .icon_size(16)
-                .padding([8, 14])
-                .width(44)
-                .height(32)
-                .id("activity-timer".into())
-                .class(capsule_button(palette, tint, reveal, Role::Quiet))
-                .on_press(Message::Live(Msg::TimerPicker)),
-            "Timer",
-            widget::tooltip::Position::Top,
-        )
-    }
     /// The Music card's way to its outputs.
     pub(super) fn outputs_button<'a>(
         &self,
@@ -1356,7 +1335,11 @@ impl Applet {
                     ),
             );
         }
-        list.width(Length::Fill).into()
+        let list = list.width(Length::Fill);
+        if self.live_extra() > self.popup_extra {
+            return widget::scrollable(list).height(Length::Fill).into();
+        }
+        list.into()
     }
     /// The Music card's scrubber: elapsed, the line, and what is left.
     pub(super) fn scrubber<'a>(

@@ -1145,11 +1145,15 @@ impl Applet {
         palette: Palette,
         tint: Color,
         reveal: f32,
+        label: bool,
     ) -> Element<'a, Message> {
         let count = self.shelf.items.len();
-        let mut content = widget::row([tinted(ICON, 16, alpha(palette.ink, reveal))])
+        let mut content = widget::row([tinted(ICON, 16, alpha(self.shelf_accent(palette), reveal))])
         .spacing(6)
         .align_y(cosmic::iced::Alignment::Center);
+        if label {
+            content = content.push(self.text("Shelf", 13., alpha(palette.ink, reveal)));
+        }
         if count > 0 {
             content = content.push(self.text(count.to_string(), 12., alpha(palette.ink, reveal)));
         }
@@ -1161,35 +1165,12 @@ impl Applet {
                     .align_y(cosmic::iced::Alignment::Center),
             )
             .id("activity-shelf".into())
-            .height(32)
-            .padding(if count > 0 { [0, 12] } else { [0, 14] })
+            .name("Shelf")
+            .height(36)
+            .padding([0, 12])
             .class(capsule_button(palette, tint, reveal, Role::Quiet))
             .on_press(Message::Shelf(Msg::Show)),
             "Shelf",
-            widget::tooltip::Position::Top,
-        )
-    }
-    /// Activity settings as a glyph, where the shelf or the devices button
-    /// leaves no room for its label.
-    pub(super) fn settings_glyph_button<'a>(
-        &self,
-        palette: Palette,
-        tint: Color,
-        reveal: f32,
-    ) -> Element<'a, Message> {
-        self.tip(
-            palette,
-            widget::button::icon(
-                widget::icon::from_name("preferences-system-symbolic").symbolic(true),
-            )
-            .icon_size(16)
-            .padding([8, 14])
-            .width(44)
-            .height(32)
-            .id("activity-preferences".into())
-            .class(capsule_button(palette, tint, reveal, Role::Quiet))
-            .on_press(Message::Settings(SETTINGS_PAGE)),
-            "Activity settings",
             widget::tooltip::Position::Top,
         )
     }

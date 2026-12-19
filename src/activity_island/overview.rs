@@ -1,0 +1,146 @@
+//! A deliberate open makes room for the next activities. Their controls
+//! stay on their own cards, out of the way of the current interaction.
+use super::*;
+
+pub(super) const ROW: f32 = 48.;
+const GAP: f32 = 8.;
+
+impl Applet {
+    /// Only whole rows. On a very short display the overview button
+    /// still exposes every activity in a scrollable list.
+    pub(super) fn secondary_kinds(&self) -> Vec<Kind> {
+        if !self.held
+            || !self.showing_activity_card()
+            || self.cleared.is_some()
+            || self.live_panel()
+            || !self.selected_source_matches()
+            || !matches!(
+                self.kind,
+                Kind::Idle | Kind::Music | Kind::Transfer | Kind::Calendar
+            )
+        {
+            return Vec::new();
+        }
+        let limit = (self.extra_room() / ROW).floor().min(2.) as usize;
+        if limit == 0 {
+            return Vec::new();
+        }
+        let eligible = self.eligible_kinds();
+        [
+            Kind::Transfer,
+            Kind::Calendar,
+            Kind::Timer,
+            Kind::System(system::Source::Updates),
+            Kind::Music,
+            Kind::Focus,
+        ]
+        .into_iter()
+        .filter(|kind| {
+            *kind != self.kind
+                && (eligible.contains(kind) || (self.kind == Kind::Idle && *kind == Kind::Focus))
+        })
+        .take(limit)
+        .collect()
+    }
+
+    fn secondary_label(&self, kind: Kind) -> (String, String) {
+        let private = self.snapshot.quiet != Some(false);
+        match kind {
+            Kind::Calendar => {
+                let c = self.calendar_content(self.now_ms);
+                (if private { "Meeting".into() } else { c.title }, c.cue)
+            }
+            Kind::Music => {
+                let c = self.music_content();
+                let status = if self.snapshot.music.as_ref().is_some_and(|m| m.playing) {
+                    "Playing"
+                } else {
+                    "Paused"
+                };
+                (
+                    if private { "Music".into() } else { c.title },
+                    status.into(),
+                )
+            }
+            Kind::Transfer => {
+                let c = self.transfer_content();
+                let progress = if c.cue.is_empty() { c.meta } else { c.cue };
+                (c.title, progress)
+            }
+            Kind::Timer => {
+                let c = self.timer_content();
+                if self.timer_done() {
+                    (c.title, String::new())
+                } else {
+                    ("Timer".into(), c.title)
+                }
+            }
+            Kind::Focus => {
+                let f = &self.snapshot.focus;
+                let c = self.focus_content(self.now_ms);
+                if f.done {
+                    (c.title, String::new())
+                } else if f.ready {
+                    let duration = if f.remaining_ms > 0 && f.remaining_ms % 60_000 == 0 {
+                        format!("{} min", f.remaining_ms / 60_000)
+                    } else {
+                        c.title
+                    };
+                    (c.meta, duration)
+                } else if f.running {
+                    (f.label.clone(), c.meta)
+                } else {
+                    (format!("{} paused", f.label), c.title)
+                }
+            }
+            Kind::System(source) => {
+                let c = self.system_content(source);
+                (c.title, c.cue)
+            }
+            _ => (kind.label().into(), String::new()),
+        }
+    }
+
+    pub(super) fn secondary_view<'a>(
+        &self,
+        palette: Palette,
+        reveal: f32,
+        space: f32,
+    ) -> Element<'a, Message> {
+        let rows = self.secondary_kinds();
+        if rows.is_empty() || space < ROW {
+            return widget::Space::new().into();
+        }
+        let mut list = widget::column([]).width(Length::Fill).spacing(GAP);
+        for kind in rows.into_iter().take((space / ROW) as usize) {
+            let tint = palette.accent(kind);
+            let (title, cue) = self.secondary_label(kind);
+            let name = format!("{} {title} {cue}", kind.label());
+            let content = widget::row([
+                shelf::tinted(kind.icon(), 16, alpha(tint, reveal)),
+                widget::container(self.text(title, 13., alpha(palette.ink, reveal)))
+                    .width(Length::Fill)
+                    .into(),
+                self.text(cue, 12., alpha(tint, reveal)),
+                shelf::tinted("go-next-symbolic", 14, alpha(palette.quiet, reveal)),
+            ])
+            .height(Length::Fill)
+            .spacing(10)
+            .align_y(cosmic::iced::Alignment::Center);
+            list = list.push(
+                widget::button::custom(content)
+                    .name(name)
+                    .id(cosmic::widget::Id::new(format!(
+                        "activity-also-{}",
+                        kind.id()
+                    )))
+                    .padding([0, 14])
+                    .height(ROW - GAP)
+                    .width(Length::Fill)
+                    .class(capsule_button(palette, tint, reveal, Role::Quiet))
+                    .on_press(Message::Select(kind)),
+            );
+        }
+        list.into()
+    }
+}

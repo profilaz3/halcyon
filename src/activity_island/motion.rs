@@ -6,6 +6,7 @@ pub struct Motion {
     velocity: f32,
     target: f32,
     last: Instant,
+    tolerance: f32,
 }
 impl Motion {
     pub fn new(now: Instant) -> Self {
@@ -14,6 +15,16 @@ impl Motion {
             velocity: 0.,
             target: 0.,
             last: now,
+            tolerance: 0.001,
+        }
+    }
+    /// In logical pixels a quarter-pixel error is already subpixel.
+    pub fn pixels(value: f32, now: Instant) -> Self {
+        Self {
+            value,
+            target: value,
+            tolerance: 0.25,
+            ..Self::new(now)
         }
     }
     pub fn active(&self) -> bool {
@@ -24,12 +35,12 @@ impl Motion {
     }
     pub fn retarget(&mut self, target: f32, animate: bool, now: Instant) {
         self.advance(now);
-        self.target = target.clamp(0., 1.);
+        self.target = target.max(0.);
         if !animate {
             self.value = self.target;
             self.velocity = 0.
         }
-        self.last = now;
+        self.last = self.last.max(now);
     }
     pub fn advance(&mut self, now: Instant) {
         if now < self.last {
@@ -37,20 +48,21 @@ impl Motion {
         }
         let dt = now.saturating_duration_since(self.last).as_secs_f32();
         self.last = now;
-        let omega = 30.;
+        let omega = 27.;
         let delta = self.value - self.target;
         let c = self.velocity + omega * delta;
         let decay = (-omega * dt).exp();
         self.value = self.target + (delta + c * dt) * decay;
         self.velocity = (self.velocity - omega * c * dt) * decay;
-        if (self.value - self.target).abs() < 0.001 && self.velocity.abs() < 0.015 {
+        if (self.value - self.target).abs() < self.tolerance
+            && self.velocity.abs() < 15. * self.tolerance
+        {
             self.value = self.target;
             self.velocity = 0.;
         }
-        if self.value < 0. || self.value > 1. {
-            self.value = self.value.clamp(0., 1.);
-            self.velocity = 0.;
-        }
+        // The critically damped solution stays inside the history of its
+        // targets. Only floating point roundoff can cross the lower bound.
+        self.value = self.value.max(0.);
     }
 }
 #[cfg(test)]
