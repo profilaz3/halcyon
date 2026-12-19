@@ -3763,6 +3763,104 @@ fn side_layout_wizard_respects_keep_bars_and_undoes_the_centered_group() {
 }
 
 #[test]
+fn starter_reviews_follow_the_chosen_widgets_and_the_observed_desktop() {
+    if child("starter_reviews_follow_the_chosen_widgets_and_the_observed_desktop") {
+        return;
+    }
+    use crate::desktop::islands::{CompatibilityStatus, Installation, Provenance};
+    use crate::layout_state::{self, Presence};
+    use wizard::{Message as Edit, Step};
+    seed_desktop();
+    let original = wizard::widgets::raw().unwrap();
+    let (mut app, mut frame) = open(Size::new(820., 552.));
+    let mut saw_islands = false;
+    for ready in [false, true] {
+        app.desktop.islands.compatible = ready;
+        app.desktop.islands.installation = Installation::Installed {
+            provenance: Provenance::Package,
+            enabled: ready,
+            compatible: Some(true),
+            status: Some(if ready {
+                CompatibilityStatus::Ready
+            } else {
+                CompatibilityStatus::Disabled
+            }),
+            diagnostics: String::new(),
+        };
+        app.wizard.as_mut().unwrap().installation_changed(true);
+        app.config.location = ready.then(|| draft_city("Zagreb").location());
+        let mut snapshot = layout_state::public_preview(&app.config);
+        let music = snapshot
+            .widgets
+            .iter_mut()
+            .find(|card| card.key == "music")
+            .unwrap();
+        music.presence = Some(if ready {
+            Presence::Shown
+        } else {
+            Presence::WaitingForMusic
+        });
+        layout_state::publish(&snapshot, layout_state::next_generation());
+        app.placement.refresh(&app.config);
+        for id in crate::desktop::profiles::STARTER_THEMES {
+            let expected = profiles::signature::Arrangement::for_theme(id).unwrap();
+            for edit in [
+                Edit::Show(Step::Look),
+                Edit::Look(id),
+                Edit::MatchTheme(true),
+                Edit::Show(Step::Ready),
+            ] {
+                let _ = app.update(Message::Wizard(edit));
+            }
+            let draft = app.wizard.as_ref().unwrap();
+            assert_eq!(draft.widgets.active(), expected.widgets(), "{id}");
+            assert!(draft.uses_cover_bars(), "{id}");
+            let has =
+                |frame: &mut Native, key| frame.try_bounds(app.settings_view(), key).is_some();
+            assert_eq!(
+                has(&mut frame, "wizard-review-weather"),
+                expected.widgets().contains(&Widget::Weather),
+                "{id}"
+            );
+            if expected.widgets().contains(&Widget::Weather) {
+                frame.text_bounds(
+                    app.settings_view(),
+                    if ready {
+                        "Zagreb"
+                    } else {
+                        "No city selected · Sample forecast"
+                    },
+                );
+            }
+            assert_eq!(
+                has(&mut frame, "wizard-review-music"),
+                expected.widgets().contains(&Widget::Music) && !ready,
+                "{id} ready={ready}"
+            );
+            saw_islands |= draft.bars.islands;
+            assert_eq!(
+                has(&mut frame, "wizard-review-host"),
+                draft.bars.islands && !ready,
+                "{id} ready={ready}"
+            );
+            assert!(
+                frame.overflowing_text(app.settings_view()).is_empty(),
+                "{id}"
+            );
+            if matches!(id, "halcyon-wing" | "racing-orange") {
+                frame.capture(
+                    app.settings_view(),
+                    &cosmic::Theme::dark(),
+                    &format!("setup-review-{id}-ready-{ready}"),
+                );
+            }
+        }
+    }
+    assert!(saw_islands);
+    assert_eq!(wizard::widgets::raw().unwrap(), original);
+}
+
+#[test]
 fn optional_layouts_resume_by_theme_then_apply_and_undo_as_one_change() {
     if child("optional_layouts_resume_by_theme_then_apply_and_undo_as_one_change") {
         return;

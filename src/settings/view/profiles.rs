@@ -1913,6 +1913,15 @@ impl Settings {
         ))
     }
 
+    /// A preview never starts a player or reads track data. A running
+    /// desktop can already tell us the Music card is on screen.
+    pub(super) fn music_preview_hint(&self) -> Option<&'static str> {
+        let shown = self.placement.preview_snapshot().widgets.iter().any(|g| {
+            g.key == Widget::Music.key() && g.presence == Some(crate::layout_state::Presence::Shown)
+        });
+        (!shown).then_some("Music appears when a track is loaded.")
+    }
+
     /// Keep prerequisites visible even when the Islands panel also needs
     /// attention. These shortcuts leave the review open and never add accounts
     /// or pick a city on the user's behalf.
@@ -1949,7 +1958,7 @@ impl Settings {
         } else if let Some((explanation, ..)) = setup {
             explanation
         } else if widgets.contains(&Widget::Music) {
-            "Music appears when a track is loaded."
+            self.music_preview_hint()?
         } else {
             return None;
         };

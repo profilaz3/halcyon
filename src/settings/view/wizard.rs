@@ -1558,8 +1558,24 @@ impl Settings {
             ));
         }
         let mut parts = vec![group(Some("Your choices"), choices)];
-        if wizard.bars.islands && wizard.has_bar_choices() {
-            parts.push(words(self.wizard_host_summary(), 12., SOFT));
+        if wizard.bars.islands
+            && (wizard.bar_choices().islands || wizard.uses_cover_bars())
+            && self.panel_host() != Host::Running
+        {
+            parts.push(
+                container(words(self.wizard_host_summary(), 12., SOFT))
+                    .id("wizard-review-host")
+                    .into(),
+            );
+        }
+        if wizard.widgets.selected(Widget::Music)
+            && let Some(hint) = self.music_preview_hint()
+        {
+            parts.push(
+                container(words(hint, 12., SOFT))
+                    .id("wizard-review-music")
+                    .into(),
+            );
         }
         let mut running = Vec::new();
         if !wizard.widgets.active().is_empty() {
