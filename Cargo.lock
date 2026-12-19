@@ -2703,7 +2703,6 @@ dependencies = [
 [[package]]
 name = "iced_winit"
 version = "0.14.0"
-source = "git+https://github.com/profilaz3/iced?rev=22c073b9e305d1d4738fd21547763cfcdf852b74#22c073b9e305d1d4738fd21547763cfcdf852b74"
 dependencies = [
  "cosmic-client-toolkit",
  "cursor-icon",

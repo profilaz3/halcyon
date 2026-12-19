@@ -114,7 +114,12 @@ iced_runtime = { git = "https://github.com/profilaz3/iced", rev = "22c073b9e305d
 iced_tiny_skia = { git = "https://github.com/profilaz3/iced", rev = "22c073b9e305d1d4738fd21547763cfcdf852b74" }
 iced_wgpu = { git = "https://github.com/profilaz3/iced", rev = "22c073b9e305d1d4738fd21547763cfcdf852b74" }
 iced_widget = { git = "https://github.com/profilaz3/iced", rev = "22c073b9e305d1d4738fd21547763cfcdf852b74" }
-iced_winit = { git = "https://github.com/profilaz3/iced", rev = "22c073b9e305d1d4738fd21547763cfcdf852b74" }
+# Restore the window-to-AccessKit handoff in this same revision.
+# Both git sources must resolve to the same window runtime. See ADR 0026.
+iced_winit = { path = "vendor/iced_winit" }
+
+[patch."https://github.com/profilaz3/iced"]
+iced_winit = { path = "vendor/iced_winit" }
 
 [profile.release]
 # Release packages ship without symbols.
