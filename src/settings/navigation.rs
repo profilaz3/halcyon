@@ -1500,6 +1500,8 @@ const ROWS: &[SearchHit] = &[
     hit(Page::DesktopWindows, "Wrap around", "", false),
     hit(Page::DesktopWindowRules, "Your apps", "", false),
     BACKGROUND_SERVICES,
+    hit(Page::Devbox, "Power", "battery charging watts wattage discharge remaining", false)
+        .open(SearchOpen::Metric(crate::config::DevboxSection::Power)),
     hit(Page::Devbox, "How often it updates", "", false),
     hit(
         Page::Devbox,

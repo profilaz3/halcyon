@@ -1114,6 +1114,13 @@ impl Settings {
                             .into(),
                     ));
                 }
+                if metric == DevboxSection::Power {
+                    details.push(label(
+                        "Shows battery level, charging or discharge watts, and time remaining when available. The reading measures battery flow. Total wall consumption can be higher.",
+                        12.,
+                        MUTED,
+                    ));
+                }
                 if metric == DevboxSection::Gpu {
                     details.push(label(
                         "Available readings depend on your GPU and driver.",
@@ -1329,6 +1336,8 @@ impl Settings {
                 row::with_children(vec![
                     container(if section == DevboxSection::Services {
                         detail(section.title(), "Apps running quietly in the background")
+                    } else if section == DevboxSection::Power {
+                        detail(section.title(), "Battery charge and power in watts")
                     } else if section == DevboxSection::Uptime {
                         detail(section.title(), "How long since the computer started")
                     } else {

@@ -39,8 +39,8 @@ impl WidgetField {
 const WIDGETS: [&str; 6] = [
     "calendar", "projects", "devbox", "weather", "clock", "glance",
 ];
-const DEVBOX_SECTIONS: [&str; 7] = [
-    "cpu", "memory", "disk", "network", "gpu", "uptime", "services",
+const DEVBOX_SECTIONS: [&str; 8] = [
+    "cpu", "memory", "disk", "network", "gpu", "uptime", "services", "power",
 ];
 /// Bound on any single stored member value, serialized.
 const MAX_VALUE_BYTES: usize = 16 * 1024;
@@ -244,6 +244,7 @@ pub static FIELDS: &[WidgetField] = &fields![
     "/devbox/disk", "Devbox disk", Style, boolean;
     "/devbox/network", "Devbox network", Style, boolean;
     "/devbox/gpu", "Devbox GPU", Style, boolean;
+    "/devbox/power", "Battery power", Style, boolean;
     "/devbox/uptime", "Devbox uptime", Style, boolean;
     "/devbox/services", "Devbox services", Style, boolean;
     "/devbox/order", "Devbox section order", Style, devbox_order;

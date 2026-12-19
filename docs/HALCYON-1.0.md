@@ -49,10 +49,30 @@ The [V1 widget guide](WIDGETS.md) covers first use, shortcuts and local data.
 World Clock and Photo Frame are out of scope. Do not replace saved Projects
 widgets or require anyone to install a Halcyon integration for progress.
 
+## Next desktop work, 19 December
+
+| ID | Goal and acceptance check | Status |
+| --- | --- | --- |
+| 15 | **Power in System Monitor**. Show battery state, watts and an estimate when hardware supplies enough information. Distinguish battery flow from wall consumption. Preserve saved orders. | Local checks passed |
+| 16 | **Daily Briefing**. Show the local day, weather, next calendar event and reminders using existing sources. Offer a useful next action when a source is missing. | Planned |
+| 17 | **Quick Launch**. Make a compact grid of the apps, folders and web links a person chooses. Open them without shell evaluation. | Planned |
+| 18 | **Scratchpad**. Catch temporary text, links and pictures. Make removing an item easy and keep private contents out of shared looks. | Planned |
+| 19 | **Assisted widget design**. Investigate Linux widget creators. Let installed coding assistants propose a bounded native widget, preview it, refine it and use the normal save path. No generated programs. | Research |
+| 20 | **Adaptive Glass**. Let a card respond to the part of its wallpaper underneath it. Keep labels readable when dragging, resizing or changing pictures. | Planned |
+| 21 | **Visual editor**. Preview the actual arrangement, adjust card appearance, compare with the original and save or discard deliberately. Keep individual overrides and reusable looks. | Planned |
+| 22 | **Activity Island**. Act on completed downloads and screenshots, work with files in Shelf, join and manage calls, and expand music with artwork, progress and local lyrics. Preserve privacy and the original files. | Planned |
+| 23 | **Motion**. Coordinate transitions across widgets, Settings and Islands. Use bounded curves, continuous reversals and immediate input. Avoid springs and overshoot. Respect reduced motion. | Planned |
+
 <details>
 <summary>Feature decisions, test evidence and space recovered</summary>
 
 ## Decisions and evidence
+
+- **15, Power.** An optional reading in System Monitor and the widget
+  builder. 62 focused checks passed. With the battery full this laptop
+  reported 100% charge, 91% health and no battery flow. Fixtures verified
+  charging watts from current and voltage, discharge time, two packs,
+  absent sensors and a 360 px desktop card. [Decision](adr/0029-power-and-personal-widgets.md).
 
 - **00, 19 December.** Free space rose from 2.10 GB to 29.54 GB (decimal).
   Removed old Go compiler and lint caches, cached installers, stale Halcyon

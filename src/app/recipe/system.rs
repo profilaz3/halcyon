@@ -70,6 +70,7 @@ pub(in crate::app) fn reading(recipe: &Recipe, m: &Metrics) -> Reading {
                     ))
                 }
             }
+            Part::Power => m.power.map(|power| (power.summary(), None)),
             Part::Uptime => (!m.uptime.is_empty()).then(|| (m.uptime.clone(), None)),
             _ => None,
         };

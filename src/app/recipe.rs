@@ -28,7 +28,7 @@ pub(super) struct Plan {
 }
 fn minimum(part: Part) -> f32 {
     match part {
-        Part::Cpu | Part::Memory | Part::Disk | Part::Network | Part::Gpu | Part::Uptime => 42.,
+        Part::Cpu | Part::Memory | Part::Disk | Part::Network | Part::Gpu | Part::Uptime | Part::Power => 42.,
         Part::Face => 56.,
         Part::Agenda => 42.,
         Part::Reading => 36.,
@@ -252,7 +252,7 @@ pub(super) fn view(
                 false,
             ),
             Part::Agenda => calendar::part(&reading, w, h, p, font, context),
-            Part::Cpu | Part::Memory | Part::Disk | Part::Network | Part::Gpu | Part::Uptime => {
+            Part::Cpu | Part::Memory | Part::Disk | Part::Network | Part::Gpu | Part::Uptime | Part::Power => {
                 system::part(&reading, part, w, h, p, font)
             }
             Part::City => label(reading.city.clone(), h, w, false),

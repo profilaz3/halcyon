@@ -82,6 +82,7 @@ pub(super) fn fields(c: &Config, widget: Widget) -> Vec<Field> {
             f("Disk", "disk", c.devbox.disk),
             f("Network", "network", c.devbox.network),
             f("GPU", "gpu", c.devbox.gpu),
+            f("Power", "power", c.devbox.power),
             f("Uptime", "uptime", c.devbox.uptime),
         ],
         Projects => vec![f(

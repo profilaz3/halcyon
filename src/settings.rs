@@ -11476,7 +11476,7 @@ mod tests {
         assert_eq!(
             raw["devbox"]["order"],
             json!([
-                "cpu", "memory", "disk", "network", "gpu", "services", "uptime"
+                "cpu", "memory", "disk", "network", "gpu", "services", "uptime", "power"
             ])
         );
         assert_eq!(raw["devbox"]["services"], false);
@@ -11496,7 +11496,7 @@ mod tests {
                 {"toggle":"services","value":true},
                 {"toggle":"memory_cache","value":true},
                 {"move":"cpu","direction":-1},
-                {"move":"uptime","direction":1}
+                {"move":"power","direction":1}
             ]),
         );
         let latest = raw_preferences();
@@ -11559,7 +11559,7 @@ mod tests {
         assert_eq!(
             raw["devbox"]["order"],
             json!([
-                "disk", "memory", "cpu", "network", "gpu", "uptime", "services"
+                "disk", "memory", "cpu", "network", "gpu", "uptime", "services", "power"
             ])
         );
         assert_eq!(raw["devbox"]["network"], false);

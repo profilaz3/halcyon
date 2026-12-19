@@ -38,6 +38,7 @@ pub(in crate::app) fn monitor_sample() -> &'static MonitorSample {
                 temperature: Some(46.),
                 asleep: false,
             }],
+            power: Some(crate::data::power::Power::example()),
             uptime: "3h 24m".into(),
             services: vec![
                 (

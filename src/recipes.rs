@@ -107,6 +107,7 @@ impl Kind {
                 Part::Gpu,
                 Part::Network,
                 Part::Uptime,
+                Part::Power,
                 Part::Caption,
                 Part::Divider,
                 Part::Space,
@@ -181,6 +182,7 @@ pub enum Part {
     Network,
     Gpu,
     Uptime,
+    Power,
     Face,
     Agenda,
     Date,
@@ -201,7 +203,7 @@ impl Part {
     pub fn is_metric(self) -> bool {
         matches!(
             self,
-            Self::Cpu | Self::Memory | Self::Disk | Self::Network | Self::Gpu | Self::Uptime
+            Self::Cpu | Self::Memory | Self::Disk | Self::Network | Self::Gpu | Self::Uptime | Self::Power
         )
     }
     pub fn title(self) -> &'static str {
@@ -219,6 +221,7 @@ impl Part {
             Self::Network => "Network",
             Self::Gpu => "GPU",
             Self::Uptime => "Uptime",
+            Self::Power => "Power",
             Self::Face => "Clock face",
             Self::Agenda => "Agenda",
             Self::Date => "Date",
@@ -327,7 +330,7 @@ impl Recipe {
                     .parts()
                     .iter()
                     .copied()
-                    .filter(|p| p.is_metric())
+                    .filter(|p| p.is_metric() && *p != Part::Power)
                     .collect(),
                 Kind::Calendar => vec![Part::Date, Part::Agenda, Part::Settings],
                 Kind::Clock => vec![Part::Face, Part::Date],

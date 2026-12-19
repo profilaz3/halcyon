@@ -248,6 +248,7 @@ impl Config {
             network: has(Part::Network),
             gpu: has(Part::Gpu),
             uptime: has(Part::Uptime),
+            power: has(Part::Power),
             services: false,
             watched: Vec::new(),
             history: Default::default(),
@@ -1605,10 +1606,11 @@ pub enum DevboxSection {
     Network,
     Uptime,
     Services,
+    Power,
 }
 impl DevboxSection {
     // Keep the four utilization bars together above the Network and Uptime readings.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Cpu,
         Self::Memory,
         Self::Disk,
@@ -1616,6 +1618,7 @@ impl DevboxSection {
         Self::Network,
         Self::Uptime,
         Self::Services,
+        Self::Power,
     ];
 
     pub fn key(self) -> &'static str {
@@ -1626,6 +1629,7 @@ impl DevboxSection {
             Self::Network => "network",
             Self::Gpu => "gpu",
             Self::Uptime => "uptime",
+            Self::Power => "power",
             Self::Services => "services",
         }
     }
@@ -1639,6 +1643,7 @@ impl DevboxSection {
             Self::Gpu => "Graphics (GPU)",
             // The word the card itself shows.
             Self::Uptime => "Uptime",
+            Self::Power => "Power",
             Self::Services => "Background services",
         }
     }
@@ -1651,7 +1656,7 @@ impl DevboxSection {
                 Self::Cpu => preferences.history.cpu,
                 Self::Network => preferences.history.network,
                 Self::Gpu => preferences.history.gpu,
-                Self::Memory | Self::Disk | Self::Uptime | Self::Services => false,
+                Self::Memory | Self::Disk | Self::Uptime | Self::Services | Self::Power => false,
             }
     }
 
@@ -1663,6 +1668,7 @@ impl DevboxSection {
             Self::Network => preferences.network,
             Self::Gpu => preferences.gpu,
             Self::Uptime => preferences.uptime,
+            Self::Power => preferences.power,
             Self::Services => preferences.services,
         }
     }
@@ -1739,6 +1745,7 @@ pub struct DevboxPreferences {
     pub network: bool,
     pub gpu: bool,
     pub uptime: bool,
+    pub power: bool,
     pub services: bool,
     /// What the Services row watches; personal, never exported.
     pub watched: Vec<Watched>,
@@ -1761,6 +1768,7 @@ struct SavedDevboxPreferences {
     network: bool,
     gpu: bool,
     uptime: bool,
+    power: bool,
     services: bool,
     watched: Option<Vec<Watched>>,
     history: DevboxHistoryPreferences,
@@ -1778,6 +1786,7 @@ impl Default for SavedDevboxPreferences {
             network: d.network,
             gpu: d.gpu,
             uptime: d.uptime,
+            power: d.power,
             services: d.services,
             watched: None,
             history: d.history,
@@ -1796,6 +1805,7 @@ impl From<SavedDevboxPreferences> for DevboxPreferences {
             network: saved.network,
             gpu: saved.gpu,
             uptime: saved.uptime,
+            power: saved.power,
             services: saved.services,
             // Before the list, Services on showed these two (ADR 0014).
             watched: match saved.watched {
@@ -1842,6 +1852,7 @@ impl DevboxPreferences {
             || self.network
             || self.gpu
             || self.uptime
+            || self.power
             || self.services
     }
 }
@@ -1857,6 +1868,7 @@ impl Default for DevboxPreferences {
             network: true,
             gpu: true,
             uptime: true,
+            power: false,
             services: false,
             watched: Vec::new(),
             history: DevboxHistoryPreferences::default(),
@@ -2613,6 +2625,7 @@ mod tests {
                 DevboxSection::Disk,
                 DevboxSection::Network,
                 DevboxSection::Uptime,
+                DevboxSection::Power,
             ]
         );
         let visible: Vec<_> = preferences
@@ -2639,7 +2652,7 @@ mod tests {
         assert_eq!(
             keys,
             [
-                "cpu", "memory", "disk", "gpu", "network", "uptime", "services"
+                "cpu", "memory", "disk", "gpu", "network", "uptime", "services", "power"
             ]
         );
     }
@@ -2675,12 +2688,13 @@ mod tests {
                 "disk",
                 "network",
                 "uptime",
+                "power",
                 "services",
             ] {
                 // Services are personal; cache and swap are opt-in memory details.
                 assert_eq!(
                     saved["devbox"][key],
-                    !matches!(key, "services" | "memory_cache" | "swap"),
+                    !matches!(key, "services" | "memory_cache" | "swap" | "power"),
                     "{key}"
                 );
             }
@@ -2691,7 +2705,7 @@ mod tests {
             assert_eq!(
                 saved["devbox"]["order"],
                 serde_json::json!([
-                    "cpu", "memory", "disk", "gpu", "network", "uptime", "services"
+                    "cpu", "memory", "disk", "gpu", "network", "uptime", "services", "power"
                 ])
             );
         }

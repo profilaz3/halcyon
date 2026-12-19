@@ -250,6 +250,20 @@ pub(super) fn view<'a>(
                     column::with_children(devices).spacing(SECTION_GAP).into()
                 }
             }
+            DevboxSection::Power => {
+                let (detail, main) = match m.power {
+                    Some(power) => (power.detail(), power.summary()),
+                    None if m.measured => (None, "No battery reading".into()),
+                    None => (None, MEASURING.into()),
+                };
+                metric_section(
+                    spread(
+                        metric_name(section, "Power", p),
+                        reading(main, detail, p.foreground, p),
+                    ),
+                    neutral_rule(p),
+                )
+            }
             DevboxSection::Uptime => metric_section(
                 spread(
                     metric_name(section, "Uptime", p),
@@ -533,6 +547,7 @@ fn metric_name<'a>(
         DevboxSection::Disk => include_bytes!("../../assets/devbox/disk.svg"),
         DevboxSection::Network => include_bytes!("../../assets/devbox/network.svg"),
         DevboxSection::Gpu => include_bytes!("../../assets/devbox/gpu.svg"),
+        DevboxSection::Power => include_bytes!("../../assets/devbox/power.svg"),
         DevboxSection::Uptime => include_bytes!("../../assets/devbox/uptime.svg"),
         DevboxSection::Services => include_bytes!("../../assets/devbox/services.svg"),
     };
@@ -645,6 +660,21 @@ mod tests {
         gpu.temperature = Some(47.);
         gpu.asleep = true;
         assert!(gpu_detail(&gpu).is_empty());
+    }
+
+    #[test]
+    fn power_shows_flow_on_the_card_and_only_samples_when_requested() {
+        let mut config = Config::default();
+        assert!(!config.devbox_sampling().power);
+        config.devbox.power = true;
+        let height = natural_height(&config, 1);
+        let mut native = crate::native_test::Native::new(Size::new(360., height));
+        let card = || crate::app::settings_devbox_preview_at(&config, height);
+        native.capture(card(), &cosmic::Theme::dark(), "power-monitor");
+        let words = native.all_text(card());
+        assert!(words.iter().any(|w| w == "Power"));
+        assert!(words.iter().any(|w| w.contains("12.6 W")));
+        assert!(words.iter().any(|w| w.contains("3h 42m left")));
     }
 
     #[test]

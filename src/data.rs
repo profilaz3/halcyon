@@ -212,8 +212,11 @@ pub fn weather_description(code: u32) -> &'static str {
     }
 }
 
+pub mod power;
+
 #[derive(Debug, Clone, Default)]
 pub struct Metrics {
+    pub power: Option<power::Power>,
     pub cpu: f32,
     /// Whether this poll produced a CPU delta, rather than a retained reading.
     pub cpu_sampled: bool,
@@ -346,6 +349,7 @@ impl Sampler {
             self.gpu = hardware::GpuSampler::default();
             Vec::new()
         };
+        m.power = preferences.power.then(power::read).flatten();
         if preferences.uptime
             && let Ok(v) = std::fs::read_to_string("/proc/uptime")
         {
