@@ -46,6 +46,7 @@ mod project_apps;
 mod privacy_tests;
 mod profiles;
 mod rain;
+mod assisted;
 mod recipes;
 mod recovery;
 mod release_notes;
@@ -1053,6 +1054,7 @@ pub enum Message {
     SceneModel(depth::Scene),
     Moment(moments::Message),
     Recipe(recipes::Message),
+    Assisted(assisted::Action),
     OpenRecipe(crate::recipes::Kind),
     Design(design::Message),
     ClockFace(Option<crate::widget_style::resolver::ClockFace>),
@@ -1176,6 +1178,7 @@ pub struct Settings {
     adaptive_phase: crate::desktop::profiles::adaptive::Phase,
     adaptive_source: crate::automation::solar::Source,
     recipe_editor: recipes::Editor,
+    assisted: assisted::Panel,
     moment_base_clock: bool,
     /// The clock's own style controls are open although nothing is set yet.
     clock_custom: bool,
@@ -1558,6 +1561,7 @@ impl cosmic::Application for Settings {
             adaptive_phase: Default::default(),
             adaptive_source: Default::default(),
             recipe_editor: recipes::Editor::loaded(),
+            assisted: assisted::Panel::default(),
             moment_base_clock: false,
             clock_custom: false,
             clock_scale: Default::default(),
@@ -4439,6 +4443,9 @@ impl Settings {
                 if page == Page::Projects {
                     self.project_launchers.take();
                 }
+                if self.page == Page::Builder && page != Page::Builder {
+                    self.assisted.close();
+                }
                 self.page = page;
                 if page.edits_wallpaper() {
                     self.rain.refresh_weather(&self.config);
@@ -5360,6 +5367,7 @@ impl Settings {
                 }
                 return task;
             }
+            Message::Assisted(action) => return self.update_assisted(action),
             Message::Recipe(edit) => self.update_recipe(edit),
             Message::Design(edit) => return self.update_design(edit),
             Message::ClockDepth(value) => {

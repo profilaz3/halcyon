@@ -1,5 +1,6 @@
 mod activate;
 mod adaptive;
+mod assisted;
 mod automation;
 mod calendar;
 mod calendar_system;

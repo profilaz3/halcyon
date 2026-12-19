@@ -57,8 +57,8 @@ widgets or require anyone to install a Halcyon integration for progress.
 | 16 | **Daily Briefing**. Show the local day, weather, next calendar event and reminders using existing sources. Offer a useful next action when a source is missing. | Local checks passed |
 | 17 | **Quick Launch**. Make a compact grid of the apps, folders and web links a person chooses. Open them without shell evaluation. | Local checks passed |
 | 18 | **Scratchpad**. Catch temporary text, links and pictures. Make removing an item easy and keep private contents out of shared looks. | Local checks passed |
-| 19 | **Assisted widget design**. Investigate Linux widget creators. Let installed coding assistants propose a bounded native widget, preview it, refine it and use the normal save path. No generated programs. | In progress |
-| 20 | **Adaptive Glass**. Let a card respond to the part of its wallpaper underneath it. Keep labels readable when dragging, resizing or changing pictures. | Planned |
+| 19 | **Assisted widget design**. Investigate Linux widget creators. Let installed coding assistants propose a bounded native widget, preview it, refine it and use the normal save path. No generated programs. | Local checks passed |
+| 20 | **Adaptive Glass**. Let a card respond to the part of its wallpaper underneath it. Keep labels readable when dragging, resizing or changing pictures. | In progress |
 | 21 | **Visual editor**. Preview the actual arrangement, adjust card appearance, compare with the original and save or discard deliberately. Keep individual overrides and reusable looks. | Planned |
 | 22 | **Activity Island**. Act on completed downloads and screenshots, work with files in Shelf, join and manage calls, and expand music with artwork, progress and local lyrics. Preserve privacy and the original files. | Planned |
 | 23 | **Motion**. Coordinate transitions across widgets, Settings and Islands. Use bounded curves, continuous reversals and immediate input. Avoid springs and overshoot. Respect reduced motion. | Planned |
@@ -67,6 +67,13 @@ widgets or require anyone to install a Halcyon integration for progress.
 <summary>Feature decisions, test evidence and space recovered</summary>
 
 ## Decisions and evidence
+
+- **19, assisted designs.** 37 focused checks covered eight native types,
+  undo, rejection of executable fields and stale replies, response limits,
+  timeout and cancellation. The installed Codex and Claude Code accepted
+  the command options with help only. A private COSMIC desktop tested a
+  dummy CLI and the OpenCode-compatible clipboard flow end to end without
+  sending a model request. [Decision and sources](adr/0030-assisted-widget-design.md).
 
 - **18, first click.** Request keyboard focus on the initial Scratchpad
   press. A fresh COSMIC session accepted typing from the first click,

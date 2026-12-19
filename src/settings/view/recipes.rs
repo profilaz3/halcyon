@@ -13,9 +13,9 @@ impl Settings {
         let recipe = &editor.draft;
         let busy = self.native_busy;
         let accent = self.settings_accent();
-        let mut content = vec![heading(
-            "Widget builder",
-            "Make your own version of a widget from parts.",
+        let mut content = vec![split(
+            heading("Widget builder", "Arrange native parts and preview your design."),
+            self.assisted_toggle(),
         )];
         if let Some(notice) = &editor.notice {
             content.push(label(
@@ -69,6 +69,9 @@ impl Settings {
             .width(Length::Fill)
             .into(),
         );
+        if self.assisted.open {
+            content.push(self.assisted_view());
+        }
         let mut widget_rows = vec![group_row(
             "Type",
             "",

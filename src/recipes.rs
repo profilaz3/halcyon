@@ -1,6 +1,7 @@
 //! Bounded native presentation recipes. No provider bindings or executable parts.
 use crate::drawer::Widget;
 use serde::{Deserialize, Serialize};
+pub mod assistant;
 pub mod library;
 #[cfg(test)]
 mod tests;

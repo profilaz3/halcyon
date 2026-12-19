@@ -3,6 +3,7 @@ use crate::recipes::{self as model, Arrangement, Kind, Part, Recipe};
 #[derive(Clone, Debug)]
 pub enum Message {
     New(Kind),
+    Proposed(Box<Recipe>),
     Template(usize),
     Finish(Option<model::Finish>),
     TimerFace(model::TimerFace),
@@ -170,6 +171,12 @@ impl Editor {
         }
         self.delete_review = matches!(edit, Message::Delete);
         match edit {
+            Message::Proposed(proposal) if proposal.kind == self.draft.kind
+                && proposal.id == self.draft.id && proposal.validate().is_ok() => {
+                self.draft = *proposal;
+                self.notice = None;
+                self.error = false;
+            }
             Message::New(kind) => {
                 self.draft = Recipe::starter(kind);
                 self.preview_state = crate::tools::cards::recipe::PreviewState::first(kind);
@@ -375,6 +382,9 @@ impl Settings {
                 .get(self.recipe_editor.draft.kind)
                 .and_then(|recipe| serde_json::to_value(recipe).ok());
             self.recipe_editor.baseline_captured = true;
+        }
+        if !matches!(edit, Message::Proposed(_)) {
+            self.assisted.status = None;
         }
         self.recipe_editor.update(edit);
     }

@@ -628,7 +628,7 @@ pub(super) const NOTE_PAGES: SearchHit = hit(
 pub(super) const WIDGET_BUILDER: SearchHit = hit(
     Page::Builder,
     "Widget builder",
-    "make your own widget recipe custom clock weather calendar agenda cpu memory disk network gpu uptime system readings native parts compose notes devices batteries",
+    "make your own widget recipe custom design with ai assistant codex claude opencode clock weather calendar agenda cpu memory disk network gpu uptime power watts system readings native parts compose notes devices batteries",
     false,
 )
 .names_page();
@@ -3651,6 +3651,7 @@ impl Settings {
             return Task::none();
         }
         if self.page == Page::Builder {
+            self.assisted.status = None;
             self.status = if self.recipe_editor.undo_step() {
                 "Widget design edit undone"
             } else {
