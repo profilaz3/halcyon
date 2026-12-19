@@ -96,7 +96,11 @@ impl Cards {
         let keys = arrange_keys_hint(self.layout_editor.selected.is_some());
         let inline_keys = width >= 1010.;
         if !compact {
-            let mut title = vec![label("Arrange widgets", 16., p.foreground)];
+            let heading = self.layout_editor.workspace.map_or_else(
+                || "Arrange widgets".to_owned(),
+                |scope| format!("Arrange {}", scope.role.title()),
+            );
+            let mut title = vec![label(heading, 16., p.foreground)];
             if inline_keys {
                 title.push(label(keys, 12., p.muted));
             }

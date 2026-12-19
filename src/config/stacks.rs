@@ -167,8 +167,15 @@ pub(crate) fn patch(
 impl Config {
     pub(crate) fn save_stacks(&self, next: &[WidgetStack]) -> Result<Self, String> {
         let path = Self::path().ok_or("Configuration directory unavailable")?;
-        let value = patch_config(&path, |value| patch(value, &self.widget_stacks, next))?;
-        Self::from_saved_value(value)
+        let workspace = self.workspace_scope();
+        let value = patch_config(&path, |raw| {
+            let value = match workspace {
+                Some(scope) => scope.layout_mut(raw)?,
+                None => raw,
+            };
+            patch(value, &self.widget_stacks, next)
+        })?;
+        Self::from_saved_value(value).map(|config| config.for_workspace(workspace))
     }
 }
 

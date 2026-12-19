@@ -369,6 +369,13 @@ impl Cards {
         cfg.sidebar_slide = false;
     }
     pub(super) fn apply_config(&mut self, mut cfg: Config) -> Task<Message> {
+        if !cfg.workspace_identities.enabled {
+            self.workspace_frame = Default::default();
+        }
+        let scope = self.wanted_workspace(&cfg);
+        if cfg.workspace_scope() != scope {
+            cfg = cfg.for_workspace(scope);
+        }
         if !cfg.project_resume_enabled { self.resume_picker = None; }
         if !self.system_animations {
             Self::still(&mut cfg);

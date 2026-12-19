@@ -884,6 +884,10 @@ pub enum Message {
     LaunchWorkspace(workspace_launch::Edit),
     Windows(windows::Message),
     Workspaces(workspaces::Message),
+    WorkspaceFrame(crate::workspace_feed::Frame),
+    SelectIdentity(crate::config::workspaces::Role),
+    Identity(crate::config::workspaces::Edit),
+    ArrangeIdentity(crate::config::workspaces::Role),
     Motion(motion::Message),
     /// The edge sidebar slides (`true`) or appears at once.
     SidebarSlide(bool),
@@ -1306,6 +1310,8 @@ pub struct Settings {
     workspace_launch: workspace_launch::State,
     windows: windows::WindowsEditor,
     workspaces: workspaces::WorkspacesEditor,
+    workspace_frame: crate::workspace_feed::Frame,
+    workspace_role: crate::config::workspaces::Role,
     motion: motion::MotionEditor,
     system_animations: bool,
     /// The system says not to animate (Accessibility › Reduce motion is
@@ -1647,6 +1653,8 @@ impl cosmic::Application for Settings {
             workspace_launch: Default::default(),
             windows: windows::WindowsEditor::default(),
             workspaces: workspaces::WorkspacesEditor::default(),
+            workspace_frame: Default::default(),
+            workspace_role: crate::config::workspaces::Role::Work,
             motion: motion::MotionEditor::default(),
             system_animations: false,
             system_reduce_motion: false,
@@ -2107,6 +2115,9 @@ impl cosmic::Application for Settings {
         }
         // Workspaces is edited on the Windows page.
         if matches!(self.page, Page::DesktopWindows | Page::DesktopWorkspaces) {
+            if self.config.workspace_identities.enabled {
+                subscriptions.push(crate::workspace_feed::watch().map(Message::WorkspaceFrame));
+            }
             let paths = self.workspaces.watch_paths();
             if !paths.is_empty() {
                 subscriptions.push(
@@ -2362,6 +2373,10 @@ impl cosmic::Application for Settings {
         }
         if matches!(message, Message::PlacementFrame) {
             self.placement_motion.advance(Instant::now());
+            return Task::none();
+        }
+        if let Message::WorkspaceFrame(frame) = message {
+            self.workspace_frame = frame;
             return Task::none();
         }
         if let Message::ActivitySample(input) = message {
@@ -3515,6 +3530,46 @@ impl Settings {
             Message::Workspaces(message) => {
                 if matches!(self.page, Page::DesktopWindows | Page::DesktopWorkspaces) {
                     self.workspaces.update(message);
+                }
+            }
+            Message::WorkspaceFrame(_) => {} // Display state never enters the change journal.
+            Message::SelectIdentity(role) => self.workspace_role = role,
+            Message::Identity(edit) => {
+                if !matches!(self.page, Page::DesktopWindows | Page::DesktopWorkspaces) {
+                    return Task::none();
+                }
+                let outputs = if self.displays.outputs().is_empty() {
+                    self.placement.preview_snapshot().widget_displays.clone()
+                } else {
+                    self.displays.placements(&self.config)
+                };
+                match self.config.save_workspace_edit(edit, &outputs) {
+                    Ok(config) => {
+                        if !config.workspace_identities.enabled {
+                            self.workspace_frame = Default::default();
+                        }
+                        self.config = config;
+                        self.saved();
+                    }
+                    Err(error) => self.failed(error),
+                }
+            }
+            Message::ArrangeIdentity(role) => {
+                let active = self
+                    .workspace_frame
+                    .current(&self.config, &self.displays)
+                    .and_then(|n| self.config.workspace_identities.scope(n));
+                if active.is_some_and(|scope| scope.role == role)
+                    && !self.busy
+                    && self.canvas.is_none()
+                {
+                    self.working("Opening workspace arrangement…");
+                    return desktop_command(
+                        "arrange",
+                        "Arrange the widgets for this workspace",
+                        self.config.widget_display.clone(),
+                        false,
+                    );
                 }
             }
             Message::Motion(message) => return self.update_motion(message),
@@ -6003,6 +6058,7 @@ fn desktop_write_message(message: &Message) -> bool {
         Message::Profiles(message) => message.writes(),
         Message::Windows(message) => message.writes(),
         Message::Workspaces(message) => message.writes(),
+        Message::Identity(_) => true,
         Message::Wallpaper(message) => message.writes(),
         Message::DesktopIcons(message) => message.writes(),
         Message::WindowRules(message) => message.writes(),

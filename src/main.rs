@@ -42,6 +42,7 @@ mod watch;
 mod widget_presentation;
 mod widget_style;
 mod widgets;
+mod workspace_feed;
 
 fn main() -> cosmic::iced::Result {
     // Help, version and shortcut commands never start a window.

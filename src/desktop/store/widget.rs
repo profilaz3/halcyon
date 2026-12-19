@@ -336,6 +336,7 @@ pub static FIELDS: [WidgetField; 161] = fields![
 // Local preferences participate in transactions and Undo but are never
 // captured or exported by the profile library.
 pub static LOCAL_FIELDS: &[WidgetField] = &fields![
+    "/workspace_identities", "Workspace identities", Layout, crate::config::workspaces::valid_value;
     "/clock/click_through", "Clock click-through", Layout, boolean;
     "/devices/hide_names", "Hide device names", Style, boolean;
     "/tiles/show_updated", "Data tile update times", Style, boolean;

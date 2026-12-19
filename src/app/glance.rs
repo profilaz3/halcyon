@@ -461,6 +461,7 @@ impl Cards {
     }
     pub(super) fn seed_glance_position(&mut self) -> Option<Config> {
         if !self.output_known
+            || self.config.workspace_scope().is_some()
             || !self.config.glance.enabled
             || self.config.widget_positions.contains_key("glance")
         {

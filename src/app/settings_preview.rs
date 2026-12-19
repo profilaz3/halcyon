@@ -286,6 +286,7 @@ impl SettingsSamples {
             ids,
             layout_editor: layout::LayoutEditor::default(),
             stack_playback: layout::StackPlayback::default(),
+            workspace_frame: Default::default(),
             notice: None,
             menu: None,
             menu_checkout: None,

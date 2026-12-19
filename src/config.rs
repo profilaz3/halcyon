@@ -7,6 +7,7 @@ pub mod monitors;
 mod repair;
 pub(crate) mod stacks;
 mod widget_colors;
+pub(crate) mod workspaces;
 
 pub use repair::{
     Repair, check_config_change, config_from_value, repair_config_value, repair_note,
@@ -103,6 +104,10 @@ pub struct Config {
     pub widget_sizes: std::collections::BTreeMap<String, [f32; 2]>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub widget_stacks: Vec<stacks::WidgetStack>,
+    #[serde(skip_serializing_if = "workspaces::Preferences::empty")]
+    pub workspace_identities: workspaces::Preferences,
+    #[serde(skip)]
+    pub active_workspace: Option<Box<workspaces::Active>>,
     pub placement: PlacementPreferences,
     pub music: MusicPreferences,
     pub notes: NotesPreferences,
@@ -187,6 +192,8 @@ impl Default for Config {
             widget_positions: std::collections::BTreeMap::new(),
             widget_sizes: Default::default(),
             widget_stacks: Vec::new(),
+            workspace_identities: Default::default(),
+            active_workspace: None,
             placement: PlacementPreferences::default(),
             music: MusicPreferences::default(),
             notes: NotesPreferences::default(),
@@ -325,6 +332,7 @@ impl Config {
         self.recipes.validate()?;
         self.validate_monitors()?;
         stacks::validate(&self.widget_stacks)?;
+        self.workspace_identities.validate()?;
         crate::widgets::validate(self)?;
         if self
             .widget_display
@@ -444,7 +452,7 @@ impl Config {
         }
     }
     pub fn widget_visible(&self, widget: Widget) -> bool {
-        if !self.widgets_visible {
+        if !self.widgets_visible || !self.workspace_allows(widget) {
             return false;
         }
         if widget == Widget::Glance || widget.is_tool() {
@@ -502,7 +510,11 @@ impl Config {
         self.widget_enabled(widget)
     }
     pub fn data_visible(&self, widget: Widget) -> bool {
-        if !self.widgets_visible {
+        if !self.widgets_visible
+            || (self.glance.enabled
+                && !self.workspace_allows(Widget::Glance)
+                && matches!(widget, Widget::Clock | Widget::Weather | Widget::Calendar))
+        {
             return false;
         }
         if self.glance.enabled {
@@ -793,6 +805,7 @@ impl Config {
     /// showed or hid; one already as asked is left alone, so a side effect
     /// of an earlier one (Daily overview bringing back the clock) is kept.
     pub fn save_arrangement_on_displays(
+        workspace: Option<workspaces::Scope>,
         contexts: &monitors::Contexts,
         positions: &std::collections::BTreeMap<String, [f32; 2]>,
         baseline_positions: &std::collections::BTreeMap<String, [f32; 2]>,
@@ -807,6 +820,7 @@ impl Config {
         let path = Self::path().ok_or("Configuration directory unavailable")?;
         Self::edit_layout_context_at(
             &path,
+            workspace,
             contexts,
             positions,
             baseline_positions,
@@ -816,7 +830,11 @@ impl Config {
             placement,
             baseline_placement,
             |value| {
-                Self::patch_shown(value, shown)?;
+                if workspace.is_some() {
+                    workspaces::patch_shown(value, shown)?;
+                } else {
+                    Self::patch_shown(value, shown)?;
+                }
                 stacks::patch(value, stacks.0, stacks.1)
             },
         )
@@ -845,6 +863,7 @@ impl Config {
     ) -> Result<Self, String> {
         Self::edit_layout_context_at(
             path,
+            None,
             contexts,
             positions,
             baseline_positions,
@@ -858,6 +877,7 @@ impl Config {
     }
     pub(crate) fn edit_layout_context_at(
         path: &std::path::Path,
+        workspace: Option<workspaces::Scope>,
         contexts: &monitors::Contexts,
         positions: &std::collections::BTreeMap<String, [f32; 2]>,
         baseline_positions: &std::collections::BTreeMap<String, [f32; 2]>,
@@ -871,6 +891,13 @@ impl Config {
         // Apply only edits made in this draft while holding the shared file lock.
         // Another editor may have moved untouched cards or changed the grid.
         let value = patch_config(path, |value| {
+            // Workspace geometry follows the widget onto its assigned output.
+            // Keep display identities and the default desktop out of this edit.
+            let empty = monitors::Contexts::new();
+            let (value, contexts) = match workspace {
+                Some(scope) => (scope.layout_mut(value)?, &empty),
+                None => (value, contexts),
+            };
             let original_positions = value.get("widget_positions").cloned();
             let original_sizes = value.get("widget_sizes").cloned();
             let projected = serde_json::from_value::<Config>(value.clone())
@@ -995,7 +1022,7 @@ impl Config {
             }
             extra(value)
         })?;
-        Self::from_saved_value(value)
+        Self::from_saved_value(value).map(|config| config.for_workspace(workspace))
     }
     fn save_section_at(
         path: &std::path::Path,
@@ -1063,10 +1090,21 @@ impl Config {
         widget: Widget,
         visible: bool,
     ) -> Result<(), String> {
+        let workspace = self.workspace_scope();
         let value = patch_config(path, |value| {
-            Self::patch_widget_visibility(value, widget, visible)
+            if let Some(scope) = workspace {
+                if visible && !self.workspace_can_add(widget) {
+                    return Err(
+                        "Enable this widget in Settings and allow widgets on this workspace first."
+                            .into(),
+                    );
+                }
+                workspaces::patch_shown(scope.layout_mut(value)?, &[(widget, visible)])
+            } else {
+                Self::patch_widget_visibility(value, widget, visible)
+            }
         })?;
-        *self = Self::from_saved_value(value)?;
+        *self = Self::from_saved_value(value)?.for_workspace(workspace);
         Ok(())
     }
     /// Shows or hides `widget` in a raw configuration, with the same Daily

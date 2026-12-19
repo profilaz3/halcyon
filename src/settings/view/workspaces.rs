@@ -53,6 +53,7 @@ impl Settings {
                 ERROR,
                 Vec::new(),
             ));
+            items.push(self.identity_controls());
             return column::with_children(items).spacing(14).into();
         }
         let Some(draft) = editor.draft() else {
@@ -61,6 +62,7 @@ impl Settings {
                 store_pill(editor.store(), accent),
             ));
             items.push(label("Reading workspace settings…", 12., MUTED));
+            items.push(self.identity_controls());
             return column::with_children(items).spacing(14).into();
         };
         let config = draft.config();
@@ -184,6 +186,7 @@ impl Settings {
                 ),
             ],
         ));
+        items.push(self.identity_controls());
         // The overview is its own thing, not a workspace setting.
         items.push(group(
             Some("Overview"),

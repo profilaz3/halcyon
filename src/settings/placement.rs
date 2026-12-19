@@ -1586,6 +1586,7 @@ impl Settings {
                 let layout = self.placement.canvas_apply_snapshot();
                 let (result, receipts) = crate::desktop::actions::with_receipts(|| {
                     Config::save_arrangement_on_displays(
+                        None,
                         &layout.contexts,
                         &layout.positions,
                         &layout.saved_positions,

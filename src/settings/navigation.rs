@@ -1171,7 +1171,7 @@ const SEARCH: &[SearchHit] = &[
     hit(
         Page::DesktopWorkspaces,
         "Workspaces",
-        "workspaces horizontal vertical navigation wrap",
+        "workspaces horizontal vertical navigation wrap identities work personal gaming workspace layout",
         false,
     ),
     hit(

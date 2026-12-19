@@ -173,6 +173,7 @@ pub(super) enum ArrangeTray {
 #[derive(Default)]
 pub(super) struct LayoutEditor {
     pub active: bool,
+    pub(super) workspace: Option<crate::config::workspaces::Scope>,
     stacks: Vec<WidgetStack>,
     baseline_stacks: Vec<WidgetStack>,
     pub(super) pinning: Option<(Widget, [f32; 2])>,
@@ -1167,6 +1168,7 @@ impl Cards {
         self.keep_apart(&mut draft, None, None);
         self.layout_editor = LayoutEditor {
             active: true,
+            workspace: self.config.workspace_scope(),
             baseline_stacks: stacks.clone(),
             stacks,
             fitted_stacks,
@@ -1410,6 +1412,7 @@ impl Cards {
             crate::desktop::actions::in_action("Widget arrangement", || {
                 crate::desktop::actions::guarded(self.layout_editor.guard.as_ref(), || {
                     Config::save_arrangement_on_displays(
+                        self.layout_editor.workspace,
                         &self.layout_editor.contexts,
                         &positions,
                         &baseline,
@@ -1732,9 +1735,13 @@ impl Cards {
     }
     pub(super) fn reset_layout(&mut self) -> Task<Message> {
         match crate::desktop::actions::in_action("Reset widget arrangement", || {
-            Config::save_changes(
-                serde_json::json!({"widget_positions": {}, "widget_sizes": {}, "monitor_layouts": {}, "widget_stacks": []}),
-            )
+            if let Some(scope) = self.config.workspace_scope() {
+                scope.reset_layout()
+            } else {
+                Config::save_changes(
+                    serde_json::json!({"widget_positions": {}, "widget_sizes": {}, "monitor_layouts": {}, "widget_stacks": []}),
+                )
+            }
         }) {
             Ok(mut config) => {
                 if !self.system_animations {
@@ -1887,6 +1894,7 @@ impl Cards {
             .into_iter()
             .filter(|widget| {
                 !self.config.widget_visible(*widget)
+                    && self.config.workspace_can_add(*widget)
                     && self.on_arranged_display(*widget)
                     // Daily overview shows these itself while it is on.
                     && !(self.config.glance.enabled

@@ -183,6 +183,7 @@ mod widget_reach_tests;
 mod visualizer;
 mod wallpaper_colors;
 mod weather;
+mod workspaces;
 use chrono::{Datelike, Duration as Days, Local, NaiveDate};
 use cosmic::Application as _;
 use cosmic::Element;
@@ -201,6 +202,7 @@ use std::time::{Duration, Instant, SystemTime};
 pub enum Message {
     Preview,
     Activity(crate::activity_island::bridge::Event),
+    WorkspaceFrame(crate::workspace_feed::Frame),
     Tick,
     /// The wake for this deadline fired, this much earlier than the
     /// monotonic clock reached it (time lost in suspend).
@@ -470,6 +472,7 @@ pub struct Cards {
     ids: [window::Id; Widget::ALL.len() + 4],
     layout_editor: layout::LayoutEditor,
     stack_playback: layout::StackPlayback,
+    workspace_frame: crate::workspace_feed::Frame,
     surface_geometry: Option<layout::SurfaceGeometry>,
     displays: crate::displays::Registry,
     selected_output: Option<crate::displays::Output>,
@@ -635,6 +638,7 @@ impl cosmic::Application for Cards {
             ids,
             layout_editor: layout::LayoutEditor::default(),
             stack_playback: layout::StackPlayback::default(),
+            workspace_frame: Default::default(),
             surface_geometry: None,
             displays: Default::default(),
             selected_output: None,
@@ -755,6 +759,9 @@ impl cosmic::Application for Cards {
             self.restart_subscription(),
             self.tools.personal.subscriptions(&self.config).map(Message::Personal),
         ];
+        if self.config.workspace_identities.enabled {
+            subscriptions.push(crate::workspace_feed::watch().map(Message::WorkspaceFrame));
+        }
         // What covers each display: the weather effect holds still under a
         // maximized window, and a click on the invisible edge strip over
         // one doesn't open the menu.
@@ -1122,6 +1129,15 @@ impl cosmic::Application for Cards {
         if !outer {
             return task;
         }
+        // Output changes and a deferred workspace switch after Done share
+        // the same surface reconciliation as a normal settings update.
+        let task = if self.config.workspace_identities.enabled
+            || self.config.workspace_scope().is_some()
+        {
+            Task::batch([task, self.reconcile_workspace()])
+        } else {
+            task
+        };
         self.updating = false;
         self.after_layout_change(placement);
         if input {
@@ -1487,6 +1503,10 @@ impl Cards {
         );
         match msg {
             Message::Activity(event) => self.activity_message(event),
+            Message::WorkspaceFrame(frame) => {
+                self.workspace_frame = frame;
+                Task::none()
+            }
             Message::RainLifecycle(state) => {
                 self.rain.lifecycle = state;
                 if state.locked || state.sleeping {

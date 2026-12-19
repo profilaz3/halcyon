@@ -23,6 +23,7 @@ mod gallery;
 pub(super) mod home;
 pub(super) mod home_picture;
 mod icon_packs;
+mod identities;
 pub(super) mod inspect;
 mod island;
 mod layered;

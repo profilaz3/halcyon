@@ -180,6 +180,7 @@ impl Apply {
             actions::guarded(Some(&self.baseline), || {
                 Config::edit_layout_context_at(
                     &path,
+                    None,
                     &p.contexts,
                     &p.positions,
                     &p.saved_positions,
