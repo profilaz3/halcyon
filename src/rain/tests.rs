@@ -1412,6 +1412,13 @@ fn prism_keeps_music_and_focus_aligned_on_light_and_dark_wallpaper() {
     paired_widget_glass(GlassMode::Prism);
 }
 
+#[test]
+fn adaptive_finishes_keep_type_clear_on_light_dark_and_sunset_images() {
+    for mode in GlassMode::ALL.into_iter().filter(|mode| mode.follows_picture()) {
+        paired_widget_glass(mode);
+    }
+}
+
 fn paired_widget_glass(mode: GlassMode) {
     if std::env::var_os("HALCYON_RAIN_GPU_TEST").is_none() {
         return;
@@ -1455,8 +1462,11 @@ fn paired_widget_glass(mode: GlassMode) {
                 cosmic::iced::Point::ORIGIN,
             );
         }
-        let title = if mode == GlassMode::Crystal { "music-with-artwork" } else { "music-with-prism" };
-        single.capture(music([520., 164.]), &theme, title);
+        let title = match mode {
+            GlassMode::Crystal => "music-with-artwork".to_string(),
+            _ => format!("music-with-{}", mode.title().to_lowercase()),
+        };
+        single.capture(music([520., 164.]), &theme, &title);
     }
     for (name, file) in [
         ("dark", "halcyon-workbench.jpg"),
@@ -1986,6 +1996,15 @@ fn widget_glass_refracts_only_inside_rounded_panes() {
         assert!(changed > 1000, "{variant:?}: only {changed} changed pixels");
         assert_eq!(&adjusted[..4], &dry[..4]);
     }
+    // With identical geometry, tint and blur, switching just the adaptive
+    // mode still changes the face. Both passes share the same scene.
+    let mode_only = |mode| custom(super::Glass { mode, ..polished }, false);
+    let silk = ui.render(mode_only(GlassMode::FrostedSilk), &theme);
+    let smoke = ui.render(mode_only(GlassMode::SmokedGlass), &theme);
+    assert_ne!(&silk[center..center+3], &smoke[center..center+3]);
+    assert_eq!(&silk[..4], &dry[..4]);
+    assert_eq!(&smoke[..4], &dry[..4]);
+    assert!(silk == ui.render(mode_only(GlassMode::FrostedSilk), &theme));
     for mode in super::GlassMode::ALL {
         ui.capture(
             custom(polished.preset(mode), true),
@@ -2227,7 +2246,7 @@ fn capture_glass_stills() {
         let pixels = ui.render(view.into(), &cosmic::Theme::dark());
         let frame = image::RgbaImage::from_raw(w as u32, h as u32, pixels).unwrap();
         assert!(frame.pixels().all(|pixel| pixel[3] == 255));
-        let name = mode.map_or("Classic", GlassMode::title).to_lowercase();
+        let name = mode.map_or("Classic", GlassMode::title).to_lowercase().replace(' ', "-");
         let file = std::fs::File::create(root.join(format!("glass-{name}.jpg"))).unwrap();
         image::codecs::jpeg::JpegEncoder::new_with_quality(file, 94)
             .encode_image(&image::DynamicImage::ImageRgba8(frame).into_rgb8())

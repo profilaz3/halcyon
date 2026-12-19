@@ -313,7 +313,7 @@ impl Settings {
             && widget.is_none()
             && enabled
             && (p.glass.is_none()
-                || (matches!(glass.mode, GlassMode::Polished | GlassMode::Crystal | GlassMode::Prism)
+                || (matches!(glass.mode, GlassMode::Polished | GlassMode::Crystal | GlassMode::Prism | GlassMode::LiquidGlass | GlassMode::SmokedGlass | GlassMode::FrostedSilk)
                     && self.rain.glass_tab == GlassTab::Surface))
         {
             let next = lens.clone();
@@ -368,7 +368,14 @@ impl Settings {
             rows.push(container(preview).center_x(Length::Fill).into());
             rows.push(inspector.into());
         }
-        rows.push(choices::grid(modes, available, self.settings_accent()));
+        let (adaptive, classic): (Vec<_>, Vec<_>) =
+            modes.partition(|choice| choice.mode.is_some_and(GlassMode::follows_picture));
+        rows.push(choices::grid(classic.into_iter(), available, self.settings_accent()));
+        rows.push(detail_state(
+            "Adaptive Glass",
+            "Each widget follows the color and brightness of the wallpaper beneath it.",
+        ));
+        rows.push(choices::grid(adaptive.into_iter(), available, self.settings_accent()));
         rows.push(
             row::with_children(vec![
                 button::text(if self.rain.library_open {

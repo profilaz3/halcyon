@@ -255,7 +255,12 @@ impl Cards {
                 for modes in GlassMode::ALL.chunks(3) {
                     body = body.push(group(modes.iter().map(|&m| {
                         select(
-                            m.title(),
+                            match m {
+                                GlassMode::LiquidGlass => "Liquid",
+                                GlassMode::SmokedGlass => "Smoke",
+                                GlassMode::FrostedSilk => "Silk",
+                                _ => m.title(),
+                            },
                             format!("{}-finish-{}", widget.key(), m.title().to_lowercase()),
                             local.is_some_and(|glass| glass.mode == m),
                             ready.then_some(Edit::Choose(Some(m))),

@@ -1,5 +1,6 @@
 //! Native wallpaper rain. No video, network, screen capture or input ownership.
 //! Both renderers use the same background, controls and bounded GPU field.
+mod adaptive;
 mod atmosphere;
 #[cfg(test)]
 mod benchmark;
@@ -190,13 +191,14 @@ impl Preferences {
         draft
     }
     pub fn reflects_pointer(&self) -> bool {
-        self.finishes.local.values().any(|mode| *mode == GlassMode::Polished) || self.enabled
+        let reflects = |mode: GlassMode| mode == GlassMode::Polished || mode.follows_picture();
+        self.finishes.local.values().copied().any(reflects) || self.enabled
             && self.effect == Effect::Lens
-            && (self.glass.is_none_or(|g| g.mode == GlassMode::Polished)
+            && (self.glass.is_none_or(|g| reflects(g.mode))
                 || self.finishes.links.keys().any(|w| {
                     self.finishes
                         .linked(*w)
-                        .is_some_and(|f| f.glass.is_none_or(|g| g.mode == GlassMode::Polished))
+                        .is_some_and(|f| f.glass.is_none_or(|g| reflects(g.mode)))
                 }))
     }
     pub fn active_glass(&self) -> Option<Glass> {

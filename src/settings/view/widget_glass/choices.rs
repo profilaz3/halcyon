@@ -1,4 +1,4 @@
-//! Six small stills from the native renderer. The live pane above them is
+//! Small stills from the native renderer. The live pane above them is
 //! the only one that needs the current wallpaper or a shader.
 use super::*;
 use std::sync::OnceLock;
@@ -40,6 +40,9 @@ pub(in crate::settings::view) fn still(mode: Option<GlassMode>) -> Handle {
         Some(GlassMode::Crystal) => picture!("crystal"),
         Some(GlassMode::Frosted) => picture!("frosted"),
         Some(GlassMode::Prism) => picture!("prism"),
+        Some(GlassMode::LiquidGlass) => picture!("liquid-glass"),
+        Some(GlassMode::SmokedGlass) => picture!("smoked-glass"),
+        Some(GlassMode::FrostedSilk) => picture!("frosted-silk"),
     }
 }
 
@@ -51,6 +54,9 @@ pub(super) fn description(mode: Option<GlassMode>) -> &'static str {
         Some(GlassMode::Crystal) => "A clear face with a reflective rim.",
         Some(GlassMode::Frosted) => "Softens detail behind the text.",
         Some(GlassMode::Prism) => "Soft focus with a trace of color at the edges.",
+        Some(GlassMode::LiquidGlass) => "Curved edges pick up light and color from the wallpaper under each widget.",
+        Some(GlassMode::SmokedGlass) => "A deeper tint adapts to bright or busy areas of the wallpaper.",
+        Some(GlassMode::FrostedSilk) => "Soft local color and extra blur where the picture has more detail.",
     }
 }
 
@@ -59,7 +65,8 @@ pub(super) fn grid(
     width: f32,
     accent: Color,
 ) -> Element<'static, Message> {
-    let columns = if width >= 636. {
+    let choices: Vec<_> = choices.collect();
+    let columns = if width >= 636. && choices.len() > 3 {
         6
     } else if width >= 324. {
         3
@@ -68,7 +75,7 @@ pub(super) fn grid(
     };
     let space = 8.;
     let height = (((width + space) / columns as f32 - space - 12.) * 0.48).clamp(44., 84.);
-    let tiles = choices.map(|choice| {
+    let tiles = choices.into_iter().map(|choice| {
         let mode = choice.mode;
         let (name, detail, image) = if let Some(follow) = choice.follow {
             match follow {
@@ -94,6 +101,9 @@ pub(super) fn grid(
                 Some(GlassMode::Crystal) => "Sharp rim",
                 Some(GlassMode::Frosted) => "Deep blur",
                 Some(GlassMode::Prism) => "Color fringe",
+                Some(GlassMode::LiquidGlass) => "Luminous edges",
+                Some(GlassMode::SmokedGlass) => "Deep contrast",
+                Some(GlassMode::FrostedSilk) => "Diffuse light",
             };
             (
                 mode.map_or("Classic", GlassMode::title),

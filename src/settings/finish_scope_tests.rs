@@ -321,6 +321,10 @@ fn glass_samples_compare_on_the_same_desktop_without_applying_a_finish() {
                 app.settings_view(),
                 &format!("widget-glass-{}", mode.title().to_lowercase()),
             );
+            if mode.follows_picture() {
+                assert!(tile.y > first.y && tile.width >= 100. && tile.x + tile.width <= w, "{tile:?}");
+                continue;
+            }
             assert_eq!(tile.y, first.y);
             assert!(
                 tile.width >= 100. && tile.x + tile.width <= w && tile.y + tile.height <= h - 48.,
@@ -346,6 +350,11 @@ fn glass_samples_compare_on_the_same_desktop_without_applying_a_finish() {
                 &format!("glass-picker-{w}-{key}"),
             );
         }
+        for name in ["liquid glass", "smoked glass", "frosted silk"] {
+            let tile = native_reveal(&app, &mut native, &format!("widget-glass-{name}"));
+            assert!(tile.y >= 0. && tile.center_y() < h - 48., "{tile:?}");
+        }
+        native_reveal(&app, &mut native, "widget-glass-prism");
         native_click(&mut app, &mut native, "widget-glass-prism");
         drive_wallpaper(&mut app);
         assert_eq!(

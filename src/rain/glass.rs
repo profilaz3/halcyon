@@ -9,11 +9,28 @@ pub enum GlassMode {
     Frosted,
     Crystal,
     Prism,
+    LiquidGlass,
+    SmokedGlass,
+    FrostedSilk,
 }
 impl GlassMode {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 8] = [
         Self::Smoked, Self::Polished, Self::Crystal, Self::Frosted, Self::Prism,
+        Self::LiquidGlass, Self::SmokedGlass, Self::FrostedSilk,
     ];
+
+    pub(crate) fn adaptive(self) -> [f32; 4] {
+        match self {
+            Self::LiquidGlass => [1., 0., 0., 0.],
+            Self::SmokedGlass => [0., 1., 0., 0.],
+            Self::FrostedSilk => [0., 0., 1., 0.],
+            _ => [0.; 4],
+        }
+    }
+
+    pub fn follows_picture(self) -> bool {
+        matches!(self, Self::LiquidGlass | Self::SmokedGlass | Self::FrostedSilk)
+    }
 
     pub fn title(self) -> &'static str {
         match self {
@@ -22,6 +39,9 @@ impl GlassMode {
             Self::Frosted => "Frosted",
             Self::Crystal => "Crystal",
             Self::Prism => "Prism",
+            Self::LiquidGlass => "Liquid Glass",
+            Self::SmokedGlass => "Smoked Glass",
+            Self::FrostedSilk => "Frosted Silk",
         }
     }
 }
@@ -55,6 +75,15 @@ impl Default for Glass {
 }
 impl Glass {
     pub fn preset(self, mode: GlassMode) -> Self {
+        if mode.follows_picture() {
+            let (frost, blur, tint, opacity) = match mode {
+                GlassMode::LiquidGlass => (2, 3, 7, 24),
+                GlassMode::SmokedGlass => (3, 10, 13, 42),
+                GlassMode::FrostedSilk => (22, 22, 9, 29),
+                _ => unreachable!(),
+            };
+            return Self { mode, frost, blur, tint, opacity, ..self };
+        }
         if mode == GlassMode::Prism {
             // Keep a custom tint and corner choice when changing the optics.
             return Self { mode, frost: 1, blur: 3, tint: 5, opacity: 32, ..self };

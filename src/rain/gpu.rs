@@ -33,9 +33,11 @@ pub struct Panes {
     pub owners: Vec<(crate::drawer::Widget, f32)>,
     pub transition: Option<Box<crate::widget_style::transition::Look>>,
 }
-const MAX_PANES: usize = 16;
-// rect, optics, tint, shape, mode contributions (see Pane in rain.wgsl).
-const PANE_FLOATS: usize = 5 * 4;
+// One bit per pane in local_mask. Keep in sync with Params in rain.wgsl.
+const MAX_PANES: usize = 32;
+const _: () = assert!(crate::drawer::Widget::ALL.len() <= MAX_PANES);
+// rect, optics, tint, shape, mode contributions, adaptive mix and local light.
+const PANE_FLOATS: usize = 7 * 4;
 pub struct Scene {
     pub pixels: Pixels,
     resources: Mutex<Option<Resources>>,
@@ -426,7 +428,11 @@ struct Resources {
     _background: wgpu::Texture,
     uniform: wgpu::Buffer,
     panes: Option<Panes>,
+    // The scene owns immutable wallpaper pixels. Pointer-only updates reuse
+    // the previous sample even while the card is animating.
+    light: [Option<([f32; 4], super::adaptive::Light)>; MAX_PANES],
     pane_scale: f32,
+    shared_adaptive: [f32; 4],
     params: wgpu::BindGroup,
     instances: wgpu::Buffer,
     fields: Fields,
@@ -872,7 +878,9 @@ impl Resources {
             _background: background,
             uniform,
             panes: None,
+            light: [None; MAX_PANES],
             pane_scale: 0.,
+            shared_adaptive: [0.; 4],
             params,
             instances,
             fields,
@@ -1320,7 +1328,14 @@ impl shader::Primitive for Primitive {
         if p.confined_to_widgets() || local_glass {
             let panes = self.scene.panes.lock().unwrap();
             let count = panes.rects.len().min(MAX_PANES);
-            if r.panes.as_ref() != Some(&*panes) || r.pane_scale != scale {
+            // Shared optics live on Preferences, outside the pane geometry.
+            // A mode-only change must still refresh the per-pane light data.
+            let shared_adaptive = p.active_glass().map_or([0.; 4], |g| g.mode.adaptive());
+            if r.panes.as_ref() != Some(&*panes)
+                || r.pane_scale != scale
+                || r.shared_adaptive != shared_adaptive
+            {
+                r.shared_adaptive = shared_adaptive;
                 r.pane_scale = scale;
                 r.panes = Some(panes.clone());
                 let [x, y] = panes.pointer.unwrap_or([-1.; 2]);
@@ -1337,6 +1352,9 @@ impl shader::Primitive for Primitive {
                     // for blended optics. Reuse the existing uniform block.
                     let mut source = 1.;
                     let mut weights = [0.; 4];
+                    let mut adaptive = finish.map_or(shared_adaptive, |f| {
+                        f.0.map_or([0.; 4], |g| g.mode.adaptive())
+                    });
                     if let Some(frame) = &panes.transition
                         && let Some(&(widget, height)) = panes.owners.get(i)
                     {
@@ -1345,6 +1363,7 @@ impl shader::Primitive for Primitive {
                             let radius = glass.radius.map_or(frame.radius, f32::from) / height;
                             finish = Some((Some(glass), pane.bend, radius));
                             weights = pane.weights;
+                            adaptive = pane.adaptive;
                             source = 2.;
                         }
                     }
@@ -1363,6 +1382,22 @@ impl shader::Primitive for Primitive {
                         data.extend([0.; 12]);
                     }
                     data.extend(weights);
+                    data.extend([adaptive[0], adaptive[1], adaptive[2],
+                        f32::from(u8::from(pipeline.background_format.is_srgb()))]);
+                    let illumination = if adaptive == [0.; 4] {
+                        [0.; 4]
+                    } else {
+                        let light = match r.light[i] {
+                            Some((old, light)) if old == *rect => light,
+                            _ => {
+                                let sample = super::adaptive::Light::measure(&self.scene.pixels, *rect);
+                                r.light[i] = Some((*rect, sample));
+                                sample
+                            }
+                        };
+                        light.uniform(pipeline.background_format.is_srgb())
+                    };
+                    data.extend(illumination);
                 }
                 let bytes = floats(data.into_iter());
                 queue.write_buffer(&r.uniform, UNIFORM as u64, &bytes);
@@ -1537,6 +1572,9 @@ fn glass_optics(
             super::GlassMode::Frosted => 3.,
             super::GlassMode::Crystal => 4.,
             super::GlassMode::Prism => 5.,
+            super::GlassMode::LiquidGlass => 6.,
+            super::GlassMode::SmokedGlass => 7.,
+            super::GlassMode::FrostedSilk => 8.,
         };
         let [r, g, b] = glass.color.unwrap_or_else(|| accent);
         let color = cosmic::iced::Color::from_rgb8(r, g, b);
