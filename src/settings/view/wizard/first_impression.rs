@@ -1,6 +1,5 @@
 //! The same local artwork and four-step progress at every window size.
 use super::*;
-use cosmic::iced::widget::stack;
 use cosmic::iced::{ContentFit, Gradient, Radians, gradient};
 
 pub(super) fn progress(step: Screen) -> Element<'static, Message> {
@@ -127,16 +126,10 @@ impl Settings {
                 .into(),
             None => cosmic::widget::space().into(),
         };
-        let background = stack([
-            cosmic::widget::space()
-                .width(Length::Fill)
-                .height(height)
-                .into(),
-            art,
-        ])
-        .width(Length::Fill)
-        .height(height)
-        .clip(true);
+        let background = container(art)
+            .width(Length::Fill)
+            .height(height)
+            .clip(true);
         let mut primary = button::suggested(primary_text);
         if !cosmic::theme::active().theme_type.is_high_contrast() {
             primary = primary.class(welcome_action());
@@ -256,10 +249,7 @@ impl Settings {
                     ..Default::default()
                 }
             }));
-        let card = stack([background.into(), front.into()])
-            .clip(true)
-            .height(height)
-            .width(Length::Fill);
+        let card = super::super::layered::illustrated(background.into(), front.into(), height);
         container(
             container(card)
                 .id(if restored {

@@ -189,6 +189,19 @@ fn step(app: &Settings) -> wizard::Step {
     app.wizard.as_ref().unwrap().step
 }
 
+fn check_setup_actions(app: &Settings, native: &mut Native, labels: &[&str]) {
+    use iced_accessibility::accesskit::Role;
+    let nodes = native.a11y(app.settings_view());
+    for label in labels {
+        assert!(
+            nodes.iter().any(|(role, name, _)| {
+                *role == Role::Button && name.as_deref() == Some(*label)
+            }),
+            "Missing setup action {label}: {nodes:?}"
+        );
+    }
+}
+
 #[test]
 fn onboarding_full_display_explains_and_recovers_without_discarding_choices() {
     if child("onboarding_full_display_explains_and_recovers_without_discarding_choices") {
@@ -600,6 +613,7 @@ fn every_screen_fits_and_cancel_puts_the_desktop_back() {
             );
         }
         assert!(native.overflowing_text(app.settings_view()).is_empty());
+        check_setup_actions(&app, &mut native, &["Close setup", "Change choices"]);
         shot(&app, &mut native, "7-undone");
         let config = Config::load();
         assert_eq!(
@@ -659,6 +673,7 @@ fn finishing_keeps_the_look_and_skip_leaves_the_desktop_alone() {
         "Choose a desktop theme, then make the dock, panel and widgets your own.",
     );
     native.text_bounds(app.settings_view(), "Set up later");
+    check_setup_actions(&app, &mut native, &["Browse themes", "Set up later"]);
     click(&mut app, &mut native, "wizard-leave");
     assert!(app.wizard.is_none());
     // Set up later on the welcome screen isn't finishing: Home keeps

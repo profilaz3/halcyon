@@ -2011,9 +2011,28 @@ fn peek_reuses_data_and_closes_every_overlay() {
         ))));
         assert!(cards.music_demand() && cards.calendar_demand());
         let id = cards.peek.as_ref().unwrap().id;
-        if cycle == 0 && std::env::var_os("HALCYON_CUSTOMIZATION_EVIDENCE").is_some() {
+        if cycle == 0 {
+            use cosmic::iced::{Event, Point, mouse};
+            use iced_accessibility::accesskit::Role;
+
             let mut ui = Native::new(Size::new(1040., 640.));
-            ui.capture(cards.view_window(id), &cosmic::Theme::dark(), "widget-peek");
+            assert!(
+                ui.a11y(cards.view_window(id))
+                    .iter()
+                    .any(|(role, name, _)| {
+                        *role == Role::Button && name.as_deref() == Some("Close")
+                    })
+            );
+            let panel = ui.bounds(cards.view_window(id), "peek-controls");
+            let press = Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left));
+            let inside = Point::new(panel.x + 28., panel.y + 8.);
+            let (messages, _) = ui.event(cards.view_window(id), press.clone(), inside);
+            assert!(matches!(&messages[..], [Message::PeekInside]));
+            let (messages, _) = ui.event(cards.view_window(id), press, Point::new(4., 4.));
+            assert!(matches!(&messages[..], [Message::Peek(None)]));
+            if std::env::var_os("HALCYON_CUSTOMIZATION_EVIDENCE").is_some() {
+                ui.capture(cards.view_window(id), &cosmic::Theme::dark(), "widget-peek");
+            }
         }
         let _ = cards.update(Message::PeekEscape(window::Id::unique()));
         assert_eq!(cards.peek.as_ref().map(|p| p.id), Some(id));

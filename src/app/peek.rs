@@ -212,10 +212,12 @@ impl Cards {
         } else {
             1.
         };
-        let backdrop = mouse_area(
-            container(text::body(""))
-                .width(Length::Fill)
-                .height(Length::Fill)
+        // Give the controls the first chance to handle a press. The outer
+        // area dismisses only outside the tray and preserves its accessible children.
+        mouse_area(
+            container(panel)
+                .center_x(Length::Fill)
+                .center_y(Length::Fill)
                 .class(cosmic::theme::Container::custom(move |_| {
                     cosmic::iced::widget::container::Style {
                         background: Some(Background::Color(Color::from_rgba(
@@ -228,14 +230,7 @@ impl Cards {
                     }
                 })),
         )
-        .on_press(Message::Peek(None));
-        cosmic::iced::widget::Stack::with_children(vec![
-            backdrop.into(),
-            container(panel)
-                .center_x(Length::Fill)
-                .center_y(Length::Fill)
-                .into(),
-        ])
+        .on_press(Message::Peek(None))
         .into()
     }
 }
