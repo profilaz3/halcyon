@@ -773,9 +773,8 @@ impl Cards {
         }
         use crate::activity_island::bridge::{Command, Event};
         Some(match &item.kind {
-            // A widget's switch waits while every widget is hidden; Show
-            // widgets at the top of the menu brings them back.
-            Kind::Widget { .. } if !self.config.widgets_visible => return None,
+            // A disabled switch cannot change the desktop or its workspace.
+            Kind::Widget { .. } if self.item_held(item) => return None,
             Kind::Widget { .. } => Message::ToggleWidget(item.as_widget()?),
             Kind::Action { .. } => match item.as_action()? {
                 Action::ShowWidgets => Message::SetWidgetsVisible(!self.config.widgets_visible),
@@ -968,13 +967,9 @@ impl Cards {
         let focus = self.drawer_focus();
         let header = container(
             column::with_children(vec![
-                label("Edge menu", 15., p.foreground),
+                label(self.edge_menu_title(), 15., p.foreground),
                 label(
-                    if self.config.widgets_visible {
-                        "Your shortcuts and switches"
-                    } else {
-                        "Widgets are hidden"
-                    },
+                    self.edge_menu_hint("Your shortcuts and switches"),
                     12.,
                     p.muted,
                 ),
@@ -1199,10 +1194,12 @@ impl Cards {
             })
             .into()
     }
-    /// Whether `item` is a widget's switch, which waits while every widget
-    /// is hidden.
+    /// Hide actions for unavailable widgets, including those outside the
+    /// current workspace’s allowed set.
     pub(super) fn item_held(&self, item: &Item) -> bool {
-        !self.config.widgets_visible && item.as_widget().is_some()
+        item.as_widget().is_some_and(|widget| {
+            !self.config.widgets_visible || !self.config.workspace_can_add(widget)
+        })
     }
     /// On or off, for an item whose state is known.
     pub(super) fn item_state(&self, item: &Item) -> Option<bool> {

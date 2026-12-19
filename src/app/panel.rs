@@ -29,6 +29,9 @@ impl Cards {
     }
 
     pub(super) fn set_widget_visible(&mut self, widget: Widget, visible: bool) -> Task<Message> {
+        if !self.config.workspace_can_add(widget) {
+            return Task::none();
+        }
         let mut config = self.config.clone();
         self.save_config_later(
             "Widget visibility",
@@ -113,7 +116,12 @@ impl Cards {
                     items
                         .iter()
                         .enumerate()
-                        .filter(|(_, item)| item.focusable())
+                        .filter(|(_, item)| {
+                            item.focusable()
+                                && item
+                                    .as_widget()
+                                    .is_none_or(|w| self.config.workspace_can_add(w))
+                        })
                         .map(|(index, _)| DrawerItem::Entry(index)),
                 )
                 .chain([DrawerItem::Customize])
@@ -125,6 +133,7 @@ impl Cards {
                     .ordered_right_cards()
                     .into_iter()
                     .chain(ELSEWHERE)
+                    .filter(|w| self.config.workspace_can_add(*w))
                     .map(DrawerItem::Widget),
             )
             .chain([
@@ -193,7 +202,7 @@ impl Cards {
                     DrawerItem::Widget(widget) => self.update(Message::ToggleWidget(widget)),
                     DrawerItem::Arrange => {
                         self.sidebar.hide();
-                        self.update(Message::Arrange)
+                        self.update(self.rail_arrange_action())
                     }
                     DrawerItem::Settings => {
                         self.sidebar.hide();
@@ -244,10 +253,33 @@ impl Cards {
             }
             DrawerKey::Close => {}
         }
+        if matches!(key, DrawerKey::Next | DrawerKey::Previous)
+            && let Some(DrawerItem::Widget(widget)) = self.drawer_focus()
+            && let Some(i) = ELSEWHERE.iter().position(|&w| w == widget)
+        {
+            // Keep keyboard focus in view as the widget catalog grows.
+            return cosmic::iced::widget::scrollable::snap_to(
+                cosmic::widget::Id::new("edge-other-widgets"),
+                cosmic::iced::widget::scrollable::RelativeOffset {
+                    x: None,
+                    y: Some(i as f32 / (ELSEWHERE.len() - 1) as f32),
+                },
+            );
+        }
         Task::none()
     }
+
+    fn rail_arrange_action(&self) -> Message {
+        if self.workspace_widgets_off() {
+            Message::SettingsPage("desktop-workspaces")
+        } else {
+            Message::Arrange
+        }
+    }
+
     fn rail_draggable(&self, widget: Widget) -> bool {
-        self.config.widgets_visible
+        self.config.workspace_scope().is_none()
+            && self.config.widgets_visible
             && !self.custom_layout()
             && !(self.config.glance.enabled
                 && matches!(widget, Widget::Clock | Widget::Weather | Widget::Calendar))
@@ -382,6 +414,24 @@ impl Cards {
         }
         let mut tasks = Vec::new();
         let now = Instant::now();
+        if self.config.workspace_scope() != cfg.workspace_scope() {
+            tasks.push(self.close_widget_menu());
+            tasks.push(self.clear_pin_highlight());
+            // A menu gesture or a brief visibility Undo belongs to the
+            // layout it started in. Do not carry it to another identity.
+            if let Some(drag) = self.sidebar.drag.take() {
+                cfg.widget_order = drag.original_order.iter().map(|w| w.key().into()).collect();
+            }
+            if self
+                .notice
+                .as_ref()
+                .is_some_and(|n| matches!(n.retry, Some(Message::SetWidgetVisible(..))))
+            {
+                self.notice = None;
+            }
+            self.sidebar.focus = self.sidebar.focus.map(|_| 0);
+            self.edge.tip = None;
+        }
         if self.sidebar.drag.is_some() {
             cfg.widget_order = self.config.widget_order.clone();
         }
@@ -703,8 +753,8 @@ impl Cards {
         let p = self.config.surface_palette();
         // While every widget is hidden the switch shows the saved choice,
         // dimmed, and waits: "Show widgets" above brings them back.
-        let held = !self.config.widgets_visible;
-        let selected = if held {
+        let held = !self.config.widgets_visible || !self.config.workspace_can_add(widget);
+        let selected = if !self.config.widgets_visible {
             self.config.widget_selected(widget)
         } else if widget.is_tool() {
             self.config.widget_visible(widget)
@@ -868,17 +918,13 @@ impl Cards {
         let header = container(
             column::with_children(vec![
                 // The same title as a customized menu and its Settings page.
-                label("Edge menu", 15., p.foreground),
+                label(self.edge_menu_title(), 15., p.foreground),
                 label(
-                    if hidden {
-                        "Widgets are hidden"
+                    self.edge_menu_hint(if self.sidebar.focus.is_some() {
+                        "Shift+Enter for widget controls"
                     } else {
-                        if self.sidebar.focus.is_some() {
-                            "Shift+Enter for widget controls"
-                        } else {
-                            "Show or hide each widget"
-                        }
-                    },
+                        "Show or hide each widget"
+                    }),
                     12.,
                     p.muted,
                 ),
@@ -925,9 +971,13 @@ impl Cards {
         let settings = row::with_children(vec![
             action(
                 "view-grid-symbolic",
-                "Arrange",
+                if self.workspace_widgets_off() {
+                    "Layouts"
+                } else {
+                    "Arrange"
+                },
                 DrawerItem::Arrange,
-                Message::Arrange,
+                self.rail_arrange_action(),
             )
             .into(),
             action(
@@ -954,6 +1004,10 @@ impl Cards {
                     container(label(
                         if hidden {
                             "Switches show what comes back"
+                        } else if self.workspace_widgets_off() {
+                            "Choose Layouts to show widgets here."
+                        } else if self.config.workspace_scope().is_some() {
+                            "Arrange changes only this workspace."
                         } else if self.custom_layout() {
                             "Your own layout. Use Arrange below to move widgets."
                         } else {
@@ -967,7 +1021,10 @@ impl Cards {
                     gap(14.),
                     heading("Other widgets"),
                     gap(drawer::LABEL_GAP),
-                    others.into(),
+                    scrollable(others)
+                        .id(cosmic::widget::Id::new("edge-other-widgets"))
+                        .height(Length::Fill)
+                        .into(),
                     gap(12.),
                     settings.into(),
                     gap(8.),

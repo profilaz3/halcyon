@@ -311,8 +311,11 @@ impl Config {
     }
 
     pub fn workspace_can_add(&self, w: Widget) -> bool {
-        self.identity()
-            .is_none_or(|i| i.show_widgets && self.widget_enabled(w))
+        self.identity().is_none_or(|i| {
+            // The sections of Daily overview belong to its single card.
+            // Their global preferences are never workspace switches.
+            i.show_widgets && self.widget_enabled(w) && self.widget_host(w) == w
+        })
     }
 
     /// Applying an identity is reversible and does not touch the config file.

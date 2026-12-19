@@ -4,6 +4,32 @@ use super::*;
 use crate::config::workspaces::Scope;
 
 impl Cards {
+    pub(super) fn edge_menu_title(&self) -> String {
+        self.config.workspace_scope().map_or_else(
+            || "Edge menu".into(),
+            |scope| format!("Edge menu · {}", scope.role.title()),
+        )
+    }
+
+    pub(super) fn workspace_widgets_off(&self) -> bool {
+        self.config.workspace_scope().is_some_and(|scope| {
+            !self.config.workspace_identities.entries[&scope.role].show_widgets
+        })
+    }
+
+    pub(super) fn edge_menu_hint(&self, default: &'static str) -> &'static str {
+        if !self.config.widgets_visible {
+            return "Widgets are hidden";
+        }
+        if self.workspace_widgets_off() {
+            "Hidden on this workspace"
+        } else if self.config.workspace_scope().is_some() {
+            "Enabled widgets only"
+        } else {
+            default
+        }
+    }
+
     pub(super) fn wanted_workspace(&self, config: &Config) -> Option<Scope> {
         if !config.workspace_identities.enabled {
             return None;
@@ -23,10 +49,7 @@ impl Cards {
         if scope == self.config.workspace_scope() {
             return Task::none();
         }
-        let close = self.close_widget_menu();
-        let highlight = self.clear_pin_highlight();
-        let apply = self.apply_config(self.config.clone().for_workspace(scope));
-        Task::batch([close, highlight, apply])
+        self.apply_config(self.config.clone().for_workspace(scope))
     }
 }
 
@@ -112,6 +135,96 @@ mod tests {
         assert!(cards.config.widget_visible(Widget::Weather));
         assert_eq!(snapshot()["widget_positions"], original["widget_positions"]);
         assert_eq!(snapshot()["future_marker"], 73);
+    }
+
+    #[test]
+    fn edge_switches_only_offer_widgets_available_in_this_workspace() {
+        if isolated(
+            "app::workspaces::tests::edge_switches_only_offer_widgets_available_in_this_workspace",
+        ) {
+            return;
+        }
+        use crate::config::edge_menu::Item;
+        use crate::drawer::DrawerItem;
+        use crate::native_test::Native;
+        use cosmic::iced::Size;
+
+        let cfg = configured();
+        let initial = snapshot();
+        let (mut cards, _) = Cards::init(Core::default(), cfg);
+        let _wire = cards.test_output_ready();
+        cards.screen_size = [1280., 720.];
+        switch(&mut cards, 1);
+        let _ = cards.update(Message::DrawerToggle);
+        assert!(
+            cards
+                .drawer_items()
+                .contains(&DrawerItem::Widget(Widget::Weather))
+        );
+        assert!(
+            !cards
+                .drawer_items()
+                .contains(&DrawerItem::Widget(Widget::Clipboard))
+        );
+        let mut ui = Native::new(Size::new(
+            cards.rail_width() as f32,
+            cards.controls_height() as f32,
+        ));
+        ui.text_bounds(cards.control_rail(), "Edge menu · Work");
+        ui.capture(
+            cards.control_rail(),
+            &cosmic::Theme::dark(),
+            "workspace-work-menu",
+        );
+        let footer = ui.bounds(cards.control_rail(), "edge-customize");
+        assert!(footer.height >= 28. && footer.y + footer.height <= ui.size.height);
+        ui.scroll(cards.control_rail(), "edge-other-widgets", 1500.);
+        ui.capture(
+            cards.control_rail(),
+            &cosmic::Theme::dark(),
+            "workspace-work-menu-end",
+        );
+        let habits = ui.text_bounds(cards.control_rail(), Widget::Habits.title());
+        assert!(habits.y > 40. && habits.y + habits.height < footer.y);
+        assert_eq!(ui.bounds(cards.control_rail(), "edge-customize"), footer);
+        cards.config.edge_menu.items = Some(vec![
+            Item::widget(Widget::Weather),
+            Item::widget(Widget::Clipboard),
+        ]);
+        assert!(matches!(
+            cards.edge_item_message(0),
+            Some(Message::ToggleWidget(Widget::Weather))
+        ));
+        assert!(cards.edge_item_message(1).is_none());
+        assert!(!cards.drawer_items().contains(&DrawerItem::Entry(1)));
+        cards.raise_notice(
+            "Weather hidden",
+            "Undo",
+            String::new(),
+            Some(Message::SetWidgetVisible(Widget::Weather, true)),
+        );
+        switch(&mut cards, 3);
+        assert!(cards.notice.is_none());
+        assert!(cards.edge_item_message(0).is_none());
+        assert!(!cards.drawer_items().contains(&DrawerItem::Entry(0)));
+        let _ = cards.update(Message::ToggleWidget(Widget::Weather));
+        assert!(cards.notice.is_none());
+        assert_eq!(snapshot(), initial);
+        let mut ui = Native::new(Size::new(
+            cards.rail_width() as f32,
+            cards.controls_height() as f32,
+        ));
+        ui.text_bounds(cards.control_rail(), "Edge menu · Gaming");
+        ui.text_bounds(cards.control_rail(), "Hidden on this workspace");
+        ui.capture(
+            cards.control_rail(),
+            &cosmic::Theme::dark(),
+            "workspace-gaming-menu",
+        );
+        switch(&mut cards, 2);
+        cards.config.glance.enabled = true;
+        assert!(cards.edge_item_message(0).is_none());
+        assert!(cards.config.workspace_can_add(Widget::Glance));
     }
 
     #[test]

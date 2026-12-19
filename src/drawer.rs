@@ -204,8 +204,7 @@ impl Widget {
 }
 
 pub const SIDEBAR_WIDTH: u32 = 212;
-/// Room for the built-in menu: three right column rows and the eight other
-/// widgets, Devices and Messages included.
+/// The built-in menu keeps its controls visible while Other widgets scrolls.
 pub const SIDEBAR_HEIGHT: u32 = 702;
 /// The rail's layout, top down; `FIRST_ROW` is where the draggable rows
 /// start, so a pointer position maps to a row.

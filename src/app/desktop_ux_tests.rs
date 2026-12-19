@@ -999,8 +999,8 @@ fn default_edge_menu_matches_the_built_in_one_on_either_side() {
     capture_rail(&cards, "edge-menu-left");
 }
 
-/// The built-in menu has room for every widget, Devices included, with all
-/// three right column cards shown.
+/// The built-in menu keeps the right column and footer visible while
+/// the second group scrolls all the way to the last widget.
 #[test]
 fn built_in_edge_menu_fits_every_widget() {
     if isolated("built_in_edge_menu_fits_every_widget") {
@@ -1024,8 +1024,22 @@ fn built_in_edge_menu_fits_every_widget() {
         "{devices:?} {customize:?}"
     );
     assert!(
-        customize.y + customize.height <= drawer::SIDEBAR_HEIGHT as f32 - drawer::RAIL_PADDING,
+        customize.height >= 28.
+            && customize.y + customize.height
+                <= drawer::SIDEBAR_HEIGHT as f32 - drawer::RAIL_PADDING,
         "{customize:?}"
+    );
+    let viewport = rail.bounds(cards.control_rail(), "edge-other-widgets");
+    assert!(viewport.height >= drawer::ROW_HEIGHT);
+    rail.scroll(cards.control_rail(), "edge-other-widgets", 2000.);
+    let last = rail.text_bounds(
+        cards.control_rail(),
+        crate::config::edge_menu::ELSEWHERE.last().unwrap().title(),
+    );
+    assert!(last.y >= viewport.y && last.y + last.height <= viewport.y + viewport.height);
+    assert_eq!(
+        rail.bounds(cards.control_rail(), "edge-customize"),
+        customize
     );
     assert!(
         cards
@@ -1476,8 +1490,9 @@ fn wid03_hidden_widgets_have_a_way_back_in_the_edge_menu_and_arrange() {
     assert!(show.y + show.height < weather.y, "{show:?} {weather:?}");
     let customize = native.bounds(cards.control_rail(), "edge-customize");
     assert!(
-        customize.y + customize.height
-            <= cards.controls_height() as f32 - drawer::RAIL_PADDING + 0.5,
+        customize.height >= 28.
+            && customize.y + customize.height
+                <= cards.controls_height() as f32 - drawer::RAIL_PADDING + 0.5,
         "{customize:?}"
     );
     capture_rail_sized(&cards, "wid03-edge-menu-hidden");
