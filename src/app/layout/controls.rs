@@ -209,7 +209,7 @@ impl Cards {
                     container(
                         column::with_children(vec![
                             label(
-                                "Drag a widget to move it. Drag its lower corner to resize it.",
+                                "Drag to move. Drop onto another widget to stack. Drag the corner to resize.",
                                 14.,
                                 p.foreground,
                             ),
@@ -222,6 +222,7 @@ impl Cards {
                                 13.,
                                 p.muted,
                             ),
+                            label("Scroll or use Page Up and Page Down to switch pages. Press U to unstack.", 13., p.muted),
                         ])
                         .spacing(4),
                     )
@@ -268,8 +269,17 @@ impl Cards {
         let inspector: Element<'_, Message> = if let Some(widget) = self.layout_editor.selected {
             let size = self.widget_size(widget);
             let compact = self.screen_size[0] < 900.;
-            cosmic::widget::flex_row(vec![
-                label(widget.title(), 14., p.foreground),
+            let page = self.stack_page(widget);
+            let mut controls = vec![
+                label(
+                    if self.stack_for(widget).is_some() {
+                        "Stack"
+                    } else {
+                        widget.title()
+                    },
+                    14.,
+                    p.foreground,
+                ),
                 dimension(p, "Width", size[0], [1, 0]),
                 dimension(p, "Height", size[1], [0, 1]),
                 button::text(match (self.layout_editor.resize_mode, compact) {
@@ -281,33 +291,54 @@ impl Cards {
                 .padding([5, 8])
                 .on_press(Message::LayoutResizeMode)
                 .into(),
-                button::text("Fit content")
-                    .padding([5, 8])
-                    .on_press(Message::LayoutAutomatic)
-                    .into(),
-                button::text("Settings")
-                    .id(Id::new("arrange-inspector-settings"))
-                    .leading_icon(
-                        cosmic::widget::icon::from_name("emblem-system-symbolic").size(14),
-                    )
-                    .on_press(Message::WidgetSettings(widget))
-                    .into(),
-                button::text("Hide")
-                    .id(Id::new("arrange-inspector-remove"))
-                    .on_press(Message::LayoutShow(widget, false))
-                    .into(),
-            ])
-            .row_spacing(6)
-            .column_spacing(6)
-            .align_items(Alignment::Center)
-            .into()
+            ];
+            if let Some(stack) = self.stack_for(widget) {
+                if stack.members.contains(&Widget::Music) {
+                    controls.push(
+                        row::with_children(vec![
+                            label("Show Music on play", 13., p.foreground),
+                            cosmic::widget::toggler(stack.follow_music)
+                                .on_toggle(move |v| {
+                                    Message::Stack(widget, StackAction::FollowMusic(v))
+                                })
+                                .into(),
+                        ])
+                        .spacing(8)
+                        .align_y(Alignment::Center)
+                        .into(),
+                    );
+                }
+            } else {
+                controls.extend([
+                    button::text("Fit content")
+                        .padding([5, 8])
+                        .on_press(Message::LayoutAutomatic)
+                        .into(),
+                    button::text("Settings")
+                        .id(Id::new("arrange-inspector-settings"))
+                        .leading_icon(
+                            cosmic::widget::icon::from_name("emblem-system-symbolic").size(14),
+                        )
+                        .on_press(Message::WidgetSettings(page))
+                        .into(),
+                    button::text("Hide")
+                        .id(Id::new("arrange-inspector-remove"))
+                        .on_press(Message::LayoutShow(page, false))
+                        .into(),
+                ]);
+            }
+            cosmic::widget::flex_row(controls)
+                .row_spacing(6)
+                .column_spacing(6)
+                .align_items(Alignment::Center)
+                .into()
         } else {
             cosmic::widget::flex_row(
                 Widget::ALL
                     .into_iter()
-                    .filter(|w| self.arranging_widget(*w))
+                    .filter(|w| self.arrange_slot(*w))
                     .map(|w| {
-                        button::text(w.title())
+                        button::text(self.stack_page(w).title())
                             .padding([5, 8])
                             .on_press(Message::LayoutSelect(w))
                             .into()

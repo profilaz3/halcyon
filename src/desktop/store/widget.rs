@@ -168,7 +168,7 @@ macro_rules! fields {
 }
 
 /// Every member a profile, its Undo or its recovery may write.
-pub static FIELDS: [WidgetField; 139] = fields![
+pub static FIELDS: [WidgetField; 140] = fields![
     "/recipes/music", "Music recipe", Style, |v| crate::recipes::accepts(v, crate::recipes::Kind::Music);
     "/recipes/focus", "Focus recipe", Style, |v| crate::recipes::accepts(v, crate::recipes::Kind::Focus);
     "/recipes/notes", "Notes recipe", Style, |v| crate::recipes::accepts(v, crate::recipes::Kind::Notes);
@@ -267,6 +267,7 @@ pub static FIELDS: [WidgetField; 139] = fields![
     "/notes/pages", "Notes pages", Style, boolean;
     "/enabled_widgets", "Visible widgets", Layout, widget_list;
     "/widget_order", "Widget order", Layout, widget_list;
+    "/widget_stacks", "Widget stacks", Layout, crate::config::stacks::valid_value;
     "/widget_positions/calendar", "Calendar position", Layout, position;
     "/widget_positions/projects", "Projects position", Layout, position;
     "/widget_positions/devbox", "Devbox position", Layout, position;

@@ -208,7 +208,9 @@ impl Cards {
     pub(super) fn tool_shown(&self, widget: Widget) -> bool {
         self.widget_available(widget)
             && self.config.widget_visible(widget)
+            && self.page_visible(widget)
             && (widget != Widget::Music
+                || self.stack_for(widget).is_some()
                 || (self.layout_editor.active && self.layout_editor.pinning.is_none())
                 || self.music_present())
     }
@@ -377,6 +379,8 @@ impl Cards {
     /// A new list of players: remember who started playing and fetch the
     /// followed track's artwork.
     pub(super) fn music_feed(&mut self, mut feed: music::Feed) -> Task<Message> {
+        let playing = |players: &[music::Player]| players.iter().any(|p| p.status == music::Playback::Playing);
+        let was_playing = playing(self.tools.players());
         if let music::Feed::Players(players) = &mut feed {
             let before = self.tools.players().to_vec();
             music::reconcile_timing(&before, players);
@@ -391,6 +395,7 @@ impl Cards {
             }
         }
         self.tools.feed = Some(feed);
+        self.stack_music_transition(was_playing, playing(self.tools.players()));
         // Only a track the card showed: playing, or paused to resume.
         if let Some(last) = self
             .current_player()
@@ -657,7 +662,7 @@ impl Cards {
         };
         let id = self.widget_id(widget);
         Task::batch([
-            set_keyboard_interactivity(id, KeyboardInteractivity::None),
+            set_keyboard_interactivity(id, self.widget_keyboard(widget)),
             set_layer(
                 id,
                 if self.pin_highlight.is_some_and(|(w, _)| w == widget) {
@@ -670,9 +675,10 @@ impl Cards {
     }
 
     /// Whether the note surface holds the keyboard above windows.
-    fn note_lifted(&self) -> bool {
+    pub(super) fn note_lifted(&self) -> bool {
         self.tools.draft.as_ref().is_some_and(|draft| draft.typing)
             && (self.peek_note_surface().is_some() || (self.config.widget_visible(Widget::Notes)
+            && self.page_visible(Widget::Notes)
             && self.widget_available(Widget::Notes)
             && self.placed_position(Widget::Notes)[0] >= 0.
             && !(self.layout_editor.active && self.arranging_widget(Widget::Notes))))
@@ -746,7 +752,7 @@ impl Cards {
                 if editing {
                     KeyboardInteractivity::Exclusive
                 } else {
-                    KeyboardInteractivity::None
+                    self.widget_keyboard(Widget::Notes)
                 },
             ),
         ];
@@ -1249,7 +1255,7 @@ impl Cards {
             keyboard_interactivity: if editing {
                 KeyboardInteractivity::Exclusive
             } else {
-                KeyboardInteractivity::None
+                self.widget_keyboard(widget)
             },
             anchor: Anchor::TOP | Anchor::LEFT,
             margin: IcedMargin {

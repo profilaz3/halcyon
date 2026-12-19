@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 pub mod edge_menu;
 pub mod monitors;
 mod repair;
+pub(crate) mod stacks;
 mod widget_colors;
 
 pub use repair::{
@@ -100,6 +101,8 @@ pub struct Config {
     pub widget_positions: std::collections::BTreeMap<String, [f32; 2]>,
     /// Explicit logical-pixel dimensions; absence preserves content-sized layout.
     pub widget_sizes: std::collections::BTreeMap<String, [f32; 2]>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub widget_stacks: Vec<stacks::WidgetStack>,
     pub placement: PlacementPreferences,
     pub music: MusicPreferences,
     pub notes: NotesPreferences,
@@ -176,6 +179,7 @@ impl Default for Config {
             monitor_layouts: Default::default(),
             widget_positions: std::collections::BTreeMap::new(),
             widget_sizes: Default::default(),
+            widget_stacks: Vec::new(),
             placement: PlacementPreferences::default(),
             music: MusicPreferences::default(),
             notes: NotesPreferences::default(),
@@ -306,6 +310,7 @@ impl Config {
         self.rain.validate()?;
         self.recipes.validate()?;
         self.validate_monitors()?;
+        stacks::validate(&self.widget_stacks)?;
         if self
             .widget_display
             .as_deref()
@@ -490,7 +495,7 @@ impl Config {
     }
     /// Glance and the tools are placed by their own position in every mode.
     pub fn has_custom_positions(&self) -> bool {
-        self.widget_positions
+        !self.widget_stacks.is_empty() || self.widget_positions
             .keys()
             .chain(self.widget_sizes.keys())
             .chain(self.monitor_layouts.iter().filter_map(|(key, layouts)| {
@@ -798,6 +803,7 @@ impl Config {
         placement: PlacementPreferences,
         baseline_placement: PlacementPreferences,
         shown: &[(Widget, bool)],
+        stacks: (&[stacks::WidgetStack], &[stacks::WidgetStack]),
     ) -> Result<Self, String> {
         let path = Self::path().ok_or("Configuration directory unavailable")?;
         Self::edit_layout_context_at(
@@ -810,7 +816,10 @@ impl Config {
             implicit_positions,
             placement,
             baseline_placement,
-            |value| Self::patch_shown(value, shown),
+            |value| {
+                Self::patch_shown(value, shown)?;
+                stacks::patch(value, stacks.0, stacks.1)
+            },
         )
     }
     fn patch_shown(value: &mut serde_json::Value, shown: &[(Widget, bool)]) -> Result<(), String> {

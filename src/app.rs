@@ -254,6 +254,8 @@ pub enum Message {
     Arrange,
     ResetLayout,
     LayoutPress(Widget),
+    Stack(Widget, layout::StackAction),
+    StackWheel(window::Id, cosmic::iced::mouse::ScrollDelta),
     LocateWidget(Widget),
     PinHighlightExpired(Instant),
     LayoutResizePress(Widget),
@@ -465,6 +467,7 @@ pub struct Cards {
     core: Core,
     ids: [window::Id; 18],
     layout_editor: layout::LayoutEditor,
+    stack_playback: layout::StackPlayback,
     surface_geometry: Option<layout::SurfaceGeometry>,
     displays: crate::displays::Registry,
     selected_output: Option<crate::displays::Output>,
@@ -629,6 +632,7 @@ impl cosmic::Application for Cards {
             core,
             ids,
             layout_editor: layout::LayoutEditor::default(),
+            stack_playback: layout::StackPlayback::default(),
             surface_geometry: None,
             displays: Default::default(),
             selected_output: None,
@@ -877,6 +881,11 @@ impl cosmic::Application for Cards {
         }
         subscriptions.push(
             cosmic::iced::event::listen_with(|event, status, id| match event {
+                cosmic::iced::Event::Mouse(cosmic::iced::mouse::Event::WheelScrolled { delta })
+                    if status == cosmic::iced::event::Status::Ignored =>
+                {
+                    Some(Message::StackWheel(id, delta))
+                }
                 cosmic::iced::Event::Mouse(event) => {
                     match event {
                         cosmic::iced::mouse::Event::CursorMoved { position } => {
@@ -950,7 +959,8 @@ impl cosmic::Application for Cards {
                                     Box::new(Message::LayoutKey(key.clone(), modifiers.shift())),
                                 ))
                             } else {
-                                ((drawer_keys && *id == ids[2]) || Some(*id) == menu || Some(*id) == interacting)
+                                    ((drawer_keys && *id == ids[2]) || Some(*id) == menu || Some(*id) == interacting
+                                        || (ids.contains(id) && layout::stack_key(key).is_some()))
                                     .then_some(message)
                             }
                         }
@@ -1815,6 +1825,8 @@ impl Cards {
                 }
                 Task::none()
             }
+            Message::Stack(widget, action) => self.stack_action(widget, action),
+            Message::StackWheel(id, delta) => self.stack_wheel(id, delta),
             Message::LayoutPress(widget) => {
                 self.layout_editor.tray = layout::ArrangeTray::Closed;
                 self.layout_press(widget);
@@ -1827,7 +1839,7 @@ impl Cards {
             }
             Message::LayoutSelect(widget) => {
                 self.layout_editor.tray = layout::ArrangeTray::Closed;
-                self.layout_editor.selected = Some(widget);
+                self.layout_editor.selected = Some(self.slot_owner(widget));
                 Task::none()
             }
             Message::LayoutResize(direction) => {
@@ -2032,6 +2044,12 @@ impl Cards {
                 }
                 if self.reading_window.is_some_and(|(reading, _)| reading == id) {
                     return self.reading_key(key, modifiers.shift());
+                }
+                if modifiers.is_empty() && let Some(action) = layout::stack_key(&key)
+                    && let Some(widget) = Widget::ALL.into_iter().find(|&w| self.widget_id(w) == id)
+                    && self.stack_for(widget).is_some()
+                {
+                    return self.stack_action(widget, action);
                 }
                 if self.interacting_tool.is_some_and(|widget| self.widget_id(widget) == id) {
                     use cosmic::iced::keyboard::{Key, key::Named};

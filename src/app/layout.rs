@@ -5,6 +5,11 @@ mod controls;
 #[path = "layout_foundation_tests.rs"]
 mod foundation_tests;
 mod pinning;
+mod stacks;
+pub use stacks::StackAction;
+pub(super) use stacks::StackPlayback;
+pub(super) use stacks::stack_key;
+use crate::config::stacks::WidgetStack;
 use cosmic::cctk::sctk::reexports::protocols::xdg::shell::client::xdg_positioner::{
     Anchor as PopupAnchor, Gravity,
 };
@@ -31,6 +36,7 @@ pub enum MenuPick {
     Display(usize),
     Settings,
     Arrange,
+    Unstack,
     Hide,
 }
 
@@ -142,6 +148,7 @@ impl SurfaceGeometry {
 
 #[derive(Clone, PartialEq)]
 struct LayoutState {
+    stacks: Vec<WidgetStack>,
     positions: BTreeMap<String, [f32; 2]>,
     sizes: BTreeMap<String, [f32; 2]>,
     reset: bool,
@@ -166,6 +173,8 @@ pub(super) enum ArrangeTray {
 #[derive(Default)]
 pub(super) struct LayoutEditor {
     pub active: bool,
+    stacks: Vec<WidgetStack>,
+    baseline_stacks: Vec<WidgetStack>,
     pub(super) pinning: Option<(Widget, [f32; 2])>,
     pub grid: crate::config::PlacementPreferences,
     saved_grid: crate::config::PlacementPreferences,
@@ -218,6 +227,7 @@ impl LayoutEditor {
     fn has_unsaved_changes(&self) -> bool {
         self.reset
             || self.draft != self.baseline
+            || self.stacks != self.baseline_stacks
             || self.sizes != self.baseline_sizes
             || self.grid != self.saved_grid
             || self.shown != self.baseline_shown
@@ -238,6 +248,7 @@ impl LayoutEditor {
 
     fn state(&self) -> LayoutState {
         LayoutState {
+            stacks: self.stacks.clone(),
             positions: self.draft.clone(),
             sizes: self.sizes.clone(),
             reset: self.reset,
@@ -245,6 +256,7 @@ impl LayoutEditor {
         }
     }
     fn restore(&mut self, state: LayoutState) {
+        self.stacks = state.stacks;
         self.draft = state.positions;
         self.sizes = state.sizes;
         self.reset = state.reset;
@@ -361,8 +373,11 @@ impl Cards {
         if let Some(size) = motion::size(widget) {
             return Some(size);
         }
-        if let Some(fit) = self.fitted_cards.get(&widget) {
+        if let Some(fit) = self.fitted_cards.get(&self.slot_owner(widget)) {
             return Some(fit.size);
+        }
+        if let Some(stack) = self.stack_for(widget) {
+            return Some(self.stack_size(stack));
         }
         let sizes = if self.layout_editor.active {
             &self.layout_editor.sizes
@@ -519,8 +534,9 @@ impl Cards {
         }
         let mut pending: Vec<_> = PLACEMENT_ORDER
             .into_iter()
+            .filter(|&w| self.slot_owner(w) == w)
             .filter(|&w| self.widget_available(w) && self.config.widget_visible(w))
-            .filter(|&w| !w.is_tool() || self.tool_shown(w))
+            .filter(|&w| self.stack_for(w).is_some() || !w.is_tool() || self.tool_shown(w))
             .filter(|&w| !self.layout_editor.active || !self.on_arranged_display(w))
             .collect();
         while let Some(&first) = pending.first() {
@@ -549,6 +565,7 @@ impl Cards {
     /// before it (`PLACEMENT_ORDER`). Cards held by the default columns stay
     /// where the column puts them; everything else can move.
     pub(super) fn placed_position(&self, widget: Widget) -> [f32; 2] {
+        let widget = self.slot_owner(widget);
         let mut placed: Vec<[f32; 4]> = Vec::new();
         if !self.widget_available(widget) {
             return OFF_DESKTOP;
@@ -557,10 +574,13 @@ impl Cards {
             return fit.at;
         }
         for candidate in PLACEMENT_ORDER {
+            if self.slot_owner(candidate) != candidate {
+                continue;
+            }
             if !self.same_widget_display(candidate, widget) || !self.widget_available(candidate) {
                 continue;
             }
-            let shown = if candidate.is_tool() {
+            let shown = if candidate.is_tool() && self.stack_for(candidate).is_none() {
                 self.tool_shown(candidate)
             } else {
                 self.config.widget_visible(candidate)
@@ -603,6 +623,9 @@ impl Cards {
         widget: Widget,
         positions: &BTreeMap<String, [f32; 2]>,
     ) -> [f32; 2] {
+        if let Some(stack) = self.stack_for(widget) {
+            return crate::layout::decode(stack.position, self.widget_size(widget), self.widget_screen(widget));
+        }
         if widget == Widget::Glance {
             return self.glance_position(positions);
         }
@@ -636,8 +659,13 @@ impl Cards {
                         .any(|w| self.arranging_widget(w))))
     }
     pub(super) fn card_input_rects(&self, widget: Widget) -> Vec<[u32; 4]> {
-        if self.arrange_hides_surface(widget) {
+        if self.arrange_hides_surface(widget) || !self.page_visible(widget) {
             return Vec::new();
+        }
+        if self.stack_for(widget).is_some() {
+            let m = self.shadow_px().0.max(0) as u32;
+            let [w, h] = self.widget_size(widget).map(|v| v.ceil() as u32);
+            return vec![[m, m, w, h]];
         }
         let m = crate::widget_style::shadow_margin(&self.config);
         let (mi, mu) = self.shadow_px();
@@ -760,6 +788,9 @@ impl Cards {
     /// own swapchain buffers and renderer. Arranging doesn't count, so
     /// entering and leaving Arrange never reopens a card.
     pub(super) fn card_surface_needed(&self, widget: Widget) -> bool {
+        if !self.page_visible(widget) {
+            return false;
+        }
         if self.custom_layout() || widget == Widget::Glance {
             return self.config.widget_visible(widget) && self.widget_available(widget);
         }
@@ -895,7 +926,7 @@ impl Cards {
             None
         } else if !self.widget_available(widget) {
             Some(Presence::DisplayUnavailable)
-        } else if widget == Widget::Music && !self.tool_shown(widget) {
+        } else if widget == Widget::Music && self.stack_for(widget).is_none() && !self.tool_shown(widget) {
             Some(Presence::WaitingForMusic)
         } else if position == OFF_DESKTOP {
             Some(Presence::NoRoom)
@@ -1087,7 +1118,7 @@ impl Cards {
         // Arrange cannot turn an automatic adjustment into a saved edit.
         let mut fitted = Vec::new();
         for (&widget, &fit) in &self.fitted_cards {
-            if self.arranging_widget(widget) {
+            if self.arranging_widget(widget) && self.stack_for(widget).is_none() {
                 let edit = crate::layout::fit::Edit::new(fit, self.screen_size, &draft, &sizes);
                 edit.show(&mut draft, &mut sizes);
                 fitted.push(edit);
@@ -1095,7 +1126,7 @@ impl Cards {
         }
         for widget in Widget::ALL
             .into_iter()
-            .filter(|w| self.arranging_widget(*w))
+            .filter(|w| self.arranging_widget(*w) && self.stack_for(*w).is_none())
         {
             draft.entry(widget.key().into()).or_insert_with(|| {
                 crate::layout_state::encode_position(
@@ -1111,6 +1142,8 @@ impl Cards {
         self.keep_apart(&mut draft, None, None);
         self.layout_editor = LayoutEditor {
             active: true,
+            stacks: self.config.widget_stacks.clone(),
+            baseline_stacks: self.config.widget_stacks.clone(),
             contexts: self.layout_contexts(),
             output_handles: self.layout_output_handles(),
             editing_output: self.selected_output.clone(),
@@ -1223,6 +1256,7 @@ impl Cards {
         if let Some((widget, preset)) = self.arrange_pick.take()
             && self.arranging_widget(widget)
         {
+            let widget = self.slot_owner(widget);
             use super::finish_menu::Size;
             let placement = self.moves_allowed().then(|| self.arrange_boxes());
             self.layout_editor.tray = ArrangeTray::Closed;
@@ -1235,9 +1269,14 @@ impl Cards {
                 let before = self.layout_editor.state();
                 let at = self.position_from(widget, &self.layout_editor.draft);
                 let point = crate::layout::clamp(at, size, self.screen_size);
-                self.layout_editor.sizes.insert(widget.key().into(), size);
-                self.layout_editor.draft.insert(widget.key().into(),
-                    crate::layout_state::encode_position(widget, point, size, self.screen_size));
+                if self.stack_for(widget).is_some() {
+                    self.set_stack_box(widget, point, size);
+                    self.settle_stack(widget, &before);
+                } else {
+                    self.layout_editor.sizes.insert(widget.key().into(), size);
+                    self.layout_editor.draft.insert(widget.key().into(),
+                        crate::layout_state::encode_position(widget, point, size, self.screen_size));
+                }
                 self.layout_editor.remember(before);
                 self.commit_arrange();
             }
@@ -1346,6 +1385,7 @@ impl Cards {
                         self.layout_editor.grid,
                         self.layout_editor.saved_grid,
                         &self.layout_editor.shown_changes(),
+                        (&self.layout_editor.baseline_stacks, &self.layout_editor.stacks),
                     )
                 })
             })
@@ -1360,6 +1400,7 @@ impl Cards {
                 self.config = config;
                 self.refresh_display_layouts();
                 self.layout_editor.baseline = self.layout_editor.draft.clone();
+                self.layout_editor.baseline_stacks = self.layout_editor.stacks.clone();
                 self.layout_editor.baseline_sizes = self.layout_editor.sizes.clone();
                 self.layout_editor.saved_grid = self.layout_editor.grid;
                 self.layout_editor.reset = false;
@@ -1658,7 +1699,7 @@ impl Cards {
     pub(super) fn reset_layout(&mut self) -> Task<Message> {
         match crate::desktop::actions::in_action("Reset widget arrangement", || {
             Config::save_changes(
-                serde_json::json!({"widget_positions": {}, "widget_sizes": {}, "monitor_layouts": {}}),
+                serde_json::json!({"widget_positions": {}, "widget_sizes": {}, "monitor_layouts": {}, "widget_stacks": []}),
             )
         }) {
             Ok(mut config) => {
@@ -1682,6 +1723,7 @@ impl Cards {
         if self.layout_editor.active {
             self.layout_editor.draft.clear();
             self.layout_editor.sizes.clear();
+            self.layout_editor.stacks.clear();
             self.layout_editor.drag = None;
         }
         self.sync_widget_surfaces()
@@ -1718,6 +1760,10 @@ impl Cards {
             self.layout_editor.grid.snap,
             self.config.markets.height_limit(),
         );
+        if self.stack_for(widget).is_some() {
+            self.set_stack_box(widget, point, size);
+            return;
+        }
         self.layout_editor.sizes.insert(widget.key().into(), size);
         self.layout_editor.draft.insert(
             widget.key().into(),
@@ -1740,6 +1786,9 @@ impl Cards {
             size,
             [0, 1].map(|axis| size[axis] + f32::from(direction[axis]) * step),
         );
+        if self.stack_for(widget).is_some() {
+            self.settle_stack(widget, &before);
+        }
         self.layout_editor.remember(before);
     }
     pub(super) fn layout_automatic(&mut self) {
@@ -1748,6 +1797,12 @@ impl Cards {
         };
         let before = self.layout_editor.state();
         let point = self.position_from(widget, &self.layout_editor.draft);
+        if self.stack_for(widget).is_some() {
+            self.set_stack_box(widget, point, self.automatic_size(widget));
+            self.settle_stack(widget, &before);
+            self.layout_editor.remember(before);
+            return;
+        }
         self.layout_editor.sizes.remove(widget.key());
         self.layout_editor.draft.insert(
             widget.key().into(),
@@ -1932,7 +1987,7 @@ impl Cards {
         };
         let visible: Vec<Widget> = PLACEMENT_ORDER
             .into_iter()
-            .filter(|widget| self.arranging_widget(*widget))
+            .filter(|widget| self.arrange_slot(*widget))
             .collect();
         let place = |widget: Widget,
                      others: &[[f32; 4]],
@@ -1942,7 +1997,7 @@ impl Cards {
             // No room: it stays where it was put; the desktop keeps it off
             // screen until there is.
             let free = crate::layout::free_spot(at, size, others, self.screen_size).unwrap_or(at);
-            if free != at && positions.contains_key(widget.key()) {
+            if free != at && positions.contains_key(widget.key()) && self.stack_for(widget).is_none() {
                 positions.insert(
                     widget.key().into(),
                     crate::layout_state::encode_position(widget, free, size, self.screen_size),
@@ -1990,6 +2045,11 @@ impl Cards {
         } else {
             point
         };
+        if self.stack_for(widget).is_some() {
+            self.set_stack_box(widget, point, self.widget_size(widget));
+            self.layout_editor.error = None;
+            return;
+        }
         let point = crate::layout_state::encode_position(
             widget,
             point,
@@ -2044,7 +2104,19 @@ impl Cards {
             }
             mouse::Event::CursorLeft => self.cancel_layout_drag(),
             mouse::Event::ButtonReleased(mouse::Button::Left) => {
+                let target = self.stack_drop_target();
                 if let Some(drag) = self.layout_editor.drag.take() {
+                    if let Some(owner) = target.or_else(|| self.stack_for(drag.widget).map(|_| drag.widget)) {
+                        if target.is_some() {
+                            self.layout_editor.restore(drag.before.clone());
+                            self.join_stack(drag.widget, owner);
+                        }
+                        if self.settle_stack(owner, &drag.before) {
+                            self.layout_editor.remember(drag.before);
+                            self.commit_arrange();
+                        }
+                        return Task::none();
+                    }
                     // A widget dropped or grown onto another moves to the
                     // nearest free spot; widgets never stack.
                     // A grown one keeps its place and pushes neighbors aside.
@@ -2125,7 +2197,7 @@ impl Cards {
             } else {
                 Layer::Bottom
             },
-            keyboard_interactivity: KeyboardInteractivity::None,
+            keyboard_interactivity: self.widget_keyboard(widget),
             anchor: Anchor::TOP | Anchor::LEFT,
             exclusive_zone: 0,
             input_zone: Some(zone(&self.card_input_rects(widget))),
@@ -2237,6 +2309,16 @@ impl Cards {
             keyboard::Key::Character(ref value) if value.as_str() == "?" => {
                 self.toggle_arrange_tray(ArrangeTray::Tips);
             }
+            keyboard::Key::Character(ref value) if value.as_str() == "u" => {
+                if let Some(widget) = self.layout_editor.selected {
+                    return self.stack_action(widget, StackAction::Separate);
+                }
+            }
+            ref key if stack_key(key).is_some() => {
+                if let (Some(widget), Some(action)) = (self.layout_editor.selected, stack_key(key)) {
+                    return self.stack_action(widget, action);
+                }
+            }
             keyboard::Key::Character(ref value) if value.as_str() == "r" => {
                 self.layout_resize_mode()
             }
@@ -2247,7 +2329,7 @@ impl Cards {
             keyboard::Key::Named(Named::Tab) => {
                 let widgets: Vec<_> = Widget::ALL
                     .into_iter()
-                    .filter(|w| self.arranging_widget(*w))
+                    .filter(|w| self.arrange_slot(*w))
                     .collect();
                 if !widgets.is_empty() {
                     let index = self
@@ -2289,6 +2371,9 @@ impl Cards {
                         _ => return Task::none(),
                     }
                     self.put_layout_point(widget, point);
+                    if self.stack_for(widget).is_some() {
+                        self.settle_stack(widget, &before);
+                    }
                     self.layout_editor.remember(before);
                     self.commit_arrange();
                 }
@@ -2528,6 +2613,7 @@ impl Cards {
                 return Task::batch([close, save]);
             }
             MenuPick::Settings => Message::WidgetSettings(widget),
+            MenuPick::Unstack => Message::Stack(widget, StackAction::Separate),
             MenuPick::Arrange => Message::Arrange,
             MenuPick::Hide => return Task::batch([close, self.hide_from_menu(widget)]),
         });
@@ -2644,6 +2730,9 @@ impl Cards {
                 MenuPick::Display(index),
             ));
         }
+        if self.stack_for(widget).is_some() {
+            choices.push(("Unstack widgets".into(), "widget-menu-unstack", MenuPick::Unstack));
+        }
         choices.extend([
             (settings, "widget-menu-settings", MenuPick::Settings),
             (
@@ -2677,13 +2766,17 @@ impl Cards {
         if !self.config.widget_visible(widget) || !self.widget_available(widget) {
             return empty_surface();
         }
-        let card = self.widget_face(widget);
+        let card = if self.stack_for(widget).is_some() {
+            self.stack_card(self.slot_owner(widget))
+        } else {
+            self.widget_face(widget)
+        };
         let card = if self.interacting_tool == Some(widget) {
             container(card).id("tool-controls").into()
         } else {
             card
         };
-        let card = self.with_menu(widget, card);
+        let card = self.with_menu(self.stack_page(widget), card);
         // Matches the surface's shadow margin (see the layer surface sizes).
         let m = crate::widget_style::shadow_margin(&self.config);
         if m > 0. {
@@ -2702,7 +2795,7 @@ impl Cards {
     fn arrange_boxes(&self) -> motion::Positions {
         let mut boxes = [None; Widget::ALL.len()];
         for w in Widget::ALL {
-            if self.arranging_widget(w) {
+            if self.arrange_slot(w) {
                 boxes[w as usize] = Some(self.arrange_box(w));
             }
         }
@@ -2799,11 +2892,14 @@ impl Cards {
         // Every card first, then every card's chrome, so a neighbor never
         // covers a handle that reaches past its card's edge.
         let mut chrome_layers: Vec<Element<'_, Message>> = Vec::new();
+        let drop_target = self.stack_drop_target();
         for widget in Widget::ALL {
-            if !self.arranging_widget(widget) {
+            if !self.arrange_slot(widget) || (drop_target.is_some()
+                && self.layout_editor.drag.as_ref().is_some_and(|drag| drag.widget == widget)) {
                 continue;
             }
             let target = self.arrange_box(widget);
+            let page = self.stack_page(widget);
             let motion::BoxOnScreen { at, size } = self.motion.placement.shown(widget).unwrap_or(target);
             let selected = self.layout_editor.selected == Some(widget);
             // Everything for one card shares a box that reaches past the
@@ -2878,7 +2974,7 @@ impl Cards {
             // The name sits on the top edge.
             let name = opaque(
                 mouse_area(
-                    container(label(format!("⠿  {}", widget.title()), 11., p.accent))
+                    container(label(format!("⠿  {}", page.title()), 11., p.accent))
                         .id(cosmic::widget::Id::new(format!(
                             "arrange-name-{}",
                             widget.key()
@@ -2926,13 +3022,13 @@ impl Cards {
                     p,
                     "emblem-system-symbolic",
                     format!("arrange-settings-{}", widget.key()),
-                    Message::WidgetSettings(widget),
+                    Message::WidgetSettings(page),
                 ),
                 card_control(
                     p,
                     "window-close-symbolic",
                     format!("arrange-remove-{}", widget.key()),
-                    Message::LayoutShow(widget, false),
+                    Message::LayoutShow(page, false),
                 ),
             ])
             .spacing(CARD_CONTROL_GAP);
@@ -2944,6 +3040,9 @@ impl Cards {
                     ))
                     .into(),
             );
+            if self.stack_for(widget).is_some() {
+                card_layers.push(self.stack_chrome(widget, pad, size));
+            }
             chrome_layers.push(
                 pin(stack(card_layers).width(size_box[0]).height(size_box[1]))
                     .position(origin)
@@ -2951,6 +3050,9 @@ impl Cards {
             );
         }
         layers.extend(chrome_layers);
+        if let Some(target) = drop_target {
+            layers.push(self.stack_hint(target));
+        }
         layers.push(self.arrange_toolbar(p));
         layers.push(self.arrange_inspector(p));
         if self.layout_editor.aside {
@@ -3055,6 +3157,7 @@ impl Cards {
             .into_iter()
             .filter(|w| self.arranging_widget(*w))
             .collect();
+        self.layout_editor.stacks.retain(|stack| !stack.members.iter().any(|w| visible.contains(w)));
         self.layout_editor
             .sizes
             .retain(|key, _| Widget::parse(key).is_none_or(|w| !visible.contains(&w)));
