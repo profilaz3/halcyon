@@ -1413,7 +1413,7 @@ impl Settings {
                 )],
             ));
         }
-        let pending: Vec<Element<'a, Message>> = crate::settings::wizard::follow_up::Task::ALL
+        let mut pending: Vec<Element<'a, Message>> = crate::settings::wizard::follow_up::Task::ALL
             .into_iter()
             .filter(|task| task.needed(&self.config, self.calendar.connection.connected()))
             .map(|task| {
@@ -1432,6 +1432,25 @@ impl Settings {
                 )
             })
             .collect();
+        // The wizard applies one default layout. Additional workspace
+        // layouts are opt-in, after the setup transaction has finished.
+        if applied.is_some()
+            && !wizard.undone
+            && !wizard.widgets.active().is_empty()
+            && !self.config.workspace_identities.enabled
+        {
+            pending.push(group_row(
+                "Workspace identities",
+                "Give Work and Personal their own layouts or hide widgets while gaming.",
+                button::standard("Workspaces")
+                    .id("wizard-done-workspaces".into())
+                    .on_press_maybe(
+                        (!self.native_busy)
+                            .then_some(Message::FinishSetupTo(Page::DesktopWorkspaces)),
+                    )
+                    .into(),
+            ));
+        }
         if !pending.is_empty() {
             parts.push(group(Some("Later, if you like"), pending));
         }

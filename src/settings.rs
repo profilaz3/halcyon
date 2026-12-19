@@ -2418,7 +2418,13 @@ impl cosmic::Application for Settings {
         }
         if let Message::FinishSetupTo(page) = message {
             let finish = self.update(Message::Wizard(wizard::Message::Finish));
-            let open = self.update(Message::Page(page));
+            // Workspaces is embedded near the bottom of Windows. Use the
+            // same reveal as a search result to take setup users to the switch.
+            let open = if page == Page::DesktopWorkspaces {
+                self.update(Message::SearchResult(navigation::WORKSPACE_IDENTITIES))
+            } else {
+                self.update(Message::Page(page))
+            };
             return Task::batch([finish, open]);
         }
         if self.page == Page::Overview

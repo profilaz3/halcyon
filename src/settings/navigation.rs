@@ -416,6 +416,13 @@ pub(super) const fn wallpaper_blend(bar: PanelKind) -> SearchHit {
     .at("penumbra-controls")
     .bar(bar)
 }
+pub(super) const WORKSPACE_IDENTITIES: SearchHit = hit(
+    Page::DesktopWindows,
+    "Workspace identities",
+    "work personal gaming switch widget layout and style by workspace",
+    false,
+)
+.at("workspace-identities");
 pub(super) const ISLANDS_PANEL: SearchHit = hit(
     Page::ActivityIsland,
     "Islands panel",
@@ -1171,9 +1178,10 @@ const SEARCH: &[SearchHit] = &[
     hit(
         Page::DesktopWorkspaces,
         "Workspaces",
-        "workspaces horizontal vertical navigation wrap identities work personal gaming workspace layout",
+        "workspaces horizontal vertical navigation wrap",
         false,
     ),
+    WORKSPACE_IDENTITIES,
     hit(
         Page::DesktopWindowRules,
         "Apps that don’t tile",

@@ -2582,6 +2582,51 @@ fn on14_look_step_starts_on_the_current_desktop(size: Size) {
 /// ON-04: Done says where the way back lives once it closes, and Show
 /// Changes finishes setup there.
 #[test]
+fn workspace_setup_link_opens_workspaces_without_enabling_an_identity() {
+    if child("workspace_setup_link_opens_workspaces_without_enabling_an_identity") {
+        return;
+    }
+    seed_desktop();
+    let (mut app, mut native) = open(Size::new(820., 600.));
+    click(&mut app, &mut native, "wizard-start");
+    reveal(&mut app, &mut native, "wizard-look-calm");
+    click(&mut app, &mut native, "wizard-look-calm");
+    let _ = app.update(Message::Wizard(wizard::Message::Show(wizard::Step::Ready)));
+    click(&mut app, &mut native, "wizard-apply");
+    assert_eq!(step(&app), wizard::Step::Done);
+    native.scroll(app.settings_view(), "wizard-body", 0.);
+    let footer = native.bounds(app.settings_view(), "wizard-finish");
+    let link = native.bounds(app.settings_view(), "wizard-done-workspaces");
+    let overflow = link.y + link.height - (footer.y - 46.);
+    if overflow > 0. {
+        native.scroll(app.settings_view(), "wizard-body", overflow);
+    }
+    native.capture(
+        app.settings_view(),
+        &cosmic::Theme::dark(),
+        "workspace-setup-link",
+    );
+    click(&mut app, &mut native, "wizard-done-workspaces");
+    assert!(app.wizard.is_none());
+    assert_eq!(app.page, Page::DesktopWindows);
+    assert_eq!(app.search_selected, Some(navigation::WORKSPACE_IDENTITIES));
+    assert!(navigation::search("workspace identities").contains(&navigation::WORKSPACE_IDENTITIES));
+    native.operate(
+        app.settings_view(),
+        Box::new(navigation::Reveal::target("workspace-identities")),
+    );
+    let identity = native.bounds(app.settings_view(), "workspace-identities");
+    assert!(identity.height > 0. && identity.center_y() < native.size.height);
+    native.capture(
+        app.settings_view(),
+        &cosmic::Theme::dark(),
+        "workspace-setup-destination",
+    );
+    assert!(Config::load().onboarded);
+    assert!(Config::load().workspace_identities.empty());
+}
+
+#[test]
 fn on04_done_points_to_changes_at_820() {
     if child("on04_done_points_to_changes_at_820") {
         return;
