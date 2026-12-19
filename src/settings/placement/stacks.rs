@@ -6,6 +6,7 @@ use crate::config::stacks::{self as groups, WidgetStack};
 #[derive(Clone, Copy, Debug)]
 pub enum Action {
     Step(i8),
+    Show(Widget),
     Separate,
     FollowMusic(bool),
     Join(Widget),
@@ -181,6 +182,10 @@ impl PlacementEditor {
                     self.selected = Some(next.key().into());
                 }
             }
+            Action::Show(page) if pages.contains(&page) => {
+                self.stacks[i].selected = page;
+                self.selected = Some(page.key().into());
+            }
             _ => {}
         }
     }
@@ -210,35 +215,18 @@ impl PlacementEditor {
         };
         let front = self.stack_front(widget);
         let index = pages.iter().position(|w| *w == front)?;
-        let arrow = |step: i8| {
-            let (symbol, id, key) = if step > 0 {
-                ("›", "canvas-stack-next", "Page Down")
-            } else {
-                ("‹", "canvas-stack-prev", "Page Up")
-            };
-            let target = groups::step(&pages, front, step).unwrap_or(front);
-            let title = format!("Show {} · {key}", target.title());
-            let button = button::custom(
-                container(text::body(symbol).size(20))
-                    .center_x(30.)
-                    .center_y(30.),
-            )
-            .id(id.into())
-            .name(title.clone())
-            .padding(0)
-            .on_press(send(Action::Step(step)));
-            cosmic::widget::tooltip(
-                button,
-                text::caption(title),
-                cosmic::widget::tooltip::Position::Top,
-            )
-            .into()
-        };
+        let titles = pages
+            .iter()
+            .enumerate()
+            .map(|(i, w)| format!("{} · {}", i + 1, w.title()))
+            .collect::<Vec<_>>();
+        let choices = pages.clone();
         let mut parts = vec![
             row::with_children(vec![
-                arrow(-1),
-                text::caption(format!("{} of {}", index + 1, pages.len())).into(),
-                arrow(1),
+                cosmic::widget::dropdown(titles, Some(index), move |i| {
+                    send(Action::Show(choices[i]))
+                })
+                .into(),
                 button::text("Unstack")
                     .id("canvas-stack-unstack".into())
                     .on_press(send(Action::Separate))
@@ -280,54 +268,28 @@ pub(in crate::settings) fn thumbnail<'a>(
         return card(widget, size, config, scale);
     };
     let style = config.surface_palette();
-    let strip = (groups::STRIP * scale).min(size[1]);
-    let body = card(widget, [size[0], (size[1] - strip).max(1.)], config, scale);
+    let body = card(widget, size, config, scale);
     let index = pages.iter().position(|&w| w == widget).unwrap_or_default();
-    // Keep the page marker readable on small laptop previews.
-    let marker_scale = scale.max(0.36).min(size[0] / 120.);
-    let indicator: Element<'a, super::super::Message> = if pages.len() <= 7 {
-        row::with_children(
-            pages
-                .iter()
-                .map(|&w| {
-                    let active = w == widget;
-                    line(
-                        (if active { 15. } else { 6. }) * marker_scale,
-                        6. * marker_scale,
-                        if active { style.accent } else { style.muted },
-                    )
-                })
-                .collect::<Vec<_>>(),
-        )
-        .spacing(6. * marker_scale)
-        .align_y(Alignment::Center)
+    let visible = groups::markers(pages.len(), index, size[1] / scale.max(0.01));
+    let step = (groups::MARKER_PITCH * scale.max(0.36)).min(size[1] / visible.len() as f32);
+    let top = (size[1] - step * visible.len() as f32) / 2.;
+    let width = (groups::MARKER_WIDTH * scale.max(0.36)).min(size[0]);
+    let dots = visible.map(|i| {
+        let active = i == index;
+        let color = if active { style.accent } else { style.muted };
+        container(line(
+            (step * 0.2).max(1.),
+            step * if active { 0.6 } else { 0.2 },
+            color,
+        ))
+        .center_x(width)
+        .center_y(step)
         .into()
-    } else {
-        label(
-            format!("{} / {}", index + 1, pages.len()),
-            13. * scale,
-            style.foreground,
-        )
-    };
-    let switcher = container(indicator)
-        .padding([0., 18. * scale])
-        .center_y(28. * scale)
-        .class(cosmic::theme::Container::custom(move |_| {
-            cosmic::iced::widget::container::Style {
-                background: Some(Background::Color(Color {
-                    a: 1.,
-                    ..style.background
-                })),
-                border: Border {
-                    radius: 14.into(),
-                    ..Default::default()
-                },
-                ..Default::default()
-            }
-        }));
-    column::with_children(vec![
+    });
+    let pager = column::with_children(dots.collect::<Vec<_>>());
+    stack(vec![
         body,
-        container(switcher).center_x(size[0]).center_y(strip).into(),
+        pin(pager).position(Point::new(size[0] - width, top)).into(),
     ])
     .width(size[0])
     .height(size[1])

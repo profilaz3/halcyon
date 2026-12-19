@@ -22,6 +22,12 @@ The page owns its controls, keyboard actions and context menu. A lone member
 uses its own placement. A playback start may temporarily show Music. A manual page
 change ends that override, and playback updates never change the saved page.
 
+The page uses the entire saved slot. Inset markers share the right padding
+and supply the only extra input area on click-through pages. The active
+widget receives input first. Unhandled swipes and scrolls can change pages.
+While a new page settles, draw only that page so sensitive content from
+the previous one disappears as soon as the selection changes.
+
 ## Alternatives
 
 Reusing a widget's size and position loses its previous placement. Turning

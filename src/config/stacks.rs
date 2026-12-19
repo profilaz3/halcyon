@@ -13,16 +13,27 @@ pub struct WidgetStack {
     pub follow_music: bool,
 }
 
-/// One control strip irrespective of which page is at the front.
-pub(crate) const STRIP: f32 = 34.;
 pub(crate) const MIN_DRAG: f32 = 12.;
+pub(crate) const MARKER_WIDTH: f32 = 16.;
+pub(crate) const MARKER_PITCH: f32 = 20.;
+
+/// Desktop and Arrange share the same inset page markers. For a large
+/// stack the markers follow the current page, with a neighbour on each side.
+pub(crate) fn markers(count: usize, current: usize, height: f32) -> std::ops::Range<usize> {
+    const CORNERS: f32 = 2. * 28.;
+    let capacity = (((height - CORNERS) / MARKER_PITCH) as usize)
+        .clamp(3, 7)
+        .min(count);
+    let first = current.saturating_sub(capacity / 2).min(count - capacity);
+    first..first + capacity
+}
 
 pub(crate) fn minimum_size(members: impl IntoIterator<Item = Widget>) -> [f32; 2] {
     let mut minimum = [0_f32; 2];
     for widget in members {
         let min = crate::layout::minimum_size(widget);
         minimum[0] = minimum[0].max(min[0]);
-        minimum[1] = minimum[1].max(min[1] + STRIP);
+        minimum[1] = minimum[1].max(min[1]);
     }
     minimum
 }
@@ -204,6 +215,22 @@ mod tests {
     }
 
     #[test]
+    fn widget_stack_paginated_dots_keep_the_active_page_and_its_neighbors_reachable() {
+        for height in [64., 120., 180., 360.] {
+            for count in 2..=24 {
+                for current in 0..count {
+                    let shown = markers(count, current, height);
+                    assert!(shown.len() <= 7);
+                    assert!(shown.contains(&current.saturating_sub(1)));
+                    assert!(shown.contains(&current));
+                    assert!(shown.contains(&((current + 1).min(count - 1))));
+                    assert!(shown.end <= count);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn widget_stack_roundtrip_preserves_individual_preferences_and_rejects_stale_changes() {
         let original = json!({"widget_sizes":{"calendar":[390.,350.]}, "future":{"keep":true}});
         let mut value = original.clone();
@@ -225,7 +252,7 @@ mod tests {
         let mut snapshot = crate::layout_state::public_preview(&Config::default());
         let all = stack.pages_in(&snapshot, |_| true);
         assert_eq!(all, stack.members);
-        assert_eq!(minimum_size(all), [300., 240. + STRIP]);
+        assert_eq!(minimum_size(all), [300., 240.]);
         snapshot.widget_displays = [
             ("calendar".into(), "DP-1".into()),
             ("music".into(), "DP-2".into()),

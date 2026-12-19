@@ -226,7 +226,7 @@ impl Cards {
                                 13.,
                                 p.muted,
                             ),
-                            label("Scroll or use Page Up and Page Down to switch pages. Press U to unstack.", 13., p.muted),
+                            label("Scroll, click a side dot or use Page Up and Page Down to switch pages. Press U to unstack.", 13., p.muted),
                         ])
                         .spacing(4),
                     )
@@ -297,6 +297,13 @@ impl Cards {
                 .into(),
             ];
             if let Some(stack) = self.stack_for(widget) {
+                controls.push(
+                    button::text("Unstack")
+                        .id(Id::new(format!("stack-unstack-{}", widget.key())))
+                        .padding([5, 8])
+                        .on_press(Message::Stack(page, StackAction::Separate))
+                        .into(),
+                );
                 if self.stack_for(Widget::Music) == Some(stack) {
                     controls.push(
                         row::with_children(vec![

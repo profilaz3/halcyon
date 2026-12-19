@@ -452,6 +452,11 @@ fn widget_stack_canvas_drag_switch_move_reopen_and_separate() {
     place(&mut app, Edit::Stack(Action::Join(Widget::Weather)));
     place(&mut app, Edit::Stack(Action::FollowMusic(true)));
     assert_eq!(app.placement.stack_front(Widget::Music), Widget::Music);
+    place(&mut app, Edit::Stack(Action::Show(Widget::Weather)));
+    assert_eq!(app.placement.stack_front(Widget::Calendar), Widget::Weather);
+    place(&mut app, Edit::Stack(Action::Show(Widget::Clock)));
+    assert_eq!(app.placement.stack_front(Widget::Calendar), Widget::Weather);
+    place(&mut app, Edit::Stack(Action::Show(Widget::Music)));
     place(&mut app, Edit::Stack(Action::Step(1)));
     assert_eq!(app.placement.stack_front(Widget::Weather), Widget::Calendar);
     place(&mut app, Edit::Nudge([-1, 0], true));

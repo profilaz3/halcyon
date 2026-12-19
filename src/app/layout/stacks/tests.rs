@@ -103,8 +103,14 @@ fn widget_stack_native_drag_switch_separate_and_restart() {
     let strip = ui.bounds(cards.layout_view(), "stack-pages-calendar");
     let outer = ui.bounds(cards.layout_view(), "arrange-card-calendar");
     assert!(outer.contains(strip.center()));
+    assert!(strip.width <= 16. && strip.x > outer.center_x());
+    assert!((strip.center_y() - outer.center_y()).abs() < 1.);
     let current = ui.bounds(cards.layout_view(), "stack-dot-calendar-1");
-    assert!(current.width > ui.bounds(cards.layout_view(), "stack-dot-calendar-0").width);
+    assert!(
+        current.height
+            > ui.bounds(cards.layout_view(), "stack-dot-calendar-0")
+                .height
+    );
     ui.capture(cards.layout_view(), &theme, "arrange-820");
     let _ = cards.update(Message::LayoutKey(Key::Named(Named::PageDown), false));
     assert_eq!(cards.stack_page(Widget::Weather), Widget::Calendar);
@@ -292,6 +298,99 @@ fn widget_stack_touchpad_ignores_momentum_and_tiny_scrolls() {
     assert_eq!(wheel(160, 32.), 0);
     assert_eq!(wheel(240, 46.), 0);
     assert_eq!(wheel(450, -56.), 1);
+    let mut horizontal = |time, x| {
+        movement.step(
+            Widget::Music,
+            mouse::ScrollDelta::Pixels { x, y: 1. },
+            now + Duration::from_millis(time),
+        )
+    };
+    assert_eq!(horizontal(700, -25.), 0);
+    assert_eq!(horizontal(730, -21.), 1);
+    assert_eq!(horizontal(810, -53.), 0);
+    assert_eq!(horizontal(1100, 55.), -1);
+}
+
+#[test]
+fn widget_stack_direct_selection_and_surface_gestures() {
+    if isolated("app::layout::stacks::tests::widget_stack_direct_selection_and_surface_gestures") {
+        return;
+    }
+    use cosmic::iced::{Point, touch};
+    let _ = fixture();
+    let config = Config::save_changes(serde_json::json!({
+        "enabled_widgets":["weather","calendar","devbox"],
+        "widget_stacks":[{"members":["calendar","weather","devbox"],"selected":"calendar",
+            "position":[0.5,0.5],"size":[340.,300.]}]
+    }))
+    .unwrap();
+    let (mut cards, _) = Cards::init(Core::default(), config);
+    let _wire = cards.test_output_ready();
+    cards.screen_size = [900., 600.];
+    let _ = cards.sync_widget_surfaces();
+    let owner = Widget::Calendar;
+    let size = cards.widget_size(owner);
+    let margin = cards.shadow_px().1 as f32;
+    let mut ui = Native::new(Size::new(size[0] + margin, size[1] + margin));
+    let last = ui
+        .bounds(cards.individual_widget(owner), "stack-page-calendar-2")
+        .center();
+    let mut send = |cards: &mut Cards, event, point| {
+        let view = cards.individual_widget(cards.stack_page(owner));
+        let (messages, _) = ui.event(view, event, point);
+        for msg in messages {
+            let _ = cards.update(msg);
+        }
+    };
+    let down = || Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left));
+    let up = || Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left));
+    send(&mut cards, down(), last);
+    send(&mut cards, up(), last);
+    assert_eq!(cards.stack_page(owner), Widget::Devbox);
+    let _ = cards.update(Message::Stack(
+        Widget::Devbox,
+        StackAction::Show(Widget::Clock),
+    ));
+    assert_eq!(cards.stack_page(owner), Widget::Devbox);
+    let _ = cards.update(Message::Stack(Widget::Devbox, StackAction::Show(owner)));
+    assert_eq!(cards.stack_page(owner), owner);
+    let start = Point::new(180., 216.);
+    let end = Point::new(88., 215.);
+    send(&mut cards, down(), start);
+    send(&mut cards, up(), Point::new(170., 216.));
+    assert_eq!(cards.stack_page(owner), owner);
+    send(&mut cards, down(), start);
+    send(&mut cards, Event::Mouse(mouse::Event::CursorLeft), start);
+    send(&mut cards, up(), end);
+    assert_eq!(cards.stack_page(owner), owner);
+    send(&mut cards, down(), start);
+    send(
+        &mut cards,
+        Event::Mouse(mouse::Event::CursorMoved { position: end }),
+        end,
+    );
+    assert_eq!(cards.stack_page(owner), owner, "wait until release");
+    send(&mut cards, up(), end);
+    assert_eq!(cards.stack_page(owner), Widget::Weather);
+    let id = touch::Finger(1);
+    let start = Point::new(60., 60.);
+    let end = Point::new(62., 135.);
+    send(
+        &mut cards,
+        Event::Touch(touch::Event::FingerPressed {
+            id,
+            position: start,
+        }),
+        start,
+    );
+    send(
+        &mut cards,
+        Event::Touch(touch::Event::FingerLifted { id, position: end }),
+        end,
+    );
+    assert_eq!(cards.stack_page(owner), owner);
+    assert_eq!(Config::load().widget_stacks[0].selected, owner);
+    assert_eq!(cards.widget_size(owner), size);
 }
 
 #[test]
@@ -317,8 +416,9 @@ fn widget_stack_tool_host_preserves_click_through_and_keyboard_focus() {
     assert!(!cards.card_surface_needed(Widget::Clock));
     let strip = cards.card_input_rects(owner);
     assert_eq!(strip.len(), 1, "the clock body must pass clicks through");
-    assert_eq!(strip[0][3], STRIP as u32);
-    assert!(strip[0][2] < 200);
+    assert_eq!(strip[0][3], 60);
+    assert_eq!(strip[0][2], 16);
+    assert!(strip[0][0] >= 414);
     let id = cards.widget_id(owner);
     for page in [Widget::Weather, Widget::Focus, Widget::Clock] {
         let _ = cards.update(Message::KeyInput(
@@ -389,7 +489,7 @@ fn widget_stack_crowded_fit_keeps_page_controls_and_original_saved_dimensions() 
     let _ = cards.sync_widget_surfaces();
     let owner = Widget::Focus;
     let fit = cards.fitted_cards[&owner];
-    assert!(fit.size[1] >= crate::layout::minimum_size(Widget::Calendar)[1] + STRIP);
+    assert!(fit.size[1] >= crate::layout::minimum_size(Widget::Calendar)[1]);
     assert!(fit.size[1] < original.widget_stacks[0].size[1]);
     let _ = cards.update(Message::Arrange);
     let _ = cards.sync_widget_surfaces();

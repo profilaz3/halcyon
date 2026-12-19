@@ -3,9 +3,10 @@
 //! its controls, input regions and widget identity.
 use super::*;
 mod controls;
+mod swipe;
 #[cfg(test)]
 mod tests;
-use crate::config::stacks::{self as groups, MIN_DRAG, STRIP};
+use crate::config::stacks::{self as groups, MIN_DRAG};
 use crate::layout as geometry;
 
 const WHEEL_DISTANCE: f32 = 42.;
@@ -14,6 +15,7 @@ const WHEEL_PAUSE: Duration = Duration::from_millis(180);
 #[derive(Debug, Clone, Copy)]
 pub enum StackAction {
     Step(i8),
+    Show(Widget),
     Wheel(mouse::ScrollDelta),
     Separate,
     FollowMusic(bool),
@@ -79,9 +81,14 @@ impl StackPlayback {
     // A wheel notch means one page. Pixel deltas need a threshold so a small
     // touchpad movement or momentum tail doesn't skip several pages.
     fn step(&mut self, owner: Widget, delta: mouse::ScrollDelta, now: Instant) -> i8 {
+        let dominant = |x: f32, y: f32| if x.abs() > y.abs() { x } else { y };
         let y = match delta {
-            mouse::ScrollDelta::Lines { y, .. } => y,
-            mouse::ScrollDelta::Pixels { y, .. } => {
+            mouse::ScrollDelta::Lines { x, y } => dominant(x, y),
+            mouse::ScrollDelta::Pixels { x, y } => {
+                let y = dominant(x, y);
+                if !y.is_finite() || y == 0. {
+                    return 0;
+                }
                 let previous = self.wheel.filter(|(w, time, _)| {
                     *w == owner && now.saturating_duration_since(*time) < WHEEL_PAUSE
                 });
@@ -235,10 +242,6 @@ impl Cards {
         groups::fitted_size(self.stack_members(stack), stack.size, screen)
     }
 
-    pub(super) fn stack_content_size(size: [f32; 2]) -> [f32; 2] {
-        [size[0], (size[1] - STRIP).max(1.)]
-    }
-
     pub(in crate::app) fn stack_music_transition(&mut self, was_playing: bool, playing: bool) {
         if !playing {
             self.stack_playback.automatic_music = false;
@@ -329,6 +332,9 @@ impl Cards {
                     return Task::none();
                 };
                 stacks[i].selected = next;
+            }
+            StackAction::Show(target) if pages.contains(&target) && target != current => {
+                stacks[i].selected = target;
             }
             StackAction::Separate => {
                 stacks.remove(i);
