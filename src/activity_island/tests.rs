@@ -5870,6 +5870,47 @@ fn the_timer_card_turns_the_timer_into_a_focus_session() {
 }
 
 #[test]
+fn a_focused_peek_expands_without_replacing_the_popup_and_closes_on_focus_loss() {
+    let (mut a, _rx) = listening();
+    timed(&mut a, 15_000);
+    a.snapshot.quiet = Some(false);
+    a.snapshot.music_source = Some("player".into());
+    a.snapshot.reduced_motion = false;
+    a.supported = true;
+    a.display = Some((1200, 800));
+    let _ = a.update(Message::Open);
+    let peek = a.popup.unwrap();
+    let initial = a.surface_height();
+    let now = Instant::now();
+    let _ = a.update(Message::Frame(now + Duration::from_secs(1)));
+    let _ = a.update(Message::Enter(true));
+    let _ = a.update(Message::Focused(peek));
+    let _ = a.update(Message::Live(live::Msg::Player("track-1".into())));
+    assert!(a.held && a.in_player() && a.promote_popup.is_none());
+    assert_eq!(a.popup, Some(peek));
+    assert!(a.surface_height() > initial);
+    let height = &a.resize.as_ref().unwrap().height;
+    assert_eq!(height.value, initial);
+    assert!(height.active());
+    let end = height.target();
+    let _ = a.update(Message::Frame(now + Duration::from_millis(1060)));
+    let height = &a.resize.as_ref().unwrap().height;
+    assert!(height.value > initial && height.value < end);
+    let room = a.surface_height();
+    let _ = a.update(Message::Frame(now + Duration::from_secs(2)));
+    assert_eq!(a.resize.as_ref().unwrap().height.value, end);
+    let _ = a.update(Message::Leave(true));
+    assert!(a.leave_deadline.is_none());
+    let _ = a.update(Message::FocusLost(window::Id::unique()));
+    assert!(a.popup_focused && a.held);
+    let _ = a.update(Message::FocusLost(peek));
+    assert!(!a.popup_focused && !a.held);
+    assert_eq!(a.surface_height(), room);
+    let _ = a.update(Message::Frame(now + Duration::from_secs(3)));
+    assert!(a.popup.is_none());
+}
+
+#[test]
 fn island_resize_keeps_the_surface_and_settles_after_an_interruption() {
     let mut a = app();
     a.kind = Kind::Idle;

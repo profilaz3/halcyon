@@ -382,7 +382,8 @@ enum ActivitySelection {
 }
 struct Resize {
     height: motion::Motion,
-    /// Fixed for this surface. The card can grow into this much extra space.
+    /// Fixed through a visit, except for one increase when a focused peek
+    /// becomes interactive. The card animates within this extra space.
     room: f32,
 }
 pub struct Applet {
@@ -414,6 +415,7 @@ pub struct Applet {
     /// The first line of why the start failed, under `START_FAILED`.
     start_error: Option<String>,
     popup_entered: bool,
+    popup_focused: bool,
     hover_block: Option<Instant>,
     format_24h: bool,
     chooser: bool,
@@ -529,6 +531,7 @@ pub enum Message {
     Open,
     Close,
     PopupGone(window::Id),
+    Focused(window::Id),
     FocusLost(window::Id),
     Frame(Instant),
     Wake(Duration),
@@ -683,6 +686,15 @@ impl Application for Applet {
                         ),
                     ),
                 ) => Some(Message::FocusLost(id)),
+                cosmic::iced::Event::PlatformSpecific(
+                    cosmic::iced::event::PlatformSpecific::Wayland(
+                        cosmic::iced::event::wayland::Event::Popup(
+                            cosmic::iced::event::wayland::PopupEvent::Focused,
+                            _,
+                            id,
+                        ),
+                    ),
+                ) => Some(Message::Focused(id)),
                 _ => None,
             },
         ));
@@ -755,6 +767,7 @@ impl Applet {
             start_deadline: None,
             start_error: None,
             popup_entered: false,
+            popup_focused: false,
             hover_block: None,
             format_24h,
             chooser: false,
@@ -895,6 +908,7 @@ impl Applet {
                 Message::Frame(_) => "frame",
                 Message::Wake(_) => "wake",
                 Message::PopupGone(_) => "gone",
+                Message::Focused(_) => "focused",
                 Message::FocusLost(_) => "focus_lost",
                 _ => "other",
             };
@@ -1182,7 +1196,15 @@ impl Applet {
                 }
                 return cleared;
             }
+            Message::Focused(id) => {
+                if self.popup == Some(id) {
+                    self.popup_focused = true;
+                }
+            }
             Message::FocusLost(id) => {
+                if self.popup == Some(id) {
+                    self.popup_focused = false;
+                }
                 if self.promote_popup == Some(id) {
                     return Task::none();
                 }
@@ -1878,6 +1900,28 @@ impl Applet {
             return self.resize_popup();
         }
         self.held = true;
+        // A click inside a focused COSMIC popup already has keyboard focus.
+        // Enlarge the surface once and animate inside it, preserving the
+        // buffer across the handoff. A panel click still needs a native grab.
+        if let Some(id) = self.popup
+            && self.popup_entered
+            && self.popup_focused
+            && self.promote_popup.is_none()
+            && !self.shelf.dragging()
+            && self.resize.is_some()
+        {
+            let room = self.extra_room();
+            let mut size = Task::none();
+            if let Some(resize) = &mut self.resize && resize.room < room {
+                resize.room = room;
+                size = cosmic::iced::platform_specific::shell::commands::popup::set_size(
+                    id,
+                    self.popup_width() as u32,
+                    self.surface_height() as u32,
+                );
+            }
+            return Task::batch([size, self.resize_popup()]);
+        }
         self.remap_popup()
     }
     /// Retire a peek before requesting a new grab or a larger surface.
@@ -1989,9 +2033,8 @@ impl Applet {
             self.secondary_kinds().len() as f32 * overview::ROW
         }
     }
-    /// Animate only the visible card. A Wayland reposition can deliver the
-    /// new viewport before tiny-skia has a matching buffer. Keeping the
-    /// native surface fixed also preserves the grab, keyboard and scroll.
+    /// Animate only the visible card. Keeping native dimensions fixed
+    /// through navigation preserves the grab, keyboard and scroll.
     fn resize_popup(&mut self) -> Task<Message> {
         if self.popup.is_none() || self.promote_popup.is_some() || self.motion.target() == 0. {
             return Task::none();
@@ -2036,6 +2079,7 @@ impl Applet {
         let id = window::Id::unique();
         self.capture_source();
         self.popup = Some(id);
+        self.popup_focused = false;
         self.popup_entered = false;
         self.format_24h = read_24h();
         self.motion.retarget(1., self.animates(), Instant::now());
@@ -2107,6 +2151,7 @@ impl Applet {
         self.reveal_deadline = None;
         self.hovered = false;
         self.popup_entered = false;
+        self.popup_focused = false;
         self.batch.clear();
         self.revealed = false;
         self.selected_source = None;

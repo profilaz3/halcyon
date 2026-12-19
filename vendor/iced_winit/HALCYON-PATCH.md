@@ -22,6 +22,12 @@ window. See [ADR 0026](../../docs/adr/0026-window-accessibility.md).
   consumes a broadcast click without checking the requested node ID.
   Let subscriptions reveal the target after the action.
 
+The redraw path in `src/lib.rs` also configures the buffer after the
+last UI rebuild of a frame. A Wayland size change during redraw could
+otherwise present the new viewport into the old allocation. See
+[ADR 0034](../../docs/adr/0034-bounded-motion.md). Check a live resize of
+the focused Island popup with tiny-skia and wgpu when updating iced.
+
 Remove this patch once a pinned toolkit update passes the isolated
 [setup walkthrough](../../scripts/native/setup-accessibility.py) and an
 Orca check of focus, actions, scrolling and idle behavior. Retain the

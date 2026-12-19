@@ -1036,14 +1036,6 @@ async fn run_instance<P>(
                         ui.relayout(logical_size, &mut window.renderer),
                     );
                     layout_span.finish();
-
-                    current_compositor.configure_surface(
-                        &mut window.surface,
-                        physical_size.width,
-                        physical_size.height,
-                    );
-
-                    window.surface_version = window.state.surface_version();
                 }
 
                 let redraw_event = core::Event::Window(
@@ -1156,6 +1148,22 @@ async fn run_instance<P>(
                     }
                 };
                 interact_span.finish();
+
+                // Redraw messages can rebuild the UI and synchronize a new
+                // physical viewport. Configure once for the size we will
+                // actually present, including changes during that rebuild.
+                if window.surface_version != window.state.surface_version() {
+                    let size = window.state.physical_size();
+                    if size.width == 0 || size.height == 0 {
+                        continue 'next_event;
+                    }
+                    current_compositor.configure_surface(
+                        &mut window.surface,
+                        size.width,
+                        size.height,
+                    );
+                    window.surface_version = window.state.surface_version();
+                }
 
                 let draw_span = debug::draw(id);
                 interface.draw(
