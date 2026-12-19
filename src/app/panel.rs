@@ -615,6 +615,10 @@ impl Cards {
     /// What a command written by Settings or the command line asks for.
     pub(super) fn command(value: &serde_json::Value) -> Option<Message> {
         match value["action"].as_str()? {
+            "arrange-workspace" => {
+                let scope = serde_json::from_value(value["workspace"].clone()).ok()?;
+                Some(Message::ArrangeIdentity(scope))
+            }
             "arrange" => {
                 let display = value["display"]
                     .as_str()

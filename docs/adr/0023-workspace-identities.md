@@ -15,10 +15,13 @@ visibility. It cannot grant access, enable a provider, change an account
 or contain widget content. A hidden desktop always stays hidden.
 
 Follow completed `ext-workspace-v1` updates on Halcyon’s chosen display.
-Use the workspace number COSMIC shows, since its protocol handles live
+Use COSMIC’s one-based position, even for a named pinned workspace. A
+numeric name is a fallback for an absent position. Protocol handles live
 only for one connection. Apply the corresponding layout and style in
 memory. Keep Arrange edits and stack changes scoped to their original
-identity. A switch while arranging takes effect when editing ends.
+identity. A request to arrange a workspace includes its role and number.
+If a switch happens before the request arrives, the desktop ignores it.
+A switch while arranging takes effect when editing ends.
 
 ## Alternatives
 

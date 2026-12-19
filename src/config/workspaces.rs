@@ -69,7 +69,8 @@ pub struct Layout {
 
 /// A command is tied to the workspace it was issued on. Never redirect a
 /// queued gesture to a new assignment, even after a compositor reconnect.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Scope {
     pub role: Role,
     pub number: u8,

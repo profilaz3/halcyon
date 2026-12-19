@@ -307,3 +307,103 @@ impl Settings {
             .into()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::displays::{
+        OutputEvent,
+        test_support::{Wire, info, isolated},
+    };
+    use crate::native_test::Native;
+    use crate::settings::tests::{send_settings, settle_settings};
+    use crate::workspace_feed::Frame;
+    use cosmic::{Application, app::Core};
+
+    fn raw() -> serde_json::Value {
+        serde_json::from_slice(&std::fs::read(Config::path().unwrap()).unwrap()).unwrap()
+    }
+
+    fn stage(app: &Settings) -> Element<'_, Message> {
+        container(app.identity_controls())
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .padding(15)
+            .into()
+    }
+
+    #[test]
+    fn workspace_identities_settings_apply_swap_disable_undo_and_reopen() {
+        if isolated(
+            "settings::view::identities::tests::workspace_identities_settings_apply_swap_disable_undo_and_reopen",
+        ) {
+            return;
+        }
+        let _ = Config::save_changes(serde_json::json!({
+            "setup_dismissed":true, "enabled_widgets":["clock","weather","calendar"],
+            "music":{"enabled":false}, "glance":{"enabled":false},"settings_animations":false,
+            "widget_positions":{"clock":[0.08,0.08],"weather":[0.91,0.12],"calendar":[0.07,0.92]},
+            "widget_sizes":{"clock":[310.,160.],"weather":[310.,225.],"calendar":[330.,255.]},
+            "notes":{"future_content_marker":"private"},"unrelated_future_option":42
+        }))
+        .unwrap();
+        let store = crate::desktop::DesktopStore::from_env().unwrap();
+        crate::test_env::native_worker(store.fixture_root().unwrap(), true);
+        let (mut app, initial) = Settings::init(Core::default(), Page::DesktopWindows);
+        settle_settings(&mut app, initial);
+        let wire = Wire::new();
+        app.displays.update(
+            OutputEvent::Created(Some(info(Some("DP-1"), (1920, 1080)))),
+            wire.output(1),
+        );
+        let base = raw();
+        send_settings(&mut app, Message::Identity(Edit::Enabled(true)));
+        assert!(!app.error, "{}", app.status);
+        assert!(app.config.workspace_identities.enabled);
+        send_settings(&mut app, Message::WorkspaceFrame(Frame::single("DP-1", 1)));
+        assert_eq!(
+            app.workspace_frame.current(&app.config, &app.displays),
+            Some(1)
+        );
+        for size in [Size::new(820., 600.), Size::new(1440., 900.)] {
+            send_settings(&mut app, Message::Resized(size));
+            let theme = crate::settings::controls_theme(&app.config);
+            let width = app.content_width().max(400.);
+            let mut ui = Native::new(Size::new(width, 620.));
+            ui.capture(stage(&app), &theme, &format!("workspace-{}", size.width));
+            let work = ui.bounds(stage(&app), "identity-work");
+            let personal = ui.bounds(stage(&app), "identity-personal");
+            let gaming = ui.bounds(stage(&app), "identity-gaming");
+            assert!(work.x < personal.x && personal.x < gaming.x);
+            assert!(gaming.x + gaming.width <= width);
+            assert!(ui.duplicate_ids(stage(&app)).is_empty());
+        }
+        send_settings(&mut app, Message::SelectIdentity(Role::Gaming));
+        send_settings(&mut app, Message::Identity(Edit::Assign(Role::Gaming, 1)));
+        send_settings(
+            &mut app,
+            Message::Identity(Edit::Family(Role::Work, Some(Family::Paper))),
+        );
+        let prefs = app.config.workspace_identities.clone();
+        assert_eq!(prefs.scope(1).unwrap().role, Role::Gaming);
+        assert_eq!(prefs.scope(3).unwrap().role, Role::Work);
+        assert_eq!(prefs.entries[&Role::Work].family, Some(Family::Paper));
+        assert!(!prefs.entries[&Role::Gaming].show_widgets);
+        let mut ui = Native::new(Size::new(820., 600.));
+        ui.capture(
+            stage(&app),
+            &cosmic::Theme::light(),
+            "workspace-gaming-light",
+        );
+        send_settings(&mut app, Message::Identity(Edit::Enabled(false)));
+        assert!(!Config::load().workspace_identities.enabled);
+        send_settings(&mut app, Message::UndoDesktop);
+        assert_eq!(Config::load().workspace_identities, prefs);
+        let (mut reopened, initial) = Settings::init(Core::default(), Page::DesktopWindows);
+        settle_settings(&mut reopened, initial);
+        assert_eq!(reopened.config.workspace_identities, prefs);
+        assert_eq!(raw()["widget_positions"], base["widget_positions"]);
+        assert_eq!(raw()["notes"], base["notes"]);
+        assert_eq!(raw()["unrelated_future_option"], 42);
+    }
+}

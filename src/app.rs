@@ -282,6 +282,7 @@ pub enum Message {
     LayoutKeepSaved,
     ArrangeSurface(u64),
     ArrangeDisplay(String),
+    ArrangeIdentity(crate::config::workspaces::Scope),
     /// Arrange with this widget picked, as a widget page's Move or resize
     /// asks; on the named display when there is one.
     ArrangePick(Option<String>, Widget),
@@ -1117,6 +1118,11 @@ impl cosmic::Application for Cards {
         let previous_pins = pinned(&self.config);
         let outer = !self.updating;
         let input = restart::input(&msg);
+        let workspace_changed = matches!(
+            &msg,
+            Message::WorkspaceFrame(_) | Message::OutputChanged(..) | Message::DisplayIdentities(..)
+        ) || self.layout_editor.active
+            || self.paused_layout.is_some();
         let placement = outer.then(|| self.before_layout_change(&msg)).flatten();
         self.updating = true;
         // Include watcher/timer/command dispatches: any synchronous writer
@@ -1131,8 +1137,8 @@ impl cosmic::Application for Cards {
         }
         // Output changes and a deferred workspace switch after Done share
         // the same surface reconciliation as a normal settings update.
-        let task = if self.config.workspace_identities.enabled
-            || self.config.workspace_scope().is_some()
+        let task = if workspace_changed
+            && (self.config.workspace_identities.enabled || self.config.workspace_scope().is_some())
         {
             Task::batch([task, self.reconcile_workspace()])
         } else {
@@ -1820,6 +1826,17 @@ impl Cards {
                 }
             }
             Message::Arrange => {
+                self.pending_pin = None;
+                self.arrange_pick = None;
+                self.arrange()
+            }
+            Message::ArrangeIdentity(scope) => {
+                if self.config.workspace_scope() != Some(scope)
+                    || self.layout_editor.active
+                    || self.paused_layout.is_some()
+                {
+                    return Task::none();
+                }
                 self.pending_pin = None;
                 self.arrange_pick = None;
                 self.arrange()

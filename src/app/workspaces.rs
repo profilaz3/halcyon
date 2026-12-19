@@ -115,6 +115,43 @@ mod tests {
     }
 
     #[test]
+    fn queued_arrange_and_visibility_changes_cannot_cross_assignments() {
+        if isolated(
+            "app::workspaces::tests::queued_arrange_and_visibility_changes_cannot_cross_assignments",
+        ) {
+            return;
+        }
+        let cfg = configured();
+        let (mut cards, _) = Cards::init(Core::default(), cfg.clone());
+        let _wire = cards.test_output_ready();
+        cards.screen_size = [1280., 720.];
+        switch(&mut cards, 1);
+        let scope = cards.config.workspace_scope().unwrap();
+        let request = serde_json::json!({"action":"arrange-workspace", "workspace":scope});
+        let mut work = cards.config.clone();
+        work.save_widget(Widget::Weather, false).unwrap();
+        assert!(!work.widget_visible(Widget::Weather));
+        assert!(work.widget_enabled(Widget::Weather));
+        assert!(work.save_widget(Widget::Clipboard, true).is_err());
+        let _ = cards.apply_config(work.clone());
+        switch(&mut cards, 2);
+        assert!(cards.config.widget_visible(Widget::Weather));
+        let _ = cards.update(Cards::command(&request).unwrap());
+        assert!(!cards.layout_editor.active);
+        switch(&mut cards, 1);
+        let _ = cards.update(Cards::command(&request).unwrap());
+        assert!(cards.layout_editor.active);
+        let _ = cards.update(Message::LayoutFinish(true));
+        let _ = Config::load()
+            .save_workspace_edit(Edit::Assign(Role::Work, 2), &Default::default())
+            .unwrap();
+        let saved = snapshot();
+        assert!(work.save_widget(Widget::Weather, true).is_err());
+        assert!(scope.reset_layout().is_err());
+        assert_eq!(snapshot(), saved);
+    }
+
+    #[test]
     fn workspace_arrange_and_stacks_stay_with_the_workspace_that_opened_the_editor() {
         if isolated(
             "app::workspaces::tests::workspace_arrange_and_stacks_stay_with_the_workspace_that_opened_the_editor",

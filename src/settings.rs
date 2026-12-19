@@ -3559,16 +3559,18 @@ impl Settings {
                     .workspace_frame
                     .current(&self.config, &self.displays)
                     .and_then(|n| self.config.workspace_identities.scope(n));
-                if active.is_some_and(|scope| scope.role == role)
+                if let Some(scope) = active.filter(|scope| scope.role == role)
                     && !self.busy
                     && self.canvas.is_none()
                 {
                     self.working("Opening workspace arrangement…");
-                    return desktop_command(
-                        "arrange",
+                    return desktop_request(
+                        "arrange-workspace",
                         "Arrange the widgets for this workspace",
                         self.config.widget_display.clone(),
                         false,
+                        None,
+                        Some(scope),
                     );
                 }
             }
@@ -4824,7 +4826,7 @@ impl Settings {
                     return Task::none();
                 }
                 self.working("Finding widget…");
-                return desktop_request("locate", "Highlight requested on the desktop", None, false, Some(widget));
+                return desktop_request("locate", "Highlight requested on the desktop", None, false, Some(widget), None);
             }
             Message::ArrangeWidget(widget) => {
                 if self.busy || self.canvas.is_some() {
@@ -4846,6 +4848,7 @@ impl Settings {
                     self.placement.display.clone(),
                     true,
                     Some(picked),
+                    None,
                 );
             }
             Message::ArrangeWidgetHere(widget, error) => {
@@ -8349,7 +8352,7 @@ fn desktop_command(
     display: Option<String>,
     arrange_here: bool,
 ) -> Task<Message> {
-    desktop_request(action, status, display, arrange_here, None)
+    desktop_request(action, status, display, arrange_here, None, None)
 }
 /// [`desktop_command`], naming the widget Arrange opens with picked. Where
 /// the desktop can't take it, that widget is moved in Settings instead.
@@ -8359,6 +8362,7 @@ fn desktop_request(
     display: Option<String>,
     arrange_here: bool,
     pick: Option<crate::drawer::Widget>,
+    workspace: Option<crate::config::workspaces::Scope>,
 ) -> Task<Message> {
     let path = desktop_command_path();
     let isolated = preview();
@@ -8390,6 +8394,9 @@ fn desktop_request(
             let mut command = json!({"action": action, "display": display});
             if let Some(widget) = pick {
                 command["widget"] = widget.key().into();
+            }
+            if let Some(scope) = workspace {
+                command["workspace"] = json!(scope);
             }
             std::fs::write(&temp, command.to_string()).map_err(|error| error.to_string())?;
             std::fs::rename(temp, path).map_err(|error| error.to_string())

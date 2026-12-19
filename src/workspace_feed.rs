@@ -50,6 +50,17 @@ struct Listener {
     dirty: bool,
 }
 
+// COSMIC reports a one-based position even if a pinned workspace has a
+// custom name. Prefer that position to a label that might itself be a number.
+fn workspace_number(coordinates: &[u32], name: &str) -> Option<u8> {
+    match coordinates {
+        [index] => u8::try_from(*index).ok(),
+        [] => name.parse().ok(),
+        _ => None,
+    }
+    .filter(|n| *n > 0)
+}
+
 impl Listener {
     fn frame(&self) -> Frame {
         let mut frame = Frame::default();
@@ -63,9 +74,7 @@ impl Listener {
             if active.next().is_some() {
                 continue;
             }
-            // COSMIC uses one-based names and coordinates. Ignore unsupported
-            // identifiers instead of attributing an unrelated workspace.
-            let Some(number) = workspace.name.parse::<u8>().ok().filter(|n| *n > 0) else {
+            let Some(number) = workspace_number(&workspace.coordinates, &workspace.name) else {
                 continue;
             };
             for output in &group.outputs {
@@ -176,4 +185,50 @@ fn frames() -> impl Stream<Item = Frame> {
 
 pub fn watch() -> Subscription<Frame> {
     Subscription::run(frames)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::displays::{
+        OutputEvent,
+        test_support::{Wire, info},
+    };
+
+    #[test]
+    fn named_workspace_uses_position_and_unavailable_numbers_do_not_alias() {
+        assert_eq!(workspace_number(&[2], "Reports"), Some(2));
+        assert_eq!(workspace_number(&[3], "1"), Some(3));
+        assert_eq!(workspace_number(&[], "2"), Some(2));
+        assert_eq!(workspace_number(&[], "Reports"), None);
+        assert_eq!(workspace_number(&[0], "1"), None);
+        assert_eq!(workspace_number(&[257], "1"), None);
+        assert_eq!(workspace_number(&[1, 2], "1"), None);
+    }
+
+    #[test]
+    fn chosen_display_recovers_without_following_the_other_monitors_workspace() {
+        let wire = Wire::new();
+        let mut screens = Registry::default();
+        let connect = |screens: &mut Registry, name, id| {
+            screens.update(
+                OutputEvent::Created(Some(info(Some(name), (1920, 1080)))),
+                wire.output(id),
+            );
+        };
+        connect(&mut screens, "DP-1", 1);
+        connect(&mut screens, "eDP-1", 2);
+        let frame = Frame {
+            by_output: [("DP-1".into(), 3), ("eDP-1".into(), 1)].into(),
+        };
+        let mut cfg = Config::default();
+        assert_eq!(frame.current(&cfg, &screens), Some(1));
+        cfg.widget_display = Some("DP-1".into());
+        assert_eq!(frame.current(&cfg, &screens), Some(3));
+        let handle = screens.unique("DP-1").unwrap().handle.clone();
+        screens.update(OutputEvent::Removed, handle);
+        assert_eq!(frame.current(&cfg, &screens), None);
+        connect(&mut screens, "DP-1", 3);
+        assert_eq!(frame.current(&cfg, &screens), Some(3));
+    }
 }
