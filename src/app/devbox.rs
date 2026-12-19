@@ -253,7 +253,7 @@ pub(super) fn view<'a>(
             DevboxSection::Power => {
                 let (detail, main) = match m.power {
                     Some(power) => (power.detail(), power.summary()),
-                    None if m.measured => (None, "No battery reading".into()),
+                    None if m.measured => (None, "No power reading".into()),
                     None => (None, MEASURING.into()),
                 };
                 metric_section(

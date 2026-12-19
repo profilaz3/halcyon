@@ -68,6 +68,8 @@ widgets or require anyone to install a Halcyon integration for progress.
 
 ## Decisions and evidence
 
+- **15, plugged-in power.** The system's battery was full and reporting no flow. The AMD hwmon interface supplied live SoC power, including an 8.0 W sample in this session. The monitor uses that separately labeled number when battery watts are missing or idle. Fixtures cover two batteries, sleeping devices, primary device selection and average power. [Sensor coverage](adr/0029-power-and-personal-widgets.md).
+
 - **22, expanded playback.** A private MPRIS player with a local track, cover and matching LRC file showed artwork, live bars and timed text. With two isolated PipeWire sinks, seeking reached 128 seconds and changing output returned to the same song and lines. The panel used one monitor while playing and none when paused, collapsed or choosing an output. Local lyrics read only on request. Streaming lyrics are unavailable. The combined motion and playback run passed 95 checks, plus the separate private audio checks.
 
 - **21, comparison.** In a maximized 1280 × 860 Settings window, selected Quick Launch, changed Smoked Glass blur to 22 px and held Compare. The card pixels changed during the hold and returned exactly to the draft on release or on leaving the button. Wallpaper matching, Cards, Type and review left the desktop configuration unchanged.

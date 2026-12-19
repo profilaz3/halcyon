@@ -1116,7 +1116,7 @@ impl Settings {
                 }
                 if metric == DevboxSection::Power {
                     details.push(label(
-                        "Shows battery level, charging or discharge watts, and time remaining when available. The reading measures battery flow. Total wall consumption can be higher.",
+                        "Shows battery charge, watts and time remaining when available. If the battery is idle or absent, AMD SoC shows chip power on supported machines. Neither reading measures power at the wall.",
                         12.,
                         MUTED,
                     ));
@@ -1337,7 +1337,7 @@ impl Settings {
                     container(if section == DevboxSection::Services {
                         detail(section.title(), "Apps running quietly in the background")
                     } else if section == DevboxSection::Power {
-                        detail(section.title(), "Battery charge and power in watts")
+                        detail(section.title(), "Battery flow or AMD chip power in watts")
                     } else if section == DevboxSection::Uptime {
                         detail(section.title(), "How long since the computer started")
                     } else {
