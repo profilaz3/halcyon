@@ -264,11 +264,6 @@ impl Pane<'_> {
         let mut rows = vec![self.heading("Audio mixer", page.into_iter().collect())];
         let mut levels = Vec::new();
         for c in &channels[range] {
-            // Keep slider drag state with its stream across insertions and exits.
-            use std::hash::{Hash, Hasher};
-            let mut hash = std::hash::DefaultHasher::new();
-            c.target.identity.hash(&mut hash);
-            let key = (c.target.kind, c.target.index, hash.finish());
             let target = c.target.clone();
             let microphone = target.kind == Kind::Input;
             let sound = if microphone {
@@ -299,6 +294,7 @@ impl Pane<'_> {
             let slider = cosmic::widget::slider(0..=100, level.min(100), move |level| {
                 Action::AudioSlide(t.clone(), level)
             })
+            .name(format!("{} volume", c.label))
             .on_release(Action::AudioCommit(target.clone()))
             .class(volume_style(p, c.muted))
             .height(26.)
@@ -328,7 +324,7 @@ impl Pane<'_> {
                     } else {
                         "list-remove-symbolic"
                     },
-                    if up { "Raise volume" } else { "Lower volume" },
+                    &format!("{} {} volume", if up { "Raise" } else { "Lower" }, c.label),
                     Action::AudioChange(
                         target.clone(),
                         Control::Volume(if up {
@@ -343,25 +339,21 @@ impl Pane<'_> {
             if self.w >= 330. {
                 parts.push(step(false));
             }
-            parts.push(wide(identified(slider.into(), format!("{id}-level"))));
+            let slider = crate::control_focus::control(None, None, slider.into());
+            parts.push(wide(identified(slider, format!("{id}-level"))));
             if self.w >= 330. {
                 parts.push(step(true));
             }
             parts.push(number);
             levels.push((
-                key,
+                target,
                 container(across(parts, 6))
                     .center_y(row_height)
                     .width(Length::Fill)
                     .into(),
             ));
         }
-        rows.push(
-            cosmic::iced::widget::keyed_column(levels)
-                .spacing(4)
-                .width(Length::Fill)
-                .into(),
-        );
+        rows.push(crate::keyed_column::keyed_column(levels, 4.));
         rows.push(pad());
         if let Some(reason) = audio.error {
             rows.push(press(
@@ -383,7 +375,7 @@ impl Pane<'_> {
                 row_action(
                     container(body).center_y(26.).width(Length::Fill).into(),
                     (!audio.busy).then_some(switch),
-                    "Switch output",
+                    format!("Switch output to {}", next.label),
                 ),
                 "mixer-switch",
             ));

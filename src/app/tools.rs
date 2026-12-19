@@ -1,12 +1,9 @@
-//! The desktop tools — Music, Notes and Focus — on surfaces of their own.
+//! Floating desktop widgets have independent positions and surfaces.
 //!
-//! Each tool is placed by its own position in every layout mode, like
-//! Glance, and is recreated alone when its size changes, so showing or
-//! resizing a tool never disturbs the other cards. Surfaces stay below
-//! windows and never take the keyboard, except while the note is being
-//! edited: Edit lifts the note above windows with the keyboard until Save
-//! or Cancel. Hiding the note or arranging the desktop pauses an unsaved
-//! draft without the keyboard; only Resume (or Edit) takes it again.
+//! Shift+Enter in the edge menu brings a widget forward and scopes Tab to
+//! its controls. Escape releases the keyboard and clears its focus ring.
+//! Editing a note keeps the keyboard until Save or Cancel. Hiding the note
+//! or arranging the desktop pauses the draft until an explicit Resume.
 use super::*;
 use crate::tools::cards::{self, Action};
 use crate::tools::{focus, music, notes};
@@ -631,18 +628,16 @@ impl Cards {
             && self.placed_position(widget)[0] >= 0.
     }
 
-    pub(super) fn move_tool_focus(previous: bool) -> Task<Message> {
+    pub(super) fn tool_controls(widget: Widget) -> cosmic::widget::Id {
+        cosmic::widget::Id::new(format!("tool-controls-{}", widget.key()))
+    }
+
+    pub(super) fn step_controls(scope: cosmic::widget::Id, previous: bool) -> Task<Message> {
         use cosmic::iced::advanced::widget::operation::{focusable, scoped};
         if previous {
-            cosmic::iced::runtime::task::widget(scoped(
-                "tool-controls".into(),
-                focusable::focus_previous(),
-            ))
+            cosmic::iced::runtime::task::widget(scoped(scope, focusable::focus_previous()))
         } else {
-            cosmic::iced::runtime::task::widget(scoped(
-                "tool-controls".into(),
-                focusable::focus_next(),
-            ))
+            cosmic::iced::runtime::task::widget(scoped(scope, focusable::focus_next()))
         }
     }
 
@@ -669,15 +664,20 @@ impl Cards {
                 id,
                 KeyboardInteractivity::Exclusive,
             ))
-            .chain(Self::move_tool_focus(false))
+            .chain(Self::step_controls(Self::tool_controls(widget), false))
     }
 
     pub(super) fn leave_tool(&mut self) -> Task<Message> {
         let Some(widget) = self.interacting_tool.take() else {
             return Task::none();
         };
+        use cosmic::iced::advanced::widget::operation::{focusable, scoped};
         let id = self.surface_of(widget);
         Task::batch([
+            cosmic::iced::runtime::task::widget(scoped(
+                Self::tool_controls(widget),
+                focusable::unfocus(),
+            )),
             set_keyboard_interactivity(id, self.widget_keyboard(widget)),
             set_layer(
                 id,

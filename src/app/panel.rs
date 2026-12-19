@@ -1,8 +1,8 @@
 use super::config_writes::{Failure, AfterWrite};
 use super::*;
+use crate::keyed_column::keyed_column;
 use cosmic::Application;
 use cosmic::iced::mouse;
-use cosmic::iced::widget::keyed_column;
 use drawer::{DrawerItem, DrawerKey};
 
 /// How long the edge menu shows a confirmation such as "Clock hidden".
@@ -178,14 +178,15 @@ impl Cards {
         if key == DrawerKey::Close {
             return self.update(Message::HideControls);
         }
-        if self.notice.is_some() {
+        let recovery = self.paused_layout.as_ref().is_some_and(|e| e.exit_failed);
+        if recovery || self.notice.is_some() {
             return match key {
-                DrawerKey::Activate => self.update(Message::NoticeRetry),
+                DrawerKey::Next | DrawerKey::Previous => {
+                    Self::step_controls("edge-recovery-controls".into(), key == DrawerKey::Previous)
+                }
+                DrawerKey::Activate if !recovery => self.update(Message::NoticeRetry),
                 _ => Task::none(),
             };
-        }
-        if self.arrange_recovery_view().is_some() {
-            return Task::none();
         }
         let items = self.drawer_items();
         let index = index.min(items.len() - 1);
@@ -859,11 +860,8 @@ impl Cards {
         if !self.sidebar.visible && self.sidebar.progress == 0. {
             return text::body("").into();
         }
-        if let Some(recovery) = self.arrange_recovery_view() {
-            return recovery;
-        }
-        if let Some(notice) = self.notice_view() {
-            return notice;
+        if let Some(content) = self.arrange_recovery_view().or_else(|| self.notice_view()) {
+            return container(content).id("edge-recovery-controls").into();
         }
         if let Some(items) = self.menu_items() {
             return if self.compact() {
@@ -881,13 +879,12 @@ impl Cards {
         };
         let right = self.config.ordered_right_cards();
         let count = right.len();
-        let rows = keyed_column(right.into_iter().enumerate().map(|(index, widget)| {
-            (
-                widget,
-                self.rail_button(widget, true, corners(index, count)),
-            )
-        }))
-        .spacing(drawer::ROW_STEP - drawer::ROW_HEIGHT);
+        let rows = keyed_column(
+            right.into_iter().enumerate().map(|(index, widget)| {
+                (widget, self.rail_button(widget, true, corners(index, count)))
+            }),
+            drawer::ROW_STEP - drawer::ROW_HEIGHT,
+        );
         let elsewhere = ELSEWHERE;
         let others = column::with_children(
             elsewhere
@@ -999,7 +996,7 @@ impl Cards {
                 top.into_iter().chain([
                     heading("Right column"),
                     gap(drawer::LABEL_GAP),
-                    rows.into(),
+                    rows,
                     gap(6.),
                     container(label(
                         if hidden {
@@ -1173,17 +1170,18 @@ impl Cards {
         if widgets.is_empty() {
             return text::body("").into();
         }
-        let cards = keyed_column(widgets.into_iter().map(|widget| {
-            let view = match widget {
-                Widget::Projects => self.projects_card(),
-                Widget::Devbox => self.devbox(),
-                Widget::Weather => self.weather_card(),
-                _ => unreachable!("Calendar and Clock live on the left; tools float"),
-            };
-            (widget, self.with_menu(widget, view))
-        }))
-        .spacing(drawer::CARD_GAP)
-        .width(Length::Fill);
+        let cards = keyed_column(
+            widgets.into_iter().map(|widget| {
+                let view = match widget {
+                    Widget::Projects => self.projects_card(),
+                    Widget::Devbox => self.devbox(),
+                    Widget::Weather => self.weather_card(),
+                    _ => unreachable!("Calendar and Clock live on the left; tools float"),
+                };
+                (widget, self.with_menu(widget, view))
+            }),
+            drawer::CARD_GAP,
+        );
         container(cards)
             .padding(crate::widget_style::shadow_margin(&self.config))
             .height(Length::Fill)

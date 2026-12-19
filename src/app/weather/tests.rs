@@ -233,18 +233,20 @@ fn fb06_weather_preserves_native_card_state_through_reordering() {
         [Widget::Devbox, Widget::Weather],
         [Widget::Weather, Widget::Devbox],
     ] {
-        let tree = cosmic::iced::widget::keyed_column(widgets.into_iter().map(|widget| {
-            (
-                widget,
-                if widget == Widget::Weather {
-                    p.view(Context::Live, [360., 180.])
-                } else {
-                    super::super::settings_devbox_preview(&config)
-                },
-            )
-        }))
-        .spacing(crate::drawer::CARD_GAP);
-        let pixels = native.render(tree.into(), &cosmic::Theme::dark());
+        let tree = crate::keyed_column::keyed_column(
+            widgets.into_iter().map(|widget| {
+                (
+                    widget,
+                    if widget == Widget::Weather {
+                        p.view(Context::Live, [360., 180.])
+                    } else {
+                        super::super::settings_devbox_preview(&config)
+                    },
+                )
+            }),
+            crate::drawer::CARD_GAP,
+        );
+        let pixels = native.render(tree, &cosmic::Theme::dark());
         assert!(pixels.chunks_exact(4).any(|pixel| pixel[3] > 0));
     }
 }

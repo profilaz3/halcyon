@@ -2826,12 +2826,14 @@ impl Cards {
         } else {
             self.widget_face(widget)
         };
-        let card = if self.interacting_tool == Some(self.stack_page(widget)) {
-            container(card).id("tool-controls").into()
+        // The scope must outlive keyboard mode so Escape can clear its ring.
+        let page = self.stack_page(widget);
+        let card = if page.is_tool() {
+            container(card).id(Self::tool_controls(page)).into()
         } else {
             card
         };
-        let card = self.with_menu(self.stack_page(widget), card);
+        let card = self.with_menu(page, card);
         // Matches the surface's shadow margin (see the layer surface sizes).
         let m = crate::widget_style::shadow_margin(&self.config);
         if m > 0. {

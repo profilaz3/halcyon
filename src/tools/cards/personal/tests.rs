@@ -128,15 +128,15 @@ fn personal_cards_empty_error_and_recovery_fit() {
 }
 
 #[test]
-fn mixer_keyboard_and_modified_wheel_adjust_only_the_aimed_channel() {
-    use cosmic::iced::keyboard::{self, key};
+fn mixer_tab_and_arrows_control_only_the_focused_channel_at_every_size() {
+    use cosmic::iced::{
+        advanced::widget::operation::focusable,
+        keyboard::{self, key},
+    };
+    use iced_accessibility::accesskit::Role;
     let mut config = Config::default();
-    let size = [440., 250.];
-    let mut ui = Native::new(Size::new(size[0], size[1]));
     let w = Widget::Mixer;
     let state = samples::readings(w, &mut config);
-    let render = || view(w, &config, size, &state);
-    let point = ui.bounds(render(), "mixer-Output-0-level").center();
     let key = keyboard::Key::Named(key::Named::ArrowUp);
     let up = Event::Keyboard(keyboard::Event::KeyPressed {
         modified_key: key.clone(),
@@ -150,19 +150,109 @@ fn mixer_keyboard_and_modified_wheel_adjust_only_the_aimed_channel() {
     let wheel = Event::Mouse(mouse::Event::WheelScrolled {
         delta: mouse::ScrollDelta::Lines { x: 0., y: -1. },
     });
-    assert!(ui.event(render(), wheel.clone(), point).0.is_empty());
-    let steps = ui.event(render(), up, point).0;
+    for (key, size) in [
+        ("compact", crate::layout::minimum_size(w)),
+        ("normal", super::super::size(w, &config)),
+        ("wide", [440., 250.]),
+    ] {
+        let mut ui = Native::new(Size::new(size[0], size[1]));
+        let render = || view(w, &config, size, &state);
+        let outputs = ui.bounds(render(), "mixer-Output-0-level");
+        let inputs = ui.bounds(render(), "mixer-Input-1-level");
+        let names = ui.a11y(render());
+        for label in ["Speakers volume", "Microphone volume"] {
+            assert!(
+                names
+                    .iter()
+                    .any(|(r, n, _)| *r == Role::Slider && n.as_deref() == Some(label)),
+                "{key} {label}: {names:?}"
+            );
+        }
+        // The pointer over a different slider must neither steal nor duplicate a step.
+        assert!(ui.event(render(), up.clone(), inputs.center()).0.is_empty());
+        for (aim, hover, kind, expected) in [
+            (outputs, inputs, mixer::Kind::Output, 65),
+            (inputs, outputs, mixer::Kind::Input, 39),
+        ] {
+            for _ in 0..ui.focus_stops(render()).len() {
+                ui.operate(render(), Box::new(focusable::focus_next()));
+                if ui
+                    .focused(render())
+                    .is_some_and(|r| r.contains(aim.center()))
+                {
+                    break;
+                }
+            }
+            assert!(
+                ui.focused(render())
+                    .is_some_and(|r| r.contains(aim.center())),
+                "{key} {kind:?}"
+            );
+            ui.capture(
+                render(),
+                &cosmic::Theme::dark(),
+                &format!("mixer-{key}-{kind:?}-focused"),
+            );
+            let steps = ui.event(render(), up.clone(), hover.center()).0;
+            assert!(
+                matches!(steps.as_slice(), [Action::AudioSlide(t, v)] if t.kind == kind && *v == expected),
+                "{key} {kind:?} had {} actions",
+                steps.len()
+            );
+        }
+        assert!(
+            ui.event(render(), wheel.clone(), outputs.center())
+                .0
+                .is_empty()
+        );
+        let _ = ui.event(
+            render(),
+            Event::Keyboard(keyboard::Event::ModifiersChanged(keyboard::Modifiers::CTRL)),
+            outputs.center(),
+        );
+        let steps = ui.event(render(), wheel.clone(), outputs.center()).0;
+        assert!(
+            matches!(steps.as_slice(),[Action::AudioSlide(t,63)] if t.kind==mixer::Kind::Output && t.index==0)
+        );
+    }
+}
+
+#[test]
+fn mixer_focus_follows_the_stream_across_reorder_and_drops_on_id_reuse() {
+    use cosmic::iced::advanced::widget::operation::focusable;
+    let mut config = Config::default();
+    let w = Widget::Mixer;
+    let mut state = samples::readings(w, &mut config);
+    let mut ui = Native::new(Size::new(360., 242.));
+    let render = |s: &State| view(w, &config, [360., 242.], s);
+    let id = "mixer-App-2-level";
+    let position = ui.bounds(render(&state), id).center();
+    for _ in 0..ui.focus_stops(render(&state)).len() {
+        ui.operate(render(&state), Box::new(focusable::focus_next()));
+        if ui
+            .focused(render(&state))
+            .is_some_and(|r| r.contains(position))
+        {
+            break;
+        }
+    }
     assert!(
-        matches!(steps.as_slice(),[Action::AudioSlide(t,65)] if t.kind==mixer::Kind::Output && t.index==0)
+        ui.focused(render(&state))
+            .is_some_and(|r| r.contains(position))
     );
-    let _ = ui.event(
-        render(),
-        Event::Keyboard(keyboard::Event::ModifiersChanged(keyboard::Modifiers::CTRL)),
-        point,
-    );
-    let steps = ui.event(render(), wheel, point).0;
+    state.audio.mix.as_mut().unwrap().channels.swap(2, 3);
+    let after = ui.bounds(render(&state), id).center();
+    assert_ne!(after, position);
     assert!(
-        matches!(steps.as_slice(),[Action::AudioSlide(t,63)] if t.kind==mixer::Kind::Output && t.index==0)
+        ui.focused(render(&state))
+            .is_some_and(|r| r.contains(after))
+    );
+    state.audio.mix.as_mut().unwrap().channels[3]
+        .target
+        .identity = "new stream".into();
+    assert!(
+        ui.focused(render(&state)).is_none(),
+        "never adjust a new stream with the old one's focus"
     );
 }
 

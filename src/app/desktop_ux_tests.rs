@@ -61,6 +61,22 @@ fn cards() -> Cards {
     cards
 }
 
+/// Dispatch the ready focus operations exactly as the compositor would,
+/// without waiting for a reply from a surface in a headless test.
+fn run_focus<'a>(native: &mut Native, task: Task<Message>, view: impl Fn() -> Element<'a, Message>) {
+    use cosmic::iced::futures::{FutureExt, StreamExt};
+    use cosmic::iced::runtime::Action;
+    let mut stream = cosmic::iced::runtime::task::into_stream(task).expect("focus task");
+    let mut reached = false;
+    while let Some(Some(action)) = stream.next().now_or_never() {
+        if let Action::Widget(operation) = action {
+            native.operate(view(), operation);
+            reached = true;
+        }
+    }
+    assert!(reached, "expected a scoped focus operation");
+}
+
 fn rail() -> Native {
     Native::new(Size::new(
         drawer::SIDEBAR_WIDTH as f32,
@@ -222,6 +238,25 @@ fn fb04_a_failed_save_explains_itself_and_try_again_finishes_it() {
         "details start hidden"
     );
     capture_rail(&cards, "fb04-damaged");
+    cards.sidebar.focus = Some(0);
+    for (modifiers, target) in [
+        (Modifiers::empty(), "notice-repair"),
+        (Modifiers::empty(), "notice-dismiss"),
+        (Modifiers::SHIFT, "notice-repair"),
+    ] {
+        let step = cards.update(Message::KeyInput(
+            cards.ids[2],
+            Key::Named(Named::Tab),
+            modifiers,
+        ));
+        run_focus(&mut native, step, || cards.control_rail());
+        let point = native.bounds(cards.control_rail(), target).center();
+        assert!(
+            native
+                .focused(cards.control_rail())
+                .is_some_and(|r| r.contains(point))
+        );
+    }
     let _ = cards.update(Message::NoticeDetails);
     assert!(!native.text_all(cards.control_rail(), &error).is_empty());
     let _ = cards.update(Message::NoticeDismiss);
@@ -1857,6 +1892,10 @@ fn keyboard_enters_focus_card_starts_timer_and_leaves_on_escape() {
         Modifiers::SHIFT,
     ));
     assert_eq!(cards.interacting_tool, Some(Widget::Focus));
+    assert!(
+        !cards.core.keyboard_nav(),
+        "only the scoped handler should move focus"
+    );
     assert!(!cards.sidebar.visible);
     let mut native = Native::new(Size::new(380., 300.));
     let mut actions = Vec::new();
@@ -1866,7 +1905,10 @@ fn keyboard_enters_focus_card_starts_timer_and_leaves_on_escape() {
     for _ in 0..=count {
         native.operate(
             cards.individual_widget(Widget::Focus),
-            Box::new(scoped("tool-controls".into(), focusable::focus_next())),
+            Box::new(scoped(
+                Cards::tool_controls(Widget::Focus),
+                focusable::focus_next(),
+            )),
         );
         let key = Key::Named(Named::Enter);
         let event = Event::Keyboard(keyboard::Event::KeyPressed {
@@ -1896,12 +1938,35 @@ fn keyboard_enters_focus_card_starts_timer_and_leaves_on_escape() {
     let _ = cards.update(start);
     assert!(cards.tools.focus.running());
     let id = cards.widget_id(Widget::Focus);
-    let _ = cards.update(Message::KeyInput(
+    let step = cards.update(Message::KeyInput(
+        id,
+        Key::Named(Named::Tab),
+        Modifiers::empty(),
+    ));
+    run_focus(&mut native, step, || cards.individual_widget(Widget::Focus));
+    assert!(
+        native
+            .focused(cards.individual_widget(Widget::Focus))
+            .is_some()
+    );
+    let escape = cards.update(Message::KeyInput(
         id,
         Key::Named(Named::Escape),
         Modifiers::empty(),
     ));
+    run_focus(&mut native, escape, || {
+        cards.individual_widget(Widget::Focus)
+    });
+    assert!(
+        native
+            .focused(cards.individual_widget(Widget::Focus))
+            .is_none()
+    );
     assert!(cards.interacting_tool.is_none());
+    assert!(
+        cards.core.keyboard_nav(),
+        "Escape releases scoped navigation"
+    );
 }
 
 #[test]

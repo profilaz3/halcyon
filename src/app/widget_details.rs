@@ -25,19 +25,11 @@ impl Cards {
         key: cosmic::iced::keyboard::Key,
         shift: bool,
     ) -> Task<Message> {
-        use cosmic::iced::advanced::widget::operation::{focusable, scoped};
         use cosmic::iced::keyboard::{Key, key::Named};
         match key {
             Key::Named(Named::Escape) if self.calendar_details.take().is_some() => Task::none(),
             Key::Named(Named::Escape) => self.update(Message::CloseReading),
-            Key::Named(Named::Tab) if shift => cosmic::iced::runtime::task::widget(scoped(
-                "reading-controls".into(),
-                focusable::focus_previous(),
-            )),
-            Key::Named(Named::Tab) => cosmic::iced::runtime::task::widget(scoped(
-                "reading-controls".into(),
-                focusable::focus_next(),
-            )),
+            Key::Named(Named::Tab) => Self::step_controls("reading-controls".into(), shift),
             _ => Task::none(),
         }
     }

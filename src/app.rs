@@ -1145,6 +1145,17 @@ impl cosmic::Application for Cards {
             task
         };
         self.updating = false;
+        // Our surfaces scope Tab to the active controls. The framework's
+        // global Tab handler would advance a second time or focus a hidden
+        // card. Leave it available for an independently opened note editor.
+        self.core.set_keyboard_nav(
+            self.interacting_tool.is_none()
+                && self.sidebar.focus.is_none()
+                && !self.layout_editor.active
+                && self.peek.is_none()
+                && self.reading_window.is_none()
+                && self.menu.is_none(),
+        );
         self.after_layout_change(placement);
         if input {
             self.restart.at = None;
@@ -2074,14 +2085,7 @@ impl Cards {
                             Some(at) => self.update(Message::PeekPage(at)),
                             None => Task::none(),
                         },
-                        Key::Named(Named::Tab) => {
-                            use cosmic::iced::advanced::widget::operation::{focusable, scoped};
-                            if modifiers.shift() {
-                                cosmic::iced::runtime::task::widget(scoped("peek-controls".into(), focusable::focus_previous()))
-                            } else {
-                                cosmic::iced::runtime::task::widget(scoped("peek-controls".into(), focusable::focus_next()))
-                            }
-                        }
+                        Key::Named(Named::Tab) => Self::step_controls("peek-controls".into(), modifiers.shift()),
                         _ => Task::none(),
                     };
                 }
@@ -2096,16 +2100,15 @@ impl Cards {
                 {
                     return self.stack_action(self.stack_page(owner), action);
                 }
-                if self.interacting_tool.is_some_and(|widget| self.surface_of(widget) == id) {
+                if let Some(widget) = self.interacting_tool.filter(|&w| self.surface_of(w) == id) {
                     use cosmic::iced::keyboard::{Key, key::Named};
                     return match key {
                         Key::Named(Named::Escape) => self.leave_tool(),
-                        Key::Named(Named::Tab) => Self::move_tool_focus(modifiers.shift()),
+                        Key::Named(Named::Tab) => Self::step_controls(Self::tool_controls(widget), modifiers.shift()),
                         _ => Task::none(),
                     };
                 }
                 if self.menu.is_some_and(|(menu, _)| menu == id) {
-                    use cosmic::iced::advanced::widget::operation::{focusable, scoped};
                     use cosmic::iced::keyboard::{Key, key::Named};
                     let back = match key {
                         Key::Named(Named::Escape) => return self.close_widget_menu(),
@@ -2114,12 +2117,7 @@ impl Cards {
                         Key::Named(Named::ArrowDown) if !self.finish_menu.open => false,
                         _ => return Task::none(),
                     };
-                    let scope = finish_menu::SCOPE.into();
-                    return if back {
-                        cosmic::iced::runtime::task::widget(scoped(scope, focusable::focus_previous()))
-                    } else {
-                        cosmic::iced::runtime::task::widget(scoped(scope, focusable::focus_next()))
-                    };
+                    return Self::step_controls(finish_menu::SCOPE.into(), back);
                 }
                 match drawer::DrawerKey::from_key(&key, modifiers) {
                     Some(key) if id == self.ids[2] => self.drawer_key(key),
