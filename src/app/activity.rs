@@ -47,6 +47,10 @@ impl Cards {
         let playing = self
             .current_player()
             .filter(|_| self.config.activity_island.media);
+        let local_track = playing
+            .filter(|_| !self.activity.quiet)
+            .and_then(|p| p.media_url.as_deref())
+            .and_then(bridge::lyrics::LocalTrack::from_uri);
         let music = playing.map(|p| bridge::Music {
             key: music_key(p),
             title: short(&p.title),
@@ -180,6 +184,10 @@ impl Cards {
             music_seek: playing.is_some_and(|p| p.seek_request(0.).is_some()),
             music_tint: art.and_then(|(_, tint, _)| *tint),
             music_art: art.and_then(|(_, _, thumb)| thumb.clone()),
+            music_album: playing.map(|p| short(&p.album)).unwrap_or_default(),
+            music_levels: playing.is_some() && self.visualizer_available() && !self.activity.quiet,
+            music_local: local_track.is_some(),
+            local_track,
             messages: (self.config.activity_island.messages && self.activity.clients > 0)
                 .then(|| {
                     crate::activity_island::messages::project(
@@ -259,6 +267,7 @@ impl Cards {
     pub(super) fn activity_message(&mut self, event: Event) -> Task<Message> {
         match event {
             Event::RefreshCalendar => {}
+            Event::PlayerVisibility => return self.sync_spectrum(),
             // Expiry is a timer command like any other: it saves and chimes.
             Event::TimerDue => self.timer_command(None),
             Event::Settled => {
@@ -466,8 +475,8 @@ fn rule_failure(
 /// the cards.
 fn music_key(p: &music::Player) -> String {
     key(&format!(
-        "{:?}:{:?}:{:?}:{}",
-        p.bus, p.owner, p.track_id, p.title
+        "{:?}:{:?}:{:?}:{:?}:{}",
+        p.bus, p.owner, p.track_id, p.media_url, p.title
     ))
 }
 /// A Focus command's session key and the desktop card action it stands

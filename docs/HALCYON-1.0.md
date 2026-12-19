@@ -60,13 +60,15 @@ widgets or require anyone to install a Halcyon integration for progress.
 | 19 | **Assisted widget design**. Investigate Linux widget creators. Let installed coding assistants propose a bounded native widget, preview it, refine it and use the normal save path. No generated programs. | Local checks passed |
 | 20 | **Adaptive Glass**. Let a card respond to the part of its wallpaper underneath it. Keep labels readable when dragging, resizing or changing pictures. | Local checks passed |
 | 21 | **Visual editor**. Preview the actual arrangement, adjust card appearance, compare with the original and save or discard deliberately. Keep individual overrides and reusable looks. | Local checks passed |
-| 22 | **Activity Island**. Act on completed downloads and screenshots, work with files in Shelf, join and manage calls, and expand music with artwork, progress and local lyrics. Preserve privacy and the original files. | In progress |
-| 23 | **Motion**. Coordinate transitions across widgets, Settings and Islands. Use bounded curves, continuous reversals and immediate input. Avoid springs and overshoot. Respect reduced motion. | Planned |
+| 22 | **Activity Island**. Act on completed downloads and screenshots, work with files in Shelf, join and manage calls, and expand music with artwork, progress and local lyrics. Preserve privacy and the original files. | Local checks passed |
+| 23 | **Motion**. Coordinate transitions across widgets, Settings and Islands. Use bounded curves, continuous reversals and immediate input. Avoid springs and overshoot. Respect reduced motion. | In progress |
 
 <details>
 <summary>Feature decisions, test evidence and space recovered</summary>
 
 ## Decisions and evidence
+
+- **22, expanded playback.** A private MPRIS player with a local track, cover and matching LRC file showed artwork, live bars and timed text. With two isolated PipeWire sinks, seeking reached 128 seconds and changing output returned to the same song and lines. The panel used one monitor while playing and none when paused, collapsed or choosing an output. Local lyrics read only on request. Streaming lyrics are unavailable. The combined motion and playback run passed 95 checks, plus the separate private audio checks.
 
 - **21, comparison.** In a maximized 1280 × 860 Settings window, selected Quick Launch, changed Smoked Glass blur to 22 px and held Compare. The card pixels changed during the hold and returned exactly to the draft on release or on leaving the button. Wallpaper matching, Cards, Type and review left the desktop configuration unchanged.
 

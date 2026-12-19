@@ -2546,6 +2546,7 @@ impl Cards {
                 } else {
                     [0.; crate::tools::visualizer::BINS]
                 };
+                self.activity.audio(&self.tools.audio_bins);
                 Task::none()
             }
             Message::MusicFeed(feed) => {

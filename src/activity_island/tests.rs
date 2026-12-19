@@ -6139,3 +6139,67 @@ fn the_expanded_island_surfaces_other_activities_without_leaking_meeting_titles(
 
 mod file_shelf;
 mod live_activities;
+
+#[test]
+fn player_expands_in_place_with_lyrics_transport_and_no_stale_requests() {
+    use bridge::media::{BARS, Reply};
+    let (mut a, mut rx) = listening();
+    timed(&mut a, 67_000);
+    a.snapshot.quiet = Some(false);
+    a.snapshot.music_levels = true;
+    a.snapshot.music_local = true;
+    a.snapshot.music_album = "Solstice".into();
+    a.snapshot.music.as_mut().unwrap().artist = "Aura".into();
+    a.snapshot.preferences.style = preferences::IslandStyle::Dark;
+    a.snapshot.reduced_motion = false;
+    a.snapshot.music_source = Some("player".into());
+    artwork(&mut a);
+    a.display = Some((1024,768));
+    a.popup = Some(window::Id::unique());
+    a.held = true;
+    a.capture_source();
+    let mut ui = regrow(&mut a);
+    let action = click(&mut ui,&a,"activity-expand-player");
+    ui.capture(a.capsule(true),&cosmic::Theme::dark(),"island-music");
+    let _ = a.update(action.into_iter().next().unwrap());
+    assert!(matches!(rx.try_recv(),Ok(Command::InspectTrack{key:Some(k),lyrics_at:None}) if k=="track-1"));
+    let mut ui = regrow(&mut a);
+    assert!(a.in_player());
+    for id in ["activity-previous","activity-pause","activity-next","activity-outputs","activity-artwork","player-lyrics"] {
+        let rect=ui.bounds(a.capsule(true),id);
+        assert!(rect.width>=30. && rect.y+rect.height<=a.popup_height() && rect.x+rect.width<=a.popup_width(),"{id} {rect:?}");
+    }
+    assert!(ui.duplicate_ids(a.capsule(true)).is_empty());
+    let _=a.update(Message::Backend(ClientEvent::Player(Reply::Levels{
+        key:"track-1".into(),bars:std::array::from_fn::<_,BARS,_>(|i|((i*41+65)%245) as u8)
+    })));
+    let action=click(&mut ui,&a,"player-lyrics");
+    let _=a.update(action.into_iter().next().unwrap());
+    assert!(matches!(rx.try_recv(),Ok(Command::InspectTrack{lyrics_at:Some(at),..}) if at>=67_000));
+    let _=a.update(Message::Backend(ClientEvent::Player(Reply::Lyrics{
+        key:"track-1".into(),
+        lines:Some(bridge::lyrics::Excerpt{from_ms:60_000,to_ms:69_000,line:"Last light on the water".into(),next:"We follow the shore home".into()})
+    })));
+    let mut ui = regrow(&mut a);
+    let words=ui.all_text(a.capsule(true));
+    assert!(words.iter().any(|s|s=="Last light on the water"),"{words:?}");
+    ui.capture(a.capsule(true),&cosmic::Theme::dark(),"island-player");
+    assert!(rx.try_recv().is_err());
+    let _=a.update(Message::Key(keyboard::Key::Named(keyboard::key::Named::ArrowRight)));
+    assert!(matches!(rx.try_recv(),Ok(Command::Seek{position_ms,..}) if position_ms>=72_000));
+    assert!(matches!(rx.try_recv(),Ok(Command::InspectTrack{lyrics_at:Some(at),..}) if at>=72_000));
+    let _=a.update(Message::Live(live::Msg::Outputs));
+    assert_eq!(a.ui.view, live::View::Outputs);
+    assert!(matches!(rx.try_recv(),Ok(Command::InspectTrack{key:None,..})));
+    let _=a.update(Message::Live(live::Msg::Back));
+    assert!(a.in_player());
+    assert!(matches!(rx.try_recv(),Ok(Command::InspectTrack{lyrics_at:Some(at),..}) if at>=72_000));
+    let _=a.update(Message::Live(live::Msg::Back));
+    assert!(matches!(rx.try_recv(),Ok(Command::InspectTrack{key:None,..})));
+    assert!(!a.in_player());
+    let _=a.update(Message::Live(live::Msg::Player("invalid".into())));
+    assert!(!a.in_player() && rx.try_recv().is_err());
+    a.snapshot.quiet=Some(true);
+    let _=a.update(Message::Live(live::Msg::Player("track-1".into())));
+    assert!(!a.in_player() && rx.try_recv().is_err());
+}

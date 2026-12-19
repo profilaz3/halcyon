@@ -698,8 +698,9 @@ impl Application for Applet {
         } else {
             task
         };
+        let sync = self.sync_player();
         self.arm_restart(Instant::now());
-        task
+        Task::batch([task, sync])
     }
     fn view(&self) -> Element<'_, Message> {
         if !self.active {
@@ -973,6 +974,7 @@ impl Applet {
                 }
             }
             Message::Backend(event) => match event {
+                ClientEvent::Player(reply) => self.receive_player(reply),
                 ClientEvent::Connected(tx) => {
                     self.commands = Some(tx);
                     self.problem = None;
@@ -1801,6 +1803,9 @@ impl Applet {
         if self.in_meeting() {
             return Some(Duration::from_secs(1));
         }
+        if self.in_player() {
+            return self.player_clock();
+        }
         if !self.showing_activity_card() {
             return None;
         }
@@ -2605,12 +2610,12 @@ impl Applet {
         reveal: f32,
         key: &str,
     ) -> Element<'a, Message> {
-        const SIZE: f32 = surface::ART;
+        let size = if self.in_player() { 86. } else { surface::ART };
         // The disc carries its own soft edge, so it is drawn unclipped.
         let content: Element<'a, Message> = match &self.art {
             Some((_, handle)) => widget::image(handle.clone())
-                .width(SIZE)
-                .height(SIZE)
+                .width(size)
+                .height(size)
                 .content_fit(cosmic::iced::ContentFit::Fill)
                 .opacity(reveal)
                 .into(),
@@ -2619,7 +2624,7 @@ impl Applet {
                 widget::container(
                     widget::icon::from_name(Kind::Music.icon())
                         .symbolic(true)
-                        .size(18)
+                        .size(if self.in_player() { 34 } else { 18 })
                         .icon()
                         .class(cosmic::theme::Svg::custom(move |_| {
                             cosmic::iced::widget::svg::Style {
@@ -2627,15 +2632,15 @@ impl Applet {
                             }
                         })),
                 )
-                .width(SIZE)
-                .height(SIZE)
+                .width(size)
+                .height(size)
                 .align_x(cosmic::iced::Alignment::Center)
                 .align_y(cosmic::iced::Alignment::Center)
                 .class(cosmic::theme::Container::custom(move |_| {
                     cosmic::widget::container::Style {
                         background: Some(fill.into()),
                         border: cosmic::iced::Border {
-                            radius: (SIZE / 2.).into(),
+                            radius: (size / 2.).into(),
                             ..Default::default()
                         },
                         ..Default::default()
@@ -2648,8 +2653,8 @@ impl Applet {
             palette,
             widget::button::custom(content)
                 .id("activity-artwork".into())
-                .width(SIZE)
-                .height(SIZE)
+                .width(size)
+                .height(size)
                 .padding(0)
                 .class(capsule_button(palette, tint, reveal, Role::Identity))
                 .on_press(Message::Control(Command::Raise { key: key.to_owned() })),
@@ -2956,6 +2961,7 @@ impl Applet {
                         .width(Length::Fill)
                         .spacing(0)
                         .push(pin)
+                        .push_maybe(self.player_button(palette, tint, reveal))
                         .push(widget::Space::new().width(Length::Fill))
                         .push(transport(
                             "media-skip-backward-symbolic",
@@ -2989,6 +2995,7 @@ impl Applet {
                             Command::Next { key: key() },
                         ))
                         .push(widget::Space::new().width(Length::Fill))
+                        .push_maybe(self.show_player_button().then(|| widget::Space::new().width(40.)))
                         .push(self.outputs_button(palette, tint, reveal));
                 }
                 None => {
@@ -3726,7 +3733,7 @@ impl Applet {
         let position = (self.kind == Kind::Music)
             .then(|| self.music_progress())
             .flatten();
-        let scrubber = live
+        let scrubber = (live && !panel)
             .then(|| self.scrubber(palette, accent, reveal))
             .flatten();
         let tight =

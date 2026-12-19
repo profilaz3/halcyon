@@ -422,7 +422,7 @@ impl Cards {
     }
 
     fn music_art_task(&mut self) -> Task<Message> {
-        if !self.config.music_artwork() || self.tools.art_loading.is_some() {
+        if self.tools.art_loading.is_some() {
             return Task::none();
         }
         let Some((url, reach)) = self
@@ -431,11 +431,14 @@ impl Cards {
         else {
             return Task::none();
         };
-        // For the island alone, only a picture already on this computer is
-        // cheap enough to read for its tint.
-        if self.activity.clients > 0
-            && !self.provider_visible(Widget::Music)
-            && !url.starts_with("file://")
+        // The circle replaces artwork on the desktop card only. The Island
+        // can still use a local picture, never requesting extra network art.
+        let island_art = self.activity.clients > 0
+            && self.config.activity_island.media
+            && self.config.music.show_artwork
+            && url.starts_with("file://");
+        if !island_art && (!self.config.music_artwork()
+            || (self.activity.clients > 0 && !self.provider_visible(Widget::Music)))
         {
             return Task::none();
         }

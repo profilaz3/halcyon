@@ -5,6 +5,7 @@
 //! readable on whichever surface the island has.
 mod jobs;
 pub(super) mod meeting;
+mod player;
 use super::*;
 use cosmic::iced::advanced::{Layout, Renderer as _, Widget, layout, renderer, widget::Tree};
 use cosmic::iced::{Border, Rectangle, Size, mouse};
@@ -32,6 +33,7 @@ pub(super) enum View {
     /// Every task, including short-lived results.
     Jobs,
     Meeting,
+    Player,
 }
 /// Where the scrubber was put, until the player reports it.
 #[derive(Clone, Debug, PartialEq)]
@@ -44,10 +46,13 @@ pub(super) struct Hold {
 pub(super) struct Ui {
     pub view: View,
     pub meeting: meeting::Session,
+    pub player: player::Details,
     /// The picker's custom length, in minutes.
     pub minutes: i64,
     pub sinks: Vec<outputs::Sink>,
     pub sinks_loading: bool,
+    /// Returning from sound settings restores expansion only for this song.
+    output_player: Option<(String, bool)>,
     pub seek: Option<Hold>,
     pub jobs: transfers::Tracker,
     /// The task first shown on this visit owns its controls until navigation.
@@ -58,9 +63,11 @@ impl Default for Ui {
         Self {
             view: View::Card,
             meeting: meeting::Session::default(),
+            player: player::Details::default(),
             minutes: 15,
             sinks: Vec::new(),
             sinks_loading: false,
+            output_player: None,
             seek: None,
             jobs: transfers::Tracker::default(),
             job: None,
@@ -70,6 +77,8 @@ impl Default for Ui {
 #[derive(Debug, Clone)]
 pub enum Msg {
     Meeting(meeting::Action),
+    Player(String),
+    Lyrics(String),
     TimerPicker,
     /// Start a timer of this many minutes.
     TimerStart(i64),
@@ -443,6 +452,7 @@ impl Applet {
             View::Outputs => Some("Output".into()),
             View::Jobs => Some("Live activities".into()),
             View::Meeting => Some("Meeting".into()),
+            View::Player => Some("Now playing".into()),
             View::Card if self.kind == Kind::Messages => Some(self.messages_heading(self.frame().attached)),
             View::Card if self.kind == Kind::Devices && self.devices.card => Some("Devices".into()),
             // The ring holds the time, so the title says what it is.
@@ -455,7 +465,7 @@ impl Applet {
     }
     /// Position and duration of the Music scrubber currently on screen.
     pub(super) fn scrub_position(&self) -> Option<(i64, i64)> {
-        if self.kind == Kind::Music && self.showing_activity_card() && self.snapshot.music_seek {
+        if self.kind == Kind::Music && (self.showing_activity_card() || self.in_player()) && self.snapshot.music_seek {
             self.music_progress()
         } else {
             None
@@ -493,6 +503,7 @@ impl Applet {
             View::Picker => PICKER_EXTRA,
             View::Jobs => self.jobs_extra(),
             View::Meeting => meeting::EXTRA,
+            View::Player => self.player_extra(),
             View::Outputs => {
                 // Room for a few while the list loads, so it seldom regrows.
                 let rows = self.ui.sinks.len().max(3) as f32;
@@ -815,6 +826,7 @@ impl Applet {
             View::Outputs => self.outputs_view(palette, accent, reveal),
             View::Jobs => self.jobs_view(palette, reveal),
             View::Meeting => self.meeting_view(palette, accent, reveal),
+            View::Player => self.player_view(palette, accent, reveal),
             View::Card if self.kind == Kind::Messages => self.messages_view(palette, accent, reveal),
             View::Card if self.kind == Kind::Devices => self.devices_view(palette, accent, reveal),
             View::Card if self.kind == Kind::Focus => self.focus_view(palette, accent, reveal),
@@ -1327,6 +1339,8 @@ impl Applet {
         let now_ms = chrono::Utc::now().timestamp_millis();
         match msg {
             Msg::Meeting(action) => self.meeting_update(action, now),
+            Msg::Player(key) => self.open_player(key, now),
+            Msg::Lyrics(key) => self.toggle_lyrics(key),
             Msg::TimerPicker => {
                 self.ui.view = View::Picker;
                 self.regrow(now)
@@ -1374,9 +1388,9 @@ impl Applet {
             }
             Msg::Outputs => {
                 if self.ui.view == View::Outputs {
-                    self.ui.view = View::Card;
-                    return Task::none();
+                    return self.live_update(Msg::Back, now);
                 }
+                self.remember_player();
                 self.ui.view = View::Outputs;
                 self.ui.sinks_loading = true;
                 let grow = self.regrow(now);
@@ -1397,11 +1411,15 @@ impl Applet {
                 Task::none()
             }
             Msg::OutputPick(sink) => {
+                if self.ui.view != View::Outputs || !self.ui.sinks.contains(&sink) {
+                    return Task::none();
+                }
                 for s in &mut self.ui.sinks {
                     s.default = s.name == sink.name;
                 }
-                // Back to the card: the choice is made.
-                self.ui.view = View::Card;
+                if !self.restore_player() {
+                    self.ui.view = View::Card;
+                }
                 cosmic::task::future(async move {
                     Message::Live(Msg::OutputsLoaded(outputs::select(sink).await))
                 })
@@ -1479,6 +1497,9 @@ impl Applet {
             Msg::TransferDismiss(target) => self.transfer_dismiss(target),
             Msg::TransferDetails(target) => self.transfer_details(target),
             Msg::Back => {
+                if self.restore_player() {
+                    return self.resize_popup();
+                }
                 self.ui.view = View::Card;
                 self.back_from_detail()
             }
