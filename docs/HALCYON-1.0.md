@@ -68,6 +68,11 @@ widgets or require anyone to install a Halcyon integration for progress.
 
 ## Decisions and evidence
 
+- **18, first click.** Request keyboard focus on the initial Scratchpad
+  press. A fresh COSMIC session accepted typing from the first click,
+  copied the note to a second Wayland client, cleared it, and returned
+  a pasted PNG byte for byte. Removed 955 MiB of superseded test binaries.
+
 - **16–18, desktop tools.** 112 focused checks covered native rendering at
   three sizes, settings, data visibility, stacks, input, late results,
   private data and export boundaries. A disposable COSMIC session confirmed

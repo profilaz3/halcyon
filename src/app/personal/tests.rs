@@ -263,6 +263,11 @@ fn scratchpad_only_keeps_explicit_items_and_discards_late_transfers() {
     app.screen_size = [1200., 800.];
     app.sync_personal();
     let id = app.tools.personal.session(Widget::Scratchpad).unwrap();
+    assert_eq!(
+        app.widget_keyboard(Widget::Scratchpad),
+        KeyboardInteractivity::OnDemand,
+        "COSMIC needs to assign focus on the initial pointer press"
+    );
     let click = |op| Event::Click(Action::Pad(op));
     let data = |generation| {
         Event::PadClip(

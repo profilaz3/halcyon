@@ -119,7 +119,9 @@ impl StackPlayback {
 
 impl Cards {
     pub(in crate::app) fn widget_keyboard(&self, widget: Widget) -> KeyboardInteractivity {
-        if self.stack_for(widget).is_some() {
+        // COSMIC chooses the target on pointer-down. A mode change on release
+        // would show a caret but leave the first keystrokes in the previous app.
+        if widget == Widget::Scratchpad || self.stack_for(widget).is_some() {
             KeyboardInteractivity::OnDemand
         } else {
             KeyboardInteractivity::None
