@@ -162,13 +162,6 @@ impl Settings {
             other.into(),
         ])
         .spacing(2);
-        let lead = if restored {
-            "Edit your choices now or come back later."
-        } else if resumed {
-            "Pick up where you left off."
-        } else {
-            "Try a new look or keep your desktop and choose a few widgets."
-        };
         let (title, size) = if restored {
             (
                 "Your desktop is back as it was",
@@ -177,16 +170,24 @@ impl Settings {
         } else {
             ("Halcyon", if compact { 52 } else { 68 })
         };
-        let note = if restored {
+        let details = if restored {
             let name = self
                 .profiles
                 .presets()
                 .iter()
                 .find(|p| Some(p.id) == wizard.look)
                 .map_or("My current desktop", |p| p.profile.name.as_str());
-            format!("Saved choice · {name}")
+            Some((
+                "Edit your choices now or come back later.",
+                format!("Saved choice · {name}"),
+            ))
+        } else if resumed {
+            Some((
+                "Pick up where you left off.",
+                "Preview before applying.".to_owned(),
+            ))
         } else {
-            "Preview before applying.".to_owned()
+            None
         };
         let mark: Option<Element<'_, Message>> = (!restored && height >= 406.).then(|| {
             container(super::super::surfaces::brand_mark(if compact {
@@ -217,25 +218,26 @@ impl Settings {
                     .line_height(if restored { 1.15 } else { 1.05 })
                     .class(cosmic::theme::Text::Color(Color::WHITE))
                     .into(),
-                cosmic::widget::space().height(16.).into(),
-                ink(
+            ])
+            .push_maybe(details.as_ref().map(|(lead, _)| {
+                container(ink(
                     lead,
                     if compact { 16. } else { 18. },
                     Color::from_rgb8(237, 231, 255),
-                ),
-                cosmic::widget::space()
-                    .height(if compact { 14. } else { 28. })
-                    .into(),
-                actions.into(),
-                cosmic::widget::space()
-                    .height(if compact { 3. } else { 10. })
-                    .into(),
-                text::body(note)
-                    .size(13.)
-                    .line_height(1.35)
-                    .class(cosmic::theme::Text::Color(Color::from_rgb8(195, 188, 222)))
-                    .into(),
-            ])
+                ))
+                .padding([16, 0, 0, 0])
+            }))
+            .push(cosmic::widget::space().height(if compact { 14. } else { 28. }))
+            .push(actions)
+            .push_maybe(details.map(|(_, note)| {
+                container(
+                    text::body(note)
+                        .size(13.)
+                        .line_height(1.35)
+                        .class(cosmic::theme::Text::Color(Color::from_rgb8(195, 188, 222))),
+                )
+                .padding([if compact { 3 } else { 10 }, 0, 0, 0])
+            }))
             .width((width * 0.45 - inset as f32).clamp(302., 390.));
         let front = container(copy)
             .width(Length::Fill)

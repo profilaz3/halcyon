@@ -710,13 +710,17 @@ fn finishing_keeps_the_look_and_skip_leaves_the_desktop_alone() {
     );
     let size = Size::new(1020., 760.);
     let (mut app, mut native) = open(size);
-    // FIRST-12: the welcome says what Halcyon is. FIRST-11: and leaving
-    // uses the same words as every other step.
-    native.text_bounds(
-        app.settings_view(),
-        "Try a new look or keep your desktop and choose a few widgets.",
+    assert_eq!(
+        native.all_text(app.settings_view()),
+        [
+            "Welcome to",
+            "Halcyon",
+            "Browse themes",
+            "Keep my desktop",
+            "Set up later",
+        ],
+        "First launch should show only the greeting and the setup actions"
     );
-    native.text_bounds(app.settings_view(), "Set up later");
     check_setup_actions(
         &app,
         &mut native,

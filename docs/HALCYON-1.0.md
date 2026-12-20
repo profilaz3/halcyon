@@ -97,8 +97,9 @@ Use the [release notes](releases/0.9.5.md) as a draft until those pass.
 
 **Welcome and privacy follow-up**
 
-- The [welcome screen](screenshots/095/welcome.png) uses the purple
-  wallpaper. Setup and Privacy show **Help improve Halcyon** with
+- The [welcome screen](screenshots/095/welcome.png) shows only
+  **Welcome to Halcyon** and the three setup actions over the purple wallpaper.
+  Setup and Privacy show **Help improve Halcyon** with
   **Share usage data** beneath it. The information button explains the
   report. The catalog now names the current reporting service.
 - Fixed clipped review text and a false placement warning on a crowded
@@ -110,6 +111,9 @@ Use the [release notes](releases/0.9.5.md) as a draft until those pass.
 - Cleanup recovered 6.21 GiB, bringing free space back to 34.43 GiB from
   28.22 GiB after testing. Kept the local3 review package, its evidence and
   the shared Cargo dependencies. The running install remains on 0.9.0.
+- The local4 package matched the updated screenshot and passed both
+  AT-SPI runs. Recheck the intermittent debug repaint delay before release.
+  Removing temporary builds recovered 9.69 GiB and left 34.35 GiB free.
 
 **Earlier candidate**
 
