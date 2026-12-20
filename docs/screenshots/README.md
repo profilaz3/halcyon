@@ -36,7 +36,7 @@ These are the covers from Settings. Select one to see the theme running on COSMI
 
 ## First launch
 
-1. Open **Halcyon** and choose [**Browse themes**](090/welcome.png). Pick a theme to preview it.
+1. Open **Halcyon** and choose [**Browse themes**](095/welcome.png). Pick a theme to preview it.
 2. Choose **Keep my layout** for colors and wallpaper, or **Match cover** for the suggested widgets, dock and panel too. Adjust the bars and [choose your widgets](090/widgets.png) in the next steps.
 3. Review the changes before applying. Later, use **Home → Try a look** to compare themes again.
 
@@ -52,7 +52,7 @@ Keep the standard panel or [switch to Islands](090/staged.png) at the end of set
 
 Music appears when a compatible player [loads a track](studio/halcyon.png). [See Treeline with Files open](presets/treeline-files.png).
 
-*We captured setup and both desktops at 1280 × 800 on a fresh Pop!_OS 26.04 live session with Halcyon 0.9.0. The standard panel is shown after switching back.*
+*The welcome screen shows Halcyon 0.9.5 on Pop!_OS 24.04. We captured the other setup steps and both desktops with 0.9.0 on a fresh Pop!_OS 26.04 live session. All captures are 1280 × 800. The standard panel is shown after switching back.*
 
 ## More examples
 

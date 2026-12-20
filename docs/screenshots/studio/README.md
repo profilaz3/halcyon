@@ -30,9 +30,9 @@ The cards stack at the right edge. Short desktops use two rows if the stack woul
 
 ### Set it up on first launch
 
-From the [welcome screen](../090/welcome.png), choose **Browse themes → Halcyon → Match cover**. Adjust the bars and widgets in the next steps. Music appears once a track is loaded.
+From the [welcome screen](../095/welcome.png), choose **Browse themes → Halcyon → Match cover**. Adjust the bars and widgets in the next steps. Music appears once a track is loaded.
 
-[Earlier welcome](halcyon-welcome.png) · [Earlier widget selection](halcyon-setup.png)
+[0.9.0 welcome](../090/welcome.png) · [Earlier welcome](halcyon-welcome.png) · [Earlier widget selection](halcyon-setup.png)
 
 ## Try one with your layout
 

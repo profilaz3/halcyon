@@ -6721,7 +6721,12 @@ impl Settings {
         let store = crate::desktop::DesktopStore::from_env().ok();
         let edit_city = matches!(message, wizard::Message::Show(wizard::Step::Weather));
         let city_visible = wizard.shows_city_search();
+        let step = wizard.step;
         let outcome = wizard.update(message, store.as_ref(), &self.config);
+        // Returning to Review should show the updated desktop preview.
+        if step != wizard.step {
+            self.help_open = None;
+        }
         let show_city = wizard.shows_city_search();
         let focus = focus_after
             .then(|| wizard.widgets.focused.clone())

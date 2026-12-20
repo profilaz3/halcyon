@@ -3,6 +3,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location('install', Path(__file__).with_name('install.py'))
@@ -38,6 +39,27 @@ class InstallTests(unittest.TestCase):
 
     def install(self, **options):
         return installer.install(self.binary, self.home, run=self.runner, **options)
+
+    def test_installed_catalog_starts_with_the_welcome_screen(self):
+        self.install()
+        path = self.home / '.local/share/metainfo' / f'{APP_ID}.metainfo.xml'
+        catalog = ET.parse(path)
+        shots = catalog.findall('./screenshots/screenshot')
+        self.assertEqual([i for i, shot in enumerate(shots) if shot.get('type') == 'default'], [0])
+        self.assertTrue(shots[0].findtext('image').endswith('/welcome.png'))
+        # appstreamcli --no-net cannot tell if a referenced screenshot is missing.
+        prefix = 'https://raw.githubusercontent.com/profilaz3/halcyon/main/'
+        for shot in shots:
+            source = shot.findtext('image')
+            self.assertTrue(source.startswith(prefix), source)
+            self.assertTrue((installer.SOURCE / source.removeprefix(prefix)).is_file(), source)
+
+    def test_catalog_identifies_the_usage_switch_and_current_collector(self):
+        self.install()
+        path = self.home / '.local/share/metainfo' / f'{APP_ID}.metainfo.xml'
+        description = ' '.join(ET.parse(path).find('description').itertext())
+        self.assertIn('Help improve Halcyon', description)
+        self.assertIn('Cloudflare', description)
 
     def test_noop_install_does_not_restart_an_active_service(self):
         self.install()

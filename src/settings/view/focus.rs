@@ -10,11 +10,13 @@ pub(in crate::settings) struct Toggler<'a> {
     toggler: cosmic::widget::Toggler<'a, Message>,
     value: bool,
     name: Option<String>,
+    description: Option<&'a str>,
 }
 pub(in crate::settings) fn toggler<'a>(value: bool) -> Toggler<'a> {
     Toggler {
         toggler: cosmic::widget::toggler(value),
         name: None,
+        description: None,
         value,
     }
 }
@@ -23,6 +25,12 @@ impl<'a> Toggler<'a> {
     pub(in crate::settings) fn name(self, name: impl Into<String>) -> Self {
         Self {
             name: Some(name.into()),
+            ..self
+        }
+    }
+    pub(in crate::settings) fn description(self, description: &'a str) -> Self {
+        Self {
+            description: Some(description),
             ..self
         }
     }
@@ -50,7 +58,12 @@ impl<'a> Toggler<'a> {
 }
 impl<'a> From<Toggler<'a>> for Element<'a, Message> {
     fn from(toggler: Toggler<'a>) -> Self {
-        control(toggler.name, Some(toggler.value), toggler.toggler.into())
+        crate::control_focus::described_control(
+            toggler.name,
+            toggler.description,
+            Some(toggler.value),
+            toggler.toggler.into(),
+        )
     }
 }
 

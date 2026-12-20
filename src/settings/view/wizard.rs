@@ -379,12 +379,13 @@ impl Settings {
         let placement_error = matches!(step, Screen::Widgets | Screen::Arrange | Screen::Ready)
             .then(|| wizard.widget_plan(&self.config).error)
             .flatten();
+        let compact_review = step == Screen::Ready && self.wizard_inner_height() < 536.;
         let body = match step {
             Screen::Look => self.wizard_looks(wizard),
             Screen::Bars => self.wizard_bars(wizard),
             Screen::Widgets | Screen::Weather => self.wizard_widgets(wizard, false),
             Screen::Arrange => self.wizard_widgets(wizard, true),
-            Screen::Ready => self.wizard_ready(wizard),
+            Screen::Ready => self.wizard_ready(wizard, compact_review),
             Screen::Done if wizard.undone => column::with_children(vec![
                 self.home_scene(
                     self.wizard_preview_height()
@@ -403,7 +404,6 @@ impl Settings {
         };
         // COSMIC can tile a 1280 × 800 desktop into an 852 × 532 window.
         // Keep the disclosure and setup hints above the fixed footer.
-        let compact_review = step == Screen::Ready && self.window.height < 600.;
         let compact_heading =
             compact_review || (step == Screen::Look && self.compact_theme_picker());
         let title = heading(
@@ -1447,7 +1447,7 @@ impl Settings {
         )
     }
 
-    fn wizard_ready<'a>(&'a self, wizard: &'a Wizard) -> Element<'a, Message> {
+    fn wizard_ready<'a>(&'a self, wizard: &'a Wizard, compact: bool) -> Element<'a, Message> {
         let bars = wizard.bars;
         let look = wizard
             .look
@@ -1524,7 +1524,7 @@ impl Settings {
         if crate::settings::wizard::new_edge_menu(&self.config) {
             choices.push(group_row(
                 "Show edge menu handle",
-                "Open widget shortcuts from the right edge",
+                "Open shortcuts from the right edge",
                 container(
                     toggler(wizard.show_edge_handle)
                         .name("Show edge menu handle")
@@ -1593,13 +1593,31 @@ impl Settings {
                 .into(),
             );
         }
-        // Reserve the heading and footer plus the full sign-in and privacy
-        // group, including wrapped lines at the minimum two-column width.
+        // Keep both switches in place while the explanation replaces the
+        // miniature. The header can still open the full desktop preview.
+        let chrome = if compact { 90. } else { 142. };
         let height = self
             .wizard_preview_height()
-            .min((self.wizard_inner_height() - 400.).max(108.));
+            .min(self.wizard_inner_height() - chrome - 144.)
+            .max(174.);
+        let preview = if self.usage_details_open() {
+            // Let long lines grow naturally, including under text scaling.
+            container(
+                row::with_children(vec![
+                    cosmic::widget::space().height(height).into(),
+                    self.usage_details(),
+                ])
+                .align_y(Alignment::Center),
+            )
+            .padding([0, 12])
+            .class(super::surfaces::list())
+            .width(Length::Fill)
+            .into()
+        } else {
+            self.wizard_widget_preview(wizard, height)
+        };
         super::adaptive::columns(
-            column::with_children(vec![self.wizard_widget_preview(wizard, height), privacy])
+            column::with_children(vec![preview, privacy])
                 .spacing(8)
                 .align_x(Alignment::Center)
                 .width(Length::Fill)

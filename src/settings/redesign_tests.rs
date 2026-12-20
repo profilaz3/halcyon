@@ -618,9 +618,16 @@ fn polish_privacy_discloses_activity_and_opt_out_status_in_view() {
     send_settings(&mut app, Message::Resized(size));
     send_settings(&mut app, Message::AppSettingsPage(AppSettingsPage::Privacy));
     let mut native = crate::native_test::Native::new(size);
+    for query in ["Help improve Halcyon", "share usage data", "telemetry"] {
+        assert!(
+            navigation::search(query)
+                .iter()
+                .any(|hit| hit.label == "Help improve Halcyon")
+        );
+    }
     for label in [
-        crate::settings::view::USAGE_CHOICE,
-        crate::settings::view::USAGE_SHARED,
+        "Help improve Halcyon",
+        "Share usage data",
         "Weather sends searches and coordinates to Open-Meteo. Markets sends symbols to your quote provider. These connections work even when usage sharing is off.",
     ] {
         let bounds = native.text_bounds(app.settings_view(), label);
@@ -631,7 +638,22 @@ fn polish_privacy_discloses_activity_and_opt_out_status_in_view() {
             "{bounds:?}"
         );
     }
-    // The opt-out switch sits beside what it shares, in the same view.
+    assert!(
+        native
+            .text_all(app.settings_view(), view::USAGE_SHARED)
+            .is_empty()
+    );
+    let enabled = app.usage_enabled;
+    send_settings(&mut app, Message::ToggleHelp("usage-details"));
+    for label in [view::USAGE_CHOICE, view::USAGE_SHARED] {
+        let bounds = native.text_bounds(app.settings_view(), label);
+        assert!(
+            bounds.y > 0. && bounds.y + bounds.height < size.height,
+            "{bounds:?}"
+        );
+    }
+    assert_eq!(app.usage_enabled, enabled);
+    // Opening the explanation keeps the opt-out switch in the same view.
     let toggle = native.bounds(app.settings_view(), "share-usage-data");
     assert!(
         toggle.y > 0.

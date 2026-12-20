@@ -95,6 +95,24 @@ record the local package hashes, how to repeat the failures and the
 [checks still needed](releases/0.9.5-acceptance.md#before-publication).
 Use the [release notes](releases/0.9.5.md) as a draft until those pass.
 
+**Welcome and privacy follow-up**
+
+- The [welcome screen](screenshots/095/welcome.png) uses the purple
+  wallpaper. Setup and Privacy show **Help improve Halcyon** with
+  **Share usage data** beneath it. The information button explains the
+  report. The catalog now names the current reporting service.
+- Fixed clipped review text and a false placement warning on a crowded
+  desktop. Checked both information states at 575 sizes. Verified keyboard
+  search, AT-SPI, offline opt-out, 12 draft resumes and two 0.9.0 round trips.
+- The same 251 Rust tests passed in both build modes, plus three optimized
+  rendering and responsiveness checks. 142 Python and 24 JavaScript tests
+  passed. One historical approval check still needs its original receipt.
+- Cleanup recovered 6.21 GiB, bringing free space back to 34.43 GiB from
+  28.22 GiB after testing. Kept the local3 review package, its evidence and
+  the shared Cargo dependencies. The running install remains on 0.9.0.
+
+**Earlier candidate**
+
 - Fixed an Activity Island crash while notifications change, update
   handoffs reported as failures, and panel setup controls hidden behind
   Undo. Checked 26 window sizes and all six links in **What’s new**.

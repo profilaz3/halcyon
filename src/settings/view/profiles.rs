@@ -123,9 +123,6 @@ pub(in crate::settings) fn bundled_name(profile: &crate::desktop::profiles::Prof
     }
 }
 mod images;
-pub(super) fn starter_cover(id: &str) -> Option<cosmic::widget::image::Handle> {
-    images::starter_cover(id)
-}
 /// A look's tile when Halcyon's pictures aren't installed.
 pub(in crate::settings) const PICTURE_MISSING: &str = "Picture not installed";
 pub(super) fn look_image(id: &str) -> Option<cosmic::widget::image::Handle> {

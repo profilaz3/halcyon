@@ -24,8 +24,19 @@ pub(crate) fn control<'a, Message: 'a>(
     checked: Option<bool>,
     content: Element<'a, Message>,
 ) -> Element<'a, Message> {
+    described_control(name, None, checked, content)
+}
+
+/// Keep the visible caption separate from the label announced for the control.
+pub(crate) fn described_control<'a, Message: 'a>(
+    name: Option<String>,
+    description: Option<&'a str>,
+    checked: Option<bool>,
+    content: Element<'a, Message>,
+) -> Element<'a, Message> {
     Element::new(Control {
         name,
+        description,
         checked,
         content,
         hover_arrows: false,
@@ -39,6 +50,7 @@ pub(crate) fn settings_slider<'a, Message: 'a>(
 ) -> Element<'a, Message> {
     Element::new(Control {
         name: None,
+        description: None,
         checked: None,
         content,
         hover_arrows: true,
@@ -47,6 +59,7 @@ pub(crate) fn settings_slider<'a, Message: 'a>(
 
 struct Control<'a, Message> {
     name: Option<String>,
+    description: Option<&'a str>,
     checked: Option<bool>,
     content: Element<'a, Message>,
     hover_arrows: bool,
@@ -556,6 +569,11 @@ impl<Message> Widget<Message, Theme, Renderer> for Control<'_, Message> {
                 {
                     node.node_mut().set_label(name.clone());
                 }
+                if let Some(description) = self.description
+                    && node.node().description().is_none()
+                {
+                    node.node_mut().set_description(description);
+                }
                 if node.node().role() == Role::Slider
                     && state.target.get().is_some_and(|t| t.kind == Kind::Slider)
                 {
@@ -584,6 +602,9 @@ impl<Message> Widget<Message, Theme, Renderer> for Control<'_, Message> {
         ));
         if let Some(name) = &self.name {
             node.set_label(name.clone());
+        }
+        if let Some(description) = self.description {
+            node.set_description(description);
         }
         if target.kind == Kind::Press
             && let Some(checked) = self.checked

@@ -102,22 +102,17 @@ impl Settings {
         let inset = if compact { 28 } else { 48 };
         let edge = if compact { 18 } else { 36 };
         let width = (self.window.width - 2. * edge as f32).clamp(460., 1240.);
-        // Let the native titlebar and the window insets breathe, even at 820×600.
-        // A new desktop gets an actual theme cover, including the panel,
-        // widgets and dock. Keep the whole image inside the frame.
-        let show_theme = !restored && !resumed;
-        let aspect = if show_theme { 16. / 9. } else { 2. };
+        // The first visit has a third action and needs the taller card.
+        let first_visit = !restored && !resumed;
+        let aspect = if first_visit { 16. / 9. } else { 2. };
         let height = (width / aspect)
             .min(self.window.height - 100.)
             .clamp(315., 698.);
         let width = width.min(height * aspect);
         let navy = Color::from_rgb8(4, 3, 25);
-        let picture = if show_theme {
-            super::super::profiles::starter_cover("halcyon-wing")
-        } else {
-            backdrop(true)
-        };
-        let art: Element<_> = match picture {
+        // Keep the welcome artwork free of sample widgets and panel controls.
+        // The full desktop covers belong in the theme picker.
+        let art: Element<_> = match backdrop(true) {
             Some(handle) => cosmic::widget::image(handle)
                 .content_fit(ContentFit::Cover)
                 .width(Length::Fill)
@@ -141,7 +136,7 @@ impl Settings {
                 .on_press_maybe((!self.native_busy).then_some(go(primary_action)))
                 .into(),
         ];
-        if show_theme {
+        if first_visit {
             choices.push(
                 button::custom(ink("Keep my desktop", 14., Color::WHITE))
                     .name("Keep my desktop")

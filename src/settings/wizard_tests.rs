@@ -587,7 +587,7 @@ fn every_screen_fits_and_cancel_puts_the_desktop_back() {
         for label in [
             "Start Halcyon at sign-in",
             "Show edge menu handle",
-            "Share usage data",
+            "Help improve Halcyon",
         ] {
             assert!(
                 actions.iter().any(|(role, name, _)| {
@@ -3854,7 +3854,7 @@ fn starter_reviews_follow_the_chosen_widgets_and_the_observed_desktop() {
                 "{id}"
             );
             let body = frame.bounds(app.settings_view(), "wizard-body");
-            let disclosure = frame.text_bounds(app.settings_view(), view::USAGE_SHARED);
+            let disclosure = frame.text_bounds(app.settings_view(), "Share usage data");
             assert!(
                 disclosure.y + disclosure.height <= body.y + body.height,
                 "{id} disclosure {disclosure:?} outside {body:?}"
@@ -4165,7 +4165,7 @@ fn maximized_setup_centers_the_preview_and_keeps_the_actions_together() {
             &format!("wide-{name}"),
         );
         if name == "review" {
-            let text = native.text_bounds(app.settings_view(), view::USAGE_SHARED);
+            let text = native.text_bounds(app.settings_view(), "Share usage data");
             assert!(text.y + text.height < action.y);
             native.capture(
                 app.settings_view(),
@@ -4201,15 +4201,22 @@ fn first_run_review_fits_the_disclosure_below_the_title_bar() {
         click(&mut app, &mut native, "wizard-next");
     }
     assert_eq!(step(&app), wizard::Step::Ready);
-    // The window reports its full size. Only the area below the COSMIC
-    // header is allocated to Settings, including around the padding change.
+    // Exercise both sides of the column, heading and sheet-padding changes.
+    // COSMIC reports the whole window including its 48 px title bar.
     for (width, height) in [
-        (852., 532.),
+        (640., 480.),
+        (765., 532.),
+        (766., 532.),
+        (768., 480.),
+        (800., 600.),
         (820., 552.),
         (820., 599.),
         (820., 600.),
+        (820., 611.),
+        (820., 612.),
         (820., 679.),
         (820., 680.),
+        (852., 532.),
         (1024., 720.),
         (1280., 720.),
         (1280., 800.),
@@ -4219,12 +4226,56 @@ fn first_run_review_fits_the_disclosure_below_the_title_bar() {
         let _ = app.update(Message::Resized(Size::new(width, height)));
         let mut native = Native::new(Size::new(width, height - 48.));
         let body = native.bounds(app.settings_view(), "wizard-body");
-        let disclosure = native.text_bounds(app.settings_view(), view::USAGE_SHARED);
-        assert!(
-            disclosure.y >= body.y && disclosure.y + disclosure.height <= body.y + body.height,
-            "{width}×{height}: {disclosure:?} outside {body:?}"
-        );
+        let preview = native.bounds(app.settings_view(), "inspect-desktop");
+        assert!(preview.y >= 0. && preview.y + preview.height <= body.y);
+        let info = native.bounds(app.settings_view(), "usage-details");
+        for text in ["Share usage data", view::USAGE_SHARED] {
+            let bounds = native.text_bounds(app.settings_view(), text);
+            assert!(
+                bounds.y >= body.y && bounds.y + bounds.height <= body.y + body.height,
+                "{width}×{height}: {bounds:?} outside {body:?}"
+            );
+            let _ = app.update(Message::ToggleHelp("usage-details"));
+            assert_eq!(info, native.bounds(app.settings_view(), "usage-details"));
+        }
     }
+}
+
+#[test]
+fn first_launch_shows_the_plain_wing_wallpaper() {
+    if child("first_launch_shows_the_plain_wing_wallpaper") {
+        return;
+    }
+    // Match the embedded wallpaper's display size so the clear side of the
+    // welcome card can be compared directly, outside the text and its veil.
+    let (mut app, mut native) = open(Size::new(948., 573.));
+    let _ = app.update(Message::Resized(Size::new(948., 621.)));
+    let art = native.bounds(app.settings_view(), "wizard-welcome-art");
+    let wallpaper = image::load_from_memory(include_bytes!(
+        "../../assets/previews/halcyon-wing-welcome.jpg"
+    ))
+    .unwrap()
+    .thumbnail(art.width.round() as u32, art.height.round() as u32)
+    .into_rgba8();
+    let pixels = native.render(app.settings_view(), &cosmic::Theme::dark());
+    let mut changed = 0;
+    let mut samples = 0;
+    for y in (24..wallpaper.height() - 24).step_by(8) {
+        for x in (wallpaper.width() * 2 / 3..wallpaper.width() - 24).step_by(8) {
+            let row = art.y.round() as usize + y as usize;
+            let col = art.x.round() as usize + x as usize;
+            let offset = (row * native.size.width as usize + col) * 4;
+            let expected = wallpaper.get_pixel(x, y);
+            if (0..3).any(|i| pixels[offset + i].abs_diff(expected[i]) > 8) {
+                changed += 1;
+            }
+            samples += 1;
+        }
+    }
+    assert!(
+        changed * 100 < samples,
+        "expected bare wallpaper, {changed} of {samples} samples differ"
+    );
 }
 
 #[test]
@@ -4270,8 +4321,8 @@ fn first_run_uses_the_full_gallery_and_keeps_both_switches_above_apply() {
                 "{id}: {b:?} / {apply:?}"
             );
         }
-        let choice = native.text_bounds(app.settings_view(), view::USAGE_CHOICE);
-        let disclosure = native.text_bounds(app.settings_view(), view::USAGE_SHARED);
+        let choice = native.text_bounds(app.settings_view(), "Help improve Halcyon");
+        let disclosure = native.text_bounds(app.settings_view(), "Share usage data");
         assert!(
             choice.y > 0. && choice.y + choice.height <= disclosure.y + 1.,
             "the reporting choice must stay with its disclosure at {width}: {choice:?} / {disclosure:?}"
@@ -4289,6 +4340,35 @@ fn first_run_uses_the_full_gallery_and_keeps_both_switches_above_apply() {
             app.settings_view(),
             &cosmic::Theme::light(),
             &format!("setup-review-light-{width}"),
+        );
+        assert!(
+            native
+                .text_all(app.settings_view(), view::USAGE_SHARED)
+                .is_empty()
+        );
+        let enabled = app.usage_enabled;
+        let info = native.bounds(app.settings_view(), "usage-details");
+        click(&mut app, &mut native, "usage-details");
+        assert_eq!(info, native.bounds(app.settings_view(), "usage-details"));
+        native.text_bounds(app.settings_view(), view::USAGE_CHOICE);
+        let details = native.text_bounds(app.settings_view(), view::USAGE_SHARED);
+        assert!(details.y + details.height < apply.y, "{width}: {details:?}");
+        click(&mut app, &mut native, "usage-details");
+        assert!(
+            native
+                .text_all(app.settings_view(), view::USAGE_SHARED)
+                .is_empty()
+        );
+        assert_eq!(app.usage_enabled, enabled);
+        click(&mut app, &mut native, "usage-details");
+        click(&mut app, &mut native, "wizard-review-widgets");
+        assert_eq!(step(&app), wizard::Step::Widgets);
+        click(&mut app, &mut native, "wizard-next");
+        assert_eq!(step(&app), wizard::Step::Ready);
+        assert!(
+            native
+                .text_all(app.settings_view(), view::USAGE_SHARED)
+                .is_empty()
         );
         assert!(Config::load().appearance.family.is_none());
         let _ = app.update(Message::Wizard(wizard::Message::Cancel));

@@ -18,10 +18,14 @@ upgrade are not reconstructed, so historical counts remain incomplete.
 
 ## Your reporting choice
 
-**Share usage data** is checked by default in first-run setup and appears under
-App settings → Privacy. Uncheck it to stop new daily activity and country
-requests. The choice is saved independently of themes, portable setups and Undo,
-and survives restarts and upgrades. Running setup again preserves it.
+**Help improve Halcyon** is on by default in first-run setup and under
+**App settings → Privacy**. The description reads **Share usage data**.
+Select the information button beside the switch to see what a report contains.
+Older versions call the switch **Share usage data**.
+
+Turn the switch off to stop new daily activity and country requests. Halcyon
+saves your choice immediately and keeps it through restarts, upgrades, setup,
+theme changes, portable setups and Undo.
 
 Turning reporting off **still sends one minimal preference update**: a random
 installation token, whether reporting is enabled, the UTC action time and a
@@ -88,7 +92,7 @@ These are read from local settings files only, once per daily report. They are
 switch positions. Weather locations, calendar or player names, custom theme or
 font names, automation rules, display names, widget positions and widget
 contents are never included. The feature snapshot is covered by the same
-**Share usage data** choice and is absent from preference/opt-out messages.
+**Help improve Halcyon** choice and is absent from preference/opt-out messages.
 
 ### Schema 7: use, problems, setup and system
 
@@ -152,7 +156,7 @@ For example:
 ```
 
 The counts are kept in `~/.local/state/halcyon/usage-counts.json` until they
-are sent. Any Halcyon process adds to it, and only while **Share usage data** is
+are sent. Any Halcyon process adds to it, and only while **Help improve Halcyon** is
 on: nothing is counted while it is off, and turning it off deletes the file.
 Once the collector accepts a report, the counts it carried are subtracted, so
 each one is sent once. A failed report keeps them for the next try. The

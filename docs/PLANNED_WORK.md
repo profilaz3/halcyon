@@ -292,12 +292,12 @@ Recorded: 2026-10-23. Status: client implemented and verified; live collector mi
 
 ### Requested experience
 
-- A visible, clearly labelled **Share usage data** checkbox, checked by default,
-  near the bottom of onboarding. Include it in an interactive installer if one
-  exists; a noninteractive package install must not introduce a new prompt.
+- Show **Help improve Halcyon** with the description **Share usage data** on the
+  review step. Keep the switch on by default. Include it in interactive setup
+  and keep noninteractive package installs free of prompts.
 - The same preference in Settings → Privacy, so people can change it later.
-- Explain briefly what is sent and link to the full privacy details. Keep the
-  checkbox easy to notice and use, rather than hiding it in small print.
+- Keep a summary of what is sent beside the switch, available through the
+  information button. Link to the full policy in Privacy.
 - Remember the choice across restarts and upgrades. An upgrade must never turn
   reporting back on after someone disabled it.
 

@@ -549,8 +549,8 @@ pub(super) const VISUAL_EDITOR: SearchHit = hit(
 
 pub(super) const PRIVACY: SearchHit = hit(
     Page::General,
-    "Share usage data",
-    "privacy usage sharing reporting anonymous telemetry statistics crashes system daily reports opt out",
+    "Help improve Halcyon",
+    "share usage data privacy sharing reporting anonymous telemetry statistics crashes system daily reports opt out",
     false,
 )
 .destination(AppSettingsPage::Privacy);

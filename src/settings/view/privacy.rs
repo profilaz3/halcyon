@@ -1,8 +1,11 @@
 use super::*;
+use crate::settings::navigation::PRIVACY;
 use crate::settings::shortcuts::Action as ShortcutAction;
 
-/// Keep both the report and the opt-out visible beside the switch, including
-/// during setup. The detailed field list lives in docs/PRIVACY.md.
+const USAGE_DESCRIPTION: &str = "Share usage data";
+const USAGE_DETAILS: &str = "usage-details";
+
+/// The same offline explanation is available in setup and Privacy.
 pub(in crate::settings) const USAGE_SHARED: &str = concat!(
     "Daily reports never include widget contents.\n",
     "Usage · First run, active days and hours, features, Settings pages used, setup progress and error counts.\n",
@@ -84,22 +87,48 @@ impl Settings {
             ),
         ]))
     }
+    pub(super) fn usage_details_open(&self) -> bool {
+        self.help_open == Some(USAGE_DETAILS)
+    }
+
+    pub(super) fn usage_details(&self) -> Element<'_, Message> {
+        column::with_children(vec![
+            label(USAGE_CHOICE, CAPTION, FG),
+            label(USAGE_SHARED, CAPTION, MUTED),
+        ])
+        .spacing(5)
+        .width(Length::Fill)
+        .into()
+    }
+
     pub(in crate::settings) fn usage_control(&self) -> Element<'_, Message> {
-        // What is shared is consent text: always on screen, never behind "?".
+        let open = self.usage_details_open();
+        let hint = if open {
+            "Hide usage details"
+        } else {
+            "What data is shared?"
+        };
+        let details = button::icon(icon::from_name("dialog-information-symbolic").size(16))
+            .id(USAGE_DETAILS.into())
+            .name(hint)
+            .on_press(Message::ToggleHelp(USAGE_DETAILS));
+        let toggle = container(
+            toggler(self.usage_enabled)
+                .name(PRIVACY.label)
+                .description(USAGE_DESCRIPTION)
+                .on_toggle_maybe((!self.usage_busy).then_some(Message::ShareUsage)),
+        )
+        .id(cosmic::widget::Id::new("share-usage-data"));
         let mut controls = vec![split(
-            label("Share usage data", BODY, FG),
-            container(
-                toggler(self.usage_enabled)
-                    .name("Share usage data")
-                    .on_toggle_maybe((!self.usage_busy).then_some(Message::ShareUsage)),
-            )
-            .id(cosmic::widget::Id::new("share-usage-data"))
-            .into(),
+            detail_state(PRIVACY.label, USAGE_DESCRIPTION),
+            row::with_children(vec![tip::tip(details, hint), toggle.into()])
+                .spacing(8)
+                .align_y(Alignment::Center)
+                .into(),
         )];
-        // Use the entire width for disclosure, and keep its switch aligned
-        // to the title when the text spans several lines.
-        controls.push(label(USAGE_CHOICE, CAPTION, FG));
-        controls.push(label(USAGE_SHARED, CAPTION, MUTED));
+        if open && self.wizard.is_none() {
+            controls.push(self.usage_details());
+        }
         if self.usage_busy {
             controls.push(label("Saving…", 12., MUTED));
         }

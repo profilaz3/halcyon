@@ -20,14 +20,16 @@
       <li>Fresh packages enable signed system updates; existing disabled or
       modified update sources are preserved.</li>
     </ul>
-    <p>No account is needed. Share usage data is on by default and can be turned
-    off in setup or App settings. While enabled, Halcyon attempts to send Google a daily
-    activity report with a random installation ID, app version and approximate
-    first country. Country.is supplies the country from the public IP; Halcyon
-    does not store the IP or send widget content. Turning reporting off stops
-    activity and country requests and sends a minimal preference-status update.
-    Failed status delivery can retry for up to seven days; identifiable opted-out
-    records are retained for at most 90 days.</p>
+    <p>No account is needed. Halcyon shares usage data by default. You can turn
+    off “Help improve Halcyon” during setup or under Privacy in App settings.</p>
+    <p>While enabled, Halcyon sends a daily report to its collector on Cloudflare.
+    Reports include a random installation ID, usage and error counts, setup progress,
+    system information and approximate country. Country.is estimates the country
+    from your public IP address. Halcyon discards the address and excludes widget
+    content from reports.</p>
+    <p>Turning sharing off stops activity reports and country lookups. Halcyon
+    sends a minimal preference update and can retry delivery for up to seven days.
+    The collector keeps identifiable opt-out records for at most 90 days.</p>
     <p>Connecting Google Calendar is optional. Weather uses Open-Meteo and sign-in
     tokens stay in your system keyring.</p>
   </description>
@@ -205,6 +207,10 @@
   </releases>
   <screenshots>
     <screenshot type="default">
+      <caption>Browse themes or keep your desktop on first launch</caption>
+      <image>https://raw.githubusercontent.com/profilaz3/halcyon/main/docs/screenshots/095/welcome.png</image>
+    </screenshot>
+    <screenshot>
       <caption>Choose a desktop setup and review its included parts</caption>
       <image>https://raw.githubusercontent.com/profilaz3/halcyon/main/docs/screenshots/030/setups.png</image>
     </screenshot>
