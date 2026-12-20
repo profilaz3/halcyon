@@ -169,8 +169,8 @@ fn ordered_positions(sizes: &[[f32; 2]], area: [f32; 2]) -> Vec<[f32; 2]> {
 }
 
 /// Existing cards keep their positions. Try the normal anchors first. If
-/// they fragment the remaining space, place the tallest additions first
-/// from the corners. The search is bounded by the number of widget kinds.
+/// they fragment the remaining space, try the corners in two fixed orders.
+/// Only newly selected widgets are candidates for moving.
 fn added_positions(
     additions: &[(Widget, [f32; 2], [f32; 2])],
     fixed: &[[f32; 4]],
@@ -189,17 +189,28 @@ fn added_positions(
         result
     };
     let preferred = place(additions, None);
-    if preferred.len() < additions.len() && additions.len() > 1 {
-        let mut tall_first = additions.to_vec();
-        tall_first.sort_by(|a,b| b.2[1].total_cmp(&a.2[1]));
-        for anchor in [[0.,0.], [area[0],0.], [0.,area[1]], area] {
-            let placed = place(&tall_first,Some(anchor));
-            if placed.len() == additions.len() {
-                return placed;
-            }
-        }
+    if preferred.len() == additions.len() || additions.len() < 2 {
+        return preferred;
     }
-    preferred
+    let from_corners = |order: &[_]| {
+        [[0., 0.], [area[0], 0.], [0., area[1]], area]
+            .into_iter()
+            .map(|anchor| place(order, Some(anchor)))
+            .find(|placed| placed.len() == additions.len())
+    };
+    let mut order = additions.to_vec();
+    order.sort_by(|a, b| b.2[1].total_cmp(&a.2[1]));
+    if let Some(placed) = from_corners(&order) {
+        return placed;
+    }
+    // Tall cards can seal off narrow gaps beside existing widgets. Try the
+    // preferred rows top to bottom, placing shorter cards in each row first.
+    order.sort_by(|a, b| {
+        a.1[1]
+            .total_cmp(&b.1[1])
+            .then_with(|| a.2[1].total_cmp(&b.2[1]))
+    });
+    from_corners(&order).unwrap_or(preferred)
 }
 
 impl Draft {
@@ -1000,6 +1011,7 @@ mod tests {
     #[test]
     fn grouped_sections_and_every_tool_preserve_content() {
         let (c, raw, s, mut d) = fixture();
+        let fixed = d.active();
         for w in CHOICES {
             if !d.selected(w) {
                 d.toggle(w);
@@ -1021,6 +1033,10 @@ mod tests {
         let p = d.plan(&c, s, &Registry::default(), [24.; 4]);
         assert!(p.error.is_none(), "{:?}", p.error);
         assert_eq!(p.visible.len(), CHOICES.len());
+        assert_eq!(p.positions.len(), CHOICES.len() - fixed.len());
+        for widget in fixed {
+            assert!(!p.positions.contains_key(widget.key()));
+        }
         for added in &p.snapshot.widgets {
             let Some(encoded) = p.positions.get(&added.key) else { continue };
             let widget = Widget::parse(&added.key).unwrap();
