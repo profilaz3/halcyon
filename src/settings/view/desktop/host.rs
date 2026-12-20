@@ -132,6 +132,12 @@ impl Settings {
                 "Not available with a manually installed panel. Install the Halcyon package to use it."
             }
             Installation::Installed {
+                status: Some(CompatibilityStatus::PreviousFailure),
+                ..
+            } => {
+                "Islands stopped unexpectedly. COSMIC is using the standard panel. Check Islands diagnostics before retrying."
+            }
+            Installation::Installed {
                 compatible: Some(false),
                 ..
             }

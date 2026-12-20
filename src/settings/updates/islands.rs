@@ -620,6 +620,7 @@ mod tests {
                         None,
                         Some(CompatibilityStatus::Disabled),
                         Some(CompatibilityStatus::UpdateNeeded),
+                        Some(CompatibilityStatus::PreviousFailure),
                     ] {
                         let state = Installation::Installed {
                             provenance,

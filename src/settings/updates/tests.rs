@@ -820,6 +820,30 @@ fn penumbra_setup_actions(app: &mut Settings, native: &mut crate::native_test::N
     crate::settings::navigation::select(&mut app.nav_model, app.page);
     app.object_tab = ObjectTab::Design;
 
+    // A startup failure can leave a supported package on the standard panel.
+    // Restoring it must stay available without offering a blind retry.
+    for enabled in [true, false] {
+        app.desktop.islands.installation = Installation::Installed {
+            provenance: Provenance::Package,
+            enabled,
+            compatible: enabled.then_some(true),
+            status: Some(CompatibilityStatus::PreviousFailure),
+            diagnostics: String::new(),
+        };
+        native.text_bounds(
+            app.settings_view(),
+            "Islands stopped unexpectedly. COSMIC is using the standard panel. Check Islands diagnostics before retrying.",
+        );
+        assert_eq!(
+            native
+                .try_bounds(app.settings_view(), "disable-islands")
+                .is_some(),
+            enabled
+        );
+        for id in ["enable-islands", "retry-islands"] {
+            assert!(native.try_bounds(app.settings_view(), id).is_none());
+        }
+    }
     app.desktop.islands.installation = Installation::Installed {
         provenance: Provenance::Package,
         enabled: false,
