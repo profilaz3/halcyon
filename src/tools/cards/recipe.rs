@@ -5,6 +5,20 @@ use super::*;
 use crate::recipes::{Arrangement, Finish, Kind, Part, Recipe, TimerFace};
 use cosmic::widget::{button, slider, svg};
 
+/// Label a preview's actual laid-out part. The builder reads the bounds
+/// after compaction and scaling. Live widgets keep their own hit testing.
+pub(crate) fn preview_part<'a, M: 'a>(
+    preview: bool,
+    part: Part,
+    child: Element<'a, M>,
+) -> Element<'a, M> {
+    if preview {
+        container(child).id(format!("builder-part-{part:?}")).into()
+    } else {
+        child
+    }
+}
+
 #[derive(Clone, Copy)]
 enum ControlIds {
     Named,
@@ -550,17 +564,20 @@ fn music_with_ids<'a, M: Clone + 'static>(
             }
             _ => spare(*part, recipe, p),
         };
-        pieces.push(child);
+        pieces.push(preview_part(on.is_none(), *part, child));
     }
     let body: Element<'a, M> = column::with_children(pieces)
         .spacing(8)
         .width(Length::Fill)
         .into();
     let body = if split && visible.contains(&Part::Artwork) {
-        row::with_children(vec![artwork(), body])
-            .spacing(18)
-            .align_y(Alignment::Center)
-            .into()
+        row::with_children(vec![
+            preview_part(on.is_none(), Part::Artwork, artwork()),
+            body,
+        ])
+        .spacing(18)
+        .align_y(Alignment::Center)
+        .into()
     } else {
         body
     };
@@ -839,17 +856,20 @@ fn focus_with_ids<'a, M: Clone + 'static>(
             }
             _ => centered(spare(*part, recipe, p)),
         };
-        pieces.push(child);
+        pieces.push(preview_part(preview, *part, child));
     }
     let body = column::with_children(pieces)
         .spacing(8)
         .width(Length::Fill)
         .into();
     let body = if split {
-        row::with_children(vec![timer.unwrap(), body])
-            .spacing(16)
-            .align_y(Alignment::Center)
-            .into()
+        row::with_children(vec![
+            preview_part(preview, Part::Timer, timer.unwrap()),
+            body,
+        ])
+        .spacing(16)
+        .align_y(Alignment::Center)
+        .into()
     } else {
         body
     };

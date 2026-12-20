@@ -2392,3 +2392,111 @@ fn visual_editor_edits_the_picture_and_keeps_the_desktop_until_review() {
     assert_eq!(config(&app).rain, edited.rain);
     assert_eq!(std::fs::read(Config::path().unwrap()).unwrap(), disk);
 }
+
+#[test]
+fn appearance_edits_only_touched_fields_and_keeps_its_own_draft() {
+    use profiles::studio::{Edit as Studio, Start};
+    use visual::{Action as V, Change as Paint};
+
+    if desktop_test_child(
+        "appearance_edits_only_touched_fields_and_keeps_its_own_draft",
+        DesktopEnv {
+            app_config: true,
+            fixture: true,
+            ..Default::default()
+        },
+    ) {
+        return;
+    }
+    let root = isolated_root();
+    let mut app = looks_desktop(&root);
+    studio_send(&mut app, Studio::Start(Start::Plain));
+    studio_send(&mut app, Studio::Name("A separate Look".into()));
+    let original = fixture_files(&root.join("cosmic-root"));
+    let disk = std::fs::read(Config::path().unwrap()).unwrap();
+    let size = Size::new(644., 484.);
+    send_settings(&mut app, Message::Resized(size));
+    send_settings(&mut app, Message::Page(Page::AppearanceMenu));
+    looks_drive(&mut app);
+    assert!(app.profiles.studio.is_none());
+    let mut frame = crate::native_test::Native::new(size);
+    let tab = |app: &mut Settings, frame: &mut crate::native_test::Native, tab: &str| {
+        native_click(app, frame, &format!("visual-tab-{tab}"));
+        frame.bounds(app.settings_view(), "studio-preview");
+    };
+    for name in ["wallpaper", "surface", "colors", "glass", "more", "style"] {
+        tab(&mut app, &mut frame, name);
+    }
+    assert!(app.profiles.studio.is_none(), "Browsing must be read-only");
+    native_click(&mut app, &mut frame, "visual-style-outline");
+    looks_drive(&mut app);
+    assert_eq!(
+        app.profiles
+            .preview()
+            .unwrap()
+            .config
+            .as_ref()
+            .unwrap()
+            .appearance
+            .family,
+        Some(crate::desktop_theme::Family::Outline),
+        "{:?}",
+        app.profiles.notice
+    );
+    let look = app.profiles.profile().unwrap();
+    assert_eq!(look.name, "Desktop appearance");
+    assert_eq!(look.domains().len(), 1);
+    let style = look.widget_style.as_ref().unwrap();
+    assert_eq!(style.as_object().unwrap().len(), 1);
+    assert!(style.get("appearance").is_some());
+    frame.capture(
+        app.settings_view(),
+        &cosmic::Theme::dark(),
+        "appearance-compact-draft",
+    );
+    tab(&mut app, &mut frame, "surface");
+    let material = crate::materials::Kind::Liquid;
+    send_settings(
+        &mut app,
+        Message::Visual(V::Set(Paint::Material(Some(material)))),
+    );
+    looks_drive(&mut app);
+    let config = app.profiles.preview().unwrap().config.as_ref().unwrap();
+    assert_eq!(config.materials.widgets.unwrap().kind, material);
+    assert!(
+        app.profiles
+            .profile()
+            .unwrap()
+            .widget_style
+            .as_ref()
+            .unwrap()
+            .pointer("/materials/shared")
+            .is_none()
+    );
+    tab(&mut app, &mut frame, "wallpaper");
+    native_click(&mut app, &mut frame, "visual-wallpaper-halcyon-ridge");
+    looks_drive(&mut app);
+    assert!(app.profiles.profile().unwrap().wallpaper.is_some());
+    native_click(&mut app, &mut frame, "preview-undo");
+    looks_drive(&mut app);
+    assert!(app.profiles.profile().unwrap().wallpaper.is_none());
+    let saved = app.profiles.profile().unwrap().clone();
+    send_settings(&mut app, Message::Page(Page::DesktopProfiles));
+    assert_eq!(app.profiles.profile().unwrap().name, "A separate Look");
+    send_settings(&mut app, Message::Page(Page::AppearanceMenu));
+    looks_drive(&mut app);
+    assert_eq!(app.profiles.profile(), Some(&saved));
+    native_click(&mut app, &mut frame, "studio-review");
+    assert!(app.profiles.studio.as_ref().unwrap().reviewing);
+    assert!(
+        frame
+            .try_bounds(app.settings_view(), "looks-sample-windows")
+            .is_none()
+    );
+    send_settings(&mut app, Message::Back);
+    assert!(!app.profiles.studio.as_ref().unwrap().reviewing);
+    native_click(&mut app, &mut frame, "studio-close");
+    assert!(app.profiles.studio.is_none());
+    assert_eq!(std::fs::read(Config::path().unwrap()).unwrap(), disk);
+    assert_eq!(fixture_files(&root.join("cosmic-root")), original);
+}

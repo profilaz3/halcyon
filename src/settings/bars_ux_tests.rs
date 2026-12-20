@@ -332,7 +332,7 @@ fn bar06_island_page_says_why_and_moves_the_panel_to_the_top() {
     native.text_bounds(app.settings_view(), "Your panel is on the bottom edge");
     native.text_bounds(
         app.settings_view(),
-        "The Activity island needs a top panel.",
+        "The Activity Island needs a top panel.",
     );
     native_reveal(&app, &mut native, "island-move-panel");
     // What it offers shows already, with how to use it.
@@ -594,7 +594,7 @@ fn bar09_items_wait_for_a_pause_and_restart_the_bar_once() {
         Message::DesktopEditor(desktop::Message::Starter(true)),
     );
     native_reveal(&app, &mut native, "panel-starter-removes");
-    native.text_bounds(app.settings_view(), "Keeps the Activity island.");
+    native.text_bounds(app.settings_view(), "Keeps the Activity Island.");
     native.text_bounds(app.settings_view(), "Removes Alpha, Beta, Gamma.");
     bars_capture(&app, &mut native, "bar09-starter");
     assert!(app.desktop.starter().contains(island));

@@ -19,6 +19,7 @@ const MAX_STEPS: usize = 32;
     serde::Deserialize,
 )]
 pub enum PreviewKind {
+    Appearance,
     Theme,
     #[default]
     Setup,
@@ -27,6 +28,7 @@ pub enum PreviewKind {
 impl PreviewKind {
     pub fn title(self) -> &'static str {
         match self {
+            Self::Appearance => "Appearance",
             Self::Theme => "Theme",
             Self::Setup => "Look",
             Self::Adaptive => "Adaptive look",
@@ -190,6 +192,10 @@ impl ProfilesEditor {
                             || self.session_review
                     })
             }
+            PreviewKind::Appearance => self
+                .studio
+                .as_ref()
+                .is_some_and(|draft| draft.dirty() || draft.saved().is_some()),
             PreviewKind::Setup | PreviewKind::Adaptive => self.touched,
         }
     }

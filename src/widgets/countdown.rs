@@ -35,6 +35,13 @@ pub struct Reading {
     pub when: String,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Field {
+    Title,
+    Date,
+    Time,
+}
+
 impl Event {
     pub fn new(
         title: &str,
@@ -42,23 +49,43 @@ impl Event {
         time: &str,
         now: DateTime<Local>,
     ) -> Result<Self, &'static str> {
+        Self::validate(title, date, time, now).map_err(|(_, why)| why)
+    }
+
+    pub(crate) fn validate(
+        title: &str,
+        date: &str,
+        time: &str,
+        now: DateTime<Local>,
+    ) -> Result<Self, (Field, &'static str)> {
         let title = title.trim();
         if !super::valid_label(title, 64) {
-            return Err("Give the event a name of up to 64 characters.");
+            return Err((
+                Field::Title,
+                "Give the event a name of up to 64 characters.",
+            ));
         }
         let date = NaiveDate::parse_from_str(date.trim(), "%Y-%m-%d")
-            .map_err(|_| "Enter a real date in the form YYYY-MM-DD.")?;
+            .map_err(|_| (Field::Date, "Enter a real date in the form YYYY-MM-DD."))?;
         let time = (!time.trim().is_empty())
             .then(|| NaiveTime::parse_from_str(time.trim(), "%H:%M"))
             .transpose()
-            .map_err(|_| "Enter a 24-hour time such as 14:30, or leave it blank.")?;
+            .map_err(|_| {
+                (
+                    Field::Time,
+                    "Enter a 24-hour time such as 14:30, or leave it blank.",
+                )
+            })?;
         if let Some(time) = time
             && Local
                 .from_local_datetime(&date.and_time(time))
                 .earliest()
                 .is_none()
         {
-            return Err("This time is skipped by a clock change. Choose a different time.");
+            return Err((
+                Field::Time,
+                "This time is skipped by a clock change. Choose a different time.",
+            ));
         }
         Ok(Self {
             title: title.into(),

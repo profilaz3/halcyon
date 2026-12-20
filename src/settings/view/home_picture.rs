@@ -460,7 +460,26 @@ impl Settings {
                 self.start_widgets_button(),
             )
         } else {
-            heading("Home", "Click a part to edit it. Drag a widget to move it.")
+            let output = self
+                .placement
+                .preview_snapshot()
+                .display
+                .as_ref()
+                .and_then(|d| d.output.as_deref())
+                .map(|name| self.displays.display_name(name))
+                .or_else(|| {
+                    self.displays
+                        .selected(self.config.widget_display.as_deref())
+                        .map(|d| d.display_name())
+                })
+                .unwrap_or_else(|| format!("{} × {}", w.round(), h.round()));
+            split(
+                heading(
+                    "Home",
+                    &format!("{}  ·  {output}", self.shared_style_name()),
+                ),
+                self.sample_windows_button(),
+            )
         };
         let mut preview = column::with_children(vec![picture.into()]).spacing(8);
         if let Some(look) = candidate {
@@ -478,16 +497,22 @@ impl Settings {
             ),
             Host::Running | Host::Checking => false,
         };
-        if show_setup {
-            parts.push(self.islands_activation_card());
-        }
         if side {
             parts.push(
                 row::with_children(vec![
                     container(preview).width(Length::FillPortion(2)).into(),
-                    container(self.starter_themes(Some(height + inset)))
-                        .width(Length::FillPortion(1))
-                        .into(),
+                    container(if candidate.is_some() {
+                        self.starter_themes(Some(height + inset))
+                    } else {
+                        column::with_children(vec![
+                            self.home_selection(true),
+                            self.home_appearance(true),
+                        ])
+                        .spacing(12)
+                        .into()
+                    })
+                    .width(Length::FillPortion(1))
+                    .into(),
                 ])
                 .spacing(14)
                 .align_y(Alignment::Start)
@@ -495,13 +520,22 @@ impl Settings {
             );
         } else {
             parts.push(preview.into());
-            parts.push(self.starter_themes(None));
+            parts.push(if candidate.is_some() {
+                self.starter_themes(None)
+            } else {
+                self.home_selection(false)
+            });
         }
         if candidate.is_none() {
-            parts.push(self.home_appearance());
-            parts.extend(self.updated_card());
+            if !side {
+                parts.push(self.home_appearance(false));
+            }
+            if show_setup {
+                parts.push(self.islands_activation_card());
+            }
+            parts.extend(self.ignored_settings_banner());
+            parts.push(self.starter_themes(None));
         }
-        parts.extend(self.ignored_settings_banner());
         let body = column::with_children(parts.into_iter().map(slot)).spacing(12);
         container(activate(body.into()))
             .id(cosmic::widget::Id::new("home"))
@@ -509,9 +543,108 @@ impl Settings {
             .into()
     }
 
+    /// Keep the last inspected widget when the pointer leaves the picture,
+    /// so its actions are still there when the pointer reaches them.
+    fn home_selection(&self, side: bool) -> Element<'_, Message> {
+        let widgets: Vec<_> = Widget::ALL
+            .into_iter()
+            .filter(|&w| self.config.widget_visible(w))
+            .filter(|w| self.placement.display_size(w.key()).is_some())
+            .collect();
+        let manage = button::text("Widgets")
+            .id("home-library".into())
+            .on_press(Message::Page(Page::Overview));
+        if widgets.is_empty() {
+            return frame(
+                split(
+                    label(
+                        if self.config.widgets_visible {
+                            "Choose widgets for this display"
+                        } else {
+                            "Widgets are hidden"
+                        },
+                        BODY,
+                        FG,
+                    ),
+                    manage.into(),
+                ),
+                SURFACE,
+                LINE,
+                12,
+            );
+        }
+        let current = self
+            .home_edit
+            .selected
+            .and_then(|w| widgets.iter().position(|v| *v == w))
+            .unwrap_or(0);
+        let widget = widgets[current];
+        let size = self
+            .placement
+            .display_size(widget.key())
+            .unwrap_or_default();
+        let [w, h] = size.map(f32::round);
+        let advance = |direction: isize, icon: &'static str, name: &'static str| {
+            let at = (current as isize + direction).rem_euclid(widgets.len() as isize) as usize;
+            button::custom(icon::from_name(icon).size(18).icon())
+                .name(name)
+                .class(cosmic::theme::Button::Text)
+                .padding(7)
+                .on_press_maybe(
+                    (widgets.len() > 1).then_some(Message::HomeEdit(Input::Select(widgets[at]))),
+                )
+                .into()
+        };
+        let navigation = row::with_children(vec![
+            advance(-1, "go-previous-symbolic", "Previous widget"),
+            label(
+                format!("{} / {}", current + 1, widgets.len()),
+                CAPTION,
+                MUTED,
+            ),
+            advance(1, "go-next-symbolic", "Next widget"),
+        ])
+        .spacing(3)
+        .align_y(Alignment::Center);
+        let edit = button::suggested("Edit widget")
+            .id("home-edit-selected".into())
+            .on_press(Message::Page(crate::settings::navigation::widget_page(
+                widget,
+            )));
+        let info = detail_state(widget.title(), format!("{w} × {h}"));
+        let content = if side {
+            column::with_children(vec![
+                split(manage.into(), navigation.into()),
+                separator(),
+                info,
+                label("Drag to move it in the preview.", CAPTION, MUTED),
+                edit.width(Length::Fill).into(),
+                button::text("Move or resize")
+                    .id("home-arrange-selected".into())
+                    .on_press(Message::ArrangeWidget(widget))
+                    .width(Length::Fill)
+                    .into(),
+            ])
+            .spacing(10)
+            .into()
+        } else {
+            let mut actions = row::with_children(vec![navigation.into(), edit.into()])
+                .spacing(8)
+                .align_y(Alignment::Center);
+            if self.content_width() > 465. {
+                actions = actions.push(manage);
+            }
+            split(info, actions.into())
+        };
+        container(frame(content, SURFACE, LINE, 12))
+            .id("home-selection")
+            .width(Length::Fill)
+            .into()
+    }
+
     /// These values describe the applied desktop. Keep them out of temporary
     /// comparisons, where pressing an editor would silently lose the preview.
-    fn home_appearance(&self) -> Element<'_, Message> {
+    fn home_appearance(&self, side: bool) -> Element<'_, Message> {
         let config = &self.config;
         let palette = config.palette();
         let material = if config.rain.enabled && config.rain.effect == crate::rain::Effect::Lens {
@@ -572,7 +705,7 @@ impl Settings {
             entry("home-accent", "Accent color", &accent, dot,
                 Message::SearchResult(crate::settings::navigation::ACCENT_COLOR)),
         ];
-        if self.content_width() < 500. {
+        if side || self.content_width() < 500. {
             column::with_children(controls).spacing(8).into()
         } else {
             row::with_children(controls).spacing(10).into()
@@ -809,14 +942,9 @@ impl Settings {
                     .iter()
                     .map(|(_, at, size)| Rectangle::new(*at, (*size).into())),
             );
-            // Show the desktop first when comparing. On the editable Home
-            // scene the window remains a target for the Windows page.
+            // Example windows are opt-in on every surface, including Home.
             let space = match picks {
-                Picks::Preview | Picks::Current
-                    if !self.sample_windows || self.wizard.is_some() =>
-                {
-                    None
-                }
+                _ if !self.sample_windows || self.wizard.is_some() => None,
                 Picks::Preview | Picks::Current => {
                     sample_window(screen, &occupied).or_else(|| sample_window(screen, &[]))
                 }
@@ -916,7 +1044,7 @@ impl Settings {
                             .into(),
                         Page::ActivityIsland,
                         part_id(Page::ActivityIsland),
-                        "Activity island".into(),
+                        "Activity Island".into(),
                         rect.height.min(rect.width) / 2.,
                         size,
                         rect.position(),
@@ -1095,7 +1223,7 @@ impl Settings {
                     if let Some(rect) = island_rect {
                         layers.extend(lit_bar(PanelKind::Panel));
                         layers.extend(ring(rect, accent, rect.height.min(rect.width) / 2.));
-                        layers.push(tag("Activity island", rect, screen, accent));
+                        layers.push(tag("Activity Island", rect, screen, accent));
                     }
                 }
                 Some(Page::WeatherEffects) => {

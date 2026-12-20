@@ -378,7 +378,7 @@ impl Cards {
             .selected_output
             .as_ref()
             .and_then(|output| self.displays.key(output));
-        menu.enabled && menu.on_display(true, key.as_deref())
+        !self.sharing.enabled && menu.enabled && menu.on_display(true, key.as_deref())
     }
     fn edge_strip_measures(&self) -> bool {
         self.edge_on_main() && self.config.edge_menu.length >= 100
@@ -492,7 +492,8 @@ impl Cards {
     fn sync_other_strips(&mut self) -> Task<Message> {
         let menu = &self.config.edge_menu;
         let main = self.selected_output.as_ref().map(|o| o.handle.clone());
-        let wanted: Vec<OtherStrip> = if self.output_known && menu.enabled {
+        let wanted: Vec<OtherStrip> = if !self.sharing.enabled && self.output_known && menu.enabled
+        {
             self.displays
                 .outputs()
                 .iter()
@@ -609,16 +610,7 @@ impl Cards {
         }
         self.update(Message::Hover(true, entered))
     }
-    /// The edge menu settings changed: every change shows at once.
-    pub(super) fn edge_menu_changed(&mut self, old: &EdgeMenu) -> Task<Message> {
-        let menu = self.config.edge_menu.clone();
-        if &menu == old {
-            return Task::none();
-        }
-        self.sidebar.dwell = menu.dwell();
-        self.sidebar.duration = menu.speed.duration();
-        self.sidebar.width = self.controls_width();
-        self.edge.tip = None;
+    pub(super) fn sync_edge_visibility(&mut self) -> Task<Message> {
         let mut tasks = Vec::new();
         if self
             .edge
@@ -631,6 +623,19 @@ impl Cards {
             tasks.push(destroy(id).chain(self.edge_surface(id)));
         }
         tasks.push(self.sync_edge_strip());
+        Task::batch(tasks)
+    }
+    /// The edge menu settings changed: every change shows at once.
+    pub(super) fn edge_menu_changed(&mut self, old: &EdgeMenu) -> Task<Message> {
+        let menu = self.config.edge_menu.clone();
+        if &menu == old {
+            return Task::none();
+        }
+        self.sidebar.dwell = menu.dwell();
+        self.sidebar.duration = menu.speed.duration();
+        self.sidebar.width = self.controls_width();
+        self.edge.tip = None;
+        let mut tasks = vec![self.sync_edge_visibility()];
         if old.items != menu.items || old.classic() != menu.classic() {
             self.edge.available.clear();
             self.edge.checking = None;

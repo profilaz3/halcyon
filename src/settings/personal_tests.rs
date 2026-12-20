@@ -202,3 +202,86 @@ fn launcher_validates_and_reorders_local_destinations() {
     assert_eq!(Config::load().quick_launch.items.len(), 1);
     assert!(!Config::load().quick_launch.enabled);
 }
+
+#[test]
+fn countdown_draft_uses_its_own_text_and_retains_last_valid_date_without_writing() {
+    if isolated(
+        "settings::personal_tests::countdown_draft_uses_its_own_text_and_retains_last_valid_date_without_writing",
+    ) {
+        return;
+    }
+    let mut app = fixture(Page::Countdown);
+    let mut native = Native::new(Size::new(1024., 720.));
+    let before = std::fs::read(Config::path().unwrap()).unwrap();
+    apply(&mut app, Edit::Title("Weekend in Split".into()));
+    apply(&mut app, Edit::Date("2030-06-12".into()));
+    let valid = app.tools.personal.preview_event(&app.config).unwrap();
+    assert_eq!(
+        (valid.title.as_str(), valid.date.as_str()),
+        ("Weekend in Split", "2030-06-12")
+    );
+    assert!(
+        native
+            .try_bounds(app.settings_view(), "countdown-date-error")
+            .is_none()
+    );
+    apply(&mut app, Edit::Date("2030-02-31".into()));
+    native.bounds(app.settings_view(), "countdown-date-error");
+    assert_eq!(app.tools.personal.preview_event(&app.config), Some(valid));
+    native.capture(
+        app.settings_view(),
+        &cosmic::Theme::dark(),
+        "countdown-invalid",
+    );
+    apply(&mut app, Edit::Cancel(Widget::Countdown));
+    assert!(app.tools.personal.preview_event(&app.config).is_none());
+    assert_eq!(std::fs::read(Config::path().unwrap()).unwrap(), before);
+}
+
+#[test]
+fn dragging_in_the_settings_grid_moves_the_shortcut_without_launching_it() {
+    if isolated(
+        "settings::personal_tests::dragging_in_the_settings_grid_moves_the_shortcut_without_launching_it",
+    ) {
+        return;
+    }
+    use cosmic::iced::{Event, mouse};
+    use tools::personal::launch::Input;
+    let mut app = fixture(Page::QuickLaunch);
+    let size = Size::new(1000., 720.);
+    let mut native = Native::new(size);
+    send_settings(&mut app, Message::Resized(size));
+    for name in ["design", "docs", "photos"] {
+        let shortcut =
+            crate::widgets::desk::Shortcut::destination(name, &format!("/tmp/{name}")).unwrap();
+        apply(&mut app, Edit::Launcher(Input::Add(shortcut)));
+    }
+    let start = native_reveal(&app, &mut native, "quick_launch-0").center();
+    let end = native
+        .bounds(app.settings_view(), "quick_launch-2")
+        .center();
+    for (input, point) in [
+        (mouse::Event::CursorMoved { position: start }, start),
+        (mouse::Event::ButtonPressed(mouse::Button::Left), start),
+        (mouse::Event::CursorMoved { position: end }, end),
+        (mouse::Event::ButtonReleased(mouse::Button::Left), end),
+    ] {
+        for message in native
+            .event(app.settings_view(), Event::Mouse(input), point)
+            .0
+        {
+            send_settings(&mut app, message);
+        }
+    }
+    let names = || {
+        Config::load()
+            .quick_launch
+            .items
+            .into_iter()
+            .map(|s| s.name)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(names(), ["docs", "photos", "design"]);
+    send_settings(&mut app, Message::UndoDesktop);
+    assert_eq!(names(), ["design", "docs", "photos"]);
+}

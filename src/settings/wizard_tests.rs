@@ -715,10 +715,14 @@ fn finishing_keeps_the_look_and_skip_leaves_the_desktop_alone() {
     // uses the same words as every other step.
     native.text_bounds(
         app.settings_view(),
-        "Choose a desktop theme, then make the dock, panel and widgets your own.",
+        "Try a new look or keep your desktop and choose a few widgets.",
     );
     native.text_bounds(app.settings_view(), "Set up later");
-    check_setup_actions(&app, &mut native, &["Browse themes", "Set up later"]);
+    check_setup_actions(
+        &app,
+        &mut native,
+        &["Browse themes", "Keep my desktop", "Set up later"],
+    );
     click(&mut app, &mut native, "wizard-leave");
     assert!(app.wizard.is_none());
     // Set up later on the welcome screen isn't finishing: Home keeps
@@ -4608,4 +4612,42 @@ fn ending_retries_only_widget_service_and_keeps_the_original_undo() {
     assert!(!app.service.running && app.service.startup);
     native.text_bounds(app.settings_view(), "Your desktop is back as it was");
     assert_eq!(after_undo, snapshot());
+}
+
+#[test]
+fn keep_desktop_opens_widgets_without_applying_any_setup_choices() {
+    if child("keep_desktop_opens_widgets_without_applying_any_setup_choices") {
+        return;
+    }
+    seed_desktop();
+    Config::save_changes(serde_json::json!({
+        "enabled_widgets":["clock"], "widget_positions":{"clock":[0.25,0.75]},
+        "widgets_visible":false, "future_option": 42,
+    }))
+    .unwrap();
+    let before = Config::load();
+    let (mut app, mut native) = open(Size::new(644., 484.));
+    // Opening Widgets observes the service. Compare it with a real initial
+    // observation instead of the uninitialized state from the welcome sheet.
+    super::tests::settle_settings(&mut app, service_task());
+    let service = app.service.clone();
+    check_setup_actions(
+        &app,
+        &mut native,
+        &["Keep my desktop", "Browse themes", "Set up later"],
+    );
+    click(&mut app, &mut native, "wizard-keep-desktop");
+    assert!(app.wizard.is_none() && app.config.onboarded && !open_setup_at_launch());
+    assert_eq!(app.page, Page::Overview);
+    native.bounds(app.settings_view(), "library-search");
+    let after = Config::load();
+    assert_eq!(before.enabled_widgets, after.enabled_widgets);
+    assert_eq!(before.widget_positions, after.widget_positions);
+    assert_eq!(before.appearance, after.appearance);
+    assert_eq!(before.widgets_visible, after.widgets_visible);
+    assert_eq!(app.service.startup, service.startup);
+    assert_eq!(app.service.running, service.running);
+    assert!(user(DOCK, "plugins_center").is_none());
+    assert!(user(PANEL, "plugins_wings").is_none());
+    assert!(user("com.system76.CosmicBackground", "all").is_none());
 }

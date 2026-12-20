@@ -879,6 +879,10 @@ impl ToolsEditor {
 
 /// What the page asks Settings to save.
 pub enum Saved {
+    Shortcut(
+        crate::widgets::desk::Shortcut,
+        crate::widgets::desk::Shortcut,
+    ),
     Tool(Widget, &'static str, serde_json::Value),
     Note(Result<(), String>),
 }

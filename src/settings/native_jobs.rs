@@ -64,6 +64,25 @@ impl Settings {
         {
             return Some(Task::none());
         }
+        // Starting a worker for every pointer sample disables the targets
+        // between press and release. These messages only touch the local
+        // applet draft. As with the list, the held Apply owns desktop IO.
+        if !self.native_busy
+            && matches!(
+                message,
+                Message::DesktopEditor(
+                    desktop::Message::DragStart(_)
+                        | desktop::Message::DragOver(_)
+                        | desktop::Message::DragLeave(_)
+                        | desktop::Message::DragCancel
+                        | desktop::Message::Drop
+                        | desktop::Message::DropAt(_)
+                        | desktop::Message::SelectApplet(_)
+                )
+            )
+        {
+            return None;
+        }
         if self.native_busy
             && matches!(
                 message,

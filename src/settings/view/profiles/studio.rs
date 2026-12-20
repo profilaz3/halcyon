@@ -643,25 +643,59 @@ impl Settings {
         let save_label = if draft.saved().is_some() {
             "Save"
         } else {
-            "Save to my looks"
+            "Save to Looks"
         };
         let has_parts = !draft.profile.domains().is_empty();
         let can_save = writable && has_parts && (draft.dirty() || draft.saved().is_none());
+        let arranging = self.page == Page::AppearanceMenu && !draft.reviewing;
+        let naming = arranging && !draft.menu && draft.saved().is_none();
         let actions = row::with_children(vec![
-            label(state, 12., MUTED),
-            if draft.dirty() || draft.saved().is_none() {
+            if arranging {
+                self.look_library_link()
+            } else {
+                label(state, 13., MUTED)
+            },
+            if naming {
+                button::standard("Save as…")
+            } else if (draft.dirty() || draft.saved().is_none()) && !arranging {
                 button::suggested(save_label)
             } else {
                 button::standard(save_label)
             }
             .id(cosmic::widget::Id::new("studio-save"))
-            .on_press_maybe(can_save.then(|| studio(Studio::Save)))
+            .on_press_maybe(can_save.then(|| {
+                studio(if naming {
+                    Studio::Menu(true)
+                } else {
+                    Studio::Save
+                })
+            }))
             .into(),
-            button::icon(icon::from_name("view-more-symbolic").size(18))
+            if naming {
+                cosmic::widget::space().width(0).into()
+            } else {
+                button::icon(
+                    icon::from_name(if arranging && draft.menu {
+                        "window-close-symbolic"
+                    } else {
+                        "view-more-symbolic"
+                    })
+                    .size(18),
+                )
                 .id(cosmic::widget::Id::new("studio-more"))
                 .selected(draft.menu)
                 .on_press(studio(Studio::Menu(!draft.menu)))
-                .apply(|control| super::super::tip::tip(control, "More")),
+                .apply(|control| {
+                    super::super::tip::tip(
+                        control,
+                        if arranging && draft.menu {
+                            "Close"
+                        } else {
+                            "More"
+                        },
+                    )
+                })
+            },
         ])
         .spacing(6)
         .align_y(Alignment::Center);
@@ -670,14 +704,8 @@ impl Settings {
                 "Review your look",
                 "Choose what to apply. Undo restores your previous desktop.",
             )
-        } else if self.visual.open {
-            use crate::settings::visual::Tab;
-            let help = match self.visual.tab {
-                Tab::Glass => "Select a widget in the picture to change its glass.",
-                Tab::Surface => "Choose the background and style for all widgets.",
-                Tab::Type => "Choose typefaces for widget text and the clock.",
-            };
-            heading("Visual editor", help)
+        } else if self.painting() {
+            self.visual_heading()
         } else if !has_parts {
             heading(
                 "Look studio",
@@ -690,7 +718,16 @@ impl Settings {
             )
         };
         items.push(split(title, actions.into()));
-        if draft.menu {
+        if arranging && draft.menu {
+            items.push(
+                text_input("Name this look", &draft.profile.name)
+                    .id("studio-name".into())
+                    .size(16)
+                    .on_input(|text| studio(Studio::Name(text)))
+                    .into(),
+            );
+        }
+        if draft.menu && (!arranging || draft.saved().is_some()) {
             items.push(self.studio_menu(writable));
         }
         if draft.confirm_delete {
@@ -770,8 +807,8 @@ impl Settings {
         } else if let Some(part) = draft.picking {
             let height = self.preview_cap().clamp(124., 156.);
             items.push(self.studio_picker(part, picture(height)));
-        } else if self.visual.open {
-            items.push(self.visual_editor(name.into(), available));
+        } else if self.painting() {
+            items.push(self.visual_editor(Some(name.into()), available));
         } else {
             // The identity fields take up the space under the preview. The
             // first four parts stay in view even at 820 × 600.

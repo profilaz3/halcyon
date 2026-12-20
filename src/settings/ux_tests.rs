@@ -590,7 +590,6 @@ fn native_task_navigation_and_widget_switches_keep_layout_drafts() {
         assert_eq!(app.page, Page::DesktopDock);
         // Looks opens from Appearance, which stays lit in the sidebar.
         click(&mut app, &mut native, "nav-appearance-menu");
-        click(&mut app, &mut native, "themes");
         click(&mut app, &mut native, "appearance-looks");
         assert_eq!(app.page, Page::DesktopProfiles);
         click(&mut app, &mut native, "presets-schedules");
@@ -2794,8 +2793,14 @@ fn ux_three_screens_keep_primary_actions_reachable_and_state_local() {
         send_settings(&mut app, Message::Page(Page::Overview));
         let size = Size::new(window.width, window.height - 48.);
         let mut native = Native::new(size);
-        // The preview and widget controls share a row when the window has room.
-        for id in ["canvas-start", "desktop-scene"] {
+        // Search, both filters, placement and a widget are immediately reachable.
+        for id in [
+            "canvas-start",
+            "library-search",
+            "library-all",
+            "library-selected",
+            "widget-open-clock",
+        ] {
             let b = native.bounds(app.settings_view(), id);
             assert!(
                 b.x >= app.sidebar_width()
@@ -2807,9 +2812,9 @@ fn ux_three_screens_keep_primary_actions_reachable_and_state_local() {
         }
         let scene = native.bounds(app.settings_view(), "desktop-scene");
         let widgets = native.bounds(app.settings_view(), "desktop-widgets");
-        // Compact windows keep the preview beside the list too. Verify that
-        // this gives the user an immediately reachable first widget.
-        assert!(scene.width >= if app.rail() { 250. } else { (size.width - app.sidebar_width()) * 0.5 });
+        // The full layout sits beneath the gallery, next to its controls.
+        assert!(scene.width >= 250.);
+        assert!(scene.y > native.bounds(app.settings_view(), "widget-open-clock").y);
         assert!(scene.x + scene.width <= widgets.x, "{scene:?} {widgets:?}");
         assert!((scene.y - widgets.y).abs() <= 1., "{scene:?} {widgets:?}");
         let first = native.bounds(app.settings_view(), "widget-open-clock");
@@ -2894,8 +2899,8 @@ fn ux_three_screens_keep_primary_actions_reachable_and_state_local() {
     assert_eq!(saved["future_preference"], 37);
 }
 
-/// The widget layout page leads with Arrange on desktop, the place to add,
-/// remove and arrange widgets, and its hint fits on its line.
+/// The gallery links to both layout editors. When the service stops or the
+/// desktop is hidden the person can still edit in this window.
 #[test]
 fn ux_native_overview_leads_with_arrange_widgets() {
     if child("ux_native_overview_leads_with_arrange_widgets") {
@@ -2910,10 +2915,10 @@ fn ux_native_overview_leads_with_arrange_widgets() {
         let mut native = Native::new(size);
         let arrange = native.bounds(app.settings_view(), "arrange-widgets");
         assert!(arrange.width > 0. && arrange.x + arrange.width <= size.width);
-        // Expose the desktop gesture alongside the preview, only when usable.
-        let shortcut = "Click a widget here or right-click it on the desktop.";
-        let hint = native.text_all(app.settings_view(), shortcut);
-        assert_eq!(hint.len(), 1, "{:?}", native.all_text(app.settings_view()));
+        let here = native.bounds(app.settings_view(), "canvas-start");
+        assert!(here.x + here.width <= arrange.x && here.y < arrange.y + arrange.height);
+        let first = native.bounds(app.settings_view(), "widget-open-clock");
+        assert!(arrange.y + arrange.height <= first.y && first.y + first.height <= size.height);
         assert_eq!(native.overflowing_text(app.settings_view()), Vec::new());
         native.capture(
             app.settings_view(),
@@ -2924,16 +2929,25 @@ fn ux_native_overview_leads_with_arrange_widgets() {
             app.service.running = running;
             app.service.standalone = false;
             app.config.widgets_visible = visible;
-            assert!(native.text_all(app.settings_view(), shortcut).is_empty());
             assert_eq!(
                 native
-                    .text_all(
-                        app.settings_view(),
-                        "Select a widget in the preview to edit it.",
-                    )
-                    .len(),
-                1
+                    .try_bounds(app.settings_view(), "arrange-widgets")
+                    .is_some(),
+                running
             );
+            assert_eq!(
+                native
+                    .try_bounds(app.settings_view(), "library-show-all")
+                    .is_some(),
+                !visible
+            );
+            for id in ["canvas-start", "library-all", "widget-open-clock"] {
+                let b = native.bounds(app.settings_view(), id);
+                assert!(
+                    b.y + b.height <= size.height,
+                    "{id} outside {size:?}: {b:?}"
+                );
+            }
         }
     }
 }

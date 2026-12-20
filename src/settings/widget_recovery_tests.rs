@@ -81,8 +81,11 @@ fn widget_recovery_tracks_runtime_and_recovers_on_a_second_display() {
     ]
     .map(|id| native.bounds(app.settings_view(), id));
     assert!(
-        cols.iter()
-            .all(|r| (r.x + r.width - cols[0].x - cols[0].width).abs() < 1.),
+        cols.iter().all(|r| (r.width - cols[0].width).abs() < 1.
+            && r.width >= 150.
+            && r.x >= 0.
+            && r.x + r.width <= native.size.width)
+            && cols.iter().any(|r| r.x != cols[0].x),
         "{cols:?}"
     );
     // A process launched by hand also accepts Locate, even when the
@@ -142,7 +145,7 @@ fn widget_recovery_tracks_runtime_and_recovers_on_a_second_display() {
     send_settings(&mut app, Message::Page(Page::Overview));
     running(&mut app, false);
     send_settings(&mut app, Message::Desktop(false));
-    native_click(&mut app, &mut native, "widget-show-all-for-weather");
+    native_click(&mut app, &mut native, "library-show-all");
     assert!(Config::load().widgets_visible);
     native_click(&mut app, &mut native, "widget-toggle-projects");
     assert!(Config::load().widget_selected(Widget::Projects));

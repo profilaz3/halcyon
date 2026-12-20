@@ -1290,3 +1290,305 @@ fn side_stacks_undo_restores_saved_axes_and_automatic_sizes_on_disk() {
     assert_eq!(restored.widget_positions, before.widget_positions);
     assert_eq!(cards.widget_size(Widget::Calendar), fitted);
 }
+
+#[test]
+fn sharing_retires_widgets_and_private_windows_without_rewriting_the_desktop() {
+    if isolated(
+        "app::surface_lifecycle_tests::sharing_retires_widgets_and_private_windows_without_rewriting_the_desktop",
+    ) {
+        return;
+    }
+    use crate::activity_island::floating::List;
+    use crate::native_test::Native;
+    use crate::screen_sharing::{self, Action};
+    let config = clock_and_focus();
+    let (mut cards, mut desk, _wire) = start(config);
+    let before = desk.names();
+    let config = Config::path().unwrap();
+    let saved = std::fs::read(&config).unwrap();
+    assert!(!cards.sharing.enabled);
+    let store = config.with_file_name("shelf.json");
+    std::fs::write(
+        &store,
+        r#"{"items":[{"url":"https://example.org/private-record"}]}"#,
+    )
+    .unwrap();
+    let task = cards.open_floating_shelf("DP-1", List::new(store));
+    desk.run(&mut cards, task);
+    let shelf = cards.floating_shelf.as_ref().unwrap().id;
+    let mut ui = Native::new(cosmic::iced::Size::new(536., 64.));
+    desk.send(&mut cards, Message::Sharing(Action::Set(true)));
+    assert!(screen_sharing::active());
+    assert!(cards.floating_shelf.is_none());
+    assert!(
+        ui.try_bounds(cards.view_window(shelf), "float-shelf-item-0")
+            .is_none()
+    );
+    assert!(desk.window(&cards, Widget::Clock).is_none());
+    assert!(desk.window(&cards, Widget::Focus).is_none());
+    assert!(
+        desk.open
+            .values()
+            .all(|s| s.namespace == "halcyon-screen-sharing"
+                || s.input_zone.as_ref().is_some_and(Vec::is_empty))
+    );
+    let bar = cards.sharing_bar.unwrap().0;
+    desk.send(
+        &mut cards,
+        Message::SurfaceResized(bar, cosmic::iced::Size::new(536., 64.)),
+    );
+    assert!(desk.open.contains_key(&bar));
+    for id in ["sharing-timer", "sharing-media", "sharing-end"] {
+        let b = ui.bounds(cards.view_window(bar), id);
+        assert!(
+            b.width > 15. && b.x + b.width <= 536. && b.y + b.height <= 64.,
+            "{id}: {b:?}"
+        );
+    }
+    ui.capture(
+        cards.view_window(bar),
+        &cosmic::Theme::dark(),
+        "sharing-controls",
+    );
+    let snapshot = cards.activity_snapshot();
+    assert_eq!(snapshot.quiet, Some(true));
+    assert!(snapshot.calendar.is_none() && snapshot.messages.is_none() && snapshot.music.is_none());
+    assert!(snapshot.preferences.app_rules.is_empty());
+    for action in [
+        Message::DrawerToggle,
+        Message::Peek(None),
+        Message::ToggleWidget(Widget::Clock),
+        Message::ReadingDetails(Widget::Calendar),
+        Message::Arrange,
+    ] {
+        desk.send(&mut cards, action);
+    }
+    assert!(cards.peek.is_none() && cards.reading_window.is_none() && !cards.controls_open);
+    assert!(!cards.layout_editor.active);
+    desk.send(
+        &mut cards,
+        Message::SharingControl(sharing::Control::Timer(None)),
+    );
+    let timer = cards.activity.timer;
+    assert!(timer.unwrap().running());
+    desk.send(
+        &mut cards,
+        Message::SharingControl(sharing::Control::Timer(timer)),
+    );
+    assert!(cards.activity.timer.unwrap().paused());
+    // A stale press cannot undo the pause.
+    desk.send(
+        &mut cards,
+        Message::SharingControl(sharing::Control::Timer(timer)),
+    );
+    assert!(cards.activity.timer.unwrap().paused());
+    assert!(!screen_sharing::set(false).unwrap());
+    desk.send(&mut cards, Message::Sharing(Action::Refresh));
+    assert!(cards.sharing_bar.is_none());
+    assert_eq!(desk.names(), before);
+    assert!(cards.activity.timer.unwrap().paused());
+    assert_eq!(std::fs::read(config).unwrap(), saved);
+}
+
+#[test]
+fn sharing_keeps_arrange_draft_releases_keyboard_and_handles_restart() {
+    if isolated(
+        "app::surface_lifecycle_tests::sharing_keeps_arrange_draft_releases_keyboard_and_handles_restart",
+    ) {
+        return;
+    }
+    use crate::screen_sharing::{self, Action};
+    assert!(screen_sharing::set(true).unwrap());
+    let (mut cards, mut desk, _wire) = start(clock_and_focus());
+    assert!(cards.sharing.enabled && cards.sharing_bar.is_some());
+    let bar = cards.sharing_bar.unwrap().0;
+    desk.send(
+        &mut cards,
+        Message::SurfaceResized(bar, cosmic::iced::Size::new(536., 64.)),
+    );
+    assert!(desk.open.contains_key(&bar));
+    assert!(desk.window(&cards, Widget::Focus).is_none());
+    desk.send(&mut cards, Message::Sharing(Action::Set(false)));
+    assert!(desk.window(&cards, Widget::Focus).is_some());
+    desk.send(&mut cards, Message::Arrange);
+    assert!(cards.layout_editor.active);
+    let original = cards.placed_position(Widget::Focus);
+    desk.send(&mut cards, Message::Sharing(Action::Set(true)));
+    assert!(cards.layout_editor.active);
+    assert!(
+        desk.open
+            .values()
+            .all(|s| matches!(s.keyboard_interactivity, KeyboardInteractivity::None))
+    );
+    desk.send(&mut cards, Message::LayoutFinish(false));
+    assert!(cards.layout_editor.active);
+    desk.send(&mut cards, Message::Sharing(Action::Set(false)));
+    assert_eq!(cards.placed_position(Widget::Focus), original);
+    assert!(matches!(
+        desk.open[&cards.ids[5]].keyboard_interactivity,
+        KeyboardInteractivity::Exclusive
+    ));
+}
+
+#[test]
+fn sharing_suspends_shelf_edits_and_clipboard_collection_without_losing_either() {
+    if isolated(
+        "app::surface_lifecycle_tests::sharing_suspends_shelf_edits_and_clipboard_collection_without_losing_either",
+    ) {
+        return;
+    }
+    use crate::activity_island::floating::{Action as ShelfAction, List, tools::Edit};
+    use crate::native_test::Native;
+    use crate::screen_sharing::Action;
+    use crate::widgets::{clipboard, runtime::Event as Personal};
+    use cosmic::iced::{Event, Point, Size, mouse};
+
+    let mut config = clock_and_focus();
+    config.clipboard.enabled = true;
+    config.clipboard.capture = true;
+    config.scratchpad.enabled = true;
+    config.scratchpad.show_preview = true;
+    let (mut cards, mut desk, _wire) = start(config);
+    let session = cards.tools.personal.session(Widget::Clipboard).unwrap();
+    let clip = |ticket, value: &'static str| {
+        Message::Personal((
+            session,
+            Personal::Clipboard(
+                ticket,
+                clipboard::Event::Item(clipboard::Clip::Text(value.into())),
+            ),
+        ))
+    };
+    desk.send(
+        &mut cards,
+        Message::Personal((session, Personal::Private(false))),
+    );
+    let ticket = cards.tools.personal.clips.generation;
+    desk.send(&mut cards, clip(ticket, "Already saved"));
+    let listening = |cards: &Cards| cards.tools.personal.clips.listening(cards.sharing.enabled);
+    assert!(listening(&cards));
+    assert_eq!(cards.tools.personal.clips.items.len(), 1);
+    cards.tools.personal.pad.draft = Some("Private draft".into());
+    cards.interacting_tool = Some(Widget::Scratchpad);
+
+    let store = Config::path().unwrap().with_file_name("shelf.json");
+    let item = serde_json::json!({"items":[{"path":Config::path().unwrap()}]});
+    std::fs::write(&store, serde_json::to_vec(&item).unwrap()).unwrap();
+    let task = cards.open_floating_shelf("DP-1", List::new(store));
+    desk.run(&mut cards, task);
+    let old = cards.floating_shelf.as_ref().unwrap().id;
+    let press = |cards: &Cards, id, button: &str| {
+        let [w, h] = cards.floating_shelf.as_ref().unwrap().list.size();
+        let mut ui = Native::new(Size::new(w as f32, h as f32));
+        let at: Point = ui.bounds(cards.view_window(id), button).center();
+        [
+            mouse::Event::CursorMoved { position: at },
+            mouse::Event::ButtonPressed(mouse::Button::Left),
+            mouse::Event::ButtonReleased(mouse::Button::Left),
+        ]
+        .into_iter()
+        .flat_map(|event| ui.event(cards.view_window(id), Event::Mouse(event), at).0)
+        .collect::<Vec<_>>()
+    };
+    for event in press(&cards, old, "float-shelf-tools-0") {
+        desk.send(&mut cards, event);
+    }
+    assert!(cards.floating_shelf.as_ref().unwrap().list.editing());
+    desk.send(
+        &mut cards,
+        Message::FloatingShelf(old, ShelfAction::Tools(Edit::Name("A new name".into()))),
+    );
+    desk.send(&mut cards, Message::Sharing(Action::Set(true)));
+    assert!(!desk.open.contains_key(&old));
+    assert!(!listening(&cards));
+    assert!(cards.interacting_tool.is_none());
+    let newer = cards.tools.personal.clips.generation;
+    assert_ne!(ticket, newer);
+    desk.send(&mut cards, clip(ticket, "Late"));
+    desk.send(&mut cards, clip(newer, "During sharing"));
+    desk.send(&mut cards, Message::SurfaceClosed(old));
+    desk.send(&mut cards, Message::FloatingShelf(old, ShelfAction::Close));
+    desk.send(&mut cards, Message::Sharing(Action::Set(false)));
+    desk.send(&mut cards, clip(ticket, "Late after resume"));
+    assert!(listening(&cards));
+    assert_eq!(cards.tools.personal.clips.items.len(), 1);
+    assert_eq!(
+        cards.tools.personal.pad.draft.as_deref(),
+        Some("Private draft")
+    );
+    let new = cards.floating_shelf.as_ref().unwrap().id;
+    assert_ne!(old, new);
+    assert!(desk.open.contains_key(&new));
+    // Rename is active only with a nonempty name different from the old one.
+    // Inspect the message without executing it.
+    assert!(
+        press(&cards, new, "file-rename")
+            .into_iter()
+            .any(|event| matches!(
+                event,
+                Message::FloatingShelf(_, ShelfAction::Tools(Edit::Rename))
+            ))
+    );
+}
+
+#[test]
+fn sharing_controls_fit_narrow_outputs_and_discard_stale_player_results() {
+    if isolated(
+        "app::surface_lifecycle_tests::sharing_controls_fit_narrow_outputs_and_discard_stale_player_results",
+    ) {
+        return;
+    }
+    use crate::activity_island::timer::{MAX_MS, Timer};
+    use crate::native_test::Native;
+    use crate::screen_sharing::Action;
+    use sharing::Playback;
+    let (mut cards, mut desk, _wire) = start(clock_and_focus());
+    desk.send(&mut cards, Message::Sharing(Action::Set(true)));
+    let bar = cards.sharing_bar.unwrap().0;
+    cards.config.clock.format_24h = false;
+    cards.activity.timer = Some(Timer::start(MAX_MS, Local::now().timestamp_millis()));
+    desk.send(
+        &mut cards,
+        Message::SharingPlayback(bar, Playback::Unavailable),
+    );
+    assert_eq!(cards.sharing_playback, Playback::Unavailable);
+    for width in [240., 320., 372., 428., 490., 500., 536.] {
+        cards.screen_size[0] = width;
+        let mut ui = Native::with_text_size(cosmic::iced::Size::new(width, 64.), "tiny-skia", 21.);
+        let view = || cards.view_window(bar);
+        let mut right = 0.;
+        for (id, threshold) in [
+            ("sharing-timer", 372.),
+            ("sharing-media", 428.),
+            ("sharing-end", 0.),
+        ] {
+            let b = ui.try_bounds(view(), id);
+            assert_eq!(b.is_some(), width >= threshold, "{id} at {width}");
+            let Some(b) = b else { continue };
+            let min = if id == "sharing-end" { 78. } else { 28. };
+            assert!(
+                b.width >= min
+                    && b.x >= right
+                    && b.x + b.width <= width
+                    && b.y >= 0.
+                    && b.y + b.height <= 64.,
+                "{id} at {width}: {b:?}"
+            );
+            right = b.x + b.width;
+        }
+        ui.capture(
+            view(),
+            &cosmic::Theme::dark(),
+            &format!("sharing-error-{width}"),
+        );
+    }
+    desk.send(&mut cards, Message::Sharing(Action::Set(false)));
+    desk.send(&mut cards, Message::Sharing(Action::Set(true)));
+    assert_ne!(cards.sharing_bar.unwrap().0, bar);
+    desk.send(
+        &mut cards,
+        Message::SharingPlayback(bar, Playback::Updated(true)),
+    );
+    assert_eq!(cards.sharing_playback, Playback::Idle);
+    desk.send(&mut cards, Message::Sharing(Action::Set(false)));
+}

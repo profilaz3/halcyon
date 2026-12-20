@@ -323,6 +323,28 @@ The [client](../src/usage.rs), [collector and public statistics](../scripts/usag
 open source. Questions can go to the [issue tracker](https://github.com/profilaz3/halcyon/issues).
 Do not post installation tokens, credentials or private widget contents there.
 
+## Screen sharing mode
+
+[Screen sharing mode](WIDGETS.md#screen-sharing-mode) is manual and
+applies to Halcyon. It doesn't detect recordings, start a stream, mute a
+microphone, enable Do Not Disturb or change what other apps can display.
+Restart any older Halcyon windows left open during an upgrade. Check the
+screen before sharing it with others. Other apps, the
+desktop background, system dialogs, notifications and third-party panel
+applets may still show private information.
+
+An empty file at `$XDG_RUNTIME_DIR/halcyon/screen-sharing` records that
+the mode is on. Halcyon checks it at launch and watches it while running.
+The mode survives an app restart in the same session. Ending it removes
+the file. It isn't part of a saved Look or widget layout.
+
+Halcyon hides its private surfaces and pauses Clipboard collection.
+Previously collected items remain in memory and a new listener skips
+the selection already present when it resumes. The system clipboard
+remains usable. The magnifying dock stops requesting window thumbnails
+and shows numbered entries. Existing background tasks, timers, data
+connections and usage-reporting preferences continue as configured.
+
 ## Support reports
 
 **App settings → Help → Preview report** shows a local snapshot regardless of
@@ -401,8 +423,9 @@ The preview tells you which will happen. You decide whether to post the issue.
 
 ### Personal widgets
 
-The ten [V1 widgets](WIDGETS.md) are off by default. Settings previews use
-sample data. The app leaves their names and individual Settings visits out
+The ten [V1 widgets](WIDGETS.md) are off by default. Gallery previews use
+sample data. Editors can show the draft Countdown, Quick Launch shortcuts
+and Habits. The app leaves their names and individual Settings visits out
 of usage reports. A shared look can carry visibility, placement, size and
 stack membership. It cannot carry permission to collect copies, repository
 choices, widget contents or workspace assignments.

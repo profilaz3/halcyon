@@ -486,78 +486,7 @@ impl Diagram {
 }
 
 impl Settings {
-    /// A small copy of the welcome artwork keeps the decoded texture under 1.2 MiB.
-    fn style_poster(&self, width: f32, height: f32) -> Element<'_, Message> {
-        static ART: OnceLock<Handle> = OnceLock::new();
-        let handle = ART.get_or_init(|| {
-            Handle::from_bytes(
-                include_bytes!("../../../assets/previews/appearance-banner.jpg").as_slice(),
-            )
-        });
-        let art_height = (width * 0.62).min(height - 61.);
-        let art = cover(handle.clone(), Length::Fill, art_height, 11.);
-        let navy = Color::from_rgb8(15, 22, 43);
-        let compact = width < 340. || height < 252.;
-        let title = row::with_children(vec![
-            text::body("Edit theme")
-                .size(if compact { 21 } else { 28 })
-                .font(cosmic::font::semibold())
-                .class(cosmic::theme::Text::Color(Color::WHITE))
-                .into(),
-            icon::from_name("go-next-symbolic").size(16).icon().into(),
-        ])
-        .align_y(Alignment::Center)
-        .spacing(7);
-        let words = column::with_children(vec![
-            title.into(),
-            text::body("Match your widgets, dock and panel")
-                .size(if compact { 13 } else { 15 })
-                .class(cosmic::theme::Text::Color(Color::from_rgb8(211, 219, 239)))
-                .into(),
-        ])
-        .spacing(4);
-        let caption = container(words)
-            .width(Length::Fill)
-            .align_bottom(height)
-            .padding(if compact { 14 } else { 22 })
-            .class(cosmic::theme::Container::custom(move |_| {
-                let fade = Color { a: 0., ..navy };
-                let end = (art_height / height).min(0.86);
-                let gradient = cosmic::iced::gradient::Linear::new(cosmic::iced::Radians(
-                    std::f32::consts::PI,
-                ))
-                .add_stop(0., fade)
-                .add_stop((end - 0.26).max(0.03), fade)
-                .add_stop(end, navy)
-                .add_stop(1., navy);
-                cosmic::iced::widget::container::Style {
-                    icon_color: Some(Color::WHITE),
-                    background: Some(Background::Gradient(cosmic::iced::Gradient::Linear(
-                        gradient,
-                    ))),
-                    border: Border {
-                        radius: 11.into(),
-                        ..Default::default()
-                    },
-                    ..Default::default()
-                }
-            }));
-        button::custom(
-            cosmic::iced::widget::stack([art, caption.into()])
-                .width(Length::Fill)
-                .height(height),
-        )
-        .id(cosmic::widget::Id::new(Page::Themes.key()))
-        .name("Edit theme")
-        .padding(2)
-        .width(Length::FillPortion(2))
-        .class(super::home_picture::surface(false, self.settings_accent()))
-        .on_press(Message::Page(Page::Themes))
-        .into()
-    }
-
-    /// The Home and Appearance shortcuts share the artwork and hit targets.
-    /// Home previews on the current page. Appearance goes straight to review.
+    /// A curated Look opens as a local preview on Home.
     pub(super) fn theme_shortcut(
         &self,
         id: &'static str,
@@ -610,73 +539,26 @@ impl Settings {
         )
     }
 
-    /// The first six Home themes fill the two-column, three-row shortcut grid.
-    fn featured_themes(&self) -> Element<'_, Message> {
-        use crate::desktop::profiles::STARTER_THEMES;
-        let area = self.content_width();
-        let height = (area * 0.36)
-            .min(self.window.height - 368.)
-            .clamp(210., 392.);
-        let gap = if height < 260. { 7. } else { 10. };
-        let width = (area - 12.) * 0.6;
-        let tile_width = (width - gap) * 0.5;
-        let tile_height = (height - 2. * gap) / 3.;
-        let cards = STARTER_THEMES
-            .into_iter()
-            .take(6)
-            .filter_map(|id| self.theme_shortcut(id, tile_width, tile_height, tile_height >= 94.));
-        let themes = row::with_children(cards).spacing(gap).grid(2);
-        let choices = container(themes).width(Length::FillPortion(3));
-        row::with_children(vec![
-            self.style_poster((area - 12.) * 0.4 - 4., height - 4.),
-            choices.into(),
-        ])
-        .spacing(12)
-        .into()
-    }
-
     pub(super) fn settings_directory(&self) -> Element<'_, Message> {
-        let appearance = self.page == Page::AppearanceMenu;
-        let groups: &[(&str, &[(Page, &str)])] = if appearance {
-            &[("", crate::settings::navigation::APPEARANCE_PAGES)]
-        } else {
-            crate::settings::navigation::DESKTOP_GROUPS
-        };
+        let groups = crate::settings::navigation::DESKTOP_GROUPS;
         let wide = self.content_width() >= 790.;
-        let title = if appearance {
-            split(
-                heading(
-                    "Appearance",
-                    "Preview a theme with your layout or try its suggested widgets.",
-                ),
-                button::standard("Browse & save looks")
-                    .leading_icon(icon::from_name("image-x-generic-symbolic").size(16))
-                    .id("appearance-looks".into())
-                    .on_press(Message::Page(Page::DesktopProfiles)).into(),
-            )
-        } else {
-            heading("Desktop", "")
-        };
-        let mut sections = vec![title];
-        if appearance {
-            sections.push(self.featured_themes());
-        }
+        let mut sections = vec![heading("Desktop", "")];
         for &(heading, pages) in groups {
             if !heading.is_empty() {
                 sections.push(text::heading(heading).into());
             }
-            let cols = if !appearance && self.content_width() >= 960. && pages.len() == 4 {
+            let cols = if self.content_width() >= 960. && pages.len() == 4 {
                 4
             } else if wide && pages.len() == 3 {
                 3
-            } else if self.content_width() >= 610. || (appearance && self.content_width() >= 520.) {
+            } else if self.content_width() >= 610. {
                 2
             } else {
                 1
             };
             for pair in pages.chunks(cols) {
                 let cards = pair.iter().map(|&(page, caption)| -> Element<'_, Message> {
-                    let title = if page == Page::DesktopAppearance { page.title() } else { page.nav_title() };
+                    let title = page.nav_title();
                     let body: Element<_> = if cols >= 3 {
                         column::with_children(vec![
                             specimen(page, Length::Fill, 108.),

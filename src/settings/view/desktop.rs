@@ -388,7 +388,16 @@ impl Settings {
             [298., 298.],
             false,
         ));
-        rows.push(self.islands_panel_switch());
+        // Keep setup beside the choice that needs it. A missing optional
+        // host is normal when a standard shape is selected.
+        if draft.islands().known().is_some_and(|s| s.enabled)
+            || !matches!(
+                self.panel_host(),
+                host::Host::Unavailable(_) | host::Host::Switch
+            )
+        {
+            rows.push(self.islands_panel_switch());
+        }
         // Don't push the switch down when another monitor connects.
         if self.desktop.outputs.len() > 1 || draft.output().known() != Some(&Output::All) {
             rows.push(restarting(

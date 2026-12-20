@@ -78,6 +78,65 @@ use std::mem::ManuallyDrop;
 use std::slice;
 use std::sync::Arc;
 
+fn is_pointer_button(event: &core::Event) -> bool {
+    matches!(
+        event,
+        core::Event::Mouse(
+            mouse::Event::ButtonPressed(_) | mouse::Event::ButtonReleased(_)
+        )
+    )
+}
+
+// Keep ordinary frames intact. If a press or release preceded another
+// pointer position, end the batch at that button so iced uses the original
+// point for hit testing. Leave later motion in this same frame.
+fn input_batch<'a>(
+    events: &'a [core::Event],
+    buttons: &mut std::collections::VecDeque<mouse::Cursor>,
+    current: mouse::Cursor,
+) -> (&'a [core::Event], mouse::Cursor) {
+    let Some(cursor) = buttons.pop_front() else {
+        return (events, current);
+    };
+    if buttons.is_empty() && cursor == current {
+        return (events, current);
+    }
+
+    let index = events
+        .iter()
+        .position(is_pointer_button)
+        .expect("button and cursor must be queued together");
+
+    (&events[..=index], cursor)
+}
+
+#[test]
+fn release_before_immediate_motion_keeps_its_drop_target() {
+    use mouse::{Button, Cursor, Event};
+    let start = Point::new(50., 40.);
+    let target = Point::new(140., 40.);
+    let events = [
+        core::Event::Mouse(Event::ButtonPressed(Button::Left)),
+        core::Event::Mouse(Event::CursorMoved { position: target }),
+        core::Event::Mouse(Event::ButtonReleased(Button::Left)),
+        core::Event::Mouse(Event::CursorLeft),
+    ];
+    let mut buttons =
+        [Cursor::Available(start), Cursor::Available(target)].into();
+    let mut pending = events.as_slice();
+    for (count, expected) in [
+        (1, Cursor::Available(start)),
+        (2, Cursor::Available(target)),
+        (1, Cursor::Unavailable),
+    ] {
+        let (batch, hit) =
+            input_batch(pending, &mut buttons, Cursor::Unavailable);
+        assert_eq!((batch.len(), hit), (count, expected));
+        pending = &pending[count..];
+    }
+    assert!(pending.is_empty() && buttons.is_empty());
+}
+
 /// Runs a [`Program`] with the provided settings.
 pub fn run<P>(program: P) -> Result<(), Error>
 where
@@ -1329,6 +1388,10 @@ async fn run_instance<P>(
                         window.state.modifiers(),
                         window.raw.as_ref(),
                     ) {
+                        if is_pointer_button(&event) {
+                            let cursor = window.state.cursor();
+                            window.state.button_cursors.push_back(cursor);
+                        }
                         events.push((Some(id), event));
                     }
                 }
@@ -1369,16 +1432,52 @@ async fn run_instance<P>(
                         ),
                     ));
 
-                    let (ui_state, statuses) = user_interfaces
+                    let interface = user_interfaces
                         .get_mut(&id)
-                        .expect("Get user interface")
-                        .update(
-                            &window_events,
-                            window.state.cursor(),
+                        .expect("Get user interface");
+                    let mut pending = window_events.as_slice();
+                    let mut statuses = Vec::new();
+                    loop {
+                        let current = window.state.cursor();
+                        let (batch, cursor) = input_batch(
+                            pending,
+                            &mut window.state.button_cursors,
+                            current,
+                        );
+                        let (ui_state, results) = interface.update(
+                            batch,
+                            cursor,
                             &mut window.renderer,
                             &mut clipboard,
                             &mut messages,
                         );
+                        if statuses.is_empty() {
+                            statuses = results;
+                        } else {
+                            statuses.extend(results);
+                        }
+                        match ui_state {
+                            user_interface::State::Updated {
+                                redraw_request: _redraw_request,
+                                mouse_interaction,
+                                ..
+                            } => {
+                                window.update_mouse(mouse_interaction);
+
+                                #[cfg(not(
+                                    feature = "unconditional-rendering"
+                                ))]
+                                window.request_redraw(_redraw_request);
+                            }
+                            user_interface::State::Outdated => {
+                                uis_stale = true;
+                            }
+                        }
+                        pending = &pending[batch.len()..];
+                        if pending.is_empty() {
+                            break;
+                        }
+                    }
                     let mut needs_redraw =
                         !no_window_events || !messages.is_empty();
                     if let Some(requested_size) =
@@ -1430,22 +1529,6 @@ async fn run_instance<P>(
                             core::window::RedrawRequest::NextFrame,
                         );
                     }
-                    match ui_state {
-                        user_interface::State::Updated {
-                            redraw_request: _redraw_request,
-                            mouse_interaction,
-                            ..
-                        } => {
-                            window.update_mouse(mouse_interaction);
-
-                            #[cfg(not(feature = "unconditional-rendering"))]
-                            window.request_redraw(_redraw_request);
-                        }
-                        user_interface::State::Outdated => {
-                            uis_stale = true;
-                        }
-                    }
-
                     for (event, status) in
                         window_events.into_iter().zip(statuses.into_iter())
                     {

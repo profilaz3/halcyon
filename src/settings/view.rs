@@ -28,6 +28,7 @@ mod identities;
 pub(super) mod inspect;
 mod island;
 mod layered;
+mod library;
 mod materials;
 mod moments;
 mod motion;
@@ -35,10 +36,11 @@ mod navigation;
 mod pages;
 mod personal;
 mod preview;
-mod project_apps;
 mod privacy;
+mod project_apps;
 #[cfg(test)]
 pub(super) use privacy::{USAGE_CHOICE, USAGE_SHARED};
+mod page_motion;
 pub(super) mod profiles;
 mod rain;
 mod recipes;
@@ -89,9 +91,9 @@ const SURFACE: Color = Color::from_rgb(0.13, 0.13, 0.16);
 const BASE: Color = Color::from_rgb(0.09, 0.09, 0.115);
 const LINE: Color = Color::from_rgb(0.22, 0.22, 0.27);
 /// The smallest size for text that means something: hints, counts and
-/// badges. Secondary text goes through this and `BODY`, never below 12 px,
+/// badges. Secondary text goes through this and `BODY`, never below 13 px,
 /// so one place can scale them later.
-pub(crate) const CAPTION: f32 = 12.;
+pub(crate) const CAPTION: f32 = 13.;
 /// Ordinary row and body text.
 pub(crate) const BODY: f32 = 14.;
 
@@ -137,7 +139,7 @@ pub(super) fn text_style(color: Color) -> cosmic::theme::Text {
                 a: if theme.theme_type.is_high_contrast() {
                     1.
                 } else {
-                    0.75
+                    0.81
                 },
                 ..theme.cosmic().on_bg_color().into()
             }),
@@ -232,7 +234,7 @@ fn frame<'a>(
 fn detail<'a>(title: impl Into<String>, description: impl Into<String>) -> Element<'a, Message> {
     let title = title.into();
     let heading = label(title.clone(), 14., FG);
-    explain::titled(heading, &title, description.into(), 12., 3)
+    explain::titled(heading, &title, description.into(), CAPTION, 3)
 }
 /// A title with a line under it that is always shown: current state,
 /// values, warnings and the next step.
@@ -729,6 +731,9 @@ impl Settings {
         cosmic::theme::active().cosmic().accent_text_color().into()
     }
     pub(super) fn settings_view(&self) -> Element<'_, Message> {
+        if self.sharing.enabled {
+            return self.sharing_view();
+        }
         slider_completion::route_arrows(self.settings_content())
     }
 
@@ -788,7 +793,8 @@ impl Settings {
             Page::Scratchpad => self.personal_page(Widget::Scratchpad),
             Page::General => self.general_page(),
             Page::Home => self.home_page(),
-            Page::AppearanceMenu | Page::DesktopMenu => self.settings_directory(),
+            Page::AppearanceMenu => self.appearance_editor(),
+            Page::DesktopMenu => self.settings_directory(),
             Page::DesktopDock | Page::DesktopPanel => {
                 column::with_children(vec![self.desktop_dock_header(), self.dock_workspace()])
                     .spacing(20)
@@ -882,7 +888,7 @@ impl Settings {
         if !searching
             && matches!(
                 self.page,
-                Page::Themes | Page::DesktopProfiles | Page::AdaptiveLooks
+                Page::AppearanceMenu | Page::Themes | Page::DesktopProfiles | Page::AdaptiveLooks
             )
             && !self.profiles.conflicts().is_empty()
         {
@@ -962,7 +968,10 @@ impl Settings {
             self.recipe_actions()
         } else if self.page.edits_wallpaper() {
             self.wallpaper_actions()
-        } else if matches!(self.page, Page::DesktopProfiles | Page::Themes) {
+        } else if matches!(
+            self.page,
+            Page::AppearanceMenu | Page::DesktopProfiles | Page::Themes
+        ) {
             self.profiles_actions()
         } else {
             self.simple_status()
@@ -978,7 +987,7 @@ impl Settings {
                     layered::opaque(column::with_children(vec![self.navigation_header()])),
                     layered::layered(
                         vec![
-                            content,
+                            self.moving_page(content, searching),
                             layered::opaque(column::with_children(vec![separator(), status])),
                         ],
                         0,

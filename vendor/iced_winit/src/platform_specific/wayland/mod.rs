@@ -11,7 +11,6 @@ use super::{PlatformSpecific, SurfaceIdWrapper};
 use crate::{Control, CreateCompositor, Program, WindowManager};
 
 use crate::platform_specific::UserInterfaces;
-use cctk::sctk::reexports::calloop;
 use cctk::sctk::reexports::client::protocol::wl_surface::WlSurface;
 use cctk::sctk::seat::keyboard::Modifiers;
 use cursor_icon::CursorIcon;
@@ -31,6 +30,7 @@ use winit::event_loop::OwnedDisplayHandle;
 use winit::window::ImePurpose;
 
 pub(crate) enum Action {
+    Shutdown,
     Action(iced_runtime::platform_specific::wayland::Action),
     SetCursor(CursorIcon),
     RequestRedraw(ObjectId),
@@ -47,6 +47,7 @@ pub(crate) enum Action {
 impl std::fmt::Debug for Action {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::Shutdown => f.write_str("Shutdown"),
             Self::Action(arg0) => f.debug_tuple("Action").field(arg0).finish(),
             Self::SetCursor(arg0) => {
                 f.debug_tuple("SetCursor").field(arg0).finish()
@@ -90,13 +91,15 @@ impl std::fmt::Debug for Action {
 pub(crate) struct WaylandSpecific {
     winit_event_sender: Option<mpsc::UnboundedSender<Control>>,
     proxy: Option<winit::event_loop::EventLoopProxy>,
-    sender: Option<calloop::channel::Sender<Action>>,
-    display_handle: Option<OwnedDisplayHandle>,
+    worker: Option<event_loop::Worker>,
     conn: Option<Connection>,
     modifiers: Modifiers,
     surface_ids: HashMap<ObjectId, SurfaceIdWrapper>,
     subsurface_state: Option<SubsurfaceState>,
     surface_subsurfaces: HashMap<window::Id, Vec<SubsurfaceInstance>>,
+    // Fields drop in declaration order. Keep the owner until every
+    // object borrowing the native display has been destroyed.
+    display_handle: Option<OwnedDisplayHandle>,
 }
 
 impl PlatformSpecific {
@@ -111,6 +114,8 @@ impl PlatformSpecific {
             Ok(raw_window_handle::RawDisplayHandle::Wayland(
                 wayland_display_handle,
             )) => {
+                // SAFETY: display is retained in the last field of
+                // WaylandSpecific. The event loop owns a separate clone.
                 let backend = unsafe {
                     wayland_backend::client::Backend::from_foreign_display(
                         wayland_display_handle.display.as_ptr().cast(),
@@ -129,7 +134,7 @@ impl PlatformSpecific {
         };
         self.wayland.display_handle = Some(display);
         self.wayland.proxy = Some(raw);
-        self.wayland.sender =
+        self.wayland.worker =
             crate::platform_specific::event_loop::SctkEventLoop::new(
                 self.wayland.winit_event_sender.clone().unwrap(),
                 self.wayland.proxy.clone().unwrap(),
@@ -140,12 +145,12 @@ impl PlatformSpecific {
     }
 
     pub(crate) fn send_wayland(&mut self, action: Action) {
-        if self.wayland.sender.is_none()
+        if self.wayland.worker.is_none()
             && self.wayland.winit_event_sender.is_some()
             && self.wayland.display_handle.is_some()
             && self.wayland.proxy.is_some()
         {
-            self.wayland.sender =
+            self.wayland.worker =
                 crate::platform_specific::event_loop::SctkEventLoop::new(
                     self.wayland.winit_event_sender.clone().unwrap(),
                     self.wayland.proxy.clone().unwrap(),
@@ -154,8 +159,8 @@ impl PlatformSpecific {
                 .ok();
         }
 
-        if let Some(tx) = self.wayland.sender.as_ref() {
-            _ = tx.send(action);
+        if let Some(worker) = self.wayland.worker.as_ref() {
+            _ = worker.sender.send(action);
         } else {
             log::info!("Did not process wayland Action.");
         }
@@ -188,7 +193,7 @@ impl WaylandSpecific {
         let Self {
             winit_event_sender,
             proxy,
-            sender,
+            worker,
             display_handle,
             conn,
             surface_ids,
@@ -199,7 +204,7 @@ impl WaylandSpecific {
 
         match e {
             sctk_event => {
-                let Some(sender) = sender.as_ref() else {
+                let Some(worker) = worker.as_ref() else {
                     log::warn!("Missing calloop sender");
                     return Default::default();
                 };
@@ -219,7 +224,7 @@ impl WaylandSpecific {
                         compositor,
                         window_manager,
                         surface_ids,
-                        sender,
+                        &worker.sender,
                         event_sender,
                         proxy,
                         user_interfaces,

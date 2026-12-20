@@ -313,11 +313,15 @@ pub(super) fn view(
                 *p,
                 // A part given extra room sits in the middle of it, so a
                 // short widget never looks pulled apart.
-                container(make(*p, *h))
-                    .width(part_width(*p))
-                    .height(*h)
-                    .align_y(Alignment::Center)
-                    .into(),
+                crate::tools::cards::recipe::preview_part(
+                    context != Context::Live,
+                    *p,
+                    container(make(*p, *h))
+                        .width(part_width(*p))
+                        .height(*h)
+                        .align_y(Alignment::Center)
+                        .into(),
+                ),
             )
         })
         .collect::<Vec<(Part, Element<'static, Message>)>>();

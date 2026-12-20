@@ -248,6 +248,9 @@ impl Page {
             page => page,
         }
     }
+    fn look_editor(self) -> bool {
+        matches!(self, Self::AppearanceMenu | Self::DesktopProfiles)
+    }
     /// The navigation destination highlighted while an editor is open.
     fn menu(self) -> Self {
         let mut page = self.canonical();
@@ -497,7 +500,7 @@ impl Page {
             Self::Desktop => "Desktop",
             Self::DesktopDock => "Dock",
             Self::DesktopPanel => "Panel",
-            Self::ActivityIsland => "Activity island",
+            Self::ActivityIsland => "Activity Island",
             Self::DesktopAppearance => "Colors & typography",
             Self::DesktopWallpaper => "Wallpaper",
             Self::WeatherEffects => "Weather effects",
@@ -598,6 +601,9 @@ impl Page {
             crate::desktop::panels::PanelKind::Dock => Self::DesktopDock,
             crate::desktop::panels::PanelKind::Panel => Self::DesktopPanel,
         }
+    }
+    fn shows_bindings(self) -> bool {
+        matches!(self, Self::General | Self::EdgeMenu) || navigation::widget_of(self).is_some()
     }
     /// Pages that work on the dock and panel drafts.
     pub(super) fn edits_bars(self) -> bool {
@@ -787,6 +793,7 @@ impl WeatherOutlookPart {
 #[derive(Debug, Clone)]
 pub enum Message {
     AppSettingsPage(AppSettingsPage),
+    Sharing(crate::screen_sharing::Action),
     OpenWidgetStyle,
     ToggleScene,
     ToggleSceneObjects,
@@ -898,7 +905,9 @@ pub enum Message {
     PlacementFrame,
     Canvas(canvas::Message),
     EditWidgetLayout(Widget),
+    StackWith(Widget, Widget),
     DesktopEditor(desktop::Message),
+    BarItemsDue(Instant),
     SystemAppearance(system_appearance::Message),
     /// Icon themes, the pack browser, app icon shape and accent folders.
     IconPacks(icon_packs::Message),
@@ -934,7 +943,7 @@ pub enum Message {
     Shortcuts(shortcuts::Message),
     Wallpaper(wallpaper::Message),
     Rain(rain::Edit),
-    PeekShortcut,
+    ActionShortcut(shortcuts::Action),
     ChooseWidgetFolder,
     WidgetFolderChosen(Result<Option<std::path::PathBuf>, String>),
     DesktopIcons(desktop_icons::Message),
@@ -947,6 +956,8 @@ pub enum Message {
     AdaptiveSource(crate::automation::solar::Source),
     Resized(Size),
     Widget(Widget, bool),
+    LibrarySearch(String),
+    LibraryOnDesktop(bool),
     RefreshInterval(Widget, u64),
     Move(Widget, i32),
     DragStart(Widget),
@@ -1167,6 +1178,7 @@ pub enum Message {
 }
 
 pub struct Settings {
+    sharing: crate::screen_sharing::Mode,
     /// Built-in specimens that have approached the Appearance viewport.
     gallery_visible: std::collections::BTreeSet<&'static str>,
     /// A scroll moves the existing specimen trees without rebuilding them.
@@ -1229,6 +1241,9 @@ pub struct Settings {
     scene_objects_open: bool,
     /// Session-only, shared by Home and the desktop theme review.
     sample_windows: bool,
+    library_order: Vec<Widget>,
+    library_query: String,
+    library_on_desktop: bool,
     /// The part chosen on Home, if any.
     home_part: Option<Page>,
     home_edit: home_edit::State,
@@ -1567,6 +1582,7 @@ impl cosmic::Application for Settings {
             recipe_editor: recipes::Editor::loaded(),
             assisted: assisted::Panel::default(),
             visual: visual::State::default(),
+            sharing: crate::screen_sharing::Mode::current(),
             moment_base_clock: false,
             clock_custom: false,
             clock_scale: Default::default(),
@@ -1659,6 +1675,9 @@ impl cosmic::Application for Settings {
             gallery_revision: 0,
             scene_objects_open: false,
             sample_windows: false,
+            library_order: Vec::new(),
+            library_query: String::new(),
+            library_on_desktop: false,
             home_part: None,
             home_edit: home_edit::State::default(),
             activity_demo: None,
@@ -1767,7 +1786,7 @@ impl cosmic::Application for Settings {
         }
         if matches!(
             page,
-            Page::DesktopProfiles | Page::Themes | Page::AdaptiveLooks
+            Page::AppearanceMenu | Page::DesktopProfiles | Page::Themes | Page::AdaptiveLooks
         ) {
             app.profiles.open();
         }
@@ -1806,6 +1825,7 @@ impl cosmic::Application for Settings {
         if let Some(kind) = navigation::preview_kind(page) {
             let _ = app.profiles.enter(kind);
         }
+        app.order_library();
         app.arranging = app.canvas.is_some() && page == Page::Overview;
         let page_editor = app.open_page_editor(page);
         app.sync_activity_demo();
@@ -1869,6 +1889,8 @@ impl cosmic::Application for Settings {
                 ) => Some(Message::DisplayOutput(event, handle)),
                 _ => None,
             }),
+            crate::screen_sharing::subscription()
+                .map(|_| Message::Sharing(crate::screen_sharing::Action::Refresh)),
             crate::watch::files(paths).map(|_| Message::Tick),
             window::resize_events().map(|(_, size)| Message::Resized(size)),
             self.config
@@ -1891,10 +1913,11 @@ impl cosmic::Application for Settings {
                 crate::rain::lifecycle::watch().map(|s| Message::Rain(rain::Edit::Lifecycle(s))),
             );
         }
-        if self
-            .wizard
-            .as_ref()
-            .is_some_and(|w| w.step == wizard::Step::Arrange)
+        if !self.sharing.enabled
+            && self
+                .wizard
+                .as_ref()
+                .is_some_and(|w| w.step == wizard::Step::Arrange)
         {
             subscriptions.push(cosmic::iced::event::listen_with(|event, status, _| {
                 wizard::widget_input(event, status).map(Message::Wizard)
@@ -1925,6 +1948,16 @@ impl cosmic::Application for Settings {
             subscriptions.push(cosmic::iced::event::listen_with(|event, status, _| {
                 use cosmic::iced::{Event, keyboard};
                 match event {
+                    Event::Keyboard(keyboard::Event::KeyPressed {
+                        key: keyboard::Key::Character(key),
+                        modifiers,
+                        repeat: false,
+                        ..
+                    }) if modifiers == (keyboard::Modifiers::CTRL | keyboard::Modifiers::SHIFT)
+                        && key.eq_ignore_ascii_case("s") =>
+                    {
+                        Some(Message::Sharing(crate::screen_sharing::Action::Toggle))
+                    }
                     Event::Window(window::Event::Focused) => Some(Message::RefreshInstallation),
                     Event::Window(window::Event::Unfocused) => Some(Message::Visual(visual::Action::CancelGesture)),
                     Event::A11y(..) if status == cosmic::iced::event::Status::Captured => {
@@ -1975,12 +2008,16 @@ impl cosmic::Application for Settings {
                 }
             }));
         }
-        if let Some(due) = self.desktop.items_due {
+        if let Some(due) = self
+            .desktop
+            .items_due
+            .filter(|_| !self.desktop.drag.active())
+        {
             // Held Dock or Panel item edits apply together after a pause.
             subscriptions.push(
                 crate::schedule::wake_at(due)
-                    .with("bar-items")
-                    .map(|_| Message::DesktopEditor(desktop::Message::Apply)),
+                    .with(due)
+                    .map(|(due, _)| Message::BarItemsDue(due)),
             );
         }
         if let Some(deadline) = self.save_at {
@@ -2069,12 +2106,12 @@ impl cosmic::Application for Settings {
                 }
             }));
         }
-        if self.placement_active() {
+        if !self.sharing.enabled && self.placement_active() {
             subscriptions.push(cosmic::iced::event::listen_with(|event, status, _| {
                 placement::input(event, status).map(Message::Placement)
             }));
         }
-        if self.clock_stage_open() {
+        if !self.sharing.enabled && self.clock_stage_open() {
             subscriptions.push(cosmic::iced::event::listen_with(|event, status, _| {
                 clock_stage::arrow_input(event, status).map(Message::ClockStage)
             }));
@@ -2089,7 +2126,7 @@ impl cosmic::Application for Settings {
             );
         }
 
-        if self.desktop.arranging() {
+        if !self.sharing.enabled && self.desktop.arranging() {
             // Only an active edit lease reads transient native drag results.
             subscriptions.push(
                 cosmic::iced::time::every(std::time::Duration::from_millis(200)).map(|_| {
@@ -2236,7 +2273,7 @@ impl cosmic::Application for Settings {
                     .map(|_| Message::Automation(automation::Message::Refresh)),
             );
         }
-        if self.page == Page::DesktopShortcuts {
+        if self.page == Page::DesktopShortcuts || self.page.shows_bindings() {
             let paths = self.shortcuts.watch_paths();
             if !paths.is_empty() {
                 subscriptions.push(
@@ -2306,6 +2343,9 @@ impl cosmic::Application for Settings {
         Subscription::batch(subscriptions)
     }
     fn view_window(&self, id: window::Id) -> Element<'_, Message> {
+        if self.sharing.enabled {
+            return cosmic::widget::space().into();
+        }
         if let Some((_, label)) = self
             .identified_displays
             .iter()
@@ -2346,6 +2386,21 @@ impl cosmic::Application for Settings {
                 .icon_size(16)
                 .on_press(control(command))
         };
+        if !self.sharing.enabled {
+            let shield = cosmic::widget::button::icon(cosmic::widget::icon::from_name(
+                "security-high-symbolic",
+            ))
+            .name("Start screen sharing mode")
+            .id("sharing-shield".into())
+            .padding(8)
+            .icon_size(16)
+            .class(cosmic::theme::Button::HeaderBar)
+            .on_press(Message::Sharing(crate::screen_sharing::Action::Set(true)));
+            header = header.start(crate::tip::tip(
+                shield,
+                "Hide private Halcyon content · Ctrl+Shift+S",
+            ));
+        }
         if cosmic::config::show_minimize() {
             header = header.end(action(
                 "window-minimize-symbolic",
@@ -2368,7 +2423,9 @@ impl cosmic::Application for Settings {
         ));
         let page = shortcuts::recording_view(
             self.settings_view(),
-            self.page == Page::DesktopShortcuts && self.shortcuts.recording(),
+            !self.sharing.enabled
+                && self.page == Page::DesktopShortcuts
+                && self.shortcuts.recording(),
         );
         cosmic::widget::column::with_children(vec![header.into(), page])
             .apply(cosmic::widget::container)
@@ -2426,6 +2483,76 @@ impl cosmic::Application for Settings {
         Some(Message::FlushEdits)
     }
     fn update(&mut self, message: Message) -> Task<Message> {
+        // Privacy must also work during a save, setup, a magnified preview
+        // or an open recorder. Never queue it behind an unrelated worker.
+        if let Message::Sharing(action) = message {
+            if self.sharing.update(action) && self.sharing.enabled {
+                self.shortcuts.cancel_recording();
+                self.desktop.drag.cancel();
+                self.visual.cancel_gesture();
+                self.reorder.cancel();
+                self.devbox_reorder.cancel();
+                self.edge_menu.reorder.cancel();
+                self.cancel_home_grab();
+                if let Some(wizard) = &mut self.wizard {
+                    wizard.widgets.cancel_drag();
+                }
+                // A release on the shield can never commit a hidden drag.
+                let cancel = if self.clock_stage.dragging() {
+                    self.update_clock_stage(clock_stage::Edit::Cancel)
+                } else if self.placement.dragging() {
+                    self.update_placement(placement::Message::CancelDrag)
+                } else {
+                    Task::none()
+                };
+                return Task::batch([cancel, self.shortcuts_inhibit_sync()]);
+            }
+            if self.sharing.error {
+                self.failed(
+                    "Screen sharing mode couldn’t change. Check your session runtime directory."
+                        .into(),
+                );
+            }
+            return Task::none();
+        }
+        if self.sharing.enabled
+            && matches!(
+                message,
+                Message::Inspect(_)
+                    | Message::KeyboardUndo(_)
+                    | Message::FocusSearch
+                    | Message::Back
+                    | Message::Escape
+                    | Message::DragCancel
+                    | Message::ActivitySample(_)
+                    | Message::ActionShortcut(_)
+                    | Message::Placement(_)
+                    | Message::HomeEdit(_)
+                    | Message::ClockStage(clock_stage::Edit::Arrow(..))
+                    | Message::Wizard(
+                        wizard::Message::MoveSelected(_) | wizard::Message::DropWidget
+                    )
+            )
+        {
+            return Task::none();
+        }
+        // A queued timer from the last release must not interrupt a new
+        // drag or shorten the pause after a second move.
+        if let Message::BarItemsDue(due) = message {
+            if !self.desktop.drag.active() && self.desktop.items_due == Some(due) {
+                return self.update(Message::DesktopEditor(desktop::Message::Apply));
+            }
+            return Task::none();
+        }
+        if matches!(
+            message,
+            Message::DesktopEditor(desktop::Message::Islands(
+                desktop::islands::Edit::GapFinished
+            ))
+        ) && self.desktop.hold_gap_completion()
+        {
+            return Task::none();
+        }
         // The viewer owns navigation and undo keys. A shortcut must never
         // change the draft or reach through to the desktop behind it.
         if let Message::Inspect(action) = message {
@@ -2612,7 +2739,7 @@ impl cosmic::Application for Settings {
                     self.update_tools(tools::Message::NoteUndo)
                 }
                 (navigation::UndoTarget::Preview(_), true)
-                    if self.page == Page::DesktopProfiles && self.profiles.studio.is_some() =>
+                    if self.page.look_editor() && self.profiles.studio.is_some() =>
                 {
                     self.update_profiles(profiles::Message::Studio(profiles::studio::Edit::Redo))
                 }
@@ -3039,6 +3166,7 @@ impl Settings {
             }
             Message::Fullscreen => return self.core.toggle_maximize(None),
             Message::ShareUsage(enabled) => return self.change_usage(enabled),
+            Message::Sharing(action) => return self.update(Message::Sharing(action)),
             Message::UsageSaved(result) => {
                 self.usage_busy = false;
                 self.usage_error = result.err();
@@ -3379,7 +3507,7 @@ impl Settings {
                         profiles::packages::Edit::Close,
                     )));
                 }
-                if self.page == Page::DesktopProfiles
+                if self.page.look_editor()
                     && let Some(draft) = &self.profiles.studio
                     && (draft.picking.is_some() || draft.reviewing)
                 {
@@ -3528,6 +3656,22 @@ impl Settings {
                 if !self.native_busy && !self.error {
                     self.wizard_undo_completed(id);
                 }
+            }
+            Message::StackWith(widget, target) => {
+                if self.page != navigation::widget_page(widget)
+                    || self.canvas_visible()
+                    || !self.placement.can_join(widget, target)
+                {
+                    return Task::none();
+                }
+                let start = self.open_position(widget);
+                if !self.canvas_visible() || self.placement.selected() != Some(widget) {
+                    return start;
+                }
+                let join = self.update_placement(placement::Message::Stack(
+                    placement::stacks::Action::Join(target),
+                ));
+                return Task::batch([start, join]);
             }
             Message::EditWidgetLayout(widget) => {
                 // Position is a tab of the object's own editor. Combined widgets
@@ -3732,7 +3876,10 @@ impl Settings {
                 }
             }
             Message::Shortcuts(message) => {
-                if self.page == Page::DesktopShortcuts {
+                if self.page == Page::DesktopShortcuts
+                    || (self.page.shows_bindings()
+                        && matches!(message, shortcuts::Message::Refresh))
+                {
                     self.shortcuts.update(message);
                 }
             }
@@ -4473,7 +4620,7 @@ impl Settings {
                 if self.page == Page::Builder && page != Page::Builder {
                     self.assisted.close();
                 }
-                if page != Page::DesktopProfiles {
+                if page != self.page {
                     self.visual = visual::State::default();
                 }
                 self.page = page;
@@ -4630,6 +4777,12 @@ impl Settings {
                 if !self.busy {
                     return service_task();
                 }
+            }
+            Message::LibrarySearch(query) => {
+                self.library_query = query;
+            }
+            Message::LibraryOnDesktop(selected) => {
+                self.library_on_desktop = selected;
             }
             Message::Widget(widget, visible) => {
                 let mut config = Config::load();
@@ -5019,7 +5172,7 @@ impl Settings {
             Message::SaveNotice | Message::SaveAppearance | Message::FlushEdits => {
                 self.flush_edits()
             }
-            Message::CommitEdits(_) => {}
+            Message::CommitEdits(_) | Message::BarItemsDue(_) => {}
             Message::MaterialTarget(target) => {
                 self.save_material_draft();
                 if self.native_busy {
@@ -5096,14 +5249,22 @@ impl Settings {
                     Err(error) => self.failed(error),
                 }
             }
-            Message::PeekShortcut => {
+            Message::ActionShortcut(action) => {
                 let navigation = self.handle(Message::Page(Page::DesktopShortcuts));
+                // A form parked in Shortcuts belongs to its author. Reopen
+                // that page intact until the existing edit is resolved.
+                if self.page != Page::DesktopShortcuts || self.shortcuts.busy() {
+                    return navigation;
+                }
+                if let Some(row) = self.shortcuts.action_row(action) {
+                    let form =
+                        self.handle(Message::Shortcuts(shortcuts::Message::Edit(row.target())));
+                    return Task::batch([navigation, form]);
+                }
                 let form = self.handle(Message::Shortcuts(shortcuts::Message::Add));
-                let name = self.handle(Message::Shortcuts(shortcuts::Message::Name(
-                    "Peek widgets".into(),
-                )));
+                let name = self.handle(Message::Shortcuts(shortcuts::Message::Name(action.name())));
                 let command = self.handle(Message::Shortcuts(shortcuts::Message::Command(
-                    "halcyon --toggle peek".into(),
+                    action.command(),
                 )));
                 return Task::batch([navigation, form, name, command]);
             }
@@ -6345,12 +6506,21 @@ impl Settings {
     fn update_profiles(&mut self, message: profiles::Message) -> Task<Message> {
         use profiles::Message as Edit;
         use profiles::studio::Edit as Studio;
-        if self.visual.open {
+        if self.visual.open || self.page == Page::AppearanceMenu {
             match message {
-                Edit::Studio(Studio::Close | Studio::Start(_) | Studio::Delete(true))
-                    | Edit::Apply | Edit::MixStart => self.visual = visual::State::default(),
-                Edit::Studio(Studio::Undo | Studio::Redo | Studio::Review(_)
-                    | Studio::Discard | Studio::Open(_)) => self.visual.cancel_gesture(),
+                Edit::Studio(Studio::Close | Studio::Delete(true))
+                | Edit::Apply
+                | Edit::MixStart => self.visual = visual::State::default(),
+                Edit::Studio(Studio::Start(_)) if self.page != Page::AppearanceMenu => {
+                    self.visual = visual::State::default()
+                }
+                Edit::Studio(
+                    Studio::Undo
+                    | Studio::Redo
+                    | Studio::Review(_)
+                    | Studio::Discard
+                    | Studio::Open(_),
+                ) => self.visual.cancel_gesture(),
                 _ => {}
             }
         }
@@ -6406,7 +6576,7 @@ impl Settings {
         if !result
             && !matches!(
                 self.page,
-                Page::DesktopProfiles | Page::Themes | Page::AdaptiveLooks
+                Page::AppearanceMenu | Page::DesktopProfiles | Page::Themes | Page::AdaptiveLooks
             )
         {
             return Task::none();
@@ -6585,6 +6755,15 @@ impl Settings {
                     navigation::KeptTarget::SetupChoices,
                 ));
                 Task::none()
+            }
+            wizard::Outcome::BrowseWidgets => {
+                // Only acknowledge setup. Do not plan or apply a Look, switch
+                // bar hosts, change startup, or turn on widgets implicitly.
+                self.end_setup();
+                self.library_on_desktop = false;
+                self.library_query.clear();
+                self.order_library();
+                self.handle(Message::Page(Page::Overview))
             }
             wizard::Outcome::Skipped => {
                 // The welcome sheet closes on the current page without a
@@ -6796,6 +6975,8 @@ impl Settings {
                 page,
                 Page::Home
                     | Page::Overview
+                    | Page::Builder
+                    | Page::AppearanceMenu
                     | Page::DesktopProfiles
                     | Page::Themes
                     | Page::AdaptiveLooks
@@ -6831,6 +7012,9 @@ impl Settings {
     }
 
     fn open_page_editor(&mut self, page: Page) -> Task<Message> {
+        if page.shows_bindings() {
+            self.shortcuts.core.open();
+        }
         if page == Page::Appearance && !self.native_worker_needed() {
             self.material_native = crate::desktop::actions::history_store()
                 .is_ok_and(|s| crate::desktop::materials::native_support(&s));
@@ -6844,7 +7028,7 @@ impl Settings {
                 self.desktop.open();
             }
             // Going directly to a look should use the same local pins as Home.
-            Page::DesktopProfiles | Page::Themes | Page::AdaptiveLooks => {
+            Page::AppearanceMenu | Page::DesktopProfiles | Page::Themes | Page::AdaptiveLooks => {
                 if let Some(store) = self.profiles.store() {
                     self.desktop.preview_icons(store);
                 }
@@ -7224,6 +7408,18 @@ impl Settings {
             false
         };
         match saved {
+            Some(tools::Saved::Shortcut(from, to)) => {
+                match Config::path()
+                    .ok_or_else(|| "Configuration directory unavailable".to_owned())
+                    .and_then(|path| crate::widgets::desk::move_shortcut_at(&path, &from, &to))
+                {
+                    Ok(config) => {
+                        self.config = config;
+                        self.saved();
+                    }
+                    Err(why) => self.failed(why),
+                }
+            }
             Some(tools::Saved::Tool(widget, key, value)) => {
                 match Config::save_tool(widget, json!({ key: value })) {
                     Ok(config) => {
@@ -7390,7 +7586,11 @@ impl Settings {
         if self.widgets_stopped()
             && (matches!(
                 self.page,
-                Page::Home | Page::Overview | Page::DesktopProfiles | Page::EdgeMenu
+                Page::Home
+                    | Page::Overview
+                    | Page::AppearanceMenu
+                    | Page::DesktopProfiles
+                    | Page::EdgeMenu
             ) || self.viewing_activity_on_top()
                 || navigation::widget_of(self.page).is_some())
         {
@@ -8742,6 +8942,7 @@ fn checks_service_on_entry(page: Page) -> bool {
         Page::General
             | Page::Overview
             | Page::Home
+            | Page::AppearanceMenu
             | Page::DesktopProfiles
             | Page::ActivityIsland
             | Page::EdgeMenu

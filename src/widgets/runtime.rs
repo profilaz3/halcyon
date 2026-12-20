@@ -331,7 +331,11 @@ impl State {
         }
     }
 
-    pub fn subscriptions(&self, config: &crate::config::Config) -> Subscription<(Session, Event)> {
+    pub fn subscriptions(
+        &self,
+        config: &crate::config::Config,
+        sharing: bool,
+    ) -> Subscription<(Session, Event)> {
         use Widget::*;
         let mut feeds = Vec::new();
         for (&widget, &generation) in &self.active {
@@ -385,7 +389,7 @@ impl State {
                     if let Some(source) = self.clips.source() {
                         add(source.map(|(ticket, status)| Event::Selection(ticket, status)));
                     }
-                    if self.clips.listening() {
+                    if self.clips.listening(sharing) {
                         add(clipboard::subscription(self.clips.generation)
                             .map(|(id, event)| Event::Clipboard(id, event)));
                     }

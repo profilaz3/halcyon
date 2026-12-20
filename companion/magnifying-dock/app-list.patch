@@ -1,3 +1,37 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index d3b596b0..72280e71 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -975,8 +975,10 @@ dependencies = [
+  "i18n-embed",
+  "i18n-embed-fl",
+  "image",
++ "libc",
+  "libcosmic",
+  "memmap2 0.9.12",
++ "notify",
+  "rust-embed",
+  "rustc-hash 2.1.3",
+  "rustix 1.1.6",
+diff --git a/cosmic-app-list/Cargo.toml b/cosmic-app-list/Cargo.toml
+index f8414894..66487ed9 100644
+--- a/cosmic-app-list/Cargo.toml
++++ b/cosmic-app-list/Cargo.toml
+@@ -14,6 +14,7 @@ futures.workspace = true
+ i18n-embed.workspace = true
+ i18n-embed-fl.workspace = true
+ image = { version = "0.25.9", default-features = false }
++libc = "0.2"
+ libcosmic = { workspace = true, features = ["desktop"] }
+ memmap2 = "0.9.10"
+ fastrand = "2.3.0"
+@@ -26,3 +27,6 @@ tracing-subscriber.workspace = true
+ tracing.workspace = true
+ url = "2.5.8"
+ zbus.workspace = true
++
++[dev-dependencies]
++notify = "8"
 diff --git a/cosmic-app-list/i18n/en/cosmic_app_list.ftl b/cosmic-app-list/i18n/en/cosmic_app_list.ftl
 index c412cd51..14020b0b 100644
 --- a/cosmic-app-list/i18n/en/cosmic_app_list.ftl
@@ -18,7 +52,7 @@ index c412cd51..14020b0b 100644
 +keyboard-open = Enter  Open
 +keyboard-cancel = Esc  Cancel
 diff --git a/cosmic-app-list/src/app.rs b/cosmic-app-list/src/app.rs
-index 7267f0ff..971f6b5b 100755
+index 7267f0ff..f93d0b5d 100755
 --- a/cosmic-app-list/src/app.rs
 +++ b/cosmic-app-list/src/app.rs
 @@ -1,6 +1,11 @@
@@ -123,7 +157,7 @@ index 7267f0ff..971f6b5b 100755
 +        let is_focused = filtered_toplevels
 +            .iter()
 +            .any(|t| focused.contains(&t.foreign_toplevel));
-+        let previews = !drag_preview && overflow.is_none() && toplevel_count > 0;
++        let previews = !app.sharing && !drag_preview && overflow.is_none() && toplevel_count > 0;
          let app_icon = AppletIconData::new(applet);
 
          let cosmic_icon = cosmic::widget::icon(
@@ -263,7 +297,7 @@ index 7267f0ff..971f6b5b 100755
              DndSource::with_id(icon_button, cosmic::widget::Id::new("asdfasdfadfs"))
                  .window(window_id)
                  .drag_icon(move |_| {
-@@ -336,11 +329,29 @@ impl DockItem {
+@@ -336,11 +329,32 @@ impl DockItem {
              dnd_source(icon_button)
          };
 
@@ -275,8 +309,10 @@ index 7267f0ff..971f6b5b 100755
              tracker.container((*id).into(), icon_button).into()
          } else {
              icon_button.into()
--        }
 +        };
++        if app.sharing {
++            return slot;
+         }
 +        applet
 +            .applet_tooltip(
 +                slot,
@@ -295,7 +331,7 @@ index 7267f0ff..971f6b5b 100755
      }
  }
 
-@@ -352,14 +363,16 @@ struct DndOffer {
+@@ -352,14 +366,17 @@ struct DndOffer {
 
  #[derive(Debug, Clone)]
  pub struct Popup {
@@ -309,12 +345,13 @@ index 7267f0ff..971f6b5b 100755
  #[derive(Clone, Default)]
  pub struct CosmicAppList {
 +    magnification: bool,
++    sharing: bool,
 +    transfers: crate::progress::Progress,
 +    hover: hover::Hover,
      core: cosmic::app::Core,
      popup: Option<Popup>,
      item_ctr: u32,
-@@ -382,19 +395,23 @@ pub struct CosmicAppList {
+@@ -382,19 +399,24 @@ pub struct CosmicAppList {
      overflow_active_popup: Option<window::Id>,
  }
 
@@ -329,6 +366,7 @@ index 7267f0ff..971f6b5b 100755
  #[derive(Debug, Clone)]
  pub enum Message {
 +    Magnification(bool),
++    SharingChanged,
 +    Transfers(crate::progress::Progress),
 +    Chooser(window::Id, chooser::Command),
 +    Hover(hover::Event),
@@ -341,7 +379,7 @@ index 7267f0ff..971f6b5b 100755
      ToplevelListPopup(u32, window::Id),
      CloseRequested(window::Id),
      ClosePopup,
-@@ -459,146 +476,6 @@ fn index_in_list(
+@@ -459,146 +481,6 @@ fn index_in_list(
      }
  }
 
@@ -488,7 +526,7 @@ index 7267f0ff..971f6b5b 100755
  #[inline]
  pub fn menu_control_padding() -> Padding {
      let spacing = theme::spacing();
-@@ -681,6 +558,7 @@ impl CosmicAppList {
+@@ -681,6 +563,7 @@ impl CosmicAppList {
 
      /// Close any open popups.
      fn close_popups(&mut self) -> Task<cosmic::Action<Message>> {
@@ -496,7 +534,7 @@ index 7267f0ff..971f6b5b 100755
          let mut commands = Vec::new();
          if let Some(popup) = self.popup.take() {
              commands.push(destroy_popup(popup.id));
-@@ -759,7 +637,7 @@ impl CosmicAppList {
+@@ -759,7 +642,7 @@ impl CosmicAppList {
          let mut focused_toplevels: Vec<ExtForeignToplevelHandleV1> = Vec::new();
          let active_workspaces = &self.active_workspaces;
          for toplevel_list in self.active_list.iter().chain(self.pinned_list.iter()) {
@@ -505,18 +543,35 @@ index 7267f0ff..971f6b5b 100755
                  if t_info.state.contains(&State::Activated)
                      && active_workspaces
                          .iter()
-@@ -859,6 +737,7 @@ impl cosmic::Application for CosmicAppList {
+@@ -859,6 +742,8 @@ impl cosmic::Application for CosmicAppList {
          });
 
          let mut app_list = Self {
 +            magnification: true,
++            sharing: crate::session::active(),
              core,
              config,
              gpus,
-@@ -882,43 +761,33 @@ impl cosmic::Application for CosmicAppList {
+@@ -881,44 +766,49 @@ impl cosmic::Application for CosmicAppList {
+     }
 
      fn update(&mut self, message: Self::Message) -> app::Task<Self::Message> {
++        // A protected click still switches windows, via a numbered list.
++        // Never construct a preview or request a screencopy while sharing.
++        let message = match message {
++            Message::ToplevelListPopup(id, parent) if self.sharing => Message::Popup(id, parent),
++            Message::Hover(_) | Message::Chooser(..) if self.sharing => return Task::none(),
++            other => other,
++        };
          match message {
++            Message::SharingChanged => {
++                let sharing = crate::session::active();
++                if self.sharing != sharing {
++                    self.sharing = sharing;
++                    // Retire hover deadlines, titles and outstanding capture epochs together.
++                    return self.close_popups();
++                }
++            }
 +            Message::Magnification(on) => self.magnification = on,
 +            Message::Transfers(transfers) => self.transfers = transfers,
 +            Message::Chooser(window, command) => return self.chooser_input(window, command),
@@ -564,7 +619,7 @@ index 7267f0ff..971f6b5b 100755
                                      popup_type: PopupType::RightClickMenu,
                                  });
 
-@@ -941,104 +810,17 @@ impl cosmic::Application for CosmicAppList {
+@@ -941,104 +831,17 @@ impl cosmic::Application for CosmicAppList {
                                      width: width as i32,
                                      height: height as i32,
                                  };
@@ -672,7 +727,7 @@ index 7267f0ff..971f6b5b 100755
              }
              Message::PinApp(id) => {
                  if let Some(i) = self.active_list.iter().position(|t| t.id == id) {
-@@ -1103,7 +885,11 @@ impl cosmic::Application for CosmicAppList {
+@@ -1103,7 +906,11 @@ impl cosmic::Application for CosmicAppList {
                      .chain(self.pinned_list.iter())
                      .find(|t| t.desktop_info.id() == id)
                  {
@@ -685,7 +740,7 @@ index 7267f0ff..971f6b5b 100755
                          if let Some(tx) = self.wayland_sender.as_ref() {
                              let _ = tx.send(WaylandRequest::Toplevel(ToplevelRequest::Quit(
                                  info.foreign_toplevel.clone(),
-@@ -1116,6 +902,7 @@ impl cosmic::Application for CosmicAppList {
+@@ -1116,6 +923,7 @@ impl cosmic::Application for CosmicAppList {
                  }
              }
              Message::StartDrag(id) => {
@@ -693,7 +748,7 @@ index 7267f0ff..971f6b5b 100755
                  if let Some((_, toplevel_group, pos)) = self
                      .active_list
                      .iter()
-@@ -1137,6 +924,7 @@ impl cosmic::Application for CosmicAppList {
+@@ -1137,6 +945,7 @@ impl cosmic::Application for CosmicAppList {
                      self.dnd_source =
                          Some((icon_id, toplevel_group.clone(), DndAction::empty(), pos));
                  }
@@ -701,7 +756,7 @@ index 7267f0ff..971f6b5b 100755
              }
              Message::DragFinished => {
                  if let Some((_, mut toplevel_group, _, _pinned_pos)) = self.dnd_source.take() {
-@@ -1296,21 +1084,15 @@ impl cosmic::Application for CosmicAppList {
+@@ -1296,21 +1105,15 @@ impl cosmic::Application for CosmicAppList {
                      WaylandUpdate::Init(tx) => {
                          self.wayland_sender.replace(tx);
                      }
@@ -730,7 +785,7 @@ index 7267f0ff..971f6b5b 100755
                      }
                      WaylandUpdate::Finished => {
                          std::process::exit(1);
-@@ -1329,7 +1111,7 @@ impl cosmic::Application for CosmicAppList {
+@@ -1329,7 +1132,7 @@ impl cosmic::Application for CosmicAppList {
                                      desktop_info.id() == new_desktop_info.id()
                                  })
                              {
@@ -739,7 +794,7 @@ index 7267f0ff..971f6b5b 100755
                              } else {
                                  if info.app_id.is_empty() {
                                      info.app_id = format!("Unknown Application {}", self.item_ctr);
-@@ -1339,7 +1121,7 @@ impl cosmic::Application for CosmicAppList {
+@@ -1339,7 +1142,7 @@ impl cosmic::Application for CosmicAppList {
                                  self.active_list.push(DockItem {
                                      id: self.item_ctr,
                                      original_app_id: info.app_id.clone(),
@@ -748,7 +803,7 @@ index 7267f0ff..971f6b5b 100755
                                      desktop_info: Arc::new(new_desktop_info),
                                  });
                              }
-@@ -1350,25 +1132,9 @@ impl cosmic::Application for CosmicAppList {
+@@ -1350,25 +1153,9 @@ impl cosmic::Application for CosmicAppList {
                                  .iter_mut()
                                  .chain(self.pinned_list.iter_mut())
                              {
@@ -775,7 +830,7 @@ index 7267f0ff..971f6b5b 100755
                          }
                          ToplevelUpdate::Update(info) => {
                              // TODO probably want to make sure it is removed
-@@ -1382,7 +1148,7 @@ impl cosmic::Application for CosmicAppList {
+@@ -1382,7 +1169,7 @@ impl cosmic::Application for CosmicAppList {
                                  .iter_mut()
                                  .chain(self.pinned_list.iter_mut())
                              {
@@ -784,7 +839,7 @@ index 7267f0ff..971f6b5b 100755
                                      if info.foreign_toplevel == t_info.foreign_toplevel {
                                          if info.app_id != t_info.app_id {
                                              updated_appid = true;
-@@ -1401,8 +1167,9 @@ impl cosmic::Application for CosmicAppList {
+@@ -1401,8 +1188,9 @@ impl cosmic::Application for CosmicAppList {
                                      .iter_mut()
                                      .chain(self.pinned_list.iter_mut())
                                  {
@@ -796,7 +851,7 @@ index 7267f0ff..971f6b5b 100755
                                  }
                                  self.active_list.retain(|t| !t.toplevels.is_empty());
 
-@@ -1420,14 +1187,14 @@ impl cosmic::Application for CosmicAppList {
+@@ -1420,14 +1208,14 @@ impl cosmic::Application for CosmicAppList {
                                          desktop_info.id() == new_desktop_entry.id()
                                      })
                                  {
@@ -813,7 +868,7 @@ index 7267f0ff..971f6b5b 100755
                                          desktop_info: Arc::new(new_desktop_entry),
                                      });
                                  }
-@@ -1484,6 +1251,7 @@ impl cosmic::Application for CosmicAppList {
+@@ -1484,6 +1272,7 @@ impl cosmic::Application for CosmicAppList {
                          });
                      }
                  }
@@ -821,7 +876,7 @@ index 7267f0ff..971f6b5b 100755
              }
              Message::NewSeat(s) => {
                  self.seat.replace(s);
-@@ -1499,6 +1267,7 @@ impl cosmic::Application for CosmicAppList {
+@@ -1499,6 +1288,7 @@ impl cosmic::Application for CosmicAppList {
                          gpu_override,
                      });
                  }
@@ -829,7 +884,7 @@ index 7267f0ff..971f6b5b 100755
              }
              Message::Rectangle(u) => match u {
                  RectangleUpdate::Rectangle(r) => {
-@@ -1554,6 +1323,7 @@ impl cosmic::Application for CosmicAppList {
+@@ -1554,6 +1344,7 @@ impl cosmic::Application for CosmicAppList {
                              }
                          })
                          .collect();
@@ -837,7 +892,7 @@ index 7267f0ff..971f6b5b 100755
              }
              Message::CloseRequested(id) => {
                  if Some(id) == self.popup.as_ref().map(|p| p.id) {
-@@ -1702,10 +1472,10 @@ impl cosmic::Application for CosmicAppList {
+@@ -1702,10 +1493,10 @@ impl cosmic::Application for CosmicAppList {
                  }
                  return Task::batch(cmds);
              }
@@ -852,7 +907,7 @@ index 7267f0ff..971f6b5b 100755
              }
              Message::Surface(a) => {
                  return cosmic::task::message(cosmic::Action::Surface(a));
-@@ -1717,8 +1487,6 @@ impl cosmic::Application for CosmicAppList {
+@@ -1717,8 +1508,6 @@ impl cosmic::Application for CosmicAppList {
 
      fn view(&self) -> Element<'_, Message> {
          let focused_item = self.currently_active_toplevel();
@@ -861,7 +916,7 @@ index 7267f0ff..971f6b5b 100755
          let app_icon = AppletIconData::new(&self.core.applet);
          let is_horizontal = match self.core.applet.anchor {
              PanelAnchor::Top | PanelAnchor::Bottom => true,
-@@ -1760,37 +1528,7 @@ impl cosmic::Application for CosmicAppList {
+@@ -1760,37 +1549,7 @@ impl cosmic::Application for CosmicAppList {
          let mut favorites: Vec<_> = favorites[favorite_to_remove..]
              .iter()
              .rev()
@@ -900,7 +955,7 @@ index 7267f0ff..971f6b5b 100755
              .collect();
 
          if favorite_popup_cutoff.is_some() {
-@@ -1821,24 +1559,9 @@ impl cosmic::Application for CosmicAppList {
+@@ -1821,24 +1580,9 @@ impl cosmic::Application for CosmicAppList {
              .as_ref()
              .and_then(|o| o.dock_item.as_ref().map(|item| (item, o.preview_index)))
          {
@@ -926,7 +981,7 @@ index 7267f0ff..971f6b5b 100755
              );
          } else if self.is_listening_for_dnd && self.pinned_list.is_empty() {
              // show star indicating pinned_list is drag target
-@@ -1852,15 +1575,15 @@ impl cosmic::Application for CosmicAppList {
+@@ -1852,15 +1596,15 @@ impl cosmic::Application for CosmicAppList {
              );
          }
 
@@ -950,7 +1005,7 @@ index 7267f0ff..971f6b5b 100755
 
          let mut active: Vec<_> =
              filtered_active_list[..active_popup_cutoff.map_or(filtered_active_list.len(), |n| {
-@@ -1871,37 +1594,7 @@ impl cosmic::Application for CosmicAppList {
+@@ -1871,37 +1615,7 @@ impl cosmic::Application for CosmicAppList {
                  }
              })]
                  .iter()
@@ -989,7 +1044,7 @@ index 7267f0ff..971f6b5b 100755
                  .collect();
 
          if active_popup_cutoff.is_some_and(|n| n < filtered_active_list.len()) {
-@@ -2032,6 +1725,13 @@ impl cosmic::Application for CosmicAppList {
+@@ -2032,6 +1746,13 @@ impl cosmic::Application for CosmicAppList {
              }
          }
 
@@ -1003,7 +1058,7 @@ index 7267f0ff..971f6b5b 100755
          self.core
              .applet
              .autosize_window(content)
-@@ -2040,8 +1740,6 @@ impl cosmic::Application for CosmicAppList {
+@@ -2040,8 +1761,6 @@ impl cosmic::Application for CosmicAppList {
      }
 
      fn view_window(&self, id: window::Id) -> Element<'_, Message> {
@@ -1012,7 +1067,7 @@ index 7267f0ff..971f6b5b 100755
          if let Some((_, item, _, _)) = self.dnd_source.as_ref().filter(|s| s.0 == id) {
              cosmic::widget::icon(
                  fde::IconSource::from_unknown(item.desktop_info.icon().unwrap_or_default())
-@@ -2050,7 +1748,8 @@ impl cosmic::Application for CosmicAppList {
+@@ -2050,7 +1769,8 @@ impl cosmic::Application for CosmicAppList {
              .size(self.core.applet.suggested_size(false).0)
              .into()
          } else if let Some(Popup {
@@ -1022,7 +1077,7 @@ index 7267f0ff..971f6b5b 100755
              popup_type,
              ..
          }) = self.popup.as_ref().filter(|p| id == p.id)
-@@ -2067,9 +1766,7 @@ impl cosmic::Application for CosmicAppList {
+@@ -2067,9 +1787,7 @@ impl cosmic::Application for CosmicAppList {
              let filtered_toplevels: Vec<_> = dock_item
                  .toplevels
                  .iter()
@@ -1033,7 +1088,7 @@ index 7267f0ff..971f6b5b 100755
                  .collect();
 
              let toplevels = &filtered_toplevels;
-@@ -2092,12 +1789,10 @@ impl cosmic::Application for CosmicAppList {
+@@ -2092,12 +1810,10 @@ impl cosmic::Application for CosmicAppList {
 
                      if desktop_info.exec().is_some() {
                          if !toplevels.is_empty() {
@@ -1050,11 +1105,15 @@ index 7267f0ff..971f6b5b 100755
                          } else if let Some(gpus) = self.gpus.as_ref() {
                              let default_idx = gpu_preference(desktop_info).preferred(gpus);
 
-@@ -2133,7 +1828,11 @@ impl cosmic::Application for CosmicAppList {
+@@ -2133,7 +1849,15 @@ impl cosmic::Application for CosmicAppList {
                              );
                          }
                          for action in desktop_info.actions().into_iter().flatten() {
 -                            if action == "new-window" {
++                            // Desktop actions can contain a user-defined file or project name.
++                            if self.sharing {
++                                break;
++                            }
 +                            if action.eq_ignore_ascii_case("new-window") && !toplevels.is_empty()
 +                                || desktop_info
 +                                    .action_entry(action, "Exec")
@@ -1063,7 +1122,7 @@ index 7267f0ff..971f6b5b 100755
                                  continue;
                              }
 
-@@ -2143,14 +1842,19 @@ impl cosmic::Application for CosmicAppList {
+@@ -2143,14 +1867,19 @@ impl cosmic::Application for CosmicAppList {
                                  continue;
                              };
 
@@ -1090,16 +1149,25 @@ index 7267f0ff..971f6b5b 100755
                              );
                          }
                          content = content.push(divider::horizontal::light());
-@@ -2158,7 +1862,7 @@ impl cosmic::Application for CosmicAppList {
+@@ -2158,10 +1887,15 @@ impl cosmic::Application for CosmicAppList {
 
                      if !toplevels.is_empty() {
                          let mut list_col = column![];
 -                        for (info, _) in toplevels {
-+                        for info in toplevels {
++                        for (index, info) in toplevels.iter().enumerate() {
++                            let title = if self.sharing {
++                                fl!("unnamed-window", number = (index + 1).to_string())
++                            } else {
++                                info.title.clone()
++                            };
                              list_col = list_col.push(
                                  menu_button(
-                                     text::body(&info.title)
-@@ -2212,55 +1916,17 @@ impl cosmic::Application for CosmicAppList {
+-                                    text::body(&info.title)
++                                    text::body(title)
+                                         .ellipsize(Ellipsize::End(EllipsizeHeightLimit::Lines(1))),
+                                 )
+                                 .on_press(Message::Activate(info.foreign_toplevel.clone())),
+@@ -2212,55 +1946,17 @@ impl cosmic::Application for CosmicAppList {
                      self.core
                          .applet
                          .popup_container(
@@ -1163,7 +1231,7 @@ index 7267f0ff..971f6b5b 100755
              }
          } else if self
              .overflow_active_popup
-@@ -2270,13 +1936,12 @@ impl cosmic::Application for CosmicAppList {
+@@ -2270,13 +1966,12 @@ impl cosmic::Application for CosmicAppList {
              let (_favorite_popup_cutoff, active_popup_cutoff) = self.panel_overflow_lengths();
 
              let focused_item = self.currently_active_toplevel();
@@ -1178,7 +1246,7 @@ index 7267f0ff..971f6b5b 100755
                          self.is_on_current_monitor_and_workspace(toplevel_info)
                      })
                  })
-@@ -2292,37 +1957,7 @@ impl cosmic::Application for CosmicAppList {
+@@ -2292,37 +1987,7 @@ impl cosmic::Application for CosmicAppList {
                          0
                      }
                  }))
@@ -1217,7 +1285,7 @@ index 7267f0ff..971f6b5b 100755
                  .collect();
              let content = match &self.core.applet.anchor {
                  PanelAnchor::Left | PanelAnchor::Right => container(
-@@ -2368,7 +2003,6 @@ impl cosmic::Application for CosmicAppList {
+@@ -2368,7 +2033,6 @@ impl cosmic::Application for CosmicAppList {
              let (favorite_popup_cutoff, _active_popup_cutoff) = self.panel_overflow_lengths();
 
              let focused_item = self.currently_active_toplevel();
@@ -1225,7 +1293,7 @@ index 7267f0ff..971f6b5b 100755
              // show the overflow popup for favorites list
 
              let mut favorite_to_remove = if let Some(cutoff) = favorite_popup_cutoff {
-@@ -2399,37 +2033,7 @@ impl cosmic::Application for CosmicAppList {
+@@ -2399,37 +2063,7 @@ impl cosmic::Application for CosmicAppList {
              let favorites: Vec<_> = favorites
                  .iter()
                  .rev()
@@ -1264,10 +1332,11 @@ index 7267f0ff..971f6b5b 100755
                  .collect();
              let content = match &self.core.applet.anchor {
                  PanelAnchor::Left | PanelAnchor::Right => container(
-@@ -2477,17 +2081,27 @@ impl cosmic::Application for CosmicAppList {
+@@ -2477,17 +2111,28 @@ impl cosmic::Application for CosmicAppList {
 
      fn subscription(&self) -> Subscription<Message> {
          Subscription::batch([
++            crate::session::subscription().map(|_| Message::SharingChanged),
 +            Subscription::run(crate::magnify::motion_settings).map(Message::Magnification),
 +            Subscription::run(crate::progress::changes).map(Message::Transfers),
 +            self.chooser_timer(),
@@ -1297,19 +1366,26 @@ index 7267f0ff..971f6b5b 100755
              }),
              rectangle_tracker_subscription(0).map(|update| Message::Rectangle(update.1)),
 diff --git a/cosmic-app-list/src/lib.rs b/cosmic-app-list/src/lib.rs
-index 51079cc4..2c788440 100644
+index 51079cc4..04df21b5 100644
 --- a/cosmic-app-list/src/lib.rs
 +++ b/cosmic-app-list/src/lib.rs
-@@ -3,6 +3,9 @@
+@@ -2,10 +2,16 @@
+ // SPDX-License-Identifier: GPL-3.0-only
 
  mod app;
++mod dir;
 +mod easing;
  mod localize;
 +mod magnify;
 +mod progress;
++mod session;
  mod wayland_handler;
  mod wayland_subscription;
 
++use dir::DirWatch;
+ use localize::localize;
+
+ pub fn run() -> cosmic::iced::Result {
 diff --git a/cosmic-app-list/src/wayland_handler.rs b/cosmic-app-list/src/wayland_handler.rs
 index b9674dc8..ee33ddf5 100644
 --- a/cosmic-app-list/src/wayland_handler.rs

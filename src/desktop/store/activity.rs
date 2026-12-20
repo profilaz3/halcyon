@@ -834,8 +834,57 @@ pub(super) fn deserialize<'de, D: serde::Deserializer<'de>>(
     }
     Ok(result)
 }
+/// A small, typed illustration of the style changes still available in
+/// Undo. Never serialize this or retain arbitrary values from the record.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LookSample {
+    pub family: Option<crate::desktop_theme::Family>,
+    pub accent: Option<[u8; 3]>,
+    pub opacity: Option<u8>,
+    pub radius: Option<u8>,
+    pub material: Option<crate::materials::Kind>,
+}
+
+impl LookSample {
+    fn pair(fields: &[super::widget::WidgetFieldChange]) -> Option<[Self; 2]> {
+        let mut pair = [Self::default(); 2];
+        for field in fields {
+            for (sample, value) in pair
+                .iter_mut()
+                .zip([field.before.as_ref(), field.after.as_ref()])
+            {
+                let Some(value) = value else { continue };
+                match field.pointer.as_str() {
+                    "/appearance/family" => {
+                        sample.family = serde_json::from_value(value.clone()).ok()
+                    }
+                    "/appearance/accent" => {
+                        sample.accent = serde_json::from_value(value.clone()).ok()
+                    }
+                    "/appearance/opacity" => {
+                        sample.opacity = value.as_u64().filter(|&v| v <= 100).map(|v| v as u8)
+                    }
+                    "/appearance/corner_radius" => {
+                        sample.radius = value.as_u64().filter(|&v| v <= 64).map(|v| v as u8)
+                    }
+                    "/materials/widgets" | "/materials/shared" => {
+                        if let Ok(finish) =
+                            serde_json::from_value::<crate::materials::Finish>(value.clone())
+                        {
+                            sample.material = Some(finish.kind);
+                        }
+                    }
+                    _ => (),
+                }
+            }
+        }
+        (pair[0] != pair[1]).then_some(pair)
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct RecentChanges {
+    pub looks: std::collections::BTreeMap<String, [LookSample; 2]>,
     pub entries: Vec<Summary>,
     pub undo_id: Option<String>,
     pub earlier_partial: bool,
@@ -868,7 +917,18 @@ impl DesktopStore {
                 }
             }
         }
+        let looks = file
+            .history
+            .iter()
+            .chain(std::iter::once(&file))
+            .filter(|record| Owner::parse(&record.owner) == Some(Owner::Profile))
+            .filter_map(|record| {
+                let samples = LookSample::pair(&record.widget.as_ref()?.fields)?;
+                Some((record.id.clone(), samples))
+            })
+            .collect();
         Ok(RecentChanges {
+            looks,
             entries,
             undo_id,
             earlier_partial,
@@ -883,6 +943,27 @@ mod tests {
     use crate::desktop::store::{
         ConfigKey, DesktopPatch, Fault, LatestChange, RawValue, tests::Fixture,
     };
+    #[test]
+    fn look_comparisons_only_use_known_visual_fields() {
+        use super::super::widget::WidgetFieldChange;
+        use serde_json::json;
+        let mut fields = vec![WidgetFieldChange {
+            pointer: "/notes/text".into(),
+            before: Some(json!("private draft")),
+            after: Some(json!("private replacement")),
+        }];
+        assert!(LookSample::pair(&fields).is_none());
+        fields.push(WidgetFieldChange {
+            pointer: "/appearance/accent".into(),
+            before: Some(json!([33, 55, 89])),
+            after: Some(json!([110, 15, 63])),
+        });
+        let [old, new] = LookSample::pair(&fields).unwrap();
+        assert_eq!(old.accent, Some([33, 55, 89]));
+        assert_eq!(new.accent, Some([110, 15, 63]));
+        assert!(old.family.is_none());
+    }
+
     fn apply(
         store: &DesktopStore,
         value: u32,

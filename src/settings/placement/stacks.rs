@@ -91,7 +91,14 @@ impl PlacementEditor {
         true
     }
 
-    fn can_join(&self, source: Widget, target: Widget) -> bool {
+    pub(in crate::settings) fn stack_targets(&self, source: Widget) -> Vec<Widget> {
+        Widget::ALL
+            .into_iter()
+            .filter(|&target| self.can_join(source, target))
+            .collect()
+    }
+
+    pub(in crate::settings) fn can_join(&self, source: Widget, target: Widget) -> bool {
         source != target
             && self.visible.contains(source.key())
             && self.visible.contains(target.key())
@@ -196,10 +203,7 @@ impl PlacementEditor {
     ) -> Option<Element<'_, super::super::Message>> {
         let send = |action| message(Message::Stack(action));
         let Some((i, pages)) = self.stack_slot(widget.key()) else {
-            let options: Vec<_> = Widget::ALL
-                .into_iter()
-                .filter(|&target| self.can_join(widget, target))
-                .collect();
+            let options = self.stack_targets(widget);
             if options.is_empty() {
                 return None;
             }

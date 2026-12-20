@@ -38,7 +38,8 @@ impl Cards {
         if !self.visualizer_demand() {
             self.tools.audio_bins = [0.; visualizer::BINS];
         }
-        let visible = self.output_known
+        let visible = !self.sharing.enabled
+            && self.output_known
             && self.selected_output.is_some()
             && self.visualizer_demand()
             && self.provider_visible(Widget::Music)

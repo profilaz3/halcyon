@@ -885,3 +885,350 @@ fn a_damaged_settings_file_gets_a_repair_not_defaults() {
         app.design.notice
     );
 }
+
+#[test]
+fn applet_preview_drag_moves_occurrences_and_preserves_pinned_apps() {
+    if desktop_test_child(
+        "applet_preview_drag_moves_occurrences_and_preserves_pinned_apps",
+        DesktopEnv {
+            app_config: true,
+            fixture: true,
+            ..Default::default()
+        },
+    ) {
+        return;
+    }
+    use crate::desktop::panels::{PanelDraft, PanelKind, Region, STOCK_APP_LIST, Slot};
+    use crate::native_test::Native;
+    use cosmic::iced::mouse;
+    let root = isolated_root();
+    let fixture = root.join("cosmic-root");
+    let apps = fixture.join("applications");
+    std::fs::create_dir_all(&apps).unwrap();
+    for (id, icon) in [
+        ("a", "view-grid-symbolic"),
+        ("b", "audio-volume-high-symbolic"),
+    ] {
+        std::fs::write(
+            apps.join(format!("{id}.desktop")),
+            format!("[Desktop Entry]\nName=Applet {id}\nIcon={icon}\nX-CosmicApplet=true\n"),
+        )
+        .unwrap();
+    }
+    for kind in PanelKind::ALL {
+        let dir = fixture
+            .join("config/cosmic")
+            .join(kind.namespace())
+            .join("v1");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("plugins_wings"), r#"Some((["a","b"], []))"#).unwrap();
+        std::fs::write(
+            dir.join("plugins_center"),
+            format!(r#"Some(["{STOCK_APP_LIST}"])"#),
+        )
+        .unwrap();
+        std::fs::write(dir.join("expand_to_edges"), "false").unwrap();
+    }
+    for kind in PanelKind::ALL {
+        crate::test_env::native_worker(&fixture, kind == PanelKind::Panel);
+        let mut app = open_isolated_editor(&root);
+        let size = Size::new(1024., 850.);
+        send_settings(&mut app, Message::OpenBar(kind));
+        send_settings(&mut app, Message::Resized(size));
+        app.desktop.catalog = app.desktop.catalog.clone().with_pinned(vec![
+            "firefox".into(),
+            "folder".into(),
+            "utilities-terminal".into(),
+        ]);
+        let mut native = Native::new(size);
+        let store = app.desktop.store().unwrap().clone();
+        let saved = || {
+            PanelDraft::load(&store, kind)
+                .unwrap()
+                .applets()
+                .known()
+                .unwrap()
+                .clone()
+        };
+        let before = saved();
+        let first = native.bounds(app.settings_view(), "bar-applet-start-0");
+        let pins = native.bounds(app.settings_view(), "bar-applet-center-0");
+        assert!(
+            pins.width >= first.width * 2.9,
+            "one occurrence owns every pin"
+        );
+        assert!(
+            native
+                .try_bounds(app.settings_view(), "bar-applet-center-1")
+                .is_none()
+        );
+        applet_click(&mut app, &mut native, "bar-applet-start-0");
+        assert_eq!(
+            app.desktop.focus,
+            Some(Slot {
+                region: Region::Start,
+                index: 0
+            })
+        );
+        assert!(!app.desktop.dirty());
+        native.capture(
+            app.settings_view(),
+            &cosmic::Theme::dark(),
+            &format!("bar-selected-{kind:?}"),
+        );
+        applet_click(&mut app, &mut native, "bar-shift-after");
+        let first_due = app.desktop.items_due.expect("first move held");
+        assert_eq!(saved(), before);
+        assert_eq!(
+            app.desktop
+                .current()
+                .unwrap()
+                .applets()
+                .known()
+                .unwrap()
+                .start,
+            ["b", "a"]
+        );
+        let grab = |app: &mut Settings, native: &mut Native, id| {
+            let from = native.bounds(app.settings_view(), id).center();
+            applet_pointer(
+                app,
+                native,
+                mouse::Event::CursorMoved { position: from },
+                from,
+            );
+            applet_pointer(
+                app,
+                native,
+                mouse::Event::ButtonPressed(mouse::Button::Left),
+                from,
+            );
+            assert!(app.desktop.drag.active());
+        };
+        grab(&mut app, &mut native, "bar-applet-start-1");
+        native_send(&mut app, &mut native, Message::BarItemsDue(first_due));
+        assert!(app.desktop.drag.active());
+        assert_eq!(saved(), before);
+        let target = native
+            .bounds(app.settings_view(), "bar-applet-start-0")
+            .center();
+        applet_pointer(
+            &mut app,
+            &mut native,
+            mouse::Event::CursorMoved { position: target },
+            target,
+        );
+        applet_pointer(
+            &mut app,
+            &mut native,
+            mouse::Event::ButtonReleased(mouse::Button::Left),
+            target,
+        );
+        assert_eq!(
+            app.desktop.current().unwrap().applets().known().unwrap(),
+            &before
+        );
+        assert!(!app.desktop.items_held());
+        for cancel in [true, false] {
+            grab(&mut app, &mut native, "bar-applet-center-0");
+            let to = native.bounds(app.settings_view(), "bar-drop-end").center();
+            applet_pointer(
+                &mut app,
+                &mut native,
+                mouse::Event::CursorMoved { position: to },
+                to,
+            );
+            assert_eq!(
+                app.desktop.drag.target,
+                Some(Slot {
+                    region: Region::End,
+                    index: 0
+                })
+            );
+            assert!(native.duplicate_ids(app.settings_view()).is_empty());
+            if cancel {
+                native.capture(
+                    app.settings_view(),
+                    &cosmic::Theme::dark(),
+                    &format!("bar-drop-{kind:?}"),
+                );
+                native_send(
+                    &mut app,
+                    &mut native,
+                    Message::DesktopEditor(desktop::Message::DragCancel),
+                );
+            }
+            applet_pointer(
+                &mut app,
+                &mut native,
+                mouse::Event::ButtonReleased(mouse::Button::Left),
+                to,
+            );
+            assert!(!app.desktop.drag.active());
+            assert_eq!(app.desktop.items_held(), !cancel);
+            assert_eq!(saved(), before);
+        }
+        pause_items(&mut app);
+        assert_eq!(saved().end, [STOCK_APP_LIST]);
+        assert!(saved().center.is_empty());
+        native_send(&mut app, &mut native, Message::UndoDesktop);
+        assert_eq!(saved(), before);
+    }
+}
+
+#[test]
+fn applet_preview_drag_tracks_vertical_and_reordered_islands_in_compact_settings() {
+    if desktop_test_child(
+        "applet_preview_drag_tracks_vertical_and_reordered_islands_in_compact_settings",
+        DesktopEnv {
+            app_config: true,
+            fixture: true,
+            ..Default::default()
+        },
+    ) {
+        return;
+    }
+    use crate::desktop::{
+        islands,
+        panels::{PanelDraft, PanelKind, Region, Slot},
+    };
+    use crate::native_test::Native;
+    use cosmic::iced::mouse;
+    use dock_islands_core::Section;
+    let root = isolated_root();
+    let fixture = root.join("cosmic-root");
+    let apps = fixture.join("applications");
+    std::fs::create_dir_all(&apps).unwrap();
+    for id in ["north", "south"] {
+        std::fs::write(apps.join(format!("{id}.desktop")),
+            format!("[Desktop Entry]\nName={id} controls\nIcon=view-grid-symbolic\nX-CosmicApplet=true\n")).unwrap();
+    }
+    let kind = PanelKind::Panel;
+    let key = islands::key(kind);
+    let mut grouped = dock_islands_core::Settings::default();
+    grouped.default_layout.together.order = [Section::Center, Section::Start, Section::End];
+    for (side, floating) in [("Left", false), ("Right", true), ("Top", true)] {
+        grouped.enabled = floating;
+        let values = ron::to_string(&grouped).unwrap();
+        seed(
+            &fixture.join("config/cosmic"),
+            &[
+                (key.namespace(), key.key(), &values),
+                (&kind.namespace(), "anchor", side),
+                (&kind.namespace(), "size", "XS"),
+                (
+                    &kind.namespace(),
+                    "plugins_wings",
+                    r#"Some((["north"], []))"#,
+                ),
+                (&kind.namespace(), "plugins_center", r#"Some(["south"])"#),
+            ],
+        );
+        let mut app = open_isolated_editor(&root);
+        let size = Size::new(656., 480.);
+        let store = app.desktop.store().unwrap().clone();
+        islands::fixture_installed(store.fixture_root().unwrap());
+        send_settings(&mut app, Message::OpenBar(kind));
+        send_settings(&mut app, Message::Resized(size));
+        app.desktop.islands.installation = islands::Installation::discover(&store);
+        app.desktop.islands.compatible = true;
+        let saved = || {
+            PanelDraft::load(&store, kind)
+                .unwrap()
+                .applets()
+                .known()
+                .unwrap()
+                .clone()
+        };
+        let before = saved();
+        let mut ui = Native::new(size);
+        ui.capture(
+            app.settings_view(),
+            &cosmic::Theme::dark(),
+            &format!("bar-{side}"),
+        );
+        let from = ui
+            .bounds(app.settings_view(), "bar-applet-start-0")
+            .center();
+        let middle = ui
+            .bounds(app.settings_view(), "bar-applet-center-0")
+            .center();
+        let along = |p: cosmic::iced::Point| if side == "Top" { p.x } else { p.y };
+        assert_eq!(
+            along(middle) < along(from),
+            floating,
+            "{side}: {from:?}, {middle:?}"
+        );
+        applet_pointer(
+            &mut app,
+            &mut ui,
+            mouse::Event::CursorMoved { position: from },
+            from,
+        );
+        applet_pointer(
+            &mut app,
+            &mut ui,
+            mouse::Event::ButtonPressed(mouse::Button::Left),
+            from,
+        );
+        assert!(app.desktop.drag.active(), "{side}: lost press at {from:?}");
+        assert!(
+            !app.desktop.items_held(),
+            "focusing the preview is not an edit"
+        );
+        if floating {
+            // A gap field which actually changed must finish after the move.
+            app.desktop.islands.gap_text = Some(grouped.gap.to_string());
+            native_send(
+                &mut app,
+                &mut ui,
+                Message::DesktopEditor(desktop::Message::Islands(
+                    desktop::islands::Edit::GapFinished,
+                )),
+            );
+            let old = app.desktop.items_due.expect("defer the edit");
+            native_send(&mut app, &mut ui, Message::BarItemsDue(old));
+            assert!(app.desktop.drag.active() && app.desktop.items_held());
+        }
+        let targets = ["start", "center", "end"].map(|r| {
+            ui.bounds(app.settings_view(), &format!("bar-drop-{r}"))
+                .center()
+        });
+        assert_eq!(along(targets[1]) < along(targets[0]), floating);
+        let to = targets[2];
+        assert!(along(to) > along(targets[1]).max(along(targets[0])));
+        assert!(to.x < size.width && to.y < size.height);
+        applet_pointer(
+            &mut app,
+            &mut ui,
+            mouse::Event::CursorMoved { position: to },
+            to,
+        );
+        ui.capture(
+            app.settings_view(),
+            &cosmic::Theme::dark(),
+            &format!("bar-target-{side}"),
+        );
+        assert_eq!(
+            app.desktop.drag.target,
+            Some(Slot {
+                region: Region::End,
+                index: 0
+            })
+        );
+        applet_pointer(
+            &mut app,
+            &mut ui,
+            mouse::Event::ButtonReleased(mouse::Button::Left),
+            to,
+        );
+        assert_eq!(saved(), before);
+        pause_items(&mut app);
+        let after = saved();
+        assert_eq!(after.end, ["north"]);
+        assert_eq!(after.center, before.center);
+        assert!(after.start.is_empty());
+        native_send(&mut app, &mut ui, Message::UndoDesktop);
+        assert_eq!(saved(), before);
+    }
+}

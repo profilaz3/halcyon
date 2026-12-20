@@ -30,34 +30,8 @@ fn split_row<'a>(
     .into()
 }
 
-fn description(widget: Widget) -> &'static str {
-    match widget {
-        Widget::Clock => "Time and date",
-        Widget::Weather => "Forecast for a city",
-        Widget::Calendar => "Today’s events",
-        Widget::Devbox => "CPU, memory and more",
-        Widget::Notes => "Notes and checklists",
-        Widget::Focus => "Work sessions and breaks",
-        Widget::Music => "Appears when a track is loaded",
-        Widget::Projects => "Git projects and local changes",
-        Widget::Glance => "Clock, weather and calendar",
-        Widget::Devices => "Battery of connected devices",
-        Widget::Messages => "Phone texts via KDE Connect",
-        Widget::Folder => "Recent files from a local folder",
-        Widget::Markets => "Stocks, currency pairs and charts",
-        Widget::Tiles => "Values from JSON files or URLs",
-        Widget::Mixer => "Volumes, microphone and sound output",
-        Widget::Storage => "Free space and large folders",
-        Widget::Github => "Repository activity, pull requests and checks",
-        Widget::Network => "Live upload and download history",
-        Widget::Clipboard => "Recent copies, only with your permission",
-        Widget::Countdown => "Time until a date you choose",
-        Widget::Habits => "Daily checkmarks and streaks",
-        Widget::Briefing => "Weather, events and reminders",
-        Widget::QuickLaunch => "Favorite apps, folders and links",
-        Widget::Scratchpad => "Keep temporary text, links and images",
-    }
-}
+use crate::settings::view::library::description;
+
 impl Settings {
     /// Personalize the forecast without leaving a matched theme layout.
     fn wizard_city_fields<'a>(&'a self, wizard: &'a Wizard) -> Vec<Element<'a, Message>> {

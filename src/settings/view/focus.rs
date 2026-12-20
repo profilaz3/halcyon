@@ -26,18 +26,6 @@ impl<'a> Toggler<'a> {
             ..self
         }
     }
-    pub(in crate::settings) fn label(self, label: &'static str) -> Self {
-        Self {
-            name: Some(label.into()),
-            toggler: self
-                .toggler
-                .label(label.to_owned())
-                .spacing(16)
-                .text_size(14)
-                .text_alignment(cosmic::iced::alignment::Horizontal::Center.into()),
-            ..self
-        }
-    }
     pub(in crate::settings) fn on_toggle(self, message: impl Fn(bool) -> Message + 'a) -> Self {
         Self {
             toggler: self.toggler.on_toggle(message),

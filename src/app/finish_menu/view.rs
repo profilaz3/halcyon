@@ -121,7 +121,7 @@ impl Cards {
         }
         if widget == Widget::Messages {
             body = body.push(text::caption(
-                "Also applies to phone messages in the Activity island.",
+                "Also applies to phone messages in the Activity Island.",
             ));
         }
         body.push(link(

@@ -15,15 +15,17 @@ fn glyph(item: &Shortcut) -> Element<'static, Message> {
         .icon()
         .into()
 }
-fn entry(item: &Shortcut, trailing: Element<'static, Message>) -> Element<'static, Message> {
+fn entry(
+    item: &Shortcut,
+    distinguish: bool,
+    trailing: Element<'static, Message>,
+) -> Element<'static, Message> {
     row::with_children(vec![
         glyph(item),
         container(
-            column::with_children(vec![
-                line(&item.name, 14., FG),
-                line(item.description(), 12., MUTED),
-            ])
-            .spacing(3),
+            column::with_children(vec![line(&item.name, BODY, FG)])
+                .push_maybe(distinguish.then(|| line(item.description(), CAPTION, MUTED)))
+                .spacing(3),
         )
         .width(Length::Fill)
         .into(),
@@ -91,7 +93,10 @@ impl Settings {
                                 .id(format!("launch-add-{i}").into())
                                 .on_press(change(Input::Add(app.clone())))
                                 .into();
-                            rows.push(entry(app, add));
+                            let duplicate = apps
+                                .iter()
+                                .any(|other| other.name == app.name && other != app);
+                            rows.push(entry(app, duplicate, add));
                         }
                         if matches.peek().is_some() {
                             rows.push(label("Type a name to narrow the list.", 12., MUTED));
@@ -150,9 +155,15 @@ impl Settings {
                 MUTED,
             ));
         }
-        for (i, item) in list.iter().enumerate() {
+        let selected = editor
+            .selected
+            .as_ref()
+            .and_then(|s| list.iter().position(|item| item == s))
+            .unwrap_or_else(|| editor.offset.min(list.len().saturating_sub(1)));
+        if let Some(item) = list.get(selected) {
+            let i = selected;
             let act = |symbol: &'static str, title: &'static str, action: Option<Input>| {
-                button::icon(icon::from_name(symbol).size(16))
+                button::icon(icon::from_name(symbol).size(18))
                     .name(format!("{title} {}", item.name))
                     .id(format!("launch-{symbol}-{i}").into())
                     .on_press_maybe(action.map(change))
@@ -175,7 +186,10 @@ impl Settings {
                     Some(Input::Remove(item.clone())),
                 ),
             ]);
-            rows.push(entry(item, controls));
+            let duplicate = list
+                .iter()
+                .any(|other| other != item && item.name == other.name);
+            rows.push(entry(item, duplicate, controls));
         }
         group(Some("Shortcuts"), rows)
     }

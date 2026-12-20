@@ -21,6 +21,9 @@ pub enum Input {
     Add(Shortcut),
     Remove(Shortcut),
     Move(Shortcut, bool),
+    Drop(Shortcut, Shortcut),
+    Select(Shortcut),
+    PageOffset(usize),
     Cancel,
 }
 
@@ -40,6 +43,8 @@ pub struct Editor {
     pub address: String,
     pub label: String,
     pub picking: bool,
+    pub offset: usize,
+    pub selected: Option<Shortcut>,
     loading: bool,
 }
 
@@ -148,17 +153,39 @@ impl Editor {
                 if !item.valid() {
                     return Err("Choose a valid shortcut.");
                 }
+                self.offset = items.len();
+                self.selected = Some(item.clone());
                 items.push(item);
             }
+            PageOffset(offset) => {
+                self.offset = offset.min(items.len().saturating_sub(1));
+                self.selected = items.get(self.offset).cloned();
+            }
+            Select(item) => {
+                index(&item)?;
+                self.selected = Some(item);
+            }
+            Drop(from, to) if from != to => {
+                index(&from)?;
+                self.offset = index(&to)?;
+                self.selected = Some(from.clone());
+                return Ok(Some(Saved::Shortcut(from, to)));
+            }
+            Drop(_, _) => {}
             Move(item, up) => {
                 let old = index(&item)?;
                 let new = if up { old.saturating_sub(1) } else { old + 1 };
                 if new < items.len() {
-                    items.swap(old, new);
+                    self.offset = new;
+                    self.selected = Some(item.clone());
+                    return Ok(Some(Saved::Shortcut(item, items[new].clone())));
                 }
             }
             Remove(item) => {
                 items.remove(index(&item)?);
+                if self.selected.as_ref() == Some(&item) {
+                    self.selected = None;
+                }
             }
         }
         if items == c.items {

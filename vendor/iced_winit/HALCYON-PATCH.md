@@ -35,6 +35,20 @@ Verify by moving directly from a widget action to the wallpaper. Its
 highlight and tooltip should disappear without a second pointer move.
 See [ADR 0035](../../docs/adr/0035-widget-presentation.md).
 
+For regular windows and layer surfaces, record the cursor at each mouse
+button event. A motion or leave in the same frame must not move a click
+or release to its new position. Check a Quick Launch reorder followed
+immediately by a move away, a drag released outside, and Undo.
+
+On shutdown, the Wayland backend stops and joins its dispatch worker
+before releasing winit’s owned display handle. All borrowed connections
+and queues must finish while the display is still alive. Dispatch also
+returns on a broken display connection, which can fail before calloop
+polls its shutdown channel. Check repeated Settings opens, resizes and
+closes with animations enabled, including closing during the first few
+frames. Terminate a nested compositor with Settings and the desktop
+open and check that both exit without a repeated flush error.
+
 Remove this patch once a pinned toolkit update passes the isolated
 [setup walkthrough](../../scripts/native/setup-accessibility.py) and an
 Orca check of focus, actions, scrolling and idle behavior. Retain the

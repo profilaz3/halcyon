@@ -141,7 +141,9 @@ impl List {
                 } else if self.dragging {
                     "Esc to cancel this drag"
                 } else {
-                    self.result.as_deref().unwrap_or("Drag into another app")
+                    self.result
+                        .as_deref()
+                        .unwrap_or("Drag a row or copy and paste")
                 },
                 12.,
                 palette.quiet,
@@ -162,7 +164,7 @@ impl List {
         if self.items.len() > 1 && self.items.iter().all(|item| item.path().is_some()) {
             let handle = widget::container(
                 widget::row([
-                    tinted("grip-lines-symbolic", 14, accent),
+                    grip(accent),
                     line(format!("Drag all ({})", self.items.len()), 12., palette.ink),
                 ])
                 .spacing(5)
@@ -243,6 +245,25 @@ fn box_style(fill: Color, stroke: Color, radius: f32) -> cosmic::theme::Containe
     })
 }
 
+/// Draw a grab handle even when the icon theme lacks a grip symbol.
+fn grip(color: Color) -> Element<'static, Action> {
+    let dots = || {
+        widget::column::with_children((0..3).map(|_| {
+            widget::container(widget::Space::new())
+                .width(3.)
+                .height(3.)
+                .class(box_style(color, color, 1.5))
+                .into()
+        }))
+        .spacing(3)
+        .into()
+    };
+    widget::row([dots(), dots()])
+        .spacing(3)
+        .align_y(Alignment::Center)
+        .into()
+}
+
 fn handle_source<'a>(
     handle: Element<'a, Action>,
     items: &[Item],
@@ -271,14 +292,10 @@ fn entry(
         line(item.detail(), 11., p.quiet),
     ])
     .width(Length::Fill);
-    let handle = widget::row([
-        tinted("grip-lines-symbolic", 14, p.faint),
-        tinted(item.icon(), 22, accent),
-        lines.into(),
-    ])
-    .align_y(Alignment::Center)
-    .spacing(9)
-    .width(Length::Fill);
+    let handle = widget::row([grip(p.quiet), tinted(item.icon(), 22, accent), lines.into()])
+        .align_y(Alignment::Center)
+        .spacing(9)
+        .width(Length::Fill);
     let handle = widget::container(handle)
         .id(widget::Id::new(format!("float-shelf-item-{index}")))
         .padding([0, 4, 0, 10])

@@ -408,6 +408,7 @@ pub(crate) enum FrameStatus {
 
 /// Wrapper to carry sctk state.
 pub struct SctkState {
+    pub(crate) shutting_down: bool,
     pub(crate) connection: Connection,
 
     /// the cursor wl_surface

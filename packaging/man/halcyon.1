@@ -10,6 +10,9 @@ halcyon \- desktop widgets and themes for COSMIC
 .B halcyon --toggle
 .I target
 .br
+.B halcyon --screen-sharing
+.RB ( on | off | status )
+.br
 .B halcyon
 .RB [ --help | --version ]
 .SH DESCRIPTION
@@ -30,8 +33,21 @@ if given (for example
 or
 .BR notes ).
 .TP
+.BI --screen-sharing " on|off|status"
+Hide private Halcyon content, restore it, or print the current state.
+The mode is manual and lasts for this session until turned off.
+It leaves the clock, timer and media controls on the desktop.
+Other applications and system notifications can still show private content.
+This command does not start or stop a broadcast.
+.TP
 .BI --toggle " target"
-Ask the running widgets to open or close the edge menu
+Use
+.B halcyon --toggle screen-sharing
+for a global shortcut. Ctrl+Shift+S toggles the mode in Halcyon Settings.
+Choose End mode on the desktop or in Settings to show private content again.
+.PP
+For other targets, the command asks the running widgets to open or close
+the edge menu
 .RB ( drawer ),
 show the selected widgets over the current window
 .RB ( peek ),

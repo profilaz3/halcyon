@@ -307,6 +307,12 @@ impl SettingsSamples {
         let source = config;
         let config = config.clone();
         let cards = Cards {
+            sharing: crate::screen_sharing::Mode {
+                enabled: false,
+                error: false,
+            },
+            sharing_bar: None,
+            sharing_playback: sharing::Playback::Idle,
             activity: Default::default(),
             system_animations: true,
             calendar_details: None,

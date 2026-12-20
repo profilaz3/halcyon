@@ -190,10 +190,10 @@ fn shelf_hover_opens_populated_rows_without_a_grab_and_leaves_normally() {
     shelf_answer(&mut app, task);
     let mut ui = Native::new(Size::new(app.popup_width(), app.surface_height()));
     let id = app.popup.unwrap();
-    let clear = ui.bounds(app.view_window(id), "activity-shelf-clear");
+    let more = ui.bounds(app.view_window(id), "activity-shelf-more");
     let float = ui.bounds(app.view_window(id), "activity-shelf-float");
-    assert!(float.x + float.width < clear.x);
-    assert!(clear.y + clear.height <= ui.size.height);
+    assert!(float.x + float.width < more.x);
+    assert!(more.y + more.height <= ui.size.height);
     // Keep the same native tree while the selected type and action count change.
     for (index, label) in [
         (0, "Copy file"),
@@ -203,9 +203,13 @@ fn shelf_hover_opens_populated_rows_without_a_grab_and_leaves_normally() {
     ] {
         let _ = app.update(Message::Shelf(Msg::Select(index)));
         let copy = ui.text_bounds(app.view_window(id), label);
-        assert!(copy.width > 0. && copy.x + copy.width < clear.x, "{label}");
+        assert!(copy.width > 0. && copy.x + copy.width < more.x, "{label}");
     }
     app.shelf.put_device("Test phone");
+    let _ = app.update(Message::Shelf(Msg::More(true)));
+    let clear = ui.bounds(app.view_window(id), "activity-shelf-clear");
+    assert_eq!(ui.bounds(app.view_window(id), "activity-shelf-back"), more);
+    assert!(clear.x + clear.width < more.x);
     let phone = ui.bounds(app.view_window(id), "activity-shelf-send-0");
     assert!(phone.x + phone.width < clear.x);
     app.shelf.devices.clear();
@@ -303,6 +307,9 @@ fn finished_file_opens_the_same_item_on_shelf_and_keeps_a_drag_handle() {
     assert!(island.shelf_shown());
     assert_eq!(island.shelf.items[island.shelf.selected].name, "Beach.png");
     let mut ui = regrow(&mut island);
+    let open = click(&mut ui, &island, "activity-shelf-more");
+    assert!(matches!(open.as_slice(), [Message::Shelf(Msg::More(true))]));
+    let _ = island.update(open.into_iter().next().unwrap());
     let tools = click(&mut ui, &island, "activity-shelf-tools");
     assert!(matches!(tools.as_slice(), [Message::Control(Command::ShelfTools { annotate:false, .. })]));
     ui.capture(island.capsule(true), &cosmic::Theme::dark(), "island-file-tools");
@@ -334,4 +341,37 @@ fn screenshot_actions_require_opt_in_and_leave_no_shelf_or_quiet_history() {
     let _ = island.update(Message::Backend(ClientEvent::Snapshot(snapshot)));
     let _ = island.update(event());
     assert!(island.ui.jobs.is_empty());
+}
+
+#[test]
+fn shelf_keeps_the_selected_item_and_first_row_during_external_updates() {
+    let mut app = idle();
+    let list = |items: &[&str]| {
+        items
+            .iter()
+            .map(|name| Target::Url(format!("https://example.org/{name}")))
+            .collect()
+    };
+    app.shelf.add(list(&["one", "two"]));
+    let _ = hover_open(&mut app);
+    let _ = app.update(Message::Shelf(Msg::Select(1)));
+    let mut ui = Native::new(Size::new(app.popup_width(), app.surface_height()));
+    let id = app.popup.unwrap();
+    let before = ui.bounds(app.view_window(id), "activity-shelf-row-0");
+    let picked = app.shelf.items[app.shelf.selected].target.clone();
+    let top = app.shelf.items[0].target.clone();
+    app.notes.push(note(7, "Files", "", "Arrived", ""));
+    timed(&mut app, 12_000);
+    let mut remote = shelf::Shelf::default();
+    remote.add(list(&["new", "one", "two"]));
+    app.shelf.changed(shelf::Changed {
+        items: remote.items,
+        added: 0,
+    });
+    assert_eq!(app.shelf.items[app.shelf.selected].target, picked);
+    assert_eq!(app.shelf.items[0].target, top);
+    assert_eq!(app.shelf.items.len(), 3);
+    let after = ui.bounds(app.view_window(id), "activity-shelf-row-0");
+    assert_eq!(after.y, before.y);
+    assert_eq!(after.x, before.x);
 }

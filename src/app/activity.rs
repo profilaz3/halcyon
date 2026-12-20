@@ -42,6 +42,19 @@ impl Cards {
         self.activity.left_host.is_some_and(|host| !host.alive())
     }
     pub(super) fn activity_snapshot(&self) -> Snapshot {
+        if self.sharing.enabled {
+            // A reconnecting or older applet must never be sent titles,
+            // artwork, device names or appointments while protected.
+            let mut preferences = self.config.activity_island.clone();
+            preferences.app_rules.clear();
+            return Snapshot {
+                preferences,
+                quiet: Some(true),
+                dnd: self.activity.dnd,
+                timer: self.activity.timer,
+                ..Snapshot::default()
+            };
+        }
         let focus = &self.tools.focus;
         let now = focus::now_ms();
         let playing = self
@@ -209,7 +222,7 @@ impl Cards {
     }
     /// Applies a timer command (None: only see whether it ended) and keeps
     /// the file in step. The chime plays unless Do Not Disturb is on.
-    fn timer_command(&mut self, command: Option<&Command>) {
+    pub(super) fn timer_command(&mut self, command: Option<&Command>) {
         let now = chrono::Utc::now().timestamp_millis();
         let before = self.activity.timer;
         let timer = &mut self.activity.timer;

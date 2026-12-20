@@ -421,42 +421,34 @@ impl SctkEvent {
                         ),
                     ));
                 }
-                PointerEventKind::Press {
-                    time: _,
-                    button,
-                    serial: _,
-                } => {
-                    if let Some(e) = pointer_button_to_native(button).map(|b| {
-                        iced_runtime::core::Event::Mouse(
-                            mouse::Event::ButtonPressed(b),
-                        )
-                    }) {
+                PointerEventKind::Press { button, .. }
+                | PointerEventKind::Release { button, .. } => {
+                    if let Some(button) = pointer_button_to_native(button) {
+                        let id = surface_ids
+                            .get(&variant.surface.id())
+                            .map(|id| id.inner());
+                        if let Some(w) =
+                            id.and_then(|id| window_manager.get_mut(id))
+                        {
+                            let (x, y) = variant.position;
+                            w.state.button_cursors.push_back(
+                                mouse::Cursor::Available(Point::new(
+                                    x as f32, y as f32,
+                                )),
+                            );
+                        }
+                        let event = match variant.kind {
+                            PointerEventKind::Press { .. } => {
+                                mouse::Event::ButtonPressed(button)
+                            }
+                            _ => mouse::Event::ButtonReleased(button),
+                        };
                         events.push((
-                            surface_ids
-                                .get(&variant.surface.id())
-                                .map(|id| id.inner()),
-                            e,
+                            id,
+                            iced_runtime::core::Event::Mouse(event),
                         ));
                     }
-                } // TODO Ashley: conversion
-                PointerEventKind::Release {
-                    time: _,
-                    button,
-                    serial: _,
-                } => {
-                    if let Some(e) = pointer_button_to_native(button).map(|b| {
-                        iced_runtime::core::Event::Mouse(
-                            mouse::Event::ButtonReleased(b),
-                        )
-                    }) {
-                        events.push((
-                            surface_ids
-                                .get(&variant.surface.id())
-                                .map(|id| id.inner()),
-                            e,
-                        ));
-                    }
-                } // TODO Ashley: conversion
+                }
                 PointerEventKind::Axis {
                     time: _,
                     horizontal,

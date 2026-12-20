@@ -51,15 +51,34 @@ impl Settings {
     pub(super) fn personal_page(&self, widget: Widget) -> Element<'_, Message> {
         let (name, key, value) =
             crate::widgets::display_option(&self.config, widget).expect("personal widget page");
-        let size = self.tool_preview_size(widget);
-        let preview = sample::example_tool(widget, &self.config, size);
-        let mut sections = vec![self.sample_note("personal-sample", None)];
+        let editing = matches!(
+            widget,
+            Widget::Countdown | Widget::QuickLaunch | Widget::Habits
+        );
+        let mut size = self.tool_preview_size(widget);
+        if editing {
+            size[0] = size[0].min((self.content_width() - 32.).max(180.));
+            if self.window.height < 560. && self.content_width() < 698. {
+                size[1] = size[1].min(if widget == Widget::QuickLaunch {
+                    177.
+                } else {
+                    144.
+                });
+            }
+        }
+        let (preview, note) = self.personal_preview(widget, size);
+        let note = container(label(note, CAPTION, MUTED))
+            .id("personal-sample")
+            .width(Length::Fill)
+            .align_x(Alignment::Center)
+            .into();
+        let mut sections = Vec::new();
         let mut rows = Vec::new();
         match widget {
-            Widget::Github => sections.push(self.repository_form()),
-            Widget::Countdown => sections.push(self.countdown_form()),
-            Widget::Habits => sections.push(self.habits_form()),
-            Widget::QuickLaunch => sections.push(self.shortcut_form()),
+            Widget::Github => sections.push(self.search_target("personal-form", self.repository_form())),
+            Widget::Countdown => sections.push(self.search_target("personal-form", self.countdown_form())),
+            Widget::Habits => sections.push(self.search_target("personal-form", self.habits_form())),
+            Widget::QuickLaunch => sections.push(self.search_target("personal-form", self.shortcut_form())),
             Widget::Briefing => {
                 rows.push(label("See today's weather, your next appointments and your active countdown together. Uses the city, calendar and countdown you already set up.", 13., MUTED));
                 rows.push(actions(vec![
@@ -118,8 +137,116 @@ impl Settings {
             explanation,
             option(widget, key, value),
         ));
-        sections.push(group(None, rows));
-        self.widget_template(widget, widget.title(), preview, sections)
+        sections.push(self.search_target("widget-display-options", group(None, rows)));
+        if editing
+            && !self.canvas_visible()
+            && let Some(card) = preview
+        {
+            let stage = container(self.widget_stage(
+                widget,
+                container(card).width(size[0]).into(),
+                Some(size[0]),
+            ))
+            .id("desktop-scene")
+            .width(Length::Fill);
+            let body = adaptive::page(
+                column::with_children(vec![stage.into(), note])
+                    .spacing(6)
+                    .into(),
+                column::with_children(sections).spacing(12).into(),
+                [size[0] + 28., 320.],
+                adaptive::Pattern::Scene,
+            );
+            self.widget_template(widget, widget.title(), None, vec![body])
+        } else {
+            sections.insert(0, note);
+            self.widget_template(widget, widget.title(), preview, sections)
+        }
+    }
+
+    /// Only show the fields the user is editing here. The library, Home,
+    /// exports and saved Look covers always use the offline samples.
+    fn personal_preview(
+        &self,
+        widget: Widget,
+        size: [f32; 2],
+    ) -> (Option<Element<'static, Message>>, &'static str) {
+        use crate::settings::tools::personal::launch::Input;
+        use crate::widgets::runtime::{Action, State};
+        let editor = &self.tools.personal;
+        let _card = crate::widget_style::for_card(widget);
+        let mut state = State::default();
+        let mut config = self.config.clone();
+        config.material_motion &= self.system_animations && config.settings_animations;
+        let note = match widget {
+            Widget::Countdown => {
+                let Some(event) = editor.preview_event(&config) else {
+                    return (
+                        sample::example_tool(widget, &config, size),
+                        "Sample · Enter an event and date to preview it",
+                    );
+                };
+                config.countdown.event = Some(event);
+                if editor.validate_event(&config).is_ok() {
+                    "Preview"
+                } else {
+                    "Showing the last valid event"
+                }
+            }
+            Widget::QuickLaunch if !config.quick_launch.items.is_empty() => {
+                state.offsets.insert(widget, editor.launcher.offset);
+                "Drag to reorder · Select a shortcut to edit"
+            }
+            Widget::Habits if !config.habits.items.is_empty() || !editor.name.trim().is_empty() => {
+                state.habits.loaded = true;
+                let others: Vec<_> = config
+                    .habits
+                    .items
+                    .iter()
+                    .filter(|habit| Some(habit.id) != editor.editing)
+                    .cloned()
+                    .collect();
+                if let Ok(name) = habits::Habit::checked_name(&editor.name, &others) {
+                    if let Some(habit) = config
+                        .habits
+                        .items
+                        .iter_mut()
+                        .find(|habit| Some(habit.id) == editor.editing)
+                    {
+                        habit.name = name.to_owned();
+                    } else if editor.editing.is_none() {
+                        config.habits.items.push(habits::Habit {
+                            id: 0,
+                            name: name.to_owned(),
+                        });
+                    }
+                    state.offsets.insert(
+                        widget,
+                        config
+                            .habits
+                            .items
+                            .iter()
+                            .position(|h| h.id == editor.editing.unwrap_or(0))
+                            .unwrap_or(0),
+                    );
+                }
+                "Preview · Checkmarks are hidden"
+            }
+            _ => return (sample::example_tool(widget, &config, size), "Sample"),
+        };
+        let card =
+            crate::tools::cards::personal::view(widget, &config, size, &state).map(move |action| {
+                match action {
+                    Action::MoveShortcut(from, to) => edit(Edit::Launcher(Input::Drop(from, to))),
+                    Action::Launch(item) => edit(Edit::Launcher(Input::Select(item))),
+                    Action::Page(Widget::QuickLaunch, offset) => {
+                        edit(Edit::Launcher(Input::PageOffset(offset)))
+                    }
+                    Action::Settings(Widget::QuickLaunch) => edit(Edit::Launcher(Input::Apps)),
+                    _ => Message::Preview,
+                }
+            });
+        (Some(card), note)
     }
 
     fn editor_problem(&self, w: Widget) -> Option<Element<'static, Message>> {
@@ -180,51 +307,83 @@ impl Settings {
         group(Some("Repository activity"), parts)
     }
 
-    fn countdown_form(&self) -> Element<'_, Message> {
+    fn countdown_form<'a>(&'a self) -> Element<'a, Message> {
         let draft = &self.tools.personal;
         let (title, date, time) = draft.event(&self.config);
         let saved = self.config.countdown.event.as_ref();
-        let dirty = saved.is_none_or(|e| {
-            e.title != title || e.date != date || e.time.as_deref().unwrap_or("") != time
-        });
-        let mut parts = vec![labelled(
-            "Event",
-            input(
-                "countdown-title",
-                "Trip, birthday or milestone",
-                title,
-                Edit::Title,
-                Edit::SaveEvent,
-            ),
-        )];
-        let date_input = labelled(
-            "Date · YYYY-MM-DD",
-            input(
-                "countdown-date",
-                "2027-06-12",
-                date,
-                Edit::Date,
-                Edit::SaveEvent,
+        use crate::widgets::countdown::Field;
+        let dirty = match saved {
+            Some(e) => {
+                e.title != title || e.date != date || e.time.as_deref().unwrap_or("") != time
+            }
+            None => !title.is_empty() || !date.is_empty() || !time.is_empty(),
+        };
+        let validation = draft.validate_event(&self.config);
+        let attempted = draft.problem.is_some_and(|(w, _)| w == Widget::Countdown);
+        let field =
+            |which: Field, touched: bool, id: &'static str, element: Element<'a, Message>| {
+                let mut column = column::with_children(vec![element]).spacing(4);
+                if let Err((bad, why)) = &validation
+                    && *bad == which
+                    && (attempted || touched)
+                {
+                    column = column.push(container(label(*why, CAPTION, desktop::WARN)).id(id));
+                }
+                column.width(Length::Fill)
+            };
+        let mut parts = vec![
+            field(
+                Field::Title,
+                draft.title.is_some(),
+                "countdown-title-error",
+                labelled(
+                    "Event",
+                    input(
+                        "countdown-title",
+                        "Trip, birthday or milestone",
+                        title,
+                        Edit::Title,
+                        Edit::SaveEvent,
+                    ),
+                ),
+            )
+            .into(),
+        ];
+        let date_input = field(
+            Field::Date,
+            draft.date.is_some(),
+            "countdown-date-error",
+            labelled(
+                "Date · YYYY-MM-DD",
+                input(
+                    "countdown-date",
+                    "2027-06-12",
+                    date,
+                    Edit::Date,
+                    Edit::SaveEvent,
+                ),
             ),
         );
-        let time_input = labelled(
-            "Time · optional",
-            input("countdown-time", "14:30", time, Edit::Time, Edit::SaveEvent),
+        let time_input = field(
+            Field::Time,
+            draft.time.is_some(),
+            "countdown-time-error",
+            labelled(
+                "Time · optional",
+                input("countdown-time", "14:30", time, Edit::Time, Edit::SaveEvent),
+            ),
         );
         parts.push(adaptive::columns(
-            date_input,
-            time_input,
-            [175., 128.],
+            date_input.into(),
+            time_input.into(),
+            [169., 123.],
             false,
         ));
         let tomorrow = Local::now().date_naive() + chrono::Duration::days(1);
         let mut controls = vec![
             button::suggested("Save event")
                 .id("countdown-save".into())
-                .on_press_maybe(
-                    (dirty && !title.trim().is_empty() && !date.trim().is_empty())
-                        .then_some(edit(Edit::SaveEvent)),
-                )
+                .on_press_maybe((dirty && validation.is_ok()).then_some(edit(Edit::SaveEvent)))
                 .into(),
         ];
         if date.is_empty() {
@@ -234,9 +393,10 @@ impl Settings {
                     .into(),
             );
         }
-        if saved.is_some() {
+        if saved.is_some() || dirty {
             controls.push(if dirty {
                 button::standard("Cancel")
+                    .id("countdown-cancel".into())
                     .on_press(edit(Edit::Cancel(Widget::Countdown)))
                     .into()
             } else {
@@ -246,7 +406,6 @@ impl Settings {
                     .into()
             });
         }
-        parts.extend(self.editor_problem(Widget::Countdown));
         parts.push(actions(controls));
         group(Some("Count down to"), parts)
     }

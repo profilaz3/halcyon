@@ -142,6 +142,19 @@ class InstallTests(unittest.TestCase):
         self.assertEqual((result['backup'] / 'halcyon').read_bytes(), b'release one')
         self.assertEqual((self.home / '.local/bin/halcyon').read_bytes(), b'release two')
 
+    def test_an_upgrade_keeps_the_previous_dock_with_the_widgets(self):
+        dock = self.binary.with_name('halcyon-magnifying-app-list')
+        dock.write_bytes(b'dock one')
+        dock.chmod(0o755)
+        self.install()
+        self.build(b'release two')
+        dock.write_bytes(b'dock two')
+        backup = self.install()['backup']
+        self.assertEqual((backup / dock.name).read_bytes(), b'dock one')
+        self.assertEqual((backup / self.binary.name).read_bytes(), b'release one')
+        self.assertEqual((self.home / '.local/bin' / dock.name).read_bytes(), b'dock two')
+        self.assertIsNone(self.install()['backup'])
+
     def test_only_the_newest_two_backups_are_kept(self):
         backups = self.home / '.local/share/halcyon/backups'
         backups.mkdir(parents=True)

@@ -3,15 +3,42 @@
 use super::*;
 use crate::config::{ColorPolicy, ColorSource, MIN_CARD_OPACITY};
 use crate::desktop_theme::{Family, Shadow};
+use crate::materials::{Finish, Kind, Target};
 use crate::rain::{Effect, Glass, GlassMode};
-use crate::settings::profiles::studio::{Edit, Start};
+use crate::settings::profiles::studio::{Edit, Element as Part, Pick, Start};
 
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub enum Tab {
     #[default]
-    Glass,
+    Style,
+    Wallpaper,
     Surface,
+    Colors,
     Type,
+    Glass,
+    More,
+}
+impl Tab {
+    pub const ALL: [Self; 7] = [
+        Self::Style,
+        Self::Wallpaper,
+        Self::Surface,
+        Self::Colors,
+        Self::Type,
+        Self::Glass,
+        Self::More,
+    ];
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Style => "Themes",
+            Self::Wallpaper => "Wallpaper",
+            Self::Surface => "Surfaces",
+            Self::Colors => "Color",
+            Self::Type => "Type",
+            Self::Glass => "Lens",
+            Self::More => "More",
+        }
+    }
 }
 #[derive(Default)]
 pub(super) struct State {
@@ -20,6 +47,7 @@ pub(super) struct State {
     pub tab: Tab,
     pub compare: bool,
     pub slider: Option<Change>,
+    picture_dialog: Option<u64>,
 }
 
 impl State {
@@ -59,6 +87,7 @@ pub enum Change {
     Shadow(Option<Shadow>),
     Font(bool, Option<String>),
     Family(Family),
+    Material(Option<Kind>),
     Surface(Option<crate::desktop_theme::Surface>),
     ContrastAssist(bool),
     Match([u8; 3], bool),
@@ -76,6 +105,9 @@ pub enum Action {
     Commit,
     Set(Change),
     Generate,
+    Wallpaper(Pick),
+    ChoosePicture,
+    PictureChosen(u64, Result<Option<std::path::PathBuf>, String>),
 }
 
 pub(super) fn glass(c: &Config, target: Option<Widget>) -> Option<Glass> {
@@ -159,6 +191,18 @@ impl Change {
                 let next = mode.map(|mode| glass(c, *target).unwrap_or_default().preset(mode));
                 set_glass(c, *target, next);
                 set("/rain", json!(c.rain));
+            }
+            Self::Material(kind) => {
+                // Widget materials inherit the shared desktop finish until
+                // the user explicitly chooses one. Bar overrides stay intact.
+                let finish = kind.map(|kind| {
+                    c.materials
+                        .widgets()
+                        .filter(|f| f.kind == kind)
+                        .unwrap_or_else(|| Finish::new(kind))
+                });
+                c.materials.set(Target::Widgets, finish);
+                set(Target::Widgets.pointer(), json!(finish));
             }
             Self::Surface(choice) => {
                 let a = &mut c.appearance;
@@ -248,6 +292,20 @@ impl Change {
 }
 
 impl Settings {
+    pub(super) fn painting(&self) -> bool {
+        self.page == Page::AppearanceMenu || self.visual.open
+    }
+
+    fn paint_draft(&mut self, edit: Edit) -> Task<Message> {
+        if self.page == Page::AppearanceMenu && self.profiles.studio.is_none() {
+            // Create the sparse draft only on the first edit. Never capture
+            // the user's other desktop domains as a side effect of browsing.
+            self.profiles
+                .update(profiles::Message::Studio(Edit::Start(Start::Appearance)));
+        }
+        self.update_profiles(profiles::Message::Studio(edit))
+    }
+
     pub(super) fn update_visual(&mut self, action: Action) -> Task<Message> {
         let studio = |edit| profiles::Message::Studio(edit);
         if matches!(action, Action::Open) {
@@ -264,12 +322,16 @@ impl Settings {
             {
                 self.visual = State {
                     open: true,
+                    tab: Tab::Glass,
                     ..State::default()
                 };
             }
             return task;
         }
-        if self.page != Page::DesktopProfiles || !self.visual.open || self.profiles.studio.is_none()
+        if self.page != Page::AppearanceMenu
+            && (self.page != Page::DesktopProfiles
+                || !self.visual.open
+                || self.profiles.studio.is_none())
         {
             return Task::none();
         }
@@ -329,6 +391,38 @@ impl Settings {
             }
             Action::Commit => self.visual.slider.take(),
             Action::Set(change) => Some(change),
+            Action::ChoosePicture => {
+                if self.visual.picture_dialog.is_some() {
+                    return Task::none();
+                }
+                static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+                let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                self.visual.picture_dialog = Some(id);
+                return wallpaper::dialog(wallpaper::Request { id, folder: false }, |result| {
+                    let wallpaper::Message::Picked(id, result) = result else {
+                        unreachable!()
+                    };
+                    Message::Visual(Action::PictureChosen(id, result))
+                });
+            }
+            Action::PictureChosen(id, result) => {
+                if self.visual.picture_dialog != Some(id) {
+                    return Task::none();
+                }
+                self.visual.picture_dialog = None;
+                match result {
+                    Ok(Some(path)) => {
+                        return self.paint_draft(Edit::Pick(Part::Wallpaper, Pick::Picture(path)));
+                    }
+                    Ok(None) => (),
+                    Err(error) => self.profiles.notice = Some(desktop::Notice::Error(error)),
+                }
+                None
+            }
+            Action::Wallpaper(pick) => {
+                self.visual.slider = None;
+                return self.paint_draft(Edit::Pick(Part::Wallpaper, pick));
+            }
             Action::Generate => {
                 use crate::desktop::wallpaper::automatic;
                 self.profiles.visible_palette().and_then(|palette| {
@@ -342,7 +436,7 @@ impl Settings {
         };
         if let Some(change) = change {
             self.visual.slider = None;
-            return self.update_profiles(studio(Edit::Paint(change)));
+            return self.paint_draft(Edit::Paint(change));
         }
         Task::none()
     }

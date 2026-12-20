@@ -77,13 +77,37 @@ pub enum Error {
     NoWaylandDisplay,
 }
 
+/// winit's display owner must remain on the UI thread. Keep it here and
+/// join dispatch before its borrowed Wayland connection can outlive it.
+#[derive(Debug)]
+pub(crate) struct Worker {
+    pub(crate) sender: calloop::channel::Sender<super::Action>,
+    thread: Option<std::thread::JoinHandle<Result<(), Error>>>,
+    _display_owner: OwnedDisplayHandle,
+}
+
+impl Drop for Worker {
+    fn drop(&mut self) {
+        if let Some(thread) = self.thread.take() {
+            // Window wrappers can still have sender clones, so closing
+            // the channel alone is insufficient to wake dispatch.
+            let _ = self.sender.send(super::Action::Shutdown);
+            match thread.join() {
+                Ok(Ok(())) => {}
+                Ok(Err(err)) => log::error!("SCTK dispatch failed: {err:?}"),
+                Err(_) => log::error!("SCTK dispatch panicked"),
+            }
+        }
+    }
+}
+
 impl SctkEventLoop {
     pub(crate) fn new(
         winit_event_sender: mpsc::UnboundedSender<Control>,
         proxy: winit::event_loop::EventLoopProxy,
         display: OwnedDisplayHandle,
     ) -> Result<
-        calloop::channel::Sender<super::Action>,
+        Worker,
         Box<dyn std::any::Any + std::marker::Send>,
     > {
         let Ok(dh) = display.display_handle() else {
@@ -97,6 +121,8 @@ impl SctkEventLoop {
             return Err(Box::new(Error::NoWaylandDisplay));
         };
 
+        // SAFETY: this guest backend borrows winit's wl_display. The
+        // worker holds its owner through teardown, including early errors.
         let backend = unsafe {
             Backend::from_foreign_display(wayland_dh.display.as_ptr().cast())
         };
@@ -119,6 +145,7 @@ impl SctkEventLoop {
                 .insert_source(action_rx, |event, _, state| {
                     match event {
                         calloop::channel::Event::Msg(e) => match e {
+                            super::Action::Shutdown => state.shutting_down = true,
                             crate::platform_specific::Action::Action(a) => {
                                 if let Err(err) = state.handle_action(a) {
                                     log::warn!("{err:?}");
@@ -278,7 +305,7 @@ impl SctkEventLoop {
                                 send_event(&state.events_sender, &state.proxy, SctkEvent::SubsurfaceEvent(crate::sctk_event::SubsurfaceEventVariant::Resized(id, size)))},
                         },
                         calloop::channel::Event::Closed => {
-                            log::info!("Calloop channel closed.");
+                            state.shutting_down = true;
                         }
                     }
                 })
@@ -324,6 +351,7 @@ impl SctkEventLoop {
                 let mut state = Self {
                     event_loop,
                     state: SctkState {
+                        shutting_down: false,
                         connection,
                         seat_state: SeatState::new(&globals, &qh),
                         output_state: OutputState::new(&globals, &qh),
@@ -480,10 +508,15 @@ impl SctkEventLoop {
                         }
                     }
 
-                    if let Err(err) =
-                        state.event_loop.dispatch(None, &mut state.state)
-                    {
-                        log::error!("SCTK dispatch error: {err}");
+                    // A lost display can fail before calloop polls the
+                    // shutdown channel. Retrying there would spin forever
+                    // while winit waits for this worker to be joined.
+                    state
+                        .event_loop
+                        .dispatch(None, &mut state.state)
+                        .map_err(Error::Calloop)?;
+                    if state.state.shutting_down {
+                        return Ok(());
                     }
                     let had_events = !state.state.sctk_events.is_empty();
                     let mut wake_up = had_events;
@@ -555,17 +588,19 @@ impl SctkEventLoop {
                 }
             });
 
-        if res.is_finished() {
-            log::warn!("SCTK thread finished.");
+        let thread = if res.is_finished() {
             match res.join() {
-                Ok(_) => Ok(action_tx),
-                Err(e) => {
-                    log::error!("SCTK thread exited with error: {e:?}");
-                    return Err(e);
-                }
+                Ok(Ok(())) => None,
+                Ok(Err(err)) => return Err(Box::new(err)),
+                Err(err) => return Err(err),
             }
         } else {
-            Ok(action_tx)
-        }
+            Some(res)
+        };
+        Ok(Worker {
+            sender: action_tx,
+            thread,
+            _display_owner: display,
+        })
     }
 }

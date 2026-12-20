@@ -6,6 +6,7 @@ mod downloads;
 mod host;
 mod inbox;
 mod live;
+pub(crate) use live::timer_clock;
 pub(crate) mod messages;
 mod motion;
 mod notifications;
@@ -404,6 +405,7 @@ struct Resize {
     room: f32,
 }
 pub struct Applet {
+    sharing: bool,
     core: Core,
     popup: Option<window::Id>,
     motion: motion::Motion,
@@ -537,6 +539,7 @@ struct Cleared {
 }
 #[derive(Debug, Clone)]
 pub enum Message {
+    SharingChanged,
     PanelMode(bool),
     PanelObserved(host::Observation),
     Output(crate::displays::OutputEvent, crate::displays::WlOutput),
@@ -631,13 +634,16 @@ impl Application for Applet {
         &mut self.core
     }
     fn init(core: Core, _: ()) -> (Self, Task<Message>) {
-        (Self::initial(core, read_24h(), shelf::Shelf::load()), Task::none())
+        let mut app = Self::initial(core, read_24h(), shelf::Shelf::load());
+        app.sharing = crate::screen_sharing::active();
+        (app, Task::none())
     }
     fn style(&self) -> Option<cosmic::iced::theme::Style> {
         Some(cosmic::applet::style())
     }
     fn subscription(&self) -> Subscription<Message> {
         let mut all = vec![
+            crate::screen_sharing::subscription().map(|_| Message::SharingChanged),
             host::subscription(&self.core.applet).map(Message::PanelObserved),
             crate::upgrade::watch().map(Message::Updated),
             // Initial output events can precede panel activation.
@@ -657,8 +663,11 @@ impl Application for Applet {
             return Subscription::batch(all);
         }
         all.push(bridge::client().map(Message::Backend));
-        if let Some(mic) = self.meeting_subscription() { all.push(mic); }
-        if self.shelf_enabled()
+        if let Some(mic) = self.meeting_subscription() {
+            all.push(mic);
+        }
+        if !self.sharing
+            && self.shelf_enabled()
             && let Some(store) = self.shelf.store()
         {
             // Islands on other monitors change the same list.
@@ -740,6 +749,33 @@ impl Application for Applet {
                 .autosize_window(widget::Space::new().width(1.).height(1.))
                 .into();
         }
+        if self.sharing {
+            let shield = widget::icon::from_name("security-high-symbolic")
+                .symbolic(true)
+                .size(16);
+            let button: Element<'_, Message> = if self.supported {
+                let label = widget::row::with_children(vec![
+                    shield.into(),
+                    widget::text::body("Screen sharing").size(13.).into(),
+                ])
+                .align_y(cosmic::iced::Alignment::Center)
+                .spacing(7);
+                widget::button::custom(label)
+                    .name("Screen sharing mode is on. Open Halcyon Settings")
+                    .id("sharing-island".into())
+                    .class(cosmic::theme::Button::AppletIcon)
+                    .padding([2, 9])
+                    .on_press(Message::Settings("general"))
+                    .into()
+            } else {
+                self.core
+                    .applet
+                    .icon_button("security-high-symbolic")
+                    .on_press(Message::Settings("general"))
+                    .into()
+            };
+            return self.core.applet.autosize_window(button).into();
+        }
         if !self.supported {
             let button = self
                 .core
@@ -753,6 +789,9 @@ impl Application for Applet {
         self.core.applet.autosize_window(pill).into()
     }
     fn view_window(&self, id: window::Id) -> Element<'_, Message> {
+        if self.sharing {
+            return widget::space().into();
+        }
         if self.popup == Some(id)
             && let Some(child) = self.expansion()
         {
@@ -780,6 +819,7 @@ impl Applet {
         let supported = core.applet.anchor == cosmic::applet::cosmic_panel_config::PanelAnchor::Top;
         Self {
             core,
+            sharing: false,
             popup: None,
             motion: motion::Motion::new(now),
             snapshot: Snapshot::default(),
@@ -879,6 +919,33 @@ impl Applet {
     /// Every message, before the restart for an update is re-armed.
     fn handle(&mut self, message: Message) -> Task<Message> {
         let now = Instant::now();
+        // Keep receiving changes in the background. Old controls, file
+        // drops and shortcut events must not reach the hidden card.
+        if self.sharing
+            && !matches!(
+                &message,
+                Message::SharingChanged
+                    | Message::PanelMode(_)
+                    | Message::PanelObserved(_)
+                    | Message::Output(..)
+                    | Message::Updated(_)
+                    | Message::RestartDue(_)
+                    | Message::Notes(_)
+                    | Message::Backend(_)
+                    | Message::PopupsSet(_)
+                    | Message::Live(live::Msg::Transfer(_))
+                    | Message::Wake(_)
+                    | Message::Frame(_)
+                    | Message::Close
+                    | Message::PopupGone(_)
+                    | Message::Surface(_)
+                    | Message::Settings("general")
+                    | Message::SettingsOpened(_)
+                    | Message::Started(_)
+            )
+        {
+            return Task::none();
+        }
         if !self.active
             && matches!(
                 &message,
@@ -1020,6 +1087,18 @@ impl Applet {
                         self.motion.retarget(0., false, now);
                         return Task::batch([self.destroy_popup(), self.sync_popups()]);
                     }
+                }
+            }
+            Message::SharingChanged => {
+                let sharing = crate::screen_sharing::active();
+                if self.sharing != sharing {
+                    self.sharing = sharing;
+                    self.seen_pending();
+                    self.observed = false;
+                    if sharing {
+                        return self.destroy_popup();
+                    }
+                    self.kind = self.automatic_kind();
                 }
             }
             Message::Backend(event) => match event {
@@ -2114,6 +2193,9 @@ impl Applet {
         Task::none()
     }
     fn open_popup_sized(&mut self) -> Task<Message> {
+        if self.sharing {
+            return Task::none();
+        }
         self.open_slot = Some(self.slot_width());
         let available = self.extra_room();
         self.popup_extra = self.content_extra().min(available);
@@ -3264,8 +3346,8 @@ impl Applet {
         let position = (self.kind == Kind::Music)
             .then(|| self.music_progress())
             .flatten();
-        let tight =
-            position.is_none() && progress.is_none() && !note && self.kind != Kind::Transfer;
+        let tight = shelf
+            || (position.is_none() && progress.is_none() && !note && self.kind != Kind::Transfer);
         let extra = if popup { self.popup_extra } else { 0. };
         let outline = surface::Outline {
             chooser: self.chooser || listing || panel || shelf,

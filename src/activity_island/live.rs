@@ -111,7 +111,7 @@ pub enum Msg {
 }
 
 /// `m:ss`, or `h:mm:ss` from an hour.
-pub(super) fn timer_clock(ms: i64) -> String {
+pub(crate) fn timer_clock(ms: i64) -> String {
     let s = (ms.max(0) + 999) / 1000;
     if s >= 3600 {
         format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)

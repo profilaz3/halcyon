@@ -46,6 +46,7 @@ pub struct Editor {
     pub title: Option<String>,
     pub date: Option<String>,
     pub time: Option<String>,
+    last_event: Option<Event>,
     pub problem: Option<(Widget, &'static str)>,
 }
 
@@ -77,6 +78,35 @@ impl Editor {
                 .unwrap_or_default(),
         )
     }
+    pub fn validate_event(
+        &self,
+        config: &Config,
+    ) -> Result<Event, (crate::widgets::countdown::Field, &'static str)> {
+        let (title, date, time) = self.event(config);
+        let mut event = Event::validate(title, date, time, chrono::Local::now())?;
+        if let Some(old) = config
+            .countdown
+            .event
+            .as_ref()
+            .into_iter()
+            .chain(self.last_event.as_ref())
+            .find(|old| old.date == event.date && old.time == event.time)
+        {
+            event.created = old.created;
+        }
+        Ok(event)
+    }
+
+    pub fn preview_event(&self, config: &Config) -> Option<Event> {
+        if self.title.is_none() && self.date.is_none() && self.time.is_none() {
+            return config.countdown.event.clone();
+        }
+        self.validate_event(config)
+            .ok()
+            .or_else(|| self.last_event.clone())
+            .or_else(|| config.countdown.event.clone())
+    }
+
     pub fn committed(&mut self, w: Widget, key: &str) {
         match (w, key) {
             (Widget::QuickLaunch, "items") => self.launcher.saved(),
@@ -88,6 +118,7 @@ impl Editor {
                 self.title = None;
                 self.date = None;
                 self.time = None;
+                self.last_event = None;
             }
             (Widget::Habits, "items") => {
                 self.name.clear();
@@ -101,7 +132,12 @@ impl Editor {
 
     pub fn update(&mut self, edit: Edit, c: &Config) -> Option<Saved> {
         self.problem = None;
-        match self.apply(edit, c) {
+        let event_input = matches!(edit, Edit::Title(_) | Edit::Date(_) | Edit::Time(_));
+        let result = self.apply(edit, c);
+        if event_input && let Ok(event) = self.validate_event(c) {
+            self.last_event = Some(event);
+        }
+        match result {
             Ok(save) => save,
             Err(problem) => {
                 self.problem = Some(problem);
@@ -131,15 +167,9 @@ impl Editor {
             Date(input) => self.date = Some(input),
             Time(input) => self.time = Some(input),
             SaveEvent => {
-                let (title, date, time) = self.event(c);
-                let mut event = Event::new(title, date, time, chrono::Local::now())
-                    .map_err(|e| (Countdown, e))?;
-                if let Some(old) = &c.countdown.event
-                    && old.date == event.date
-                    && old.time == event.time
-                {
-                    event.created = old.created;
-                }
+                let event = self
+                    .validate_event(c)
+                    .map_err(|(_, why)| (Countdown, why))?;
                 return Ok(Some(Saved::Tool(Countdown, "event", json!(event))));
             }
             ClearEvent => return Ok(Some(Saved::Tool(Countdown, "event", json!(null)))),

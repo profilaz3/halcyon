@@ -325,6 +325,7 @@ pub enum Pick {
     /// The look leaves this part as it is.
     Leave,
     Wallpaper(&'static str),
+    Picture(PathBuf),
     Weather(&'static str),
     /// None is the original clear lens, independent of disabling effects.
     Glass(Option<crate::rain::GlassMode>),
@@ -382,6 +383,8 @@ pub enum Start {
     Selected,
     /// From a plain default look.
     Plain,
+    /// The sparse draft made on the Appearance page.
+    Appearance,
     /// Editing a saved look.
     Saved(ProfileId),
 }
@@ -715,7 +718,14 @@ impl ProfilesEditor {
             },
             // A new look leaves every domain alone until it is selected.
             // The Clean desktop preset intentionally hides widgets.
-            Start::Plain => (Profile::new("New look").expect("a valid name"), None),
+            Start::Plain | Start::Appearance => {
+                let name = if start == Start::Appearance {
+                    "Desktop appearance"
+                } else {
+                    "New look"
+                };
+                (Profile::new(name).expect("valid built-in look name"), None)
+            }
             Start::Saved(id) => match ProfileLibrary::new(store).load(&id) {
                 Ok(profile) => (profile, Some(id.as_str().to_string())),
                 Err(error) => {
@@ -839,6 +849,19 @@ impl ProfilesEditor {
                 }))
                 .ok()?;
                 profile.wallpaper = Some(look);
+            }
+            Pick::Picture(path) => {
+                if element != Element::Wallpaper || !path.is_absolute() || !path.is_file() {
+                    return None;
+                }
+                profile.wallpaper = Some(profiles::WallpaperLook {
+                    background: Some(profiles::BackgroundLook {
+                        source: Some(profiles::SourceLook::Image(path.clone())),
+                        fit: Some(profiles::FitName::Fill),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                });
             }
             Pick::Weather(_) | Pick::Glass(_) => {
                 if element != Element::Weather {

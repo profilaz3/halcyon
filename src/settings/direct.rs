@@ -165,7 +165,7 @@ pub(super) fn completion(message: &Message) -> Option<Message> {
 }
 pub(super) fn label(message: &Message) -> String {
     match message {
-        Message::ActivityProfile(_) => "Activity island sources",
+        Message::ActivityProfile(_) => "Activity Island sources",
         Message::Identity(_) => "Workspace identities",
         Message::HomeEdit(super::home_edit::Input::Release(_)) => "Move widget",
         Message::Rain(_) => "Wallpaper effect",

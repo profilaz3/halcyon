@@ -156,19 +156,25 @@ fn monitor_pinning_native_selector_and_ambiguous_names() {
             scene.x + scene.width <= controls.x,
             "{scene:?} {controls:?}"
         );
+        // The gallery comes first. Display selection and the first widget
+        // must both fit without scrolling, while global controls at the foot
+        // of the gallery have to scroll clear of Undo.
         for id in [
             "monitor-preview-DP-1",
             "monitor-preview-DP-2",
             "widget-display-DP-2",
-            "widgets-show-all",
             "widget-toggle-weather",
-            "widgets-setup",
         ] {
             let b = full.bounds(app.settings_view(), id);
             assert!(
                 b.x >= 0. && b.x + b.width <= width && b.y >= 0. && b.y + b.height <= height - 48.,
                 "{id}: {b:?} must stay above the Undo bar in {width}x{height}"
             );
+        }
+        for id in ["widgets-show-all", "widgets-setup"] {
+            super::tests::native_reveal(&app, &mut full, id);
+            let b = full.bounds(app.settings_view(), id);
+            assert!(b.y >= 0. && b.y + b.height <= height - 48., "{id}: {b:?}");
         }
         app.sidebar_menu = None;
     }

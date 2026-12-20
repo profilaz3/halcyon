@@ -735,6 +735,7 @@ fn comfort_navigation_and_scene_shortcuts_are_reachable_without_writes() {
     }
     assert_eq!(app.page, Page::Themes);
     native_click(&mut app, &mut native, "nav-appearance-menu");
+    native_click(&mut app, &mut native, "visual-tab-more");
     native_click(&mut app, &mut native, "desktop-appearance");
     assert_eq!(app.page, Page::DesktopAppearance);
     assert_eq!(std::fs::read(Config::path().unwrap()).unwrap(), before);
@@ -1201,7 +1202,7 @@ fn reactive_activity_preferences_are_reachable_saved_and_undoable() {
                 .is_none()
         );
         let hit = navigation::search("Bluetooth devices")[0];
-        assert_eq!(hit.crumb(), "Desktop › Activity island");
+        assert_eq!(hit.crumb(), "Desktop › Activity Island");
         send_settings(&mut app, Message::SearchResult(hit));
         native_reveal(&app, &mut native, hit.anchor());
         assert!(app.open_sections.contains("island-system-sources"));
@@ -1636,7 +1637,7 @@ fn islands_shape_shows_one_step_then_layout_controls() {
     native_reveal(&app, &mut native, "enable-islands");
     native.text_bounds(
         app.settings_view(),
-        "Use floating groups and wallpaper blending from your next sign-in.",
+        "Sign out and back in to use floating groups and wallpaper blending.",
     );
     native.text_bounds(
         app.settings_view(),
@@ -1663,6 +1664,14 @@ fn islands_shape_shows_one_step_then_layout_controls() {
         status: Some(CompatibilityStatus::Ready),
         diagnostics: String::new(),
     };
+    // A registered package without a live reply must offer repair.
+    native_reveal(&app, &mut native, "retry-islands");
+    native.text_bounds(app.settings_view(), "Restore standard panel");
+    assert!(
+        native
+            .try_bounds(app.settings_view(), "islands-arrange")
+            .is_none()
+    );
     app.desktop.islands.compatible = true;
     app.desktop.penumbra_supported = true;
     native_reveal(&app, &mut native, "disable-islands");

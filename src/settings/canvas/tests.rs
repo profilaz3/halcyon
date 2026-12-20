@@ -533,3 +533,32 @@ fn widget_stack_canvas_rejects_concurrent_change_without_losing_the_draft() {
     send(&mut app, Message::Cancel);
     assert_eq!(raw(), outside);
 }
+
+#[test]
+fn stack_from_widget_opens_a_local_draft_and_respects_cancel() {
+    if isolated(
+        "settings::canvas::tests::stack_from_widget_opens_a_local_draft_and_respects_cancel",
+    ) {
+        return;
+    }
+    use crate::drawer::Widget;
+    let mut app = fixture();
+    send_settings(&mut app, AppMessage::Page(Page::Weather));
+    let before = raw();
+    assert!(
+        app.placement
+            .stack_targets(Widget::Weather)
+            .contains(&Widget::Clock)
+    );
+    send_settings(
+        &mut app,
+        AppMessage::StackWith(Widget::Weather, Widget::Clock),
+    );
+    assert!(app.canvas_visible());
+    assert!(app.placement.dirty());
+    assert_eq!(app.placement.stack_front(Widget::Clock), Widget::Weather);
+    assert_eq!(before, raw());
+    send(&mut app, Message::Cancel);
+    assert_eq!(before, raw());
+    assert!(app.config.widget_stacks.is_empty());
+}

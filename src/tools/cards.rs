@@ -1400,10 +1400,13 @@ pub(crate) fn designed_notes<'a, M: Clone + 'a>(
         Some(r) => r
             .parts
             .iter()
-            .map(|part| match part {
-                Part::NoteHeader => header.take(),
-                Part::Note => note.take(),
-                other => Some(recipe::spare(*other, r, p)),
+            .map(|part| {
+                let child = match part {
+                    Part::NoteHeader => header.take(),
+                    Part::Note => note.take(),
+                    other => Some(recipe::spare(*other, r, p)),
+                };
+                child.map(|c| recipe::preview_part(on.is_none(), *part, c))
             })
             .collect(),
     };

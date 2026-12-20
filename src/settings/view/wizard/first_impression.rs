@@ -134,29 +134,45 @@ impl Settings {
         if !cosmic::theme::active().theme_type.is_high_contrast() {
             primary = primary.class(welcome_action());
         }
-        let actions = row::with_children(vec![
+        let mut choices = vec![
             primary
                 .id(cosmic::widget::Id::new(primary_id))
-                .padding([7, 21])
+                .padding([7, if compact { 14 } else { 18 }])
                 .on_press_maybe((!self.native_busy).then_some(go(primary_action)))
                 .into(),
-            button::custom(ink(other_text, 14., Color::WHITE))
-                .name(other_text)
-                .id(cosmic::widget::Id::new(other_id))
-                .class(cosmic::theme::Button::Text)
-                .padding([10, 12])
-                .on_press(go(other_action))
+        ];
+        if show_theme {
+            choices.push(
+                button::custom(ink("Keep my desktop", 14., Color::WHITE))
+                    .name("Keep my desktop")
+                    .id("wizard-keep-desktop".into())
+                    .class(cosmic::theme::Button::Text)
+                    .padding([9, 8])
+                    .on_press_maybe((!self.native_busy).then_some(go(Step::KeepDesktop)))
+                    .into(),
+            );
+        }
+        let other = button::custom(ink(other_text, 14., Color::WHITE))
+            .name(other_text)
+            .id(cosmic::widget::Id::new(other_id))
+            .class(cosmic::theme::Button::Text)
+            .padding([7, 8])
+            .on_press(go(other_action));
+        let actions = column::with_children(vec![
+            row::with_children(choices)
+                .spacing(6)
+                .align_y(Alignment::Center)
+                .wrap()
                 .into(),
+            other.into(),
         ])
-        .spacing(10)
-        .align_y(Alignment::Center)
-        .wrap();
+        .spacing(2);
         let lead = if restored {
             "Edit your choices now or come back later."
         } else if resumed {
             "Pick up where you left off."
         } else {
-            "Choose a desktop theme, then make the dock, panel and widgets your own."
+            "Try a new look or keep your desktop and choose a few widgets."
         };
         let (title, size) = if restored {
             (
@@ -175,9 +191,9 @@ impl Settings {
                 .map_or("My current desktop", |p| p.profile.name.as_str());
             format!("Saved choice · {name}")
         } else {
-            "Four steps. Preview before applying.".to_owned()
+            "Preview before applying.".to_owned()
         };
-        let mark: Option<Element<'_, Message>> = (!restored && height >= 370.).then(|| {
+        let mark: Option<Element<'_, Message>> = (!restored && height >= 406.).then(|| {
             container(super::super::surfaces::brand_mark(if compact {
                 48.
             } else {
@@ -213,17 +229,19 @@ impl Settings {
                     Color::from_rgb8(237, 231, 255),
                 ),
                 cosmic::widget::space()
-                    .height(if compact { 24. } else { 36. })
+                    .height(if compact { 14. } else { 28. })
                     .into(),
                 actions.into(),
-                cosmic::widget::space().height(12.).into(),
+                cosmic::widget::space()
+                    .height(if compact { 3. } else { 10. })
+                    .into(),
                 text::body(note)
                     .size(13.)
                     .line_height(1.35)
                     .class(cosmic::theme::Text::Color(Color::from_rgb8(195, 188, 222)))
                     .into(),
             ])
-            .width((width * 0.42 - inset as f32).clamp(265., 370.));
+            .width((width * 0.45 - inset as f32).clamp(302., 390.));
         let front = container(copy)
             .width(Length::Fill)
             .padding([0, inset])

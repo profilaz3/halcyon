@@ -7,6 +7,7 @@ use crate::config::edge_menu::{
     Style,
 };
 use crate::settings::edge_menu::{Edit, Field, folder_item, listed};
+use crate::settings::shortcuts::Action as ShortcutAction;
 
 fn edit(message: Edit) -> Message {
     Message::EdgeMenu(message)
@@ -495,6 +496,11 @@ impl Settings {
                 menu.enabled,
                 |on| edit(Edit::Enabled(on)),
             ),
+            group_row_state(
+                "Toggle edge menu",
+                "Open or close the menu from any app",
+                self.action_shortcut(ShortcutAction::EdgeMenu),
+            ),
             group_row(
                 "Side",
                 "The edge the strip and menu sit on",
@@ -951,11 +957,7 @@ impl Settings {
                             .into(),
                     );
                 }
-                elements.push(
-                    button::text("Set keyboard shortcut…")
-                        .on_press(Message::PeekShortcut)
-                        .into(),
-                );
+                elements.push(self.action_shortcut(ShortcutAction::Peek));
                 column::with_children(elements)
                     .spacing(6)
                     .width(Length::Fill)
@@ -1056,6 +1058,38 @@ impl Settings {
     }
 
     /// Everything that can be added, as tiles grouped by kind.
+    /// Use the same list, duplicate check and undo boundary as the menu picker.
+    pub(super) fn edge_pin_row(&self, item: Item, id: String) -> Element<'_, Message> {
+        let pinned = listed(&self.config.edge_items(), &item);
+        let title = crate::app::edge_item_title(&item);
+        let keys = match &item.kind {
+            Kind::Widget { widget } => crate::drawer::Widget::parse(widget)
+                .and_then(|w| self.shortcuts.binding_label(ShortcutAction::Widget(w))),
+            _ => None,
+        };
+        let action = if pinned {
+            button::text("Manage")
+                .id(id.into())
+                .name(format!("Manage {title} in the edge menu"))
+                .on_press(Message::Page(Page::EdgeMenu))
+                .into()
+        } else {
+            button::standard("Pin to edge menu")
+                .id(id.into())
+                .name(format!("Pin {title} to edge menu"))
+                .on_press_maybe((!self.native_busy).then(|| edit(Edit::Add(item))))
+                .into()
+        };
+        let copy = match (pinned, self.config.edge_menu.enabled) {
+            (true, true) => "Pinned to edge menu",
+            (true, false) => "Pinned · Edge menu off",
+            (false, false) => "Edge menu off",
+            (false, true) => "Edge menu",
+        };
+        let state = keys.map_or_else(|| copy.to_string(), |keys| format!("{copy} · {keys}"));
+        split(detail_state(title, state), action)
+    }
+
     fn edge_picker(&self) -> Element<'_, Message> {
         let accent = self.settings_accent();
         let page = &self.edge_menu;

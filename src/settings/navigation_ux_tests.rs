@@ -536,7 +536,10 @@ fn structure_accessibility_and_app_settings_routes() {
             app.settings_view(),
             concat!("Halcyon ", env!("CARGO_PKG_VERSION")),
         );
-        for (enabled, text) in [(false, "Usage reporting off"), (true, "Usage reporting on")] {
+        for (enabled, text) in [
+            (false, "Screen sharing mode · Usage reporting off"),
+            (true, "Screen sharing mode · Usage reporting on"),
+        ] {
             app.usage_enabled = enabled;
             native.text_bounds(app.settings_view(), text);
             assert!(

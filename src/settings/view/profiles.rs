@@ -687,21 +687,29 @@ impl Settings {
         } else {
             scene_geometry(snapshot, &config)
         };
-        if self.page == Page::DesktopProfiles {
+        if self.page.look_editor() {
             super::inspect::on_display(&mut layout, &config);
         }
         let screen_size = layout.screen;
         // An active COSMIC window shows the planned window colors and its
         // outline, which a theme now coordinates too.
-        let show_window = !matches!(self.page, Page::DesktopProfiles | Page::Overview);
+        let show_window = !self.page.look_editor() && self.page != Page::Overview;
         // Looks draws every part a look can change: tiled windows with the
         // gaps, desktop icons, the weather effect, and a ring on the part
         // the parts list points at.
-        let looks = self.page == Page::DesktopProfiles;
-        let painting = looks && self.visual.open && !self.inspection_active()
-            && editor.studio.as_ref().is_some_and(|d| !d.reviewing && d.picking.is_none());
+        let looks = self.page.look_editor();
+        let painting = looks
+            && self.painting()
+            && !self.inspection_active()
+            && editor
+                .studio
+                .as_ref()
+                .is_none_or(|d| !d.reviewing && d.picking.is_none());
         let paint = painting && !current;
-        let selected = self.visual.target;
+        let selected = self
+            .visual
+            .target
+            .filter(|_| self.visual.tab == crate::settings::visual::Tab::Glass);
         let highlight = editor
             .highlight
             .filter(|_| looks && !self.inspection_active());
@@ -972,8 +980,10 @@ impl Settings {
             }
             let mut avoid = widget_areas.clone();
             avoid.extend(icon_area);
-            if looks && !painting
-                && (!self.previewing_starter_theme() || self.sample_windows)
+            if looks
+                && !painting
+                && (self.sample_windows
+                    || (self.page != Page::AppearanceMenu && !self.previewing_starter_theme()))
                 && let Some((pair, area)) = looks::window_pair(
                     &preview,
                     insets,
@@ -3344,7 +3354,7 @@ impl Settings {
             return column::with_children(vec![self.simple_status(), self.package_actions()])
                 .into();
         }
-        if editor.studio.is_some() && self.page == Page::DesktopProfiles {
+        if editor.studio.is_some() && self.page.look_editor() {
             return self.studio_actions();
         }
         // Repair/reset previews can be based on Current without selecting a

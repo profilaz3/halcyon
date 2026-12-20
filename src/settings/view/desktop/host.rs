@@ -107,6 +107,22 @@ impl Settings {
                 ),
             };
         }
+        // Enabled in the package is not evidence that the live panel
+        // accepted the layout. Recheck its capabilities before claiming success.
+        if matches!(
+            installation,
+            Installation::Installed {
+                provenance: Provenance::Package,
+                enabled: true,
+                compatible: Some(true),
+                status: Some(CompatibilityStatus::Ready | CompatibilityStatus::Standard),
+                ..
+            }
+        ) {
+            return Host::Failed(
+                "Floating groups aren’t responding. Check again or restore the standard COSMIC panel at next sign-in.",
+            );
+        }
         Host::Unavailable(match installation {
             Installation::Absent => crate::settings::desktop::islands::MISSING,
             Installation::Installed {
@@ -185,9 +201,10 @@ impl Settings {
         if self.page.bar().is_some() && self.window.height < 560. && self.content_width() >= 630. {
             // At 854 × 480 the window decorations take another 48 px.
             // Keep the action alongside the status, above the fold.
-            let title = row::with_children(vec![mark.into(), label("Islands panel", 15., FG)])
-                .spacing(8)
-                .align_y(Alignment::Center);
+            let title =
+                row::with_children(vec![mark.into(), label("Floating panel groups", 15., FG)])
+                    .spacing(8)
+                    .align_y(Alignment::Center);
             let heading = column::with_children(vec![title.into(), pill(status, tint)]).spacing(3);
             return container(
                 row::with_children(vec![
@@ -203,7 +220,7 @@ impl Settings {
         }
         let header = row::with_children(vec![
             mark.into(),
-            container(label("Islands panel", 17., FG))
+            container(label("Floating panel groups", 17., FG))
                 .width(Length::Fill)
                 .into(),
             pill(status, tint),
@@ -254,8 +271,10 @@ impl Settings {
         let can_disable = verified && islands::can_disable(installation);
         let activity_page = self.page == Page::ActivityIsland;
         let turn_off = || -> Element<'_, Message> {
-            button::standard(if activity_page {
-                "Turn off Islands"
+            button::standard(if matches!(host, Host::Failed(_) | Host::Unavailable(_)) {
+                "Restore standard panel"
+            } else if activity_page {
+                "Turn off groups"
             } else {
                 "Turn off"
             })
@@ -295,7 +314,7 @@ impl Settings {
             ),
             Host::Switch => {
                 let hint = if activity_page {
-                    "Activity island works on either panel. Turn on for floating groups at next sign-in."
+                    "Optional. Sign out and back in to separate the panel into groups. Activity Island works on either panel."
                 } else if self.page.bar().is_some()
                     && self
                         .desktop
@@ -303,16 +322,16 @@ impl Settings {
                         .and_then(|d| d.islands().known().map(|s| !s.enabled))
                         == Some(true)
                 {
-                    "Choose Islands under Shape. Turn on for next sign-in."
+                    "Choose Islands under Shape, then sign out and back in."
                 } else {
-                    "Use floating groups and wallpaper blending from your next sign-in."
+                    "Sign out and back in to use floating groups and wallpaper blending."
                 };
                 let mut buttons = vec![
                     (if self.wizard.is_some() {
                         button::suggested("Finish and switch at next sign-in")
                     } else {
                         button::standard(if activity_page {
-                            "Turn on Islands"
+                            "Enable at next sign-in"
                         } else {
                             "Turn on"
                         })
@@ -371,18 +390,29 @@ impl Settings {
                     _ => Panel::Recheck,
                 };
                 let mut buttons = vec![
-                    button::standard("Try again")
-                        .id("retry-islands".into())
-                        .on_press(update(retry.clone()))
-                        .into(),
+                    button::standard(if matches!(retry, Panel::Recheck) {
+                        "Check again"
+                    } else {
+                        "Try again"
+                    })
+                    .id("retry-islands".into())
+                    .on_press(update(retry.clone()))
+                    .into(),
                 ];
                 if can_disable && !matches!(retry, Panel::Disable) {
                     buttons.push(turn_off());
                 }
+                if matches!(retry, Panel::Recheck) && self.page != Page::General {
+                    buttons.push(help());
+                }
                 banner(reason, WARN, buttons)
             }
             Host::Unavailable(_) if self.optional_islands_panel() => split(
-                label("Activity island works on the standard top panel. Floating groups need the Islands panel.", 12., MUTED),
+                label(
+                    "Optional layout. Requires signing out and back in. Activity Island works on the standard panel.",
+                    13.,
+                    MUTED,
+                ),
                 button::text("Panel setup")
                     .id("activity-panel-setup".into())
                     .on_press(Message::SearchResult(

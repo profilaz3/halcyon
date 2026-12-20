@@ -256,9 +256,11 @@ impl Settings {
             Host::Running => {
                 "The Islands panel is running. Your floating groups can appear in this session."
             }
-            Host::SignIn => "Sign out and back in to start the Islands panel.",
+            Host::SignIn => "Sign out and back in to start floating panel groups.",
             Host::Restoring => "The standard panel returns at your next sign-in.",
-            Host::Switch => "Turn on Islands at the last step, then sign in again.",
+            Host::Switch => {
+                "Enable floating panel groups in the last step, then sign out and back in."
+            }
             Host::Checking => "Checking whether the Islands panel is ready…",
             Host::Switching => "Changing the panel for your next sign-in…",
             Host::Failed(_) | Host::Unavailable(_) => {
@@ -273,7 +275,7 @@ impl Settings {
         format!(
             "{} · {} corners",
             if bars.islands {
-                "Islands"
+                "Floating panel groups"
             } else {
                 wizard.panel_span
             },
@@ -1025,8 +1027,8 @@ impl Settings {
                 vec![
                     group_row(
                         "Shape",
-                        if bars.islands {
-                            "Separate floating groups"
+                        if islands_ready && self.panel_host() != Host::Running {
+                            "Floating groups require signing out and back in"
                         } else {
                             ""
                         },
@@ -1039,7 +1041,7 @@ impl Settings {
                                     "wizard-panel-bar".into(),
                                 ),
                                 (
-                                    "Islands",
+                                    "Floating panel groups",
                                     bars.islands,
                                     islands_ready.then_some(go(Step::Islands(true))),
                                     "wizard-panel-islands".into(),

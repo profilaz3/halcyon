@@ -86,7 +86,7 @@ impl Settings {
             .into()
     }
 
-    /// After an update, Home names what is new since the notes last seen,
+    /// After an update, App settings names what is new since the notes last seen,
     /// across every release in between. None on a first run: setup records
     /// the running version instead.
     pub(super) fn updated_card(&self) -> Option<Element<'_, Message>> {

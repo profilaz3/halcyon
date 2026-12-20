@@ -158,7 +158,7 @@ impl Cards {
             }
             Event::Clipboard(id, event)
                 if id == s.clips.generation
-                    && s.clips.listening()
+                    && s.clips.listening(self.sharing.enabled)
                     && self.config.clipboard.capture =>
             {
                 match event {

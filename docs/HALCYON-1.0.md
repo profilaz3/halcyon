@@ -7,7 +7,9 @@ losing their place?
 
 **20 December.** Items 01 through 13 passed local review. Items 15 through 24 passed
 [focused local checks](#next-desktop-work-19-december) in the development
-build. The [earlier package checks](#development-package-check-19-december)
+build. [Settings and screen sharing](#settings-and-screen-sharing-20-december)
+passed local checks and are installed on this system.
+The [earlier package checks](#development-package-check-19-december)
 predate those additions. Check the [release decision](#release-decision)
 before scheduling V1.
 
@@ -66,11 +68,70 @@ widgets or require anyone to install a Halcyon integration for progress.
 | 23 | **Motion**. Coordinate transitions across widgets, Settings and Islands. Use bounded curves, continuous reversals and immediate input. Avoid springs and overshoot. Respect reduced motion. | Local checks passed |
 | 24 | **Responsive widgets**. Give all 24 widgets readable layouts at small and large sizes. Let people reorder shortcuts and edit notes directly, reveal actions on demand and choose borderless backgrounds without losing their saved look. | Local checks passed |
 
+## Settings and screen sharing, 20 December
+
+| ID | Goal and acceptance check | Status |
+| --- | --- | --- |
+| 25 | **Settings**. Make the current desktop the focus of Home. Show active widgets and a searchable library before scrolling. Check both a compact window and a maximized one. | Local checks passed |
+| 26 | **Appearance**. Keep one desktop preview in reach while choosing wallpaper, materials, palette and type. Make scope and the point of application clear. Preserve existing looks, comparison and undo. | Local checks passed |
+| 27 | **Live editing**. Show the current draft wherever it is safe to do so. Test Countdown, shortcut order, the builder and private content. Keep invalid changes off the desktop. | Local checks passed |
+| 28 | **Activity Island and Shelf**. Make the standard panel action obvious, separate optional floating groups and make file actions easier to use. Keep incoming and outgoing file workflows intact. | Local checks passed |
+| 29 | **Dock and panel**. Reorder directly in the preview with clear targets, retaining keyboard control, review and cancellation. | Local checks passed |
+| 30 | **First run**. Let someone keep their desktop and go straight to choosing widgets without applying a theme or replacing their bars. | Local checks passed |
+| 31 | **Motion**. Make transitions respond immediately, reverse continuously and settle without springs. Verify reduced motion and idle behavior. | Local checks passed |
+| 32 | **Screen sharing mode**. One shortcut masks sensitive Halcyon content and thumbnails. Keep time, timers and sound controls available, show how to exit and restore the session without losing work. | Local checks passed |
+
+Only screen sharing is approved from the new feature proposals. Keep other
+ideas outside this pass. Follow the space and verification checks above.
+
 <details>
 <summary>Feature decisions, test evidence and space recovered</summary>
 
 ## Decisions and evidence
 
+- **25 through 31, Settings, 20 December.** See the [decision](adr/0036-screen-sharing-and-settings.md)
+  and [editing guide](WIDGETS.md#preview-and-edit). Home opens on the current
+  layout. The library keeps the order stable while changing visibility.
+  First run can keep the existing desktop. Appearance uses one preview and
+  reviews the edited parts together. Tried Outline on a Soft desktop and
+  restored it with Undo. A bad Countdown date kept the last valid preview.
+  Cancel, save with Enter and Undo each left the expected event on disk.
+  In the builder, moved the clock below the date and back. Quick Launch
+  preserved the drop target even when the pointer left immediately. Four
+  moves and four undos restored the original order. Dropping outside
+  cancelled the move. Tested direct applet moves across panel groups and
+  a vertical dock. Checked interrupted motion and reduced motion.
+- **32, [screen sharing](WIDGETS.md#screen-sharing-mode).** The shield and
+  Ctrl+Shift+S work in Settings. A global binding is opt-in. Tested a
+  private player, no player, a running timer, a protected Settings launch
+  and a draft across a mode change. In isolated COSMIC sessions, dragged a
+  file into Shelf from Files and preserved an edit through sharing with
+  both panel layouts. The Halcyon magnifier closed open previews and
+  showed numbered windows in both layouts. Wallpaper, other apps, system
+  notifications and the stock dock remain outside [this protection](PRIVACY.md#screen-sharing-mode).
+- **Window shutdown.** One Settings exit fault in the Wayland client
+  library did not recur in 36 attempts before the worker change. Its cause
+  remains unconfirmed. The worker now stops before its display is
+  released. All 24 rapid closes and 12 regular closes exited cleanly on
+  the final build. Separately, terminating a nested COSMIC session
+  reproduced a loop of failed writes. Both processes now report
+  disconnection and exit.
+- **Local verification.** Checked the optimized application in isolated
+  COSMIC sessions at 820 × 646 and 1280 × 860. The first sharing toggle
+  could reposition a floating Settings window. Its page and draft
+  survived. Confirmed Daily overview has a readable preview with its
+  own transparent background in light and dark modes. The 201 focused
+  app tests and ten follow-ups covered 202 distinct cases. The window
+  event regression, ten dock tests and nine installer tests also passed.
+  Leave the [hardware and release checks](#release-decision) open.
+- **25 through 32, local installation.** All 222 focused tests and 19
+  isolated COSMIC sessions passed. Backed up both executables and verified
+  the running desktop, Activity Island and Halcyon magnifying dock against
+  the installed build. Sharing mode was off. The configuration, saved look
+  and wallpaper files were unchanged. Save any edits and restart older
+  Settings windows before sharing. Cleanup removed 10.2 GB of temporary
+  outputs over the course of this work. The drive had 26.7 GB available
+  after installation.
 - **24, desktop widgets, 20 December.** [Design decisions](adr/0035-widget-presentation.md)
   and [controls](WIDGETS.md#work-directly-on-the-desktop). A 365 × 66 Quick
   Launch fits eight icons. Drag between visible slots or use Alt and an
@@ -78,7 +139,7 @@ widgets or require anyone to install a Halcyon integration for progress.
   visible single line of up to 2,000 characters. Longer clips, multiline
   text and images remain available to copy. The first touch reveals
   controls before they can remove an entry. In the visual editor, try
-  Cards → Background → Borderless. Panel restores saved glass finishes.
+  Surfaces → Background → Borderless. Panel restores saved glass finishes.
   All 181 focused tests passed, including simulated touch, private
   previews, saving a look, applying it and undoing it. Inspected native
   previews of 24 widgets in seven sizes and styles. Rechecked three
@@ -496,7 +557,7 @@ preview a theme.
 - [x] Sample the idle review and repeat entering and leaving Compare.
 - [ ] On the same machine, compare 0.9.0 and the candidate for cold launch,
   idle CPU and memory on real hardware, first preview, theme switches and
-  Activity island expansion. Record the hardware, renderer and raw samples.
+  Activity Island expansion. Record the hardware, renderer and raw samples.
   Investigate regressions and check that idle previews have no frame timer.
 - [x] Use the keyboard alone for setup, Compare, Apply, retry, Undo and
   return to Home. Verify focus return, reduced motion and light and dark

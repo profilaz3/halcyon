@@ -5325,11 +5325,9 @@ fn island_shelf_renders_for_review() {
                 "activity-shelf-row-0",
                 "activity-shelf-row-3",
                 "activity-shelf-remove-0",
-                "activity-shelf-open",
-                "activity-shelf-folder",
                 "activity-shelf-copy",
                 "activity-shelf-float",
-                "activity-shelf-clear",
+                "activity-shelf-more",
             ],
             |app, dir| {
                 shelve(app, dir, false);
@@ -5343,6 +5341,7 @@ fn island_shelf_renders_for_review() {
             |app, dir| {
                 shelve(app, dir, false);
                 app.shelf.put_device("Pixel 8");
+                app.shelf.more = true;
                 app.shelf.selected = 1;
                 app.shelf.open = true;
             },
@@ -5350,7 +5349,11 @@ fn island_shelf_renders_for_review() {
         (
             "link-selected",
             1.,
-            &["activity-shelf-open", "activity-shelf-copy", "activity-shelf-clear"],
+            &[
+                "activity-shelf-float",
+                "activity-shelf-copy",
+                "activity-shelf-more",
+            ],
             |app, dir| {
                 shelve(app, dir, false);
                 app.shelf.selected = 3;
@@ -5360,7 +5363,11 @@ fn island_shelf_renders_for_review() {
         (
             "scrolling",
             1.,
-            &["activity-shelf-row-0", "activity-shelf-row-3", "activity-shelf-clear"],
+            &[
+                "activity-shelf-row-0",
+                "activity-shelf-row-3",
+                "activity-shelf-more",
+            ],
             |app, dir| {
                 shelve(app, dir, true);
                 app.shelf.open = true;
@@ -6359,4 +6366,51 @@ fn player_expands_in_place_with_lyrics_transport_and_no_stale_requests() {
     a.snapshot.quiet=Some(true);
     let _=a.update(Message::Live(live::Msg::Player("track-1".into())));
     assert!(!a.in_player() && rx.try_recv().is_err());
+}
+
+#[test]
+fn sharing_hides_open_card_queues_no_reveals_and_rejects_old_actions() {
+    if crate::displays::test_support::isolated(
+        "activity_island::tests::sharing_hides_open_card_queues_no_reveals_and_rejects_old_actions",
+    ) {
+        return;
+    }
+    let mut a = app();
+    a.supported = true;
+    a.snapshot.quiet = Some(false);
+    a.snapshot.preferences.reveals = true;
+    a.popups = Some(true);
+    let _ = a.update(Message::Notes(notifications::Event::Ready(true)));
+    notify(
+        &mut a,
+        note(1, "Mail", "", "Budget discussion", "Project Iris"),
+    );
+    let _ = a.update(Message::Hold);
+    let old = a.popup.unwrap();
+    crate::screen_sharing::set(true).unwrap();
+    let _ = a.update(Message::SharingChanged);
+    assert!(a.sharing && a.popup.is_none());
+    let mut ui = crate::native_test::Native::new(cosmic::iced::Size::new(450., 200.));
+    assert!(ui.all_text(a.view_window(old)).is_empty());
+    ui.text_bounds(a.view(), "Screen sharing");
+    let (tx, mut rx) = tokio::sync::mpsc::channel(4);
+    a.commands = Some(tx);
+    let _ = a.update(Message::Control(Command::PinMessages));
+    let _ = a.update(Message::Shelf(shelf::Msg::DragEnter));
+    let _ = a.update(Message::Hold);
+    let _ = a.update(Message::ShowNotes);
+    notify(
+        &mut a,
+        note(3, "Chat", "", "Another private message", "Private"),
+    );
+    assert!(rx.try_recv().is_err());
+    assert!(a.popup.is_none() && !a.shelf.dragging() && a.pending.is_empty());
+    assert!(ui.all_text(a.view()).iter().all(|s| !s.contains("Private")));
+    let (new, _) = Applet::init(Core::default(), ());
+    assert!(new.sharing);
+    crate::screen_sharing::set(false).unwrap();
+    let _ = a.update(Message::SharingChanged);
+    assert!(!a.sharing && a.pending.is_empty() && a.popup.is_none());
+    let _ = a.update(Message::Hold);
+    assert!(a.popup.is_some());
 }

@@ -187,8 +187,11 @@ fn fresh_user_home_offers_setup_once_and_says_when_widgets_are_stopped() {
                 .try_bounds(app.settings_view(), "widgets-start")
                 .is_none()
         );
+        let first = native.bounds(app.settings_view(), "widget-library");
+        let setup = native.bounds(app.settings_view(), "setup-open");
         let canvas = native.bounds(app.settings_view(), "desktop-scene");
-        assert!(canvas.y >= 0. && canvas.y + canvas.height <= size.height);
+        assert!(setup.y >= 0. && setup.y + setup.height <= first.y);
+        assert!(first.y + 120. <= size.height && first.y < canvas.y);
         assert!(!app.placement_active());
 
         // The setup card offers both actions together when widgets are stopped.
@@ -553,11 +556,10 @@ fn upgrade_home_names_whats_new_since_the_last_version_seen() {
                 running,
                 startup: false,
             })));
-            assert_eq!(
+            assert!(
                 native
                     .try_bounds(app.settings_view(), "updated-whats-new")
-                    .is_some(),
-                running
+                    .is_none()
             );
             assert_eq!(
                 native
@@ -571,6 +573,7 @@ fn upgrade_home_names_whats_new_since_the_last_version_seen() {
                     .is_some()
             );
         }
+        let _ = app.update(Message::AppSettingsPage(AppSettingsPage::Home));
         let card = native.bounds(app.settings_view(), "updated-whats-new");
         assert!(
             card.y >= 0. && card.y + card.height <= size.height,
@@ -614,6 +617,7 @@ fn upgrade_home_names_whats_new_since_the_last_version_seen() {
     let size = Size::new(1280., 800.);
     let mut app = open(Some("0.5.0"), size);
     let mut native = Native::new(size);
+    let _ = app.update(Message::AppSettingsPage(AppSettingsPage::Home));
     let all = crate::settings::release_notes::since(Some("0.5.0"));
     assert!(all.len() >= 2);
     let count: usize = all.iter().map(|release| release.notes.len()).sum();
@@ -652,8 +656,9 @@ fn upgrade_home_names_whats_new_since_the_last_version_seen() {
     // Dismissing records the version without opening the notes.
     let mut app = open(Some("0.5.0"), Size::new(820., 600.));
     let mut native = Native::new(Size::new(820., 600.));
+    let _ = app.update(Message::AppSettingsPage(AppSettingsPage::Home));
     click(&mut app, &mut native, "updated-dismiss");
-    assert_eq!(app.page, Page::Overview);
+    assert_eq!(app.page, Page::General);
     assert_eq!(
         crate::settings::release_notes::seen().as_deref(),
         Some(running)
@@ -663,8 +668,9 @@ fn upgrade_home_names_whats_new_since_the_last_version_seen() {
             .try_bounds(app.settings_view(), "updated-whats-new")
             .is_none()
     );
-    // Already seen: nothing on Home.
-    let app = open(Some(running), size);
+    // Already seen: no news in App settings.
+    let mut app = open(Some(running), size);
+    let _ = app.update(Message::AppSettingsPage(AppSettingsPage::Home));
     let mut native = Native::new(size);
     assert!(
         native

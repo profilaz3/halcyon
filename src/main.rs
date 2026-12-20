@@ -30,6 +30,7 @@ mod providers;
 mod rain;
 mod recipes;
 mod schedule;
+mod screen_sharing;
 mod settings;
 mod settings_lifecycle;
 mod system_theme;

@@ -62,13 +62,15 @@ pub enum Sample {
     Meeting,
     Notification,
     Transfer,
+    Shelf,
 }
 impl Sample {
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 5] = [
         Self::Music,
         Self::Meeting,
         Self::Notification,
         Self::Transfer,
+        Self::Shelf,
     ];
     pub fn name(self) -> &'static str {
         match self {
@@ -76,10 +78,12 @@ impl Sample {
             Self::Meeting => "Meeting",
             Self::Notification => "Notification",
             Self::Transfer => "File transfer",
+            Self::Shelf => "Shelf",
         }
     }
     pub fn disabled(self, p: &Preferences) -> Option<(&'static str, &'static str)> {
         match self {
+            Self::Shelf if !p.shelf => Some(("shelf", "File shelf")),
             Self::Music if !p.media => Some(("media", "Playing media")),
             Self::Meeting if !p.calendar => Some(("calendar", "Upcoming meetings")),
             Self::Notification if !p.notifications => Some(("notifications", "Notifications")),
@@ -96,6 +100,8 @@ pub enum Input {
     Dismiss,
     Track,
     Hint(&'static str),
+    ShelfItem(usize),
+    ShelfMore(bool),
     Hover,
     Ignore,
 }
@@ -120,6 +126,15 @@ impl Input {
             Message::Choose | Message::ShowNotes => {
                 Self::Hint("In the panel, this opens your list of activities.")
             }
+            Message::Shelf(shelf::Msg::Select(i)) => Self::ShelfItem(i),
+            Message::Shelf(shelf::Msg::More(open)) => Self::ShelfMore(open),
+            Message::Shelf(shelf::Msg::Copy(_)) => {
+                Self::Hint("On the panel, copy a file and paste it in Files.")
+            }
+            Message::Control(Command::OpenShelf { .. }) => {
+                Self::Hint("Float Shelf opens a small window with drag handles.")
+            }
+            Message::Shelf(_) => Self::Hint("Only the real Shelf can change your files."),
             Message::Settings(_) | Message::Control(_) | Message::Live(_) => {
                 Self::Hint("This control only takes effect on the real panel.")
             }
@@ -202,7 +217,12 @@ impl Demo {
         s.calendar = None;
         a.notes.clear();
         a.ui.jobs = transfers::Tracker::default();
+        a.shelf = shelf::Shelf::default();
         a.kind = match self.sample {
+            Sample::Shelf => {
+                a.shelf = shelf::Shelf::example();
+                Kind::Idle
+            }
             Sample::Music => {
                 s.music_source = Some("Sample player".into());
                 // The same local cover as the Music widget preview. Feed the
@@ -324,6 +344,9 @@ impl Demo {
             }
             Sample::Notification => "Listed in the island. COSMIC handles popups.",
             Sample::Transfer => "Progress stays compact while files are copying.",
+            Sample::Shelf => {
+                "Drag files or folders onto the Island. Pick one to copy or open More."
+            }
         }
     }
     pub fn update(&mut self, input: Input) {
@@ -363,6 +386,13 @@ impl Demo {
             Input::Dismiss => {
                 self.dismissed = true;
                 self.hint = Some("Only the sample was dismissed.");
+            }
+            Input::ShelfMore(open) => self.app.shelf.more = open,
+            Input::ShelfItem(i) => {
+                if i < self.app.shelf.items.len() {
+                    self.app.shelf.selected = i;
+                    self.app.shelf.more = false;
+                }
             }
             Input::Hint(text) => self.hint = Some(text),
             Input::Ignore => {}

@@ -1,8 +1,34 @@
 # Widgets in the V1 development build
 
-Open **Widgets** in Halcyon Settings. Select a widget to see an example
-and its controls. All ten widgets in the table are off by default. The examples
-use sample data, so you can try a layout before connecting anything.
+On first launch, choose **Keep my desktop** to go straight to Widgets
+with your wallpaper, bars and layout intact. **Home** shows your current
+arrangement. Select a widget in the picture to open its controls. Use
+**Show windows** to see how a window would fit.
+
+In **Widgets**, search by name or purpose. **On desktop** shows what's
+enabled and **All widgets** includes every widget. Gallery examples use
+sample data. The ten widgets in the table below start disabled.
+
+## Preview and edit
+
+* **Appearance** keeps the desktop in view while you change the theme,
+  wallpaper, surface, accent or type. Select **Color → Match wallpaper**
+  to follow the picture. Select a widget in the preview to adjust its
+  lens separately. Check the scope below the picture. **Hold to compare**
+  shows the original. Review the selected parts before applying them.
+  Use **Save as…** to keep a reusable Look. **More** links to the detailed
+  desktop controls.
+* **Countdown** previews the event as you type. An invalid date keeps
+  the last valid preview. Correct the highlighted field or cancel the edit.
+* **Quick Launch** lets you drag shortcuts inside the preview. Select a
+  tile to edit it or move it with the buttons. The preview never launches
+  the shortcut.
+* In **Widget builder**, select a part in the picture to edit it or drag
+  it onto another part to change the order. Use Undo to reverse a move.
+* In **Desktop → Panel** or **Desktop → Dock**, select an applet in the
+  picture to move it one step, or drag it onto another applet or one of
+  the group labels. The pinned apps move together. The list below also
+  supports keyboard editing.
 
 ## Pick a widget
 
@@ -65,6 +91,10 @@ parts. New data sources and executable code are outside the format.
 
 ## Share a space
 
+From a widget's settings, use **Add to stack**, choose another widget,
+then review their shared position and apply or cancel the layout. Use
+**Pin to edge menu** to make a widget reachable from the edge of the screen.
+
 In **Arrange**, drag a widget onto the middle of another one on the same
 display. Wait for **Release to stack**, release, then choose **Done**.
 Hover over a dot on the right edge to see the widget name. Click it to
@@ -86,10 +116,14 @@ reorder. Turning identities off restores the default layout.
 
 ## Match widgets to your wallpaper
 
-Open **Appearance → Edit theme → Compare styles**. Choose **My wallpaper**
-and try **Aurora**. Set **Accent** to **Wallpaper** to follow the colors
-of each new picture. Drag **Tint** to change how much color reaches the
-cards without changing their opacity. The samples use example data.
+Open **Appearance → Themes** and try **Aurora**. In **Color**, select
+**Match wallpaper** to follow the colors of each new picture. Choose a
+swatch for a fixed accent.
+
+To compare several styles side by side, open **Appearance → More →
+Quick themes and system colors → Compare styles**. Choose **My wallpaper**.
+Set **Accent** to **Wallpaper** and drag **Tint** to change how much
+color reaches the widgets without changing their opacity.
 
 If you use a Pop!_OS wallpaper, most Settings previews use a quiet
 landscape to keep the controls easy to read. **My wallpaper** shows
@@ -113,23 +147,22 @@ highlight**. Warmth follows an active Day or Night choice, otherwise
 
 ## Edit the desktop in the picture
 
-In **Themes**, open **Visual editor**. Click a widget in the desktop
-picture, then select **Smoked Glass** or **Frosted Silk**.
+In **Appearance**, select a widget in the desktop picture to open
+**Lens**. Try **Smoked Glass** or **Frosted Silk**.
 Each finish samples the part of the wallpaper under that widget. Move it
 from sky to shadow in Arrange to see the difference. **Use shared** removes
 the individual finish. Older Liquid Glass designs open as Smoked Glass
 and keep their custom adjustments.
 
-Under **Cards** → **Background**, choose **Borderless** to place widgets
+Under **Surfaces → Background**, choose **Borderless** to place widgets
 directly on your wallpaper. **Easier to read** adds a backing if you need
 more contrast. **Panel** brings back your saved backgrounds and glass.
 **Auto** follows the style. Individual widget overrides still apply.
 
-Use **Cards** for shape, outline and shadow, and **Type** for text.
-**Match wallpaper** suggests colors from your wallpaper. Press **Hold to
-compare** and keep the button down to see the original. Release it or
+Use **Surfaces** for shape, outline and shadow, and **Type** for text.
+Press **Hold to compare** and keep the button down to see the original. Release it or
 move away to return to the draft.
-**Save to my looks** keeps a reusable copy. Choose **Review and apply**
+**Save as…** keeps a reusable Look. Choose **Review and apply…**
 to see which parts of the desktop will change before applying them.
 
 Open a saved look and expand its export options. **Save image…** makes
@@ -138,17 +171,21 @@ or **Portable package (.halcyon)…** to include a wallpaper you can share.
 
 ## Use the panel
 
-Open **Activity island** in Settings and choose **Add Activity island**.
+Open **Activity Island** in Settings and choose **Add Activity Island**.
 This works immediately on the standard COSMIC panel. If activities are
 paused, choose **Start Halcyon**. Hover for a glance, click to keep the
 island open, and click outside or press Escape to dismiss it. Use the
-activity list to switch tasks.
+activity list to switch tasks. **Floating panel groups** is a separate
+layout option. Changing the panel host takes effect after signing out
+and back in. Check its status in Settings after the next sign-in.
 
 With **File shelf** on, drag files or folders over the island. Shelf opens
 automatically. Release on the island or anywhere in the open Shelf. It
 keeps references for this session and leaves the originals in place.
 When there are no live activities or notifications, hover to see your
-items. Click the Shelf heading to return to Quick actions.
+items. Select a row to copy it, or use **More actions** to open the
+item, show its folder or use file tools. Click the Shelf heading to
+return to Quick actions.
 
 COSMIC can cancel a drag that starts inside the panel.
 Choose **Float Shelf** to keep a small list above your windows while you
@@ -170,7 +207,7 @@ Open **File tools** from a Shelf item. Compress creates a tar.gz archive.
 Extract writes into a new folder. Conversion and annotation create new
 images. Rename changes the original name after confirmation.
 
-Turn on **Screenshots** in the Activity island settings to see new pictures
+Turn on **Screenshots** in the Activity Island settings to see new pictures
 in Pictures/Screenshots. With File shelf on, add an arrow or rectangle
 and save a new PNG. You can copy or drag the result to its destination.
 
@@ -196,6 +233,31 @@ the standard panel. **Undo switch** cancels a pending change.
 When a dock icon represents several windows, open its chooser and select
 a preview. On the standard panel, click the keyboard hint inside the
 chooser to give it keyboard focus.
+
+## Screen sharing mode
+
+After an upgrade, save unfinished edits, close any older Settings windows
+and reopen Settings. If **App settings → Updates → Restart Settings** is
+available, you can use that button. Older windows may still show private
+content.
+
+Before you start sharing, press **Ctrl+Shift+S** in Halcyon Settings
+or select the shield in the title bar. Check for the sharing indicator.
+To use a key combination from any app, open **App settings → Privacy →
+Set global shortcut…**, choose the keys and apply the shortcut. The
+command is `halcyon --toggle screen-sharing`.
+
+Halcyon hides its widgets, Shelf, private activity details and Settings
+content. Its magnifying dock closes previews and numbers the windows.
+The desktop bar keeps the time, timer and media controls available.
+Other apps, wallpaper, desktop icons, system notifications and the
+standard COSMIC dock remain visible. This mode doesn't start, detect or
+stop a broadcast. Stop broadcasting before you restore private content.
+
+Choose **End mode** on the desktop, open Settings and choose **End
+screen sharing mode**, or press the shortcut again. For scripts, use
+`halcyon --screen-sharing on`, `off` or `status`. See the
+[privacy details](PRIVACY.md#screen-sharing-mode).
 
 ## Keyboard shortcuts
 

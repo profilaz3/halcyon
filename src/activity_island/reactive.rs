@@ -686,7 +686,8 @@ impl Applet {
             return Task::none();
         }
         // Mark occurrences above even when quiet/busy: never replay a backlog.
-        if self.popup.is_some()
+        if self.sharing
+            || self.popup.is_some()
             || self.hovered
             || !self.snapshot.preferences.reveals
             || !self.host_reveals
@@ -1147,7 +1148,7 @@ impl Applet {
     /// Reveals stand in for COSMIC's popups: off with them, or by choice.
     /// An app set to Always show is revealed either way.
     fn note_reveals(&self) -> bool {
-        self.notes_shown() && self.host_reveals
+        !self.sharing && self.notes_shown() && self.host_reveals
     }
     /// Whether this notification may be revealed on arrival, before Do Not
     /// Disturb has its say.

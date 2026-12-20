@@ -158,7 +158,7 @@ impl Settings {
             }
         }
         let action = (draft.kind() == PanelKind::Panel).then(|| {
-            button::text("Activity island settings")
+            button::text("Activity Island settings")
                 .on_press(Message::Page(Page::ActivityIsland))
                 .into()
         });

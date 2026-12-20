@@ -361,8 +361,8 @@ impl History {
         self.copy_failed = false;
         self.generation = self.generation.wrapping_add(1);
     }
-    pub fn listening(&self) -> bool {
-        !self.paused && !self.private
+    pub fn listening(&self, sharing: bool) -> bool {
+        !sharing && !self.paused && !self.private
     }
 }
 

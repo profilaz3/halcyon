@@ -31,12 +31,24 @@ fn only_visible_pages_start_work_and_hidden_clipboards_are_forgotten() {
     });
     let (mut app, _) = Cards::init(Core::default(), c);
     app.sync_personal();
-    assert_eq!(app.tools.personal.subscriptions(&app.config).units(), 0);
+    assert_eq!(
+        app.tools
+            .personal
+            .subscriptions(&app.config, app.sharing.enabled)
+            .units(),
+        0
+    );
     let _wire = app.test_output_ready();
     app.screen_size = [1200., 800.];
     app.sync_personal();
     assert!(app.tools.personal.session(Clipboard).is_none());
-    assert_eq!(app.tools.personal.subscriptions(&app.config).units(), 1);
+    assert_eq!(
+        app.tools
+            .personal
+            .subscriptions(&app.config, app.sharing.enabled)
+            .units(),
+        1
+    );
     let old = app.tools.personal.session(Network).unwrap();
     app.config.widget_stacks[0].selected = Clipboard;
     app.sync_personal();
@@ -79,7 +91,13 @@ fn only_visible_pages_start_work_and_hidden_clipboards_are_forgotten() {
 
     app.config.widgets_visible = false;
     app.sync_personal();
-    assert_eq!(app.tools.personal.subscriptions(&app.config).units(), 0);
+    assert_eq!(
+        app.tools
+            .personal
+            .subscriptions(&app.config, app.sharing.enabled)
+            .units(),
+        0
+    );
     let _ = app.toggle_peek(Some((
         "Private test".into(),
         vec![Mixer, Network, Clipboard],
@@ -96,7 +114,13 @@ fn only_visible_pages_start_work_and_hidden_clipboards_are_forgotten() {
     app.peek.as_mut().unwrap().page = 2;
     app.sync_personal();
     assert!(app.tools.personal.session(Clipboard).is_none());
-    assert_eq!(app.tools.personal.subscriptions(&app.config).units(), 0);
+    assert_eq!(
+        app.tools
+            .personal
+            .subscriptions(&app.config, app.sharing.enabled)
+            .units(),
+        0
+    );
 }
 
 #[test]
@@ -135,13 +159,25 @@ fn late_mixer_releases_reused_indices_and_old_scans_are_ignored() {
         Event::Click(Action::AudioSlide(target.clone(), 71)),
     );
     let first = app.tools.personal.audio.commit_at.unwrap();
-    assert_eq!(app.tools.personal.subscriptions(&app.config).units(), 2);
+    assert_eq!(
+        app.tools
+            .personal
+            .subscriptions(&app.config, app.sharing.enabled)
+            .units(),
+        2
+    );
     send(&mut app, id, heard("two"));
     send(&mut app, id, Event::Click(Action::AudioCommit(target)));
     send(&mut app, id, Event::AudioCommitDue(first));
     assert!(app.tools.personal.audio.drag.is_none());
     assert!(!app.tools.personal.audio.busy);
-    assert_eq!(app.tools.personal.subscriptions(&app.config).units(), 1);
+    assert_eq!(
+        app.tools
+            .personal
+            .subscriptions(&app.config, app.sharing.enabled)
+            .units(),
+        1
+    );
     let target = channel("two").target;
     send(
         &mut app,
@@ -164,7 +200,13 @@ fn late_mixer_releases_reused_indices_and_old_scans_are_ignored() {
     let id = app.tools.personal.session(disk).unwrap();
     send(&mut app, id, Event::Click(Action::Scan));
     let req = app.tools.personal.disk.request;
-    assert_eq!(app.tools.personal.subscriptions(&app.config).units(), 2);
+    assert_eq!(
+        app.tools
+            .personal
+            .subscriptions(&app.config, app.sharing.enabled)
+            .units(),
+        2
+    );
     send(&mut app, id, Event::Click(Action::CloseScan));
     send(
         &mut app,
@@ -172,7 +214,13 @@ fn late_mixer_releases_reused_indices_and_old_scans_are_ignored() {
         Event::Scanned(req, Ok(storage::Scan::default())),
     );
     assert!(app.tools.personal.disk.scan.is_none());
-    assert_eq!(app.tools.personal.subscriptions(&app.config).units(), 1);
+    assert_eq!(
+        app.tools
+            .personal
+            .subscriptions(&app.config, app.sharing.enabled)
+            .units(),
+        1
+    );
     let mount = |d: &str| storage::Volume {
         name: d.into(),
         root: d.into(),
@@ -205,7 +253,13 @@ fn repository_access_and_hidden_charts_do_not_reuse_a_previous_subscription() {
     let (mut app, _) = Cards::init(Core::default(), Config::default());
     let w = Widget::Github;
     app.tools.personal.sync(w, true, &app.config);
-    assert_eq!(app.tools.personal.subscriptions(&app.config).units(), 0);
+    assert_eq!(
+        app.tools
+            .personal
+            .subscriptions(&app.config, app.sharing.enabled)
+            .units(),
+        0
+    );
     let repo = github::Repository::new("example/desktop", true).unwrap();
     app.config.github.repository = Some(repo.clone());
     app.tools.personal.sync(w, true, &app.config);
@@ -244,7 +298,13 @@ fn repository_access_and_hidden_charts_do_not_reuse_a_previous_subscription() {
     assert!(app.tools.personal.github.snapshot.is_none());
     app.config.github.repository = None;
     app.tools.personal.sync(w, true, &app.config);
-    assert_eq!(app.tools.personal.subscriptions(&app.config).units(), 0);
+    assert_eq!(
+        app.tools
+            .personal
+            .subscriptions(&app.config, app.sharing.enabled)
+            .units(),
+        0
+    );
 }
 
 #[test]

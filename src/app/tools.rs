@@ -1263,7 +1263,8 @@ impl Cards {
     /// The first available member keeps its native window. A tool can be
     /// the host for a different page, or visible inside a different host.
     fn tool_surface_needed(&self, widget: Widget) -> bool {
-        self.slot_owner(widget) == widget
+        !self.sharing.enabled
+            && self.slot_owner(widget) == widget
             && (self.stack_for(widget).is_some() || self.tool_shown(widget))
     }
 

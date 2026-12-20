@@ -429,6 +429,7 @@ pub(crate) fn designed<'a, M: Clone + 'a>(
     dimensions: Option<[f32; 2]>,
 ) -> Element<'a, M> {
     use crate::recipes::Part;
+    let preview = more.is_none();
     let _style = crate::widget_style::scope(config);
     let p = design.map_or_else(|| config.palette(), |r| super::recipe::palette(config, r));
     let [width, height] = dimensions.unwrap_or_else(|| super::size(Widget::Devices, config));
@@ -540,10 +541,13 @@ pub(crate) fn designed<'a, M: Clone + 'a>(
         Some(r) => r
             .parts
             .iter()
-            .map(|part| match part {
-                Part::DevicesHeader => header.take(),
-                Part::Batteries => body.take(),
-                other => Some(super::recipe::spare(*other, r, p)),
+            .map(|part| {
+                let child = match part {
+                    Part::DevicesHeader => header.take(),
+                    Part::Batteries => body.take(),
+                    other => Some(super::recipe::spare(*other, r, p)),
+                };
+                child.map(|c| super::recipe::preview_part(preview, *part, c))
             })
             .collect(),
     };

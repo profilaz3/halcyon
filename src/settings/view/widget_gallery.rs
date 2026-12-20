@@ -5,18 +5,7 @@ use crate::drawer::Widget;
 use crate::native_test::Native;
 use cosmic::iced::Size;
 
-fn natural(widget: Widget, config: &Config) -> [f32; 2] {
-    match widget {
-        Widget::Clock | Widget::Weather => crate::widget_presentation::metrics(widget).natural,
-        Widget::Glance => [360., 232.],
-        Widget::Calendar => [360., 320.],
-        Widget::Projects => [360., 272.],
-        Widget::Devbox => [360., 308.],
-        Widget::Markets => [360., config.markets.quote_height()],
-        Widget::Tiles => [340., 204.],
-        _ => crate::tools::cards::size(widget, config),
-    }
-}
+use super::library::natural;
 
 #[test]
 fn widget_gallery_keeps_each_card_visible_at_its_minimum_and_natural_size() {

@@ -16,6 +16,34 @@ use std::collections::BTreeSet;
 use std::fmt;
 use std::path::PathBuf;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Action {
+    ScreenSharing,
+    Peek,
+    EdgeMenu,
+    Widget(crate::drawer::Widget),
+}
+
+impl Action {
+    pub fn name(self) -> String {
+        match self {
+            Self::ScreenSharing => "Screen sharing mode".into(),
+            Self::Peek => "Peek widgets".into(),
+            Self::EdgeMenu => "Edge menu".into(),
+            Self::Widget(widget) => format!("Toggle {}", widget.title()),
+        }
+    }
+
+    pub fn command(self) -> String {
+        match self {
+            Self::ScreenSharing => crate::screen_sharing::COMMAND.into(),
+            Self::Peek => "halcyon --toggle peek".into(),
+            Self::EdgeMenu => "halcyon --toggle drawer".into(),
+            Self::Widget(widget) => format!("halcyon --toggle {}", widget.key()),
+        }
+    }
+}
+
 mod recording;
 pub use recording::guard as recording_view;
 
@@ -288,6 +316,36 @@ impl Default for ShortcutsEditor {
 }
 
 impl ShortcutsEditor {
+    /// This read does not load the application catalog, launch a command or
+    /// replace an in-progress form. Prefer the active binding to a paused one.
+    pub fn action_row(&self, action: Action) -> Option<crate::desktop::shortcuts::Row> {
+        let expected = action.command();
+        self.draft()?
+            .rows()
+            .into_iter()
+            .filter(|row| {
+                !row.unused
+                    && matches!(&row.kind, Kind::Command { command, .. }
+                if command.split_whitespace().eq(expected.split_whitespace()))
+            })
+            .max_by_key(|row| matches!(row.kind, Kind::Command { running: true, .. }))
+    }
+
+    pub fn binding_label(&self, action: Action) -> Option<String> {
+        let row = self.action_row(action)?;
+        let mut label = row.binding.label();
+        if matches!(row.kind, Kind::Command { running: false, .. }) {
+            label.push_str(" · Paused");
+        }
+        if row.duplicate {
+            label.push_str(" · Conflict");
+        }
+        if self.dirty() {
+            label.push_str(" · Draft");
+        }
+        Some(label)
+    }
+
     #[cfg(test)]
     pub fn with_store(store: DesktopStore) -> Self {
         Self {

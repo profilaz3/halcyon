@@ -275,9 +275,10 @@ fn move_or_resize_opens_the_desktop_editor_with_the_widget_picked() {
     native.text_bounds(app.settings_view(), "Fit content");
     native.text_bounds(app.settings_view(), "Resize with arrows");
     send_settings(&mut app, Message::Canvas(canvas::Message::Cancel));
-    // The Widgets header says where each editor opens.
+    // The shorter header still exposes both editors as separate controls.
     send_settings(&mut app, Message::OpenRoot(Page::Overview));
-    native.text_bounds(app.settings_view(), "Arrange in this window");
+    native.text_bounds(app.settings_view(), "Edit layout");
+    native.bounds(app.settings_view(), "canvas-start");
     assert!(
         native
             .text_all(app.settings_view(), "Arrange with keyboard")
@@ -312,7 +313,7 @@ fn activity_island_has_one_name_apart_from_the_islands_shape() {
     assert!(
         packaged
             .lines()
-            .any(|line| line == "Name=Activity island (beta)")
+            .any(|line| line == "Name=Activity Island (beta)")
     );
     assert!(!packaged.contains("pill"));
     let root = isolated_root();
@@ -337,7 +338,7 @@ fn activity_island_has_one_name_apart_from_the_islands_shape() {
     let mut native = crate::native_test::Native::new(size);
     send_settings(&mut app, Message::Page(Page::ActivityIsland));
     native_reveal(&app, &mut native, "panel-add-activity");
-    native.text_bounds(app.settings_view(), "Add Activity island");
+    native.text_bounds(app.settings_view(), "Add Activity Island");
     assert!(
         native
             .text_all(app.settings_view(), "Add Activity pill")
@@ -352,7 +353,7 @@ fn activity_island_has_one_name_apart_from_the_islands_shape() {
         app.settings_view(),
         "Islands split the bar into floating groups.",
     );
-    native_click_text(&mut app, &mut native, "Activity island settings");
+    native_click_text(&mut app, &mut native, "Activity Island settings");
     assert_eq!(app.page, Page::ActivityIsland);
 }
 
@@ -378,7 +379,7 @@ fn previews_leave_the_first_controls_in_view() {
     send_settings(&mut app, Message::Resized(size));
     assert_eq!(app.preview_cap(), 200.);
     for (page, picture, first) in [
-        (Page::Overview, "desktop-scene", "widgets-show-all"),
+        (Page::Overview, "desktop-scene", "widget-open-clock"),
         (
             Page::DesktopWindows,
             "desktop-scene",

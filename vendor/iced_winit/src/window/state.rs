@@ -20,6 +20,9 @@ where
     viewport: Viewport,
     surface_version: u64,
     cursor_position: Option<winit::dpi::PhysicalPosition<f64>>,
+    // Button events do not carry a point in iced. Keep their actual
+    // positions until this window processes its pending events.
+    pub(crate) button_cursors: std::collections::VecDeque<mouse::Cursor>,
     modifiers: winit::keyboard::ModifiersState,
     theme: Option<P::Theme>,
     theme_mode: theme::Mode,
@@ -78,6 +81,7 @@ where
             viewport,
             surface_version: 0,
             cursor_position: None,
+            button_cursors: Default::default(),
             modifiers: winit::keyboard::ModifiersState::default(),
             theme,
             theme_mode,

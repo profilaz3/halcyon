@@ -345,6 +345,8 @@ pub enum Message {
     /// The identity of the page which rendered a control; survives worker queues.
     Rendered(Step, u64, Box<Message>),
     Start,
+    /// Complete first launch with the existing desktop, then choose widgets.
+    KeepDesktop,
     /// Skips setup from Welcome, before anything changed. Setup stays
     /// unfinished, so Home keeps offering it.
     Leave,
@@ -457,6 +459,7 @@ pub enum Outcome {
     Left,
     /// Skipped from Welcome: nothing chosen, and setup isn't finished.
     Skipped,
+    BrowseWidgets,
     /// Apply wrote every choice (`changed` when the desktop changed). The
     /// widgets start now, and at sign-in when `startup`, so the ending's
     /// "ready" is true even if the window closes there.
@@ -885,6 +888,7 @@ impl Wizard {
             return false;
         }
         match message {
+            Message::KeepDesktop => self.step == Step::Welcome && !self.has_changes(),
             Message::Rendered(step, id, action) => {
                 *step == self.step && *id == self.view_id && self.accepts(action)
             }
@@ -917,7 +921,8 @@ impl Wizard {
         }
         let transient = matches!(
             message,
-            Message::OverWidget(_)
+            Message::KeepDesktop
+                | Message::OverWidget(_)
                 | Message::LeaveWidget(_)
                 | Message::SelectWidget(_)
                 | Message::DragWidget(_)
@@ -978,6 +983,7 @@ impl Wizard {
         match message {
             Message::Rendered(..) => unreachable!("validated before dispatch"),
             Message::Start => self.go(Step::Look),
+            Message::KeepDesktop => return Outcome::BrowseWidgets,
             Message::Leave => {
                 crate::usage::counts::setup("left");
                 return Outcome::Skipped;

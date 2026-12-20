@@ -2,7 +2,7 @@
 use super::home_picture::has_island;
 use super::*;
 use crate::activity_island::playground::{Demo, Input, Profile, Sample};
-use crate::desktop::panels::{Anchor, PanelKind};
+use crate::desktop::panels::{Anchor, PanelKind, Region};
 use crate::settings::desktop::Message as Edit;
 
 impl Settings {
@@ -63,18 +63,21 @@ impl Settings {
         let on_top = self.viewing_activity_on_top();
         let stopped = on_top && self.widgets_stopped();
         let add = panel.and_then(|draft| self.add_activity_island(draft, draft.applets().known()?));
-        let title = heading(
-            "Activity island",
-            if stopped {
-                "On your top panel · Activities and widgets are paused."
-            } else if on_top {
-                "Beta · On your top panel"
-            } else if add.is_some() {
-                "Beta · Works on the standard COSMIC top panel."
-            } else {
-                "Beta"
-            },
-        );
+        let where_on_panel = self.island_position();
+        let description = if stopped {
+            "On your top panel · Start Halcyon to resume activities"
+        } else if on_top {
+            match where_on_panel {
+                Alignment::Start => "On the left of your top panel",
+                Alignment::End => "On the right of your top panel",
+                Alignment::Center => "In the middle of your top panel",
+            }
+        } else if add.is_some() {
+            "Adds to the middle of your COSMIC top panel"
+        } else {
+            "Music, meetings, messages and files on your top panel"
+        };
+        let title = heading("Activity Island", description);
         let show_help = !on_top && add.is_none();
         let mut parts = if present {
             let remove = button::standard("Remove from panel")
@@ -105,17 +108,64 @@ impl Settings {
         if show_help {
             parts.push(group(None, vec![self.island_way_on()]));
         }
-        parts.push(self.islands_activation_card());
+        // An explicit panel setup link goes straight to its own action.
+        // Normal visits start with the applet and its interactive sample.
+        let setup = self.search_selected == Some(crate::settings::navigation::ISLANDS_PANEL);
+        if setup {
+            parts.push(self.islands_activation_card());
+        }
         if let Some(demo) = self.activity_demo.as_deref() {
             parts.push(self.island_playground(demo));
         }
         parts.push(self.island_profiles());
         parts.push(self.activity_preferences());
         parts.push(self.activity_gestures());
+        if !setup {
+            parts.push(self.islands_activation_card());
+        }
+        use crate::config::edge_menu::{Action, Item};
+        parts.push(group(
+            Some("Edge menu"),
+            vec![
+                self.edge_pin_row(Item::action(Action::Timer), "island-pin-timer".into()),
+                self.edge_pin_row(
+                    Item::action(Action::DoNotDisturb),
+                    "island-pin-quiet".into(),
+                ),
+            ],
+        ));
         container(column::with_children(parts).spacing(16))
             .id(cosmic::widget::Id::new("activity-island"))
             .width(Length::Fill)
             .into()
+    }
+
+    fn island_position(&self) -> Alignment {
+        let kind = PanelKind::Panel;
+        let Some(items) = self
+            .desktop
+            .draft(kind)
+            .and_then(|d| d.applets().known().cloned())
+        else {
+            return Alignment::Center;
+        };
+        let region = Region::ALL
+            .into_iter()
+            .find(|&r| {
+                items
+                    .list(r)
+                    .iter()
+                    .any(|item| item == crate::activity_island::APPLET_ID)
+            })
+            .unwrap_or(Region::Center);
+        let order = self.desktop.screen_order(kind).regions();
+        if order[0] == region {
+            Alignment::Start
+        } else if order[2] == region {
+            Alignment::End
+        } else {
+            Alignment::Center
+        }
     }
 
     fn island_profiles(&self) -> Element<'_, Message> {
@@ -235,18 +285,25 @@ impl Settings {
                     Sample::Meeting => "x-office-calendar-symbolic",
                     Sample::Notification => "preferences-system-notifications-symbolic",
                     Sample::Transfer => "folder-download-symbolic",
+                    Sample::Shelf => "folder-symbolic",
                 };
-                let content = row::with_children(vec![
-                    icon::from_name(name).symbolic(true).size(16).into(),
-                    label(sample.name(), 13., if active { accent } else { FG }),
-                ])
-                .align_y(Alignment::Center)
-                .spacing(9);
+                let title = label(sample.name(), 13., if active { accent } else { FG });
+                let content = if side {
+                    row::with_children(vec![
+                        icon::from_name(name).symbolic(true).size(16).into(),
+                        title,
+                    ])
+                    .align_y(Alignment::Center)
+                    .spacing(9)
+                    .into()
+                } else {
+                    title
+                };
                 button::custom(content)
                     .name(sample.name())
                     .selected(active)
                     .width(if side { Length::Fill } else { Length::Shrink })
-                    .padding([8, 10])
+                    .padding(if side { [8, 10] } else { [7, 8] })
                     .id(cosmic::widget::Id::new(format!(
                         "island-sample-{}",
                         sample.name()
@@ -293,8 +350,17 @@ impl Settings {
         // sources and app rules need the Settings foreground and background.
         let showing = demo.sample.disabled(p).is_none() && !demo.muted() && !demo.dismissed;
         let pane = container(stage)
-            .center_x(Length::Fill)
-            .center_y(184.)
+            .width(Length::Fill)
+            .align_x(if showing {
+                self.island_position()
+            } else {
+                Alignment::Center
+            })
+            .center_y(if demo.sample == Sample::Shelf {
+                210.
+            } else {
+                184.
+            })
             .into();
         let preview = container(if showing {
             self.preview_stage_padded(pane, 0)
@@ -310,7 +376,7 @@ impl Settings {
             demo.description()
         };
         let mut top = row::with_children(vec![
-            label("Try the island", 16., FG),
+            label("Try Activity Island", 16., FG),
             pill("Sample data", MUTED),
             cosmic::widget::space().width(Length::Fill).into(),
         ])
@@ -325,7 +391,7 @@ impl Settings {
         }
         let stage = column::with_children(vec![
             preview,
-            container(label(caption, 12., MUTED))
+            container(label(caption, 13., MUTED))
                 .center_x(Length::Fill)
                 .into(),
         ])
@@ -372,7 +438,7 @@ impl Settings {
             return split(
                 detail_state(
                     "Your top panel is off",
-                    "The Activity island needs a top panel. Turn it on in COSMIC Settings.",
+                    "The Activity Island needs a top panel. Turn it on in COSMIC Settings.",
                 ),
                 button::text("Open COSMIC Settings ↗")
                     .id(cosmic::widget::Id::new("island-panel-settings"))
@@ -384,7 +450,7 @@ impl Settings {
             Some(&edge) if edge != Anchor::Top => split(
                 detail_state(
                     format!("Your panel is on the {} edge", edge.title().to_lowercase()),
-                    "The Activity island needs a top panel.",
+                    "The Activity Island needs a top panel.",
                 ),
                 button::standard("Move panel to the top")
                     .id(cosmic::widget::Id::new("island-move-panel"))
@@ -398,7 +464,7 @@ impl Settings {
                 .catalog
                 .known(crate::activity_island::APPLET_ID) =>
             {
-                open_panel("The panel can’t find the Activity island applet.")
+                open_panel("The panel can’t find the Activity Island applet.")
             }
             Some(_) => {
                 open_panel("The panel’s items can’t be edited here. See them on the Panel page.")

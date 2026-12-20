@@ -156,6 +156,7 @@ mod projects;
 mod providers;
 mod personal;
 mod settings_preview;
+mod sharing;
 pub(crate) use edge::{
     availability as edge_availability, item_icon as edge_item_icon, item_title as edge_item_title,
 };
@@ -201,6 +202,10 @@ use std::time::{Duration, Instant, SystemTime};
 
 #[derive(Debug, Clone)]
 pub enum Message {
+    Sharing(crate::screen_sharing::Action),
+    SharingControl(sharing::Control),
+    SharingPlayback(window::Id, sharing::Playback),
+    SharingClock,
     Preview,
     Activity(crate::activity_island::bridge::Event),
     FloatingShelf(window::Id, crate::activity_island::floating::Action),
@@ -470,6 +475,9 @@ pub struct Notice {
 static POINTER: std::sync::Mutex<Option<(window::Id, cosmic::iced::Point)>> =
     std::sync::Mutex::new(None);
 pub struct Cards {
+    sharing: crate::screen_sharing::Mode,
+    sharing_bar: Option<(window::Id, u64)>,
+    sharing_playback: sharing::Playback,
     activity: crate::activity_island::bridge::Owner,
     core: Core,
     ids: [window::Id; Widget::ALL.len() + 4],
@@ -636,6 +644,9 @@ impl cosmic::Application for Cards {
         let weather = config.location.as_ref().and_then(WeatherSnapshot::cached);
         let calendar_refresh = config.refresh_intervals.duration(Widget::Calendar);
         let mut app = Self {
+            sharing: crate::screen_sharing::Mode::current(),
+            sharing_bar: None,
+            sharing_playback: sharing::Playback::Idle,
             activity: Default::default(),
             system_animations: true,
             core,
@@ -758,12 +769,20 @@ impl cosmic::Application for Cards {
     }
     fn subscription(&self) -> Subscription<Message> {
         let mut subscriptions = vec![
+            crate::screen_sharing::subscription()
+                .map(|_| Message::Sharing(crate::screen_sharing::Action::Refresh)),
             self.activity
                 .subscription(self.config.activity_island.clone())
                 .map(Message::Activity),
             self.restart_subscription(),
-            self.tools.personal.subscriptions(&self.config).map(Message::Personal),
+            self.tools
+                .personal
+                .subscriptions(&self.config, self.sharing.enabled)
+                .map(Message::Personal),
         ];
+        if self.sharing.enabled && self.sharing_bar.is_some() {
+            subscriptions.push(self.sharing_clock());
+        }
         if self.config.workspace_identities.enabled {
             subscriptions.push(crate::workspace_feed::watch().map(Message::WorkspaceFrame));
         }
@@ -773,7 +792,9 @@ impl cosmic::Application for Cards {
         if self.config.rain.wanted() || self.edge_click_guard() {
             subscriptions.push(crate::rain::desk::watch().map(Message::RainDesk));
         }
-        if let Some(shelf) = &self.floating_shelf {
+        if !self.sharing.enabled
+            && let Some(shelf) = &self.floating_shelf
+        {
             let id = shelf.id;
             subscriptions.push(shelf.list.watch().with(id).map(|(id, action)| Message::FloatingShelf(id, action)));
         }
@@ -1057,6 +1078,15 @@ impl cosmic::Application for Cards {
         text::body("").into()
     }
     fn view_window(&self, id: window::Id) -> Element<'_, Message> {
+        // Check before every normal view, including retiring surfaces and
+        // snapshots still in flight from the last display generation.
+        if self.sharing.enabled {
+            return if self.sharing_bar.is_some_and(|(bar, _)| bar == id) {
+                self.sharing_controls()
+            } else {
+                empty_surface()
+            };
+        }
         let _frame = self.transition_scope();
         if let Some(shelf) = self.floating_shelf.as_ref().filter(|s| s.id == id) {
             return shelf.list.view(id, self.config.activity_island.style)
@@ -1089,6 +1119,10 @@ impl cosmic::Application for Cards {
     }
 
     fn update(&mut self, msg: Message) -> Task<Message> {
+        if matches!(msg, Message::SharingClock) || (self.sharing.enabled && sharing::blocked(&msg))
+        {
+            return Task::none();
+        }
         // Presentation frames cannot perform IO, rebuild a surface, or
         // wake providers. The short frame subscription ends at the target.
         if matches!(msg, Message::TransitionFrame) {
@@ -1186,6 +1220,7 @@ impl cosmic::Application for Cards {
             };
             Task::batch([cards, self.sync_controls_surface()])
         };
+        let sharing = self.sync_sharing_bar();
         let backdrop = self.clock_backdrop_sync();
         let depth = self.depth_sync();
         let spectrum = self.sync_spectrum();
@@ -1224,7 +1259,7 @@ impl cosmic::Application for Cards {
             self.publish_activity();
         }
         Task::batch([
-            task, surfaces, backdrop, depth, spectrum, rain, glass, release,
+            task, surfaces, sharing, backdrop, depth, spectrum, rain, glass, release,
         ])
     }
     fn style(&self) -> Option<cosmic::iced::theme::Style> {
@@ -1342,7 +1377,7 @@ impl Cards {
         if !self.output_known || self.selected_output.is_none() {
             return Task::none();
         }
-        let needed = self.sidebar.needs_surface();
+        let needed = !self.sharing.enabled && self.sidebar.needs_surface();
         if needed == self.controls_open {
             // A notice in the Icons or Grid menu needs the List's room.
             if needed && self.edge.surface != Some([self.controls_width(), self.controls_height()])
@@ -1546,6 +1581,15 @@ impl Cards {
                 | Message::Woke(..)
         );
         match msg {
+            Message::Sharing(action) => self.change_sharing(action),
+            Message::SharingControl(control) => self.sharing_control(control),
+            Message::SharingPlayback(id, state) => {
+                if self.sharing_bar.is_some_and(|(bar, _)| bar == id) {
+                    self.sharing_playback = state;
+                }
+                Task::none()
+            }
+            Message::SharingClock => Task::none(),
             Message::Activity(event) => self.activity_message(event),
             Message::WorkspaceFrame(frame) => {
                 self.workspace_frame = frame;
@@ -1763,7 +1807,10 @@ impl Cards {
                     peek.size = [size.width, size.height];
                     return Task::none();
                 }
-                if self.rain.owns(id) || self.floating_shelf.as_ref().is_some_and(|s| s.id == id) {
+                if self.rain.owns(id)
+                    || self.floating_shelf.as_ref().is_some_and(|s| s.id == id)
+                    || self.sharing_bar.is_some_and(|(bar, _)| bar == id)
+                {
                     return Task::none();
                 }
                 // Another display's strips: widgets there wait for both its
@@ -2563,6 +2610,9 @@ impl Cards {
                 Task::none()
             }
             Message::MusicFeed(feed) => {
+                if self.sharing.enabled && self.sharing_playback != sharing::Playback::Pending {
+                    self.sharing_playback = sharing::Playback::Idle;
+                }
                 let task = self.music_feed(feed);
                 Task::batch([task, self.capture_if_changed()])
             }
@@ -2707,7 +2757,13 @@ impl Cards {
                 let recent = self.tools.recent.clone();
                 cosmic::task::future(async move {
                     Message::EdgeMediaDone(
-                        crate::tools::music::press(next, pinned, preferred, recent).await,
+                        crate::tools::music::press(
+                            next,
+                            pinned.as_deref(),
+                            preferred.as_deref(),
+                            &recent,
+                        )
+                        .await,
                     )
                 })
             }

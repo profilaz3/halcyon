@@ -257,14 +257,13 @@ pub enum Control {
 /// card's own choice, as `choose` takes them.
 pub async fn press(
     next: bool,
-    pinned: Option<String>,
-    preferred: Option<String>,
-    recent: Vec<String>,
+    pinned: Option<&str>,
+    preferred: Option<&str>,
+    recent: &[String],
 ) -> Result<Vec<Player>, String> {
     let connection = connection().await?;
     let players = snapshot(&connection).await?;
-    let player = choose(&players, pinned.as_deref(), preferred.as_deref(), &recent)
-        .ok_or("No media player is open.")?;
+    let player = choose(&players, pinned, preferred, recent).ok_or("No media player is open.")?;
     let command = if next {
         Command::Next
     } else if player.status == Playback::Playing {
@@ -1241,7 +1240,7 @@ mod tests {
                     .unwrap()
                     .block_on(async {
                         // Nothing playing says so.
-                        let none = press(false, None, None, Vec::new()).await;
+                        let none = press(false, None, None, &[]).await;
                         assert_eq!(none.unwrap_err(), "No media player is open.");
                         let address = std::env::var("DBUS_SESSION_BUS_ADDRESS").unwrap();
                         let state = fixture::State::new();
@@ -1252,16 +1251,16 @@ mod tests {
                         )
                         .await;
                         // Paused, then playing: the same press toggles it.
-                        press(false, None, None, Vec::new()).await.unwrap();
+                        press(false, None, None, &[]).await.unwrap();
                         assert!(state.playing.load(Ordering::SeqCst));
-                        press(false, None, None, Vec::new()).await.unwrap();
+                        press(false, None, None, &[]).await.unwrap();
                         assert!(!state.playing.load(Ordering::SeqCst));
                         let track = state.track.load(Ordering::SeqCst);
-                        press(true, None, None, Vec::new()).await.unwrap();
+                        press(true, None, None, &[]).await.unwrap();
                         assert_eq!(state.track.load(Ordering::SeqCst), track + 1);
                         // A player that can't skip says so instead of skipping.
                         state.can_skip.store(false, Ordering::SeqCst);
-                        let refused = press(true, None, None, Vec::new()).await.unwrap_err();
+                        let refused = press(true, None, None, &[]).await.unwrap_err();
                         assert!(refused.ends_with("can’t do that right now."), "{refused}");
                         assert_eq!(state.track.load(Ordering::SeqCst), track + 1);
                     });

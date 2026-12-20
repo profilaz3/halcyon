@@ -9,6 +9,7 @@ use cosmic::widget::image::Handle;
 #[derive(Clone, Copy, Debug)]
 pub enum Input {
     Hover(Option<Page>),
+    Select(Widget),
     Grab(Widget, Point, f32),
     Motion(Point),
     Release(Option<Point>),
@@ -30,6 +31,7 @@ pub(super) struct Look {
 #[derive(Default)]
 pub(super) struct State {
     pub look: Option<Look>,
+    pub selected: Option<Widget>,
     pub comparing: bool,
     pub grab: Option<Grab>,
 }
@@ -205,7 +207,13 @@ impl Settings {
             return Task::none();
         }
         match input {
-            Input::Hover(page) if self.home_edit.grab.is_none() => self.home_part = page,
+            Input::Hover(page) if self.home_edit.grab.is_none() => {
+                self.home_part = page;
+                if let Some(widget) = page.and_then(super::navigation::widget_of) {
+                    self.home_edit.selected = Some(widget);
+                }
+            }
+            Input::Select(widget) => self.home_edit.selected = Some(widget),
             Input::Grab(widget, at, scale)
                 if self.home_edit.look.is_none() && scale > 0. && scale.is_finite() =>
             {
@@ -242,7 +250,16 @@ impl Settings {
                 return task;
             }
             Input::Release(None) | Input::Cancel => self.cancel_home_grab(),
-            Input::Theme(id) => self.preview_home_look(Some(id)),
+            Input::Theme(id) => {
+                self.preview_home_look(Some(id));
+                return cosmic::iced::widget::scrollable::snap_to(
+                    cosmic::widget::Id::new("settings-content"),
+                    cosmic::iced::widget::scrollable::RelativeOffset {
+                        x: None,
+                        y: Some(0.),
+                    },
+                );
+            }
             Input::Hold(on) => self.home_edit.comparing = on && self.home_edit.look.is_some(),
             Input::Close => self.preview_home_look(None),
             _ => {}

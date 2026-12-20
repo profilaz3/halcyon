@@ -5,6 +5,8 @@ use crate::layout_state::Presence;
 
 pub(super) struct Status {
     pub text: String,
+    stacked: bool,
+    ready: bool,
     action: Option<(&'static str, &'static str, Message)>,
 }
 
@@ -12,12 +14,22 @@ impl Status {
     fn new(text: impl Into<String>) -> Self {
         Self {
             text: text.into(),
+            stacked: false,
+            ready: false,
             action: None,
         }
     }
     fn action(mut self, id: &'static str, label: &'static str, message: Message) -> Self {
         self.action = Some((id, label, message));
         self
+    }
+    pub(super) fn show_in_library(&self, multiple_displays: bool) -> bool {
+        match &self.action {
+            Some(("show-all-for", _, _)) => false,
+            Some(("locate" | "arrange-here", _, _)) => multiple_displays || self.stacked,
+            Some(_) => true,
+            None => !self.text.is_empty() && !self.ready,
+        }
     }
     pub fn button(&self, widget: Widget, busy: bool) -> Element<'static, Message> {
         let Some((id, verb, message)) = &self.action else {
@@ -91,7 +103,10 @@ impl Settings {
             // Overview already has one action for the common service.
             // Individual editors still need a way to start it directly.
             if self.page == Page::Overview {
-                return Status::new("Ready to show");
+                return Status {
+                    ready: true,
+                    ..Status::new("Ready to show")
+                };
             }
             return Status::new("Widgets stopped").action(
                 "start",
@@ -214,7 +229,10 @@ impl Settings {
             Some(name) => format!("{title} on {name}"),
             None => title,
         };
-        let state = Status::new(text);
+        let state = Status {
+            stacked: group.is_some(),
+            ..Status::new(text)
+        };
         if presence == Some(Presence::DisplayUnavailable) || self.canvas_visible() {
             state
         } else if desktop_command_path().is_none() {

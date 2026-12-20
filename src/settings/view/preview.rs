@@ -105,6 +105,7 @@ impl Settings {
         card: Element<'a, Message>,
         padding: u16,
     ) -> Element<'a, Message> {
+        let light = self.config.appearance.wallpaper_light;
         let background: Element<'a, Message> = match self.home_preview() {
             Some(handle) => cosmic::widget::image(handle.clone())
                 .width(Length::Fill)
@@ -115,17 +116,15 @@ impl Settings {
             None => container(cosmic::iced::widget::space())
                 .width(Length::Fill)
                 .height(Length::Fill)
-                // Without a picture, a dusk sky: glass and tints need
-                // something colorful behind them to look like anything.
-                .class(cosmic::theme::Container::custom(|_| {
+                // Keep text legible while the selected wallpaper is loading.
+                .class(cosmic::theme::Container::custom(move |_| {
+                    let neutral = if light {
+                        Color::from_rgb8(226, 224, 218)
+                    } else {
+                        Color::from_rgb8(35, 39, 44)
+                    };
                     cosmic::iced::widget::container::Style {
-                        background: Some(Background::Gradient(
-                            cosmic::iced::gradient::Linear::new(2.4)
-                                .add_stop(0., Color::from_rgb(0.16, 0.24, 0.50))
-                                .add_stop(0.55, Color::from_rgb(0.50, 0.32, 0.60))
-                                .add_stop(1., Color::from_rgb(0.93, 0.55, 0.40))
-                                .into(),
-                        )),
+                        background: Some(Background::Color(neutral)),
                         border: Border {
                             radius: 10.into(),
                             ..Default::default()

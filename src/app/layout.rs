@@ -313,6 +313,7 @@ impl Cards {
     /// measure the display's usable width (the edge strip measures the
     /// height), so it is a strip a pixel tall.
     pub(super) fn layout_probe(&self, id: window::Id, editing: bool) -> Task<Message> {
+        let editing = editing && !self.sharing.enabled;
         let front = editing && !self.layout_editor.aside;
         get_layer_surface(SctkLayerSurfaceSettings {
             id,
@@ -804,7 +805,7 @@ impl Cards {
     /// own swapchain buffers and renderer. Arranging doesn't count, so
     /// entering and leaving Arrange never reopens a card.
     pub(super) fn card_surface_needed(&self, widget: Widget) -> bool {
-        if self.slot_owner(widget) != widget {
+        if self.sharing.enabled || self.slot_owner(widget) != widget {
             return false;
         }
         if self.custom_layout() || widget == Widget::Glance {
@@ -1463,7 +1464,7 @@ impl Cards {
     /// Retire the input identity on every entry/exit. Deferred creation is
     /// checked against the same epoch as hotplug, so an old task cannot reopen
     /// an exclusive layer over a newer session or a different output.
-    fn replace_arrange_surface(&mut self) -> Task<Message> {
+    pub(super) fn replace_arrange_surface(&mut self) -> Task<Message> {
         let old = std::mem::replace(&mut self.ids[5], window::Id::unique());
         self.display_generation += 1;
         destroy_layer_surface(old).chain(Task::done(cosmic::Action::App(Message::ArrangeSurface(

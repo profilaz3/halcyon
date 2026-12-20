@@ -250,11 +250,10 @@ mod tests {
             }),
             ("the widget controls", |cards| cards.controls_open = true),
             ("the floating Shelf", |cards| {
-                cards.floating_shelf = Some(floating_shelf::FloatingShelf {
-                    id: window::Id::unique(),
-                    output: None,
-                    list: crate::activity_island::floating::List::new("shelf.json".into()),
-                });
+                cards.floating_shelf = Some(floating_shelf::FloatingShelf::new(
+                    None,
+                    crate::activity_island::floating::List::new("shelf.json".into()),
+                ));
             }),
             ("the layout editor", |cards| {
                 cards.layout_editor.active = true
