@@ -56,6 +56,13 @@ Independent backends on one display did not synchronize the lifetime
 of shared output objects. Keep the connection through window teardown,
 then stop and join dispatch. Report worker errors to the event loop.
 
+Let early redraws return to winit while waiting for a popup configure
+or accessibility adapter. Both events request a fresh frame. An immediate
+retry can starve the display reader and freeze the whole applet. Test by
+repeatedly opening Activity Island, choosing Activities, pressing Escape
+and clicking outside. Confirm both the initial popup and an expanded
+popup render when the first frame callback precedes the configure.
+
 Use the owned display handle for the Wayland clipboard. A layout change
 can replace every widget. Unregister each old drop target and leave the
 clipboard running. The worker must outlive the windows it serves. Reuse

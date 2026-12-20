@@ -1060,15 +1060,10 @@ where
                 window.redraw_requested = false;
 
                 if !window.state.is_ready() {
-                    if platform_specific_handler.display_closed() {
-                        continue 'next_event;
-                    }
-                    control_sender
-                        .start_send(Control::Winit(
-                            window.raw.id(),
-                            WindowEvent::RedrawRequested,
-                        ))
-                        .expect("Send redraw event");
+                    // The first popup configure and the accessibility
+                    // adapter each request a redraw. Yield to winit so it
+                    // can read the configure from the shared display.
+                    // Requeuing here keeps the control loop busy forever.
                     continue;
                 }
                 let physical_size = window.state.physical_size();
