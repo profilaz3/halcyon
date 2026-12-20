@@ -1,7 +1,7 @@
 //! Live draft of the desktop. Controls project into the same Config used by
 //! the normal look preview. Only the studio can save or apply it.
 use super::*;
-use crate::desktop_theme::{Family, Shadow};
+use crate::desktop_theme::{Family, Shadow, Surface};
 use crate::rain::GlassMode;
 use crate::settings::visual::{self, Action, Change, Dial, Tab};
 use cosmic::widget::dropdown;
@@ -243,6 +243,19 @@ impl Settings {
     }
 
     fn visual_glass(&self, c: &Config, controls: &mut Vec<Element<'static, Message>>) {
+        if c.borderless_widgets() {
+            controls.push(label(
+                "Borderless widgets use the wallpaper directly. Your glass choices are saved.",
+                13.,
+                MUTED,
+            ));
+            controls.push(
+                button::text("Show card backgrounds")
+                    .on_press(set(Change::Surface(Some(Surface::Panel))))
+                    .into(),
+            );
+            return;
+        }
         let target = self.visual.target;
         let mut widgets = vec![None];
         widgets.extend(
@@ -357,6 +370,43 @@ impl Settings {
         let selected = families.iter().position(|f| Some(*f) == a.family);
         let select_family = dropdown(labels, selected, move |i| set(Change::Family(families[i])));
         controls.push(split(label("Card style", 12., MUTED), select_family.into()));
+        let backgrounds = [
+            (None, "Auto"),
+            (Some(Surface::Panel), "Panel"),
+            (Some(Surface::Transparent), "Borderless"),
+        ];
+        let surface = segmented(
+            backgrounds
+                .map(|(value, name)| {
+                    (
+                        name.to_string(),
+                        a.surface == value,
+                        Some(set(Change::Surface(value))),
+                    )
+                })
+                .into(),
+            self.settings_accent(),
+        );
+        controls.push(
+            container(select("Background", surface))
+                .id("visual-background")
+                .into(),
+        );
+        if a.surface == Some(Surface::Transparent) {
+            let contrast = toggler(a.contrast_assist)
+                .on_toggle(|enabled| set(Change::ContrastAssist(enabled)));
+            controls.push(
+                container(split(label("Easier to read", 13., MUTED), contrast.into()))
+                    .id("visual-borderless-contrast")
+                    .into(),
+            );
+            controls.push(label(if a.contrast_assist {
+                "Easier to read adds a backing behind the text. Turn it off to see the wallpaper through your widgets."
+            } else {
+                "Widgets sit directly on the wallpaper. Choose Panel to restore your saved backgrounds and glass."
+            }, 12., MUTED));
+            return;
+        }
         for (d, title, v) in [
             (Dial::Tint, "Wallpaper tint", a.widget_tint),
             (Dial::Opacity, "Opacity", a.opacity),

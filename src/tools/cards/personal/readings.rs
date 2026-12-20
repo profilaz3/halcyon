@@ -89,7 +89,7 @@ impl Pane<'_> {
             return self.message(w, "No local disks available.", None);
         };
         let title = press(
-            line(&volume.name, 17., p.foreground),
+            card_title(&volume.name, p),
             Some(Action::Inspect(volume.root.clone())),
             "Open this disk",
         );
@@ -105,8 +105,8 @@ impl Pane<'_> {
                 false,
             ));
         }
-        let ring = (self.h - 72.).clamp(54., 96.).min(self.w * 0.31);
-        let main = if self.w < 282. { 21. } else { 25. };
+        let ring = (self.h - 70.).clamp(54., 122.).min(self.w * 0.345);
+        let main = ((self.w - ring - 12.) / 7.6).clamp(19., 31.);
         let amount = (volume.total.saturating_sub(volume.free), volume.total);
         let secondary = if self.config.storage.show_used {
             format!("{} of {} used", bytes(amount.0), bytes(amount.1))
@@ -133,7 +133,7 @@ impl Pane<'_> {
                     "storage-scan",
                 ),
                 fill(),
-                tool(
+                quiet_tool(
                     "folder-open-symbolic",
                     "Open this disk",
                     Action::Inspect(volume.root.clone()),
@@ -171,20 +171,20 @@ impl Pane<'_> {
         let top = across(
             vec![
                 graphs::network(p.accent),
-                wide(line(&sample.link.name, 16., p.foreground)),
+                wide(card_title(&sample.link.name, p)),
                 line(sample.quality.clone().unwrap_or_default(), 12., p.muted),
             ],
             7,
         );
         let rates = traffic.points.back().copied().flatten();
-        let figure = |i: usize, arrow: &str, color: Color| {
+        let figure = |i: usize, arrow, color: Color| {
             let value = rates
                 .map(|r| format!("{}/s", bytes(r.per_second[i].max(0.) as u64)))
                 .unwrap_or_else(|| "—".into());
             wide(across(
                 vec![
-                    line(arrow, 17., color),
-                    line(value, if self.w > 285. { 18. } else { 15. }, p.foreground),
+                    ink_icon(arrow, 17, color),
+                    wide(line(value, (self.w / 15.5).clamp(15., 23.), p.foreground)),
                 ],
                 4,
             ))
@@ -193,8 +193,8 @@ impl Pane<'_> {
             top,
             across(
                 vec![
-                    figure(0, "↓", p.accent),
-                    figure(1, "↑", graphs::upload_color(p)),
+                    figure(0, "go-down-symbolic", p.accent),
+                    figure(1, "go-up-symbolic", graphs::upload_color(p)),
                 ],
                 12,
             ),
@@ -253,7 +253,7 @@ impl Pane<'_> {
             line("Updating…", 12., p.muted)
         } else {
             identified(
-                tool(
+                quiet_tool(
                     "view-refresh-symbolic",
                     "Refresh GitHub",
                     Action::GitRefresh,
@@ -262,11 +262,15 @@ impl Pane<'_> {
                 "github-refresh",
             )
         };
+        let resting = across(
+            vec![graphs::branch(p.accent), wide(card_title(&repo.name, p))],
+            8,
+        );
         let head = across(
             vec![
                 graphs::branch(p.accent),
                 wide(press(
-                    line(&repo.name, 16., p.foreground),
+                    card_title(&repo.name, p),
                     Some(open("")),
                     "Open repository",
                 )),
@@ -274,6 +278,11 @@ impl Pane<'_> {
             ],
             6,
         );
+        let head = if hub.refreshing {
+            head
+        } else {
+            reveal(container(resting).center_y(28.).into(), head)
+        };
         let Some(snapshot) = hub
             .snapshot
             .as_ref()
@@ -331,7 +340,7 @@ impl Pane<'_> {
                 vec![
                     line(
                         format!("{total} in 6 weeks"),
-                        if concise { 15. } else { 19. },
+                        if concise { 15. } else { 20. },
                         p.foreground,
                     ),
                     line(title, 12., p.muted),

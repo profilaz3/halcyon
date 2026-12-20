@@ -126,6 +126,10 @@ where
         self.cursor_position = Some(physical);
     }
 
+    pub(crate) fn clear_cursor_pos(&mut self) {
+        self.cursor_position = None;
+    }
+
     /// Returns the current cursor position of the [`State`].
     pub fn cursor(&self) -> mouse::Cursor {
         self.cursor_position
@@ -210,7 +214,7 @@ where
                 kind: PointerKind::Mouse,
                 ..
             } => {
-                self.cursor_position = None;
+                self.clear_cursor_pos();
             }
             WindowEvent::ModifiersChanged(new_modifiers) => {
                 self.modifiers = new_modifiers.state();

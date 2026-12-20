@@ -317,9 +317,7 @@ impl Presentation {
             }
             rows.push(
                 row::with_children(vec![
-                    container(self.label(day.icon, 22., p.accent))
-                        .width(32.)
-                        .into(),
+                    container(self.forecast_icon(day, 25.)).width(32.).into(),
                     column::with_children(about)
                         .spacing(2)
                         .width(Length::Fill)
@@ -341,6 +339,11 @@ impl Presentation {
         crate::widget_presentation::metrics(Widget::Weather)
     }
 
+    fn forecast_icon(&self, day: &Forecast, size: f32) -> Element<'static, Message> {
+        day.code
+            .and_then(|code| symbol::view(code, true, self.palette, size, size))
+            .unwrap_or_else(|| self.label(day.icon, size, self.palette.accent))
+    }
     fn label(
         &self,
         value: impl Into<String>,
@@ -522,28 +525,26 @@ impl Presentation {
                 ])
                 .spacing(2);
                 let temp_size = if wide { 52. } else { 44. };
-                let image = crate::widget_style::finish()
-                    .and_then(|finish| {
-                        // Reserve real advances for the adjacent text, including a minus sign
-                        // and the widest condition. Never squeeze a reading for decoration.
-                        let available = size[0] - 2. * f32::from(crate::widget_style::PADDING);
-                        let budget =
-                            if wide {
-                                (available - 18.) * 0.4 - 8.
-                            } else {
-                                let needed = super::clock::measure(
-                                    summary,
-                                    crate::widget_style::SECONDARY,
-                                    self.font,
-                                )
-                                .max(super::clock::measure(description, 14., self.font));
-                                available - needed - 20.
-                            };
-                        let width =
-                            budget - super::clock::measure(temperature, temp_size, self.font);
-                        symbol::view(*code, *day, finish, p, width, if wide { 64. } else { 54. })
-                    })
-                    .unwrap_or_else(|| self.label(*icon, if wide { 40. } else { 32. }, p.accent));
+                // Leave space for a minus sign and the longest description.
+                // A narrow slot is better spent on a readable temperature.
+                let available = size[0] - 2. * f32::from(crate::widget_style::PADDING);
+                let budget = if wide {
+                    (available - 18.) * 0.4
+                } else {
+                    let needed =
+                        super::clock::measure(summary, crate::widget_style::SECONDARY, self.font)
+                            .max(super::clock::measure(description, 14., self.font));
+                    available - needed - 12.
+                };
+                let width = budget - super::clock::measure(temperature, temp_size, self.font) - 8.;
+                let image = symbol::view(*code, *day, p, width, if wide { 64. } else { 54. })
+                    .unwrap_or_else(|| {
+                        self.label(
+                            *icon,
+                            width.clamp(12., if wide { 40. } else { 32. }),
+                            p.accent,
+                        )
+                    });
                 let reading = row::with_children(vec![
                     image,
                     self.label(temperature.clone(), temp_size, p.foreground),
@@ -611,18 +612,7 @@ impl Presentation {
                         .map(|day| {
                             let mut lines = vec![
                                 row::with_children(vec![
-                                    day.code
-                                        .and_then(|code| {
-                                            symbol::view(
-                                                code,
-                                                true,
-                                                crate::widget_style::finish()?,
-                                                p,
-                                                17.,
-                                                17.,
-                                            )
-                                        })
-                                        .unwrap_or_else(|| self.label(day.icon, 16., p.accent)),
+                                    self.forecast_icon(day, 18.),
                                     self.label(
                                         day.title.clone(),
                                         crate::widget_style::SECONDARY,
@@ -753,9 +743,7 @@ impl Presentation {
             }
             rows.push(
                 row::with_children(vec![
-                    container(self.label(day.icon, 21., p.accent))
-                        .width(25)
-                        .into(),
+                    container(self.forecast_icon(day, 23.)).width(25).into(),
                     name.width(Length::FillPortion(1)).into(),
                     values.into(),
                 ])

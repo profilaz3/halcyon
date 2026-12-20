@@ -69,7 +69,7 @@ impl Settings {
                 ]));
             }
             Widget::Scratchpad => rows.push(label(
-                "Drop a note, web link or picture here, or choose Paste on the desktop. Click an item to copy it. Keeps the last ten items in memory until you disable the widget or exit Halcyon.",
+                "Drop text, links or pictures on the widget, or choose Paste. Click an item to copy it. Hover or use Tab to edit a single-line note or remove an item. Disabling Scratchpad or exiting Halcyon clears all ten slots.",
                 13., MUTED,
             )),
             Widget::Clipboard => {
@@ -100,7 +100,7 @@ impl Settings {
                 "Count from the day you set the event. Dates follow your local time zone."
             }
             Widget::QuickLaunch => {
-                "Show a name below each shortcut. Hover over an icon to see its name."
+                "Show names below icons when there’s room. On the desktop, drag shortcuts to reorder them or use Alt and the arrow keys."
             }
             Widget::Scratchpad => {
                 "Show text and thumbnails on the desktop. Turn off to show only item types. Scratchpad never listens for new copies."

@@ -1,6 +1,6 @@
 //! The Devices card: a ring per connected device with its icon inside and
 //! the battery underneath, in the card's own palette.
-use super::{card_title, frame, label, mix};
+use super::{card_title, frame_inset, label, mix};
 use crate::config::{Config, Palette};
 use crate::devices::Device;
 use crate::drawer::Widget;
@@ -312,7 +312,7 @@ fn tile<'a, M: 'a>(device: &Device, p: Palette, g: Grid) -> Element<'a, M> {
     let tone = tone(device, p.accent);
     let ring = Ring {
         size: g.ring,
-        stroke: (g.ring / 11.).clamp(4., 8.),
+        stroke: (g.ring / 12.).clamp(3.5, 7.),
         fraction: device.battery.map_or(0., |b| f32::from(b) / 100.),
         color: tone,
         track: mix(p.accent, p.background, 0.16),
@@ -444,7 +444,16 @@ pub(crate) fn designed<'a, M: Clone + 'a>(
             })
             .sum()
     });
-    let g = grid(list, width, height - extra, config.devices.hide_names);
+    // At the minimum height a single tenth of a pixel used to collapse
+    // a whole battery row to the one-device fallback. Give the row real
+    // clearance without changing the insets of user-designed layouts.
+    let vertical = if design.is_none() && height <= 166. {
+        13
+    } else {
+        super::PADDING
+    };
+    let room = height - extra + 2. * f32::from(super::PADDING - vertical);
+    let g = grid(list, width, room, config.devices.hide_names);
     let shown = list.len().min(g.shown);
     let mut header: Vec<Element<'a, M>> = vec![
         container(card_title("Devices", p))
@@ -469,6 +478,9 @@ pub(crate) fn designed<'a, M: Clone + 'a>(
                 p.muted,
             ),
         });
+    }
+    if !list.is_empty() && list.len() == shown {
+        header.push(label(format!("{shown} connected"), 12., p.muted));
     }
     let body: Element<'a, M> = if list.is_empty() {
         container(
@@ -541,7 +553,7 @@ pub(crate) fn designed<'a, M: Clone + 'a>(
         .into();
     match design {
         Some(r) => super::recipe::surface(content, config, r, p, [width, height]),
-        None => frame(content, config, height),
+        None => frame_inset(content, config, height, None, [vertical, super::PADDING]),
     }
 }
 

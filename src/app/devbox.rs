@@ -167,7 +167,7 @@ pub(super) fn view<'a>(
                 metric_section(
                     spread(
                         metric_name(section, "Disk", p),
-                        metric_text(summary, 12., p.foreground),
+                        metric_text(summary, 13., p.foreground),
                     ),
                     indicator(section, bar_indicator),
                 )
@@ -339,7 +339,7 @@ pub(super) fn view<'a>(
         .align_y(Alignment::Center)
         .into(),
     );
-    if finish.is_some() && extra > 0. && rows.len() > 1 {
+    if extra > 0. && rows.len() > 1 {
         let gap = SECTION_GAP + (extra / (rows.len() - 1) as f32).min(19.);
         return card_frame(
             column::with_children(rows)
@@ -368,7 +368,7 @@ fn reading<'a>(
     if let Some(detail) = detail {
         values.push(metric_text(detail, 11., p.muted));
     }
-    values.push(metric_text(main, 12., color));
+    values.push(metric_text(main, 13., color));
     row::with_children(values)
         .spacing(8)
         .align_y(Alignment::Center)
@@ -530,7 +530,7 @@ fn gpu_title(index: usize, count: usize) -> String {
 fn metric_text<'a>(value: impl Into<String>, size: f32, color: Color) -> Element<'a, Message> {
     text::body(value.into())
         .size(size)
-        .line_height(1.25)
+        .line_height(1.2)
         .font(crate::widget_style::font())
         .class(cosmic::theme::Text::Color(color))
         .into()
@@ -559,7 +559,7 @@ fn metric_name<'a>(
                 .size(16)
                 .class(cosmic::theme::Svg::custom(move |_| {
                     cosmic::iced::widget::svg::Style {
-                        color: Some(p.muted),
+                        color: Some(p.accent),
                     }
                 })),
         )
@@ -568,9 +568,9 @@ fn metric_name<'a>(
         .align_x(Alignment::Center)
         .align_y(Alignment::Center)
         .into(),
-        metric_text(title, 12., p.muted),
+        metric_text(title, 13., p.foreground),
     ])
-    .spacing(6)
+    .spacing(8)
     .align_y(Alignment::Center)
     .into()
 }

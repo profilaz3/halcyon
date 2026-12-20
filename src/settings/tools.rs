@@ -872,7 +872,7 @@ impl ToolsEditor {
             | Action::MarketsRefresh | Action::MarketRange(_)
             | Action::MessagesOpen
             // The preview shows the first page.
-            | Action::NotePage(_) => Task::none(),
+            | Action::NotePage(_) | Action::TilePage(_) => Task::none(),
         }
     }
 }

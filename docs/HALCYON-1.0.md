@@ -5,7 +5,7 @@ after an update or a change of monitor. The other test is daily use. Can
 someone glance at an activity, act on it and get back to work without
 losing their place?
 
-**19 December.** Items 01–13 passed local review. Items 15–23 passed
+**20 December.** Items 01 through 13 passed local review. Items 15 through 24 passed
 [focused local checks](#next-desktop-work-19-december) in the development
 build. The [earlier package checks](#development-package-check-19-december)
 predate those additions. Check the [release decision](#release-decision)
@@ -64,12 +64,31 @@ widgets or require anyone to install a Halcyon integration for progress.
 | 21 | **Visual editor**. Preview the actual arrangement, adjust card appearance, compare with the original and save or discard deliberately. Keep individual overrides and reusable looks. | Local checks passed |
 | 22 | **Activity Island**. Act on completed downloads and screenshots, work with files in Shelf, join and manage calls, and expand music with artwork, progress and local lyrics. Preserve privacy and the original files. | Local checks passed |
 | 23 | **Motion**. Coordinate transitions across widgets, Settings and Islands. Use bounded curves, continuous reversals and immediate input. Avoid springs and overshoot. Respect reduced motion. | Local checks passed |
+| 24 | **Responsive widgets**. Give all 24 widgets readable layouts at small and large sizes. Let people reorder shortcuts and edit notes directly, reveal actions on demand and choose borderless backgrounds without losing their saved look. | Local checks passed |
 
 <details>
 <summary>Feature decisions, test evidence and space recovered</summary>
 
 ## Decisions and evidence
 
+- **24, desktop widgets, 20 December.** [Design decisions](adr/0035-widget-presentation.md)
+  and [controls](WIDGETS.md#work-directly-on-the-desktop). A 365 × 66 Quick
+  Launch fits eight icons. Drag between visible slots or use Alt and an
+  arrow key. Scratchpad at 266 × 94 shows one entry with paging. Edit a
+  visible single line of up to 2,000 characters. Longer clips, multiline
+  text and images remain available to copy. The first touch reveals
+  controls before they can remove an entry. In the visual editor, try
+  Cards → Background → Borderless. Panel restores saved glass finishes.
+  All 181 focused tests passed, including simulated touch, private
+  previews, saving a look, applying it and undoing it. Inspected native
+  previews of 24 widgets in seven sizes and styles. Rechecked three
+  editor and preview cases using software Vulkan. Seven isolated COSMIC
+  runs of the optimized build covered light, dark, compact and borderless
+  layouts, drag cancellation, keyboard moves, copying, editing and undo.
+  Verified the desktop and Island after installing locally. Layout,
+  design and COSMIC wallpaper files were unchanged. Removed 8.4 GiB
+  of temporary builds and superseded test captures. Free space went
+  from 19.9 GiB before this work to 25.7 GiB after cleanup.
 - **20 and 21, Settings backdrops, 19 December.** When COSMIC uses its
   default nebula or another Pop!_OS picture, show Focus or Paper behind
   Settings examples to suit the wallpaper contrast. Keep personal pictures

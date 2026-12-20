@@ -59,6 +59,8 @@ pub enum Change {
     Shadow(Option<Shadow>),
     Font(bool, Option<String>),
     Family(Family),
+    Surface(Option<crate::desktop_theme::Surface>),
+    ContrastAssist(bool),
     Match([u8; 3], bool),
     Accent([u8; 3]),
 }
@@ -157,6 +159,36 @@ impl Change {
                 let next = mode.map(|mode| glass(c, *target).unwrap_or_default().preset(mode));
                 set_glass(c, *target, next);
                 set("/rain", json!(c.rain));
+            }
+            Self::Surface(choice) => {
+                let a = &mut c.appearance;
+                // Legacy palettes do not have a surface role. Keep their colors
+                // and saved geometry when opting into a surface for the first time.
+                if choice.is_some() && a.family.is_none() {
+                    a.family = Some(if a.wallpaper_light {
+                        Family::Paper
+                    } else {
+                        Family::Soft
+                    });
+                    set("/appearance/family", json!(a.family));
+                }
+                a.surface = *choice;
+                let key = "/appearance/surface";
+                let bit = crate::desktop::actions::override_for_widget(key);
+                if choice.is_some() {
+                    a.overrides |= bit;
+                } else {
+                    a.overrides &= !bit;
+                }
+                set(key, json!(choice));
+                set("/appearance/overrides", json!(a.overrides));
+            }
+            Self::ContrastAssist(enabled) => {
+                let key = "/appearance/contrast_assist";
+                c.appearance.contrast_assist = *enabled;
+                c.appearance.overrides |= crate::desktop::actions::override_for_widget(key);
+                set(key, json!(enabled));
+                set("/appearance/overrides", json!(c.appearance.overrides));
             }
             Self::Shadow(choice) => {
                 c.appearance.widget_shadow = *choice;

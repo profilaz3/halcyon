@@ -38,6 +38,15 @@ impl Clip {
             _ => false,
         }
     }
+    /// A single-line editor cannot safely round-trip arbitrary clipboard content.
+    pub fn editable_note(&self) -> Option<&str> {
+        match self {
+            Self::Text(text) if text.chars().count() <= 2000 && !text.contains(['\n', '\r']) => {
+                Some(text)
+            }
+            _ => None,
+        }
+    }
     pub fn label(&self) -> String {
         match self {
             Self::Text(s) => s

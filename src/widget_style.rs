@@ -7,7 +7,7 @@ pub mod resolver;
 pub(crate) mod transition;
 
 pub const PADDING: u16 = 18;
-pub const TITLE: f32 = 18.;
+pub const TITLE: f32 = 16.;
 pub const SECONDARY: f32 = 12.;
 pub const META: f32 = 10.;
 /// Font families chosen in Settings › Widget style, over the theme's.
@@ -117,7 +117,12 @@ pub fn for_glass_preview(glass: Option<crate::rain::Glass>) -> CardScope {
     CardScope(CARD.replace(Some(CardFinish::Preview(glass))))
 }
 pub fn selected_glass(config: &crate::config::Config) -> Option<crate::rain::Glass> {
-    if let Some(glass) = transition::glass() { return glass; }
+    if config.borderless_widgets() {
+        return None;
+    }
+    if let Some(glass) = transition::glass() {
+        return glass;
+    }
     let widget = match CARD.get() {
         Some(CardFinish::Preview(glass)) => return glass,
         Some(CardFinish::Widget(widget)) => Some(widget),
@@ -256,7 +261,8 @@ pub fn rounded_rects(
 }
 /// Room every widget surface keeps around its card for the style's shadow.
 pub fn shadow_margin(config: &crate::config::Config) -> f32 {
-    if (selected_glass(config).is_some() && !config.appearance.contrast_assist)
+    if config.borderless_widgets()
+        || (selected_glass(config).is_some() && !config.appearance.contrast_assist)
         || config.theme_roles().is_some_and(|r| r.dark_glass.is_some())
     {
         return 0.;
@@ -319,11 +325,10 @@ pub fn label_font(size: f32) -> Font {
             weight: Weight::Bold,
             ..body
         },
-        Some(_) => Font {
+        _ => Font {
             weight: Weight::Semibold,
             ..body
         },
-        None => body,
     }
 }
 pub fn clock_font() -> Font {
@@ -618,6 +623,31 @@ pub fn readable(mut p: Palette) -> Palette {
 mod tests {
     use super::*;
     #[test]
+    fn explicit_borderless_background_removes_the_veil_and_preserves_style_choices() {
+        use crate::desktop_theme::{Family, Shadow, Surface};
+        let mut config = crate::config::Config::default();
+        config.appearance.family = Some(Family::Air);
+        config.appearance.widget_shadow = Some(Shadow::Glow);
+        {
+            let _scope = scope(&config);
+            assert!(paint(config.palette()).is_some());
+        }
+        config.appearance.surface = Some(Surface::Transparent);
+        for family in Family::ALL {
+            config.appearance.family = Some(family);
+            let _scope = scope(&config);
+            assert!(config.borderless_widgets(), "{family:?}");
+            assert_eq!(config.palette().background.a, 0.);
+            assert!(paint(config.palette()).is_none(), "{family:?}");
+            assert_eq!(shadow_margin(&config), 0.);
+            assert_eq!(config.appearance.widget_shadow, Some(Shadow::Glow));
+        }
+        config.appearance.surface = Some(Surface::Panel);
+        assert!(!config.borderless_widgets());
+        assert!(shadow_margin(&config) > 0.);
+    }
+
+    #[test]
     fn assisted_text_is_readable_over_bright_dark_and_colored_wallpapers() {
         for name in Palette::CHOICES.map(|(name, _)| name) {
             let mut p = Palette::named(name);
@@ -781,7 +811,10 @@ pub(crate) fn finish() -> Option<crate::desktop_theme::Finish> {
 
 fn paint(p: Palette) -> Option<crate::materials::wallpaper::Frame> {
     let mut finish = finish()?;
-    if p.background.a == 0. && finish.family != crate::desktop_theme::Family::Air {
+    if p.background.a == 0.
+        && (finish.family != crate::desktop_theme::Family::Air
+            || CONTEXT.get().is_some_and(|roles| roles.borderless))
+    {
         return None;
     }
     finish.radius = radius(finish.radius as u16);

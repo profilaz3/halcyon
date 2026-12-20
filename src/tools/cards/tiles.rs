@@ -1,11 +1,11 @@
 //! The Data tiles card: each tile's label, its value as text, a bar, a dial
 //! or a line, and a word when the value may be old or couldn't be read.
-use super::{card_title, fill, frame, label, light, line, mix, track, warning};
+use super::{Action, card_title, chip, fill, frame_inset, label, line, mix, press, track, warning};
 use crate::config::{Config, Palette};
 use crate::tiles::{Reading, Show, State, Tile};
 use cosmic::Element;
 use cosmic::iced::{Alignment, Color, Length, Point, Radians, Rectangle, mouse, widget::canvas};
-use cosmic::widget::{button, column, container, row};
+use cosmic::widget::{column, container, icon, row};
 use std::time::{Duration, SystemTime};
 
 const TITLE: f32 = 26.;
@@ -182,13 +182,14 @@ fn value_line<'a, M: 'a>(tile: &Tile, reading: Option<&Reading>, p: Palette) -> 
     };
     match (&reading.value, &reading.problem) {
         (Some(value), _) => {
-            let mut parts = vec![light(value.text(), 20., p.foreground)];
+            let size = if value.number().is_some() { 20. } else { 17. };
+            let mut parts = vec![line(value.text(), size, p.foreground)];
             if !tile.unit.is_empty() {
                 parts.push(label(tile.unit.clone(), 13., p.muted));
             }
             row::with_children(parts)
                 .spacing(4)
-                .align_y(Alignment::End)
+                .align_y(Alignment::Center)
                 .height(Length::Fixed(26.))
                 .into()
         }
@@ -209,6 +210,7 @@ fn tile_view<'a, M: 'a>(
     p: Palette,
     now: SystemTime,
     show_updated: bool,
+    available: f32,
 ) -> Element<'a, M> {
     let mut top = vec![
         container(line(tile.label.clone(), 13., p.muted))
@@ -253,16 +255,18 @@ fn tile_view<'a, M: 'a>(
         .align_y(Alignment::Center)
         .height(Length::Fixed(GAUGE))
         .into(),
+        Show::Graph if available < TWO_LINES + 14. => lines.into(),
         Show::Graph => {
+            let plot_height = (available - TWO_LINES - 4.).min(GRAPH + 20.);
             let graph: Element<'a, M> = match reading {
                 Some(r) => canvas::Canvas::new(Line {
                     values: &r.history,
                     color: accent,
                 })
                 .width(Length::Fill)
-                .height(Length::Fixed(GRAPH))
+                .height(Length::Fixed(plot_height))
                 .into(),
-                None => container(fill()).height(Length::Fixed(GRAPH)).into(),
+                None => container(fill()).height(Length::Fixed(plot_height)).into(),
             };
             column::with_children(vec![lines.into(), graph])
                 .spacing(4)
@@ -280,43 +284,210 @@ pub fn tiles<'a, M: Clone + 'static>(
     size: Option<[f32; 2]>,
     add: Option<M>,
 ) -> Element<'a, M> {
+    tiles_at(state, tiles, config, size, add, 0, None)
+}
+
+/// Page boundaries are computed from the actual row heights. Keep the first
+/// visible reading on screen when the card is resized or changes column count.
+pub(crate) fn tiles_at<'a, M: Clone + 'static>(
+    state: &'a State,
+    tiles: &'a [Tile],
+    config: &Config,
+    size: Option<[f32; 2]>,
+    add: Option<M>,
+    first: usize,
+    on: Option<fn(Action) -> M>,
+) -> Element<'a, M> {
     let _scope = crate::widget_style::scope(config);
     let p = config.palette();
-    let [_, height] = size.unwrap_or_else(|| self::size(tiles));
-    let mut body = vec![
+    let [width, height] = size.unwrap_or_else(|| self::size(tiles));
+    let compact = height < 154.;
+    let inset = if compact {
+        [10, 14]
+    } else {
+        [super::PADDING; 2]
+    };
+    let gap = if compact { 4. } else { TITLE_GAP };
+    let header_h = if compact { 22. } else { TITLE };
+    let columns = if width >= 528. && tiles.len() > 1 {
+        2
+    } else {
+        1
+    };
+    let available = (height - f32::from(inset[0]) * 2. - header_h - gap).max(1.);
+    let row_h = |chunk: &[Tile]| {
+        chunk
+            .iter()
+            .map(|t| self::height(t.show).min(available))
+            .fold(0., f32::max)
+    };
+    let mut pages = vec![(0, 0.)];
+    for (r, chunk) in tiles.chunks(columns).enumerate() {
+        let h = row_h(chunk);
+        let (_, used) = pages.last_mut().unwrap();
+        if *used == 0. {
+            *used = h;
+        } else if *used + TILE_GAP + h > available + 0.5 {
+            pages.push((r * columns, h));
+        } else {
+            *used += TILE_GAP + h;
+        }
+    }
+    let page = pages
+        .partition_point(|(start, _)| *start <= first)
+        .saturating_sub(1);
+    let (start, needed) = pages[page];
+    let end = pages
+        .get(page + 1)
+        .map_or(tiles.len(), |(offset, _)| *offset);
+    let mut head = vec![
         container(card_title("Data tiles", p))
-            .height(Length::Fixed(TITLE))
+            .width(Length::Fill)
+            .into(),
+    ];
+    if pages.len() > 1 {
+        let next = if end == tiles.len() { 0 } else { end };
+        let counter = row::with_children(vec![
+            line(format!("{}/{}", page + 1, pages.len()), 12., p.muted),
+            icon::from_name("go-next-symbolic").size(14).icon().into(),
+        ])
+        .align_y(Alignment::Center)
+        .spacing(5);
+        let counter = container(counter).padding([0, 6]).center_y(header_h).into();
+        head.push(
+            container(press(
+                counter,
+                on.map(|on| on(Action::TilePage(next))),
+                "Next readings",
+            ))
+            .id("tiles-next")
+            .into(),
+        );
+    } else if tiles.len() > 1 {
+        head.push(line(format!("{} readings", tiles.len()), 12., p.muted));
+    }
+    let mut body = vec![
+        row::with_children(head)
+            .height(header_h)
+            .align_y(Alignment::Center)
             .into(),
     ];
     if tiles.is_empty() {
-        body.push(label(
-            "Show numbers and words from JSON files and web addresses.",
-            13.,
-            p.muted,
-        ));
+        body.push(line("Track a reading from JSON or a URL.", 13., p.muted));
         body.push(match add {
-            Some(add) => button::standard("Add a tile").on_press(add).into(),
+            Some(message) => chip(None, "Add a tile", Some(message), p, true),
             None => line("Add tiles in Settings › Data tiles.", 13., p.muted),
         });
-        return frame(
-            column::with_children(body).spacing(TITLE_GAP).into(),
-            config,
-            height,
+    } else {
+        let current = state.tiles.as_slice() == tiles;
+        let now = SystemTime::now();
+        let rows = (end - start).div_ceil(columns);
+        let extra = ((available - needed) / rows as f32).clamp(0., 28.);
+        let list = tiles[start..end]
+            .chunks(columns)
+            .enumerate()
+            .map(|(r, chunk)| {
+                let mut cells = Vec::new();
+                let h = row_h(chunk) + extra;
+                for (c, tile) in chunk.iter().enumerate() {
+                    let index = start + r * columns + c;
+                    let reading = current.then(|| state.reading(index)).flatten();
+                    cells.push(
+                        container(tile_view(
+                            tile,
+                            reading,
+                            p,
+                            now,
+                            config.tiles.show_updated,
+                            h,
+                        ))
+                        .width(Length::Fill)
+                        .center_y(h)
+                        .into(),
+                    );
+                }
+                if chunk.len() < columns {
+                    cells.push(fill());
+                }
+                row::with_children(cells)
+                    .spacing(18)
+                    .width(Length::Fill)
+                    .into()
+            });
+        body.push(
+            column::with_children(list)
+                .spacing(TILE_GAP)
+                .width(Length::Fill)
+                .into(),
         );
     }
-    // The readings belong to the tiles they were read for; a tile edited a
-    // moment ago shows Reading… until its file has been read.
-    let current = state.tiles.as_slice() == tiles;
-    let now = SystemTime::now();
-    let list: Vec<Element<'a, M>> = tiles
-        .iter()
-        .enumerate()
-        .map(|(i, tile)| tile_view(tile, current.then(|| state.reading(i)).flatten(), p, now, config.tiles.show_updated))
-        .collect();
-    body.push(column::with_children(list).spacing(TILE_GAP).into());
-    frame(
-        column::with_children(body).spacing(TITLE_GAP).into(),
+    frame_inset(
+        column::with_children(body).spacing(gap).into(),
         config,
         height,
+        None,
+        inset,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::native_test::Native;
+    use cosmic::iced::{Event, Size};
+    #[test]
+    fn data_tiles_keep_whole_readings_and_cycle_at_small_heights() {
+        let (tiles, state) = crate::tiles::sample();
+        let config = Config::default();
+        for size in [[240., 110.], [340., 204.], [540., 175.]] {
+            let mut ui = Native::new(Size::new(size[0], size[1]));
+            let mut first = 0;
+            let mut seen = vec![];
+            for _ in 0..=tiles.len() {
+                let render = || {
+                    tiles_at(
+                        &state,
+                        &tiles,
+                        &config,
+                        Some(size),
+                        None,
+                        first,
+                        Some(std::convert::identity),
+                    )
+                };
+                let layout = ui.placed_text(render());
+                for (word, rect) in layout {
+                    assert!(
+                        rect.y >= 0. && rect.y + rect.height <= size[1] + 0.5,
+                        "{word} {rect:?} at {size:?}"
+                    );
+                    if tiles.iter().any(|t| t.label == word) {
+                        seen.push(word);
+                    }
+                }
+                let Some(next) = ui.try_bounds(render(), "tiles-next") else {
+                    break;
+                };
+                let mut clicks = vec![];
+                for event in [
+                    mouse::Event::ButtonPressed(mouse::Button::Left),
+                    mouse::Event::ButtonReleased(mouse::Button::Left),
+                ] {
+                    clicks.extend(ui.event(render(), Event::Mouse(event), next.center()).0);
+                }
+                let [Action::TilePage(offset)] = clicks.as_slice() else {
+                    panic!("missing next action")
+                };
+                first = *offset;
+                if first == 0 {
+                    break;
+                }
+            }
+            assert_eq!(first, 0);
+            assert_eq!(
+                seen,
+                tiles.iter().map(|t| t.label.clone()).collect::<Vec<_>>()
+            );
+        }
+    }
 }

@@ -32,7 +32,7 @@ pub(super) fn metrics(face: ClockFace) -> Metrics {
     match face {
         ClockFace::Stacked => Metrics {
             em: 2. * STACK_LINE,
-            date: 20. / 104.,
+            date: 22. / 104.,
             requested: 1.,
         },
         ClockFace::Words => Metrics {
@@ -47,7 +47,7 @@ pub(super) fn metrics(face: ClockFace) -> Metrics {
         },
         _ => Metrics {
             em: 1.05,
-            date: 20. / 104.,
+            date: 22. / 104.,
             requested: 1.,
         },
     }

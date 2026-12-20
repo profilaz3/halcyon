@@ -36,6 +36,7 @@ mod system_theme;
 #[cfg(test)]
 mod test_env;
 mod tiles;
+mod tip;
 mod tools;
 mod transition;
 mod upgrade;

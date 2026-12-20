@@ -406,121 +406,13 @@ pub(in crate::settings) fn card_at<'a>(
         .map(|_| Message::Preview);
         return super::sample::thumbnail(preview, source, size);
     }
-    // At a glance can keep its own background under a widget style.
     debug_assert_eq!(widget, Widget::Glance);
-    let transparent = !config.glance_panel();
-    let palette = if transparent {
-        config.wallpaper_palette()
-    } else {
-        config.palette()
-    };
-    let style = &config.appearance;
-    // The style's border width and shadow, scaled to the miniature.
-    let edge = {
-        let _style = crate::widget_style::scope(config);
-        crate::widget_style::edge(Palette {
-            background: if transparent {
-                Color::TRANSPARENT
-            } else {
-                palette.background
-            },
-            ..palette
-        })
-    };
-    let background = if transparent {
-        Color::TRANSPARENT
-    } else if config.appearance.family.is_none() {
-        Color {
-            a: if style.contrast_assist {
-                palette
-                    .background
-                    .a
-                    .max(config.glance.opacity as f32 / 100.)
-            } else {
-                config.glance.opacity as f32 / 100.
-            },
-            ..palette.background
-        }
-    } else {
-        palette.background
-    };
-    let border = Color {
-        a: if transparent {
-            0.
-        } else {
-            f32::from(style.border_opacity.min(50)) / 100.
-        },
-        ..palette.accent
-    };
-    let radius = (f32::from(style.corner_radius) * scale)
-        .max(0.)
-        .min((size[1] / 3.).max(0.));
-    let temperature = format!("{:.0}°", config.weather.degrees(21.).round());
-    let temperature_line = format!("{temperature} · Partly cloudy");
-    let (title, detail) = if config.glance.show_clock {
-        (
-            "09:41",
-            if config.glance.show_weather {
-                temperature_line.as_str()
-            } else if config.glance.show_calendar {
-                "10:00 Design review"
-            } else if config.clock.show_date {
-                "Monday, 19 October"
-            } else {
-                ""
-            },
-        )
-    } else if config.glance.show_weather {
-        (temperature.as_str(), "Partly cloudy")
-    } else {
-        ("Today", "10:00 Design review")
-    };
-    let main_size = (52. * scale).clamp(4., 32.);
-    let secondary_size = (26. * scale).clamp(3.8, 14.);
-    let pad = (18. * scale).clamp(1., 12.);
-    let font = config
-        .theme_roles()
-        .map_or(cosmic::iced::Font::DEFAULT, |r| r.clock);
-    let gap = (6. * scale).max(1.);
-    let used = main_size * 1.25;
-    let available = (size[1] - pad * 2.).max(0.);
-    let mut content = vec![
-        text::body(title.to_string())
-            .size(main_size)
-            .line_height(1.25)
-            .font(font)
-            .class(cosmic::theme::Text::Color(palette.foreground))
-            .into(),
-    ];
-    if available >= used + gap + secondary_size * 1.25 {
-        content.push(line(detail.to_string(), secondary_size, palette.muted));
-    }
-    container(column::with_children(content).spacing(gap))
-        .width(size[0].max(1.))
-        .height(size[1].max(1.))
-        .padding(pad)
-        .clip(true)
-        .class(cosmic::theme::Container::custom(move |_| {
-            cosmic::iced::widget::container::Style {
-                background: Some(Background::Color(background)),
-                border: Border {
-                    color: border,
-                    width: if transparent {
-                        1.
-                    } else {
-                        (edge.0 * scale * 2.).max(1.)
-                    },
-                    radius: radius.into(),
-                },
-                shadow: cosmic::iced::Shadow {
-                    blur_radius: edge.1.blur_radius * scale,
-                    offset: edge.1.offset * scale,
-                    ..edge.1
-                },
-                ..Default::default()
-            }
-        }))
-        .into()
+    let overview = crate::app::SettingsSamples::overview_at(
+        config,
+        source,
+        now.unwrap_or_else(chrono::Local::now),
+    );
+    super::sample::thumbnail(overview.map(|_| Message::Preview), source, size)
 }
 
 /// A miniature Files window, rendered in the candidate window palette.

@@ -123,6 +123,7 @@ impl Cards {
                 s.pad.dropping = false;
                 s.pad.history.copied = None;
                 s.pad.draft = None;
+                s.pad.editing = None;
                 if value && self.interacting_tool == Some(Widget::Scratchpad) {
                     return self.leave_tool();
                 }
@@ -179,6 +180,25 @@ impl Cards {
         match action {
             Action::Pad(edit) => return self.pad_action(session, edit),
             Action::Launch(item) => return self.shortcut_action(session, item),
+            Action::MoveShortcut(from, to) => {
+                let items = &self.config.quick_launch.items;
+                if from == to || !items.contains(&from) || !items.contains(&to) {
+                    return Task::none();
+                }
+                return self.save_config_later(
+                    "Reorder shortcuts",
+                    super::config_writes::Failure::notice(
+                        "Couldn’t move the shortcut",
+                        "Check the current shortcuts and try again.",
+                        None,
+                    ),
+                    None,
+                    move || {
+                        let path = Config::path().ok_or("Configuration directory unavailable")?;
+                        crate::widgets::desk::move_shortcut_at(&path, &from, &to)
+                    },
+                );
+            }
             Action::Brief(action) => return self.brief_action(action),
             Action::Settings(w) => return self.handle_update(Message::WidgetSettings(w)),
             Action::Page(w, start) => {

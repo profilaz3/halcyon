@@ -2253,6 +2253,33 @@ fn visual_editor_edits_the_picture_and_keeps_the_desktop_until_review() {
     rest.finishes
         .set_individual(card, before.rain.finishes.individual(card));
     assert_eq!(rest, before.rain);
+    send_settings(&mut app, Message::Visual(V::Tab(Tab::Surface)));
+    native_reveal(&app, &mut native, "visual-background");
+    let borderless = Paint::Surface(Some(crate::desktop_theme::Surface::Transparent));
+    send_settings(&mut app, Message::Visual(V::Set(borderless)));
+    looks_drive(&mut app);
+    let bare = config(&app);
+    assert!(bare.borderless_widgets(), "{:?}", app.profiles.notice);
+    assert_eq!(bare.palette().background.a, 0.);
+    assert!(visual::glass(&bare, Some(card)).is_none());
+    assert_eq!(bare.rain, first.rain);
+    studio_capture(&app, &mut native, "visual-borderless", 0.);
+    native_reveal(&app, &mut native, "visual-borderless-contrast");
+    send_settings(
+        &mut app,
+        Message::Visual(V::Set(Paint::ContrastAssist(true))),
+    );
+    looks_drive(&mut app);
+    let assisted = config(&app);
+    assert!(!assisted.borderless_widgets());
+    assert!(assisted.palette().background.a > 0.);
+    assert_eq!(assisted.appearance.surface, bare.appearance.surface);
+    studio_send(&mut app, Studio::Undo);
+    assert_eq!(config(&app).appearance, bare.appearance);
+    studio_send(&mut app, Studio::Undo);
+    assert_eq!(config(&app).appearance, first.appearance);
+    assert_eq!(visual::glass(&config(&app), Some(card)), Some(own(&app)));
+    send_settings(&mut app, Message::Visual(V::Tab(Tab::Glass)));
     for value in [5, 11, 18] {
         send_settings(
             &mut app,

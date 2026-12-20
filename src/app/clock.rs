@@ -247,6 +247,7 @@ fn clock_label(
                 .size(size)
                 .line_height(1.25)
                 .font(font)
+                .wrapping(advanced_text::Wrapping::None)
                 .class(cosmic::theme::Text::Color(color))
                 .into()
         },
@@ -594,9 +595,12 @@ impl Presentation {
         } else {
             0.
         };
+        // Keep a logical pixel at either side for fractional advances
+        // rounded to physical pixels by the output scale.
+        let date_width = (width - 2.).max(1.);
         if below && !face.dial() {
-            let date_width = measure(&date, shape.date * font_size, self.style.body.value);
-            font_size *= (width / date_width.max(1.)).min(1.);
+            let advance = measure(&date, shape.date * font_size, self.style.body.value);
+            font_size *= (date_width / advance.max(1.)).min(1.);
         }
         let height_per_em = shape.em + if below { shape.date * 1.25 } else { 0. };
         let date_size = if face.dial() {
@@ -612,14 +616,17 @@ impl Presentation {
         } else {
             let room = (height - gap).max(1.);
             font_size = font_size.min(room / height_per_em);
-            // The date never draws smaller than META, so a small box gives
-            // the face what that floor leaves.
-            if below && shape.date * font_size < crate::widget_style::META {
-                font_size = font_size
-                    .min((room - crate::widget_style::META * 1.25) / shape.em)
-                    .max(1.);
+            // Reserve a readable date even on a short clock. A long weekday
+            // or large custom typeface still needs to fit the available width.
+            const CAPTION: f32 = 14.;
+            let mut caption = shape.date * font_size;
+            if below && caption < CAPTION {
+                let advance = measure(&date, CAPTION, self.style.body.value);
+                caption = (CAPTION * (date_width / advance.max(1.)).min(1.))
+                    .max(crate::widget_style::META);
+                font_size = font_size.min((room - caption * 1.25) / shape.em).max(1.);
             }
-            (shape.date * font_size).max(crate::widget_style::META)
+            caption.max(crate::widget_style::META)
         };
         Frame {
             presentation: self,

@@ -98,6 +98,9 @@ pub(crate) fn settings_calendar_preview_at(
     let header = Cards::calendar_header(config, today, &days, today, true);
     let sample = SettingsSamples::calendar_at(now);
     let count = ((height - CALENDAR_CHROME_HEIGHT).max(0.) / 34.) as usize;
+    let event_h =
+        ((height - CALENDAR_CHROME_HEIGHT) / count.min(sample.events.len()).max(1) as f32 - 4.)
+            .clamp(30., 49.);
     let events = sample
         .events
         .iter()
@@ -123,7 +126,7 @@ pub(crate) fn settings_calendar_preview_at(
                 ),
             ])
             .align_y(Alignment::Center)
-            .height(30.)
+            .height(event_h)
             .into()
         });
     let agenda = column::with_children(events)
@@ -221,13 +224,34 @@ pub(crate) fn settings_weather_reading_sized(
 /// Projects preview needs only immutable sample readings and the chosen style.
 /// The caller maps every action to Preview, so links and refresh stay inactive.
 pub(crate) fn settings_projects_preview(config: &Config) -> Element<'static, Message> {
-    static SAMPLE: OnceLock<(ProjectsData, std::collections::BTreeMap<String, bool>)> = OnceLock::new();
+    projects_sample(config, None)
+}
+
+pub(crate) fn settings_projects_preview_at(
+    config: &Config,
+    size: [f32; 2],
+) -> Element<'static, Message> {
+    let mut preview = config.clone();
+    preview
+        .widget_sizes
+        .insert(Widget::Projects.key().to_owned(), size);
+    projects_sample(&preview, Some(size[1]))
+}
+
+fn projects_sample(config: &Config, height: Option<f32>) -> Element<'static, Message> {
+    static SAMPLE: OnceLock<(ProjectsData, std::collections::BTreeMap<String, bool>)> =
+        OnceLock::new();
     let (data, expanded) = SAMPLE.get_or_init(|| {
         let projects=serde_json::from_value(serde_json::json!({"updated_at": Local::now().to_rfc3339(),"projects":[{
             "path":"/sample/atlas","name":"Atlas","title":"Atlas","repository_id":"sample-atlas",
             "group":"sample", "upstream":true, "error":false,
             "branch":"main","changed":2,"untracked":0,"conflicts":0,"ahead":0,"behind":0,
             "servers":[{"port":5173,"web":true}],"recent":0.0
+        },{
+            "path":"/sample/studio","name":"Studio","title":"Studio","repository_id":"sample-studio",
+            "group":"sample", "upstream":true, "error":false,
+            "branch":"feature/gallery","changed":0,"untracked":0,"conflicts":0,"ahead":1,"behind":0,
+            "servers":[],"recent":0.0
         }]})).expect("static project preview is valid");
         (projects, Default::default())
     });
@@ -238,7 +262,10 @@ pub(crate) fn settings_projects_preview(config: &Config) -> Element<'static, Mes
         projects_error: false,
         project_disclosures: expanded,
     };
-    view.view(view.natural_height(360.), false)
+    view.view(
+        height.unwrap_or_else(|| view.natural_height(360.)),
+        height.is_some(),
+    )
 }
 
 /// Offline examples for the calendar and overview; no workers,
@@ -451,6 +478,26 @@ impl SettingsSamples {
             .widget_sizes
             .insert("glance".into(), [320., height]);
     }
+    /// The same responsive layout as the desktop. Only synthetic data and
+    /// the requested viewport enter the miniature, even in a live studio.
+    pub(crate) fn overview_at(
+        config: &Config,
+        size: [f32; 2],
+        now: chrono::DateTime<Local>,
+    ) -> Element<'static, Message> {
+        let mut sample = Self::build(config);
+        sample.config.glance.enabled = true;
+        sample.config.widget_positions.clear();
+        sample.config.widget_sizes.insert("glance".into(), size);
+        sample.clock_at = now;
+        sample.weather = Some(weather_sample(weather::forecast_day(
+            Local::now(),
+            None,
+            config,
+        )));
+        sample.glance()
+    }
+
     fn update_overview(&mut self, config: &Config) {
         let overview = &mut self.overview;
         overview.config = config.clone();

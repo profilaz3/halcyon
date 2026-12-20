@@ -531,7 +531,7 @@ impl Cards {
         days: &[NaiveDate],
         height: f32,
         p: Palette,
-    ) -> Element<'_, Message> {
+    ) -> Element<'static, Message> {
         let today = Local::now().date_naive();
         let mut entries = Vec::new();
         for &day in days {

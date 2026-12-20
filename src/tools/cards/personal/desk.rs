@@ -30,7 +30,7 @@ impl Pane<'_> {
         let now = Local::now();
         let short = self.h < 151.;
         let date = now.format("%a, %b %-d").to_string();
-        let mut header = vec![line(date, 12., p.accent)];
+        let mut header = vec![line(date, if short { 14. } else { 12. }, p.accent)];
         if !short {
             use chrono::Timelike;
             header.push(card_title(
@@ -45,8 +45,8 @@ impl Pane<'_> {
         }
         let mut top = vec![wide(down(header, 2))];
         if let Some((temp, _, icon)) = &b.weather {
-            top.push(ink_icon(icon, if short { 19 } else { 24 }, p.accent));
-            top.push(light(temp, if short { 22. } else { 28. }, p.foreground));
+            top.push(ink_icon(icon, if short { 20 } else { 27 }, p.accent));
+            top.push(light(temp, if short { 23. } else { 32. }, p.foreground));
         } else {
             top.push(ink_icon("weather-few-clouds-symbolic", 18, p.accent));
         }
@@ -78,7 +78,8 @@ impl Pane<'_> {
             Some(Action::Brief(BriefAction::Weather)),
             "Weather",
         );
-        let mut body = vec![identified(head, "briefing-weather")];
+        let head = identified(head, "briefing-weather");
+        let mut body = vec![];
         let reminders = b.reminder.as_ref();
         let slots = (((self.h - header_height - 6.) / 26.).floor() as usize).max(1);
         let show_reminder = reminders.is_some() && (slots > 1 || !self.config.briefing.show_agenda);
@@ -159,267 +160,17 @@ impl Pane<'_> {
                 "Add a countdown",
             ));
         }
-        down(body, 8)
-    }
-
-    pub(super) fn launcher(&self) -> Card {
-        let w = Widget::QuickLaunch;
-        let p = self.p;
-        let items = &self.config.quick_launch.items;
-        if items.is_empty() {
-            return self.setup(
-                w,
-                "Pin the apps, folders and links you reach for.",
-                "Choose shortcuts",
-            );
+        // Keep the agenda's hit regions even. Let them grow with the card
+        // until the rows are as tall as a comfortable pointer target.
+        let row_height = ((self.h - header_height - 5.) / body.len().max(1) as f32).clamp(18., 42.);
+        let mut rows = vec![head];
+        if !body.is_empty() {
+            let agenda = body
+                .into_iter()
+                .map(|row| container(row).center_y(row_height).into())
+                .collect();
+            rows.push(down(agenda, 0));
         }
-        let labels = self.config.quick_launch.show_labels;
-        let cols = (self.w / if labels { 68. } else { 54. })
-            .floor()
-            .clamp(2., 8.) as usize;
-        let budget = if self.state.launch_problem.is_some() {
-            self.h - 24.
-        } else {
-            self.h
-        };
-        let rows = ((budget - 34.) / if labels { 56. } else { 42. })
-            .floor()
-            .max(1.) as usize;
-        let (range, page) = self.page(w, items.len(), cols * rows);
-        let mut actions: Vec<_> = page.into_iter().collect();
-        actions.push(identified(
-            tool(
-                "list-add-symbolic",
-                "Edit shortcuts",
-                Action::Settings(w),
-                p.accent,
-            ),
-            "quick_launch-add",
-        ));
-        let mut body = vec![self.heading("Quick Launch", actions)];
-        let h = ((budget - 33.) / range.len().div_ceil(cols) as f32 - 4.).clamp(37., 83.);
-        let size = (h - if labels { 21. } else { 8. }).clamp(20., 40.) as u16;
-        let width = (self.w / cols as f32).floor();
-        let start = range.start;
-        for (r, chunk) in items[range].chunks(cols).enumerate() {
-            let mut buttons = vec![];
-            for (i, item) in chunk.iter().enumerate() {
-                let icon = icon::from_name(item.icon().to_owned())
-                    .fallback(Some(icon::IconFallback::Names(vec![
-                        "application-x-executable".into(),
-                    ])))
-                    .size(size)
-                    .icon();
-                let mut parts = vec![icon.into()];
-                if labels {
-                    parts.push(
-                        container(line(&item.name, 12., p.foreground))
-                            .max_width(width - 6.)
-                            .clip(true)
-                            .into(),
-                    );
-                }
-                let cap = column::with_children(parts)
-                    .spacing(4)
-                    .align_x(Alignment::Center);
-                let content = container(cap).center_x(width).center_y(h).clip(true);
-                let action = cosmic::widget::button::custom(content)
-                    .name(item.name.clone())
-                    .padding(0)
-                    .class(cosmic::theme::Button::Text)
-                    .on_press(Action::Launch(item.clone()));
-                let button = if labels && item.name.chars().count() as f32 * 7. < width - 6. {
-                    action.into()
-                } else {
-                    cosmic::widget::tooltip(
-                        action,
-                        cosmic::widget::text::body(item.name.clone()),
-                        cosmic::widget::tooltip::Position::Top,
-                    )
-                    .into()
-                };
-                buttons.push(identified(
-                    button,
-                    format!("quick_launch-{}", start + r * cols + i),
-                ));
-            }
-            body.push(across(buttons, 0));
-        }
-        if let Some(error) = self.state.launch_problem {
-            body.push(line(error, 12., warning()));
-        }
-        down(body, 4)
-    }
-
-    pub(super) fn scratchpad(&self) -> Card {
-        let p = self.p;
-        let w = Widget::Scratchpad;
-        let board = &self.state.pad;
-        let clips = &board.history;
-        if clips.private {
-            return self.message(w, "Hidden while locked or in fullscreen.", None);
-        }
-        if board.dropping {
-            return self.message(w, "Drop to keep a copy here", None);
-        }
-        if let Some(draft) = &board.draft {
-            let keep = (!draft.trim().is_empty()).then_some(Action::Pad(PadEdit::Keep));
-            let input = cosmic::widget::text_input("Type a note or link", draft.clone())
-                .id("scratchpad-input".into())
-                .on_input(|text| Action::Pad(PadEdit::Write(text)))
-                .on_submit_maybe(keep.clone().map(|action| move |_| action.clone()));
-            return down(
-                vec![
-                    self.heading(
-                        "New note",
-                        vec![
-                            chip(None, "Cancel", Some(Action::Pad(PadEdit::Cancel)), p, false),
-                            identified(chip(None, "Keep", keep, p, true), "scratchpad-keep"),
-                        ],
-                    ),
-                    input.into(),
-                    line("Only kept in this session", 12., p.muted),
-                ],
-                8,
-            );
-        }
-        let new_note = || {
-            identified(
-                chip(
-                    Some("list-add-symbolic"),
-                    "Note",
-                    (!board.receiving).then_some(Action::Pad(PadEdit::New)),
-                    p,
-                    false,
-                ),
-                "scratchpad-new",
-            )
-        };
-        let paste = identified(
-            chip(
-                None,
-                if board.receiving {
-                    "Pasting…"
-                } else {
-                    "Paste"
-                },
-                (!board.receiving).then_some(Action::Pad(PadEdit::Paste)),
-                p,
-                true,
-            ),
-            "scratchpad-paste",
-        );
-        let (range, page) = self.page(
-            w,
-            clips.items.len(),
-            ((self.h - 64.) / 36.).floor().max(1.) as usize,
-        );
-        let mut actions: Vec<_> = page.into_iter().collect();
-        actions.push(paste);
-        let mut rows = vec![self.heading("Scratchpad", actions)];
-        if clips.items.is_empty() {
-            rows.push(pad());
-            rows.push(label(
-                board
-                    .problem
-                    .unwrap_or("Drop text, links or a picture here, or paste a copy."),
-                13.,
-                if board.problem.is_some() {
-                    warning()
-                } else {
-                    p.muted
-                },
-            ));
-            rows.push(pad());
-            rows.push(across(
-                vec![new_note(), wide(line("Clears on exit", 12., p.muted))],
-                10,
-            ));
-            return down(rows, 5);
-        }
-        for (index, (id, clip)) in clips.items[range.clone()].iter().enumerate() {
-            let show = self.config.scratchpad.show_preview;
-            let (icon, kind) = match clip {
-                clipboard::Clip::Png { preview, .. } if show => (
-                    cosmic::widget::image(preview.clone())
-                        .width(32.)
-                        .height(26.)
-                        .into(),
-                    "Image",
-                ),
-                clipboard::Clip::Png { .. } => {
-                    (ink_icon("image-x-generic-symbolic", 17, p.accent), "Image")
-                }
-                clipboard::Clip::Text(s)
-                    if s.starts_with("http://") || s.starts_with("https://") =>
-                {
-                    (graphs::link(p.accent), "Link")
-                }
-                _ => (ink_icon("text-x-generic-symbolic", 17, p.accent), "Text"),
-            };
-            let title = if show {
-                clip.label()
-            } else {
-                format!("{kind} {}", range.start + index + 1)
-            };
-            let contents = across(
-                vec![
-                    icon,
-                    wide(line(title, 13., p.foreground)),
-                    ink_icon(
-                        if clips.copied == Some(*id) {
-                            "emblem-ok-symbolic"
-                        } else {
-                            "edit-copy-symbolic"
-                        },
-                        13,
-                        p.muted,
-                    ),
-                ],
-                7,
-            );
-            let copy = row_action(
-                container(contents).center_y(28).into(),
-                Some(Action::Pad(PadEdit::Copy(*id))),
-                format!("Copy {kind}"),
-            );
-            rows.push(across(
-                vec![
-                    wide(identified(copy, format!("scratchpad-copy-{id}"))),
-                    identified(
-                        tool(
-                            "window-close-symbolic",
-                            "Remove item",
-                            Action::Pad(PadEdit::Forget(*id)),
-                            p.muted,
-                        ),
-                        format!("scratchpad-forget-{id}"),
-                    ),
-                ],
-                6,
-            ));
-        }
-        rows.push(pad());
-        let status = board.problem.unwrap_or(if clips.copy_failed {
-            "Copy failed"
-        } else if clips.copied.is_some() {
-            "Copied"
-        } else {
-            "Click to copy"
-        });
-        let action = press(
-            line("Clear", 12., p.accent),
-            Some(Action::Pad(PadEdit::Clear)),
-            "Clear scratchpad",
-        );
-        rows.push(across(
-            vec![
-                new_note(),
-                wide(line(status, 12., p.muted)),
-                identified(action, "scratchpad-clear"),
-            ],
-            6,
-        ));
-        down(rows, 4)
+        down(rows, 5)
     }
 }

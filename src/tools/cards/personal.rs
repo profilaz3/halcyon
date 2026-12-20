@@ -1,10 +1,13 @@
 //! Each card uses the same desktop renderer in Settings, with synthetic
 //! inputs and no actions connected. Layout thresholds use the inner viewport.
+mod clips;
 mod desk;
 mod graphs;
+mod launcher;
 mod lists;
 mod readings;
 mod samples;
+mod scratchpad;
 #[cfg(test)]
 mod tests;
 
@@ -55,13 +58,19 @@ fn render(
 ) -> Card {
     let _scope = crate::widget_style::scope(config);
     let p = config.palette();
-    let padding = 2. * f32::from(PADDING);
+    let inset = match widget {
+        Widget::QuickLaunch if height < 120. => [8, 10],
+        Widget::QuickLaunch => [14, 14],
+        Widget::Scratchpad if height < 140. => [9, 13],
+        Widget::Scratchpad => [14, 16],
+        _ => [PADDING; 2],
+    };
     let pane = Pane {
         config,
         state,
         p,
-        w: (width - padding).max(1.),
-        h: (height - padding).max(1.),
+        w: (width - 2. * f32::from(inset[1])).max(1.),
+        h: (height - 2. * f32::from(inset[0])).max(1.),
     };
     let body = match widget {
         Widget::Mixer => pane.audio(),
@@ -76,7 +85,7 @@ fn render(
         Widget::Briefing => pane.brief(brief.unwrap_or(&crate::widgets::desk::Brief::default())),
         _ => unreachable!("not a personal widget"),
     };
-    let frame = frame(body, config, height);
+    let frame = frame_inset(body, config, height, None, inset);
     if widget == Widget::Scratchpad && !state.pad.history.private && state.pad.draft.is_none() {
         desk::drop_area(frame)
     } else {
@@ -151,6 +160,12 @@ fn tool(name: &'static str, title: &str, click: Action, color: Color) -> Card {
     );
     press(glyph, Some(click), title)
 }
+fn quiet_tool(icon: &'static str, name: &'static str, click: Action, tone: Color) -> Card {
+    let glyph = container(ink_icon(icon, 16, tone))
+        .center_x(28.)
+        .center_y(28.);
+    crate::tip::widget_tip(press(glyph.into(), Some(click), name), name)
+}
 fn short_number(value: f64, unit: &str) -> String {
     if value < 10. && value > 0. {
         format!("{value:.1} {unit}")
@@ -174,6 +189,12 @@ impl Pane<'_> {
         let mut row = vec![wide(card_title(title, self.p))];
         row.extend(actions);
         across(row, 6)
+    }
+    fn quiet_heading(&self, title: &str, summary: Vec<Card>, controls: Vec<Card>) -> Card {
+        let row = |content: Vec<Card>| -> Card {
+            container(self.heading(title, content)).center_y(28.).into()
+        };
+        reveal(row(summary), row(controls))
     }
     fn message(&self, w: Widget, note: &str, action: Option<(&str, Action)>) -> Card {
         let p = self.p;
@@ -232,12 +253,7 @@ impl Pane<'_> {
 
     /// The position is an offset into the items. A change of size keeps the
     /// current item visible and removing the last item cannot leave a blank page.
-    fn page(
-        &self,
-        w: Widget,
-        count: usize,
-        capacity: usize,
-    ) -> (std::ops::Range<usize>, Option<Card>) {
+    fn page_range(&self, w: Widget, count: usize, capacity: usize) -> std::ops::Range<usize> {
         let capacity = capacity.max(1);
         let offset = self
             .state
@@ -247,7 +263,17 @@ impl Pane<'_> {
             .unwrap_or_default()
             .min(count.saturating_sub(1));
         let start = offset / capacity * capacity;
-        let end = count.min(start + capacity);
+        start..count.min(start + capacity)
+    }
+
+    fn page(
+        &self,
+        w: Widget,
+        count: usize,
+        capacity: usize,
+    ) -> (std::ops::Range<usize>, Option<Card>) {
+        let capacity = capacity.max(1);
+        let std::ops::Range { start, end } = self.page_range(w, count, capacity);
         let button = (count > capacity).then(|| {
             let title = format!("{}/{}", start / capacity + 1, count.div_ceil(capacity));
             let next = if end == count { 0 } else { end };
@@ -293,9 +319,10 @@ impl Pane<'_> {
                 "Edit time",
             );
         };
-        let headline = self.heading(
-            event.title.clone(),
-            vec![tool(
+        let headline = self.quiet_heading(
+            &event.title,
+            vec![],
+            vec![quiet_tool(
                 "edit-symbolic",
                 "Edit countdown",
                 Action::Settings(Widget::Countdown),
@@ -316,7 +343,7 @@ impl Pane<'_> {
                 .clamp(30., 62.)
                 .min(((available - 61.) / (digits * 0.59)).max(18.))
         };
-        let mut figure = vec![line(reading.value, size, p.accent)];
+        let mut figure = vec![light(reading.value, size, p.accent)];
         if !reading.unit.is_empty() {
             figure.push(line(reading.unit, 16., p.foreground));
         }

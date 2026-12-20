@@ -26,6 +26,7 @@ pub struct State {
 #[derive(Default)]
 pub struct Pad {
     pub draft: Option<String>,
+    pub editing: Option<u64>,
     pub history: clipboard::History,
     pub receiving: bool,
     pub dropping: bool,
@@ -35,6 +36,7 @@ pub struct Pad {
 #[derive(Clone)]
 pub enum PadEdit {
     New,
+    Edit(u64),
     Write(String),
     Keep,
     Cancel,
@@ -108,6 +110,7 @@ pub enum Action {
     Habit(u64, NaiveDate, bool),
     RetryHistory,
     Launch(super::desk::Shortcut),
+    MoveShortcut(super::desk::Shortcut, super::desk::Shortcut),
     Pad(PadEdit),
     Brief(BriefAction),
     PauseClips,
@@ -278,6 +281,7 @@ impl State {
                     || self.chart != config.github.show_chart
             }
             Widget::Clipboard => self.capture != config.clipboard.capture,
+            Widget::Scratchpad => self.pad.editing.is_some() && !config.scratchpad.show_preview,
             _ => false,
         };
         if self.active.contains_key(&widget) {
@@ -304,6 +308,7 @@ impl State {
                     self.pad.receiving = false;
                     self.pad.dropping = false;
                     self.pad.draft = None;
+                    self.pad.editing = None;
                     self.pad.history.private = true;
                     self.pad.history.copied = None;
                     if !config.scratchpad.enabled {
@@ -404,7 +409,7 @@ impl Action {
             Self::Ping(_) => Widget::Network,
             Self::GitRefresh | Self::GitOpen(..) => Widget::Github,
             Self::Habit(..) | Self::RetryHistory => Widget::Habits,
-            Self::Launch(_) => Widget::QuickLaunch,
+            Self::Launch(_) | Self::MoveShortcut(..) => Widget::QuickLaunch,
             Self::Pad(_) => Widget::Scratchpad,
             Self::Brief(_) => Widget::Briefing,
             Self::RetryClips | Self::PauseClips | Self::Copy(_) | Self::Remove(_) | Self::Clear => {

@@ -141,7 +141,24 @@ impl Cards {
         }
         pad.problem = None;
         match edit {
-            PadEdit::New if !pad.receiving => {
+            PadEdit::New | PadEdit::Edit(_) if !pad.receiving && pad.draft.is_none() => {
+                let (editing, draft) = if let PadEdit::Edit(id) = edit {
+                    if !self.config.scratchpad.show_preview {
+                        return Task::none();
+                    }
+                    let Some(note) = pad
+                        .history
+                        .items
+                        .iter()
+                        .find(|(key, _)| *key == id)
+                        .and_then(|(_, clip)| clip.editable_note())
+                    else {
+                        return Task::none();
+                    };
+                    (Some(id), note.to_owned())
+                } else {
+                    (None, String::new())
+                };
                 let task = if in_peek {
                     Task::none()
                 } else if self.can_interact_with_tool(Widget::Scratchpad) {
@@ -149,7 +166,8 @@ impl Cards {
                 } else {
                     return Task::none();
                 };
-                self.tools.personal.pad.draft = Some(String::new());
+                self.tools.personal.pad.editing = editing;
+                self.tools.personal.pad.draft = Some(draft);
                 return task.chain(cosmic::widget::text_input::focus("scratchpad-input".into()));
             }
             PadEdit::Write(text) if pad.draft.is_some() => {
@@ -157,9 +175,24 @@ impl Cards {
             }
             PadEdit::Keep | PadEdit::Cancel if pad.draft.is_some() => {
                 let draft = pad.draft.take().unwrap();
-                if matches!(edit, PadEdit::Keep) && !draft.trim().is_empty() {
+                let editing = pad.editing.take();
+                if matches!(edit, PadEdit::Keep)
+                    && !draft.trim().is_empty()
+                    && editing.is_none_or(|id| {
+                        self.config.scratchpad.show_preview
+                            && pad.history.items.iter().any(|(key, _)| *key == id)
+                    })
+                {
+                    if let Some(id) = editing {
+                        pad.history.remove(id);
+                    }
                     // This text was composed here. It is never sent to a clipboard unless copied.
-                    pad.history.push(clipboard::Clip::Text(draft.trim().into()));
+                    let text = if editing.is_some() {
+                        draft.as_str()
+                    } else {
+                        draft.trim()
+                    };
+                    pad.history.push(clipboard::Clip::Text(text.into()));
                     s.offsets.remove(&Widget::Scratchpad);
                 }
                 if self.interacting_tool == Some(Widget::Scratchpad) {
@@ -167,7 +200,7 @@ impl Cards {
                 }
             }
             PadEdit::Hover(value) => pad.dropping = value,
-            PadEdit::Paste | PadEdit::Drop(..) if !pad.receiving => {
+            PadEdit::Paste | PadEdit::Drop(..) if !pad.receiving && pad.draft.is_none() => {
                 pad.history.generation = pad.history.generation.wrapping_add(1);
                 pad.receiving = true;
                 pad.dropping = false;

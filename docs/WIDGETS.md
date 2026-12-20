@@ -19,6 +19,21 @@ use sample data, so you can try a layout before connecting anything.
 | Quick Launch | Pick **Add app**, **Folder…** or **Link or path**. | Give each shortcut a short label. Click a tile on the desktop to open it. The grid holds up to 16 shortcuts. |
 | Scratchpad | Write a note or drop a link, text or a picture onto the card. **Paste** takes the current clipboard item. | Click an entry to copy it. The last ten entries stay in memory until you clear them, turn off Scratchpad or quit Halcyon. |
 
+## Work directly on the desktop
+
+Drag a **Quick Launch** shortcut onto another visible slot to move it.
+Press Escape or drop outside the grid to cancel. For keyboard control,
+right-click the title, select **Use widget controls**, then Tab to a
+shortcut and press Alt with an arrow key. In **Arrange**, make the widget
+shorter to turn it into a single row of icons.
+
+Hover over **Scratchpad** to add or paste something. On a touchscreen,
+tap the title or a row once to reveal its controls. Select a row to copy
+it, use the pencil to edit it or use the × to remove it. The pencil is
+available for single lines of up to 2,000 characters when previews are on.
+Multiline text, longer clips and pictures stay intact for copying.
+In a short widget, use the page controls to reach older entries.
+
 Scratchpad is temporary. While it holds entries, the desktop widgets wait
 to restart automatically after an update. Save anything you need elsewhere
 before you clear the pad, quit Halcyon or sign out.
@@ -105,7 +120,12 @@ from sky to shadow in Arrange to see the difference. **Use shared** removes
 the individual finish. Older Liquid Glass designs open as Smoked Glass
 and keep their custom adjustments.
 
-Try **Cards** for shape, outline and shadow, and **Type** for text.
+Under **Cards** → **Background**, choose **Borderless** to place widgets
+directly on your wallpaper. **Easier to read** adds a backing if you need
+more contrast. **Panel** brings back your saved backgrounds and glass.
+**Auto** follows the style. Individual widget overrides still apply.
+
+Use **Cards** for shape, outline and shadow, and **Type** for text.
 **Match wallpaper** suggests colors from your wallpaper. Press **Hold to
 compare** and keep the button down to see the original. Release it or
 move away to return to the draft.

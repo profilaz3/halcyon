@@ -29,6 +29,12 @@ otherwise present the new viewport into the old allocation. See
 resize with tiny-skia and wgpu when updating iced. The Island now keeps
 the small preview mapped while its expanded popup receives a frame.
 
+On native Wayland layer surfaces, clear the window's cached pointer
+position when SCTK sends Leave. Ordinary winit windows already do this.
+Verify by moving directly from a widget action to the wallpaper. Its
+highlight and tooltip should disappear without a second pointer move.
+See [ADR 0035](../../docs/adr/0035-widget-presentation.md).
+
 Remove this patch once a pinned toolkit update passes the isolated
 [setup walkthrough](../../scripts/native/setup-accessibility.py) and an
 Orca check of focus, actions, scrolling and idle behavior. Retain the

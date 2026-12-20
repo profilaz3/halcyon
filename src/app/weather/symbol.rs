@@ -33,7 +33,6 @@ impl Sky {
 pub(super) fn view(
     code: u32,
     day: bool,
-    finish: Finish,
     p: Palette,
     width: f32,
     height: f32,
@@ -42,7 +41,9 @@ pub(super) fn view(
         return None;
     }
     let sky = Sky::from_code(code)?;
-    let landscape = finish.family == Family::Folio && width >= 48. && height >= 40.;
+    let finish = crate::widget_style::finish();
+    let landscape =
+        finish.is_some_and(|f| f.family == Family::Folio) && width >= 48. && height >= 40.;
     let aspect = if landscape { 1.54 } else { 1.08 };
     let width = width.min(height * aspect);
     let icon = artwork(sky, day, finish, p, landscape, height < 24.);
@@ -55,12 +56,38 @@ pub(super) fn view(
     )
 }
 
-fn artwork(sky: Sky, day: bool, f: Finish, p: Palette, landscape: bool, small: bool) -> String {
+fn artwork(
+    sky: Sky,
+    day: bool,
+    finish: Option<Finish>,
+    p: Palette,
+    landscape: bool,
+    small: bool,
+) -> String {
     let accent = rgb(p.accent);
     let ink = rgb(p.foreground);
     let tint = |a, b, n| rgb(crate::widget_style::tint(a, b, n));
-    let sun = tint(f.second, p.accent, 0.80 * f.strength);
-    let family = f.family;
+    // Plain surfaces still get weather artwork. Keep the cloud tied to
+    // the widget accent and give day and night distinct silhouettes.
+    let (family, strength, sun) = match finish {
+        Some(f) => (
+            f.family,
+            f.strength,
+            tint(f.second, p.accent, 0.80 * f.strength),
+        ),
+        None => {
+            let light = if day {
+                Color::from_rgb8(255, 187, 71)
+            } else {
+                p.foreground
+            };
+            (
+                Family::DarkGlass,
+                0.62,
+                rgb(crate::widget_style::readable_ink(light, p.background)),
+            )
+        }
+    };
     let sticker = family == Family::Soda;
     let print = family == Family::Folio;
     let outline = matches!(family, Family::Air | Family::Edge);
@@ -128,7 +155,7 @@ fn artwork(sky: Sky, day: bool, f: Finish, p: Palette, landscape: bool, small: b
             tint(
                 p.accent,
                 pigment,
-                if sticker { 0.08 } else { 0.24 * f.strength },
+                if sticker { 0.08 } else { 0.24 * strength },
             )
         };
         let dy = if wet {

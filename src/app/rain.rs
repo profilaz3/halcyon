@@ -614,6 +614,19 @@ impl Cards {
     }
     /// Place the water under the same card interiors as the desktop renderer.
     fn sync_rain_panes(&mut self) {
+        if self.config.borderless_widgets() {
+            // A full-screen scene can outlive a change to the card surface.
+            // Drop any old widget geometry without restarting the effect.
+            self.rain.pane_windows.clear();
+            for surface in &self.rain.surfaces {
+                if let Some(scene) = &surface.image
+                    && scene.has_panes()
+                {
+                    scene.set_panes(gpu::Panes::for_theme(&self.config));
+                }
+            }
+            return;
+        }
         if !self.rain.widget_glass() && self.config.rain.finishes.local.is_empty() {
             return;
         }
@@ -769,7 +782,15 @@ impl Cards {
         let scene = self.effect_scene();
         let level = scene.level();
         let mut p = scene.preferences;
-        self.rain.local_lenses_only = (!p.enabled || !p.has_visible_effect()
+        if self.config.borderless_widgets() {
+            // Only suspend widget panes. A full-screen weather scene is independent.
+            if p.confined_to_widgets() {
+                p.enabled = false;
+            }
+            p.finishes.local.clear();
+        }
+        self.rain.local_lenses_only = (!p.enabled
+            || !p.has_visible_effect()
             || (!self.config.material_motion && p.effect != crate::rain::Effect::Lens))
             && p.finishes.local.keys().any(|w| self.tool_shown(*w));
         if self.rain.local_lenses_only {
@@ -1019,6 +1040,14 @@ mod tests {
         let surface = &cards.rain.surfaces[0];
         let id = surface.id;
         assert!(surface.image.as_ref().unwrap().has_panes());
+        assert!(cards.rain.running(id));
+        cards.config.appearance.family = Some(crate::desktop_theme::Family::Soft);
+        cards.config.appearance.surface = Some(crate::desktop_theme::Surface::Transparent);
+        cards.sync_rain_panes();
+        assert!(!cards.rain.surfaces[0].image.as_ref().unwrap().has_panes());
+        assert!(cards.rain.pane_windows.is_empty());
+        cards.config.appearance.surface = None;
+        cards.sync_rain_panes();
         assert!(cards.rain.running(id));
         cards.config.widgets_visible = false;
         cards.sync_rain_panes();

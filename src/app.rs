@@ -163,8 +163,8 @@ pub(crate) use edge::{
 pub(crate) use settings_preview::settings_weather_preview;
 pub(crate) use settings_preview::{
     SettingsSamples, settings_calendar_preview_at, settings_devbox_preview,
-    settings_devbox_preview_at, settings_projects_preview, settings_weather_preview_at,
-    settings_weather_preview_sized, settings_weather_reading_sized,
+    settings_devbox_preview_at, settings_projects_preview, settings_projects_preview_at,
+    settings_weather_preview_at, settings_weather_preview_sized, settings_weather_reading_sized,
 };
 #[cfg(test)]
 mod calendar_display_tests;
@@ -1193,7 +1193,18 @@ impl cosmic::Application for Cards {
         self.rain
             .watch_sync(self.display_generation, Instant::now());
         let glass = self.glass_sync();
+        let editing_pad = self.tools.personal.pad.draft.is_some();
         self.sync_personal();
+        // Losing visibility or preview permission discards a draft. Release
+        // the exclusive keyboard along with it, just as Cancel would.
+        let release = if editing_pad
+            && self.tools.personal.pad.draft.is_none()
+            && self.interacting_tool == Some(Widget::Scratchpad)
+        {
+            self.leave_tool()
+        } else {
+            Task::none()
+        };
         if !self.provider_visible(Widget::Folder) && !self.tools.folder.entries.is_empty() {
             self.tools.folder = Default::default();
         }
@@ -1212,7 +1223,9 @@ impl cosmic::Application for Cards {
         if std::mem::take(&mut self.activity_dirty) || pinned(&self.config) != previous_pins {
             self.publish_activity();
         }
-        Task::batch([task, surfaces, backdrop, depth, spectrum, rain, glass])
+        Task::batch([
+            task, surfaces, backdrop, depth, spectrum, rain, glass, release,
+        ])
     }
     fn style(&self) -> Option<cosmic::iced::theme::Style> {
         Some(cosmic::iced::theme::Style {
@@ -3477,7 +3490,7 @@ impl Cards {
             .into()
     }
     /// The same toggle, sized to sit beside a day heading.
-    fn earlier_inline(&self, count: usize, p: Palette) -> Element<'_, Message> {
+    fn earlier_inline(&self, count: usize, p: Palette) -> Element<'static, Message> {
         container(
             mouse_area(label(
                 if self.show_earlier {
@@ -3591,11 +3604,21 @@ impl Cards {
             selected_day.format("%A").to_string()
         };
         let mut rows = vec![spread(
-            label(heading, 23., p.foreground),
-            label(display_day.format("%a, %b %-d").to_string(), 11., p.muted),
+            label(heading, crate::widget_style::TITLE, p.foreground),
+            label(display_day.format("%a, %b %-d").to_string(), 12., p.muted),
         )];
+        let week = |step, name: &'static str, icon: &'static str| {
+            let arrow = cosmic::widget::icon::from_name(icon).size(16).icon();
+            let button =
+                cosmic::widget::button::custom(container(arrow).center_x(26.).center_y(24.))
+                    .padding(0)
+                    .name(name)
+                    .on_press(Message::Week(step))
+                    .class(cosmic::theme::Button::Text);
+            crate::tip::widget_tip(button, name)
+        };
         rows.push(spread(
-            label(week_label(display_day), 11., p.muted),
+            label(week_label(display_day), 12., p.muted),
             row::with_children(vec![
                 action(
                     if config.calendar_show_today
@@ -3609,8 +3632,8 @@ impl Cards {
                     Message::Today,
                     p.accent,
                 ),
-                action("↑", Message::Week(-1), p.accent),
-                action("↓", Message::Week(1), p.accent),
+                week(-1, "Previous week", "go-previous-symbolic"),
+                week(1, "Next week", "go-next-symbolic"),
             ])
             .spacing(6)
             .into(),
@@ -3624,7 +3647,10 @@ impl Cards {
                 } else {
                     day == selected_day
                 };
-                let color = if selected {
+                let featured = selected && (day == today || !home || days.len() == 1);
+                let color = if featured {
+                    crate::widget_style::on_accent(p)
+                } else if selected {
                     p.foreground
                 } else if day == today {
                     p.accent
@@ -3633,28 +3659,32 @@ impl Cards {
                 };
                 let cell = container(
                     column::with_children(vec![
-                        label(day.format("%a").to_string(), 9., color),
-                        label(day.day().to_string(), 13., color),
+                        label(day.format("%a").to_string(), 11., color),
+                        label(day.day().to_string(), 14., color),
                     ])
                     .spacing(2)
                     .align_x(Alignment::Center),
                 )
                 .width(Length::Fill)
-                .height(Length::Fixed(36.))
+                .height(Length::Fixed(40.))
                 .align_x(Alignment::Center)
                 .align_y(Alignment::Center)
                 .class(cosmic::theme::Container::custom(move |_| {
                     cosmic::iced::widget::container::Style {
-                        background: selected.then_some(Background::Color(mix(
-                            p.muted,
-                            p.background,
-                            0.16,
-                        ))),
+                        background: selected.then_some(Background::Color(if featured {
+                            p.accent
+                        } else {
+                            Color {
+                                a: 0.12,
+                                ..p.accent
+                            }
+                        })),
                         border: Border {
-                            color: if day == today {
-                                mix(p.muted, p.background, 0.48)
-                            } else if selected {
-                                mix(p.muted, p.background, 0.24)
+                            color: if day == today && !selected {
+                                Color {
+                                    a: 0.68,
+                                    ..p.accent
+                                }
                             } else {
                                 Color::TRANSPARENT
                             },
@@ -3664,9 +3694,12 @@ impl Cards {
                         ..Default::default()
                     }
                 }));
-                mouse_area(cell)
+                cosmic::widget::button::custom(cell)
+                    .width(Length::Fill)
+                    .padding(0)
+                    .name(day.format("%A, %B %-d").to_string())
+                    .class(cosmic::theme::Button::Text)
                     .on_press(Message::Day(day))
-                    .interaction(cosmic::iced::mouse::Interaction::Pointer)
                     .into()
             }))
             .spacing(3)

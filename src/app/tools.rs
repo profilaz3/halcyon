@@ -90,6 +90,7 @@ pub(super) struct Tools {
     pub folder_reading: Option<crate::folder::Listing>,
     /// The page of the note the card shows, when it is split into pages.
     pub note_page: usize,
+    pub tile_page: usize,
     /// The Data tiles' readings, while the widget shows.
     pub tiles: crate::tiles::State,
     pub personal: crate::widgets::runtime::State,
@@ -125,6 +126,7 @@ impl Tools {
             folder_view: None,
             folder_reading: None,
             note_page: 0,
+            tile_page: 0,
             tiles: Default::default(),
             personal: Default::default(),
         }
@@ -158,6 +160,7 @@ impl Tools {
             folder_view: None,
             folder_reading: None,
             note_page: 0,
+            tile_page: 0,
             tiles: Default::default(),
             personal: Default::default(),
         }
@@ -366,12 +369,14 @@ impl Cards {
                 Some(on_desktop as fn(Action) -> Message),
                 Some(size),
             ),
-            Widget::Tiles => cards::tiles(
+            Widget::Tiles => cards::tiles_at(
                 &self.tools.tiles,
                 &self.config.tiles.tiles,
                 &self.config,
                 Some(size),
                 Some(Message::SettingsPage("tiles")),
+                self.tools.tile_page,
+                Some(on_desktop),
             ),
             w if Widget::PERSONAL.contains(&w) => {
                 let session = self.tools.personal.session(w);
@@ -695,6 +700,7 @@ impl Cards {
         };
         if widget == Widget::Scratchpad {
             self.tools.personal.pad.draft = None;
+            self.tools.personal.pad.editing = None;
         }
         use cosmic::iced::advanced::widget::operation::{focusable, scoped};
         let id = self.surface_of(widget);
@@ -1096,6 +1102,9 @@ impl Cards {
                 {
                     self.tools.discarded = None;
                 }
+            }
+            Action::TilePage(first) => {
+                self.tools.tile_page = first.min(self.config.tiles.tiles.len().saturating_sub(1));
             }
             Action::NotePage(page) => {
                 self.tools.note_page = page;

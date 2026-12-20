@@ -868,6 +868,7 @@ fn visual_card_changes_save_apply_and_undo_without_capturing_personal_data() {
         Change::Set(Dial::Outline, 16, None),
         Change::Font(true, Some("Noto Sans".into())),
         Change::Match([54, 98, 207], false),
+        Change::Surface(Some(crate::desktop_theme::Surface::Transparent)),
     ] {
         studio(&mut editor, Edit::Paint(change));
         assert!(
@@ -913,6 +914,10 @@ fn visual_card_changes_save_apply_and_undo_without_capturing_personal_data() {
     assert_eq!(editor.update(Message::Apply), Outcome::Changed);
     let json: Json = serde_json::from_slice(&fs::read(&desk.config).unwrap()).unwrap();
     assert_eq!(json["appearance"]["widget_shadow"], "glow");
+    assert_eq!(json["appearance"]["surface"], "transparent");
+    let active = crate::config::Config::from_saved_value(json.clone()).unwrap();
+    assert!(active.borderless_widgets());
+    assert_eq!(active.rain.finishes.individual(Widget::Clock), Some(clock));
     assert_eq!(json["appearance"]["border_opacity"], 16);
     assert_eq!(json["location"]["name"], "SENTINEL");
     assert_eq!(editor.update(Message::Undo), Outcome::Changed);

@@ -171,6 +171,37 @@ impl Shortcut {
     }
 }
 
+/// Move between stable identities under the preferences lock. A parallel
+/// rename or removal invalidates the gesture, unrelated pins are retained.
+pub(crate) fn move_shortcut_at(
+    path: &Path,
+    from: &Shortcut,
+    to: &Shortcut,
+) -> Result<crate::config::Config, String> {
+    let result = crate::config::patch_config(path, |value| {
+        let items = value
+            .get_mut("quick_launch")
+            .and_then(|section| section.get_mut("items"))
+            .ok_or("Shortcuts have changed.")?;
+        if !valid(items) {
+            return Err("Shortcuts have changed.".into());
+        }
+        let items = items.as_array_mut().ok_or("No shortcuts")?;
+        let position = |item: &Shortcut| -> Result<usize, String> {
+            let key = serde_json::to_value(item).map_err(|e| e.to_string())?;
+            items
+                .iter()
+                .position(|v| *v == key)
+                .ok_or_else(|| "Shortcut has changed.".into())
+        };
+        let (source, destination) = (position(from)?, position(to)?);
+        let item = items.remove(source);
+        items.insert(destination, item);
+        Ok(())
+    })?;
+    crate::config::Config::from_saved_value(result)
+}
+
 pub fn valid(value: &serde_json::Value) -> bool {
     serde_json::from_value::<Vec<Shortcut>>(value.clone()).is_ok_and(|items| {
         items.len() <= MAX_SHORTCUTS
@@ -229,6 +260,30 @@ impl Brief {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn quick_launch_moves_preserve_new_pins_and_reject_stale_edits() {
+        let path = std::env::temp_dir().join(format!("halcyon-reorder-{}", std::process::id()));
+        std::fs::create_dir(&path).unwrap();
+        let file = path.join("config.json");
+        let make = |n| Shortcut::destination("", &format!("https://example.org/{n}")).unwrap();
+        let (a, b, c, d) = (make(1), make(2), make(3), make(4));
+        let saved = serde_json::json!({"quick_launch":{"items":[a, d, b, c],"show_labels":false},"clock":{"show_date":false}});
+        std::fs::write(&file, saved.to_string()).unwrap();
+        let after = move_shortcut_at(&file, &a, &c).unwrap();
+        assert_eq!(after.quick_launch.items, vec![d, b, c.clone(), a.clone()]);
+        assert!(!after.quick_launch.show_labels && !after.clock.show_date);
+        let unchanged = std::fs::read(&file).unwrap();
+        let mut stale = a;
+        stale.name = "Old name".into();
+        assert!(move_shortcut_at(&file, &stale, &c).is_err());
+        assert_eq!(std::fs::read(&file).unwrap(), unchanged);
+        let invalid = r#"{"quick_launch":false}"#;
+        std::fs::write(&file, invalid).unwrap();
+        assert!(move_shortcut_at(&file, &stale, &c).is_err());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), invalid);
+        std::fs::remove_dir_all(path).unwrap();
+    }
+
     #[test]
     fn shortcuts_are_data_and_remain_local() {
         for bad in [

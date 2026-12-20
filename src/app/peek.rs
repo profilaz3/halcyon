@@ -18,6 +18,7 @@ impl Cards {
     pub(super) fn close_peek(&mut self) -> Task<Message> {
         if self.peek.as_ref().is_some_and(|peek| peek.widgets.contains(&Widget::Scratchpad)) {
             self.tools.personal.pad.draft = None;
+            self.tools.personal.pad.editing = None;
         }
         let save = if self.peek_note_surface().is_some() {
             self.note_focus_lost()

@@ -1109,6 +1109,8 @@ pub struct Roles {
     pub body: Font,
     pub clock: Font,
     pub transparent: bool,
+    /// The explicit setting also removes veils on transparent styles such as Air.
+    pub borderless: bool,
     pub warning: Color,
     pub error: Color,
     pub border_width: f32,
@@ -1272,6 +1274,7 @@ fn resolve_with_light(a: Appearance, light: Option<Lighting>) -> Roles {
         body,
         clock,
         transparent,
+        borderless: transparent && a.surface == Some(Surface::Transparent),
         warning: readable([224, 156, 45], bg),
         error: readable([215, 68, 70], bg),
         border_width: spec.border_width,
@@ -1350,6 +1353,12 @@ impl Config {
             Some(roles) if !self.glance.own_background => !roles.transparent,
             _ => own,
         }
+    }
+    /// Explicitly removing the backing hides optical effects without losing
+    /// them. A style with transparent ink may still opt into its own glass.
+    pub fn borderless_widgets(&self) -> bool {
+        self.appearance.surface == Some(Surface::Transparent)
+            && self.theme_roles().is_some_and(|roles| roles.borderless)
     }
     pub fn transparent_widgets(&self) -> bool {
         self.theme_roles().is_some_and(|r| r.transparent)

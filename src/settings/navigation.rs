@@ -678,6 +678,8 @@ const SEARCH: &[SearchHit] = &[
         false,
     ).names_page(),
     WIDGET_STYLE,
+    hit(Page::Themes, "Visual editor", "borderless widgets cards", false)
+        .at("theme-visual-editor"),
     hit(Page::Themes, "Create a look…", "look studio start design your own theme make custom looks resume", false)
         .at("theme-create-look"),
     hit(Page::Home, "Halcyon", "starter theme look wallpaper halcyon wing feather violet midnight lilac glass crystal dark signature indigo github readme", false).at("appearance-look-halcyon-wing").open(SearchOpen::StarterLook("halcyon-wing")),
@@ -977,8 +979,8 @@ const SEARCH: &[SearchHit] = &[
     hit(Page::Countdown, "Countdown", "date event days remaining trip timer milestone", false).names_page(),
     hit(Page::Habits, "Habits", "habit tracker daily routine checklist streaks completion", false).names_page(),
     hit(Page::Briefing, "Daily Briefing", "morning today agenda weather countdown reminders", false).names_page(),
-    hit(Page::QuickLaunch, "Quick Launch", "launch open apps shortcuts favorites files folder link bookmark", false).names_page(),
-    hit(Page::Scratchpad, "Scratchpad", "temporary snippets clipboard paste drop text links pictures", false).names_page(),
+    hit(Page::QuickLaunch, "Quick Launch", "launch open apps shortcuts favorites files folder link bookmark drag reorder", false).names_page(),
+    hit(Page::Scratchpad, "Scratchpad", "temporary snippets clipboard paste drop text links pictures edit note", false).names_page(),
     hit(Page::Tiles, "Show last update", "data tiles last updated timestamp age", false)
         .at("tiles-show-updated"),
     hit(Page::Tiles, "Your tiles", "data tiles list remove", false).at("tiles-list"),
@@ -2580,6 +2582,8 @@ mod tests {
     fn search_finds_starter_looks_time_rules_and_surface_controls() {
         for (query, anchor) in [
             ("look studio", "theme-create-look"),
+            ("borderless widgets", "theme-visual-editor"),
+            ("visual editor", "theme-visual-editor"),
             ("halcyon", "appearance-look-halcyon-wing"),
             ("halcyon wing", "appearance-look-halcyon-wing"),
             ("sunwake", "appearance-look-sunwake"),

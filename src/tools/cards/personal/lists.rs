@@ -31,16 +31,16 @@ impl Pane<'_> {
         } else {
             format!("{count} of {}", items.len())
         };
-        let mut actions = vec![line(summary, 13., p.accent)];
+        let mut actions = vec![];
         actions.extend(page);
-        actions.push(tool(
+        actions.push(quiet_tool(
             "edit-symbolic",
             "Edit habits",
             Action::Settings(w),
             p.muted,
         ));
         let mut rows = vec![
-            self.heading("Today", actions),
+            self.quiet_heading("Today", vec![line(summary, 12., p.accent)], actions),
             track(count as f32 / items.len() as f32, p.accent, p),
         ];
         let row_height = ((self.h - 37.) / range.len() as f32 - 5.).clamp(28., 48.);
@@ -128,7 +128,16 @@ impl Pane<'_> {
                 "clipboard-clear",
             ));
         }
-        let mut rows = vec![self.heading("Clipboard", actions)];
+        let count = clips.items.len();
+        let state = if clips.paused {
+            "Paused".into()
+        } else if count == 1 {
+            "1 item".into()
+        } else {
+            format!("{count} items")
+        };
+        let mut rows =
+            vec![self.quiet_heading("Clipboard", vec![line(state, 12., p.muted)], actions)];
         if clips.items.is_empty() {
             let note = if clips.paused {
                 "Paused. New copies won’t be saved."
@@ -144,65 +153,14 @@ impl Pane<'_> {
         }
         let capacity = ((self.h - 61.) / 34.).floor().max(1.) as usize;
         let (range, page) = self.page(w, clips.items.len(), capacity);
-        let start = range.start;
         let footer = if page.is_some() { 26. } else { 16. };
-        let row_height = ((self.h - 34. - footer) / range.len() as f32 - 4.).clamp(28., 44.);
-        for (i, (id, clip)) in clips.items[range].iter().enumerate() {
-            let preview = self.config.clipboard.show_preview;
-            let link = matches!(clip,clipboard::Clip::Text(t) if t.starts_with("https://") || t.starts_with("http://"));
-            let (visual, kind) = match clip {
-                clipboard::Clip::Png {
-                    preview: handle, ..
-                } if preview => (
-                    cosmic::widget::image(handle.clone())
-                        .width(24.)
-                        .height(22.)
-                        .into(),
-                    "Image",
-                ),
-                clipboard::Clip::Png { .. } => {
-                    (ink_icon("image-x-generic-symbolic", 16, p.muted), "Image")
-                }
-                _ if link => (graphs::link(p.accent), "Link"),
-                _ => (ink_icon("text-x-generic-symbolic", 16, p.muted), "Text"),
-            };
-            let title = if preview {
-                clip.label()
-            } else {
-                format!("{kind} · {}", start + i + 1)
-            };
-            let name = format!("Copy {kind} {}", start + i + 1);
-            let tail = if clips.copied == Some(*id) {
-                line("Copied", 12., p.accent)
-            } else {
-                ink_icon("edit-copy-symbolic", 14, p.muted)
-            };
-            let body = container(across(
-                vec![visual, wide(line(title, 13., p.foreground)), tail],
-                8,
-            ))
-            .center_y(row_height)
-            .width(Length::Fill)
-            .into();
-            rows.push(across(
-                vec![
-                    wide(identified(
-                        row_action(body, Some(Action::Copy(*id)), name),
-                        format!("clip-copy-{id}"),
-                    )),
-                    identified(
-                        tool(
-                            "window-close-symbolic",
-                            "Remove from history",
-                            Action::Remove(*id),
-                            p.muted,
-                        ),
-                        format!("clip-remove-{id}"),
-                    ),
-                ],
-                6,
-            ));
+        let h = ((self.h - 40. - footer) / range.len() as f32).clamp(28., 51.);
+        let mut entries = vec![];
+        for i in range {
+            let (id, clip) = &clips.items[i];
+            entries.push((*id, self.clip_row(w, *id, clip, i, h)));
         }
+        rows.push(crate::keyed_column::keyed_column(entries, 0.));
         rows.push(pad());
         let status = if clips.copy_failed {
             "Copy failed · try again"
@@ -261,7 +219,9 @@ impl Pane<'_> {
         let capacity = (list_height / 34.).floor().max(1.) as usize;
         let (range, page) = self.page(w, channels.len(), capacity);
         let row_height = (list_height / range.len().max(1) as f32 - 4.).clamp(28., 44.);
-        let mut rows = vec![self.heading("Audio mixer", page.into_iter().collect())];
+        let heading =
+            page.unwrap_or_else(|| line(format!("{} active", channels.len()), 12., p.muted));
+        let mut rows = vec![self.heading("Audio mixer", vec![heading])];
         let mut levels = Vec::new();
         for c in &channels[range] {
             let target = c.target.clone();
@@ -307,7 +267,7 @@ impl Pane<'_> {
             };
             let name = container(line(
                 label,
-                13.,
+                if self.w >= 280. { 14. } else { 13. },
                 if c.muted { p.muted } else { p.foreground },
             ))
             .width((self.w * 0.29).clamp(62., 156.))

@@ -14,7 +14,7 @@ const LINE: f32 = 1.25;
 const TITLE_HEIGHT: f32 = 24.;
 /// A name a little larger than its message.
 const NAME: f32 = crate::widget_style::SECONDARY + 2.;
-const AVATAR: f32 = 34.;
+const AVATAR: f32 = 36.;
 const PRIVATE_ROW: f32 = 22.;
 const ROW_GAP: f32 = 9.;
 const DOT: f32 = 7.;
@@ -354,7 +354,19 @@ pub fn messages<'a, M: Clone + 'a>(
                 .take(visible)
                 .map(|thread| thread_row(thread, p, show_text, now, format_24h))
                 .collect::<Vec<_>>();
-            let mut list = column::with_children(rows).spacing(ROW_GAP);
+            let n = rows.len();
+            let inner = height - 2. * f32::from(super::PADDING) - GAP - TITLE_HEIGHT;
+            let line_h = if show_text {
+                ROW.max(AVATAR)
+            } else {
+                PRIVATE_ROW
+            };
+            let gap = if n > 1 && !overflow {
+                ((inner - n as f32 * line_h) / (n - 1) as f32).clamp(ROW_GAP, 23.)
+            } else {
+                ROW_GAP
+            };
+            let mut list = column::with_children(rows).spacing(gap);
             if total > visible {
                 list = list.push(label(
                     format!("{} more in KDE Connect", total - visible),
@@ -385,7 +397,7 @@ pub fn messages<'a, M: Clone + 'a>(
             .width(Length::Fill)
             .height(Length::Fill)
             .padding(0)
-            .class(cosmic::theme::Button::Text)
+            .class(super::quiet_button(p, 12.))
             .on_press(on(Action::MessagesOpen))
             .into(),
         None => content,

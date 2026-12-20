@@ -3,12 +3,16 @@ use super::*;
 use cosmic::iced::{Point, Radians, Rectangle, mouse, widget::canvas};
 
 enum Symbol {
+    Note,
     Disk,
     Branch,
     Link,
     Network,
 }
 
+pub(super) fn note(c: Color) -> Card {
+    symbol(Symbol::Note, c)
+}
 pub(super) fn disk(c: Color) -> Card {
     symbol(Symbol::Disk, c)
 }
@@ -130,6 +134,17 @@ impl canvas::Program<Action, cosmic::Theme> for Plot {
                     frame.stroke(&canvas::Path::line(a, b), stroke(*c, 1.6));
                 };
                 match kind {
+                    Symbol::Note => {
+                        let page = canvas::Path::rounded_rectangle(
+                            at(1.6, 2.5),
+                            cosmic::iced::Size::new(14.8, 13.),
+                            2.7.into(),
+                        );
+                        frame.stroke(&page, stroke(*c, 1.5));
+                        line(&mut frame, at(5.4, 3.3), at(5.4, 14.7));
+                        line(&mut frame, at(8.4, 7.), at(13., 7.));
+                        line(&mut frame, at(8.4, 10.6), at(11.5, 10.6));
+                    }
                     Symbol::Disk => {
                         for y in [2., 10.] {
                             let slot = canvas::Path::rounded_rectangle(

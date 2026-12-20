@@ -32,7 +32,7 @@ pub(super) fn example_tool(
                     last: None,
                 },
                 config,
-                None,
+                Some(|_| Message::Preview),
                 size,
             )
         }
@@ -44,7 +44,14 @@ pub(super) fn example_tool(
             cards::folder(&listing, &preview, viewport, |_| None, None)
         }
         Card::Devices => cards::devices(&cards::sample_devices(), config, None, size),
-        Card::Focus => cards::focus(&Default::default(), config, 0, "", None, size),
+        Card::Focus => cards::focus(
+            &Default::default(),
+            config,
+            0,
+            "",
+            Some(|_| Message::Preview),
+            size,
+        ),
         Card::Messages => cards::messages(&crate::messages::sample(), config, None, size),
         Card::Notes => {
             static NOTE: OnceLock<crate::tools::notes::Note> = OnceLock::new();
@@ -63,7 +70,7 @@ pub(super) fn example_tool(
                     page: 0,
                 },
                 config,
-                None,
+                Some(|_| Message::Preview),
                 size,
             )
         }
@@ -76,7 +83,18 @@ pub(super) fn example_tool(
         Card::Markets => {
             static EXAMPLE: OnceLock<crate::markets::State> = OnceLock::new();
             let quotes = EXAMPLE.get_or_init(|| cards::sample_markets_for(&Default::default()));
-            cards::markets(quotes, config, None, size)
+            // The row count also determines height and spacing. Use the
+            // example watchlist for the geometry as well as its contents.
+            let mut preview = config.clone();
+            preview.markets = crate::markets::Preferences {
+                show_chart: config.markets.show_chart,
+                show_date: config.markets.show_date,
+                show_details: config.markets.show_details,
+                show_change: config.markets.show_change,
+                chart_range: config.markets.chart_range,
+                ..Default::default()
+            };
+            cards::markets(quotes, &preview, Some(|_| Message::Preview), size)
         }
         Card::Mixer
         | Card::Storage
@@ -90,7 +108,9 @@ pub(super) fn example_tool(
         | Card::Scratchpad => {
             cards::personal::sample(widget, config, viewport).map(|_| Message::Preview)
         }
-        Card::Projects => crate::app::settings_projects_preview(config).map(|_| Message::Preview),
+        Card::Projects => {
+            crate::app::settings_projects_preview_at(config, viewport).map(|_| Message::Preview)
+        }
         Card::Glance | Card::Clock | Card::Weather | Card::Calendar | Card::Devbox => return None,
     })
 }

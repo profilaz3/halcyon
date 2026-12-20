@@ -671,7 +671,13 @@ impl Settings {
                 "Choose what to apply. Undo restores your previous desktop.",
             )
         } else if self.visual.open {
-            heading("Visual editor", "Select a widget in the picture to change its glass.")
+            use crate::settings::visual::Tab;
+            let help = match self.visual.tab {
+                Tab::Glass => "Select a widget in the picture to change its glass.",
+                Tab::Surface => "Choose the background and style for all widgets.",
+                Tab::Type => "Choose typefaces for widget text and the clock.",
+            };
+            heading("Visual editor", help)
         } else if !has_parts {
             heading(
                 "Look studio",

@@ -56,10 +56,12 @@ mod surfaces;
 mod system_appearance;
 mod themes;
 mod tiles;
-mod tip;
+use crate::tip;
 mod tools;
 mod updates;
 mod wallpaper;
+#[cfg(test)]
+mod widget_gallery;
 mod widget_glass;
 mod widget_page;
 mod widget_status;

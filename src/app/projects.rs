@@ -1269,10 +1269,22 @@ impl Presentation<'_> {
                     cosmic::widget::tooltip::Position::Bottom,
                 )
             });
-            spread(
-                label("Projects", crate::widget_style::TITLE, p.foreground),
-                actions.into(),
-            )
+            let title = || label("Projects", crate::widget_style::TITLE, p.foreground);
+            let active = spread(title(), actions.into());
+            if show_all || self.projects_fetching || self.projects_error || groups.is_empty() {
+                return active;
+            }
+            let count = groups.len();
+            let summary = if count == 1 {
+                "1 repository".into()
+            } else {
+                format!("{count} repositories")
+            };
+            let idle = spread(
+                title(),
+                label(summary, crate::widget_style::SECONDARY, p.muted),
+            );
+            crate::tools::cards::reveal(idle, active)
         };
         let mut entries = Vec::new();
         let mut show_all = false;

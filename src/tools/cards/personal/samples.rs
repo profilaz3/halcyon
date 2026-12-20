@@ -11,20 +11,24 @@ pub(super) fn readings(widget: Widget, c: &mut Config) -> State {
         Widget::QuickLaunch => {
             use crate::widgets::desk::{Shortcut, Target};
             c.quick_launch.items = [
-                ("Files", "system-file-manager"),
-                ("Web", "web-browser"),
-                ("Terminal", "utilities-terminal"),
-                ("Photos", "folder-pictures"),
-                ("Music", "folder-music"),
-                ("Editor", "accessories-text-editor"),
-                ("Calendar", "x-office-calendar"),
-                ("Design", "folder"),
+                ("Files", "com.system76.CosmicFiles", "system-file-manager"),
+                ("Browser", "firefox", "web-browser"),
+                ("Terminal", "com.system76.CosmicTerm", "utilities-terminal"),
+                (
+                    "Editor",
+                    "com.system76.CosmicEdit",
+                    "accessories-text-editor",
+                ),
+                ("Music", "com.system76.CosmicPlayer", "folder-music"),
+                ("Photos", "com.system76.CosmicViewer", "folder-pictures"),
+                ("Calendar", "org.gnome.Calendar", "org.gnome.Calendar"),
+                ("Design", "folder-blue", "folder-blue"),
             ]
             .into_iter()
-            .map(|(name, icon)| Shortcut {
+            .map(|(name, id, icon)| Shortcut {
                 name: name.into(),
                 target: Target::App {
-                    id: name.into(),
+                    id: id.into(),
                     icon: icon.into(),
                 },
             })

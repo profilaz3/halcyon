@@ -593,7 +593,7 @@ impl Cards {
         )
     }
 
-    fn glance_clock(&self) -> Element<'_, Message> {
+    fn glance_clock(&self) -> Element<'static, Message> {
         super::clock::Presentation::grouped(&self.config, self.glance_palette()).face(
             crate::widget_style::resolver::ClockReading::at(
                 self.clock_at.time(),
@@ -604,7 +604,7 @@ impl Cards {
             self.glance_clock_size(),
         )
     }
-    fn glance_weather(&self, block: bool) -> Element<'_, Message> {
+    fn glance_weather(&self, block: bool) -> Element<'static, Message> {
         let p = self.glance_palette();
         let compact = self.glance_compact();
         let dew_point = self.glance_dew_point();
@@ -747,7 +747,7 @@ impl Cards {
             .interaction(cosmic::iced::mouse::Interaction::Pointer)
             .into()
     }
-    fn glance_header(&self) -> Element<'_, Message> {
+    fn glance_header(&self) -> Element<'static, Message> {
         let p = self.glance_palette();
         let preferences = &self.config.glance;
         let compact = self.glance_compact();
@@ -859,7 +859,7 @@ impl Cards {
             .width(Length::Fill)
             .into()
     }
-    fn glance_event(&self, event: &CalendarEvent) -> Element<'_, Message> {
+    fn glance_event(&self, event: &CalendarEvent) -> Element<'static, Message> {
         let p = self.glance_palette();
         let state = event.meeting_state_at(Local::now(), self.config.meeting_notice_minutes);
         let highlighted = matches!(state, MeetingState::Soon(_) | MeetingState::Live);
@@ -963,7 +963,7 @@ impl Cards {
             }))
             .into()
     }
-    fn glance_agenda(&self) -> Element<'_, Message> {
+    fn glance_agenda(&self) -> Element<'static, Message> {
         let p = self.glance_palette();
         let today = Local::now().date_naive();
         let days = self.glance_days(today);
@@ -1019,7 +1019,7 @@ impl Cards {
             .width(Length::Fill)
             .into()
     }
-    fn glance_day_heading(&self, day: NaiveDate, today: NaiveDate) -> Element<'_, Message> {
+    fn glance_day_heading(&self, day: NaiveDate, today: NaiveDate) -> Element<'static, Message> {
         let p = self.glance_palette();
         let mut url = reqwest::Url::parse(&format!(
             "https://calendar.google.com/calendar/u/0/r/day/{}/{}/{}",
@@ -1043,7 +1043,7 @@ impl Cards {
                 } else {
                     "Tomorrow ↗"
                 },
-                10.,
+                12.,
                 p.accent,
             ))
             .on_press(Message::Open(url.into()))
@@ -1052,7 +1052,7 @@ impl Cards {
         } else {
             label(
                 if day == today { "Today" } else { "Tomorrow" },
-                10.,
+                12.,
                 p.accent,
             )
         };
@@ -1093,7 +1093,7 @@ impl Cards {
             .align_y(Alignment::Center)
             .into()
     }
-    pub(super) fn glance(&self) -> Element<'_, Message> {
+    pub(super) fn glance(&self) -> Element<'static, Message> {
         let _card = crate::widget_style::for_card(crate::drawer::Widget::Glance);
         let _style = crate::widget_style::scope(&self.config);
         let _fonts = crate::widget_style::fonts(

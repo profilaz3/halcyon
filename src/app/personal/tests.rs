@@ -297,12 +297,48 @@ fn scratchpad_only_keeps_explicit_items_and_discards_late_transfers() {
     send(&mut app, id, click(PadEdit::Keep));
     assert!(app.interacting_tool.is_none());
     assert_eq!(app.tools.personal.pad.history.items.len(), 2);
+    let original = app.tools.personal.pad.history.items[0].0;
+    send(&mut app, id, click(PadEdit::Edit(original)));
+    assert_eq!(
+        app.tools.personal.pad.draft.as_deref(),
+        Some("Another note")
+    );
+    send(&mut app, id, click(PadEdit::Write("Cancelled".into())));
+    send(&mut app, id, click(PadEdit::Cancel));
+    assert_eq!(
+        app.tools.personal.pad.history.items[0].1.label(),
+        "Another note"
+    );
+    app.config.scratchpad.show_preview = false;
+    send(&mut app, id, click(PadEdit::Edit(original)));
+    assert!(app.tools.personal.pad.draft.is_none());
+    app.config.scratchpad.show_preview = true;
+    send(&mut app, id, click(PadEdit::Edit(original)));
+    send(&mut app, id, click(PadEdit::Write("  Revised ".into())));
+    send(&mut app, id, click(PadEdit::Keep));
+    assert_eq!(
+        app.tools.personal.pad.history.items[0].1.editable_note(),
+        Some("  Revised ")
+    );
+    assert!(app.tools.personal.pad.editing.is_none());
     send(&mut app, id, click(PadEdit::New));
     send(&mut app, id, click(PadEdit::Write("Unfinished".into())));
     let _ = app.leave_tool();
     assert!(app.tools.personal.pad.draft.is_none());
     assert_eq!(app.tools.personal.pad.history.items.len(), 2);
+    let edited = app.tools.personal.pad.history.items[0].0;
+    send(&mut app, id, click(PadEdit::Edit(edited)));
+    assert_eq!(app.interacting_tool, Some(Widget::Scratchpad));
+    app.config.scratchpad.show_preview = false;
+    let _ = app.update(Message::Tick);
+    assert!(app.interacting_tool.is_none());
+    assert!(app.tools.personal.pad.draft.is_none());
+    assert!(app.tools.personal.pad.editing.is_none());
+    assert_eq!(app.tools.personal.pad.history.items.len(), 2);
+    let id = app.tools.personal.session(Widget::Scratchpad).unwrap();
+    send(&mut app, id, Event::PadPrivate(false));
     send(&mut app, id, click(PadEdit::Paste));
+    assert!(app.tools.personal.pad.receiving);
     send(&mut app, id, Event::PadPrivate(true));
     assert!(!app.tools.personal.pad.receiving);
     app.config.scratchpad.enabled = false;
