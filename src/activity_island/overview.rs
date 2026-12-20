@@ -133,7 +133,7 @@ impl Applet {
         if rows.is_empty() || space < ROW {
             return widget::Space::new().into();
         }
-        let mut list = widget::column([]).width(Length::Fill).spacing(GAP);
+        let mut list = Vec::with_capacity(rows.len());
         for kind in rows.into_iter().take((space / ROW) as usize) {
             let (id, icon, press) = if kind == Kind::Transfer && self.kind == Kind::Transfer {
                 (
@@ -166,17 +166,16 @@ impl Applet {
             .height(Length::Fill)
             .spacing(10)
             .align_y(cosmic::iced::Alignment::Center);
-            list = list.push(
-                widget::button::custom(content)
-                    .name(name)
-                    .id(cosmic::widget::Id::new(id))
-                    .padding([0, 14])
-                    .height(ROW - GAP)
-                    .width(Length::Fill)
-                    .class(capsule_button(palette, tint, reveal, Role::Quiet))
-                    .on_press(press),
-            );
+            let button = widget::button::custom(content)
+                .name(name)
+                .id(cosmic::widget::Id::new(id.clone()))
+                .padding([0, 14])
+                .height(ROW - GAP)
+                .width(Length::Fill)
+                .class(capsule_button(palette, tint, reveal, Role::Quiet))
+                .on_press(press);
+            list.push((id, button.into()));
         }
-        list.into()
+        crate::keyed_column::keyed_column(list, GAP)
     }
 }

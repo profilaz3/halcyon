@@ -6303,6 +6303,7 @@ fn the_expanded_island_surfaces_other_activities_without_leaking_meeting_titles(
 
 mod file_shelf;
 mod live_activities;
+mod rebuild;
 
 #[test]
 fn player_expands_in_place_with_lyrics_transport_and_no_stale_requests() {

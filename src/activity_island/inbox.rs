@@ -743,17 +743,21 @@ impl Applet {
     /// An app icon for a notification, the notification symbol otherwise.
     pub(super) fn note_icon<'a>(&self, note: Option<&Note>, size: u16) -> Element<'a, Message> {
         if let Some(icon) = note.map(|n| n.icon.as_str()).filter(|i| !i.is_empty()) {
-            let handle = if icon.starts_with('/') {
-                widget::icon::from_path(std::path::PathBuf::from(icon))
+            // A named fallback inherits the missing app's color mode. Resolve
+            // the actual image before choosing whether to tint the symbol.
+            let path = if icon.starts_with('/') {
+                Some(std::path::PathBuf::from(icon))
             } else {
                 widget::icon::from_name(icon)
                     .size(size)
-                    .fallback(Some(widget::icon::IconFallback::Names(vec![
-                        "preferences-system-notifications-symbolic".into(),
-                    ])))
-                    .handle()
+                    .fallback(None)
+                    .path()
             };
-            return widget::icon(handle).size(size).into();
+            if let Some(path) = path {
+                return widget::icon(widget::icon::from_path(path))
+                    .size(size)
+                    .into();
+            }
         }
         widget::icon::from_name(Kind::Notification(0).icon())
             .symbolic(true)

@@ -471,29 +471,6 @@ impl Applet {
             None
         }
     }
-    /// The chooser's way to a new timer.
-    pub(super) fn timer_choice<'a>(
-        &self,
-        palette: Palette,
-        tint: Color,
-        reveal: f32,
-    ) -> Element<'a, Message> {
-        widget::button::custom(
-            widget::row([
-                Self::icon("alarm-symbolic", 16),
-                self.text("New timer", 13., alpha(palette.ink, reveal)),
-            ])
-            .spacing(10)
-            .align_y(cosmic::iced::Alignment::Center),
-        )
-        .id("activity-choice-timer".into())
-        .width(Length::Fill)
-        .height(super::reactive::CHOICE_HEIGHT)
-        .padding([6, 10])
-        .class(capsule_button(palette, tint, reveal, Role::Ghost))
-        .on_press(Message::Live(Msg::TimerPicker))
-        .into()
-    }
     /// Height the live view needs beyond the card.
     pub(super) fn live_extra(&self) -> f32 {
         match self.ui.view {
@@ -833,7 +810,7 @@ impl Applet {
             View::Card => self.timer_view(palette, accent, reveal),
         }
     }
-    fn icon<'a>(name: &'static str, size: u16) -> Element<'a, Message> {
+    pub(super) fn icon<'a>(name: &'static str, size: u16) -> Element<'a, Message> {
         widget::icon::from_name(name)
             .symbolic(true)
             .size(size)
