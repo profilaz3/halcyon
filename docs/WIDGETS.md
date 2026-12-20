@@ -281,8 +281,10 @@ stop a broadcast. Stop broadcasting before you restore private content.
 
 Choose **End mode** on the desktop, open Settings and choose **End
 screen sharing mode**, or press the shortcut again. For scripts, use
-`halcyon --screen-sharing on`, `off` or `status`. See the
-[privacy details](PRIVACY.md#screen-sharing-mode).
+`halcyon --screen-sharing on`, `off` or `status`. The controller accepts
+the same actions with `halcyon-ctl screen-sharing`. To switch modes,
+use `halcyon-ctl toggle screen-sharing`. Both commands work even when
+the widgets are stopped. See the [privacy details](PRIVACY.md#screen-sharing-mode).
 
 ## Keyboard shortcuts
 
