@@ -17,7 +17,6 @@ fn child(name: &str) -> bool {
     for dir in ["config", "data", "cache", "state", "desktop"] {
         std::fs::create_dir_all(root.join(dir)).unwrap();
     }
-    std::fs::write(root.join("dconf-profile"), "").unwrap();
     std::fs::write(root.join("config.json"), "{}").unwrap();
     let result = std::process::Command::new(std::env::current_exe().unwrap())
         .args([
@@ -33,7 +32,7 @@ fn child(name: &str) -> bool {
         .env("XDG_DATA_HOME", root.join("data"))
         .env("XDG_CACHE_HOME", root.join("cache"))
         .env("XDG_STATE_HOME", root.join("state"))
-        .env("DCONF_PROFILE", root.join("dconf-profile"))
+        .env("GSETTINGS_BACKEND", "memory")
         .output()
         .unwrap();
     std::fs::remove_dir_all(root).unwrap();

@@ -802,8 +802,13 @@ impl Settings {
             Page::AppearanceMenu => self.appearance_editor(),
             Page::DesktopMenu => self.settings_directory(),
             Page::DesktopDock | Page::DesktopPanel => {
-                column::with_children(vec![self.desktop_dock_header(), self.dock_workspace()])
-                    .spacing(20)
+                let (header, gap) = if self.inline_bar_title() {
+                    (cosmic::iced::widget::space().height(0).into(), 6)
+                } else {
+                    (self.desktop_dock_header(), 20)
+                };
+                column::with_children(vec![header, self.dock_workspace()])
+                    .spacing(gap)
                     .into()
             }
             Page::ActivityIsland => self.activity_island_page(),
@@ -933,20 +938,16 @@ impl Settings {
             .id(cosmic::widget::Id::new("settings-viewport"))
             .width(Length::Fill)
             .height(Length::Fill);
-        // Dock & Panel keeps its miniature and selector pinned above the
-        // scrolling controls, so the preview stays in view while editing.
+        // Keep the appearance preview in view while editing.
         // Fixed parts are drawn over the scroll area (see `layered`).
         let content: Element<'_, Message> = if pinned {
             layered::layered(
                 vec![
                     layered::opaque(column::with_children(vec![
-                        container(match self.page {
-                            Page::DesktopDock | Page::DesktopPanel => self.desktop_dock_header(),
-                            _ => self.system_appearance_header(),
-                        })
-                        .width(Length::Fill)
-                        .padding([14, 22, 12, 22])
-                        .into(),
+                        container(self.system_appearance_header())
+                            .width(Length::Fill)
+                            .padding([14, 22, 12, 22])
+                            .into(),
                         separator(),
                     ])),
                     scrolling.into(),

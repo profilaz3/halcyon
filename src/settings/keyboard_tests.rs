@@ -26,7 +26,6 @@ fn child(name: &str) -> bool {
             .join(crate::desktop::motion::SCHEMA),
     )
     .unwrap();
-    std::fs::write(root.join("dconf-profile"), "").unwrap();
     std::fs::write(
         root.join("config.json"),
         r#"{"setup_dismissed":true,"enabled_widgets":["clock","calendar","weather"]}"#,
@@ -41,7 +40,7 @@ fn child(name: &str) -> bool {
         .env("XDG_DATA_HOME", root.join("data"))
         .env("XDG_CACHE_HOME", root.join("cache"))
         .env("XDG_STATE_HOME", root.join("state"))
-        .env("DCONF_PROFILE", root.join("dconf-profile"))
+        .env("GSETTINGS_BACKEND", "memory")
         .output()
         .unwrap();
     std::fs::remove_dir_all(root).unwrap();

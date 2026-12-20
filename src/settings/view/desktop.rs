@@ -217,8 +217,18 @@ fn value_slider<'a>(
 }
 
 impl Settings {
-    /// Panel and Dock each have their own page; the header names the bar
-    /// it shows. This header scrolls with the inspector at compact sizes.
+    // On short windows, share the Back row so the switch stays in view
+    // even when saving the shape brings up the Undo bar.
+    pub(super) fn inline_bar_title(&self) -> bool {
+        self.page.bar().is_some() && (self.window.height < 600. || self.compact_bar_choices())
+    }
+
+    fn compact_bar_choices(&self) -> bool {
+        // Two 298 px pickers, a 16 px gap and the group's 48 px padding.
+        // With 800 px of height the full pickers fit one above the other.
+        self.page.bar().is_some() && self.content_width() < 660. && self.window.height < 800.
+    }
+
     pub(super) fn desktop_dock_header(&self) -> Element<'_, Message> {
         let accent = self.settings_accent();
         let editor = &self.desktop;
@@ -226,10 +236,14 @@ impl Settings {
             PanelKind::Dock => "Dock",
             PanelKind::Panel => "Panel",
         };
-        split(
-            heading(title, ""),
-            super::windows::store_pill(editor.store(), accent),
-        )
+        let title = if self.inline_bar_title() {
+            #[cfg(test)]
+            drawn::note(title);
+            text::title3(title).size(18).into()
+        } else {
+            heading(title, "")
+        };
+        split(title, super::windows::store_pill(editor.store(), accent))
     }
 
     pub(super) fn dock_workspace(&self) -> Element<'_, Message> {
@@ -385,7 +399,11 @@ impl Settings {
         rows.push(super::adaptive::columns(
             self.panel_style(draft),
             self.bar_edge(draft),
-            [298., 298.],
+            if self.compact_bar_choices() {
+                [224., 224.]
+            } else {
+                [298., 298.]
+            },
             false,
         ));
         // Keep setup beside the choice that needs it. A missing optional

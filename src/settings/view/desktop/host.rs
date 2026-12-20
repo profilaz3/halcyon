@@ -198,13 +198,17 @@ impl Settings {
         };
         let mark = row::with_children(vec![segment(6), segment(16), segment(6)]).spacing(3);
         let instructions = self.host_instructions(host);
-        if self.page.bar().is_some() && self.window.height < 560. && self.content_width() >= 630. {
+        if self.inline_bar_title() {
             // At 854 × 480 the window decorations take another 48 px.
             // Keep the action alongside the status, above the fold.
-            let title =
-                row::with_children(vec![mark.into(), label("Floating panel groups", 15., FG)])
-                    .spacing(8)
-                    .align_y(Alignment::Center);
+            let name = if self.compact_bar_choices() {
+                "Panel groups"
+            } else {
+                "Floating panel groups"
+            };
+            let title = row::with_children(vec![mark.into(), label(name, 15., FG)])
+                .spacing(8)
+                .align_y(Alignment::Center);
             let heading = column::with_children(vec![title.into(), pill(status, tint)]).spacing(3);
             return container(
                 row::with_children(vec![
@@ -374,6 +378,14 @@ impl Settings {
                         .on_press(Message::SignOut)
                         .into(),
                 );
+                // The adjacent status already says which panel will start
+                // at sign-in. Keep both actions together at minimum width.
+                if self.compact_bar_choices() {
+                    return container(actions(buttons))
+                        .width(Length::Fill)
+                        .align_x(Alignment::End)
+                        .into();
+                }
                 let hint = if restoring {
                     "Islands is still running. COSMIC returns at your next sign-in."
                 } else {

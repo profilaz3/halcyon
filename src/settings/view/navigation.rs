@@ -175,6 +175,9 @@ impl Settings {
                     }),
             );
         }
+        if !searching && self.inline_bar_title() {
+            top.push(self.desktop_dock_header());
+        }
         if !top.is_empty() {
             items.push(
                 row::with_children(top)

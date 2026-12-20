@@ -515,6 +515,13 @@ impl Settings {
             ),
             Host::Running | Host::Checking => false,
         };
+        // In a single column or on a short screen the preview can push
+        // an unfinished setup entirely outside the visible area.
+        // Reserve room for the header, setup actions, decorations and Undo.
+        let setup_first = !side || self.window.height < (height + 320.).max(600.);
+        if candidate.is_none() && show_setup && setup_first {
+            parts.push(self.islands_activation_card());
+        }
         if side {
             parts.push(
                 row::with_children(vec![
@@ -548,7 +555,7 @@ impl Settings {
             if !side {
                 parts.push(self.home_appearance(false));
             }
-            if show_setup {
+            if show_setup && !setup_first {
                 parts.push(self.islands_activation_card());
             }
             parts.extend(self.ignored_settings_banner());

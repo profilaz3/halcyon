@@ -11,7 +11,6 @@ fn child(name: &str) -> bool {
     for dir in ["config", "data", "cache", "state", "desktop"] {
         std::fs::create_dir_all(root.join(dir)).unwrap();
     }
-    std::fs::write(root.join("dconf-profile"), "").unwrap();
     let result = std::process::Command::new(std::env::current_exe().unwrap())
         .args(["--exact", &format!("settings::onboarding_tests::{name}")])
         .env("DESKTOP_CARDS_ONBOARDING_TEST", name)
@@ -21,7 +20,7 @@ fn child(name: &str) -> bool {
         .env("XDG_DATA_HOME", root.join("data"))
         .env("XDG_CACHE_HOME", root.join("cache"))
         .env("XDG_STATE_HOME", root.join("state"))
-        .env("DCONF_PROFILE", root.join("dconf-profile"))
+        .env("GSETTINGS_BACKEND", "memory")
         .output()
         .unwrap();
     std::fs::remove_dir_all(root).unwrap();
@@ -586,7 +585,7 @@ fn upgrade_home_names_whats_new_since_the_last_version_seen() {
         let notes = crate::settings::release_notes::current().unwrap().notes;
         let summary = match notes.len() - 1 {
             0 => notes[0].title.to_string(),
-            more => format!("{}, and {more} more", notes[0].title),
+            more => format!("{} · {more} more", notes[0].title),
         };
         native.text_bounds(app.settings_view(), &summary);
         for (theme, name) in [
@@ -623,7 +622,7 @@ fn upgrade_home_names_whats_new_since_the_last_version_seen() {
     let count: usize = all.iter().map(|release| release.notes.len()).sum();
     native.text_bounds(
         app.settings_view(),
-        &format!("{}, and {} more", all[0].notes[0].title, count - 1),
+        &format!("{} · {} more", all[0].notes[0].title, count - 1),
     );
     let _ = app.update(Message::AppSettingsPage(AppSettingsPage::WhatsNew));
     let mut tops = Vec::new();

@@ -167,38 +167,6 @@ fn quiet<'a>(label: &'static str, id: &'static str, message: Message) -> Element
         .into()
 }
 
-/// The selected look's mark: a check in a filled accent circle.
-fn picked<'a>(selected: bool) -> Element<'a, Message> {
-    if !selected {
-        return cosmic::iced::widget::space().width(18.).height(18.).into();
-    }
-    container(
-        icon::from_name("object-select-symbolic")
-            .size(12)
-            .icon()
-            .class(cosmic::theme::Svg::custom(|theme| {
-                cosmic::iced::widget::svg::Style {
-                    color: Some(theme.cosmic().on_accent_color().into()),
-                }
-            })),
-    )
-    .width(18.)
-    .height(18.)
-    .center_x(18.)
-    .center_y(18.)
-    .class(cosmic::theme::Container::custom(|theme| {
-        cosmic::iced::widget::container::Style {
-            background: Some(Background::Color(theme.cosmic().accent.base.into())),
-            border: Border {
-                radius: 9.0.into(),
-                ..Default::default()
-            },
-            ..Default::default()
-        }
-    }))
-    .into()
-}
-
 /// A segmented choice whose options keep stable ids.
 fn picker<'a>(
     options: Vec<(&'static str, bool, Option<Message>, String)>,
@@ -882,7 +850,7 @@ impl Settings {
             let mut caption = column::with_capacity(2).push(
                 row::with_children(vec![
                     container(title).width(Length::Fill).into(),
-                    picked(selected),
+                    choices::picked(selected),
                 ])
                 .align_y(Alignment::Center)
                 .spacing(3),
