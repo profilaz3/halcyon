@@ -285,6 +285,50 @@ fn folder_card_counts_what_it_leaves_out_and_opens_subfolders_inside() {
 }
 
 #[test]
+fn folder_long_similar_names_keep_their_full_text_and_open_the_right_file() {
+    let mut listing = crate::folder::sample();
+    listing.entries.retain(|e| !e.directory);
+    listing.entries.truncate(2);
+    listing.count = 2;
+    let names = [
+        "Proljetni raspored događanja za sljedeću godinu - final.pdf",
+        "Proljetni raspored događanja za sljedeću godinu - draft.odt",
+    ];
+    for (entry, name) in listing.entries.iter_mut().zip(names) {
+        entry.path = listing.source.join(name);
+    }
+    let mut config = Config::default();
+    config.folder.path = Some(listing.source.clone());
+    for size in [[286., 180.], [438., 180.]] {
+        let card = || {
+            crate::tools::cards::folder_in(
+                &listing,
+                &config,
+                size,
+                None,
+                |p| Some(p.to_path_buf()),
+                |_| None,
+                None,
+                None,
+                None,
+            )
+        };
+        let mut native = Native::new(Size::new(size[0], size[1]));
+        for name in names {
+            let rect = native.text_bounds(card(), name);
+            assert!(
+                rect.height <= 20. && rect.x + rect.width <= size[0] + 1.,
+                "{rect:?}"
+            );
+            assert_eq!(
+                click(&mut native, card, rect.center()),
+                [listing.source.join(name)]
+            );
+        }
+    }
+}
+
+#[test]
 fn folder_browsing_stays_inside_the_chosen_folder() {
     if isolated("folder_browsing_stays_inside_the_chosen_folder") {
         return;

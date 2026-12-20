@@ -151,13 +151,6 @@ where
 
     let event_loop = EventLoop::new().expect("Create event loop");
 
-    #[cfg(all(feature = "cctk", target_os = "linux"))]
-    let is_wayland =
-        winit::platform::wayland::EventLoopExtWayland::is_wayland(&event_loop);
-    #[cfg(not(all(feature = "cctk", target_os = "linux")))]
-    let is_wayland = false;
-
-    // TODO this is new..
     let graphics_settings = settings.clone().into();
     let display_handle = event_loop.owned_display_handle();
 
@@ -222,28 +215,22 @@ where
         control_sender.clone(),
         display_handle,
         is_daemon,
-        is_wayland,
         graphics_settings,
-        settings.fonts.clone(),
+        settings.fonts,
         system_theme_receiver,
     ));
 
     let context = task::Context::from_waker(task::noop_waker_ref());
 
-    struct BootConfig {
-        sender: oneshot::Sender<()>,
-        fonts: Vec<Cow<'static, [u8]>>,
-        graphics_settings: graphics::Settings,
-        is_wayland: bool,
-    }
     struct Runner<Message: 'static, F> {
         instance: std::pin::Pin<Box<F>>,
         context: task::Context<'static>,
         id: Option<String>,
-        boot: Option<BootConfig>,
+        boot:
+            Option<oneshot::Sender<crate::platform_specific::PlatformSpecific>>,
         sender: mpsc::UnboundedSender<Event<Message>>,
         receiver: mpsc::UnboundedReceiver<Control>,
-        error: Option<Error>,
+        error: std::rc::Rc<std::cell::Cell<Option<Error>>>,
         system_theme: Option<oneshot::Sender<theme::Mode>>,
         control_sender: mpsc::UnboundedSender<Control>,
 
@@ -253,20 +240,18 @@ where
         canvas: Option<web_sys::HtmlCanvasElement>,
     }
 
+    // Winit owns the runner. Retain the failure it reported even if the
+    // requested event-loop exit itself succeeds.
+    let error = std::rc::Rc::new(std::cell::Cell::new(None));
     let runner = Runner {
         instance,
         context,
-        boot: Some(BootConfig {
-            sender: boot_sender,
-            fonts: settings.fonts,
-            graphics_settings,
-            is_wayland,
-        }),
+        boot: Some(boot_sender),
         id: settings.id,
         sender: event_sender,
         receiver: control_receiver,
         control_sender: control_sender.clone(),
-        error: None,
+        error: error.clone(),
         system_theme: Some(system_theme_sender),
 
         #[cfg(target_arch = "wasm32")]
@@ -277,7 +262,7 @@ where
 
     impl<Message, F> winit::application::ApplicationHandler for Runner<Message, F>
     where
-        F: Future<Output = ()>,
+        F: Future<Output = Result<(), Error>>,
     {
         fn proxy_wake_up(
             &mut self,
@@ -366,19 +351,35 @@ where
             &mut self,
             event_loop: &dyn winit::event_loop::ActiveEventLoop,
         ) {
-            // create initial window
-            let Some(BootConfig {
-                sender,
-                fonts,
-                graphics_settings,
-                is_wayland,
-            }) = self.boot.take()
-            else {
+            let Some(sender) = self.boot.take() else {
                 return;
             };
 
+            let platform =
+                crate::platform_specific::PlatformSpecific::default();
+            #[cfg(all(feature = "cctk", target_os = "linux"))]
+            let platform = if let Some(active) =
+                event_loop
+                    .cast_ref::<winit::platform::wayland::ActiveEventLoop>()
+            {
+                // Reuse winit's actual backend. An independent backend on
+                // the same display cannot synchronize shared output proxies.
+                let conn = active
+                    .wayland_dispatcher
+                    .as_source_ref()
+                    .connection()
+                    .clone();
+                platform.with_wayland(
+                    self.control_sender.clone(),
+                    event_loop.create_proxy(),
+                    conn,
+                )
+            } else {
+                platform
+            };
+
             let finish_boot = async move {
-                sender.send(()).ok().expect("Send boot event");
+                sender.send(platform).ok().expect("Send boot event");
                 Ok::<_, graphics::Error>(())
             };
 
@@ -386,7 +387,7 @@ where
             if let Err(error) =
                 crate::futures::futures::executor::block_on(finish_boot)
             {
-                self.error = Some(Error::GraphicsCreationFailed(error));
+                self.error.set(Some(Error::GraphicsCreationFailed(error)));
                 event_loop.exit();
             }
 
@@ -408,7 +409,7 @@ where
 
     impl<Message, F> Runner<Message, F>
     where
-        F: Future<Output = ()>,
+        F: Future<Output = Result<(), Error>>,
     {
         fn process_event(
             &mut self,
@@ -586,7 +587,7 @@ where
                                     .expect("Send event");
                             }
                             Control::Crash(error) => {
-                                self.error = Some(error);
+                                self.error.set(Some(error));
                                 event_loop.exit();
                                 break;
                             }
@@ -681,7 +682,8 @@ where
                             break;
                         }
                     },
-                    task::Poll::Ready(_) => {
+                    task::Poll::Ready(result) => {
+                        self.error.set(result.err());
                         event_loop.exit();
                         break;
                     }
@@ -693,7 +695,10 @@ where
 
     #[cfg(not(target_arch = "wasm32"))]
     {
-        event_loop.run_app(runner).map_err(error::Error::EventLoop)
+        event_loop
+            .run_app(runner)
+            .map_err(error::Error::EventLoop)?;
+        error.take().map_or(Ok(()), Err)
     }
 
     #[cfg(target_arch = "wasm32")]
@@ -760,34 +765,26 @@ async fn run_instance<P>(
     mut program: program::Instance<P>,
     mut runtime: Runtime<P::Executor, Proxy<P::Message>, Action<P::Message>>,
     mut proxy: Proxy<P::Message>,
-    boot: oneshot::Receiver<()>,
+    boot: oneshot::Receiver<crate::platform_specific::PlatformSpecific>,
     mut event_receiver: mpsc::UnboundedReceiver<Event<P::Message>>,
     mut control_sender: mpsc::UnboundedSender<Control>,
     display_handle: winit::event_loop::OwnedDisplayHandle,
     is_daemon: bool,
-    is_wayland: bool,
     graphics_settings: graphics::Settings,
     default_fonts: Vec<Cow<'static, [u8]>>,
     mut _system_theme: oneshot::Receiver<theme::Mode>,
-) where
+) -> Result<(), Error>
+where
     P: Program + 'static,
     P::Theme: theme::Base,
 {
     use winit::event;
     use winit::event_loop::ControlFlow;
 
-    _ = boot.await.expect("Receive boot");
-
-    let mut platform_specific_handler =
-        crate::platform_specific::PlatformSpecific::default();
-    #[cfg(all(feature = "cctk", target_os = "linux"))]
-    if is_wayland {
-        platform_specific_handler = platform_specific_handler.with_wayland(
-            control_sender.clone(),
-            proxy.raw.clone(),
-            display_handle.clone(),
-        );
-    }
+    // Declare the clipboard first so it outlives all windows and the
+    // dispatch worker. Its Wayland queue can receive events for any layer.
+    let mut clipboard = Clipboard::unconnected();
+    let mut platform_specific_handler = boot.await.expect("Receive boot");
 
     let mut window_manager: WindowManager<
         P,
@@ -802,7 +799,16 @@ async fn run_instance<P>(
 
     let mut ui_caches = FxHashMap::default();
     let mut user_interfaces = ManuallyDrop::new(FxHashMap::default());
-    let mut clipboard = Clipboard::unconnected();
+    #[cfg(all(feature = "cctk", target_os = "linux"))]
+    if platform_specific_handler.is_wayland() {
+        clipboard = Clipboard::for_display(
+            display_handle.clone(),
+            crate::clipboard::ControlSender {
+                sender: control_sender.clone(),
+                proxy: proxy.raw.clone(),
+            },
+        );
+    }
     let mut cur_dnd_surface: Option<window::Id> = None;
 
     let mut dnd_surface: Option<
@@ -868,7 +874,7 @@ async fn run_instance<P>(
         };
     }
 
-    'next_event: loop {
+    let result = 'next_event: loop {
         // Empty the queue if possible
         let event = if let Ok(event) = event_receiver.try_recv() {
             Some(event)
@@ -877,7 +883,7 @@ async fn run_instance<P>(
         };
 
         let Some(event) = event else {
-            break;
+            break Ok(());
         };
 
         match event {
@@ -933,6 +939,9 @@ async fn run_instance<P>(
                     ));
                 }
 
+                if platform_specific_handler.display_closed() {
+                    continue 'next_event;
+                }
                 let is_first = window_manager.is_empty();
                 let compositor: &mut <<P as Program>::Renderer as compositor::Default >::Compositor = compositor
                     .as_mut()
@@ -988,7 +997,7 @@ async fn run_instance<P>(
                     }),
                 ));
 
-                if clipboard.window_id().is_none() {
+                if !clipboard.is_connected() {
                     clipboard = Clipboard::connect(
                         window.raw.clone(),
                         crate::clipboard::ControlSender {
@@ -1049,6 +1058,9 @@ async fn run_instance<P>(
                 window.redraw_requested = false;
 
                 if !window.state.is_ready() {
+                    if platform_specific_handler.display_closed() {
+                        continue 'next_event;
+                    }
                     control_sender
                         .start_send(Control::Winit(
                             window.raw.id(),
@@ -1057,12 +1069,23 @@ async fn run_instance<P>(
                         .expect("Send redraw event");
                     continue;
                 }
+                let physical_size = window.state.physical_size();
+                if physical_size.width == 0 || physical_size.height == 0 {
+                    continue;
+                }
+
                 // XX must force update to corner radius before the surface is committed.
                 #[cfg(all(feature = "cctk", target_os = "linux"))]
                 if (window.surface_version != window.state.surface_version()
                     || window.logical_size() != window.state.logical_size())
                     && !crate::subsurface_widget::is_subsurface(window_id)
                 {
+                    // A resize queues an immediate redraw. Once the display
+                    // is gone, another redraw would repeat the same layout
+                    // forever and prevent winit from processing the hangup.
+                    if platform_specific_handler.display_closed() {
+                        continue 'next_event;
+                    }
                     platform_specific_handler.send_wayland(
                         platform_specific::Action::ResizeWindow(id),
                     );
@@ -1076,12 +1099,7 @@ async fn run_instance<P>(
                 }
                 window.redraw_requested = false;
 
-                let physical_size = window.state.physical_size();
                 let mut logical_size = window.state.logical_size();
-
-                if physical_size.width == 0 || physical_size.height == 0 {
-                    continue;
-                }
 
                 // Window was resized between redraws
                 if window.surface_version != window.state.surface_version() {
@@ -1208,22 +1226,6 @@ async fn run_instance<P>(
                 };
                 interact_span.finish();
 
-                // Redraw messages can rebuild the UI and synchronize a new
-                // physical viewport. Configure once for the size we will
-                // actually present, including changes during that rebuild.
-                if window.surface_version != window.state.surface_version() {
-                    let size = window.state.physical_size();
-                    if size.width == 0 || size.height == 0 {
-                        continue 'next_event;
-                    }
-                    current_compositor.configure_surface(
-                        &mut window.surface,
-                        size.width,
-                        size.height,
-                    );
-                    window.surface_version = window.state.surface_version();
-                }
-
                 let draw_span = debug::draw(id);
                 interface.draw(
                     &mut window.renderer,
@@ -1247,7 +1249,7 @@ async fn run_instance<P>(
                     );
                 }
                 platform_specific_handler
-                    .update_subsurfaces(id, window.raw.rwh_06_window_handle());
+                    .update_window_subsurfaces(id, window.raw.as_ref());
                 draw_span.finish();
 
                 if let user_interface::State::Updated {
@@ -1270,10 +1272,46 @@ async fn run_instance<P>(
 
                 window.draw_preedit();
 
+                // A scale change or a redundant resize can trigger layout
+                // without changing the swapchain dimensions. Wait for the
+                // final viewport before touching the graphics backend.
+                let size = window.state.physical_size();
+                if size.width == 0 || size.height == 0 {
+                    continue 'next_event;
+                }
+                if window.surface.is_none()
+                    && platform_specific_handler.display_closed()
+                {
+                    continue 'next_event;
+                }
+                let (surface, configured) =
+                    window.surface.get_or_insert_with(|| {
+                        let surface = current_compositor.create_surface(
+                            window.raw.clone(),
+                            0,
+                            0,
+                        );
+                        (surface, Size::new(0, 0))
+                    });
+                if *configured != size {
+                    if let Err(error) =
+                        platform_specific_handler.configure(|| {
+                            current_compositor.configure_surface(
+                                surface,
+                                size.width,
+                                size.height,
+                            );
+                        })
+                    {
+                        break 'next_event Err(error);
+                    }
+                    *configured = size;
+                }
+                window.surface_version = window.state.surface_version();
                 let present_span = debug::present(id);
                 match current_compositor.present(
                     &mut window.renderer,
-                    &mut window.surface,
+                    surface,
                     window.state.viewport(),
                     window.state.background_color(),
                     || window.raw.pre_present_notify(),
@@ -1290,22 +1328,17 @@ async fn run_instance<P>(
                         | compositor::SurfaceError::Lost => {
                             present_span.finish();
 
-                            // Reconfigure surface and try redrawing
-                            let physical_size = window.state.physical_size();
-
+                            // The compositor can disconnect during a frame.
+                            // Retry on a fresh redraw with a live display.
+                            if platform_specific_handler.display_closed() {
+                                continue 'next_event;
+                            }
                             if error == compositor::SurfaceError::Lost {
-                                window.surface = current_compositor
-                                    .create_surface(
-                                        window.raw.clone(),
-                                        physical_size.width,
-                                        physical_size.height,
-                                    );
+                                window.surface = None;
                             } else {
-                                current_compositor.configure_surface(
-                                    &mut window.surface,
-                                    physical_size.width,
-                                    physical_size.height,
-                                );
+                                // Force reconfiguration on the next redraw
+                                // even if the dimensions are unchanged.
+                                *configured = Size::new(0, 0);
                             }
 
                             window.raw.request_redraw();
@@ -1614,7 +1647,7 @@ async fn run_instance<P>(
                 }
             }
             Event::Exit => {
-                break;
+                break Ok(());
             }
             Event::Dnd(e) => {
                 use winit::raw_window_handle::HasWindowHandle;
@@ -1959,9 +1992,10 @@ async fn run_instance<P>(
             }
             _ => {}
         }
-    }
+    };
 
     let _ = ManuallyDrop::into_inner(user_interfaces);
+    result
 }
 
 struct CreateCompositor<'a, P: Program> {

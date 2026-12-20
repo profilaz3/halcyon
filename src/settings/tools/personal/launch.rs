@@ -53,6 +53,16 @@ fn send(input: Input) -> settings::Message {
 }
 
 impl Editor {
+    /// Resolve by identity after a reorder. If the selected item was
+    /// removed, keep the next one, or the last one on a shorter page.
+    pub fn selected_index(&self, items: &[Shortcut]) -> Option<usize> {
+        let last = items.len().checked_sub(1)?;
+        self.selected
+            .as_ref()
+            .and_then(|item| items.iter().position(|other| other == item))
+            .or(Some(self.offset.min(last)))
+    }
+
     pub fn saved(&mut self) {
         self.label.clear();
         self.address.clear();
@@ -162,7 +172,7 @@ impl Editor {
                 self.selected = items.get(self.offset).cloned();
             }
             Select(item) => {
-                index(&item)?;
+                self.offset = index(&item)?;
                 self.selected = Some(item);
             }
             Drop(from, to) if from != to => {

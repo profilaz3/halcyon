@@ -1406,6 +1406,15 @@ fn initial_size() -> Size {
                 ))
             })
         })
+        .or_else(|| {
+            let view = crate::settings_lifecycle::RestartView::for_current_process()?;
+            (!view.maximized).then(|| {
+                Size::new(
+                    (view.size[0] as f32).clamp(MIN_WIDTH, 7680.),
+                    (view.size[1] as f32).clamp(480., 4320.),
+                )
+            })
+        })
         .unwrap_or(Size::new(1020., 800.))
 }
 
@@ -1453,13 +1462,6 @@ fn startup_enabled() -> bool {
 pub const HELP_PAGE: &str = "help";
 /// Set by `run` for first-run setup (`setup`), read once by `init`.
 static OPEN_WIZARD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-/// Set when someone chooses Restart Settings; `main` opens Settings again
-/// once this window has closed.
-static RESTART: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-pub fn restart_requested() -> bool {
-    RESTART.load(std::sync::atomic::Ordering::Relaxed)
-}
-
 /// Home is the normal destination. Only introduce setup on the first
 /// visit, or when someone closed the window with a setup in progress.
 fn open_setup_at_launch() -> bool {
@@ -1850,6 +1852,7 @@ impl cosmic::Application for Settings {
         let installation = app.handle(Message::RefreshInstallation);
         // The sidebar's Changes entry shows today's count from the start.
         let support = app.load_support();
+        app.updates.restart.view = crate::settings_lifecycle::RestartView::for_current_process();
         (
             app,
             Task::batch([
@@ -1896,10 +1899,7 @@ impl cosmic::Application for Settings {
             self.config
                 .color_subscription()
                 .map(|_| Message::DesktopPaletteChanged),
-            // An upgrade replaced the program: look again, as on focus, so
-            // Updates offers Restart Settings. Settings never restarts by
-            // itself; Restart Settings saves the page's edits first.
-            crate::upgrade::watch().map(|_| Message::RefreshInstallation),
+            self.restart_subscription(),
         ];
         if self.page.edits_wallpaper()
             && (self
@@ -1945,6 +1945,11 @@ impl cosmic::Application for Settings {
             }));
         }
         if !(self.page == Page::DesktopShortcuts && self.shortcuts.recording()) {
+            if self.escape_closes() == Some(escape::Closes::Search) && self.inspection.is_none() {
+                subscriptions.push(cosmic::iced::event::listen_with(
+                    escape::captured_search_key,
+                ));
+            }
             subscriptions.push(cosmic::iced::event::listen_with(|event, status, _| {
                 use cosmic::iced::{Event, keyboard};
                 match event {
@@ -2002,6 +2007,7 @@ impl cosmic::Application for Settings {
                     }) if modifiers.alt() => Some(Message::Back),
                     Event::Keyboard(keyboard::Event::KeyPressed {
                         key: keyboard::Key::Named(keyboard::key::Named::Escape),
+                        repeat: false,
                         ..
                     }) if status == cosmic::iced::event::Status::Ignored => Some(Message::Escape),
                     _ => None,
@@ -2487,6 +2493,7 @@ impl cosmic::Application for Settings {
         // or an open recorder. Never queue it behind an unrelated worker.
         if let Message::Sharing(action) = message {
             if self.sharing.update(action) && self.sharing.enabled {
+                self.updates.restart.interacted();
                 self.shortcuts.cancel_recording();
                 self.desktop.drag.cancel();
                 self.visual.cancel_gesture();
@@ -3180,7 +3187,9 @@ impl Settings {
                 );
             }
             Message::DisplayOutput(event, handle) => {
-                self.displays.update(event, handle);
+                if !self.displays.update(event, handle) {
+                    return Task::none();
+                }
                 if let Some(wizard) = self.wizard.as_mut() {
                     wizard.refresh_widgets(&self.config, &self.displays);
                 }

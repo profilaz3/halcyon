@@ -77,6 +77,57 @@ fn bound(builders: &[SctkLayerSurfaceSettings], handle: &crate::displays::WlOutp
 }
 
 #[test]
+fn queued_reconnect_survives_replacing_window_ids() {
+    use cosmic::iced::event::{PlatformSpecific, Status, wayland};
+    use cosmic::iced::futures::{FutureExt, channel::mpsc};
+    use cosmic::iced::runtime::futures::subscription::{self, Tracker, into_recipes};
+
+    if isolated("app::display_tests::queued_reconnect_survives_replacing_window_ids") {
+        return;
+    }
+    let wire = Wire::new();
+    let first = wire.output(1);
+    let next = wire.output(2);
+    let (mut cards, _) = Cards::init(Core::default(), Config::default());
+    let created = || OutputEvent::Created(Some(info(Some("DP-1"), (1920, 1080))));
+    send(&mut cards, Message::OutputChanged(created(), first.clone()));
+
+    // The compositor has announced the replacement before the UI has
+    // finished handling removal. Delay polling the listener until the
+    // runtime has reconciled subscriptions for the new window IDs.
+    let mut tracker = Tracker::new();
+    let (tx, mut rx) = mpsc::unbounded();
+    let listeners = tracker.update(into_recipes(cards.window_events()).into_iter(), tx.clone());
+    tracker.broadcast(subscription::Event::Interaction {
+        window: window::Id::NONE,
+        event: cosmic::iced::Event::PlatformSpecific(PlatformSpecific::Wayland(
+            wayland::Event::Output(created(), next.clone()),
+        )),
+        status: Status::Ignored,
+    });
+    let old = cards.ids;
+    send(
+        &mut cards,
+        Message::OutputChanged(OutputEvent::Removed, first),
+    );
+    assert_ne!(cards.ids, old);
+    let _new = tracker.update(into_recipes(cards.window_events()).into_iter(), tx);
+    for listener in listeners {
+        let _ = listener.now_or_never();
+    }
+    let message = rx
+        .try_recv()
+        .expect("the queued display event must survive");
+    assert!(matches!(&message, Message::OutputChanged(_, handle) if *handle == next));
+    send(&mut cards, message);
+    assert_eq!(cards.selected_output.unwrap().handle, next);
+    assert!(
+        rx.try_recv().is_err(),
+        "each announcement is delivered once"
+    );
+}
+
+#[test]
 fn pending_arrange_binds_live_output_and_never_captures_a_replacement() {
     if isolated(
         "app::display_tests::pending_arrange_binds_live_output_and_never_captures_a_replacement",

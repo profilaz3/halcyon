@@ -64,6 +64,40 @@ impl Output {
             None => self.title(),
         }
     }
+
+    /// Wayland's integer buffer scale rounds up. Compare the current mode
+    /// with the logical desktop instead, including in portrait orientation.
+    pub fn dimensions(&self) -> Option<String> {
+        let (w, h) = self.info.logical_size.filter(|&(w, h)| w > 0 && h > 0)?;
+        let percent = self
+            .info
+            .modes
+            .iter()
+            .find(|m| m.current)
+            .map(|m| m.dimensions)
+            .filter(|&(x, y)| x > 0 && y > 0)
+            .map(|(x, y)| (100. * f64::from(x.max(y)) / f64::from(w.max(h))).round() as i32)
+            .filter(|s| (25..=800).contains(s))
+            .or_else(|| self.info.scale_factor.checked_mul(100).filter(|s| *s > 0));
+        Some(match percent {
+            Some(scale) => format!("{w} × {h} · {scale}%"),
+            None => format!("{w} × {h}"),
+        })
+    }
+
+    fn same_info(&self, next: &OutputInfo) -> bool {
+        let info = &self.info;
+        info.name == next.name
+            && info.make == next.make
+            && info.model == next.model
+            && info.location == next.location
+            && info.logical_position == next.logical_position
+            && info.logical_size == next.logical_size
+            && info.transform == next.transform
+            && info.scale_factor == next.scale_factor
+            && info.modes.iter().find(|m| m.current).map(|m| m.dimensions)
+                == next.modes.iter().find(|m| m.current).map(|m| m.dimensions)
+    }
     /// OutputEvent's library equality deliberately ignores these properties.
     pub fn same_geometry(&self, other: &Self) -> bool {
         self.handle == other.handle
@@ -80,25 +114,52 @@ pub struct Registry {
     pub generation: u64,
 }
 impl Registry {
-    pub fn update(&mut self, event: OutputEvent, handle: WlOutput) {
-        self.generation += 1;
+    /// Ignore duplicate announcements, which would otherwise restart
+    /// identity scans, wallpaper work and layout reconciliation.
+    pub fn update(&mut self, event: OutputEvent, handle: WlOutput) -> bool {
         match event {
-            OutputEvent::Removed => self.outputs.retain(|o| o.handle != handle),
-            OutputEvent::Created(None) => {} // Wait for this handle's InfoUpdate.
+            OutputEvent::Removed => {
+                let len = self.outputs.len();
+                self.outputs.retain(|o| o.handle != handle);
+                if self.outputs.len() == len {
+                    return false;
+                }
+            }
+            OutputEvent::Created(None) => return false, // Wait for this handle's InfoUpdate.
             OutputEvent::Created(Some(info)) | OutputEvent::InfoUpdate(info) => {
                 if let Some(output) = self.outputs.iter_mut().find(|o| o.handle == handle) {
+                    let unchanged = output.same_info(&info);
                     output.info = info;
+                    if unchanged {
+                        return false;
+                    }
                 } else {
                     self.outputs.push(Output { handle, info });
                 }
+                // Identify and Settings use the same spatial order, even
+                // when a dock announces its outputs in reverse on wake.
+                self.outputs.sort_by(|left, right| {
+                    let position = |o: &Output| o.info.logical_position.unwrap_or(o.info.location);
+                    position(left)
+                        .cmp(&position(right))
+                        .then_with(|| {
+                            right
+                                .name()
+                                .is_some_and(built_in)
+                                .cmp(&left.name().is_some_and(built_in))
+                        })
+                        .then_with(|| left.name().cmp(&right.name()))
+                });
             }
         }
+        self.generation += 1;
         // EDID observations belong to the unique live output that was scanned,
         // not to a connector name that a later monitor may reuse.
         self.identities.retain(|name, (handle, _)| {
             let mut outputs = self.outputs.iter().filter(|o| o.name() == Some(name));
             outputs.next().is_some_and(|o| &o.handle == handle) && outputs.next().is_none()
         });
+        true
     }
     /// How many displays are connected, and the largest current mode in pixels.
     pub fn summary(&self) -> (usize, Option<(u32, u32)>) {
@@ -155,6 +216,9 @@ impl Registry {
     /// What Settings calls the display on `connector`, with its model when
     /// it is connected: “On {display}”.
     pub fn display_name(&self, connector: &str) -> String {
+        if let Some(output) = self.unique(connector) {
+            return output.display_name();
+        }
         let model = self
             .outputs
             .iter()
@@ -387,6 +451,46 @@ mod tests {
             [("DP-1".into(), "edid:old".into())].into()
         ));
         assert!(registry.unique("edid:old").is_none());
+    }
+
+    #[test]
+    fn display_numbers_and_scale_survive_rotation_reconnection_and_duplicate_events() {
+        let wire = Wire::new();
+        let a = wire.output(1);
+        let b = wire.output(2);
+        let mut registry = Registry::default();
+        let mut external = info(Some("DP-2"), (720, 1280));
+        external.scale_factor = 2;
+        external.logical_position = Some((1280, 0));
+        external.modes.push(cosmic::cctk::sctk::output::Mode {
+            dimensions: (1920, 1080),
+            refresh_rate: 60000,
+            current: true,
+            preferred: true,
+        });
+        let laptop = info(Some("eDP-1"), (1280, 720));
+        assert!(registry.update(OutputEvent::InfoUpdate(external.clone()), b.clone()));
+        assert!(registry.update(OutputEvent::InfoUpdate(laptop.clone()), a.clone()));
+        let generation = registry.generation;
+        assert!(!registry.update(OutputEvent::InfoUpdate(external.clone()), b.clone()));
+        assert_eq!(registry.generation, generation);
+        assert_eq!(registry.outputs()[0].handle, a);
+        assert_eq!(
+            registry.outputs()[1].dimensions().as_deref(),
+            Some("720 × 1280 · 150%")
+        );
+        registry.update(OutputEvent::Removed, a.clone());
+        registry.update(OutputEvent::Created(Some(laptop)), a.clone());
+        assert_eq!(registry.outputs()[0].handle, a);
+        external.logical_position = Some((-1097, -130));
+        external.logical_size = Some((1097, 617));
+        assert!(registry.update(OutputEvent::InfoUpdate(external), b.clone()));
+        assert_eq!(registry.outputs()[0].handle, b);
+        assert_eq!(
+            registry.outputs()[0].dimensions().as_deref(),
+            Some("1097 × 617 · 175%")
+        );
+        assert_eq!(registry.selected(None).unwrap().handle, a);
     }
 
     #[test]

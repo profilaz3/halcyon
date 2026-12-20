@@ -18,7 +18,6 @@ impl OutputHandler for SctkState {
             id: output.clone(),
             info: self.output_state.info(&output),
         });
-        self.outputs.push(output);
     }
 
     fn update_output(
@@ -42,7 +41,6 @@ impl OutputHandler for SctkState {
         output: cctk::sctk::reexports::client::protocol::wl_output::WlOutput,
     ) {
         self.sctk_events.push(SctkEvent::RemovedOutput(output));
-        // TODO clean up any layer surfaces on this output?
     }
 }
 

@@ -531,7 +531,7 @@ fn daily_sections_edit_the_glass_of_the_visible_card_and_restore_standalone_choi
                 .set_individual(widget, Some(Glass::default().preset(GlassMode::Frosted)));
             app.samples.update(&app.config);
             let expected = if grouped { Widget::Glance } else { widget };
-            native.text_bounds(app.settings_view(), "Glass finish");
+            native.text_bounds(app.settings_view(), "Widget finish");
             if grouped {
                 native.text_bounds(app.settings_view(), "Daily overview · Prism");
                 app.config

@@ -1879,7 +1879,13 @@ pub(super) const UNCHECKED_LABELS: &[(&str, &str)] = &[
 ];
 
 const fn finish_hit(page: Page) -> SearchHit {
-    hit(page, "Glass finish", "saved shared finish crystal refraction material", false).at("widget-glass-finish")
+    hit(
+        page,
+        "Widget finish",
+        "saved shared glass finish crystal refraction material",
+        false,
+    )
+    .at("widget-glass-finish")
 }
 
 const fn hit(page: Page, label: &'static str, terms: &'static str, advanced: bool) -> SearchHit {

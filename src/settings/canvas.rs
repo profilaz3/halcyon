@@ -476,6 +476,7 @@ impl Settings {
         // Validate the whole record in a temporary editor before replacing any
         // recoverable placement already held by this window.
         let mut placement = placement::PlacementEditor::new(&self.config);
+        placement.preview_target = saved.display.clone();
         placement.display = saved.display;
         placement.update_displays(&self.config, &self.displays);
         placement.restore_session(saved.layout)?;

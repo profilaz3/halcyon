@@ -3,8 +3,6 @@
 
 use std::{borrow::Cow, collections::HashMap, sync::Arc};
 
-#[cfg(all(feature = "cctk", target_os = "linux"))]
-use cctk::sctk::reexports::client::Connection;
 use iced_graphics::{Compositor, compositor};
 use iced_runtime::{
     core::{Vector, window},
@@ -17,8 +15,6 @@ pub mod wayland;
 
 #[cfg(all(feature = "cctk", target_os = "linux"))]
 pub use wayland::*;
-#[cfg(all(feature = "cctk", target_os = "linux"))]
-use wayland_backend::client::Backend;
 
 use crate::{CreateCompositor, Program, WindowManager};
 
@@ -66,6 +62,28 @@ pub struct PlatformSpecific {
 }
 
 impl PlatformSpecific {
+    /// A lost surface cannot be recreated after compositor shutdown.
+    /// Let the display owner report the disconnect to the event loop.
+    pub(crate) fn display_closed(&self) -> bool {
+        #[cfg(all(feature = "cctk", target_os = "linux"))]
+        if let Some(conn) = self.wayland.conn() {
+            return wayland::disconnected(conn);
+        }
+        false
+    }
+
+    pub(crate) fn configure(
+        &self,
+        apply: impl FnOnce(),
+    ) -> Result<(), crate::Error> {
+        #[cfg(all(feature = "cctk", target_os = "linux"))]
+        if let Some(conn) = self.wayland.conn() {
+            return wayland::configure(conn, apply);
+        }
+        apply();
+        Ok(())
+    }
+
     pub(crate) fn send_action(
         &mut self,
         action: iced_runtime::platform_specific::Action,
@@ -93,6 +111,23 @@ impl PlatformSpecific {
         {
             self.wayland.clear_subsurface_list();
         }
+    }
+
+    pub(crate) fn update_window_subsurfaces(
+        &mut self,
+        id: window::Id,
+        window: &dyn winit::window::Window,
+    ) {
+        // A layer already owns the proxy that its worker created. Keep the
+        // object's original connection and lifetime through this redraw.
+        #[cfg(all(feature = "cctk", target_os = "linux"))]
+        if let Some(layer) =
+            window.cast_ref::<wayland::winit_window::SctkWinitWindow>()
+        {
+            self.wayland.update_subsurfaces(id, layer.wl_surface());
+            return;
+        }
+        self.update_subsurfaces(id, window.rwh_06_window_handle());
     }
 
     pub(crate) fn update_subsurfaces(

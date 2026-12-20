@@ -114,6 +114,59 @@ fn key_on(app: &Settings, native: &mut Native, event: Event) -> (Vec<Message>, S
 }
 
 #[test]
+fn sharing_restores_the_focused_input_without_exposing_the_editor() {
+    if child("sharing_restores_the_focused_input_without_exposing_the_editor") {
+        return;
+    }
+    use cosmic::iced::mouse;
+    let (mut app, _) = Settings::init(Core::default(), Page::Countdown);
+    let size = Size::new(1280., 840.);
+    let _ = app.update(Message::Resized(size));
+    let mut native = Native::new(size);
+    app.tools.personal.title = Some("Tomorrow".into());
+    app.tools.personal.date =
+        Some((chrono::Local::now().date_naive() + chrono::Days::new(1)).to_string());
+    let at = native
+        .bounds(app.settings_view(), "countdown-title")
+        .center();
+    for event in [
+        mouse::Event::CursorMoved { position: at },
+        mouse::Event::ButtonPressed(mouse::Button::Left),
+        mouse::Event::ButtonReleased(mouse::Button::Left),
+    ] {
+        let _ = native.event(app.settings_view(), Event::Mouse(event), at);
+    }
+    assert!(
+        native
+            .focused(app.settings_view())
+            .is_some_and(|b| b.contains(at))
+    );
+    app.sharing.enabled = true;
+    assert!(
+        native
+            .try_bounds(app.settings_view(), "countdown-title")
+            .is_none()
+    );
+    assert!(native.text_all(app.settings_view(), "Tomorrow").is_empty());
+    app.sharing.enabled = false;
+    assert!(
+        native
+            .focused(app.settings_view())
+            .is_some_and(|b| b.contains(at))
+    );
+    let enter = named(key::Named::Enter, key::Code::Enter);
+    assert!(
+        key_on(&app, &mut native, enter)
+            .0
+            .iter()
+            .any(|message| matches!(
+                message,
+                Message::Tools(tools::Message::Personal(tools::personal::Edit::SaveEvent))
+            ))
+    );
+}
+
+#[test]
 fn ax02_tab_reaches_reduce_motion_and_space_flips_it() {
     if child("ax02_tab_reaches_reduce_motion_and_space_flips_it") {
         return;
@@ -245,6 +298,7 @@ fn ax02_click_follows_the_slider_and_hover_never_steals_its_arrows() {
                 .spacing(10)
                 .padding(10)
                 .into(),
+            false,
         )
     };
     let mut native = Native::new(Size::new(400., 140.));
@@ -484,6 +538,36 @@ fn ax10_escape_closes_one_thing_at_a_time_from_the_inside_out() {
     // An explanation left open on another page isn't on screen to close.
     app.explained = Some((Page::Clock, 1));
     assert_eq!(app.escape_closes(), None);
+}
+
+#[test]
+fn ax10_one_escape_leaves_focused_search_on_both_rails() {
+    if child("ax10_one_escape_leaves_focused_search_on_both_rails") {
+        return;
+    }
+    use crate::settings::tests::native_send;
+    for size in [SIZE, Size::new(1100., 720.)] {
+        let (mut app, _) = Settings::init(Core::default(), Page::Overview);
+        let mut native = Native::new(size);
+        native_send(&mut app, &mut native, Message::Resized(size));
+        native_send(&mut app, &mut native, Message::FocusSearch);
+        native_send(
+            &mut app,
+            &mut native,
+            Message::SearchSettings("folder".into()),
+        );
+        assert_eq!(app.escape_closes(), Some(escape::Closes::Search));
+        let event = named(key::Named::Escape, key::Code::Escape);
+        let (messages, status) = key_on(&app, &mut native, event.clone());
+        assert_eq!(status, Status::Captured);
+        assert!(messages.is_empty());
+        let id = window::Id::unique();
+        assert!(escape::captured_search_key(event.clone(), Status::Ignored, id).is_none());
+        let close = escape::captured_search_key(event, status, id).unwrap();
+        native_send(&mut app, &mut native, close);
+        assert!(app.search_query.is_empty() && !app.search_open);
+        assert_eq!(app.page, Page::Overview);
+    }
 }
 
 #[test]

@@ -61,7 +61,7 @@ impl Settings {
             format!("Daily overview · {}", self.inherited_finish(host))
         };
         let finish = group_row_state(
-            "Glass finish",
+            "Widget finish",
             finish_name,
             button::text("Choose…")
                 .id(cosmic::widget::Id::new("choose-widget-finish"))

@@ -59,6 +59,67 @@ impl Settings {
             Err(error) => self.failed(error),
         }
     }
+    pub(super) fn current_preview(&self) -> Option<(usize, &crate::displays::Output)> {
+        let key = self
+            .placement
+            .preview_snapshot()
+            .display
+            .as_ref()
+            .and_then(|d| d.output.as_deref())
+            .or(self.config.widget_display.as_deref());
+        let screen = self.displays.selected(key)?;
+        let index = self
+            .displays
+            .outputs()
+            .iter()
+            .position(|o| o.handle == screen.handle)?;
+        Some((index + 1, screen))
+    }
+
+    pub(super) fn preview_missing(&self) -> bool {
+        !self.displays.outputs().is_empty()
+            && self
+                .placement
+                .preview_target
+                .as_deref()
+                .or(self.config.widget_display.as_deref())
+                .is_some_and(|key| self.displays.unique(key).is_none())
+    }
+
+    /// Choose what the Home picture shows. No preference gets written.
+    pub(super) fn preview_switcher(&self) -> Element<'_, Message> {
+        let selected = self.current_preview().map(|(n, _)| n);
+        let mut actions: Vec<Element<'_, Message>> = vec![text::caption("Preview").into()];
+        for (index, output) in self.displays.outputs().iter().enumerate() {
+            let number = index + 1;
+            let key = self.displays.key(output);
+            let active = Some(number) == selected;
+            let control = if active {
+                button::suggested(number.to_string())
+            } else {
+                button::standard(number.to_string())
+            };
+            let name = output.title();
+            actions.push(
+                control
+                    .name(format!(
+                        "Preview display {number}, {name}{}",
+                        if active { ", selected" } else { "" }
+                    ))
+                    .id(cosmic::widget::Id::new(format!("home-display-{number}")))
+                    .padding([7, 12])
+                    .on_press_maybe(key.map(Message::MonitorPreview))
+                    .into(),
+            );
+        }
+        row::with_children(actions)
+            .spacing(5)
+            .align_y(cosmic::iced::Alignment::Center)
+            .wrap()
+            .vertical_spacing(5)
+            .into()
+    }
+
     pub(super) fn monitor_overview(&self) -> Element<'_, Message> {
         if self.displays.outputs().len() < 2 {
             return self.display_selector();
@@ -86,7 +147,13 @@ impl Settings {
         };
         let current = selected.and_then(|selected| {
             outputs.iter().enumerate().find_map(|(i, (output, key))| {
-                (key.as_ref() == Some(selected)).then(|| format!("{} · {}", i + 1, output.title()))
+                (key.as_ref() == Some(selected)).then(|| {
+                    let mut title = format!("Display {} · {}", i + 1, output.title());
+                    if let Some(size) = output.dimensions() {
+                        title.push_str(&format!("  ·  {size}"));
+                    }
+                    title
+                })
             })
         });
         let map = responsive(move |available| {
@@ -267,8 +334,19 @@ impl Settings {
                     value
                         .as_deref()
                         .and_then(|v| self.displays.unique(v))
-                        .and_then(|o| o.name())
-                        .map(str::to_owned)
+                        .and_then(|o| {
+                            let n = self
+                                .displays
+                                .outputs()
+                                .iter()
+                                .position(|screen| screen.handle == o.handle)?;
+                            let connector = o.name()?;
+                            Some(if self.displays.outputs().len() > 1 {
+                                format!("{} · {connector}", n + 1)
+                            } else {
+                                connector.to_owned()
+                            })
+                        })
                         .unwrap_or(title)
                 };
                 let button = if self

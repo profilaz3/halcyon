@@ -3,7 +3,7 @@
 use super::*;
 use crate::displays::test_support::isolated;
 use crate::native_test::Native;
-use tests::{native_reveal, send_settings, settle_settings};
+use tests::{native_click, native_reveal, send_settings, settle_settings};
 use tools::personal::Edit;
 
 fn fixture(page: Page) -> Settings {
@@ -256,6 +256,9 @@ fn dragging_in_the_settings_grid_moves_the_shortcut_without_launching_it() {
             crate::widgets::desk::Shortcut::destination(name, &format!("/tmp/{name}")).unwrap();
         apply(&mut app, Edit::Launcher(Input::Add(shortcut)));
     }
+    native_click(&mut app, &mut native, "quick_launch-1");
+    native.text_bounds(app.settings_view(), "Shortcut 2 of 3");
+    native.bounds(app.settings_view(), "launch-window-close-symbolic-1");
     let start = native_reveal(&app, &mut native, "quick_launch-0").center();
     let end = native
         .bounds(app.settings_view(), "quick_launch-2")
@@ -282,6 +285,8 @@ fn dragging_in_the_settings_grid_moves_the_shortcut_without_launching_it() {
             .collect::<Vec<_>>()
     };
     assert_eq!(names(), ["docs", "photos", "design"]);
+    native.text_bounds(app.settings_view(), "Shortcut 3 of 3");
+    native.bounds(app.settings_view(), "launch-window-close-symbolic-2");
     send_settings(&mut app, Message::UndoDesktop);
     assert_eq!(names(), ["design", "docs", "photos"]);
 }

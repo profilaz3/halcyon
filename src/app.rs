@@ -24,6 +24,7 @@ mod devbox;
 mod display_tests;
 mod edge;
 mod edge_compact;
+mod events;
 pub(crate) use edge_compact::handle as edge_menu_handle;
 mod floating_shelf;
 mod glance;
@@ -919,151 +920,7 @@ impl cosmic::Application for Cards {
                 crate::watch::read_only_files(vec![path]).map(|_| Message::WallpaperColorsChanged),
             );
         }
-        subscriptions.push(
-            cosmic::iced::event::listen_with(|event, status, id| match event {
-                cosmic::iced::Event::Mouse(cosmic::iced::mouse::Event::WheelScrolled { delta })
-                    if status == cosmic::iced::event::Status::Ignored =>
-                {
-                    Some(Message::StackWheel(id, delta))
-                }
-                cosmic::iced::Event::Mouse(event) => {
-                    match event {
-                        cosmic::iced::mouse::Event::CursorMoved { position } => {
-                            if let Ok(mut pointer) = POINTER.lock() {
-                                *pointer = Some((id, position));
-                            }
-                            if let Ok(mut moved) = restart::POINTER_MOVED.lock() {
-                                *moved = Some(Instant::now());
-                            }
-                        }
-                        cosmic::iced::mouse::Event::CursorLeft => {
-                            return Some(Message::PointerLeft(id));
-                        }
-                        _ => {}
-                    }
-                    Some(Message::Pointer(id, event))
-                }
-                cosmic::iced::Event::Keyboard(cosmic::iced::keyboard::Event::KeyPressed {
-                    key,
-                    modifiers,
-                    ..
-                }) if status == cosmic::iced::event::Status::Ignored => {
-                    Some(Message::KeyInput(id, key, modifiers))
-                }
-                cosmic::iced::Event::Keyboard(cosmic::iced::keyboard::Event::KeyPressed {
-                    key: cosmic::iced::keyboard::Key::Named(cosmic::iced::keyboard::key::Named::Escape),
-                    ..
-                }) => Some(Message::PeekEscape(id)),
-                cosmic::iced::Event::Window(window::Event::Unfocused) => {
-                    Some(Message::Unfocused(id))
-                }
-                cosmic::iced::Event::Window(window::Event::Closed) => {
-                    Some(Message::SurfaceClosed(id))
-                }
-                cosmic::iced::Event::Window(window::Event::Opened { size, .. })
-                | cosmic::iced::Event::Window(window::Event::Resized(size)) => {
-                    Some(Message::SurfaceResized(id, size))
-                }
-                cosmic::iced::Event::PlatformSpecific(
-                    cosmic::iced::event::PlatformSpecific::Wayland(
-                        cosmic::iced::event::wayland::Event::Output(event, output),
-                    ),
-                ) => Some(Message::OutputChanged(event, output)),
-                _ => None,
-            })
-            .with((
-                self.ids,
-                self.sidebar.drag.is_some(),
-                self.layout_editor.active,
-                self.sidebar.focus.is_some(),
-                self.menu.map(|(id, _)| id),
-                self.note_typing_surface(),
-                self.interacting_tool.map(|widget| self.surface_of(widget)),
-                self.reading_window.map(|(id, _)| id),
-                self.peek.as_ref().map(|p| p.id),
-                self.floating_shelf.as_ref().map(|s| s.id),
-            ))
-            .filter_map(
-                |(
-                    (ids, dragging, arranging, drawer_keys, menu, note, interacting, reading, peek, shelf),
-                    message,
-                )| {
-                    match &message {
-                        Message::PeekEscape(id) => (Some(*id) == peek || Some(*id) == shelf).then_some(message),
-                        Message::KeyInput(id, key, modifiers) => {
-                            if Some(*id) == reading || Some(*id) == peek || Some(*id) == shelf {
-                                return Some(message);
-                            }
-                            if arranging {
-                                Some(Message::SurfaceInput(
-                                    *id,
-                                    Box::new(Message::LayoutKey(key.clone(), modifiers.shift())),
-                                ))
-                            } else {
-                                ((drawer_keys && *id == ids[2])
-                                    || Some(*id) == menu
-                                    || Some(*id) == interacting
-                                    || (ids.contains(id) && layout::stack_key(key).is_some()))
-                                    .then_some(message)
-                            }
-                        }
-                        Message::Unfocused(id) => {
-                            if Some(*id) == peek {
-                                return Some(message);
-                            }
-                            if arranging {
-                                Some(Message::SurfaceInput(
-                                    *id,
-                                    Box::new(Message::LayoutCancelDrag),
-                                ))
-                            } else {
-                                (Some(*id) == note || Some(*id) == interacting).then_some(message)
-                            }
-                        }
-                        Message::PointerLeft(id) => {
-                            if Some(*id) == note {
-                                Some(message)
-                            } else {
-                                // Treated as before: plain pointer motion.
-                                let event = cosmic::iced::mouse::Event::CursorLeft;
-                                ((arranging && *id == ids[5]) || *id == ids[2] || *id == ids[3])
-                                    .then_some(Message::Pointer(*id, event))
-                            }
-                        }
-                        Message::SurfaceClosed(id) => {
-                            (Some(*id) == menu || Some(*id) == reading || Some(*id) == peek || Some(*id) == shelf)
-                                .then_some(message)
-                        }
-                        Message::Pointer(id, event) => {
-                            // Motion over Calendar/Weather must not rebuild all five surfaces.
-                            // Outside releases still cancel an active sidebar drag.
-                            ((arranging
-                                && (*id == ids[5]
-                                    || matches!(
-                                        event,
-                                        cosmic::iced::mouse::Event::ButtonReleased(
-                                            cosmic::iced::mouse::Button::Left
-                                        )
-                                    )))
-                                || *id == ids[2]
-                                || *id == ids[3]
-                                || (dragging
-                                    && matches!(
-                                        event,
-                                        cosmic::iced::mouse::Event::ButtonReleased(
-                                            cosmic::iced::mouse::Button::Left
-                                        )
-                                    )))
-                            .then_some(message)
-                        }
-                        Message::LayoutKey(..) | Message::LayoutCancelDrag => {
-                            arranging.then_some(message)
-                        }
-                        _ => Some(message),
-                    }
-                },
-            ),
-        );
+        subscriptions.push(self.window_events());
         if self.sidebar.animating() {
             subscriptions.push(
                 cosmic::iced::time::every(Duration::from_millis(16)).map(|_| Message::Animate),
@@ -2717,8 +2574,12 @@ impl Cards {
                 };
                 // The move buttons use compact row indices. Retire the menu
                 // if a monitor change would give an index a different meaning.
-                let targets = self.menu.map(|(_, widget)| (widget, self.menu_displays(widget)));
-                self.displays.update(event, output);
+                let targets = self
+                    .menu
+                    .map(|(_, widget)| (widget, self.menu_displays(widget)));
+                if !self.displays.update(event, output) {
+                    return Task::batch([close_peek, close_shelf]);
+                }
                 let close_menu = if targets.is_some_and(|(w, old)| old != self.menu_displays(w)) {
                     self.close_widget_menu()
                 } else {

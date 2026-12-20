@@ -496,9 +496,79 @@ fn fb11_an_installed_update_offers_restart_settings() {
     capture(&mut app, "fb11-service-missing");
     app.updates.check = updates::Check::Failed(updates::Failure::InstallationChanged);
     let _ = app.update(Message::Resized(size));
-    assert!(!restart_requested());
+    assert!(!app.updates.restart.checking());
     click(&mut app, &mut native, "updates-restart");
-    assert!(restart_requested(), "main opens Settings again once it closes");
+    assert!(
+        app.updates.restart.checking(),
+        "check the app before closing the window"
+    );
+    let _ = app.update(Message::Updates(updates::Message::Restart(
+        updates::restart::Action::Checked(None),
+    )));
+    assert!(!app.updates.restart.checking());
+    assert!(app.updates.restart.notice().contains("Try again"));
+    assert!(
+        native
+            .try_bounds(app.settings_view(), "updates-restart")
+            .is_some()
+    );
+}
+
+#[test]
+fn restart_waits_for_volatile_edits_and_a_save_then_can_be_deferred() {
+    if child("restart_waits_for_volatile_edits_and_a_save_then_can_be_deferred") {
+        return;
+    }
+    use updates::restart::Action;
+    let (mut app, _) = Settings::init(Core::default(), Page::Countdown);
+    let restart = |action| Message::Updates(updates::Message::Restart(action));
+    let size = Size::new(MIN_WIDTH, 480.);
+    let _ = app.update(Message::Resized(size));
+    let mut native = Native::new(size);
+    app.tools.personal.title = Some("An unfinished title".into());
+    let _ = app.update(restart(Action::Replaced(
+        crate::upgrade::Program::running().unwrap(),
+    )));
+    assert_eq!(app.restart_form(), Some(Page::Countdown));
+    let _ = app.update(restart(Action::Idle));
+    let _ = app.update(restart(Action::Request));
+    assert!(!app.updates.restart.checking());
+    assert_eq!(
+        app.tools.personal.title.as_deref(),
+        Some("An unfinished title")
+    );
+    app.sharing.enabled = true;
+    assert!(
+        native
+            .try_bounds(app.settings_view(), "updates-restart")
+            .is_none()
+    );
+    app.sharing.enabled = false;
+    app.tools.personal.title = None;
+    app.native_busy = true;
+    let _ = app.update(restart(Action::Request));
+    assert!(!app.updates.restart.checking());
+    app.native_busy = false;
+    for id in ["updates-restart", "updates-later"] {
+        let bounds = native.bounds(app.settings_view(), id);
+        assert!(bounds.x >= 0. && bounds.x + bounds.width <= size.width);
+        assert!(bounds.y >= 0. && bounds.y + bounds.height <= size.height);
+    }
+    click(&mut app, &mut native, "updates-later");
+    assert!(!app.updates.restart.show());
+    assert!(app.updates.restart.available());
+    assert_eq!(app.updates.summary_line(), "Restart Settings");
+    let _ = app.update(restart(Action::Idle));
+    assert!(!app.updates.restart.checking());
+    let _ = app.update(Message::Page(Page::General));
+    let _ = app.update(Message::AppSettingsPage(AppSettingsPage::Updates));
+    app.updates.identity = Some(updates::Identity::default());
+    click(&mut app, &mut native, "updates-restart");
+    assert!(app.updates.restart.checking());
+    let _ = app.update(restart(Action::Checked(None)));
+    assert!(!app.updates.restart.checking());
+    assert_eq!(app.page, Page::General);
+    assert_eq!(app.app_settings_page, AppSettingsPage::Updates);
 }
 
 #[test]

@@ -4,8 +4,8 @@
 //! one. A process that is already running keeps the old file open, and
 //! Linux then names it “/usr/bin/halcyon (deleted)” in `/proc/self/exe`.
 //! The Activity applet and the desktop widgets would keep running the old
-//! program until the next sign-in. Settings only notices: it offers Restart
-//! Settings, and never closes a window someone is using by itself.
+//! program until the next sign-in. Settings offers to reopen on the current
+//! page. Only an untouched landing page can restart without a click.
 //!
 //! `watch` follows the program's folder with one inotify watch (no polling).
 //! Once the folder has been quiet for a moment, the file at the path differs
@@ -91,6 +91,17 @@ impl Program {
             ino: meta.ino(),
         })
     }
+    pub fn is_installed_replacement(&self) -> bool {
+        Self::running().and_then(|app| app.replacement()).as_ref() == Some(self)
+    }
+
+    /// A user may defer a restart through several package transactions.
+    /// Probe the current replacement and verify the file again after the probe.
+    pub async fn verified_replacement() -> Option<Self> {
+        let new = Self::running()?.replacement()?;
+        (answers(&new.path).await && new.is_installed_replacement()).then_some(new)
+    }
+
     fn key(&self) -> String {
         format!("{}:{}", self.dev, self.ino)
     }
@@ -407,6 +418,9 @@ mod tests {
         let dir = folder("watch");
         let path = dir.join("halcyon");
         install(&path, "echo 'halcyon 1'");
+        // A running executable keeps its inode alive. Do the same here so
+        // later installs cannot reuse the fixture's original inode.
+        let _running_file = fs::File::open(&path).unwrap();
         let running = Program::at(&path).unwrap();
         let settle = Duration::from_millis(100);
         let runtime = tokio::runtime::Builder::new_current_thread()

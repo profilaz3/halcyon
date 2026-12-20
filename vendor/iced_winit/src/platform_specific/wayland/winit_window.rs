@@ -30,11 +30,16 @@ pub struct SctkWinitWindow {
 
 impl Drop for SctkWinitWindow {
     fn drop(&mut self) {
-        self.tx.send(Action::Dropped(self.id)).unwrap();
+        // A disconnected compositor can stop the dispatch worker first.
+        let _ = self.tx.send(Action::Dropped(self.id));
     }
 }
 
 impl SctkWinitWindow {
+    pub(crate) fn wl_surface(&self) -> &WlSurface {
+        self.surface.wl_surface()
+    }
+
     pub(crate) fn new(
         tx: channel::Sender<Action>,
         common: Arc<Mutex<Common>>,
@@ -98,7 +103,20 @@ impl winit::window::Window for SctkWinitWindow {
     fn surface_size(&self) -> winit::dpi::PhysicalSize<u32> {
         let guard = self.common.lock().unwrap();
         let size = guard.size;
-        size.to_physical(guard.fractional_scale.unwrap_or(1.))
+        let scale = guard.fractional_scale.unwrap_or(1.);
+        if matches!(
+            self.surface,
+            CommonSurface::Layer(_) | CommonSurface::Popup(..)
+        ) {
+            // Match the layer and popup configure events in sctk_event.
+            // Rounding down here would continually resize a one-pixel
+            // measurement strip back and forth at fractional scales.
+            return winit::dpi::PhysicalSize::new(
+                (f64::from(size.width) * scale).ceil() as u32,
+                (f64::from(size.height) * scale).ceil() as u32,
+            );
+        }
+        size.to_physical(scale)
     }
 
     fn request_surface_size(

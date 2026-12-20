@@ -420,8 +420,6 @@ pub struct SctkState {
     pub(crate) overlap_notifications:
         HashMap<ObjectId, ZcosmicOverlapNotificationV1>,
 
-    /// all present outputs
-    pub(crate) outputs: Vec<WlOutput>,
     // though (for now) only one seat will be active in an iced application at a time, all ought to be tracked
     // Active seat is the first seat in the list
     pub(crate) seats: Vec<SctkSeat>,
@@ -526,6 +524,10 @@ pub enum PopupCreationError {
 /// An error that occurred while running an application.
 #[derive(Debug, thiserror::Error)]
 pub enum LayerSurfaceCreationError {
+    /// The requested output left while the request was in transit.
+    #[error("The layer's output has disconnected")]
+    OutputRemoved,
+
     /// The requested ID already exists.
     #[error("The requested ID already exists")]
     AlreadyExists,
@@ -948,7 +950,17 @@ impl SctkState {
         let wl_output = match output {
             IcedOutput::All => None, // TODO
             IcedOutput::Active => None,
-            IcedOutput::Output(output) => Some(output),
+            IcedOutput::Output(output) => {
+                // The UI and dispatch thread process output changes at
+                // different times. Check the live object, never just its name.
+                if !self.output_state.outputs().any(|current| current == output)
+                {
+                    _ = self.pending_corner_radius.remove(&id);
+                    _ = self.pending_blur.remove(&id);
+                    return Err(LayerSurfaceCreationError::OutputRemoved);
+                }
+                Some(output)
+            }
         };
 
         if self.layer_surfaces.iter().any(|s| s.id == id)
@@ -1172,7 +1184,9 @@ impl SctkState {
                                     );
                                 }
 
-                                if let Some(destroyed) = self.id_map.remove(&l.surface.wl_surface().id()) {
+                                let surface_id = l.surface.wl_surface().id();
+                                _ = self.frame_status.remove(&surface_id);
+                                if let Some(destroyed) = self.id_map.remove(&surface_id) {
                                     _ = self.destroyed.insert(destroyed);
                                 }
 

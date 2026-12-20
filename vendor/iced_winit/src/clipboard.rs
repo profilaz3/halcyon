@@ -33,6 +33,12 @@ pub(crate) struct StartDnd {
     pub(crate) actions: DndAction,
 }
 
+enum Owner {
+    Window(Arc<dyn Window>),
+    #[cfg(all(feature = "cctk", target_os = "linux"))]
+    Display(winit::event_loop::OwnedDisplayHandle),
+}
+
 enum State {
     Connected {
         clipboard: window_clipboard::Clipboard,
@@ -41,8 +47,7 @@ enum State {
         // `window_clipboard::Clipboard`.
         //
         // Note that the field ordering is load-bearing.
-        #[allow(dead_code)]
-        window: Arc<dyn Window>,
+        owner: Owner,
         queued_events: Vec<StartDnd>,
     },
     Unavailable,
@@ -80,17 +85,47 @@ impl Clipboard {
         window: Arc<dyn Window>,
         sender: ControlSender,
     ) -> Clipboard {
+        Self::with_owner(Owner::Window(window), sender)
+    }
+
+    // Wayland uses a display-wide clipboard. Keep its queue and drag
+    // state alive across output changes, even between sets of layers.
+    #[cfg(all(feature = "cctk", target_os = "linux"))]
+    pub(crate) fn for_display(
+        display: winit::event_loop::OwnedDisplayHandle,
+        sender: ControlSender,
+    ) -> Clipboard {
+        Self::with_owner(Owner::Display(display), sender)
+    }
+
+    pub(crate) fn is_connected(&self) -> bool {
+        matches!(self.state, State::Connected { .. })
+    }
+
+    fn with_owner(owner: Owner, sender: ControlSender) -> Clipboard {
+        // SAFETY: the display owner stays in State::Connected until
+        // after the clipboard and its worker have been dropped.
         #[allow(unsafe_code)]
-        let state =
-            unsafe { window_clipboard::Clipboard::connect(window.as_ref()) }
-                .ok()
-                .map(|c| State::Connected {
-                    clipboard: c,
-                    sender: sender.clone(),
-                    window,
-                    queued_events: Vec::new(),
-                })
-                .unwrap_or(State::Unavailable);
+        let connection = unsafe {
+            match &owner {
+                Owner::Window(window) => {
+                    window_clipboard::Clipboard::connect(window.as_ref())
+                }
+                #[cfg(all(feature = "cctk", target_os = "linux"))]
+                Owner::Display(display) => {
+                    window_clipboard::Clipboard::connect(display)
+                }
+            }
+        };
+        let state = connection
+            .ok()
+            .map(|clipboard| State::Connected {
+                clipboard,
+                sender: sender.clone(),
+                owner,
+                queued_events: Vec::new(),
+            })
+            .unwrap_or(State::Unavailable);
 
         #[cfg(target_os = "linux")]
         if let State::Connected { clipboard, .. } = &state {
@@ -172,8 +207,11 @@ impl Clipboard {
     /// Returns the identifier of the window used to create the [`Clipboard`], if any.
     pub fn window_id(&self) -> Option<WindowId> {
         match &self.state {
-            State::Connected { window, .. } => Some(window.id()),
-            State::Unavailable => None,
+            State::Connected {
+                owner: Owner::Window(window),
+                ..
+            } => Some(window.id()),
+            _ => None,
         }
     }
 

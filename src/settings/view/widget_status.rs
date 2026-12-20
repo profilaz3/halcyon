@@ -183,6 +183,9 @@ impl Settings {
             }
             _ => {}
         }
+        // The library already shows the numbered display map. Leave the
+        // full model and status on the widget page, where they have room.
+        let in_library = self.page == Page::Overview;
         let screen = output
             .map(|out| {
                 if self.displays.outputs().len() > 1 {
@@ -193,7 +196,11 @@ impl Settings {
                         .position(|o| o.handle == out.handle)
                         .unwrap_or_default()
                         + 1;
-                    format!("Display {number} · {}", out.display_name())
+                    if in_library {
+                        format!("Display {number}")
+                    } else {
+                        format!("Display {number} · {}", out.display_name())
+                    }
                 } else {
                     out.display_name()
                 }
@@ -226,6 +233,14 @@ impl Settings {
             _ => title.to_owned(),
         };
         let text = match screen {
+            Some(name)
+                if in_library
+                    && group.is_none()
+                    && setup.is_empty()
+                    && presence == Some(Presence::Shown) =>
+            {
+                name
+            }
             Some(name) => format!("{title} on {name}"),
             None => title,
         };

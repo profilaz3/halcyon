@@ -8,7 +8,9 @@ losing their place?
 **20 December.** Items 01 through 13 passed local review. Items 15 through 24 passed
 [focused local checks](#next-desktop-work-19-december) in the development
 build. [Settings and screen sharing](#settings-and-screen-sharing-20-december)
-passed local checks and are installed on this system.
+passed local checks and are installed on this system. The
+[daily use review](#daily-use-review-20-december) tracks the five follow-ups,
+their local installation and the physical checks still open.
 The [earlier package checks](#development-package-check-19-december)
 predate those additions. Check the [release decision](#release-decision)
 before scheduling V1.
@@ -83,6 +85,196 @@ widgets or require anyone to install a Halcyon integration for progress.
 
 Only screen sharing is approved from the new feature proposals. Keep other
 ideas outside this pass. Follow the space and verification checks above.
+
+## Daily use review, 20 December
+
+Start from the locally installed build `569ce3b4e`. Check the same
+workloads before and after. Record a failure, its fix and the independent
+check below. Keep hardware and sign-in results separate from simulations.
+
+| ID | Goal | Acceptance check | Status |
+| --- | --- | --- | --- |
+| 33 | **Updates without losing work** | Replace the executable while Settings is idle and during a draft, including a rebuild with the same version. Show which copy is running. Preserve edits, page, privacy mode and pending work. Handle a failed restart and retry. | Passed 8 isolated upgrade scenarios |
+| 34 | **Displays** | Make the preview's display clear. Test different scales, rotation, output order, disconnection and return. Keep controls visible, respect each widget's fallback choice and recover the saved layout. | Virtual displays passed. Physical handoff open |
+| 35 | **Performance** | Measure idle CPU, memory and wakeups in repeatable sessions. Find what keeps running with no input. Exercise active animation and repeated previews. Check that the work stops when hidden and still resumes on demand. | Measured on the same hardware. Physical latency open |
+| 36 | **Recovery** | Check cold start, repeated launch, suspend and wake, panel and service loss, a crash and a broken display connection. Recover without duplicate windows, stale private content, lost settings or a restart loop. | Isolated sessions passed. Real login and sleep open |
+| 37 | **Visual and interaction audit** | Inspect setup, Settings, widget editors and live surfaces at compact and large sizes. Test scaling, light and dark colors, longer text, keyboard focus, disabled states and reduced motion. Correct the failures and repeat the same views. | Native checks passed. Audible speech open |
+
+### Daily use evidence
+
+- **Baseline.** Both installed programs matched the previous checks.
+  An older Settings window stayed open to preserve possible edits.
+  Used isolated profiles for changes, simulated failures and screenshots.
+  Installed only after checking the new binary in those sessions.
+- **33, Settings handoff.** See [the decision](adr/0037-settings-restart.md).
+  In a private COSMIC session, replace the executable with another copy
+  bearing the same version. An untouched Home restarts once after 20
+  seconds. Tab leaves the original process running. Switch to Countdown
+  after opening Home and restart. Settings returns to Countdown. An
+  invalid target leaves the window open for a successful retry. An
+  incomplete installation also leaves the original window running.
+- **33, work in progress.** Type an event, replace the build and turn
+  screen sharing on and off. The field originally lost focus. It now
+  accepts Enter after the privacy screen closes. A separate widget
+  builder run restored the identical unapplied draft, kept the saved
+  layout unchanged and returned maximized. This required waiting for the
+  first frame. No typed text is included in the restart command.
+- **34, virtual monitors.** Connect two 1920 × 1080 outputs. Mix 100% and
+  150%, rotate one at 125%, disconnect, return at 175%, swap sides and
+  repeat rapid disconnects. For each of two fallback policies all 11
+  phases kept visible cards inside the usable area and separated. Original
+  rectangles and the four saved preferences returned unchanged. Home
+  incorrectly combined cards from both screens. A new control switches
+  its preview independently of the default and per-widget assignments.
+  Home now remembers the selected display even while it is disconnected.
+  At 175%, two cards overlapped in Home even though they were separate on
+  the desktop. Preview and drag now use the same fitted positions. The
+  13-view walkthrough exposed an intermittent crash in the Wayland
+  dispatcher as it read data for a retired layer. The [window runtime
+  decision](adr/0038-wayland-surface-lifetime.md) explains the dependency
+  update and shutdown behavior. The walkthrough covers 13 views plus
+  eight repetitions of rotate, remove, reconnect at 175% and return to
+  100%.
+- **34, rapid reconnection.** Two further problems appeared when a
+  monitor returned immediately. Rebuilding windows also recreated the
+  clipboard worker, which could crash during output changes. Keep one
+  clipboard for the display and retire only the old drop targets.
+  Separately, a new set of window IDs canceled the input listener and
+  could lose a queued display event. The compositor reported two screens
+  while Halcyon still had one after 15 seconds. Keep the display and
+  size listener independent of the input targets. The regression test
+  queues the new display, replaces the window IDs, then polls the old
+  listener. It previously got no message. It now gets the new display
+  exactly once. The optimized build passed 240 unpaced reconnects on
+  each renderer, plus 60 more on each with Wayland tracing enabled.
+- **35, Folder.** A 60-second sample identified a watcher that woke
+  frequently on the installed desktop. In an isolated session, reading a
+  sibling file 600 times produced about 112 scheduled thread runs per
+  second. An independent comparison of 1,000 opens found 1,000 callbacks
+  through the old watcher and zero through the change-only watcher. The
+  optimized desktop spent no measurable CPU time on either 600 reads
+  inside the folder or 600 reads nearby. Writing an excluded file 240
+  times reduced submitted buffers from 100 to zero and CPU use from
+  3.72% to 0.83% of one core. Adding and renaming visible files still
+  refreshed the card. Moving the folder away revealed its missing state
+  and recreating it restored the listing.
+- **35, clipboard.** In the same 16 monitor reconnects, the number of
+  Wayland data device requests went from 49 to one. On COSMIC, drop a
+  document from Files onto Shelf and verify its bytes after pasting it
+  into Files and after dragging it out of Float Shelf. Both transfers
+  passed. Scratchpad also copied both text and an image.
+- **35, scheduling.** Use the earliest deadline on the monotonic and
+  wall clocks. A change to the system clock interrupts the wait. Keep
+  the previous 20-second limit only where the clock notification is
+  unavailable. The combined display, layout and timer run passed 93 tests.
+- **35, rendering cost.** Instrumenting the same 13-view walkthrough plus
+  eight extra cycles counted 1,681 graphics surface configurations across
+  299 window IDs. Reuse the existing buffers if the pixel size is the same.
+  This reduced the count to 577. The compositor event and the toolkit size
+  query also disagreed about rounding a one-pixel strip at 125%. Rounding
+  both up reduced the count to 377. These are configuration calls during
+  monitor changes. They do not measure frame rate.
+- **35, first frame.** Compare the previous local executable and this
+  build with fresh profiles on the same Radeon GPU. On nested COSMIC,
+  median launch to first Home buffer went from 1,499 to 1,316 ms. Themes
+  went from 1,613 to 1,412 ms. On Sway, Home went from 383 to 366 ms and
+  Themes from 490 to 499 ms. Island hover to first popup went from 188 to
+  193 ms on the standard panel. Each build had three Home starts and two
+  Themes starts per session, plus five Island opens. The small samples
+  and different compositor costs do not support a general speed claim.
+- **35, repeated use.** On Radeon Vulkan with a 1280 × 860 nested COSMIC
+  session, Settings on Home and the desktop each submitted zero buffers
+  over 16 seconds. Desktop resident memory was 131.4 MiB with Home open
+  versus 131.3 MiB before. Settings used 160.4 versus 160.1 MiB.
+  Ten trips from Home to Widgets, Appearance and back kept 59 file
+  descriptors open. Proportional memory rose from 107.5 to 109.5 MiB
+  and settled at 109.4 MiB. No frames were submitted over ten more
+  seconds. Saved appearance and layout were unchanged.
+- **35, motion.** Nine page changes submitted 51 buffers with motion
+  enabled and 17 with system reduced motion, with zero during either
+  four-second idle sample. Median time between submissions was 32.2 ms
+  in nested COSMIC and 15.4 ms on a direct virtual Sway display at 150%.
+  These measurements include compositor pacing. They do not establish
+  physical display latency.
+- **35, animated wallpaper.** A 60-second desktop sample just after
+  installation measured 4.13% of one core with Snow running. At the
+  ten-minute idle timeout, CPU use fell to 0.55% over the next minute.
+  The earlier idle reading was 0.66%. Scheduled thread runs fell from
+  69.6 to 39.9 per second between those idle samples. Resident memory
+  was 178.2 and 179.5 MiB respectively. Both the Dock and Activity Island
+  recorded zero measurable CPU time in the last minute.
+- **35, controlled comparison.** Repeat with the previous and installed
+  builds in separate COSMIC sessions at 2560 × 1600, 150% scale. Show
+  Glance, System Monitor, Devices and Folder. Snow ran at about 30 frames
+  per second on both builds, using 4.23% and 3.90% of one core. Switching
+  to battery stopped all snow submissions for 12 seconds. With a one-minute
+  idle timeout, the animation stopped but widget updates still redrew
+  the static background. Pointer movement restored 30 frames per second.
+  These short samples compare the two animation states on this machine.
+- **36, isolated recovery.** The companion passed 55 process, sign-in,
+  restart, wake and display checks in a private process namespace. A
+  private COSMIC session kept one desktop through five launch requests
+  and one Settings window through page changes. Kill each test app in
+  turn, relaunch and repeat. Sharing protection and preferences survived.
+- **36, session services.** The original effects stopped on loss of the
+  login service and missed its return. Watch for the service name to
+  change. Start without a login service, add it, sleep, wake, lock,
+  unlock and switch power sources. Then restart the login service, sleep
+  and wake again, and restart the power service independently. Over 14
+  phases the effect submitted zero frames in the seven inactive intervals
+  and resumed in all seven active intervals. This uses controlled session
+  signals. The user's machine stayed awake and signed in.
+- **36, unfinished work.** Kill the separate Settings process after
+  dragging part of a widget in the builder. A manual relaunch recovered
+  the draft byte for byte. A same-version upgrade preserved it again and
+  left the active design unchanged. On the Dock page the maximized window
+  returned to the same controls after scrolling down and restarting.
+  Of 660 sampled rows in the editor, 645 changed on scroll and none
+  changed between the scrolled view and the restarted one.
+- **36, display loss after reconnect.** The desktop crashed in a queued
+  redraw after the display worker released its layer connection. Reproduced
+  with software Vulkan in development and optimized builds. Retaining that
+  connection on the UI thread fixed the crash. Five full runs of the
+  [display regression](../scripts/native/display-recovery.py) passed on
+  the optimized build with tiny-skia and wgpu. In ten separate COSMIC
+  sessions on Radeon Vulkan, interrupt startup, maximization or return
+  from screen sharing. Both processes reported the display loss and
+  exited with status 1 within 31–130 ms. No panic or graphics validation
+  errors appeared. A separate test still propagates genuine driver
+  failures.
+- **37, small and large windows.** In a 640 × 480 Settings window,
+  Themes now gives its explanation its own line. The library uses the
+  display numbers above it. Each editor keeps the full display name.
+  Checked long Croatian titles and similar filenames, Paper cards on
+  dark and light backgrounds and the selected Quick Launch shortcut.
+  Selecting the third tile moved the outline and controls from Files to
+  Terminal and left the saved list untouched. Folder symbols use the
+  card's foreground even when the system theme has the opposite tone.
+  Verify light mode before launching COSMIC. Changing the test file
+  after startup initially left the window dark. A second run confirmed
+  light mode through the desktop portal and the captured window.
+- **37, keyboard and accessibility.** Ctrl+F, typing and a single
+  Escape returned to Home. Previously the input lost focus and left
+  the results open. Checked both sidebar widths. The [screen reader
+  test](../scripts/native/setup-accessibility.py) passed at 1024 × 700
+  and 1280 × 800. It reached the last option, resolved a disabled Next
+  button, compared previews and resumed setup after closing.
+- **33–37, installation.** All 226 focused app checks, the separate
+  watcher measurement, three runtime tests and six installer tests
+  passed. Checked 32 isolated scenarios plus the light session,
+  clipboard, setup accessibility, direct display and timing runs. The
+  per-user installer backed up and replaced only the main executable.
+  The desktop and panel applet each moved to the new binary once and
+  reconnected. The existing Dock kept its process. All five saved
+  configuration, design and wallpaper files were byte-identical.
+  An older Settings window predates the restart offer. Save its edits
+  and reopen it once before relying on screen sharing.
+- **00, cleanup.** Removed 20.65 GB of build outputs, temporary fixtures
+  and diagnostics over several passes, including 7.49 GB after verifying
+  the installation. This total counts files generated during testing.
+  The filesystem had 26.50 GB free before this review and 24.00 GB free
+  at the end. Kept one dependency cache, the previous installation backup,
+  saved user data and the evidence needed to repeat the checks.
 
 <details>
 <summary>Feature decisions, test evidence and space recovered</summary>

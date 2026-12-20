@@ -68,7 +68,16 @@ fn widget_recovery_tracks_runtime_and_recovers_on_a_second_display() {
         "widget-recovery-compact",
     );
     assert!(native.duplicate_ids(app.settings_view()).is_empty());
-    native.text_bounds(app.settings_view(), "Running on Display 2 · Studio");
+    let display = native.text_bounds(app.settings_view(), "Display 2");
+    assert!(
+        display.height <= 20.,
+        "A library location fits one line: {display:?}"
+    );
+    let mut detail = crate::native_test::Native::new(native.size);
+    send_settings(&mut app, Message::Page(Page::Clock));
+    detail.text_bounds(app.settings_view(), "Running on Display 2 · Studio");
+    send_settings(&mut app, Message::Page(Page::Overview));
+    native_reveal(&app, &mut native, "widget-toggle-notes");
     native.text_bounds(app.settings_view(), "Waiting for a track");
     native.bounds(app.settings_view(), "widget-make-room-notes");
     native.bounds(app.settings_view(), "widget-setup-weather");

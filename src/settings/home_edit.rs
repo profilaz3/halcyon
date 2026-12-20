@@ -193,7 +193,17 @@ impl Settings {
                 self.failed("Finish your layout changes before moving a widget here.".to_owned());
                 return;
             }
-            let _ = self.update_placement(placement::Message::Pointer(grab.at, grab.scale));
+            // The editor grabs at the saved anchor. Translate this initial
+            // press from the visible card so it follows the pointer exactly.
+            let mut press = grab.at;
+            if let (Some([x, y]), Some([left, top])) = (
+                self.placement.widget_position(grab.widget.key()),
+                grab.start,
+            ) {
+                press.x += (x - left) * grab.scale;
+                press.y += (y - top) * grab.scale;
+            }
+            let _ = self.update_placement(placement::Message::Pointer(press, grab.scale));
             let _ = self.update_placement(placement::Message::Press(grab.widget.key().into()));
         }
         if self.placement.dragging() {
@@ -220,7 +230,9 @@ impl Settings {
                 self.home_part = Some(super::navigation::widget_page(widget));
                 self.home_edit.grab = Some(Grab {
                     widget,
-                    start: self.placement.widget_position(widget.key()),
+                    start: self
+                        .placement
+                        .home_position(widget.key(), &self.placement.home_offsets()),
                     at,
                     scale,
                     moved: false,

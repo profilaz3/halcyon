@@ -222,7 +222,7 @@ impl Settings {
             .family
             .filter(|f| f.picture().is_some())
             .unwrap_or(Family::Orbit);
-        button::suggested("Compare styles")
+        button::standard("Compare styles")
             .id("compare-styles".into())
             .on_press(choose(Trial::new(
                 family,

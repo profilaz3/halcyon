@@ -3,7 +3,7 @@ use cctk::sctk::{
     compositor::CompositorHandler,
     delegate_compositor,
     reexports::client::{
-        Connection, QueueHandle,
+        Connection, Proxy, QueueHandle,
         protocol::{wl_output, wl_surface},
     },
 };
@@ -31,7 +31,10 @@ impl CompositorHandler for SctkState {
         surface: &wl_surface::WlSurface,
         _time: u32,
     ) {
-        _ = receive_frame(&mut self.frame_status, surface);
+        // An outstanding frame can finish after its window was removed.
+        if self.id_map.contains_key(&surface.id()) {
+            receive_frame(&mut self.frame_status, surface);
+        }
     }
 
     fn transform_changed(

@@ -731,10 +731,16 @@ impl Settings {
         cosmic::theme::active().cosmic().accent_text_color().into()
     }
     pub(super) fn settings_view(&self) -> Element<'_, Message> {
-        if self.sharing.enabled {
-            return self.sharing_view();
-        }
-        slider_completion::route_arrows(self.settings_content())
+        let page = if self.sharing.enabled {
+            self.sharing_view()
+        } else {
+            column::with_children(vec![self.settings_content()])
+                .push_maybe(self.restart_strip())
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .into()
+        };
+        slider_completion::route_arrows(page, self.sharing.enabled)
     }
 
     fn settings_content(&self) -> Element<'_, Message> {

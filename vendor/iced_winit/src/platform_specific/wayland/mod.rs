@@ -1,5 +1,8 @@
 pub mod commands;
 pub mod conversion;
+mod display;
+pub use display::display_lost_during_configure;
+pub(crate) use display::{configure, disconnected};
 pub(crate) mod event_loop;
 pub(crate) mod handlers;
 pub mod keymap;
@@ -17,8 +20,8 @@ use cursor_icon::CursorIcon;
 use iced_futures::futures::channel::mpsc;
 use iced_graphics::{Compositor, compositor};
 use iced_runtime::core::{Vector, window};
-use raw_window_handle::{DisplayHandle, HasDisplayHandle, HasWindowHandle};
-use raw_window_handle::{HasRawDisplayHandle, RawWindowHandle};
+use raw_window_handle::HasWindowHandle;
+use raw_window_handle::RawWindowHandle;
 use sctk_event::SctkEvent;
 use std::sync::OnceLock;
 use std::{collections::HashMap, sync::Arc};
@@ -26,7 +29,6 @@ use subsurface_widget::{SubsurfaceInstance, SubsurfaceState};
 use wayland_backend::client::ObjectId;
 use wayland_client::{Connection, Proxy};
 use winit::dpi::Size;
-use winit::event_loop::OwnedDisplayHandle;
 use winit::window::ImePurpose;
 
 pub(crate) enum Action {
@@ -92,73 +94,38 @@ pub(crate) struct WaylandSpecific {
     winit_event_sender: Option<mpsc::UnboundedSender<Control>>,
     proxy: Option<winit::event_loop::EventLoopProxy>,
     worker: Option<event_loop::Worker>,
-    conn: Option<Connection>,
     modifiers: Modifiers,
     surface_ids: HashMap<ObjectId, SurfaceIdWrapper>,
     subsurface_state: Option<SubsurfaceState>,
     surface_subsurfaces: HashMap<window::Id, Vec<SubsurfaceInstance>>,
-    // Fields drop in declaration order. Keep the owner until every
-    // object borrowing the native display has been destroyed.
-    display_handle: Option<OwnedDisplayHandle>,
+    // Drop the shared connection after joining dispatch and retiring
+    // any subsurfaces owned by the UI.
+    conn: Option<Connection>,
 }
 
 impl PlatformSpecific {
+    pub(crate) fn is_wayland(&self) -> bool {
+        self.wayland.conn.is_some()
+    }
+
     pub(crate) fn with_wayland(
         mut self,
         tx: mpsc::UnboundedSender<Control>,
         raw: winit::event_loop::EventLoopProxy,
-        display: OwnedDisplayHandle,
+        connection: Connection,
     ) -> Self {
+        self.wayland.worker = Some(event_loop::SctkEventLoop::new(
+            tx.clone(),
+            raw.clone(),
+            connection.clone(),
+        ));
         self.wayland.winit_event_sender = Some(tx);
-        self.wayland.conn = match display.raw_display_handle() {
-            Ok(raw_window_handle::RawDisplayHandle::Wayland(
-                wayland_display_handle,
-            )) => {
-                // SAFETY: display is retained in the last field of
-                // WaylandSpecific. The event loop owns a separate clone.
-                let backend = unsafe {
-                    wayland_backend::client::Backend::from_foreign_display(
-                        wayland_display_handle.display.as_ptr().cast(),
-                    )
-                };
-                Some(Connection::from_backend(backend))
-            }
-            Ok(_) => {
-                log::warn!("Non-Wayland display handle");
-                None
-            }
-            Err(_) => {
-                log::error!("No display handle");
-                None
-            }
-        };
-        self.wayland.display_handle = Some(display);
+        self.wayland.conn = Some(connection);
         self.wayland.proxy = Some(raw);
-        self.wayland.worker =
-            crate::platform_specific::event_loop::SctkEventLoop::new(
-                self.wayland.winit_event_sender.clone().unwrap(),
-                self.wayland.proxy.clone().unwrap(),
-                self.wayland.display_handle.clone().unwrap(),
-            )
-            .ok();
         self
     }
 
     pub(crate) fn send_wayland(&mut self, action: Action) {
-        if self.wayland.worker.is_none()
-            && self.wayland.winit_event_sender.is_some()
-            && self.wayland.display_handle.is_some()
-            && self.wayland.proxy.is_some()
-        {
-            self.wayland.worker =
-                crate::platform_specific::event_loop::SctkEventLoop::new(
-                    self.wayland.winit_event_sender.clone().unwrap(),
-                    self.wayland.proxy.clone().unwrap(),
-                    self.wayland.display_handle.clone().unwrap(),
-                )
-                .ok();
-        }
-
         if let Some(worker) = self.wayland.worker.as_ref() {
             _ = worker.sender.send(action);
         } else {
@@ -194,8 +161,7 @@ impl WaylandSpecific {
             winit_event_sender,
             proxy,
             worker,
-            display_handle,
-            conn,
+            conn: _,
             surface_ids,
             modifiers,
             subsurface_state,

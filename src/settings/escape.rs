@@ -4,7 +4,21 @@
 //! they are active, so this steps aside for them.
 use super::{Message, Settings, color_well};
 use cosmic::app::Task;
+use cosmic::iced::{Event, event::Status, keyboard, window};
 use cosmic::widget::color_picker::ColorPickerUpdate;
+
+/// The search field consumes Escape while dropping focus. Close its
+/// results on that same press. Other text fields keep their normal Escape.
+pub(super) fn captured_search_key(event: Event, status: Status, _: window::Id) -> Option<Message> {
+    match event {
+        Event::Keyboard(keyboard::Event::KeyPressed {
+            key: keyboard::Key::Named(keyboard::key::Named::Escape),
+            repeat: false,
+            ..
+        }) if status == Status::Captured => Some(Message::Escape),
+        _ => None,
+    }
+}
 
 /// What one Escape press closes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

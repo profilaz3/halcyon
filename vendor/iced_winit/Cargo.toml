@@ -51,11 +51,13 @@ raw-window-handle = { version = "0.6", optional = true }
 cctk = { git = "https://github.com/pop-os/cosmic-protocols", package = "cosmic-client-toolkit", rev = "32283d7", optional = true }
 wayland-protocols = { version = "0.32.1", features = ["staging"], optional = true }
 wayland-client = { version = "0.31.5" }
-wayland-backend = { version = "0.3.1", features = ["client_system"], optional = true }
+# Dispatch and layer teardown run on separate threads. Require the
+# client proxy lifetime fix from 0.3.16 or later.
+wayland-backend = { version = "0.3.16", features = ["client_system"], optional = true }
 xkbcommon = { version = "0.7", features = ["wayland"], optional = true }
 xkbcommon-dl = { version = "0.4.1", optional = true }
 xkeysym = { version = "0.2.0", optional = true }
-rustix = { version = "0.38" }
+rustix = { version = "0.38", features = ["event"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 winapi = "0.3"

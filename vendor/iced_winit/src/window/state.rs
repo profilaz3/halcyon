@@ -174,12 +174,13 @@ where
 
     /// Update the scale factor
     pub(crate) fn update_scale_factor(&mut self, new_scale_factor: f64) {
+        let scale = new_scale_factor * self.scale_factor;
+        if self.viewport.scale_factor() == scale {
+            return;
+        }
         let size = self.viewport.logical_size();
 
-        self.viewport = Viewport::with_logical_size(
-            size,
-            new_scale_factor * self.scale_factor,
-        );
+        self.viewport = Viewport::with_logical_size(size, scale);
 
         self.surface_version = self.surface_version.wrapping_add(1);
     }
@@ -195,11 +196,13 @@ where
             WindowEvent::SurfaceResized(new_size) => {
                 let size = Size::new(new_size.width, new_size.height);
 
-                self.viewport = Viewport::with_physical_size(
-                    size,
-                    window.scale_factor() * self.scale_factor,
-                );
-                self.surface_version += 1;
+                let scale = window.scale_factor() * self.scale_factor;
+                if self.viewport.physical_size() != size
+                    || self.viewport.scale_factor() != scale
+                {
+                    self.viewport = Viewport::with_physical_size(size, scale);
+                    self.surface_version = self.surface_version.wrapping_add(1);
+                }
             }
             WindowEvent::ScaleFactorChanged {
                 scale_factor: new_scale_factor,

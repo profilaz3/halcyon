@@ -85,7 +85,11 @@ impl Pane<'_> {
                 )
                 .name(item.name.clone())
                 .padding(0)
-                .class(quiet_button(p, 13.))
+                .class(choice_button(
+                    p,
+                    13.,
+                    self.state.editing_shortcut == Some(range.start + index),
+                ))
                 .on_press(Action::Launch(item.clone()));
                 let button = if labels && item.name.chars().count() as f32 * 7. < cell_w - 6. {
                     button.into()

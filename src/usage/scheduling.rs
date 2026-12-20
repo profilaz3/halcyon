@@ -2,7 +2,6 @@
 use super::{MAX_ATTEMPTS, PAUSED, STATUS_LIFETIME, State};
 use chrono::Utc;
 use std::io;
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::path::{Path, PathBuf};
 use std::sync::{
     Arc,
@@ -117,65 +116,8 @@ impl Drop for StateWatch {
     }
 }
 
-/// Linux realtime timers become readable after suspend, and CANCEL_ON_SET
-/// wakes us on a wall-clock step so the UTC day/retry deadline can be recomputed.
-/// This never sets the system clock or wakes a suspended computer.
 async fn wall_deadline(at: i64) -> io::Result<()> {
-    let raw = unsafe {
-        libc::timerfd_create(libc::CLOCK_REALTIME, libc::TFD_NONBLOCK | libc::TFD_CLOEXEC)
-    };
-    if raw < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    let fd = unsafe { OwnedFd::from_raw_fd(raw) };
-    let spec = libc::itimerspec {
-        it_interval: libc::timespec {
-            tv_sec: 0,
-            tv_nsec: 0,
-        },
-        // Zero would disarm the timer; a past positive deadline fires at once.
-        it_value: libc::timespec {
-            tv_sec: at.max(1) as libc::time_t,
-            tv_nsec: 0,
-        },
-    };
-    let result = unsafe {
-        libc::timerfd_settime(
-            fd.as_raw_fd(),
-            libc::TFD_TIMER_ABSTIME | libc::TFD_TIMER_CANCEL_ON_SET,
-            &spec,
-            std::ptr::null_mut(),
-        )
-    };
-    if result < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    let timer = tokio::io::unix::AsyncFd::new(fd)?;
-    loop {
-        let mut readable = timer.readable().await?;
-        match readable.try_io(|timer| {
-            let mut expirations = 0u64;
-            let result = unsafe {
-                libc::read(
-                    timer.get_ref().as_raw_fd(),
-                    (&mut expirations as *mut u64).cast(),
-                    std::mem::size_of::<u64>(),
-                )
-            };
-            if result >= 0 {
-                return Ok(());
-            }
-            let error = io::Error::last_os_error();
-            if error.raw_os_error() == Some(libc::ECANCELED) {
-                Ok(())
-            } else {
-                Err(error)
-            }
-        }) {
-            Ok(result) => return result,
-            Err(_) => continue,
-        }
-    }
+    crate::watch::timer::wall_deadline(Duration::from_secs(at.max(1) as u64)).await
 }
 
 pub(super) async fn wait(ready: &Notify, at: Option<i64>) {

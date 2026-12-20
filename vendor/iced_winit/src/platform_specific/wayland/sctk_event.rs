@@ -802,7 +802,7 @@ impl SctkEvent {
                     _ = surface_ids.insert(object_id, wrapper.clone());
                     let logical_size = window.logical_size();
 
-                    if clipboard.window_id().is_none() {
+                    if !clipboard.is_connected() {
                         *clipboard = Clipboard::connect(
                             window.raw.clone(),
                             crate::clipboard::ControlSender {
@@ -991,7 +991,7 @@ impl SctkEvent {
                             ))
                             .expect("Send control message");
 
-                        if clipboard.window_id().is_none() {
+                        if !clipboard.is_connected() {
                             *clipboard = Clipboard::connect(
                                 sctk_winit.clone(),
                                 crate::clipboard::ControlSender {
@@ -1230,7 +1230,7 @@ impl SctkEvent {
                     proxy.wake_up();
                 }
 
-                if clipboard.window_id().is_none() {
+                if !clipboard.is_connected() {
                     *clipboard = Clipboard::connect(
                         sctk_winit.clone(),
                         crate::clipboard::ControlSender {
@@ -1545,7 +1545,7 @@ impl SctkEvent {
                         ))
                         .expect("Send control message");
 
-                    if clipboard.window_id().is_none() {
+                    if !clipboard.is_connected() {
                         *clipboard = Clipboard::connect(
                             sctk_winit.clone(),
                             crate::clipboard::ControlSender {

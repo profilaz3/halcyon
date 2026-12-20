@@ -1,11 +1,10 @@
 //! Sleep until actual work is due; completed jobs set their next deadline.
 //!
 //! Deadlines are monotonic `Instant`s, but the monotonic clock stops while
-//! the computer is suspended. A long sleep therefore also remembers the
-//! wall-clock moment it stands for and naps at most `NAP` at a time, waking
-//! as soon as either clock reaches the deadline: after a resume, a wake that
-//! was due during suspend arrives within `NAP`, not late by the time spent
-//! asleep. Short sleeps are unaffected.
+//! the computer is suspended. A long sleep also arms a one-shot realtime
+//! timer. It becomes readable immediately on resume if the wall-clock
+//! deadline has passed. Keep the monotonic deadline too, in case the user
+//! sets the clock back. Short animation waits need no extra file descriptor.
 //!
 //! A wake reports how much earlier than its monotonic deadline it came
 //! (zero unless the wall clock got there first). The receiver must treat
@@ -15,7 +14,9 @@
 use cosmic::iced::{Subscription, futures::stream};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+// Reserve periodic checks for systems without a usable timerfd.
 const NAP: Duration = Duration::from_secs(20);
+const SHORT_WAIT: Duration = Duration::from_secs(1);
 
 /// Wakes at `deadline`, or at the wall-clock moment it stood for when it
 /// was armed; yields the monotonic time still left then.
@@ -28,13 +29,35 @@ pub fn wake_at(deadline: Instant) -> Subscription<Duration> {
 
 async fn sleep_until(deadline: Instant) -> Duration {
     let wall = SystemTime::now() + deadline.saturating_duration_since(Instant::now());
+    sleep_until_either(deadline, wall).await;
+    deadline.saturating_duration_since(Instant::now())
+}
+
+async fn sleep_until_either(deadline: Instant, wall: SystemTime) {
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    if remaining.is_zero() || SystemTime::now() >= wall {
+        return;
+    }
+    if remaining >= SHORT_WAIT
+        && let Ok(at) = wall.duration_since(UNIX_EPOCH)
+    {
+        tokio::select! {
+            _ = tokio::time::sleep_until(deadline.into()) => return,
+            result = crate::watch::timer::wall_deadline(at) => {
+                if result.is_ok() && SystemTime::now() >= wall {
+                    return;
+                }
+                // A clock change can cancel the timer before either
+                // deadline, and some sandboxes block timerfd altogether.
+            }
+        }
+    }
     nap_until(
         || Instant::now() >= deadline || SystemTime::now() >= wall,
         || deadline.saturating_duration_since(Instant::now()),
         NAP,
     )
     .await;
-    deadline.saturating_duration_since(Instant::now())
 }
 
 /// Naps (at most `nap` each) until `due` says either clock has reached the
@@ -70,6 +93,33 @@ mod tests {
             until_boundary(Duration::from_secs(120), Duration::from_secs(60)),
             Duration::from_secs(60)
         );
+    }
+
+    #[tokio::test]
+    async fn overdue_wall_work_wakes_without_a_periodic_check() {
+        // An hour left on the monotonic clock, but only 35 ms until the
+        // wall deadline. Exercise the kernel path without changing time.
+        let start = Instant::now();
+        let wall = SystemTime::now() + Duration::from_millis(35);
+        tokio::time::timeout(
+            Duration::from_secs(2),
+            sleep_until_either(start + Duration::from_secs(3600), wall),
+        )
+        .await
+        .expect("the kernel timer should beat the fallback nap");
+        assert!(SystemTime::now() >= wall);
+    }
+
+    #[tokio::test]
+    async fn a_clock_set_back_cannot_delay_a_monotonic_deadline() {
+        let until = Instant::now() + SHORT_WAIT;
+        tokio::time::timeout(
+            Duration::from_secs(3),
+            sleep_until_either(until, SystemTime::now() + Duration::from_secs(3600)),
+        )
+        .await
+        .expect("monotonic deadline");
+        assert!(Instant::now() >= until);
     }
 
     /// Without a suspend a wake sleeps to its deadline. When the monotonic

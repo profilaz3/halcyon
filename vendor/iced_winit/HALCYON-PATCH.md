@@ -40,14 +40,39 @@ button event. A motion or leave in the same frame must not move a click
 or release to its new position. Check a Quick Launch reorder followed
 immediately by a move away, a drag released outside, and Undo.
 
-On shutdown, the Wayland backend stops and joins its dispatch worker
-before releasing winit’s owned display handle. All borrowed connections
-and queues must finish while the display is still alive. Dispatch also
-returns on a broken display connection, which can fail before calloop
-polls its shutdown channel. Check repeated Settings opens, resizes and
-closes with animations enabled, including closing during the first few
-frames. Terminate a nested compositor with Settings and the desktop
-open and check that both exit without a repeated flush error.
+Use winit's active Wayland connection for the layer and window queues.
+The dispatcher reads from the display. A queue waker signals the layer
+thread when it has work, including events delivered as winit reads.
+Independent backends on one display did not synchronize the lifetime
+of shared output objects. Keep the connection through window teardown,
+then stop and join dispatch. Report worker errors to the event loop.
+
+Use the owned display handle for the Wayland clipboard. A layout change
+can replace every widget. Unregister each old drop target and leave the
+clipboard running. The worker must outlive the windows it serves. Reuse
+the original Wayland surface for layer redraws. Ignore work for removed
+outputs and retire closed layers, their dependents and their frame state
+whether Halcyon or the compositor initiated the close.
+
+Run the [display check](../../scripts/native/display-recovery.py) on
+tiny-skia and wgpu after changes. Keep both apps open through rapid
+unplug and return. Check that the clipboard binds once. Also verify
+that Files can drop into Shelf, copy and paste, and receive a drag back
+from Float Shelf. Test an ordinary Settings close during the first few
+frames and a display shutdown with both apps open.
+
+Create rendering surfaces on the first ready redraw. Only configure a
+swapchain when its physical dimensions change or presentation reports
+it as lost or outdated. Layer and popup size queries round up just like
+their configure events. A one-pixel probe must stay at a consistent
+physical size on a 125% display.
+
+The Wayland worker can dispatch a final event while the main thread
+retires a layer. Require the client proxy lifetime corrections in
+wayland-backend 0.3.16 or later. Avoid requeuing redraws on a closed
+display. If the driver loses its connection during configuration,
+report a failed event loop and drop the renderer. See [ADR 0038](../../docs/adr/0038-wayland-surface-lifetime.md)
+for the specific driver diagnostics and the tests on disconnect.
 
 Remove this patch once a pinned toolkit update passes the isolated
 [setup walkthrough](../../scripts/native/setup-accessibility.py) and an

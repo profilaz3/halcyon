@@ -63,10 +63,16 @@ pub(super) fn on_display(layout: &mut crate::layout_state::Snapshot, config: &Co
     });
     if let Some(output) = layout.display.as_ref().and_then(|d| d.output.as_ref()) {
         layout.widgets.retain(|widget| {
-            layout
-                .widget_displays
-                .get(&widget.key)
-                .is_none_or(|assigned| assigned == output)
+            layout.widget_displays.get(&widget.key).map_or_else(
+                || {
+                    layout.widget_displays.is_empty()
+                        || !config
+                            .widget_monitors
+                            .get(&widget.key)
+                            .is_some_and(|p| p.hide_disconnected)
+                },
+                |assigned| assigned == output,
+            )
         });
     }
     if config.has_custom_positions() {

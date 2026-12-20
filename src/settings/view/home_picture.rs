@@ -460,26 +460,44 @@ impl Settings {
                 self.start_widgets_button(),
             )
         } else {
-            let output = self
-                .placement
-                .preview_snapshot()
-                .display
-                .as_ref()
-                .and_then(|d| d.output.as_deref())
-                .map(|name| self.displays.display_name(name))
-                .or_else(|| {
-                    self.displays
-                        .selected(self.config.widget_display.as_deref())
-                        .map(|d| d.display_name())
-                })
+            let selected = self.current_preview();
+            let output = selected
+                .map(|(_, output)| output.display_name())
                 .unwrap_or_else(|| format!("{} × {}", w.round(), h.round()));
-            split(
-                heading(
-                    "Home",
-                    &format!("{}  ·  {output}", self.shared_style_name()),
-                ),
-                self.sample_windows_button(),
-            )
+            let style = self.shared_style_name();
+            let screens = self.displays.outputs();
+            if screens.len() > 1 {
+                let details = selected.and_then(|(_, o)| o.dimensions());
+                let caption = if let Some(details) = details.filter(|_| width > 600.) {
+                    format!("{style}  ·  {output}  ·  {details}")
+                } else {
+                    format!("{style}  ·  {output}")
+                };
+                let title = heading("Home", &caption);
+                if width < 650. || screens.len() > 4 {
+                    column::with_children(vec![
+                        split(title, self.sample_windows_button()),
+                        self.preview_switcher(),
+                    ])
+                    .spacing(8)
+                    .into()
+                } else {
+                    let actions = row::with_children(vec![
+                        self.preview_switcher(),
+                        self.sample_windows_button(),
+                    ])
+                    .spacing(10)
+                    .align_y(cosmic::iced::Alignment::Center);
+                    split(title, actions.into())
+                }
+            } else {
+                let detail = if self.preview_missing() {
+                    format!("Display disconnected. Previewing on {output}.")
+                } else {
+                    format!("{style}  ·  {output}")
+                };
+                split(heading("Home", &detail), self.sample_windows_button())
+            }
         };
         let mut preview = column::with_children(vec![picture.into()]).spacing(8);
         if let Some(look) = candidate {
@@ -753,8 +771,13 @@ impl Settings {
             scene_geometry(baseline, &applied)
         } else {
             let mut layout = scene_geometry(self.placement.preview_snapshot().clone(), config);
+            let offsets = if picks == Picks::Select {
+                self.placement.home_offsets()
+            } else {
+                Vec::new()
+            };
             for g in &mut layout.widgets {
-                if let Some(at) = self.placement.widget_position(&g.key) {
+                if let Some(at) = self.placement.home_position(&g.key, &offsets) {
                     g.position = at;
                 }
                 if let Some(size) = self.placement.display_size(&g.key) {
@@ -766,9 +789,9 @@ impl Settings {
         if picks != Picks::Select {
             super::inspect::on_display(&mut layout, config);
         } else {
-            layout.widgets.retain(|g| {
-                Widget::parse(&g.key).is_none_or(|w| self.placement.stack_front(w) == w)
-            });
+            layout
+                .widgets
+                .retain(|g| Widget::parse(&g.key).is_some_and(|w| self.placement.on_preview(w)));
         }
         let screen_size = layout.screen;
         let bars = candidate.map_or_else(|| self.home_bars(), |look| look.bars.iter().collect());

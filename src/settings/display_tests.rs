@@ -294,6 +294,152 @@ fn monitor_pinning_config_validation_and_portable_boundary() {
 }
 
 #[test]
+fn home_uses_the_desktop_collision_offsets_at_175_percent() {
+    if isolated("settings::display_tests::home_uses_the_desktop_collision_offsets_at_175_percent") {
+        return;
+    }
+    Config::save_changes(serde_json::json!({
+        "setup_dismissed":true, "glance":{"enabled":false},
+        "enabled_widgets":["weather","devbox"],
+        "widget_sizes":{"weather":[346,191],"devbox":[362,303]},
+        "placement":{"snap":false},
+        "widget_positions":{"weather":[0.95,0.06],"devbox":[0.95,0.8]}
+    }))
+    .unwrap();
+    let saved = Config::load().widget_positions;
+    let wire = Wire::new();
+    let external = wire.output(1);
+    let (mut app, _) = Settings::init(Core::default(), Page::Home);
+    let mut original = None;
+    for size in [(1920, 1080), (1097, 617), (1920, 1080)] {
+        let _ = app.update(Message::DisplayOutput(
+            OutputEvent::InfoUpdate(info(Some("DP-2"), size)),
+            external.clone(),
+        ));
+        let rect = |key| {
+            let [x, y] = app
+                .placement
+                .home_position(key, &app.placement.home_offsets())
+                .unwrap();
+            let [w, h] = app.placement.display_size(key).unwrap();
+            [x, y, w, h]
+        };
+        let a = rect("weather");
+        let b = rect("devbox");
+        let gap = crate::layout::WIDGET_GAP - 0.01;
+        assert!(
+            (0..2).any(|axis| a[axis] + a[axis + 2] + gap <= b[axis]
+                || b[axis] + b[axis + 2] + gap <= a[axis]),
+            "{size:?} {a:?} {b:?}"
+        );
+        if size.0 == 1920 {
+            assert_eq!(*original.get_or_insert((a, b)), (a, b));
+        } else {
+            assert!((b[0] + b[2] + gap - a[0]).abs() < 1.);
+            use super::home_edit::Input;
+            use cosmic::iced::Point;
+            let at = Point::new((b[0] + 40.) * 0.5, (b[1] + 50.) * 0.5);
+            let _ = app.update(Message::HomeEdit(Input::Grab(
+                crate::drawer::Widget::Devbox,
+                at,
+                0.5,
+            )));
+            let _ = app.update(Message::HomeEdit(Input::Motion(Point::new(
+                at.x - 15.,
+                at.y,
+            ))));
+            assert!(app.placement.dragging());
+            let [x, y] = app.placement.widget_position("devbox").unwrap();
+            assert!(
+                (x - b[0] + 30.).abs() < 1. && (y - b[1]).abs() < 1.,
+                "{x} {y} {b:?}"
+            );
+            let _ = app.update(Message::HomeEdit(Input::Cancel));
+        }
+        assert!(!app.placement.dirty());
+    }
+    assert_eq!(Config::load().widget_positions, saved);
+}
+
+#[test]
+fn home_switches_displays_without_changing_widget_assignments() {
+    if isolated(
+        "settings::display_tests::home_switches_displays_without_changing_widget_assignments",
+    ) {
+        return;
+    }
+    use crate::drawer::Widget;
+    use cosmic::iced::{Event, Size, mouse};
+    Config::save_changes(serde_json::json!({
+        "setup_dismissed": true, "glance":{"enabled":false},
+        "enabled_widgets":["weather","calendar"],
+        "widget_display":"eDP-1",
+        "widget_monitors":{"weather":{"display":"DP-2","hide_disconnected":true}}
+    }))
+    .unwrap();
+    let saved = Config::load();
+    let wire = Wire::new();
+    let a = wire.output(1);
+    let b = wire.output(2);
+    let (mut app, _) = Settings::init(Core::default(), Page::Home);
+    let mut external = info(Some("DP-2"), (1920, 1080));
+    external.logical_position = Some((1280, 0));
+    external.model = "Studio".into();
+    let _ = app.update(Message::DisplayOutput(
+        OutputEvent::InfoUpdate(external.clone()),
+        b.clone(),
+    ));
+    let _ = app.update(Message::DisplayOutput(
+        OutputEvent::InfoUpdate(info(Some("eDP-1"), (1280, 720))),
+        a,
+    ));
+    assert_eq!(app.current_preview().unwrap().0, 1);
+    assert!(app.placement.on_preview(Widget::Calendar));
+    assert!(!app.placement.on_preview(Widget::Weather));
+    for size in [Size::new(640., 480.), Size::new(1280., 820.)] {
+        let _ = app.update(Message::Resized(size));
+        let mut native = crate::native_test::Native::new(size);
+        let button = native.bounds(app.settings_view(), "home-display-2");
+        assert!(
+            button.width >= 28. && button.height >= 28. && button.x + button.width <= size.width,
+            "{button:?}"
+        );
+        let point = button.center();
+        for event in [
+            mouse::Event::CursorMoved { position: point },
+            mouse::Event::ButtonPressed(mouse::Button::Left),
+            mouse::Event::ButtonReleased(mouse::Button::Left),
+        ] {
+            for message in native
+                .event(app.settings_view(), Event::Mouse(event), point)
+                .0
+            {
+                let _ = app.update(message);
+            }
+        }
+        assert_eq!(app.current_preview().unwrap().0, 2);
+        assert!(!app.placement.on_preview(Widget::Calendar));
+        assert!(app.placement.on_preview(Widget::Weather));
+        let _ = app.update(Message::DisplayOutput(OutputEvent::Removed, b.clone()));
+        assert!(app.preview_missing());
+        assert!(app.placement.on_preview(Widget::Calendar));
+        assert!(!app.placement.on_preview(Widget::Weather));
+        let _ = app.update(Message::DisplayOutput(
+            OutputEvent::InfoUpdate(external.clone()),
+            b.clone(),
+        ));
+        assert_eq!(app.current_preview().unwrap().0, 2);
+        assert!(app.placement.on_preview(Widget::Weather));
+        let _ = app.update(Message::MonitorPreview("eDP-1".into()));
+        assert!(!app.preview_missing());
+    }
+    let after = Config::load();
+    assert_eq!(after.widget_display, saved.widget_display);
+    assert_eq!(after.widget_monitors, saved.widget_monitors);
+    assert_eq!(after.monitor_layouts, saved.monitor_layouts);
+}
+
+#[test]
 fn multi_monitor_settings_assignment_preview_undo_and_layout() {
     if isolated(
         "settings::display_tests::multi_monitor_settings_assignment_preview_undo_and_layout",

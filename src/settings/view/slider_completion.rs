@@ -14,15 +14,20 @@ pub(in crate::settings) fn completed_slider<'a>(
     Element::new(SliderKeys {
         content,
         complete: Some(complete),
+        shielded: false,
     })
 }
 
 /// Route arrows once at the page boundary. In Settings, pointing at
 /// a slider also permits arrow edits until something takes focus.
-pub(in crate::settings) fn route_arrows(content: Element<'_, Message>) -> Element<'_, Message> {
+pub(in crate::settings) fn route_arrows(
+    content: Element<'_, Message>,
+    shielded: bool,
+) -> Element<'_, Message> {
     Element::new(SliderKeys {
         content,
         complete: None,
+        shielded,
     })
 }
 
@@ -47,11 +52,28 @@ impl Operation for Focused {
 struct SliderKeys<'a> {
     content: Element<'a, Message>,
     complete: Option<Message>,
+    shielded: bool,
 }
 #[derive(Default)]
 struct State {
     key: Option<keyboard::key::Physical>,
+    shielded: bool,
+    field: Option<cosmic::widget::Id>,
 }
+
+// Remember only an input identifier. The field itself, overlays, gestures
+// and accessibility tree are removed while the shield is visible.
+fn focused_field(tree: &Tree) -> Option<cosmic::widget::Id> {
+    if let tree::State::Some(state) = &tree.state
+        && state
+            .downcast_ref::<cosmic::widget::text_input::State>()
+            .is_some_and(|input| input.is_focused())
+    {
+        return tree.id.clone();
+    }
+    tree.children.iter().find_map(focused_field)
+}
+
 impl Widget<Message, Theme, Renderer> for SliderKeys<'_> {
     fn tag(&self) -> tree::Tag {
         tree::Tag::of::<State>()
@@ -77,9 +99,28 @@ impl Widget<Message, Theme, Renderer> for SliderKeys<'_> {
         renderer: &Renderer,
         limits: &layout::Limits,
     ) -> layout::Node {
-        self.content
-            .as_widget_mut()
-            .layout(&mut tree.children[0], renderer, limits)
+        let child = self.content.as_widget_mut();
+        let node = child.layout(&mut tree.children[0], renderer, limits);
+        let state = tree.state.downcast_mut::<State>();
+        if std::mem::replace(&mut state.shielded, self.shielded)
+            && !self.shielded
+            && let Some(id) = state.field.take()
+        {
+            use cosmic::iced::advanced::widget::operation::focusable;
+            child.operate(
+                &mut tree.children[0],
+                Layout::new(&node),
+                renderer,
+                &mut focusable::focus(id),
+            );
+            child.operate(
+                &mut tree.children[0],
+                Layout::new(&node),
+                renderer,
+                &mut crate::settings::navigation::FocusReveal::default(),
+            );
+        }
+        node
     }
     fn operate(
         &mut self,
@@ -143,6 +184,18 @@ impl Widget<Message, Theme, Renderer> for SliderKeys<'_> {
                 shell,
                 viewport,
             );
+            if !self.shielded
+                && matches!(
+                    event,
+                    Event::Keyboard(keyboard::Event::KeyReleased { .. })
+                        | Event::Mouse(
+                            mouse::Event::ButtonPressed(_) | mouse::Event::ButtonReleased(_)
+                        )
+                        | Event::Touch(cosmic::iced::touch::Event::FingerLifted { .. })
+                )
+            {
+                tree.state.downcast_mut::<State>().field = focused_field(&tree.children[0]);
+            }
             return;
         };
         let mut messages = Vec::new();

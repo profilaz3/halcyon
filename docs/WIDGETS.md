@@ -9,6 +9,18 @@ In **Widgets**, search by name or purpose. **On desktop** shows what's
 enabled and **All widgets** includes every widget. Gallery examples use
 sample data. The ten widgets in the table below start disabled.
 
+## Work across displays
+
+On **Home**, select a number beside **Preview** to inspect that display.
+Switching the preview leaves your widgets in place. Open **Widgets** and
+choose **Identify** to match the numbers to the displays on your desk.
+The library shows each running widget's display number. Open the widget
+to see the full display name.
+
+If you unplug the display you were previewing, Home shows an available
+display. Reconnect the original display to return to its preview. Each
+widget keeps its own choice to move or hide while its display is away.
+
 ## Preview and edit
 
 * **Appearance** keeps the desktop in view while you change the theme,
@@ -20,9 +32,10 @@ sample data. The ten widgets in the table below start disabled.
   desktop controls.
 * **Countdown** previews the event as you type. An invalid date keeps
   the last valid preview. Correct the highlighted field or cancel the edit.
-* **Quick Launch** lets you drag shortcuts inside the preview. Select a
-  tile to edit it or move it with the buttons. The preview never launches
-  the shortcut.
+* **Quick Launch** lets you drag shortcuts inside the preview. The outline
+  follows the selected tile. **Shortcut 3 of 8**, for example, means the
+  move and remove buttons act on the third tile. Selecting a tile here
+  never launches the shortcut.
 * In **Widget builder**, select a part in the picture to edit it or drag
   it onto another part to change the order. Use Undo to reverse a move.
 * In **Desktop → Panel** or **Desktop → Dock**, select an applet in the
@@ -234,6 +247,18 @@ When a dock icon represents several windows, open its chooser and select
 a preview. On the standard panel, click the keyboard hint inside the
 chooser to give it keyboard focus.
 
+## After an update
+
+If Settings is open when Halcyon updates, choose **Restart Settings**
+to return to the current page. **Later** leaves the window open. You
+can restart from **App settings → Updates** when you're ready.
+An untouched landing page can reopen automatically after a 20-second
+notice. Press Tab or move the pointer in Settings to keep working.
+
+Finish any edit named in the notice first. Settings waits during saves,
+setup and screen sharing. If the new program can't start, the current
+window stays open so you can retry once the installation finishes.
+
 ## Screen sharing mode
 
 After an upgrade, save unfinished edits, close any older Settings windows
@@ -260,6 +285,9 @@ screen sharing mode**, or press the shortcut again. For scripts, use
 [privacy details](PRIVACY.md#screen-sharing-mode).
 
 ## Keyboard shortcuts
+
+In Settings, press **Ctrl+F** to find a setting. **Enter** opens the
+first result. **Escape** leaves the search and returns to your page.
 
 Bind `halcyon --toggle drawer` to a COSMIC keyboard shortcut. Use Tab
 or the arrow keys to move, Enter to change visibility, and Shift+Enter

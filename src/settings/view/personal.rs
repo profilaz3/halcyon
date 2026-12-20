@@ -194,7 +194,10 @@ impl Settings {
                 }
             }
             Widget::QuickLaunch if !config.quick_launch.items.is_empty() => {
-                state.offsets.insert(widget, editor.launcher.offset);
+                state.editing_shortcut = editor.launcher.selected_index(&config.quick_launch.items);
+                if let Some(index) = state.editing_shortcut {
+                    state.offsets.insert(widget, index);
+                }
                 "Drag to reorder · Select a shortcut to edit"
             }
             Widget::Habits if !config.habits.items.is_empty() || !editor.name.trim().is_empty() => {

@@ -142,26 +142,24 @@ impl Settings {
             }
         }
         rows.extend(self.editor_problem(Widget::QuickLaunch));
-        if list.is_empty() {
+        let Some(i) = editor.selected_index(list) else {
             rows.push(label(
                 "Choose up to 16 shortcuts. Only this computer will have your list.",
                 13.,
                 MUTED,
             ));
-        } else {
-            rows.push(label(
-                format!("Pinned · {} of {MAX_SHORTCUTS}", list.len()),
-                12.,
-                MUTED,
-            ));
-        }
-        let selected = editor
-            .selected
-            .as_ref()
-            .and_then(|s| list.iter().position(|item| item == s))
-            .unwrap_or_else(|| editor.offset.min(list.len().saturating_sub(1)));
-        if let Some(item) = list.get(selected) {
-            let i = selected;
+            return group(Some("Shortcuts"), rows);
+        };
+        let capacity = match MAX_SHORTCUTS.saturating_sub(list.len()) {
+            0 => "Full".to_owned(),
+            1 => "1 free slot".to_owned(),
+            n => format!("{n} free slots"),
+        };
+        rows.push(split(
+            label(format!("Shortcut {} of {}", i + 1, list.len()), 13., FG),
+            label(capacity, 12., MUTED),
+        ));
+        if let Some(item) = list.get(i) {
             let act = |symbol: &'static str, title: &'static str, action: Option<Input>| {
                 button::icon(icon::from_name(symbol).size(18))
                     .name(format!("{title} {}", item.name))

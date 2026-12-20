@@ -140,16 +140,6 @@ fn identified(card: Card, id: impl Into<String>) -> Card {
         .id(cosmic::widget::Id::new(id.into()))
         .into()
 }
-fn ink_icon(icon_name: &'static str, size: u16, tone: Color) -> Card {
-    container(icon::from_name(icon_name).size(size).icon())
-        .class(cosmic::theme::Container::custom(move |_| {
-            cosmic::iced::widget::container::Style {
-                icon_color: Some(tone),
-                ..Default::default()
-            }
-        }))
-        .into()
-}
 fn tool(name: &'static str, title: &str, click: Action, color: Color) -> Card {
     let glyph = tinted(
         ink_icon(name, 16, color),

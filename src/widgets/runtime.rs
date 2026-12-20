@@ -16,6 +16,9 @@ pub struct State {
     pub habits: Days,
     pub pad: Pad,
     pub launch_problem: Option<&'static str>,
+    /// Set only by the interactive Settings preview. Desktop buttons
+    /// launch their targets and never stay selected.
+    pub editing_shortcut: Option<usize>,
     pub offsets: BTreeMap<Widget, usize>,
     active: BTreeMap<Widget, u64>,
     capture: bool,

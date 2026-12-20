@@ -123,6 +123,23 @@ pub fn size(widget: Widget, config: &Config) -> [f32; 2] {
     }
 }
 
+/// Keep symbolic controls legible when a card is light on a dark desktop
+/// or dark on a light desktop, including in disabled previews.
+pub(crate) fn ink_icon<'a, M: 'a>(
+    icon_name: &'static str,
+    size: u16,
+    tone: Color,
+) -> Element<'a, M> {
+    container(icon::from_name(icon_name).size(size).icon())
+        .class(cosmic::theme::Container::custom(move |_| {
+            cosmic::iced::widget::container::Style {
+                icon_color: Some(tone),
+                ..Default::default()
+            }
+        }))
+        .into()
+}
+
 fn font() -> Font {
     crate::widget_style::font()
 }
@@ -136,14 +153,31 @@ fn label<'a, M: 'a>(value: impl Into<String>, size: f32, color: Color) -> Elemen
 }
 /// One line, cut with an ellipsis.
 fn line<'a, M: 'a>(value: impl Into<String>, size: f32, color: Color) -> Element<'a, M> {
+    single_line(value, size, color, advanced_text::Ellipsize::End)
+}
+
+/// Keep the extension and distinguishing suffix visible. The full name
+/// stays in the text and the button's accessible label.
+pub(crate) fn file_name<'a, M: 'a>(
+    value: impl Into<String>,
+    size: f32,
+    color: Color,
+) -> Element<'a, M> {
+    single_line(value, size, color, advanced_text::Ellipsize::Middle)
+}
+
+fn single_line<'a, M: 'a>(
+    value: impl Into<String>,
+    size: f32,
+    color: Color,
+    ellipsis: fn(advanced_text::EllipsizeHeightLimit) -> advanced_text::Ellipsize,
+) -> Element<'a, M> {
     text::body(value.into())
         .size(size.max(crate::widget_style::META))
         .line_height(1.25)
         .font(crate::widget_style::label_font(size))
         .wrapping(advanced_text::Wrapping::None)
-        .ellipsize(advanced_text::Ellipsize::End(
-            advanced_text::EllipsizeHeightLimit::Lines(1),
-        ))
+        .ellipsize(ellipsis(advanced_text::EllipsizeHeightLimit::Lines(1)))
         .class(cosmic::theme::Text::Color(color))
         .into()
 }
@@ -245,13 +279,23 @@ fn tinted<'a, M: 'a>(
 /// Card controls borrow the active palette instead of the shell button
 /// theme. Preserve a visible outline for keyboard navigation.
 fn quiet_button(p: Palette, radius: f32) -> cosmic::theme::Button {
+    choice_button(p, radius, false)
+}
+
+fn choice_button(p: Palette, radius: f32, selected: bool) -> cosmic::theme::Button {
     let style = move |alpha, focus| cosmic::widget::button::Style {
         background: Some(Background::Color(Color {
-            a: alpha,
+            a: if selected { alpha + 0.12 } else { alpha },
             ..p.accent
         })),
         border_radius: radius.into(),
-        border_width: if focus { 1.5 } else { 0. },
+        border_width: if focus {
+            1.5
+        } else if selected {
+            1.
+        } else {
+            0.
+        },
         border_color: p.accent,
         icon_color: Some(p.foreground),
         ..Default::default()

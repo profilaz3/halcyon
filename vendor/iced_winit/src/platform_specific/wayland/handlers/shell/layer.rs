@@ -20,18 +20,17 @@ impl LayerShellHandler for SctkState {
         _qh: &cctk::sctk::reexports::client::QueueHandle<Self>,
         layer: &cctk::sctk::shell::wlr_layer::LayerSurface,
     ) {
-        let layer = match self.layer_surfaces.iter().position(|s| {
-            s.surface.wl_surface().id() == layer.wl_surface().id()
-        }) {
-            Some(w) => self.layer_surfaces.remove(w),
-            None => return,
-        };
+        use iced_runtime::platform_specific::wayland::{Action, layer_surface};
 
-        self.sctk_events.push(SctkEvent::LayerSurfaceEvent {
-            variant: LayerSurfaceEventVariant::Done,
-            id: layer.surface.wl_surface().clone(),
-        })
-        // TODO popup cleanup
+        // A compositor close (for example on unplug) must retire the same
+        // frame, popup and effect state as a close requested by the UI.
+        if let Some(id) = self.layer_surfaces.iter().find_map(|item| {
+            (item.surface.wl_surface() == layer.wl_surface()).then_some(item.id)
+        }) {
+            let _ = self.handle_action(Action::LayerSurface(
+                layer_surface::Action::Destroy(id),
+            ));
+        }
     }
 
     fn configure(

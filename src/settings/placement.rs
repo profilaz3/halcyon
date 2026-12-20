@@ -158,6 +158,9 @@ pub(super) struct PlacementEditor {
     fitted: Vec<crate::layout::fit::Card>,
     markets_limit: Option<f32>,
     displays: crate::displays::Registry,
+    // Preview choice belongs to this window. A temporary fallback while
+    // unplugged must not replace it or change the default for new widgets.
+    pub(super) preview_target: Option<String>,
     pub(super) display: Option<String>,
     contexts: crate::config::monitors::Contexts,
     snapshot: Snapshot,
@@ -292,6 +295,7 @@ impl PlacementEditor {
             enabled,
             markets_limit: config.markets.height_limit(),
             displays: Default::default(),
+            preview_target: None,
             display: geometry
                 .snapshot
                 .display
@@ -352,7 +356,11 @@ impl PlacementEditor {
         let before = self
             .displays
             .selected(self.display.as_deref().or(config.widget_display.as_deref()));
-        let after = displays.selected(self.display.as_deref().or(config.widget_display.as_deref()));
+        let after = displays.selected(
+            self.preview_target
+                .as_deref()
+                .or(config.widget_display.as_deref()),
+        );
         if !matches!((before, after), (Some(a), Some(b)) if a.same_geometry(b))
             && (before.is_some() || after.is_some())
         {
@@ -366,7 +374,12 @@ impl PlacementEditor {
     pub(super) fn refresh(&mut self, config: &Config) {
         self.markets_limit = config.markets.height_limit();
         self.enabled = Self::enabled(config);
-        let next = Geometry::on_live_display(config, self.display.as_deref(), &self.displays);
+        let requested = if self.displays.outputs().is_empty() || self.dirty() || self.dragging() {
+            self.display.as_deref()
+        } else {
+            self.preview_target.as_deref()
+        };
+        let next = Geometry::on_live_display(config, requested, &self.displays);
         let next_contexts = if config.multi_monitor() || next.snapshot.monitors.len() > 1 {
             next.snapshot.widget_displays.clone()
         } else {
@@ -392,7 +405,9 @@ impl PlacementEditor {
         } else {
             displays.effective_config(config)
         };
+        let preview_target = self.preview_target.take();
         *self = Self::from_geometry(&effective, next);
+        self.preview_target = preview_target;
         self.displays = displays;
         self.session_actions = actions;
         self.selected =
@@ -490,6 +505,45 @@ impl PlacementEditor {
 
     pub(super) fn preview_snapshot(&self) -> &Snapshot {
         &self.snapshot
+    }
+
+    pub(super) fn on_preview(&self, widget: Widget) -> bool {
+        self.visible.contains(widget.key()) && self.stack_front(widget) == widget
+    }
+
+    /// Home shows the result of resolving collisions on the desktop.
+    /// Keep the anchors in the placement editor untouched. Saving a resize
+    /// must not permanently pin a neighbour at a temporary offset.
+    pub(super) fn home_offsets(&self) -> Vec<crate::layout::fit::Card> {
+        if (self.dirty() && !self.dragging())
+            || (self.saved_positions.is_empty()
+                && self.saved_sizes.is_empty()
+                && self.saved_stacks.is_empty())
+        {
+            return Vec::new();
+        }
+        let mut snapshot = std::borrow::Cow::Borrowed(&self.snapshot);
+        let heights = if self.stacks.is_empty() {
+            BTreeMap::new()
+        } else {
+            stacks::project(snapshot.to_mut(), &self.stacks, |w| {
+                self.enabled.contains(&w)
+            })
+        };
+        crate::layout::fit::scene(&snapshot, |w| self.visible.contains(w.key()), &heights)
+    }
+
+    pub(super) fn home_position(
+        &self,
+        key: &str,
+        offsets: &[crate::layout::fit::Card],
+    ) -> Option<[f32; 2]> {
+        if self.drag.as_ref().is_none_or(|d| d.key != key)
+            && let Some(card) = offsets.iter().find(|c| c.widget.key() == key)
+        {
+            return Some(card.at);
+        }
+        self.position(key)
     }
 
     /// Where a visible card sits now, draft included.
@@ -1659,7 +1713,12 @@ impl Settings {
     }
 
     pub(super) fn select_monitor_preview(&mut self, display: String) {
+        if !self.displays.outputs().is_empty() && self.displays.unique(&display).is_none() {
+            self.failed("That display is no longer connected.".into());
+            return;
+        }
         if self.placement.display.as_ref() == Some(&display) {
+            self.placement.preview_target = Some(display);
             return;
         }
         if self.canvas.is_some() && self.canvas_dirty() {
@@ -1671,6 +1730,7 @@ impl Settings {
             let _ = self.update_placement(Message::Save);
         }
         if !self.placement.dirty() {
+            self.placement.preview_target = Some(display.clone());
             self.placement.display = Some(display);
             self.placement.refresh(&self.config);
             self.canvas_retarget();

@@ -22,7 +22,7 @@ use crate::{
 };
 
 use cctk::{
-    cosmic_protocols::corner_radius::v1::client::cosmic_corner_radius_manager_v1::CosmicCornerRadiusManagerV1, sctk::reexports::calloop_wayland_source::WaylandSource, toplevel_info::ToplevelInfoState
+    cosmic_protocols::corner_radius::v1::client::cosmic_corner_radius_manager_v1::CosmicCornerRadiusManagerV1, toplevel_info::ToplevelInfoState
 };
 use cctk::{
     sctk::{
@@ -44,17 +44,18 @@ use cctk::{
     },
     toplevel_management::ToplevelManagerState,
 };
-use raw_window_handle::HasDisplayHandle;
 use state::{FrameStatus, SctkWindow, send_event};
 use std::{
     collections::{HashMap, HashSet},
     fmt::Debug,
+    sync::Arc,
+    task::{Context, Poll, Wake, Waker},
 };
 use log::error;
-use wayland_backend::client::Backend;
+use wayland_backend::client::WaylandError;
 use wayland_client::globals::GlobalError;
 use wayland_protocols::wp::{keyboard_shortcuts_inhibit::zv1::client::zwp_keyboard_shortcuts_inhibit_manager_v1, text_input::zv3::client::zwp_text_input_v3::{ContentHint, ContentPurpose}};
-use winit::{dpi::LogicalSize, event_loop::OwnedDisplayHandle, window::ImePurpose};
+use winit::{dpi::LogicalSize, window::ImePurpose};
 
 use self::state::SctkState;
 
@@ -69,21 +70,32 @@ pub struct SctkEventLoop {
     pub(crate) state: SctkState,
 }
 
-#[derive(Debug)]
-pub enum Error {
+#[derive(Debug, thiserror::Error)]
+enum Error {
+    #[error("event loop: {0}")]
     Calloop(calloop::Error),
+    #[error("registry: {0}")]
     Global(GlobalError),
-    NoDisplayHandle,
-    NoWaylandDisplay,
+    #[error("event dispatch: {0}")]
+    Dispatch(wayland_client::DispatchError),
+    #[error("display: {0}")]
+    Connection(WaylandError),
 }
 
-/// winit's display owner must remain on the UI thread. Keep it here and
-/// join dispatch before its borrowed Wayland connection can outlive it.
+/// Winit reads the display. Wake the layer worker when its own queue
+/// receives an event, even if the socket has already been drained.
+struct QueueWake(calloop::ping::Ping);
+
+impl Wake for QueueWake {
+    fn wake(self: Arc<Self>) {
+        self.0.ping();
+    }
+}
+
 #[derive(Debug)]
 pub(crate) struct Worker {
     pub(crate) sender: calloop::channel::Sender<super::Action>,
-    thread: Option<std::thread::JoinHandle<Result<(), Error>>>,
-    _display_owner: OwnedDisplayHandle,
+    thread: Option<std::thread::JoinHandle<()>>,
 }
 
 impl Drop for Worker {
@@ -92,10 +104,8 @@ impl Drop for Worker {
             // Window wrappers can still have sender clones, so closing
             // the channel alone is insufficient to wake dispatch.
             let _ = self.sender.send(super::Action::Shutdown);
-            match thread.join() {
-                Ok(Ok(())) => {}
-                Ok(Err(err)) => log::error!("SCTK dispatch failed: {err:?}"),
-                Err(_) => log::error!("SCTK dispatch panicked"),
+            if thread.join().is_err() {
+                log::error!("SCTK dispatch panicked");
             }
         }
     }
@@ -105,34 +115,14 @@ impl SctkEventLoop {
     pub(crate) fn new(
         winit_event_sender: mpsc::UnboundedSender<Control>,
         proxy: winit::event_loop::EventLoopProxy,
-        display: OwnedDisplayHandle,
-    ) -> Result<
-        Worker,
-        Box<dyn std::any::Any + std::marker::Send>,
-    > {
-        let Ok(dh) = display.display_handle() else {
-            log::error!("Failed to get display handle");
-            return Err(Box::new(Error::NoDisplayHandle));
-        };
-        let raw_window_handle::RawDisplayHandle::Wayland(wayland_dh) =
-            dh.as_raw()
-        else {
-            log::error!("Display handle is not Wayland");
-            return Err(Box::new(Error::NoWaylandDisplay));
-        };
-
-        // SAFETY: this guest backend borrows winit's wl_display. The
-        // worker holds its owner through teardown, including early errors.
-        let backend = unsafe {
-            Backend::from_foreign_display(wayland_dh.display.as_ptr().cast())
-        };
-        let connection = Connection::from_backend(backend);
-
+        connection: Connection,
+    ) -> Worker {
         let (action_tx, action_rx) = calloop::channel::channel();
-        let res: std::thread::JoinHandle<Result<(), Error>> =
-            std::thread::spawn(move || {
-                let _display = connection.display();
-                let (globals, event_queue) =
+        let failure_sender = winit_event_sender.clone();
+        let wake = proxy.clone();
+        let thread = std::thread::spawn(move || {
+            let run = move || -> Result<(), Error> {
+                let (globals, mut event_queue) =
                     registry_queue_init(&connection).map_err(Error::Global)?;
                 let event_loop = calloop::EventLoop::<SctkState>::try_new()
                     .map_err(Error::Calloop)?;
@@ -214,12 +204,12 @@ impl SctkEventLoop {
                             crate::platform_specific::Action::RequestRedraw(
                                 id,
                             ) => {
-                                let e = state
-                                    .frame_status
-                                    .entry(id)
-                                    .or_insert(FrameStatus::RequestedRedraw);
-                                if matches!(e, FrameStatus::Received) {
-                                    *e = FrameStatus::Ready;
+                                if state.id_map.contains_key(&id) {
+                                    let status = state.frame_status.entry(id)
+                                        .or_insert(FrameStatus::RequestedRedraw);
+                                    if matches!(status, FrameStatus::Received) {
+                                        *status = FrameStatus::Ready;
+                                    }
                                 }
                             }
                             crate::platform_specific::Action::Dropped(id) => {
@@ -309,19 +299,16 @@ impl SctkEventLoop {
                         }
                     }
                 })
-                .unwrap();
-                let wayland_source =
-                    WaylandSource::new(connection.clone(), event_queue);
+                .map_err(|err| Error::Calloop(err.error))?;
 
-                let wayland_dispatcher = calloop::Dispatcher::new(
-                    wayland_source,
-                    |_, queue, winit_state| queue.dispatch_pending(winit_state),
-                );
-
-                let _wayland_source_dispatcher = event_loop
-                    .handle()
-                    .register_dispatcher(wayland_dispatcher.clone())
-                    .unwrap();
+                let (ping, source) = calloop::ping::make_ping()
+                    .map_err(|err| Error::Calloop(err.into()))?;
+                _ = loop_handle
+                    .insert_source(source, |_, _, _| {})
+                    .map_err(|err| Error::Calloop(err.error))?;
+                ping.ping();
+                let waker = Waker::from(Arc::new(QueueWake(ping)));
+                let mut context = Context::from_waker(&waker);
 
                 let (viewporter_state, fractional_scaling_manager) =
                     match FractionalScalingManager::new(&globals, &qh) {
@@ -399,7 +386,6 @@ impl SctkEventLoop {
                         inhibited: false,
                         _cursor_surface: None,
                         _multipool: None,
-                        outputs: Vec::new(),
                         seats: Vec::new(),
                         windows: Vec::new(),
                         blur_surfaces: HashMap::new(),
@@ -508,15 +494,26 @@ impl SctkEventLoop {
                         }
                     }
 
-                    // A lost display can fail before calloop polls the
-                    // shutdown channel. Retrying there would spin forever
-                    // while winit waits for this worker to be joined.
+                    // Flush new layer requests before waiting. The UI may
+                    // already be asleep, waiting for a configure event.
+                    match event_queue.flush() {
+                        Ok(()) => {}
+                        Err(WaylandError::Io(err))
+                            if err.kind() == std::io::ErrorKind::WouldBlock => {
+                        }
+                        Err(err) => return Err(Error::Connection(err)),
+                    }
                     state
                         .event_loop
                         .dispatch(None, &mut state.state)
                         .map_err(Error::Calloop)?;
                     if state.state.shutting_down {
                         return Ok(());
+                    }
+                    if let Poll::Ready(Err(err)) = event_queue
+                        .poll_dispatch_pending(&mut context, &mut state.state)
+                    {
+                        return Err(Error::Dispatch(err));
                     }
                     let had_events = !state.state.sctk_events.is_empty();
                     let mut wake_up = had_events;
@@ -586,21 +583,26 @@ impl SctkEventLoop {
                         state.state.proxy.wake_up();
                     }
                 }
-            });
+            };
 
-        let thread = if res.is_finished() {
-            match res.join() {
-                Ok(Ok(())) => None,
-                Ok(Err(err)) => return Err(Box::new(err)),
-                Err(err) => return Err(err),
+            // A failed worker leaves every layer frozen. Signal the UI
+            // even when failure happens after startup has returned.
+            if let Err(err) = run() {
+                log::error!("Wayland layer worker failed during {err}");
+                let failure = crate::Error::EventLoop(
+                    winit::error::EventLoopError::ExitFailure(1),
+                );
+                if failure_sender
+                    .unbounded_send(Control::Crash(failure))
+                    .is_ok()
+                {
+                    wake.wake_up();
+                }
             }
-        } else {
-            Some(res)
-        };
-        Ok(Worker {
+        });
+        Worker {
             sender: action_tx,
-            thread,
-            _display_owner: display,
-        })
+            thread: Some(thread),
+        }
     }
 }

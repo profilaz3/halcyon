@@ -483,15 +483,17 @@ impl Cards {
             ));
             here.push(
                 row::with_children(vec![
-                    cosmic::widget::icon::from_name(if entry.directory {
-                        "folder-symbolic"
-                    } else {
-                        "text-x-generic-symbolic"
-                    })
-                    .size(18)
-                    .into(),
+                    crate::tools::cards::ink_icon(
+                        if entry.directory {
+                            "folder-symbolic"
+                        } else {
+                            "text-x-generic-symbolic"
+                        },
+                        18,
+                        if entry.directory { p.accent } else { p.muted },
+                    ),
                     column::with_children(vec![
-                        label(name, 14., p.foreground),
+                        crate::tools::cards::file_name(name, 14., p.foreground),
                         label(detail, 11., p.muted),
                     ])
                     .spacing(1)

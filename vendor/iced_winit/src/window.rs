@@ -64,13 +64,9 @@ where
         resize_border: u32,
     ) -> &mut Window<P, C> {
         let state = State::new(program, id, system_theme, window.as_ref());
-        let surface_size = state.physical_size();
+        // A queued layer may be destroyed before its first redraw.
+        // Wait for a ready, live window before allocating a swapchain.
         let surface_version = state.surface_version();
-        let surface = compositor.create_surface(
-            window.clone(),
-            surface_size.width,
-            surface_size.height,
-        );
         let renderer = compositor.create_renderer();
 
         self.aliases.retain(|w, i| *w != window.id() && *i != id);
@@ -89,7 +85,7 @@ where
                 accessibility: None,
                 state,
                 exit_on_close_request,
-                surface,
+                surface: None,
                 surface_version,
                 renderer,
                 mouse_interaction: mouse::Interaction::None,
@@ -201,7 +197,7 @@ where
     pub prev_dnd_destination_rectangles_count: usize,
     pub exit_on_close_request: bool,
     pub mouse_interaction: mouse::Interaction,
-    pub surface: C::Surface,
+    pub surface: Option<(C::Surface, Size<u32>)>,
     pub surface_version: u64,
     pub renderer: P::Renderer,
     pub redraw_at: Option<Instant>,
