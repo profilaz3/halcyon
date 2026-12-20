@@ -452,6 +452,7 @@ struct Resources {
     /// step and the final frame, the steps' drops and their counts.
     warmup: Option<Warmup>,
     warm_time: Option<f32>,
+    snow_cells: u32,
     size: [u32; 2],
     bounds: Rectangle,
     static_key: [u8; 2],
@@ -722,21 +723,21 @@ impl shader::Pipeline for Pipeline {
         );
         // Composition is opaque, so it replaces the target rather than blending
         // over it: the pass never reads what lies underneath.
-        let compose = |fragment| {
+        let compose = |vertex, fragment| {
             render_pipeline(
                 device,
                 &shader,
                 &[&params, &textures],
-                "composite_vertex",
+                vertex,
                 fragment,
                 format,
                 false,
                 None,
             )
         };
-        let composite = compose("composite");
-        let compose_snow = compose("compose_snow");
-        let compose_atmosphere = compose("compose_atmosphere");
+        let composite = compose("composite_vertex", "composite");
+        let compose_snow = compose("snow_vertex", "compose_snow");
+        let compose_atmosphere = compose("composite_vertex", "compose_atmosphere");
         let background_format = if format.is_srgb() {
             wgpu::TextureFormat::Rgba8UnormSrgb
         } else {
@@ -895,6 +896,7 @@ impl Resources {
             last_time: None,
             warmup: None,
             warm_time: None,
+            snow_cells: 0,
             size,
             bounds: Rectangle::default(),
             static_key: [255, 255],
@@ -1316,6 +1318,17 @@ impl shader::Primitive for Primitive {
         // So does a fade: only composition reads it.
         values[11] = self.fade.clamp(0., 1.);
         values[12..16].copy_from_slice(&crop);
+        if p.effect == Effect::Snow {
+            let [near, middle, total] = snow_layers(values[0], visible, self.time);
+            r.snow_cells = total;
+            // Physical origin and pixel size keep flakes aligned to the
+            // wallpaper even in clipped or fractionally scaled previews.
+            values[9] = full.x;
+            values[10] = full.y;
+            values[17] = near as f32;
+            values[18] = middle as f32;
+            values[19] = 1. / full.width.max(1.);
+        }
         if r.rain {
             // Seconds of condensation since the last frame. A jump back (a
             // new scene, a restarted clock) or a long pause adds little.
@@ -1447,12 +1460,14 @@ impl shader::Primitive for Primitive {
                 + 1;
             if n == 1 || n % 30 == 0 {
                 eprintln!(
-                    "Rain frame: scene={:p} mode={:?} effect={:?} frames={n} bounds={:?} time={}",
+                    "Rain frame: scene={:p} mode={:?} effect={:?} frames={n} bounds={:?} time={} wallpaper={}x{}",
                     Arc::as_ptr(&self.scene),
                     self.preferences.mode,
                     self.preferences.effect,
                     r.bounds,
-                    self.time
+                    self.time,
+                    self.scene.pixels.width,
+                    self.scene.pixels.height
                 );
             }
         }
@@ -1530,19 +1545,40 @@ impl shader::Primitive for Primitive {
             &r.fields.composite[r.fields.current.min(r.fields.composite.len() - 1)],
             &[],
         );
-        match &r.panes {
-            Some(panes) => {
-                if !self.preferences.confined_to_widgets() {
-                    // The fullscreen triangle and the widget quads share one wallpaper texture.
-                    draw.draw(0..3, MAX_PANES as u32..MAX_PANES as u32 + 1);
-                    draw.set_pipeline(&pipeline.composite);
-                }
-                draw.draw(0..6, 0..panes.rects.len().min(MAX_PANES) as u32);
+        if self.preferences.effect == Effect::Snow {
+            draw.draw(0..3, 0..1);
+            if r.snow_cells != 0 {
+                draw.draw(0..6, 1..r.snow_cells + 1);
             }
-            None => draw.draw(0..3, 0..1),
+        } else if r.panes.is_none() {
+            draw.draw(0..3, 0..1);
+        } else if !self.preferences.confined_to_widgets() {
+            // The fullscreen triangle and the widget quads share one wallpaper texture.
+            draw.draw(0..3, MAX_PANES as u32..MAX_PANES as u32 + 1);
+        }
+        if let Some(panes) = &r.panes {
+            draw.set_pipeline(&pipeline.composite);
+            draw.draw(0..6, 0..panes.rects.len().min(MAX_PANES) as u32);
         }
     }
 }
+/// Cumulative cell counts for the three layers in snow_vertex. Include
+/// partial cells on both edges as the grid drifts. The number of vertices
+/// grows with aspect ratio, while the analytic pass scales with visible
+/// pixels. A small preview costs less to shade directly. The last eight
+/// seconds blend two grids (BLEND in rain.wgsl) and use that pass too.
+fn snow_layers(aspect: f32, visible: Rectangle, time: f32) -> [u32; 3] {
+    if time >= PERIOD - 8. || aspect > 6. || visible.width * visible.height < aspect * 400. * 400. {
+        return [0; 3];
+    }
+    let mut end = 0;
+    [22, 40, 58].map(|rows| {
+        let columns = (aspect * rows as f32).ceil() as u32;
+        end += (rows + 1) * (columns + 1);
+        end
+    })
+}
+
 /// Seconds of condensation between two frames' times. Live time wraps every
 /// `PERIOD`, so a step across the wrap still counts.
 fn condensation_step(last: Option<f32>, time: f32) -> f32 {
@@ -1848,6 +1884,31 @@ impl Scene {
 }
 #[cfg(test)]
 mod optimization_tests {
+    #[test]
+    fn snow_draws_cover_partial_cells_and_keep_small_previews_analytic() {
+        use super::{PERIOD, snow_layers};
+        let view = |w, h| cosmic::iced::Rectangle {
+            width: w,
+            height: h,
+            ..Default::default()
+        };
+        for (w, h) in [(2560., 1600.), (1080., 1920.), (3840., 2160.)] {
+            let aspect = w / h;
+            let size = view(w, h);
+            let [near, middle, end] = snow_layers(aspect, size, PERIOD - 9.);
+            for (rows, cells) in [(22, near), (40, middle - near), (58, end - middle)] {
+                assert_eq!(
+                    cells,
+                    (rows + 1) * ((aspect * rows as f32).ceil() as u32 + 1)
+                );
+            }
+            assert_eq!(snow_layers(aspect, size, PERIOD - 8.), [0; 3]);
+            assert_eq!(snow_layers(aspect, view(12., h), 0.), [0; 3]);
+        }
+        assert_eq!(snow_layers(16. / 9., view(480., 270.), 0.), [0; 3]);
+        assert_ne!(snow_layers(16. / 9., view(720., 405.), 0.), [0; 3]);
+    }
+
     #[test]
     fn rain_procedural_draws_cover_the_glass_and_skip_unused_slots() {
         use super::{CELLS, LANES, procedural_draws};

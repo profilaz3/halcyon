@@ -293,17 +293,12 @@ impl Cards {
                 self.provider_visible(widget)
             }
         };
+        let monitor = self.monitor_demand();
         [
             (self.provider_visible(Widget::Clock)).then_some(self.next_clock),
             (visible(Widget::Calendar)).then_some(self.next_calendar_view),
-            (visible(Widget::Devbox)
-                && self.config.devbox_sampling().needs_sample()
-                && !self.metrics_fetching)
-                .then_some(self.next_metrics),
-            (visible(Widget::Devbox)
-                && self.config.devbox_sampling().services
-                && !self.service_fetching)
-                .then_some(self.next_service),
+            (monitor.readings && !self.metrics_fetching).then_some(self.next_metrics),
+            (monitor.services && !self.service_fetching).then_some(self.next_service),
             self.provider_visible(Widget::Weather)
                 .then(|| self.weather_hub.deadline())
                 .flatten(),
@@ -589,43 +584,36 @@ impl Cards {
             // Keep custom surfaces and the Settings miniature in sync as well.
             tasks.push(self.sync_widget_surfaces());
         }
-        if self.provider_visible(Widget::Devbox) {
-            if self.config.devbox_sampling().needs_sample()
-                && !self.metrics_fetching
-                && now >= self.next_metrics
-            {
-                self.metrics_fetching = true;
-                self.next_metrics = now + self.config.refresh_intervals.duration(Widget::Devbox);
-                let mut sampler = std::mem::take(&mut self.sampler);
-                let previous = self.metrics.clone();
-                let preferences = self.config.devbox_sampling().into_owned();
-                tasks.push(cosmic::task::future(async move {
-                    Message::Metrics(
-                        tokio::task::spawn_blocking(move || {
-                            let metrics = sampler.sample(&previous, &preferences);
-                            (sampler, metrics)
-                        })
-                        .await
-                        .map_err(|e| e.to_string()),
-                    )
-                }));
-            }
-            if self.config.devbox_sampling().services
-                && !self.service_fetching
-                && now >= self.next_service
-            {
-                self.service_fetching = true;
-                self.next_service = now
-                    + self
-                        .config
-                        .refresh_intervals
-                        .duration(Widget::Devbox)
-                        .max(Duration::from_secs(15));
-                let watched = self.config.devbox.watched.clone();
-                tasks.push(cosmic::task::future(async move {
-                    Message::Service(data::watched_states(watched).await)
-                }));
-            }
+        let monitor = self.monitor_demand();
+        if monitor.readings && !self.metrics_fetching && now >= self.next_metrics {
+            self.metrics_fetching = true;
+            self.next_metrics = now + self.config.refresh_intervals.duration(Widget::Devbox);
+            let mut sampler = std::mem::take(&mut self.sampler);
+            let previous = self.metrics.clone();
+            let preferences = self.config.devbox_sampling().into_owned();
+            tasks.push(cosmic::task::future(async move {
+                Message::Metrics(
+                    tokio::task::spawn_blocking(move || {
+                        let metrics = sampler.sample(&previous, &preferences);
+                        (sampler, metrics)
+                    })
+                    .await
+                    .map_err(|e| e.to_string()),
+                )
+            }));
+        }
+        if monitor.services && !self.service_fetching && now >= self.next_service {
+            self.service_fetching = true;
+            self.next_service = now
+                + self
+                    .config
+                    .refresh_intervals
+                    .duration(Widget::Devbox)
+                    .max(Duration::from_secs(15));
+            let watched = self.config.devbox.watched.clone();
+            tasks.push(cosmic::task::future(async move {
+                Message::Service(data::watched_states(watched).await)
+            }));
         }
         tasks.extend(self.refresh_weather(now));
         if self.provider_visible(Widget::Projects)

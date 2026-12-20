@@ -31,6 +31,7 @@ mod glance;
 mod monitors;
 mod motion;
 mod recipe;
+mod repaint;
 mod restart;
 #[cfg(test)]
 mod surface_lifecycle_tests;
@@ -976,8 +977,13 @@ impl cosmic::Application for Cards {
     }
 
     fn update(&mut self, msg: Message) -> Task<Message> {
-        if matches!(msg, Message::SharingClock) || (self.sharing.enabled && sharing::blocked(&msg))
-        {
+        if matches!(msg, Message::SharingClock) {
+            // Only the public bar displays the clock while sharing. Starting
+            // and ending sharing still repaint all windows.
+            cosmic::iced::platform_specific::shell::redraw_only(self.sharing_bar.map(|(id, _)| id));
+            return Task::none();
+        }
+        if self.sharing.enabled && sharing::blocked(&msg) {
             return Task::none();
         }
         // Presentation frames cannot perform IO, rebuild a surface, or
@@ -1027,6 +1033,9 @@ impl cosmic::Application for Cards {
             Message::WorkspaceFrame(_) | Message::OutputChanged(..) | Message::DisplayIdentities(..)
         ) || self.layout_editor.active
             || self.paused_layout.is_some();
+        let refresh = outer
+            .then(|| repaint::Refresh::before(self, &msg))
+            .flatten();
         let placement = outer.then(|| self.before_layout_change(&msg)).flatten();
         self.updating = true;
         // Include watcher/timer/command dispatches: any synchronous writer
@@ -1114,6 +1123,9 @@ impl cosmic::Application for Cards {
         }
         if std::mem::take(&mut self.activity_dirty) || pinned(&self.config) != previous_pins {
             self.publish_activity();
+        }
+        if !pending && let Some(refresh) = refresh {
+            refresh.finish(self);
         }
         Task::batch([
             task, surfaces, sharing, backdrop, depth, spectrum, rain, glass, release,

@@ -16,6 +16,7 @@ pub mod wayland;
 #[cfg(all(feature = "cctk", target_os = "linux"))]
 pub use wayland::*;
 
+pub use crate::redraw::redraw_only;
 use crate::{CreateCompositor, Program, WindowManager};
 
 pub type UserInterfaces<'a, P> = HashMap<

@@ -5,9 +5,11 @@ Exercise tiny-skia and wgpu independently. Verify that a display change
 keeps the clipboard connection while replacing widget surfaces.
 Only the compositor inside the private home receives output commands.
 """
+from collections import Counter
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -33,6 +35,27 @@ PREFERENCES = dict(
     widget_positions={k: v[0] for k, v in WIDGETS.items()},
     widget_sizes={k: v[1] for k, v in WIDGETS.items()},
 )
+
+
+def verify_redraws(trace: str) -> None:
+    """Count real submissions before any Settings windows share the trace."""
+    startup, begin, rest = trace.partition("Halcyon sample begins")
+    sample, end, _ = rest.partition("Halcyon sample ends")
+    assert begin and end, "Missing monitor sample"
+    surfaces = {
+        name: surface for surface, name in re.findall(
+            r'get_layer_surface\([^\n]*?wl_surface([@#]\d+).*?"halcyon-([a-z]+)"', startup
+        )
+    }
+    assert WIDGETS.keys() <= surfaces.keys(), surfaces
+    frames = Counter(re.findall(r'wl_surface([@#]\d+)\.attach\(wl_buffer', sample))
+    counts = {name: frames[surfaces[name]] for name in WIDGETS}
+    # A minute boundary can legitimately refresh the clock and calendar.
+    # Five one-second readings should still give the monitor more frames,
+    # without drawing it twice for each reading.
+    others = max(n for name, n in counts.items() if name != "devbox")
+    assert 3 <= counts["devbox"] <= 8 and counts["devbox"] >= others + 2, counts
+    print("Widget buffer submissions", counts, flush=True)
 
 
 def verify_layout(state: dict, screens: dict) -> dict:
@@ -74,6 +97,7 @@ def check(binary: str, sway: str, swaymsg: str) -> None:
     config.write_text(json.dumps(dict(
         **PREFERENCES, setup_dismissed=True, onboarded=True, usage_enabled=False,
         enabled_widgets=list(WIDGETS), placement=dict(snap=False),
+        refresh_intervals=dict(devbox=1, clock=60),
         glance=dict(enabled=False, initialized=True), music=dict(enabled=False),
     )))
     layout = runtime / "halcyon/layout-state.json"
@@ -158,6 +182,12 @@ def check(binary: str, sway: str, swaymsg: str) -> None:
         primary = {PRIMARY: [1280, 720]}
         paired = {**primary, EXTERNAL: [1920, 1080]}
         original = settled("paired", paired)
+        # Layout publication can precede the first buffers. Allow two
+        # sampling periods for opening and sizing the four surfaces.
+        time.sleep(2.5)
+        print("Halcyon sample begins", file=sys.stderr, flush=True)
+        time.sleep(5.25)
+        print("Halcyon sample ends", file=sys.stderr, flush=True)
         settings = start(binary, "--settings", "home")
         wait("Settings", lambda: "io.github.profilaz3.Halcyon" in json.dumps(ipc("-t", "get_tree")))
         for label, spec, expected in (
@@ -232,6 +262,7 @@ def launch(executable: str, backend: str) -> None:
                     print(line, file=sys.stderr)
             raise SystemExit(f"Display recovery failed, clipboard manager binds = {binds}")
         print("The clipboard kept a single data device manager.")
+        verify_redraws(run.stderr)
 
 
 if __name__ == "__main__":

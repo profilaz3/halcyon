@@ -77,7 +77,7 @@ impl Scene {
             .ok()
             .flatten()
             .unwrap_or(crate::desktop::wallpaper::ScalingMode::Zoom);
-        Some(media::fit_preview(&pixels, &mode, 1280, 720))
+        Some(media::fit_owned(pixels, &mode, 1280, 720))
     }
 }
 

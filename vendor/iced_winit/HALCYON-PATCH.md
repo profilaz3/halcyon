@@ -29,6 +29,15 @@ otherwise present the new viewport into the old allocation. See
 resize with tiny-skia and wgpu when updating iced. The Island now keeps
 the small preview mapped while its expanded popup receives a frame.
 
+Request a message-driven frame after updating the views. A second request
+before the update can race the Wayland worker. The opt-in redraw hint in
+`src/redraw.rs` only narrows that automatic repaint within a synchronous
+update. Unmarked messages and invalidated interfaces repaint every window.
+Keep independent input, animation and compositor redraws intact. See
+[ADR 0039](../../docs/adr/0039-desktop-redraws.md). Verify the number of
+Wayland buffer submissions on a desktop with multiple cards, including
+the right column, a stack, the sharing bar and a running wallpaper.
+
 On native Wayland layer surfaces, clear the window's cached pointer
 position when SCTK sends Leave. Ordinary winit windows already do this.
 Verify by moving directly from a widget action to the wallpaper. Its

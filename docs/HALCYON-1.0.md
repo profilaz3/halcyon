@@ -10,7 +10,9 @@ losing their place?
 build. [Settings and screen sharing](#settings-and-screen-sharing-20-december)
 passed local checks and are installed on this system. The
 [daily use review](#daily-use-review-20-december) tracks the five follow-ups,
-their local installation and the physical checks still open.
+their local installation and the physical checks still open. The
+[optimization review](#optimization-review-20-december) records the local
+installation, desktop costs and interaction timings on this workstation.
 The [earlier package checks](#development-package-check-19-december)
 predate those additions. Check the [release decision](#release-decision)
 before scheduling V1.
@@ -85,6 +87,98 @@ widgets or require anyone to install a Halcyon integration for progress.
 
 Only screen sharing is approved from the new feature proposals. Keep other
 ideas outside this pass. Follow the space and verification checks above.
+
+## Optimization review, 20 December
+
+Compared the installed build `630656071` with the optimized release build
+using the same layouts, scale, refresh intervals and animation settings.
+These are local measurements on one workstation. The battery check
+covers pause and resume behavior. Battery life was not measured.
+
+| ID | Goal | Acceptance check | Status |
+| --- | --- | --- | --- |
+| 38 | **Desktop redraws** | Count each surface's submissions at rest, on a clock tick and on a sensor update. Unchanged cards should stay still. Recheck input, privacy, stacks, output changes and animation. | Locally verified |
+| 39 | **CPU, graphics and memory** | Measure with tracing off. Compare a single widget, a populated desktop and an animated background. Verify readings and motion stay current. | Locally verified |
+| 40 | **Everyday interactions** | Measure opening and using Settings and the Island. Follow bottlenecks that reproduce, verify responsiveness and check that resources settle after closing. | Measured locally |
+
+### Optimization evidence
+
+- **38.** On a private COSMIC desktop at 2560 × 1600 and 150% scale,
+  eight Wayland surfaces submitted 416 buffers in 24 seconds with a
+  one-second System Monitor interval. The same layout submitted 41 after
+  [targeting repaints](adr/0039-desktop-redraws.md). After Snow went idle,
+  a separate 24-second sample fell from 112 submissions to eight, one
+  per new reading. The [display check](../scripts/native/display-recovery.py)
+  now counts actual buffer attachments after startup. With tracing off,
+  two runs per build in opposite orders averaged 1.38% of one CPU core
+  before and 0.62% after for the desktop process, a 55% reduction.
+  A quiet layout without the monitor stayed near 0.04% in both builds.
+- **38, visibility.** Scrolling System Monitor out of a stack stopped
+  its redraws. Returning to it resumed readings on the shared window.
+  An enabled history graph keeps collecting samples in the background.
+  In sharing mode only the public timer drew during five countdown
+  ticks. Pause stopped updates and ending sharing restored the monitor.
+  Attempts to open Peek or the drawer revealed no private content.
+- **39, Snow.** On the integrated Radeon, GPU timestamp measurements of
+  the effect alone improved across all 12 workloads. At 4K, median time
+  fell from 2.98 to 1.64 ms and the 95th percentile from 3.30 to 1.93 ms.
+  One pass draws the wallpaper, then only cells with potential flakes
+  need shading. Tiny previews and the hourly crossfade still shade the
+  full image. Of 75.7 million pixels in 50 fixed frames, six differed by
+  more than two color levels. The largest difference was three out of 255.
+  Stationary flakes matched exactly on a photographic background.
+- **39, desktop.** Both builds animated at 30 fps, paused on battery and
+  after inactivity, then resumed on power or pointer activity. In the
+  active sample the desktop process used the graphics engine 3.73% of
+  the time, down from 5.35%, and used 152 MiB of resident memory, down
+  from 168 MiB. Without Snow the difference was about 3 MiB.
+- **39, wallpaper.** The worker produced identical bytes in 12 matched
+  cases. At 150%, the active display mode replaced the rounded 2× estimate.
+  For the bundled Eclipse picture that meant 2560 × 1600 pixels in place
+  of 3414 × 2134. Across three runs the median peak resident memory fell
+  from 160 to 101 MiB and the median time from 379 to 249 ms. Horizontal
+  and vertical gradients at that size took 28 ms, down from 185–197 ms.
+  The diagonal gradient stayed around 182 ms. Worker limits are unchanged.
+- **40.** In an isolated COSMIC session, the median time to the first
+  Settings Home frame was 1.34 s before and 1.30 s after. Themes took
+  1.46 s and 1.49 s. In a direct Sway session on the same GPU, Home
+  took 382 and 370 ms. Traces showed repeated display and graphics
+  queries during startup. With three Home launches and two Themes
+  launches per session, these results do not establish a speedup.
+  The Island took 191 ms from hover to the first popup frame in both
+  builds, including the hover delay, across five trials each.
+- **40, sustained use.** After ten rounds through Home, Overview and
+  Appearance, Settings still held 59 file descriptors. Private dirty
+  memory settled at 53.5 MiB by round five. Settings submitted no
+  buffers during ten idle seconds or eight seconds behind the privacy
+  mask. It closed cleanly with no preference changes. Normal transitions
+  used four to seven frames and reduced motion used one or two. Both
+  stopped at rest. Keyboard navigation and sharing passed at 820 × 638.
+- **Verification.** Build and type checks passed, along with 116 focused
+  Rust checks. Both tiny-skia and wgpu submitted five monitor frames and
+  zero frames for the other three cards in the native display check.
+  Two simulated outputs handled rotation, fractional scaling, disconnect
+  and return. Setup passed accessibility checks at 1024 × 700 and
+  1280 × 800. Physical hotplug and other GPUs remain unverified.
+- **Local installation.** Backed up the previous executable. The desktop
+  picked up the new build automatically. The collapsed Island remained
+  on the old build for an unknown reason. Isolated panels picked up the
+  change on their own when idle and after leaving an open popup. Tested
+  a separate applet restart on both panel versions before reloading only
+  the collapsed applet. Both components now run the verified release
+  build. The panel, dock and open Settings window stayed running. All five
+  settings and wallpaper files matched the pre-install checks. The open
+  Settings window will use the new code when reopened.
+- **Live check.** The desktop process averaged 0.68% of one core over
+  an idle minute before installation. The first minute after the Island
+  reload included active animation and averaged 2.04%. Activity dropped
+  at the ten-minute idle deadline. The next full minute at rest averaged
+  0.30%, with resident memory at 166 MiB versus 180 MiB before. Treat
+  these as observations. Use the isolated runs above for comparisons.
+- **Space.** Removed 8.09 GiB of temporary builds, incremental work and
+  redundant captures over the course of the review. Free space was
+  22.2 GiB at the start and 21.7 GiB after cleanup. Kept one reusable
+  build cache, the previous installation and the test evidence.
 
 ## Daily use review, 20 December
 

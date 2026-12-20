@@ -65,17 +65,28 @@ impl Output {
         }
     }
 
+    /// Physical desktop pixels, with any rotation applied. The buffer
+    /// scale alone overestimates the texture size on fractional displays.
+    pub(crate) fn pixel_size(&self) -> Option<(i32, i32)> {
+        use cosmic::cctk::sctk::reexports::client::protocol::wl_output::Transform;
+        let (w, h) = self.info.modes.iter().find(|m| m.current)?.dimensions;
+        if w <= 0 || h <= 0 {
+            return None;
+        }
+        Some(match self.info.transform {
+            Transform::_90 | Transform::_270 | Transform::Flipped90 | Transform::Flipped270 => {
+                (h, w)
+            }
+            _ => (w, h),
+        })
+    }
+
     /// Wayland's integer buffer scale rounds up. Compare the current mode
     /// with the logical desktop instead, including in portrait orientation.
     pub fn dimensions(&self) -> Option<String> {
         let (w, h) = self.info.logical_size.filter(|&(w, h)| w > 0 && h > 0)?;
         let percent = self
-            .info
-            .modes
-            .iter()
-            .find(|m| m.current)
-            .map(|m| m.dimensions)
-            .filter(|&(x, y)| x > 0 && y > 0)
+            .pixel_size()
             .map(|(x, y)| (100. * f64::from(x.max(y)) / f64::from(w.max(h))).round() as i32)
             .filter(|s| (25..=800).contains(s))
             .or_else(|| self.info.scale_factor.checked_mul(100).filter(|s| *s > 0));
@@ -104,6 +115,7 @@ impl Output {
             && self.info.logical_size == other.info.logical_size
             && self.info.scale_factor == other.info.scale_factor
             && self.info.transform == other.info.transform
+            && self.pixel_size() == other.pixel_size()
     }
 }
 

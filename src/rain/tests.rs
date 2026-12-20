@@ -471,11 +471,24 @@ fn atmosphere_gpu_render_controls_motion_and_zero_effect() {
             Effect::Clouds => still.clouds.speed = 0,
             _ => unreachable!(),
         }
+        let stopped = native.render(view(still.clone(), 0.), &theme);
         assert_eq!(
-            native.render(view(still.clone(), 0.), &theme),
-            native.render(view(still, 60.), &theme),
+            stopped,
+            native.render(view(still.clone(), 60.), &theme),
             "{effect:?}: zero speed must be still"
         );
+        if effect == Effect::Snow {
+            // A stationary scene must be identical when the hourly blend
+            // switches from cell rectangles to the full analytic pass.
+            for size in [0, 30, 100] {
+                still.snow.size = size;
+                still.snow.density = 100;
+                let cells = native.render(view(still.clone(), 0.), &theme);
+                let full = native.render(view(still.clone(), gpu::PERIOD - 8.), &theme);
+                let changed = cells.iter().zip(&full).filter(|(a, b)| a != b).count();
+                assert_eq!(changed, 0, "snow size {size} changed the image at the wrap");
+            }
+        }
         let mut variants = Vec::new();
         match effect {
             Effect::Snow => {

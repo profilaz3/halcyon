@@ -551,8 +551,8 @@ pub(crate) fn pixels(entry: &BgEntry) -> Option<Pixels> {
             let Preview::Ready(pixels) = super::scene_preview(&picture) else {
                 return None;
             };
-            Some(super::fit_preview(
-                &pixels,
+            Some(super::fit_owned(
+                pixels,
                 &entry.scaling_mode,
                 SETTINGS_SCENE.0,
                 SETTINGS_SCENE.1,
@@ -636,7 +636,7 @@ pub(crate) fn main() -> ! {
                         let Preview::Ready(source) = super::read_preview(path, (8192, 8192)) else {
                             return None;
                         };
-                        super::fit_preview(&source, &entry.scaling_mode, size[0], size[1])
+                        super::fit_owned(source, &entry.scaling_mode, size[0], size[1])
                     }
                 }
             }

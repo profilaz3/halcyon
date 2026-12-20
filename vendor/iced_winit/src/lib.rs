@@ -42,6 +42,7 @@ pub mod platform_specific;
 
 mod error;
 mod proxy;
+mod redraw;
 mod window;
 
 pub use clipboard::Clipboard;
@@ -64,6 +65,7 @@ use crate::futures::futures::{Future, StreamExt};
 use crate::futures::subscription;
 use crate::futures::{Executor, Runtime};
 use crate::graphics::{Compositor, Shell, compositor};
+use crate::redraw::Redraw;
 use crate::runtime::image;
 use crate::runtime::system;
 use crate::runtime::user_interface::{self, UserInterface};
@@ -1163,7 +1165,7 @@ where
                                 })
                                 .collect();
 
-                        let actions =
+                        let (actions, redraw) =
                             update(&mut program, &mut runtime, &mut messages);
 
                         user_interfaces =
@@ -1187,7 +1189,10 @@ where
 
                         for (window_id, window) in window_manager.iter_mut() {
                             // We are already redrawing this window
-                            if window_id == id {
+                            if window_id == id
+                                || (!state.has_layout_changed()
+                                    && !redraw.includes(window_id))
+                            {
                                 continue;
                             }
 
@@ -1511,8 +1516,10 @@ where
                             break;
                         }
                     }
-                    let mut needs_redraw =
-                        !no_window_events || !messages.is_empty();
+                    // A message batch requests its own redraw after update.
+                    // Submitting it here as well can race the layer worker
+                    // and spend a second frame on an unchanged window.
+                    let mut needs_redraw = !no_window_events;
                     if let Some(requested_size) =
                         clipboard.requested_logical_size.lock().unwrap().take()
                     {
@@ -1602,7 +1609,7 @@ where
                             .map(|(id, ui)| (id, ui.into_cache()))
                             .collect();
 
-                    let actions =
+                    let (actions, redraw) =
                         update(&mut program, &mut runtime, &mut messages);
 
                     user_interfaces = ManuallyDrop::new(build_user_interfaces(
@@ -1624,8 +1631,10 @@ where
                             || dnd_surface_id == Some(id)
                     });
 
-                    for (_id, window) in window_manager.iter_mut() {
-                        window.raw.request_redraw();
+                    for (id, window) in window_manager.iter_mut() {
+                        if uis_stale || redraw.includes(id) {
+                            window.raw.request_redraw();
+                        }
                     }
                 }
 
@@ -2120,16 +2129,19 @@ fn update<P: Program, E: Executor>(
     program: &mut program::Instance<P>,
     runtime: &mut Runtime<E, Proxy<P::Message>, Action<P::Message>>,
     messages: &mut Vec<P::Message>,
-) -> Vec<Action<P::Message>>
+) -> (Vec<Action<P::Message>>, Redraw)
 where
     P::Theme: theme::Base,
 {
     use futures::futures;
 
     let mut actions = Vec::new();
+    let mut redraw = Redraw::None;
 
     for message in messages.drain(..) {
-        let task = runtime.enter(|| program.update(message));
+        let (task, target) =
+            Redraw::capture(|| runtime.enter(|| program.update(message)));
+        redraw = redraw.merge(target);
 
         if let Some(mut stream) = runtime::task::into_stream(task) {
             let waker = futures::task::noop_waker_ref();
@@ -2158,7 +2170,7 @@ where
 
     runtime.track(recipes);
 
-    actions
+    (actions, redraw)
 }
 
 fn run_action<'a, P, C>(

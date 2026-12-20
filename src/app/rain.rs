@@ -459,11 +459,18 @@ impl State {
     }
 }
 fn target_size(output: &crate::displays::Output) -> [u32; 2] {
-    let (w, h) = output.info.logical_size.unwrap_or((1920, 1080));
-    let scale = output.info.scale_factor.max(1) as f32;
-    let w = (w.max(1) as f32 * scale).min(8192.);
-    let h = (h.max(1) as f32 * scale).min(8192.);
-    let factor = ((3840. * 2160.) / (w * h)).sqrt().min(1.);
+    let (w, h) = match output.pixel_size() {
+        Some((w, h)) => (w as f32, h as f32),
+        None => {
+            let (w, h) = output.info.logical_size.unwrap_or((1920, 1080));
+            let scale = output.info.scale_factor.max(1) as f32;
+            (w.max(1) as f32 * scale, h.max(1) as f32 * scale)
+        }
+    };
+    let factor = ((3840. * 2160.) / (w * h))
+        .sqrt()
+        .min(8192. / w.max(h))
+        .min(1.);
     [
         (w * factor).floor().max(1.) as u32,
         (h * factor).floor().max(1.) as u32,
@@ -1008,6 +1015,50 @@ mod tests {
         let _ = cards.rain_sync(false);
         assert!(cards.rain.surfaces.is_empty());
         assert!(crate::depth::eligible(&cards.config));
+    }
+
+    #[test]
+    fn wallpaper_uses_physical_pixels_at_fractional_scale_and_after_rotation() {
+        use crate::displays::{
+            Output,
+            test_support::{Wire, info},
+        };
+        use cosmic::cctk::sctk::{output::Mode, reexports::client::protocol::wl_output::Transform};
+
+        let wire = Wire::new();
+        let mut screen = Output {
+            handle: wire.output(1),
+            info: info(Some("DP-1"), (1707, 1067)),
+        };
+        screen.info.scale_factor = 2;
+        assert_eq!(target_size(&screen), [3414, 2134]);
+        screen.info.modes.push(Mode {
+            dimensions: (2560, 1600),
+            refresh_rate: 60000,
+            current: true,
+            preferred: false,
+        });
+        assert_eq!(target_size(&screen), [2560, 1600]);
+        let previous = screen.clone();
+        screen.info.modes[0].dimensions = (2731, 1707);
+        assert!(!screen.same_geometry(&previous));
+        assert_eq!(target_size(&screen), [2731, 1707]);
+        screen.info.modes[0].dimensions = (2560, 1600);
+        screen.info.logical_size = Some((1067, 1707));
+        for transform in [
+            Transform::_90,
+            Transform::_270,
+            Transform::Flipped90,
+            Transform::Flipped270,
+        ] {
+            screen.info.transform = transform;
+            assert_eq!(target_size(&screen), [1600, 2560]);
+        }
+        screen.info.transform = Transform::Normal;
+        screen.info.modes[0].dimensions = (7680, 4320);
+        assert_eq!(target_size(&screen), [3840, 2160]);
+        screen.info.modes[0].dimensions = (10240, 640);
+        assert_eq!(target_size(&screen), [8192, 512]);
     }
 
     #[test]
