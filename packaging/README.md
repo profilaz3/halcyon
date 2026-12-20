@@ -119,6 +119,24 @@ package with the development package; review that transaction explicitly.
 Returning to releases likewise replaces the development package explicitly.
 Per-user builds can coexist, so launch the intended executable explicitly.
 
+For the 0.9.5 DEB, build the main executable with Rust 1.93.0 and the
+following flags before running release assembly. The size optimization
+applies to Halcyon itself. Dependencies keep Cargo's standard release
+settings for this project. Install the mold linker before building.
+
+```sh
+RUSTFLAGS="-C link-arg=-fuse-ld=mold" cargo rustc --release --locked --offline \
+  --bin halcyon -- -Copt-level=z -Ccodegen-units=4
+```
+
+Bundled release DEBs use `ar` from binutils and `xz` from xz-utils. Keep both
+available in the build environment. The builder keeps the control archive
+and compresses the original file archive in a single x86-filtered XZ stream.
+The 192 MiB dictionary can match wallpaper bytes in the application to their
+copies under `/usr/share/backgrounds`. Allow about 3 GiB of build memory and
+200 MiB of decompression memory. Verify the resulting DEB with the target
+package managers and check the complete retained APT archive before publishing.
+
 CI uses the development mode. Release assembly uses `--release-updates`, which
 retains the existing default-enrollment and administrator-preservation behavior.
 Do not reuse a published version for changed bytes.

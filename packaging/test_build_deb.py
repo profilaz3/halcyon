@@ -75,6 +75,34 @@ class PackageTests(unittest.TestCase):
             builder.build(self.args)
         return next(self.args.out.glob("*.deb"))
 
+    def test_compact_release_preserves_dpkg_payload_and_control(self):
+        root = self.root / "stage"
+        control = root / "DEBIAN"
+        control.mkdir(parents=True)
+        (control / "control").write_text(
+            "Package: halcyon-test\nVersion: 0.9.5\nArchitecture: amd64\n"
+            "Maintainer: Test <test@example.org>\nDescription: test package\n"
+        )
+        (control / "postinst").write_text("#!/bin/sh\nexit 0\n")
+        (control / "postinst").chmod(0o755)
+        payload = root / "usr/bin/halcyon"
+        payload.parent.mkdir(parents=True)
+        payload.write_bytes(self.args.binary.read_bytes())
+        payload.chmod(0o755)
+        env = {"SOURCE_DATE_EPOCH": "1792627200", "PATH": "/usr/bin:/bin"}
+        standard, compact = self.root / "standard.deb", self.root / "compact.deb"
+        subprocess.run(["dpkg-deb", "--build", "--root-owner-group", root, standard],
+                       env=env, check=True)
+        builder.compact_release(root, compact, env)
+        self.assertEqual(subprocess.check_output(["ar", "t", compact], text=True).splitlines(),
+                         ["debian-binary", "control.tar.gz", "data.tar.xz"])
+        for option in ("--ctrl-tarfile", "--fsys-tarfile"):
+            self.assertEqual(subprocess.check_output(["dpkg-deb", option, standard]),
+                             subprocess.check_output(["dpkg-deb", option, compact]))
+        first = compact.read_bytes()
+        builder.compact_release(root, compact, {**env, "XZ_OPT": "--check=sha256"})
+        self.assertEqual(compact.read_bytes(), first)
+
     def test_layout_modes_license_bundle_and_checksums(self):
         package = self.build()
         data = subprocess.check_output(["dpkg-deb", "--fsys-tarfile", str(package)])
