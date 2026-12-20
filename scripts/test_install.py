@@ -88,6 +88,7 @@ class InstallTests(unittest.TestCase):
         self.assertIn(f'ExecStart={local}/bin/halcyon', unit)
         # An upgrade restart (exit 75) starts the widgets again.
         self.assertIn('\nRestart=on-failure\n', unit)
+        self.assertIn('\nSuccessExitStatus=75\n', unit)
         self.assertIn('\nRestartForceExitStatus=75\n', unit)
         self.assertTrue((local / 'share/cosmic-ext-halcyon/google-calendar-setup.html').is_file())
         # Nothing is enabled or started on a fresh install.

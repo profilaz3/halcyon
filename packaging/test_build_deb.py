@@ -254,6 +254,7 @@ class UnitTests(unittest.TestCase):
                 service[key] = value
         self.assertEqual(service["ExecStart"], "/usr/bin/halcyon")
         self.assertEqual(service["Restart"], "on-failure")
+        self.assertEqual(service["SuccessExitStatus"], "75")
         self.assertEqual(service["RestartForceExitStatus"], "75")
         # Fewer than systemd's default five starts in ten seconds.
         self.assertGreaterEqual(int(service["RestartSec"]), 3)
