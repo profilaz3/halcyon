@@ -57,8 +57,11 @@ of shared output objects. Keep the connection through window teardown,
 then stop and join dispatch. Report worker errors to the event loop.
 
 Let early redraws return to winit while waiting for a popup configure
-or accessibility adapter. Both events request a fresh frame. An immediate
-retry can starve the display reader and freeze the whole applet. Test by
+or accessibility adapter. An immediate retry can starve the display reader
+and freeze the whole applet. The first configure requests a fresh frame.
+If a configured window gets its frame before the adapter arrives, resume
+it once when the adapter is installed. Waiting for another frame callback
+can leave a layer without a first buffer on a static desktop. Test by
 repeatedly opening Activity Island, choosing Activities, pressing Escape
 and clicking outside. Confirm both the initial popup and an expanded
 popup render when the first frame callback precedes the configure.

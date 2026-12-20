@@ -1059,10 +1059,8 @@ where
                 };
                 window.redraw_requested = false;
 
-                if !window.state.is_ready() {
-                    // The first popup configure and the accessibility
-                    // adapter each request a redraw. Yield to winit so it
-                    // can read the configure from the shared display.
+                if !window.state.begin_redraw() {
+                    // Yield to winit so it can read the first configure.
                     // Requeuing here keeps the control loop busy forever.
                     continue;
                 }
@@ -1990,8 +1988,19 @@ where
             Event::A11yAdapter(window_id, adapter) => {
                 if let Some(window) = window_manager.get_mut(window_id) {
                     window.accessibility = Some(adapter);
-                    window.state.set_a11y_ready(true);
-                    window.raw.request_redraw();
+                    if window.state.finish_a11y_setup() {
+                        // Resume the frame we already received exactly once.
+                        // Asking Wayland for another callback can stall an
+                        // unmapped layer until its first buffer is committed.
+                        control_sender
+                            .start_send(Control::Winit(
+                                window.raw.id(),
+                                WindowEvent::RedrawRequested,
+                            ))
+                            .expect("Resume deferred redraw");
+                    } else {
+                        window.raw.request_redraw();
+                    }
                 }
             }
             _ => {}

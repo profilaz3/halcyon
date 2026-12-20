@@ -30,6 +30,7 @@ where
     style: theme::Style,
     ready: bool,
     a11y_ready: bool,
+    redraw_after_a11y: bool,
 }
 
 impl<P: Program> Debug for State<P>
@@ -90,19 +91,30 @@ where
 
             ready: true,
             a11y_ready: cfg!(not(feature = "a11y")),
+            redraw_after_a11y: false,
         }
     }
 
-    pub(crate) fn is_ready(&self) -> bool {
-        self.ready && self.a11y_ready
+    pub(crate) fn begin_redraw(&mut self) -> bool {
+        // The first popup configure schedules a frame of its own.
+        if !self.ready {
+            return false;
+        }
+        if !self.a11y_ready {
+            self.redraw_after_a11y = true;
+            return false;
+        }
+        true
     }
 
     pub(crate) fn set_ready(&mut self, ready: bool) {
         self.ready = ready;
     }
 
-    pub(crate) fn set_a11y_ready(&mut self, ready: bool) {
-        self.a11y_ready = ready;
+    /// Return whether an already delivered frame needs to be resumed.
+    pub(crate) fn finish_a11y_setup(&mut self) -> bool {
+        self.a11y_ready = true;
+        std::mem::take(&mut self.redraw_after_a11y)
     }
 
     pub fn viewport(&self) -> &Viewport {

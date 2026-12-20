@@ -48,6 +48,12 @@ def verify_redraws(trace: str) -> None:
         )
     }
     assert WIDGETS.keys() <= surfaces.keys(), surfaces
+    # A layer can publish its layout and still be waiting for a frame
+    # that never comes. Require a real buffer on every card before any
+    # output change or Settings window can cause an incidental redraw.
+    mapped = set(re.findall(r'wl_surface([@#]\d+)\.attach\(wl_buffer', startup + sample))
+    missing = [name for name in WIDGETS if surfaces[name] not in mapped]
+    assert not missing, f"Missing first widget buffers: {missing}"
     frames = Counter(re.findall(r'wl_surface([@#]\d+)\.attach\(wl_buffer', sample))
     counts = {name: frames[surfaces[name]] for name in WIDGETS}
     # A minute boundary can legitimately refresh the clock and calendar.
