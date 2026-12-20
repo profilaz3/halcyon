@@ -80,6 +80,18 @@ class InstallTests(unittest.TestCase):
         self.assertTrue(self.install()['changed'])
         self.assertIn(['systemctl', '--user', 'try-restart', 'halcyon.service'], self.calls)
 
+    def test_launchers_use_their_installation_even_with_another_build_on_path(self):
+        local = self.home / '.local'
+        for suffix, command in (
+            ('', 'halcyon --settings'),
+            ('.Activity', 'halcyon --activity-island'),
+            ('.MagnifyingDock', 'halcyon-magnifying-app-list'),
+        ):
+            with self.subTest(launcher=suffix):
+                package = installer.SOURCE / 'packaging' / f'{APP_ID}{suffix}.desktop'
+                self.assertIn(f'Exec=/usr/bin/{command}', package.read_text().splitlines())
+                self.assertIn(f'Exec={local}/bin/{command}', installer.launcher(local, suffix).splitlines())
+
     def test_first_install_places_the_package_layout_under_local(self):
         result = self.install()
         self.assertTrue(result['first'])

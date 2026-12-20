@@ -2,7 +2,7 @@
 Type=Application
 Name=Magnifying app list
 Comment=Favorites and running apps with pointer-responsive dock icons
-Exec=halcyon-magnifying-app-list
+Exec=/usr/bin/halcyon-magnifying-app-list
 Icon=com.system76.CosmicAppList
 Terminal=false
 NoDisplay=true

@@ -69,12 +69,7 @@ def unit(prefix):
 
 def launcher(prefix, suffix=""):
     text = (SOURCE / 'packaging' / f'{APP_ID}{suffix}.desktop').read_text()
-    lines = []
-    for line in text.splitlines():
-        if line.startswith('Exec=halcyon'):
-            line = 'Exec=' + str(prefix / 'bin') + '/' + line[len('Exec='):]
-        lines.append(line)
-    return '\n'.join(lines) + '\n'
+    return text.replace('Exec=/usr/bin/halcyon', f'Exec={prefix}/bin/halcyon')
 
 
 def files(binary, prefix, google_client):

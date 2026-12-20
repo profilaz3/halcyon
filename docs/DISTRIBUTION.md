@@ -123,8 +123,10 @@ command -v halcyon
 systemctl --user show --property=FragmentPath --property=MainPID halcyon.service
 ```
 
-The package installs Halcyon in `/usr/bin`. A path under `~/.local/bin`
-or a service under `~/.config/systemd/user` can indicate a per-user install.
+The 0.9.5 package launchers and service use absolute paths under `/usr/bin`.
+Putting `~/.local/bin` first on `PATH` still affects terminal commands.
+Per-user launchers in `~/.local/share/applications` and units in
+`~/.config/systemd/user` can override their system counterparts.
 If `MainPID` is nonzero, replace `PID` in `readlink /proc/PID/exe` with
 that number to identify the running widget program.
 
