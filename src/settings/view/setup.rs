@@ -106,7 +106,7 @@ impl Settings {
         // window; See what’s new has the whole list.
         let summary = match notes.len() - 1 {
             0 => notes[0].title.to_string(),
-            more => format!("{}, and {more} more", notes[0].title),
+            more => format!("{} · {more} more", notes[0].title),
         };
         let lines = vec![
             label(format!("Halcyon was updated to {running}"), BODY, FG),

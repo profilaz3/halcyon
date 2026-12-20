@@ -107,11 +107,34 @@ package. App and panel updates arrive together. Enabled users retain their
 selection and layouts; disabled users stay disabled. Package scripts do not
 edit user home directories or force a logout.
 
-Manual `.deb` downloads remain supported. Source/per-user installs remain distinct
-from `/usr` package installations; the app checks its actual running executable
-before offering package update status. Enrolling does not replace a source build.
+Manual `.deb` downloads remain supported. Halcyon checks the path of the
+running program before showing package update status. Enrolling leaves
+source builds in place.
 
-### Keeping your 0.8.5 desktop
+### The launcher still opens an older version
+
+If you previously installed from source, your launcher and widget service
+can keep using that build after a system update. Check the executable
+paths even when the two versions have the same number.
+
+```sh
+command -v halcyon
+/usr/bin/halcyon --version
+systemctl --user show --property=FragmentPath --property=MainPID halcyon.service
+```
+
+The package installs Halcyon in `/usr/bin`. A path under `~/.local/bin`
+or a service under `~/.config/systemd/user` can indicate a per-user install.
+If `MainPID` is nonzero, replace `PID` in `readlink /proc/PID/exe` with
+that number to identify the running widget program.
+
+To switch to the package, save your work, close Settings and follow the
+[per-user removal instructions](DEVELOPMENT.md#install). Include the
+Activity Island and magnifying dock launchers if installed. Keep your
+settings and notes. Sign out and back in, open Halcyon and check the paths
+again. For a clean package test, use a separate login without local overrides.
+
+### Keeping your 0.8.5 or 0.9.0 desktop
 
 Update in place. Keep your settings, saved looks and existing Islands choice.
 You can open your old `.halcyon` packs directly. If a pack needs a font, icon

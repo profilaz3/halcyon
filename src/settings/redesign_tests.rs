@@ -1517,6 +1517,26 @@ fn whats_new_opens_from_updates_and_each_note_leads_to_its_setting() {
         );
     }
     let release = crate::settings::release_notes::current().unwrap();
+    // On a 1280 × 860 desktop COSMIC offered 852 × 572, including the
+    // title bar. Check the bottom line as well as the adjacent action.
+    let original = app.window;
+    app.window = Size::new(852., 572.);
+    let mut tiled = crate::native_test::Native::new(Size::new(852., 572. - 48.));
+    let viewport = tiled.bounds(app.settings_view(), "settings-viewport");
+    for (index, note) in release.notes.iter().enumerate() {
+        let visible = |bounds: cosmic::iced::Rectangle| {
+            assert!(
+                bounds.y >= viewport.y && bounds.y + bounds.height <= viewport.y + viewport.height,
+                "{} {bounds:?} outside {viewport:?}",
+                note.title
+            );
+        };
+        visible(tiled.text_bounds(app.settings_view(), note.body));
+        if note.place.is_some() {
+            visible(tiled.bounds(app.settings_view(), &format!("whats-new-open-{index}")));
+        }
+    }
+    app.window = original;
     for (index, note) in release.notes.iter().enumerate() {
         let id = format!("whats-new-open-{index}");
         let Some(place) = note.place else {

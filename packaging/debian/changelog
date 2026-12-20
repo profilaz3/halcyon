@@ -1,3 +1,16 @@
+cosmic-ext-halcyon (0.9.5) unstable; urgency=medium
+
+  * Add Daily Briefing, Quick Launch and Scratchpad to the desktop and CLI.
+  * Hide private Halcyon content with manual screen sharing mode.
+  * Edit widget styles on the desktop preview and use wallpaper colors.
+  * Let the Activity Island accept files and folders and float its shelf.
+  * Keep the Activity Island responsive as notifications and transfers change.
+  * Use a readable notification symbol for unknown app icon names.
+  * Keep panel setup and sign-out controls in view on small screens.
+  * Restart the widgets cleanly when an upgrade replaces the running binary.
+
+ -- profilaz3 <261673162+profilaz3@users.noreply.github.com>  Sun, 20 Dec 2026 16:38:00 +0000
+
 cosmic-ext-halcyon (0.9.0) unstable; urgency=medium
 
   * Offer fourteen themes in setup with optional widget and bar layouts.

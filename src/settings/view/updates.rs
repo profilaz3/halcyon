@@ -282,6 +282,9 @@ impl Settings {
         if releases.is_empty() {
             return label("There are no notes for this version.", 14., MUTED);
         }
+        // COSMIC can tile Settings into a shorter window on first launch.
+        // Keep the full set of shortcuts visible without shrinking the buttons.
+        let inset = if self.window.height < 640. { 3 } else { 6 };
         let mut groups: Vec<Element<'_, Message>> = Vec::new();
         let mut index = 0;
         for release in releases {
@@ -320,7 +323,7 @@ impl Settings {
                         );
                     }
                     index += 1;
-                    container(line).padding([6, 0]).into()
+                    container(line).padding([inset, 0]).into()
                 })
                 .collect();
             groups.push(text::heading(format!("Halcyon {}", release.version)).into());

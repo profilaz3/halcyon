@@ -11,10 +11,10 @@
     <p>Choose a starter look in a short first-run setup, then make it your own.</p>
     <ul>
       <li>Desktop setups with wallpaper, colors, widget layout and optional Islands compositions.</li>
-      <li>Clock, date, weather, system monitor, calendar, projects, music, notes
-      and focus timer widgets with adjustable placement and sizing.</li>
-      <li>Widget styles range from soft cards and frosted glass to outlines,
-      paper and terminal, with a matching dock and panel.</li>
+      <li>See your schedule and weather in Daily Briefing, open favorites with
+      Quick Launch and collect temporary notes and pictures in Scratchpad.</li>
+      <li>Customize widgets, the dock and panel on a preview of your wallpaper.</li>
+      <li>Use screen sharing mode to hide private Halcyon content during a presentation.</li>
       <li>Review included parts before applying a setup, and undo eligible changes
       without overwriting unrelated edits.</li>
       <li>Fresh packages enable signed system updates; existing disabled or
@@ -43,6 +43,15 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.9.5" date="2026-12-20">
+      <description><ul>
+        <li>Hide private Halcyon details while presenting. Use Ctrl+Shift+S in Settings to switch the mode on or off.</li>
+        <li>Try Daily Briefing, Quick Launch and Scratchpad on your desktop.</li>
+        <li>Drag files and folders onto the Activity Island and choose Float Shelf to drag them into another app.</li>
+        <li>Preview widget styles against your wallpaper in the visual editor.</li>
+        <li>Keep the Activity Island open as notifications expire and file transfers start.</li>
+      </ul></description>
+    </release>
     <release version="0.9.0" date="2026-12-16">
       <description><ul>
         <li>Browse 14 themes at first launch. Keep your layout or try the widgets and bars shown on the cover.</li>

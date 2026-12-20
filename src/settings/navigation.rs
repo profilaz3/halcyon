@@ -510,6 +510,43 @@ pub(super) const WINDOW_BLUR: SearchHit = hit(
 .open(SearchOpen::Effects)
 .section(WINDOW_DETAILS);
 
+pub(super) const SCREEN_SHARING: SearchHit = hit(
+    Page::General,
+    "Screen sharing mode",
+    "privacy hide private content presentation stream share screen keyboard shortcut mask notifications clipboard",
+    false,
+)
+.destination(AppSettingsPage::Privacy)
+.at("sharing-options");
+pub(super) const DAILY_BRIEFING: SearchHit = hit(
+    Page::Briefing,
+    "Daily Briefing",
+    "morning today agenda weather countdown reminders",
+    false,
+)
+.names_page();
+pub(super) const QUICK_LAUNCH: SearchHit = hit(
+    Page::QuickLaunch,
+    "Quick Launch",
+    "launch open apps shortcuts favorites files folder link bookmark drag reorder",
+    false,
+)
+.names_page();
+pub(super) const SCRATCHPAD: SearchHit = hit(
+    Page::Scratchpad,
+    "Scratchpad",
+    "temporary snippets clipboard paste drop text links pictures edit note",
+    false,
+)
+.names_page();
+pub(super) const VISUAL_EDITOR: SearchHit = hit(
+    Page::Themes,
+    "Visual editor",
+    "borderless widgets cards",
+    false,
+)
+.at("theme-visual-editor");
+
 pub(super) const PRIVACY: SearchHit = hit(
     Page::General,
     "Share usage data",
@@ -690,8 +727,7 @@ const SEARCH: &[SearchHit] = &[
         false,
     ).names_page(),
     WIDGET_STYLE,
-    hit(Page::Themes, "Visual editor", "borderless widgets cards", false)
-        .at("theme-visual-editor"),
+    VISUAL_EDITOR,
     hit(Page::Themes, "Create a look…", "look studio start design your own theme make custom looks resume", false)
         .at("theme-create-look"),
     hit(Page::Home, "Halcyon", "starter theme look wallpaper halcyon wing feather violet midnight lilac glass crystal dark signature indigo github readme", false).at("appearance-look-halcyon-wing").open(SearchOpen::StarterLook("halcyon-wing")),
@@ -990,9 +1026,9 @@ const SEARCH: &[SearchHit] = &[
     hit(Page::Clipboard, "Clipboard", "copy paste history text links images privacy pause clear", false).names_page(),
     hit(Page::Countdown, "Countdown", "date event days remaining trip timer milestone", false).names_page(),
     hit(Page::Habits, "Habits", "habit tracker daily routine checklist streaks completion", false).names_page(),
-    hit(Page::Briefing, "Daily Briefing", "morning today agenda weather countdown reminders", false).names_page(),
-    hit(Page::QuickLaunch, "Quick Launch", "launch open apps shortcuts favorites files folder link bookmark drag reorder", false).names_page(),
-    hit(Page::Scratchpad, "Scratchpad", "temporary snippets clipboard paste drop text links pictures edit note", false).names_page(),
+    DAILY_BRIEFING,
+    QUICK_LAUNCH,
+    SCRATCHPAD,
     hit(Page::Tiles, "Show last update", "data tiles last updated timestamp age", false)
         .at("tiles-show-updated"),
     hit(Page::Tiles, "Your tiles", "data tiles list remove", false).at("tiles-list"),
@@ -1551,8 +1587,7 @@ const ROWS: &[SearchHit] = &[
     .at("stop-using")
     .destination(AppSettingsPage::Operation),
     hit(Page::General, "Start when you sign in", "", false).destination(AppSettingsPage::Operation),
-    hit(Page::General, "Screen sharing mode", "privacy hide private content presentation stream share screen keyboard shortcut mask notifications clipboard", false)
-        .destination(AppSettingsPage::Privacy).at("sharing-options"),
+    SCREEN_SHARING,
     hit(Page::General, "Privacy policy", "", false).destination(AppSettingsPage::Privacy),
     hit(Page::General, "Connected services", "widget contents and accounts calendar notes projects markets stocks weather privacy local data stays on computer outside usage reports", false).destination(AppSettingsPage::Privacy),
     hit(Page::General, "Custom widget designs", "get ready for your own designs review update builder", false).destination(AppSettingsPage::Updates),

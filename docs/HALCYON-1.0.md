@@ -13,9 +13,9 @@ passed local checks and are installed on this system. The
 their local installation and the physical checks still open. The
 [optimization review](#optimization-review-20-december) records the local
 installation, desktop costs and interaction timings on this workstation.
-The [earlier package checks](#development-package-check-19-december)
-predate those additions. Check the [release decision](#release-decision)
-before scheduling V1.
+The [0.9.5 release checks](releases/0.9.5-acceptance.md) cover the local
+candidate and list the remaining distribution tests. Check the
+[release decision](#release-decision) before scheduling V1.
 
 ## Working agreement
 
@@ -87,6 +87,29 @@ widgets or require anyone to install a Halcyon integration for progress.
 
 Only screen sharing is approved from the new feature proposals. Keep other
 ideas outside this pass. Follow the space and verification checks above.
+
+## 0.9.5 release review, 20 December
+
+**Item 14 remains open.** The [release checks](releases/0.9.5-acceptance.md)
+record the local package hashes, how to repeat the failures and the
+[checks still needed](releases/0.9.5-acceptance.md#before-publication).
+Use the [release notes](releases/0.9.5.md) as a draft until those pass.
+
+- Fixed an Activity Island crash while notifications change, update
+  handoffs reported as failures, and panel setup controls hidden behind
+  Undo. Checked 26 window sizes and all six links in **What’s new**.
+- Passed 136 focused Rust checks in each build mode and 35 Python checks.
+  On private desktops, 25 successive Settings exits across two scenarios
+  finished cleanly. Setup resumed 12 times with the saved choices intact.
+  The dock hid previews through a restart in screen sharing mode.
+- Rehearsed fresh DEB installation and upgrades from 0.8.5 and 0.9.0.
+  Reopened customized profiles and saved setup drafts in the older versions.
+  Verify the active executable on machines with per-user installs.
+- Removed temporary builds, extracted packages and duplicate captures.
+  The final cleanup recovered 3.44 GiB. Free space was 21.66 GiB at the
+  start of the review and about 21 GiB after cleanup. Kept the development
+  DEB, local evidence and one reusable Cargo cache. The installed apps and
+  user preferences stayed unchanged.
 
 ## Optimization review, 20 December
 
@@ -968,7 +991,9 @@ The tests under `expanded_preview_`, `settings::view::inspect`,
 
 ## Release decision
 
-**Hold public release.** Check real trackpad and GPU behavior, a private
+**Hold public release.** Complete the
+[0.9.5 checklist](releases/0.9.5-acceptance.md#before-publication)
+on the final artifacts. Check real trackpad and GPU behavior, a private
 GitHub account with permission and audible screen reader output. Observe
 first-time users going through setup. Keep the real panel switch and
 sign-in checks open.

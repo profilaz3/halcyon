@@ -1,4 +1,4 @@
-.TH HALCYON-CTL 1 "2026-12-16" "Halcyon 0.9.0" "User Commands"
+.TH HALCYON-CTL 1 "2026-12-20" "Halcyon 0.9.5" "User Commands"
 .SH NAME
 halcyon-ctl \- control Halcyon desktop widgets
 .SH SYNOPSIS
@@ -42,13 +42,26 @@ Open or close the edge menu, the same as
 Open the edge menu, or open it on one widget.
 .TP
 .BI toggle " target"
-Show or hide one widget, or open Peek
+Show or hide one widget (for example
+.BR briefing ,
+.B quick_launch
+or
+.BR scratchpad ),
+toggle screen sharing mode
+.RB ( screen-sharing ),
+or open Peek
 .RB ( peek )
 or the edge menu
 .RB ( drawer ),
 as
 .B halcyon --toggle
 does.
+.TP
+.BI screen-sharing " on|off|status"
+Hide or restore private Halcyon details, or print the current state.
+This works even when the widgets are stopped.
+Other applications and system notifications can still show private content.
+The mode does not start or stop a broadcast.
 .TP
 .B looks
 List the Looks you can switch to.
