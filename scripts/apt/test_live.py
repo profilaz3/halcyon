@@ -10,6 +10,7 @@ import sys
 import tarfile
 import unittest
 from unittest.mock import patch
+from urllib.error import HTTPError
 
 import archive
 import live
@@ -137,6 +138,68 @@ class LiveDistribution(unittest.TestCase):
         path.write_bytes(path.read_bytes()+b'\n')
         with self.assertRaises(Exception):
             live.fetch_previous(self.f.server.uri, self.root/'tampered', self.f.public, live.MAX_SITE)
+
+    def test_previous_archive_resumes_only_the_unavailable_get(self):
+        uri = self.f.server.uri
+        old = json.loads((self.f.served/'archive.json').read_bytes())
+        package = old['packages'][0]['path']
+        requests = {}
+        open_url = live.urlopen
+
+        def fetch(request, timeout):
+            name = request.full_url.removeprefix(uri+'/')
+            headers = requests.setdefault(name, [])
+            headers.append(request.get_header('Cache-control'))
+            if name == package and len(headers) == 1:
+                raise HTTPError(request.full_url, 503, 'Unavailable', {'Retry-After': '5'}, None)
+            return open_url(request, timeout=timeout)
+
+        with patch.object(live, 'urlopen', fetch), patch.object(live.time, 'sleep') as wait:
+            result = live.fetch_previous(uri, self.root/'previous-503', self.f.public, live.MAX_SITE)
+        wait.assert_called_once_with(5)
+        self.assertEqual(result, old)
+        self.assertEqual(set(requests), {'archive.json', 'archive.json.asc', *old['files']})
+        for name, headers in requests.items():
+            immutable = name.startswith('pool/') or '/by-hash/SHA256/' in name
+            expected = None if immutable else 'no-cache'
+            self.assertEqual(headers, [expected] * (2 if name == package else 1), name)
+
+    def test_previous_archive_stops_on_missing_or_persistently_unavailable_file(self):
+        uri = self.f.server.uri
+        name = 'archive.json'
+        for status, headers, delays in [(404, {}, []), (403, {}, []), (503, {}, [1, 3]),
+                                         (503, {'Retry-After': '120'}, []),
+                                         (503, {'Retry-After': 'invalid'}, [])]:
+            with self.subTest(status=status, headers=headers):
+                error = HTTPError(uri+'/'+name, status, 'Failed', headers, None)
+                with patch.object(live, 'urlopen', side_effect=error) as fetch, \
+                        patch.object(live.time, 'sleep') as wait, self.assertRaises(HTTPError) as raised:
+                    live._fetch_previous_file(uri, self.root, name, 4096)
+                self.assertEqual(raised.exception.code, status)
+                self.assertEqual(fetch.call_count, len(delays)+1)
+                self.assertEqual([call.args[0] for call in wait.call_args_list], delays)
+                self.assertFalse((self.root/name).exists())
+                self.assertFalse((self.root/(name+'.partial')).exists())
+
+    def test_previous_archive_still_rejects_changed_bytes_after_503(self):
+        uri = self.f.server.uri
+        name = 'releases/distribution-example/release-assets.json'
+        error = HTTPError(uri+'/'+name, 503, 'Unavailable', {}, None)
+        with patch.object(live, 'urlopen', side_effect=[error, io.BytesIO(b'changed')]) as fetch, \
+                patch.object(live.time, 'sleep') as wait, \
+                self.assertRaisesRegex(ValueError, 'release_or_archive_asset_changed'):
+            live._fetch_previous_file(uri, self.root, name, 1000, '0'*64)
+        wait.assert_called_once_with(1)
+        self.assertEqual(fetch.call_count, 2)
+        self.assertIsNone(fetch.call_args.args[0].get_header('Cache-control'))
+        self.assertFalse((self.root/name).exists())
+        self.assertFalse((self.root/(name+'.partial')).exists())
+
+    def test_previous_archive_respects_http_date_without_unbounded_waits(self):
+        with patch.object(live.time, 'time', return_value=0):
+            self.assertEqual(live._retry_delay('Thu, 01 Jan 1970 00:00:10 GMT', 1), 10)
+            self.assertIsNone(live._retry_delay('Thu, 01 Jan 1970 00:01:00 GMT', 1))
+            self.assertEqual(live._retry_delay('0', 3), 3)
 
     def test_download_hash_mismatch_refused(self):
         with self.assertRaisesRegex(ValueError, 'release_or_archive_asset_changed'):

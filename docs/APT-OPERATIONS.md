@@ -100,6 +100,14 @@ an actual 404 for the existing archive inventory. A network, authorization or
 signature failure is never interpreted as an empty repository. Subsequent runs
 require the previous signed archive; an outage fails safely until retried.
 
+Preparation fetches every file listed in the signed inventory. The CDN may
+serve immutable pool, release and by-hash files from cache. Each file must
+still match its signed SHA256. Inventory, signature and current index requests
+require revalidation. If an archive request returns HTTP 503, the publisher
+retries only that file twice, waiting at least one and then three seconds.
+It honors a longer `Retry-After` up to 30 seconds. A longer or malformed delay,
+a third 503, any other HTTP failure or a digest mismatch stops publication.
+
 Packages live at immutable SHA256 pool paths. All previous versions, source/review
 references and by-hash objects remain retained. Debian-equivalent versions cannot
 change bytes. Clients holding the old Release can fetch its old by-hash index and

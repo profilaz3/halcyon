@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Prepare, verify and sign the approved release feed. Never rebuild application packages."""
 import argparse
+from email.utils import parsedate_to_datetime
 import hashlib
 import html
 import json
@@ -9,6 +10,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 from urllib.parse import quote, urlsplit
@@ -24,6 +26,8 @@ INPUTS = ROOT/'scripts/apt/distribution.json'
 RELEASE_BASE = 'https://github.com/profilaz3/halcyon/releases/download/'
 MAX_SITE = 900_000_000
 PACKAGE_KINDS = ('main-deb', 'islands-deb', 'transition-deb', 'enrollment-deb')
+ARCHIVE_BACKOFF_SECONDS = (1, 3)
+MAX_RETRY_AFTER_SECONDS = 30
 
 
 def safe_path(name):
@@ -39,7 +43,7 @@ def asset_url(tag, name):
     return RELEASE_BASE+tag+'/'+quote(name)
 
 
-def download(url, target, limit, expected=None, size=None):
+def download(url, target, limit, expected=None, size=None, *, immutable=False) -> None:
     parsed = urlsplit(url)
     if parsed.scheme != 'https' and not (parsed.scheme == 'http' and parsed.hostname == '127.0.0.1'):
         raise ValueError('https_required')
@@ -48,7 +52,10 @@ def download(url, target, limit, expected=None, size=None):
     target.parent.mkdir(parents=True, exist_ok=True)
     temporary = target.with_name(target.name+'.partial')
     try:
-        request = Request(url, headers={'User-Agent': 'Halcyon-APT-maintenance/1', 'Cache-Control': 'no-cache'})
+        headers = {'User-Agent': 'Halcyon-APT-maintenance/1'}
+        if not (immutable and expected):
+            headers['Cache-Control'] = 'no-cache'
+        request = Request(url, headers=headers)
         started = time.monotonic()
         with urlopen(request, timeout=30) as response, temporary.open('wb') as stream:
             if parsed.scheme == 'https' and not response.geturl().startswith('https://'):
@@ -114,23 +121,61 @@ def descriptor_proof(proof, public):
     return data
 
 
+def retained_path(name: str) -> bool:
+    return name.startswith(('pool/', 'releases/')) or '/by-hash/SHA256/' in name
+
+
+def _retry_delay(value: str | None, backoff: int) -> float | None:
+    """Honor Retry-After without letting a single response stall the entire job."""
+    if value is None:
+        return backoff
+    value = value.strip()
+    try:
+        if value.isascii() and value.isdigit():
+            seconds = int(value)
+        else:
+            when = parsedate_to_datetime(value)
+            if when.tzinfo is None:
+                return None
+            seconds = when.timestamp() - time.time()
+    except (ValueError, OverflowError, OSError):
+        return None
+    return max(backoff, seconds) if seconds <= MAX_RETRY_AFTER_SECONDS else None
+
+
+def _fetch_previous_file(uri, out, name, limit, digest=None) -> None:
+    """Keep transient service outages local to the affected archive GET."""
+    url = uri+'/'+quote(name, safe='/')
+    for attempt in range(len(ARCHIVE_BACKOFF_SECONDS)+1):
+        try:
+            download(url, out/name, limit, digest, immutable=retained_path(name))
+            return
+        except HTTPError as error:
+            if error.code != 503 or attempt == len(ARCHIVE_BACKOFF_SECONDS):
+                raise
+            retry_after = error.headers.get('Retry-After') if error.headers else None
+            delay = _retry_delay(retry_after, ARCHIVE_BACKOFF_SECONDS[attempt])
+            if delay is None:
+                raise
+            error.close()
+            print(f'HTTP 503 fetching previous archive file {name!r}. Retrying in {delay:g}s.',
+                  file=sys.stderr, flush=True)
+            time.sleep(delay)
+
+
 def fetch_previous(uri, out, public, limit):
     out.mkdir(parents=True, exist_ok=False)
-    download(uri+'/archive.json', out/'archive.json', 16*1024*1024)
-    download(uri+'/archive.json.asc', out/'archive.json.asc', 65536)
+    _fetch_previous_file(uri, out, 'archive.json', 16*1024*1024)
+    _fetch_previous_file(uri, out, 'archive.json.asc', 65536)
     data = descriptor_proof(out, public)
     total = 0
     for name, digest in data['files'].items():
-        download(uri+'/'+quote(name, safe='/'), out/name, min(512*1024*1024, limit-total), digest)
+        _fetch_previous_file(uri, out, name, min(512*1024*1024, limit-total), digest)
         total += (out/name).stat().st_size
         if total > limit:
             raise ValueError('previous_site_budget_exceeded')
     archive.verify_tree(out, archive.sha(out/'archive.json'))
     return data
-
-
-def retained_path(name):
-    return name.startswith(('pool/', 'releases/')) or '/by-hash/SHA256/' in name
 
 
 def verify(root, inputs, approved, public, previous_proof=None):
