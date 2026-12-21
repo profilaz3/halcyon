@@ -6,6 +6,68 @@
   "public_key_sha256": "bc0db85de8d205c56526c7c5dd439e50f9558c47450f57aa47dd7bf1467b772f",
   "releases": [
     {
+      "tag": "v0.9.5",
+      "release": "0.9.5",
+      "policy": "cosmic-1.10-1.11-1.12-startup-v7",
+      "assets": {
+        "cosmic-ext-halcyon_0.9.5_amd64.deb": {
+          "kind": "main-deb",
+          "sha256": "ca6285ef63a92a45c6c3ce7655e700f672616aa801f20bb3095b20328012105e",
+          "bytes": 53966412
+        },
+        "cosmic-ext-halcyon-islands_0.9.5_amd64.deb": {
+          "kind": "transition-deb",
+          "sha256": "d789a3a7c169b7cdc61a9d353e2c99ab5fb53fe88a1841ad16415649f8610cb0",
+          "bytes": 654
+        },
+        "halcyon-0.9.5-corresponding-source.tar.gz": {
+          "kind": "corresponding-source",
+          "sha256": "c91761014b2745bebfd6c813a695af748f6c7b77f5fabbdcbb8567f1b21d2cfe",
+          "bytes": 428076236
+        },
+        "halcyon-0.9.5-validation-evidence.zip": {
+          "kind": "native-evidence",
+          "sha256": "03a1e64541f7b0ce7a39d6920462f78411f3ffcb679ca961704ed5714d378358",
+          "bytes": 4443693
+        },
+        "RELEASE-NOTES.md": {
+          "kind": "release-notes",
+          "sha256": "0e22b882c40d400e8686cb71e60cedf74b59685e9f51638d7691f89edc0c5cfb",
+          "bytes": 3332
+        },
+        "release-provenance.json": {
+          "kind": "source-provenance",
+          "sha256": "b4a03d6f69bdb5ceccdfe822d577ed906412fb8526a691785c2163fda7f86b6a",
+          "bytes": 6485
+        },
+        "halcyon-0.9.5-rpm-repository.tar.gz": {
+          "kind": "rpm-repository",
+          "sha256": "2aefba423860fe2d12699fe173dd1be6fc038255316f16ed82be388260fc6eab",
+          "bytes": 156631814
+        },
+        "cosmic-ext-halcyon-0.9.5-1.fc43.x86_64.rpm": {
+          "kind": "main-rpm",
+          "sha256": "d63af24e406507eb7a8e1b6006719847c2fb682e3b5d807a04e5ec4fcd3d4ec8",
+          "bytes": 78347618
+        },
+        "cosmic-ext-halcyon-0.9.5-1.fc44.x86_64.rpm": {
+          "kind": "main-rpm",
+          "sha256": "f83b1173713d09d99f70db9359c0ba79a6ca84e8b943b45975188a63f9302512",
+          "bytes": 78384617
+        },
+        "release-manifest.json": {
+          "kind": "release-manifest",
+          "sha256": "731fdf80b57fe8b89be19e3eb699363cf62a7e2a0259edab70e22a59c75c316c",
+          "bytes": 1952
+        },
+        "approval.json": {
+          "kind": "release-approval",
+          "sha256": "63bc81d396be066d4ca740fc630e189b173845f886c563ba674b99217da4a855",
+          "bytes": 2226
+        }
+      }
+    },
+    {
       "tag": "v0.9.0",
       "release": "0.9.0",
       "policy": "cosmic-1.10-1.11-1.12-startup-v7",
@@ -820,9 +882,9 @@
   },
   "approval": "The protected halcyon-apt environment must separately pin this file SHA256 after parent review. No native acceptance is added by this distribution manifest.",
   "rpm_repository": {
-    "tag": "v0.9.0",
-    "file": "halcyon-0.9.0-rpm-repository.tar.gz",
-    "manifest_sha256": "c697a846994bcfecd33117867fc9b9e2d68940927c4890da4bef5ebc531a5d36",
+    "tag": "v0.9.5",
+    "file": "halcyon-0.9.5-rpm-repository.tar.gz",
+    "manifest_sha256": "4ba567f7aa9535700ff01b9fb23f558bf45498f7ccbf7acd4ea0856708348929",
     "signer": "610B73343D6F40603553A295A4658CCECBC306AB"
   }
 }
