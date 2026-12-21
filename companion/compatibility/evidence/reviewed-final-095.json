@@ -7,11 +7,11 @@
   "bindings": {
     "packages": {
       "main": {
-        "sha256": "35ed8bdac8dad2c9c182a72cc2c785b4dfc6cb7ee8cfcd910e1bf0945867e071",
-        "elf_sha256": "8e2ee23570a2d1bba9608d08e6ceada7d638ac0ae2fe34e06b4c1a74be9f7253"
+        "sha256": "ca6285ef63a92a45c6c3ce7655e700f672616aa801f20bb3095b20328012105e",
+        "elf_sha256": "077611ea807d464e180068a41b229997904ea30cd5fee48ba1009862cb287f7e"
       },
       "islands": {
-        "sha256": "35ed8bdac8dad2c9c182a72cc2c785b4dfc6cb7ee8cfcd910e1bf0945867e071",
+        "sha256": "ca6285ef63a92a45c6c3ce7655e700f672616aa801f20bb3095b20328012105e",
         "elf_sha256": "9da8f2e5b579ad303a562a86eab1336c59a87e05f975c337e906aa87b38aea72"
       }
     },
@@ -52,7 +52,7 @@
   },
   "evidence": {
     "file": "halcyon-0.9.5-validation-evidence.zip",
-    "sha256": "cd747f18560686622a35c2800e394c1da3c44d15c5594098d087dfb4ccf575bb"
+    "sha256": "03a1e64541f7b0ce7a39d6920462f78411f3ffcb679ca961704ed5714d378358"
   },
   "review_reference": "docs/releases/0.9.5-acceptance.md"
 }

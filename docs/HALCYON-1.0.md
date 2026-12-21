@@ -95,6 +95,13 @@ The release fixes a blocked Activity popup, missing first widget frames
 and an Islands sign-in failure. Two clean Pop!_OS guests switched in both
 directions. See the [release notes](releases/0.9.5.md) for user-facing changes.
 
+**CI follow-up**
+
+Fixed keyboard focus feedback on library cards and kept Appearance links
+reachable during design recovery. The eight failing tests passed on AMD
+and software rendering. We repeated the package checks and verified both
+Islands sign-ins with the rebuilt application.
+
 **Welcome and privacy follow-up**
 
 - The [welcome screen](screenshots/095/welcome.png) shows only
