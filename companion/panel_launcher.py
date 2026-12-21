@@ -586,6 +586,7 @@ def wait_ready(child, done, wedged, admission=None):
     runtime = os.environ.get('XDG_RUNTIME_DIR')
     from verification import Admission, Worker
     measurement = None
+    discard_result = False
     while runtime and time.monotonic() < deadline and not done.is_set():
         try:
             with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
@@ -614,7 +615,8 @@ def wait_ready(child, done, wedged, admission=None):
                                 measurement = Worker(lambda: admission(child) is True)
                         value, complete = measurement.poll()
                         if complete:
-                            admitted = value is True
+                            admitted = value is True and not discard_result
+                            discard_result = False
                             if isinstance(measurement, Worker): measurement.close()
                             measurement = None
                     if admitted and not done.is_set() and child.poll() is None and time.monotonic() < deadline:
@@ -624,9 +626,17 @@ def wait_ready(child, done, wedged, admission=None):
                             break
                         if admission is not None: getattr(admission, 'accepted', lambda: None)()
                         return True
+                else:
+                    raise ValueError('incompatible IPC capabilities')
         except (OSError, ValueError, AttributeError, TypeError, TimeoutError):
-            if isinstance(measurement, Worker): measurement.close()
-            measurement = None
+            if isinstance(measurement, Admission):
+                # A missed IPC reply does not cancel the verifier's request.
+                # Drain its reply on recovery before starting a fresh check.
+                # Forgetting it leaves every retry blocked by verification_in_flight.
+                discard_result = True
+            elif isinstance(measurement, Worker):
+                measurement.close()
+                measurement = None
         if done.wait(.1):
             if isinstance(measurement, Worker): measurement.close()
             return False
