@@ -388,31 +388,22 @@ fn sweep_picture(
     Vec<Message>,
     cosmic::iced::mouse::Interaction,
 )> {
-    use cosmic::iced::{Event, Point, mouse};
+    use cosmic::iced::Point;
     let area = native.bounds(app.settings_view(), id);
     let top = area.y.max(0.);
     let bottom = (area.y + area.height).min(native.size.height);
     assert!(bottom - top > 40., "{id} is on screen: {area:?}");
-    let mut found = Vec::new();
+    let mut points = Vec::new();
     let mut y = top + step / 2.;
     while y < bottom {
         let mut x = area.x + step / 2.;
         while x < area.x + area.width {
-            let at = Point::new(x, y);
-            let pointer = native.pointer(app.settings_view(), at);
-            let mut sent = Vec::new();
-            for event in [
-                mouse::Event::ButtonPressed(mouse::Button::Left),
-                mouse::Event::ButtonReleased(mouse::Button::Left),
-            ] {
-                sent.extend(native.event(app.settings_view(), Event::Mouse(event), at).0);
-            }
-            found.push((at, sent, pointer));
+            points.push(Point::new(x, y));
             x += step;
         }
         y += step;
     }
-    found
+    native.sweep_clicks(app.settings_view(), points)
 }
 
 /// Keyboard focus stops that sit inside the picture `id`.
@@ -440,6 +431,8 @@ fn assert_picture_stays(
     use cosmic::iced::mouse::Interaction;
     send_settings(app, Message::Page(page));
     assert_eq!(app.page, page);
+    // The widget library places the layout preview after the card grid.
+    native_reveal(app, native, id);
     let mut own = Vec::new();
     for (at, sent, pointer) in sweep_picture(app, native, id, 14.) {
         for message in &sent {
@@ -485,6 +478,8 @@ fn previews_only_act_on_their_own_page() {
     }
     let root = isolated_root();
     seed_island(&root);
+    // A configured, running desktop offers the window toggle in Home's header.
+    Config::save_changes(serde_json::json!({"onboarded": true})).unwrap();
     let mut app = open_isolated_editor(&root);
     send_settings(&mut app, Message::DesktopEditor(desktop::Message::Refresh));
     app.config.rain.enabled = true;
@@ -537,6 +532,22 @@ fn previews_only_act_on_their_own_page() {
             &format!("preview-scope-{}-hover-space", page.key()),
         );
     }
+
+    // Sample windows are opt-in. Check the default has no invisible hit
+    // target, then enable the window in both the scene and the Home map.
+    send_settings(&mut app, Message::Page(Page::Home));
+    send_settings(
+        &mut app,
+        Message::Service(Ok(ServiceState {
+            running: true,
+            ..Default::default()
+        })),
+    );
+    let window_id = super::view::home_picture::part_id(Page::DesktopWindows);
+    assert!(!app.sample_windows);
+    assert!(native.try_bounds(app.settings_view(), &window_id).is_none());
+    native_click(&mut app, &mut native, "theme-sample-windows");
+    assert!(app.sample_windows);
 
     // Appearance: the sample window belongs to Fonts and icons, a root of
     // its own, so like the wallpaper, bars and widgets it is drawn only.

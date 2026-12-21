@@ -967,8 +967,9 @@ fn windows_workspaces_profile_roundtrip_and_legacy_import() {
         "teal",
     );
     for preset in presets() {
-        let expected = if preset.id == "presentation" {
-            format::VERSION_4
+        let expected = if preset.id == CLEAN {
+            // Clean desktop explicitly hides every V1 widget.
+            format::VERSION
         } else if matches!(preset.id, "rain" | "snow" | "fog") {
             format::VERSION_19
         } else if matches!(preset.id, "halcyon" | "calm" | "rose" | "tidal" | "carbon") {

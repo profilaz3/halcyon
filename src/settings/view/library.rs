@@ -371,7 +371,8 @@ fn needs_contrast_backdrop(widget: Widget, config: &Config) -> bool {
 /// the Settings theme. The wallpaper itself stays in the layout picture.
 fn library_style(palette: Palette, borderless: bool) -> cosmic::theme::Button {
     let light = crate::desktop_theme::luminance(palette.foreground) > 0.18;
-    let style = move |theme: &cosmic::Theme, focused: bool, hover: bool| {
+    // A pointer press deepens the tint without imitating keyboard focus.
+    let style = move |theme: &cosmic::Theme, focused: bool, tint: f32| {
         let base: Color = if borderless {
             if light {
                 Color::from_rgb8(61, 65, 71)
@@ -382,7 +383,7 @@ fn library_style(palette: Palette, borderless: bool) -> cosmic::theme::Button {
             theme.current_container().component.base.into()
         };
         let mix = |weight: f32| {
-            let weight = weight + if hover { 0.11 } else { 0. };
+            let weight = weight + tint;
             let weight = if borderless { weight * 0.65 } else { weight };
             let channel = |a: f32, b: f32| a + (b - a) * weight;
             Color::from_rgb(
@@ -409,10 +410,10 @@ fn library_style(palette: Palette, borderless: bool) -> cosmic::theme::Button {
         }
     };
     cosmic::theme::Button::Custom {
-        active: Box::new(move |focused, theme| style(theme, focused, false)),
-        hovered: Box::new(move |focused, theme| style(theme, focused, true)),
-        pressed: Box::new(move |_, theme| style(theme, true, true)),
-        disabled: Box::new(move |theme| style(theme, false, false)),
+        active: Box::new(move |focused, theme| style(theme, focused, 0.)),
+        hovered: Box::new(move |focused, theme| style(theme, focused, 0.11)),
+        pressed: Box::new(move |focused, theme| style(theme, focused, 0.22)),
+        disabled: Box::new(move |theme| style(theme, false, 0.)),
     }
 }
 

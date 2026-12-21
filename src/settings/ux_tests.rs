@@ -2445,6 +2445,16 @@ fn ux_native_five_roots_and_every_old_route_resolves() {
         (Page::Markets, Page::Overview),
         (Page::Folder, Page::Overview),
         (Page::Tiles, Page::Overview),
+        (Page::Mixer, Page::Overview),
+        (Page::Storage, Page::Overview),
+        (Page::Github, Page::Overview),
+        (Page::Network, Page::Overview),
+        (Page::Clipboard, Page::Overview),
+        (Page::Countdown, Page::Overview),
+        (Page::Habits, Page::Overview),
+        (Page::Briefing, Page::Overview),
+        (Page::QuickLaunch, Page::Overview),
+        (Page::Scratchpad, Page::Overview),
         (Page::EdgeMenu, Page::Overview),
         (Page::Builder, Page::Overview),
         (Page::DesktopWallpaper, Page::DesktopWallpaper),
@@ -2471,6 +2481,9 @@ fn ux_native_five_roots_and_every_old_route_resolves() {
         (Page::Changes, Page::Changes),
     ];
     assert_eq!(Page::ALL.len(), routes.len(), "a new route must be mapped here too");
+    for page in Page::ALL {
+        assert!(routes.iter().any(|(route, _)| *route == page), "missing {page:?}");
+    }
     for (page, root) in routes {
         assert_eq!(page.sidebar(), root, "{page:?}");
         assert_eq!(Page::parse(page.key()).sidebar(), root, "{page:?}");

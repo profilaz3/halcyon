@@ -230,6 +230,15 @@ impl Native {
             std::mem::take(&mut self.cache),
             &mut self.renderer,
         );
+        let pointer = self.move_to(&mut ui, point);
+        self.cache = ui.into_cache();
+        pointer
+    }
+    fn move_to<M>(
+        &mut self,
+        ui: &mut UserInterface<'_, M, cosmic::Theme, cosmic::Renderer>,
+        point: Point,
+    ) -> mouse::Interaction {
         let mut messages = Vec::new();
         let (state, _) = ui.update(
             &[Event::Mouse(mouse::Event::CursorMoved { position: point })],
@@ -238,13 +247,46 @@ impl Native {
             &mut clipboard::Null,
             &mut messages,
         );
-        self.cache = ui.into_cache();
         match state {
             cosmic::iced::runtime::user_interface::State::Updated {
                 mouse_interaction, ..
             } => mouse_interaction,
             cosmic::iced::runtime::user_interface::State::Outdated => mouse::Interaction::None,
         }
+    }
+    /// Probe the same layout at each point. A sweep only observes messages,
+    /// so it need not rebuild the entire settings page for every mouse event.
+    pub fn sweep_clicks<M>(
+        &mut self,
+        view: cosmic::Element<'_, M>,
+        points: Vec<Point>,
+    ) -> Vec<(Point, Vec<M>, mouse::Interaction)> {
+        let mut ui = UserInterface::build(
+            view,
+            self.size,
+            std::mem::take(&mut self.cache),
+            &mut self.renderer,
+        );
+        let mut found = Vec::with_capacity(points.len());
+        for point in points {
+            let pointer = self.move_to(&mut ui, point);
+            let mut sent = Vec::new();
+            for event in [
+                mouse::Event::ButtonPressed(mouse::Button::Left),
+                mouse::Event::ButtonReleased(mouse::Button::Left),
+            ] {
+                ui.update(
+                    &[Event::Mouse(event)],
+                    mouse::Cursor::Available(point),
+                    &mut self.renderer,
+                    &mut clipboard::Null,
+                    &mut sent,
+                );
+            }
+            found.push((point, sent, pointer));
+        }
+        self.cache = ui.into_cache();
+        found
     }
     pub fn render<M>(&mut self, view: cosmic::Element<'_, M>, theme: &cosmic::Theme) -> Vec<u8> {
         self.render_with_cursor(view, theme, mouse::Cursor::Unavailable)

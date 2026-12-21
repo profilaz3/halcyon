@@ -5545,11 +5545,16 @@ fn d8_an_island_follows_and_keeps_what_another_monitor_shelved() {
     shelf_answer(&mut right, task);
     // The right island's write kept the left one's picture.
     assert_eq!(right.shelf.items.len(), 2);
-    // The left island hears of the change and shows both.
+    // A new view sees the newest drop first. An open shelf keeps the
+    // current item under the pointer when another monitor adds a file.
+    let stored = Shelf::at(Some(store));
+    let names: Vec<_> = stored.items.iter().map(|i| i.name.as_str()).collect();
+    assert_eq!(names, ["Quarterly report.pdf", "Beach.png"]);
     let task = left.update(Message::Shelf(Msg::StoreChanged));
     shelf_answer(&mut left, task);
     let names: Vec<_> = left.shelf.items.iter().map(|i| i.name.as_str()).collect();
-    assert_eq!(names, ["Quarterly report.pdf", "Beach.png"]);
+    assert_eq!(names, ["Beach.png", "Quarterly report.pdf"]);
+    assert_eq!(left.shelf.selected, 0);
     assert_eq!(left.promote_popup, Some(first));
     let _ = left.update(Message::PopupGone(first));
     assert!(!left.held && left.popup_extra == left.shelf_extra());

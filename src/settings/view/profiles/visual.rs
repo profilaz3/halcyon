@@ -86,6 +86,13 @@ fn select<'a>(title: &'static str, options: Element<'a, Message>) -> Element<'a,
 
 impl Settings {
     pub(in crate::settings::view) fn appearance_editor(&self) -> Element<'_, Message> {
+        // Recovery allows navigation but blocks design edits, including
+        // the editor's tab switches. Keep the page links directly reachable.
+        if self.config.design_problem.is_some() {
+            let mut links = vec![self.visual_heading()];
+            self.visual_more(&mut links);
+            return column::with_children(links).spacing(12).width(Length::Fill).into();
+        }
         let editor = &self.profiles;
         if editor.studio.is_some() {
             return self.studio_page();

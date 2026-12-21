@@ -34,7 +34,8 @@ fn widget_recovery_tracks_runtime_and_recovers_on_a_second_display() {
         });
     }
     layout_state::publish(&snapshot, layout_state::next_generation());
-    assert!(layout_state::path().unwrap().starts_with(root));
+    let path = layout_state::path().expect("isolated runtime state");
+    assert!(path.starts_with(root) && path.is_file());
     let (mut app, initial) = Settings::init(Core::default(), Page::Overview);
     settle_settings(&mut app, initial);
     let wire = Wire::new();
@@ -77,6 +78,9 @@ fn widget_recovery_tracks_runtime_and_recovers_on_a_second_display() {
     send_settings(&mut app, Message::Page(Page::Clock));
     detail.text_bounds(app.settings_view(), "Running on Display 2 · Studio");
     send_settings(&mut app, Message::Page(Page::Overview));
+    // Entering Overview checks the service again. Restore the simulated
+    // running service after that isolated check, as on initial entry.
+    running(&mut app, true);
     native_reveal(&app, &mut native, "widget-toggle-notes");
     native.text_bounds(app.settings_view(), "Waiting for a track");
     native.bounds(app.settings_view(), "widget-make-room-notes");
