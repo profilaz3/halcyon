@@ -174,7 +174,6 @@ fn child(name: &str) -> bool {
     for dir in ["config", "data", "cache", "state", "desktop"] {
         std::fs::create_dir_all(root.join(dir)).unwrap();
     }
-    std::fs::write(root.join("dconf-profile"), "").unwrap();
     std::fs::write(root.join("config.json"), r#"{"setup_dismissed":true,"enabled_widgets":["clock","calendar","weather","devbox"],"future_preference":37}"#).unwrap();
     let result = std::process::Command::new(std::env::current_exe().unwrap())
         .args(["--exact", &format!("settings::ux_tests::{name}")])
@@ -185,7 +184,7 @@ fn child(name: &str) -> bool {
         .env("XDG_DATA_HOME", root.join("data"))
         .env("XDG_CACHE_HOME", root.join("cache"))
         .env("XDG_STATE_HOME", root.join("state"))
-        .env("DCONF_PROFILE", root.join("dconf-profile"))
+        .env("GSETTINGS_BACKEND", "memory")
         .output()
         .unwrap();
     std::fs::remove_dir_all(root).unwrap();
@@ -590,7 +589,6 @@ fn native_task_navigation_and_widget_switches_keep_layout_drafts() {
         assert_eq!(app.page, Page::DesktopDock);
         // Looks opens from Appearance, which stays lit in the sidebar.
         click(&mut app, &mut native, "nav-appearance-menu");
-        click(&mut app, &mut native, "themes");
         click(&mut app, &mut native, "appearance-looks");
         assert_eq!(app.page, Page::DesktopProfiles);
         click(&mut app, &mut native, "presets-schedules");
@@ -1076,6 +1074,11 @@ fn review_r1_gallery_keyboard_actions_are_reachable() {
                 "fixture must have a ready preview: {:?}",
                 app.profiles.plan()
             );
+            // Exercise both the short row and the full catalog at each width.
+            // Dark glass and the other original choices live under Show all.
+            if matching {
+                let _ = app.update(Message::ToggleSection("appearance-all-styles"));
+            }
             let mut ui =
                 UserInterface::build(app.settings_view(), size, Cache::default(), &mut renderer);
             let mut reached = std::collections::BTreeSet::new();
@@ -1188,11 +1191,15 @@ fn review_r1_gallery_keyboard_actions_are_reachable() {
                     }
                 }
             }
-            // Styles are tiles on the page itself, and every choice applies on
-            // its own, so there is no browser or Apply. Saving, sharing and the
-            // matching wallpaper moved to Looks.
+            // Direct style tiles and the non-destructive comparison are
+            // separate keyboard actions. The active style stays in both rows.
+            assert!(
+                reached.iter().any(|m| m.starts_with("CompareStyle(Some(")),
+                "Compare styles must be reachable at {size:?}"
+            );
             for expected in [
-                r#"Profiles(Select(Preset("theme-dark-glass")))"#,
+                r#"Profiles(Select(Preset("theme-orbit")))"#,
+                r#"Profiles(Select(Preset("theme-soft")))"#,
                 r#"ToggleSection("appearance-all-styles")"#,
                 "Profiles(ThemeColors(true))",
                 "Profiles(ThemeColors(false))",
@@ -1202,6 +1209,16 @@ fn review_r1_gallery_keyboard_actions_are_reachable() {
                 if !reached.contains(expected) {
                     missing.push(format!("{size:?}: keyboard cannot activate {expected}"));
                 }
+            }
+            if matching {
+                let styles = crate::desktop_theme::Family::ALL
+                    .map(|f| format!(r#"Profiles(Select(Preset("{}")))"#, f.preset()));
+                missing.extend(
+                    styles
+                        .iter()
+                        .filter(|expected| !reached.contains(*expected))
+                        .map(|expected| format!("{size:?}: keyboard cannot activate {expected}")),
+                );
             }
             drop(ui);
             let _ = app.update(Message::Profiles(profiles::Message::ThemeWallpaper(
@@ -2428,6 +2445,16 @@ fn ux_native_five_roots_and_every_old_route_resolves() {
         (Page::Markets, Page::Overview),
         (Page::Folder, Page::Overview),
         (Page::Tiles, Page::Overview),
+        (Page::Mixer, Page::Overview),
+        (Page::Storage, Page::Overview),
+        (Page::Github, Page::Overview),
+        (Page::Network, Page::Overview),
+        (Page::Clipboard, Page::Overview),
+        (Page::Countdown, Page::Overview),
+        (Page::Habits, Page::Overview),
+        (Page::Briefing, Page::Overview),
+        (Page::QuickLaunch, Page::Overview),
+        (Page::Scratchpad, Page::Overview),
         (Page::EdgeMenu, Page::Overview),
         (Page::Builder, Page::Overview),
         (Page::DesktopWallpaper, Page::DesktopWallpaper),
@@ -2454,6 +2481,9 @@ fn ux_native_five_roots_and_every_old_route_resolves() {
         (Page::Changes, Page::Changes),
     ];
     assert_eq!(Page::ALL.len(), routes.len(), "a new route must be mapped here too");
+    for page in Page::ALL {
+        assert!(routes.iter().any(|(route, _)| *route == page), "missing {page:?}");
+    }
     for (page, root) in routes {
         assert_eq!(page.sidebar(), root, "{page:?}");
         assert_eq!(Page::parse(page.key()).sidebar(), root, "{page:?}");
@@ -2775,8 +2805,14 @@ fn ux_three_screens_keep_primary_actions_reachable_and_state_local() {
         send_settings(&mut app, Message::Page(Page::Overview));
         let size = Size::new(window.width, window.height - 48.);
         let mut native = Native::new(size);
-        // The preview and widget controls share a row when the window has room.
-        for id in ["canvas-start", "desktop-scene"] {
+        // Search, both filters, placement and a widget are immediately reachable.
+        for id in [
+            "canvas-start",
+            "library-search",
+            "library-all",
+            "library-selected",
+            "widget-open-clock",
+        ] {
             let b = native.bounds(app.settings_view(), id);
             assert!(
                 b.x >= app.sidebar_width()
@@ -2788,9 +2824,9 @@ fn ux_three_screens_keep_primary_actions_reachable_and_state_local() {
         }
         let scene = native.bounds(app.settings_view(), "desktop-scene");
         let widgets = native.bounds(app.settings_view(), "desktop-widgets");
-        // Compact windows keep the preview beside the list too. Verify that
-        // this gives the user an immediately reachable first widget.
-        assert!(scene.width >= if app.rail() { 250. } else { (size.width - app.sidebar_width()) * 0.5 });
+        // The full layout sits beneath the gallery, next to its controls.
+        assert!(scene.width >= 250.);
+        assert!(scene.y > native.bounds(app.settings_view(), "widget-open-clock").y);
         assert!(scene.x + scene.width <= widgets.x, "{scene:?} {widgets:?}");
         assert!((scene.y - widgets.y).abs() <= 1., "{scene:?} {widgets:?}");
         let first = native.bounds(app.settings_view(), "widget-open-clock");
@@ -2875,8 +2911,8 @@ fn ux_three_screens_keep_primary_actions_reachable_and_state_local() {
     assert_eq!(saved["future_preference"], 37);
 }
 
-/// The widget layout page leads with Arrange on desktop, the place to add,
-/// remove and arrange widgets, and its hint fits on its line.
+/// The gallery links to both layout editors. When the service stops or the
+/// desktop is hidden the person can still edit in this window.
 #[test]
 fn ux_native_overview_leads_with_arrange_widgets() {
     if child("ux_native_overview_leads_with_arrange_widgets") {
@@ -2891,10 +2927,10 @@ fn ux_native_overview_leads_with_arrange_widgets() {
         let mut native = Native::new(size);
         let arrange = native.bounds(app.settings_view(), "arrange-widgets");
         assert!(arrange.width > 0. && arrange.x + arrange.width <= size.width);
-        // Expose the desktop gesture alongside the preview, only when usable.
-        let shortcut = "Click a widget here or right-click it on the desktop.";
-        let hint = native.text_all(app.settings_view(), shortcut);
-        assert_eq!(hint.len(), 1, "{:?}", native.all_text(app.settings_view()));
+        let here = native.bounds(app.settings_view(), "canvas-start");
+        assert!(here.x + here.width <= arrange.x && here.y < arrange.y + arrange.height);
+        let first = native.bounds(app.settings_view(), "widget-open-clock");
+        assert!(arrange.y + arrange.height <= first.y && first.y + first.height <= size.height);
         assert_eq!(native.overflowing_text(app.settings_view()), Vec::new());
         native.capture(
             app.settings_view(),
@@ -2905,16 +2941,25 @@ fn ux_native_overview_leads_with_arrange_widgets() {
             app.service.running = running;
             app.service.standalone = false;
             app.config.widgets_visible = visible;
-            assert!(native.text_all(app.settings_view(), shortcut).is_empty());
             assert_eq!(
                 native
-                    .text_all(
-                        app.settings_view(),
-                        "Select a widget in the preview to edit it.",
-                    )
-                    .len(),
-                1
+                    .try_bounds(app.settings_view(), "arrange-widgets")
+                    .is_some(),
+                running
             );
+            assert_eq!(
+                native
+                    .try_bounds(app.settings_view(), "library-show-all")
+                    .is_some(),
+                !visible
+            );
+            for id in ["canvas-start", "library-all", "widget-open-clock"] {
+                let b = native.bounds(app.settings_view(), id);
+                assert!(
+                    b.y + b.height <= size.height,
+                    "{id} outside {size:?}: {b:?}"
+                );
+            }
         }
     }
 }

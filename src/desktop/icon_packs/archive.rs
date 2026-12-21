@@ -65,6 +65,8 @@ pub struct Stats {
 
 struct Budget {
     limits: Limits,
+    // A general Shelf operation never needs icon aliases or executables.
+    files_only: bool,
     stats: Stats,
     entries: u64,
 }
@@ -94,8 +96,20 @@ impl Budget {
 /// Unpacks `archive` into the empty directory `dest`. A compressed tar is
 /// first expanded next to `dest`, in a temporary file under the same parent.
 pub fn extract(archive: &Path, dest: &Path, limits: Limits) -> Result<Stats, String> {
-    let mut file =
+    let file =
         fs::File::open(archive).map_err(|error| format!("Can’t open the download: {error}"))?;
+    extract_from(file, dest, limits, false)
+}
+
+/// Only plain files in a fresh, private staging directory. The caller
+/// supplies the same descriptor it checked when resolving the Shelf item.
+pub(crate) fn extract_files(file: fs::File, dest: &Path, limits: Limits) -> Result<Stats, String> {
+    extract_from(file, dest, limits, true).map_err(|reason| {
+        reason.replace("The pack", "The archive").replace("This pack", "This archive")
+    })
+}
+
+fn extract_from(mut file: fs::File, dest: &Path, limits: Limits, files_only: bool) -> Result<Stats, String> {
     let mut head = [0u8; 512];
     let read = read_head(&mut file, &mut head).map_err(|error| error.to_string())?;
     file.seek(SeekFrom::Start(0))
@@ -103,6 +117,7 @@ pub fn extract(archive: &Path, dest: &Path, limits: Limits) -> Result<Stats, Str
     fs::create_dir_all(dest).map_err(|error| error.to_string())?;
     let mut budget = Budget {
         limits,
+        files_only,
         stats: Stats::default(),
         entries: 0,
     };
@@ -111,6 +126,7 @@ pub fn extract(archive: &Path, dest: &Path, limits: Limits) -> Result<Stats, Str
             let reader = flate2::read::MultiGzDecoder::new(BufReader::new(file));
             tar_entries(reader, dest, &mut budget)?;
         }
+        Format::TarXz if files_only => return Err("Use a ZIP, TAR or TAR.GZ archive".into()),
         Format::TarXz => {
             let parent = dest.parent().unwrap_or(Path::new("."));
             let temp = parent.join(format!(".halcyon-xz-{}.tar", super::unique()));
@@ -285,11 +301,13 @@ fn make_file(
     use std::os::unix::fs::OpenOptionsExt;
     parents(dest, rel)?;
     let path = dest.join(rel);
-    clear(&path)?;
+    if !budget.files_only {
+        clear(&path)?;
+    }
     let file = fs::OpenOptions::new()
         .write(true)
         .create_new(true)
-        .mode(if executable { 0o755 } else { 0o644 })
+        .mode(if budget.files_only { 0o600 } else if executable { 0o755 } else { 0o644 })
         .open(&path)
         .map_err(|error| error.to_string())?;
     let room = budget.room();
@@ -418,6 +436,9 @@ fn tar_entries<R: Read>(reader: R, dest: &Path, budget: &mut Budget) -> Result<(
         if kind.is_dir() {
             make_dir(dest, &rel)?;
         } else if kind.is_symlink() || kind.is_hard_link() {
+            if budget.files_only {
+                return Err("Shelf doesn’t extract links".into());
+            }
             let target = entry
                 .link_name()
                 .map_err(|error| format!("The pack is damaged: {error}"))?
@@ -558,6 +579,9 @@ fn zip_entries(mut file: fs::File, dest: &Path, budget: &mut Budget) -> Result<(
             crc: flate2::Crc::new(),
         };
         if kind == 0o120_000 {
+            if budget.files_only {
+                return Err("Shelf doesn’t extract links".into());
+            }
             let mut target = Vec::new();
             (&mut checked)
                 .take(1025)

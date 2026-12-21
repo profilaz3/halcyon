@@ -967,8 +967,9 @@ fn windows_workspaces_profile_roundtrip_and_legacy_import() {
         "teal",
     );
     for preset in presets() {
-        let expected = if preset.id == "presentation" {
-            format::VERSION_4
+        let expected = if preset.id == CLEAN {
+            // Clean desktop explicitly hides every V1 widget.
+            format::VERSION
         } else if matches!(preset.id, "rain" | "snow" | "fog") {
             format::VERSION_19
         } else if matches!(preset.id, "halcyon" | "calm" | "rose" | "tidal" | "carbon") {
@@ -1323,6 +1324,124 @@ fn desktop_tools_join_profiles_only_once_set_up_and_need_version_4() {
         import(old.to_string().as_bytes()),
         Err(ProfileError::Invalid(message)) if message.contains("version 4")
     ));
+}
+
+#[test]
+fn v1_layout_capture_and_undo_keep_widget_contents_and_permissions_local() {
+    use crate::drawer::Widget;
+    let fixture = |name| {
+        desk(
+            name,
+            Srgb::new(0.2, 0.6, 0.4),
+            Srgb::new(0.8, 0.3, 0.2),
+            "teal",
+        )
+    };
+    let source = fixture("v1-source");
+    let plain = capture(&source.store(), "Plain").unwrap().profile;
+    assert!(plain.version < 31);
+    for w in Widget::PERSONAL {
+        let layout = plain.widget_layout.as_ref().unwrap();
+        assert!(layout.get(w.key()).is_none());
+        assert!(layout["widget_positions"].get(w.key()).is_none());
+        assert!(layout["widget_sizes"].get(w.key()).is_none());
+    }
+    let mut raw: Value = serde_json::from_slice(&fs::read(&source.config).unwrap()).unwrap();
+    raw["github"] = json!({"enabled":true, "repository":{"name":"test/private-sample","cli":true}});
+    raw["clipboard"] = json!({"enabled":true,"capture":true,"show_preview":true});
+    raw["countdown"] = json!({"enabled":true,"event":{"title":"Private trip","date":"2028-01-01","time":null,"created":1700000000}});
+    raw["habits"] = json!({"enabled":true,"items":[{"id":6,"name":"Private habit"}]});
+    raw["widget_sizes"]["github"] = json!([340, 260]);
+    raw["widget_positions"]["countdown"] = json!([0.22, 0.5]);
+    raw["widget_stacks"] = json!([{
+        "members": ["github", "countdown"], "selected":"github",
+        "size":[360,304], "position":[0.5,0.1]
+    }]);
+    fs::write(&source.config, raw.to_string()).unwrap();
+    let profile = capture(&source.store(), "Weekly").unwrap().profile;
+    assert_eq!(profile.version, 31);
+    let export = export(&profile).unwrap();
+    let text = std::str::from_utf8(&export.bytes).unwrap();
+    for forbidden in [
+        "Private trip",
+        "Private habit",
+        "private-sample",
+        "repository",
+        "show_preview",
+        "capture",
+        "workspace_identities",
+    ] {
+        assert!(!text.contains(forbidden), "export contains {forbidden}");
+    }
+    let imported = import(&export.bytes).unwrap();
+    let layout = imported.widget_layout.as_ref().unwrap();
+    assert_eq!(layout["github"]["enabled"], true);
+    assert_eq!(layout["clipboard"], json!({"enabled":true}));
+    assert!(layout["widget_sizes"]["github"].is_array());
+    assert!(layout["widget_positions"]["countdown"].is_array());
+    assert_eq!(layout["widget_stacks"][0]["selected"], "github");
+    let mut doc: Value = serde_json::from_slice(&export.bytes).unwrap();
+    doc["version"] = json!(30);
+    assert!(import(doc.to_string().as_bytes()).is_err());
+    doc["version"] = json!(31);
+    doc["widget_layout"]["clipboard"]["capture"] = json!(true);
+    assert!(import(doc.to_string().as_bytes()).is_err());
+    doc["widget_layout"]["clipboard"] = json!({"enabled":true});
+    doc["widget_layout"]["widget_stacks"][0]["private_options"] = json!({});
+    assert!(import(doc.to_string().as_bytes()).is_err());
+
+    let target = fixture("v1-recipient");
+    let before = fs::read(&target.config).unwrap();
+    let changes = plan(
+        &target.store(),
+        &target.installed(),
+        &imported,
+        &[Domain::WidgetLayout].into(),
+    );
+    assert!(changes.can_apply(), "{:?}", changes.blocking_reasons());
+    let change = apply(&target.store(), &changes).unwrap();
+    let saved = crate::config::check_config_value(
+        &serde_json::from_slice(&fs::read(&target.config).unwrap()).unwrap(),
+    )
+    .unwrap();
+    assert!(saved.clipboard.enabled && !saved.clipboard.capture && !saved.clipboard.show_preview);
+    assert!(saved.github.repository.is_none() && saved.countdown.event.is_none());
+    assert!(saved.habits.items.is_empty());
+    assert_eq!(saved.widget_stacks[0].selected, Widget::Github);
+    target.store().undo_latest(&change.id).unwrap();
+    assert_eq!(fs::read(&target.config).unwrap(), before);
+}
+
+#[test]
+fn v1_format_covers_individual_fields_and_clean_desktop_uses_the_whole_catalog() {
+    use crate::drawer::Widget;
+    let clean = preset("presentation").unwrap().profile;
+    for w in Widget::TOOLS {
+        let key = w.key();
+        assert_eq!(
+            clean.widget_layout.as_ref().unwrap()[key]["enabled"],
+            false,
+            "{key}"
+        );
+    }
+    for layout in [
+        json!({"widget_stacks":[]}),
+        json!({"network":{"enabled":false}}),
+        json!({"widget_positions":{"mixer":null}}),
+        json!({"widget_sizes":{"storage":[370,220]}}),
+    ] {
+        let mut profile = Profile::new("Desktop").unwrap();
+        profile.widget_layout = Some(layout);
+        assert_eq!(profile.written_version(), 31);
+        profile.validate().unwrap();
+        profile.version = 30;
+        assert!(profile.validate().is_err());
+    }
+    let mut devices = Profile::new("Classic").unwrap();
+    devices.widget_style = Some(json!({"recipes":{"devices":null}}));
+    assert_eq!(devices.written_version(), 30);
+    devices.version = 30;
+    devices.validate().unwrap();
 }
 
 #[test]

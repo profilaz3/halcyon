@@ -2,6 +2,7 @@
 //! Only changed contents reach the UI; the fallback also recovers missed events.
 use cosmic::iced::{Subscription, futures::SinkExt, stream};
 pub(crate) mod dir;
+pub(crate) mod timer;
 use dir::DirWatch;
 use std::path::PathBuf;
 use std::time::Duration;

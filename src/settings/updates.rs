@@ -2,6 +2,7 @@
 use crate::installation as identity;
 pub(super) mod islands;
 mod packagekit;
+pub(super) mod restart;
 mod summary;
 pub(super) use summary::Summary;
 #[cfg(test)]
@@ -105,11 +106,11 @@ pub enum Message {
     Releases,
     Information,
     Notes,
-    /// Close Settings and open it again on the installed version.
-    Restart,
+    Restart(restart::Action),
 }
 #[derive(Default)]
 pub struct Updates {
+    pub(super) restart: restart::State,
     pub islands: islands::State,
     pub identity: Option<Identity>,
     pub check: Check,
@@ -134,6 +135,9 @@ impl Updates {
     }
     /// One line for the Settings landing. It never claims more than a check found.
     pub fn summary_line(&self) -> String {
+        if self.restart.available() {
+            return "Restart Settings".into();
+        }
         match &self.check {
             Check::NotChecked => self
                 .source_label()
@@ -267,14 +271,7 @@ impl Settings {
                     return cosmic::iced::clipboard::write(command.to_owned());
                 }
             }
-            Message::Restart => {
-                super::navigation::remember_app_destination(super::AppSettingsPage::Updates);
-                super::RESTART.store(true, std::sync::atomic::Ordering::Relaxed);
-                self.flush_edits();
-                if let Some(id) = self.core.main_window_id() {
-                    return cosmic::iced::window::close(id);
-                }
-            }
+            Message::Restart(action) => return self.update_restart(action),
             Message::Information => {
                 return super::run_command(
                     "/usr/bin/xdg-open".into(),

@@ -459,11 +459,18 @@ impl State {
     }
 }
 fn target_size(output: &crate::displays::Output) -> [u32; 2] {
-    let (w, h) = output.info.logical_size.unwrap_or((1920, 1080));
-    let scale = output.info.scale_factor.max(1) as f32;
-    let w = (w.max(1) as f32 * scale).min(8192.);
-    let h = (h.max(1) as f32 * scale).min(8192.);
-    let factor = ((3840. * 2160.) / (w * h)).sqrt().min(1.);
+    let (w, h) = match output.pixel_size() {
+        Some((w, h)) => (w as f32, h as f32),
+        None => {
+            let (w, h) = output.info.logical_size.unwrap_or((1920, 1080));
+            let scale = output.info.scale_factor.max(1) as f32;
+            (w.max(1) as f32 * scale, h.max(1) as f32 * scale)
+        }
+    };
+    let factor = ((3840. * 2160.) / (w * h))
+        .sqrt()
+        .min(8192. / w.max(h))
+        .min(1.);
     [
         (w * factor).floor().max(1.) as u32,
         (h * factor).floor().max(1.) as u32,
@@ -614,6 +621,19 @@ impl Cards {
     }
     /// Place the water under the same card interiors as the desktop renderer.
     fn sync_rain_panes(&mut self) {
+        if self.config.borderless_widgets() {
+            // A full-screen scene can outlive a change to the card surface.
+            // Drop any old widget geometry without restarting the effect.
+            self.rain.pane_windows.clear();
+            for surface in &self.rain.surfaces {
+                if let Some(scene) = &surface.image
+                    && scene.has_panes()
+                {
+                    scene.set_panes(gpu::Panes::for_theme(&self.config));
+                }
+            }
+            return;
+        }
         if !self.rain.widget_glass() && self.config.rain.finishes.local.is_empty() {
             return;
         }
@@ -752,14 +772,32 @@ impl Cards {
             }
         }
     }
+    // Keep the session observer alive through unlock, even when the lock
+    // itself just dismissed the last temporary surface using it.
+    pub(super) fn needs_session_lifecycle(&self) -> bool {
+        self.config.rain.wanted()
+            || self.peek.is_some()
+            || self.floating_shelf.is_some()
+            || self.rain.lifecycle.locked
+            || self.rain.lifecycle.sleeping
+    }
+
     pub(super) fn rain_sync(&mut self, pointer_moved: bool) -> Task<Message> {
-        if !self.config.rain.wanted() {
+        if !self.needs_session_lifecycle() {
             self.rain.lifecycle = Default::default();
         }
         let scene = self.effect_scene();
         let level = scene.level();
         let mut p = scene.preferences;
-        self.rain.local_lenses_only = (!p.enabled || !p.has_visible_effect()
+        if self.config.borderless_widgets() {
+            // Only suspend widget panes. A full-screen weather scene is independent.
+            if p.confined_to_widgets() {
+                p.enabled = false;
+            }
+            p.finishes.local.clear();
+        }
+        self.rain.local_lenses_only = (!p.enabled
+            || !p.has_visible_effect()
             || (!self.config.material_motion && p.effect != crate::rain::Effect::Lens))
             && p.finishes.local.keys().any(|w| self.tool_shown(*w));
         if self.rain.local_lenses_only {
@@ -980,6 +1018,50 @@ mod tests {
     }
 
     #[test]
+    fn wallpaper_uses_physical_pixels_at_fractional_scale_and_after_rotation() {
+        use crate::displays::{
+            Output,
+            test_support::{Wire, info},
+        };
+        use cosmic::cctk::sctk::{output::Mode, reexports::client::protocol::wl_output::Transform};
+
+        let wire = Wire::new();
+        let mut screen = Output {
+            handle: wire.output(1),
+            info: info(Some("DP-1"), (1707, 1067)),
+        };
+        screen.info.scale_factor = 2;
+        assert_eq!(target_size(&screen), [3414, 2134]);
+        screen.info.modes.push(Mode {
+            dimensions: (2560, 1600),
+            refresh_rate: 60000,
+            current: true,
+            preferred: false,
+        });
+        assert_eq!(target_size(&screen), [2560, 1600]);
+        let previous = screen.clone();
+        screen.info.modes[0].dimensions = (2731, 1707);
+        assert!(!screen.same_geometry(&previous));
+        assert_eq!(target_size(&screen), [2731, 1707]);
+        screen.info.modes[0].dimensions = (2560, 1600);
+        screen.info.logical_size = Some((1067, 1707));
+        for transform in [
+            Transform::_90,
+            Transform::_270,
+            Transform::Flipped90,
+            Transform::Flipped270,
+        ] {
+            screen.info.transform = transform;
+            assert_eq!(target_size(&screen), [1600, 2560]);
+        }
+        screen.info.transform = Transform::Normal;
+        screen.info.modes[0].dimensions = (7680, 4320);
+        assert_eq!(target_size(&screen), [3840, 2160]);
+        screen.info.modes[0].dimensions = (10240, 640);
+        assert_eq!(target_size(&screen), [8192, 512]);
+    }
+
+    #[test]
     fn widget_glass_sleeps_when_the_widgets_are_hidden() {
         use crate::displays::{
             OutputEvent,
@@ -1009,6 +1091,14 @@ mod tests {
         let surface = &cards.rain.surfaces[0];
         let id = surface.id;
         assert!(surface.image.as_ref().unwrap().has_panes());
+        assert!(cards.rain.running(id));
+        cards.config.appearance.family = Some(crate::desktop_theme::Family::Soft);
+        cards.config.appearance.surface = Some(crate::desktop_theme::Surface::Transparent);
+        cards.sync_rain_panes();
+        assert!(!cards.rain.surfaces[0].image.as_ref().unwrap().has_panes());
+        assert!(cards.rain.pane_windows.is_empty());
+        cards.config.appearance.surface = None;
+        cards.sync_rain_panes();
         assert!(cards.rain.running(id));
         cards.config.widgets_visible = false;
         cards.sync_rain_panes();

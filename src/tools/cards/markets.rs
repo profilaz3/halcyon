@@ -116,7 +116,7 @@ pub fn markets<'a, M: Clone + 'static>(
     let detailed =
         width >= 320. && height >= 360. + preferences.symbols.len().saturating_sub(3) as f32 * 22.;
     let pair = currency_pair(&preferences.selected);
-    let compact = height < options.quote_height()
+    let compact = height < options.compact_quote_height()
         || (show_chart
             && (width < 320. || (width < 420. && height < 340.))
             && preferences
@@ -128,13 +128,22 @@ pub fn markets<'a, M: Clone + 'static>(
         .quotes
         .iter()
         .find(|q| q.symbol == preferences.selected);
-    let gap = if detailed { 6 } else { 4 };
-    let row_height = if detailed { 26. } else { 22. };
+    let gap = if detailed { 6.0 } else { 4.0 };
+    let row_height = if !compact && !show_chart {
+        let reserved =
+            36. + 26. + gap + if show_date { 18. } else { 0. } + if show_source { 18. } else { 0. };
+        ((height - reserved) / preferences.symbols.len().max(1) as f32 - 2.).clamp(22., 39.)
+    } else if detailed {
+        26.
+    } else {
+        22.
+    };
     let mut title = row::with_children(vec![
-        line("Markets", 18., p.foreground),
+        super::card_title("Markets", p),
         cosmic::iced::widget::space().width(Length::Fill).into(),
     ])
-    .height(26.);
+    .height(26.)
+    .align_y(cosmic::iced::Alignment::Center);
     if !state.quotes.is_empty() {
         let issue = state
             .unavailable
@@ -160,22 +169,42 @@ pub fn markets<'a, M: Clone + 'static>(
                 .on_press_maybe(action.map(|on| on(Action::MarketSelect(next.clone())))),
         );
     }
-    if let Some(action) = action {
+    let title: Element<'a, M> = if let Some(action) = action {
         // Asks every source now; waits while a request is out.
-        title = title.push(
-            button::icon(cosmic::widget::icon::from_name("view-refresh-symbolic").size(14))
-                .extra_small()
-                .tooltip("Refresh now")
-                .id(cosmic::widget::Id::new("markets-refresh"))
-                .on_press_maybe((!state.loading).then(|| action(Action::MarketsRefresh))),
-        );
-        title = title.push(
-            button::custom(line("Edit", 12., p.foreground))
-                .class(cosmic::theme::Button::Text)
-                .padding([2, 4])
-                .on_press(action(Action::MarketsOpen)),
-        );
-    }
+        let sync = button::icon(cosmic::widget::icon::from_name("view-refresh-symbolic").size(14))
+            .extra_small()
+            .tooltip("Refresh now")
+            .id(cosmic::widget::Id::new("markets-refresh"))
+            .on_press_maybe((!state.loading).then(|| action(Action::MarketsRefresh)));
+        let edit = button::custom(line("Edit", 12., p.foreground))
+            .class(super::quiet_button(p, 8.))
+            .padding([2, 4])
+            .on_press(action(Action::MarketsOpen));
+        let live = title.push(sync).push(edit);
+        if compact
+            || state.loading
+            || state.problem.is_some()
+            || !state.unavailable.is_empty()
+            || state.quotes.is_empty()
+        {
+            live.into()
+        } else {
+            let resting = row::with_children(vec![
+                super::card_title("Markets", p),
+                cosmic::iced::widget::space().width(Length::Fill).into(),
+                line(
+                    format!("{} watched", preferences.symbols.len()),
+                    12.,
+                    p.muted,
+                ),
+            ])
+            .height(26.)
+            .align_y(cosmic::iced::Alignment::Center);
+            super::reveal(resting.into(), live.into())
+        }
+    } else {
+        title.into()
+    };
     let footer = || {
         line(
             if pair.is_some() {
@@ -192,7 +221,7 @@ pub fn markets<'a, M: Clone + 'static>(
             p.foreground,
         )
     };
-    let mut content = column::with_children(vec![title.into()])
+    let mut content = column::with_children(vec![title])
         .spacing(gap)
         .width(Length::Fill)
         .height(Length::Fill);
@@ -296,13 +325,17 @@ pub fn markets<'a, M: Clone + 'static>(
                 p.foreground
             };
             let mut cells = row::with_children(vec![
-                container(line(symbol, 13., ink))
+                container(line(symbol, if row_height > 27. { 14. } else { 13. }, ink))
                     .width(Length::FillPortion(3))
                     .into(),
-                container(line(price, 12., price_ink))
-                    .width(Length::FillPortion(5))
-                    .align_x(cosmic::iced::Alignment::End)
-                    .into(),
+                container(line(
+                    price,
+                    if row_height > 27. { 14. } else { 12. },
+                    price_ink,
+                ))
+                .width(Length::FillPortion(5))
+                .align_x(cosmic::iced::Alignment::End)
+                .into(),
             ])
             .spacing(4)
             .align_y(cosmic::iced::Alignment::Center);
@@ -311,16 +344,26 @@ pub fn markets<'a, M: Clone + 'static>(
                     .and_then(|q| q.percent)
                     .map(|n| format!("{n:+.2}%"))
                     .unwrap_or_else(|| "n/a".into());
+                let delta = quote.and_then(|q| q.percent);
+                let color = match delta {
+                    Some(n) if n > 0. => {
+                        crate::desktop_theme::ink(Color::from_rgb8(78, 198, 151), p.background)
+                    }
+                    Some(n) if n < 0. => {
+                        crate::widget_style::error_ink(Color::from_rgb8(239, 135, 122))
+                    }
+                    _ => p.muted,
+                };
                 cells = cells.push(
-                    container(line(change, 11., p.foreground))
+                    container(line(change, if width >= 320. { 12. } else { 11. }, color))
                         .width(Length::FillPortion(2))
                         .align_x(cosmic::iced::Alignment::End),
                 );
             }
             // The whole bounded row selects the stock, including at compact sizes.
             watchlist = watchlist.push(
-                button::custom(cells)
-                    .class(cosmic::theme::Button::Text)
+                button::custom(container(cells).center_y(Length::Fill).width(Length::Fill))
+                    .class(super::quiet_button(p, 8.))
                     .padding([2, 0])
                     .width(Length::Fill)
                     .height(row_height)

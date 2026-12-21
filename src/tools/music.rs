@@ -257,14 +257,13 @@ pub enum Control {
 /// card's own choice, as `choose` takes them.
 pub async fn press(
     next: bool,
-    pinned: Option<String>,
-    preferred: Option<String>,
-    recent: Vec<String>,
+    pinned: Option<&str>,
+    preferred: Option<&str>,
+    recent: &[String],
 ) -> Result<Vec<Player>, String> {
     let connection = connection().await?;
     let players = snapshot(&connection).await?;
-    let player = choose(&players, pinned.as_deref(), preferred.as_deref(), &recent)
-        .ok_or("No media player is open.")?;
+    let player = choose(&players, pinned, preferred, recent).ok_or("No media player is open.")?;
     let command = if next {
         Command::Next
     } else if player.status == Playback::Playing {
@@ -435,6 +434,37 @@ fn flag(value: &Value<'_>) -> Option<bool> {
     }
 }
 
+// Syntax only. Never touch the filesystem on a player update.
+pub(crate) fn local_audio(uri: &str) -> Option<std::path::PathBuf> {
+    if !uri.starts_with("file://") || uri.len() > 4096 || uri.chars().any(char::is_control) {
+        return None;
+    }
+    let url = reqwest::Url::parse(uri).ok()?;
+    if url.host_str().is_some_and(|host| host != "localhost")
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return None;
+    }
+    let path = url.to_file_path().ok()?;
+    if !path.is_absolute()
+        || path.as_os_str().as_encoded_bytes().contains(&0)
+        || path.file_name()?.as_encoded_bytes().starts_with(b".")
+    {
+        return None;
+    }
+    match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
+        "flac" | "mp3" | "ogg" | "opus" | "wav" | "aac" | "m4a" | "alac" | "oga" | "aiff"
+        | "wma" | "mka" => Some(path),
+        _ => None,
+    }
+}
+
+fn media_address(uri: &str) -> bool {
+    local_audio(uri).is_some() || reqwest::Url::parse(uri)
+        .is_ok_and(|u| matches!(u.scheme(), "https" | "http"))
+}
+
 /// A player from its bus name and the two interfaces' properties. Missing
 /// or odd values fall back quietly, as players vary a lot.
 pub fn parse_player(
@@ -464,10 +494,7 @@ pub fn parse_player(
                 Some("xesam:album") => album = text(value).unwrap_or_default(),
                 Some("mpris:artUrl") => art_url = text(value).filter(|url| !url.is_empty()),
                 Some("xesam:url") => {
-                    media_url = text(value).filter(|url| {
-                        reqwest::Url::parse(url)
-                            .is_ok_and(|u| matches!(u.scheme(), "https" | "http"))
-                    })
+                    media_url = text(value).filter(|url| media_address(url))
                 }
                 Some("mpris:trackid") => track_id = text(value).filter(|id| valid_track_id(id)),
                 Some("mpris:length") => length_us = integer(value).filter(|n| *n > 0),
@@ -1193,6 +1220,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn player_media_keeps_local_songs_and_rejects_remote_files() {
+        assert!(media_address("https://example.com/radio"));
+        assert!(media_address("file:///tmp/Night%20ferry.wav"));
+        assert!(!media_address("file:///tmp/notes.json"));
+        assert!(!media_address("file://elsewhere/path/song.mp3"));
+        assert!(!media_address("data:text/plain,Hi"));
+    }
+
+    #[test]
     fn press_plays_pauses_and_skips_the_player_the_card_follows() {
         fixture::isolated(
             "tools::music::tests::press_plays_pauses_and_skips_the_player_the_card_follows",
@@ -1204,7 +1240,7 @@ mod tests {
                     .unwrap()
                     .block_on(async {
                         // Nothing playing says so.
-                        let none = press(false, None, None, Vec::new()).await;
+                        let none = press(false, None, None, &[]).await;
                         assert_eq!(none.unwrap_err(), "No media player is open.");
                         let address = std::env::var("DBUS_SESSION_BUS_ADDRESS").unwrap();
                         let state = fixture::State::new();
@@ -1215,16 +1251,16 @@ mod tests {
                         )
                         .await;
                         // Paused, then playing: the same press toggles it.
-                        press(false, None, None, Vec::new()).await.unwrap();
+                        press(false, None, None, &[]).await.unwrap();
                         assert!(state.playing.load(Ordering::SeqCst));
-                        press(false, None, None, Vec::new()).await.unwrap();
+                        press(false, None, None, &[]).await.unwrap();
                         assert!(!state.playing.load(Ordering::SeqCst));
                         let track = state.track.load(Ordering::SeqCst);
-                        press(true, None, None, Vec::new()).await.unwrap();
+                        press(true, None, None, &[]).await.unwrap();
                         assert_eq!(state.track.load(Ordering::SeqCst), track + 1);
                         // A player that can't skip says so instead of skipping.
                         state.can_skip.store(false, Ordering::SeqCst);
-                        let refused = press(true, None, None, Vec::new()).await.unwrap_err();
+                        let refused = press(true, None, None, &[]).await.unwrap_err();
                         assert!(refused.ends_with("can’t do that right now."), "{refused}");
                         assert_eq!(state.track.load(Ordering::SeqCst), track + 1);
                     });

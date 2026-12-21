@@ -2,7 +2,7 @@
 Type=Application
 Name=Halcyon
 Comment=Desktop widgets and themes for COSMIC
-Exec=halcyon --settings
+Exec=/usr/bin/halcyon --settings
 Icon=io.github.profilaz3.Halcyon
 Terminal=false
 Categories=Settings;DesktopSettings;

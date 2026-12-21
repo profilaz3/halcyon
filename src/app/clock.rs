@@ -9,6 +9,7 @@ mod analog;
 mod faces;
 #[cfg(test)]
 mod foundation_tests;
+mod styled;
 
 #[cfg(test)]
 fn supported_font(mut font: Font) -> Font {
@@ -55,18 +56,30 @@ impl Presentation {
     pub fn new(config: &Config) -> Self {
         let _card = crate::widget_style::for_card(Widget::Clock);
         let has_finish = config.rain.finishes.local.contains_key(&Widget::Clock);
-        let palette = if has_finish { config.palette() } else { config.wallpaper_palette() };
-        Self::project(config, palette, false, BACKDROP.get(), has_finish.then_some(palette.background))
+        let palette = if has_finish {
+            config.palette()
+        } else {
+            config.wallpaper_palette()
+        };
+        Self::project(
+            config,
+            palette,
+            true,
+            false,
+            BACKDROP.get(),
+            has_finish.then_some(palette.background),
+        )
     }
     pub fn part(config: &Config, palette: Palette) -> Self {
-        Self::project(config, palette, false, None, None)
+        Self::project(config, palette, false, false, None, None)
     }
     pub fn grouped(config: &Config, palette: Palette) -> Self {
-        Self::project(config, palette, true, None, None)
+        Self::project(config, palette, false, true, None, None)
     }
     fn project(
         config: &Config,
         palette: Palette,
+        standalone: bool,
         grouped: bool,
         backdrop: Option<f32>,
         finish_backing: Option<Color>,
@@ -78,7 +91,11 @@ impl Presentation {
                 config.glance.clock_font.as_deref(),
             )
         });
-        let mut style = crate::widget_style::presentation(config, palette, true);
+        let mut style = if standalone {
+            crate::widget_style::presentation(config, palette, true)
+        } else {
+            crate::widget_style::clock_part(config, palette)
+        };
         if let Some(backing) = finish_backing {
             // The wallpaper renderer adds the optical edges. Give a formerly
             // text-only clock the same translucent backing as the other cards.
@@ -230,6 +247,7 @@ fn clock_label(
                 .size(size)
                 .line_height(1.25)
                 .font(font)
+                .wrapping(advanced_text::Wrapping::None)
                 .class(cosmic::theme::Text::Color(color))
                 .into()
         },
@@ -577,9 +595,12 @@ impl Presentation {
         } else {
             0.
         };
+        // Keep a logical pixel at either side for fractional advances
+        // rounded to physical pixels by the output scale.
+        let date_width = (width - 2.).max(1.);
         if below && !face.dial() {
-            let date_width = measure(&date, shape.date * font_size, self.style.body.value);
-            font_size *= (width / date_width.max(1.)).min(1.);
+            let advance = measure(&date, shape.date * font_size, self.style.body.value);
+            font_size *= (date_width / advance.max(1.)).min(1.);
         }
         let height_per_em = shape.em + if below { shape.date * 1.25 } else { 0. };
         let date_size = if face.dial() {
@@ -595,14 +616,17 @@ impl Presentation {
         } else {
             let room = (height - gap).max(1.);
             font_size = font_size.min(room / height_per_em);
-            // The date never draws smaller than META, so a small box gives
-            // the face what that floor leaves.
-            if below && shape.date * font_size < crate::widget_style::META {
-                font_size = font_size
-                    .min((room - crate::widget_style::META * 1.25) / shape.em)
-                    .max(1.);
+            // Reserve a readable date even on a short clock. A long weekday
+            // or large custom typeface still needs to fit the available width.
+            const CAPTION: f32 = 14.;
+            let mut caption = shape.date * font_size;
+            if below && caption < CAPTION {
+                let advance = measure(&date, CAPTION, self.style.body.value);
+                caption = (CAPTION * (date_width / advance.max(1.)).min(1.))
+                    .max(crate::widget_style::META);
+                font_size = font_size.min((room - caption * 1.25) / shape.em).max(1.);
             }
-            (shape.date * font_size).max(crate::widget_style::META)
+            caption.max(crate::widget_style::META)
         };
         Frame {
             presentation: self,
@@ -651,6 +675,9 @@ impl Frame {
         [top, top + face]
     }
     pub fn view(self) -> Element<'static, Message> {
+        self.view_with_face(None)
+    }
+    fn view_with_face(self, face: Option<Element<'static, Message>>) -> Element<'static, Message> {
         let Self {
             presentation,
             reading,
@@ -665,7 +692,8 @@ impl Frame {
             padding,
             gap,
         } = geometry;
-        let mut content = vec![presentation.face(reading, width, font_size)];
+        let mut content =
+            vec![face.unwrap_or_else(|| presentation.face(reading, width, font_size))];
         if presentation.preferences.show_date && !presentation.carries_date() {
             content.push(
                 container(clock_label(
@@ -734,7 +762,17 @@ pub(super) fn view_context(
             size,
         );
     }
-    Presentation::new(config).frame(now, size).view()
+    let frame = Presentation::new(config).frame(now, size);
+    if config
+        .moment_appearance()
+        .family
+        .is_some_and(|f| f.picture().is_some())
+    {
+        let _card = crate::widget_style::for_card(Widget::Clock);
+        let _style = crate::widget_style::scope(config);
+        return styled::view(config, frame, now.date());
+    }
+    frame.view()
 }
 
 /// The share of a Clock page tile's height a dial fills.

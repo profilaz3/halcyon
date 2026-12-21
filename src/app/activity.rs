@@ -42,11 +42,28 @@ impl Cards {
         self.activity.left_host.is_some_and(|host| !host.alive())
     }
     pub(super) fn activity_snapshot(&self) -> Snapshot {
+        if self.sharing.enabled {
+            // A reconnecting or older applet must never be sent titles,
+            // artwork, device names or appointments while protected.
+            let mut preferences = self.config.activity_island.clone();
+            preferences.app_rules.clear();
+            return Snapshot {
+                preferences,
+                quiet: Some(true),
+                dnd: self.activity.dnd,
+                timer: self.activity.timer,
+                ..Snapshot::default()
+            };
+        }
         let focus = &self.tools.focus;
         let now = focus::now_ms();
         let playing = self
             .current_player()
             .filter(|_| self.config.activity_island.media);
+        let local_track = playing
+            .filter(|_| !self.activity.quiet)
+            .and_then(|p| p.media_url.as_deref())
+            .and_then(bridge::lyrics::LocalTrack::from_uri);
         let music = playing.map(|p| bridge::Music {
             key: music_key(p),
             title: short(&p.title),
@@ -57,6 +74,7 @@ impl Cards {
             next: p.can_control && p.can_next,
             previous: p.can_control && p.can_previous,
         });
+        let mut ongoing: Option<bridge::Calendar> = None;
         let calendar = self
             .calendar_today
             .as_ref()
@@ -95,6 +113,14 @@ impl Cards {
                                 .source_color()
                                 .map(|c| [c.r, c.g, c.b].map(|v| (v * 255.).round() as u8)),
                         })
+                    })
+                    .inspect(|event| {
+                        if event.join.is_some()
+                            && event.starts_at_ms <= now
+                            && ongoing.as_ref().is_none_or(|c| c.starts_at_ms < event.starts_at_ms)
+                        {
+                            ongoing = Some(event.clone());
+                        }
                     })
                     .min_by_key(|e| {
                         (
@@ -157,6 +183,7 @@ impl Cards {
                 done: matches!(focus.status, focus::Status::Done),
                 ready: matches!(focus.status, focus::Status::Ready),
             },
+            ongoing: ongoing.filter(|c| calendar.as_ref().is_none_or(|e| e.key != c.key)),
             calendar,
             calendar_problem: self.calendar_today_error,
             calendar_reason: self
@@ -170,6 +197,10 @@ impl Cards {
             music_seek: playing.is_some_and(|p| p.seek_request(0.).is_some()),
             music_tint: art.and_then(|(_, tint, _)| *tint),
             music_art: art.and_then(|(_, _, thumb)| thumb.clone()),
+            music_album: playing.map(|p| short(&p.album)).unwrap_or_default(),
+            music_levels: playing.is_some() && self.visualizer_available() && !self.activity.quiet,
+            music_local: local_track.is_some(),
+            local_track,
             messages: (self.config.activity_island.messages && self.activity.clients > 0)
                 .then(|| {
                     crate::activity_island::messages::project(
@@ -191,7 +222,7 @@ impl Cards {
     }
     /// Applies a timer command (None: only see whether it ended) and keeps
     /// the file in step. The chime plays unless Do Not Disturb is on.
-    fn timer_command(&mut self, command: Option<&Command>) {
+    pub(super) fn timer_command(&mut self, command: Option<&Command>) {
         let now = chrono::Utc::now().timestamp_millis();
         let before = self.activity.timer;
         let timer = &mut self.activity.timer;
@@ -249,6 +280,7 @@ impl Cards {
     pub(super) fn activity_message(&mut self, event: Event) -> Task<Message> {
         match event {
             Event::RefreshCalendar => {}
+            Event::PlayerVisibility => return self.sync_spectrum(),
             // Expiry is a timer command like any other: it saves and chimes.
             Event::TimerDue => self.timer_command(None),
             Event::Settled => {
@@ -317,6 +349,17 @@ impl Cards {
             }
             // The island's Try again on a calendar that couldn't refresh.
             Event::Command(Command::RefreshCalendar) => self.retry_calendar_now(),
+            Event::Command(Command::OpenShelf { output }) => {
+                if let Some(list) = crate::activity_island::floating::List::session() {
+                    return self.open_floating_shelf(&output, list);
+                }
+            }
+            Event::Command(Command::ShelfTools { output, item, annotate }) => {
+                if let Some(mut list) = crate::activity_island::floating::List::session() {
+                    list.request_tools(item, annotate);
+                    return self.open_floating_shelf(&output, list);
+                }
+            }
             Event::Command(Command::PinMusic) if self.config.activity_island.media => {
                 return self.pin_from_island(Widget::Music);
             }
@@ -445,8 +488,8 @@ fn rule_failure(
 /// the cards.
 fn music_key(p: &music::Player) -> String {
     key(&format!(
-        "{:?}:{:?}:{:?}:{}",
-        p.bus, p.owner, p.track_id, p.title
+        "{:?}:{:?}:{:?}:{:?}:{}",
+        p.bus, p.owner, p.track_id, p.media_url, p.title
     ))
 }
 /// A Focus command's session key and the desktop card action it stands
@@ -560,6 +603,7 @@ mod tests {
                 start: now.to_rfc3339(),
                 end: (now + chrono::Duration::minutes(30)).to_rfc3339(),
                 url: "https://private.invalid/secret".into(),
+                meeting_url: Some("https://meet.example.invalid/call".into()),
                 ..Default::default()
             }],
             ..Default::default()
@@ -570,6 +614,7 @@ mod tests {
         let wire = serde_json::to_string(&projected).unwrap();
         assert!(!wire.contains("Private appointment"));
         assert!(!wire.contains("private.invalid"));
+        assert!(!wire.contains("meet.example.invalid"));
         assert!(!wire.contains("example.invalid"));
         let mut next = cards.calendar_today.as_ref().unwrap().events[0].clone();
         next.title = "Next appointment".into();
@@ -584,7 +629,12 @@ mod tests {
             "Next appointment",
             "ongoing meeting cannot obscure the upcoming one"
         );
+        assert_eq!(cards.activity_snapshot().ongoing.unwrap().title, "Private appointment");
+        cards.config.calendar_private = true;
+        assert!(cards.activity_snapshot().ongoing.is_none());
+        cards.config.calendar_private = false;
         cards.config.activity_island.calendar = false;
+        assert!(cards.activity_snapshot().ongoing.is_none());
         assert!(!cards.calendar_demand());
         assert!(cards.activity_snapshot().calendar.is_none());
         cards.config.activity_island.calendar = true;

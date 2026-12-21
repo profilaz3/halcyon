@@ -39,6 +39,8 @@ Choose a project folder in Projects. Music follows a playing browser or media ap
 
 ## Settings
 
+See [Widgets in the V1 development build](WIDGETS.md) for the new cards, stacks, workspace layouts and Activity island controls.
+
 Settings follows the COSMIC light or dark theme, accent, fonts and controls. A local widget palette only changes the widget and its previews. A look that includes Appearance can also change COSMIC window colors.
 
 - **Home** shows the selected display. Click a widget, dock, panel, sample window or wallpaper to edit it. When space is tight, open **Desktop → Windows** instead of the sample window. Drag a widget to move it. Try a look to compare it with the current arrangement.
@@ -129,7 +131,7 @@ Simple widget preferences save automatically and have a session-local **Undo** t
 - In **Daily overview**, choose which of Clock, Weather and Calendar to show in one card. You can change its spacing, background and panel opacity. The agenda grows from its top edge. When space runs out, choose **Open agenda**. Turning off Daily overview restores the separate widgets and their positions.
 - In **Calendar**, select Today and Tomorrow independently for a separate card. The combined agenda always includes Today. You can include Tomorrow with either spacing and undo the change independently. Calendar retains your separate display choices.
 - In **Weather**, use the city search to choose your location. Check the region and country before selecting a result. You can cancel or retry a search without replacing your current city. Sample conditions are labeled in the preview.
-- **Widgets → System monitor** (`devbox`): drag a reading by its name or handle, or use arrows to reorder CPU, memory, disk, network, GPU, uptime, and services. Every row has a visibility switch; hidden readings retain their place. The actual card renderer previews sample readings without polling. Expand a reading to edit its details: Memory contains cache size and swap switches, and graph controls stay with their reading. Optional CPU, network and GPU history graphs show five-minute area charts: a filled area under a 1.75px line over a faint full-width track, with a dot on the latest reading. CPU and GPU graphs step their ceiling between 25, 50 and 100% (named in small muted text at the top right): a reading above the ceiling raises it at once, and it steps down only when the whole window fits under 80% of a lower step. Network draws download in the accent and upload in the muted color against one shared power-of-two scale. Memory and Disk always show bars; a saved `history.memory` or `history.disk` is kept in the file but draws nothing, and a saved memory graph with no `memory_cache` of its own turns the cache size on. Graphs are off by default and keep consistent 28px indicator slots; missing readings leave gaps and hidden readings stop collecting history. Hiding Services affects only its display and sampling, not the services themselves. Disabled sections stop their associated sampling; all sections off pauses sampling entirely.
+- **Widgets → System monitor** (`devbox`) starts with CPU, Memory, Disk and GPU together, followed by Network and Uptime. New designs in the widget builder start with the same six readings. Background services are optional on the built-in monitor. Drag a reading by its name or handle, or use the arrows to reorder it. Each reading has a visibility switch and keeps its position when hidden. The actual card renderer previews sample readings without polling. Expand a reading to edit its details: Memory contains cache size and swap switches, and graph controls stay with their reading. Optional CPU, network and GPU history graphs show five-minute area charts: a filled area under a 1.75px line over a faint full-width track, with a dot on the latest reading. CPU and GPU graphs step their ceiling between 25, 50 and 100% (named in small muted text at the top right): a reading above the ceiling raises it at once, and it steps down only when the whole window fits under 80% of a lower step. Network draws download in the accent and upload in the muted color against one shared power-of-two scale. Memory and Disk always show bars; a saved `history.memory` or `history.disk` is kept in the file but draws nothing, and a saved memory graph with no `memory_cache` of its own turns the cache size on. Graphs are off by default and keep consistent 28px indicator slots; missing readings leave gaps and hidden readings stop collecting history. Hiding Services affects only its display and sampling, not the services themselves. Disabled sections stop their associated sampling; all sections off pauses sampling entirely.
 - **Clock:** 12/24-hour time, optional date, and refresh interval.
 - **Projects:** add or remove scan folders and choose a scan interval.
 - **Music, Notes and Focus timer:** individual pages in Widgets (see *Desktop tools*). They start off, including after an upgrade.
@@ -308,6 +310,15 @@ changing those areas. The controller transaction tests need
 alone does not include `scripts/apt`, `scripts/compatibility`, `scripts/usage`,
 `companion` or the separate packaging directories. APT tests use the isolated
 user namespace shown in CI; do not substitute a live system install.
+
+For setup changes, exercise the actual accessibility bus with
+`/usr/bin/python3 scripts/native/setup-accessibility.py target/release/halcyon`.
+The fixture needs Sway, COSMIC, bubblewrap, D-Bus, AT-SPI 2 with Python GI
+bindings and software Vulkan. It runs a private Wayland session and a fresh
+setup draft at 1024 × 700 and 1280 × 800. It checks focus after a refresh,
+scrolling to the last widget, the space warning, Compare and three cycles
+of closing and resuming an unapplied draft. For changes to screen reader
+speech, also listen with Orca.
 
 Additional acceptance is documented in [compatibility](COMPATIBILITY.md),
 [APT operations](APT-OPERATIONS.md), [usage reporting](../scripts/usage/README.md)

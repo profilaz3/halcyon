@@ -55,6 +55,16 @@ pub const UNCOUNTED_PAGES: &[&str] = &[
     "markets",
     "folder",
     "tiles",
+    "mixer",
+    "storage",
+    "github",
+    "network",
+    "clipboard",
+    "countdown",
+    "habits",
+    "briefing",
+    "quick_launch",
+    "scratchpad",
     "appearance-menu",
     "desktop-controls",
 ];
@@ -193,7 +203,9 @@ fn recording() -> Option<PathBuf> {
         .flatten()
 }
 pub fn page(key: &str) {
-    record(Kind::Page, key);
+    if !UNCOUNTED_PAGES.contains(&key) {
+        record(Kind::Page, key);
+    }
 }
 pub fn problem(key: &str) {
     record(Kind::Problem, key);
@@ -213,11 +225,16 @@ pub fn add_runtime(minutes: u32) {
         });
     }
 }
-/// Count crashes: a panic anywhere in this process adds one, then the usual
-/// panic output follows.
+/// Count application crashes. The renderer translates a lost compositor
+/// during surface creation into the ordinary display connection error.
 pub fn install_panic_hook() {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
+        #[cfg(target_os = "linux")]
+        if cosmic::iced::platform_specific::shell::display_lost_during_configure(info.payload()) {
+            eprintln!("Wayland disconnected during graphics setup");
+            return;
+        }
         problem("panic");
         previous(info);
     }));

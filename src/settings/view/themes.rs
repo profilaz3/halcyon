@@ -13,6 +13,9 @@ use crate::settings::profiles::{Message as Edit, NameAction, Selection};
 use cosmic::Apply;
 use cosmic::iced::widget::stack;
 
+mod compare;
+mod living;
+
 fn edit(message: Edit) -> Message {
     Message::Profiles(message)
 }
@@ -163,6 +166,9 @@ impl Settings {
     }
 
     pub(super) fn themes_page(&self) -> Element<'_, Message> {
+        if let Some(trial) = self.style_trial {
+            return self.compare_styles(trial);
+        }
         let editor = &self.profiles;
         let look = self.look();
         let resume = editor
@@ -185,19 +191,36 @@ impl Settings {
             (!editor.busy() && !self.native_busy && (resume || editor.writable()))
                 .then_some(action),
         );
-        let mut rows = vec![split(
-            heading(
-                "Themes",
-                "Styles and colors apply immediately. Use Undo to go back.",
-            ),
-            row::with_children(vec![
-                super::windows::store_pill(editor.store(), self.settings_accent()),
-                create.into(),
-            ])
-            .align_y(Alignment::Center)
-            .spacing(8)
-            .into(),
-        )];
+        let title = heading(
+            "Themes",
+            "Styles and colors apply immediately. Use Undo to go back.",
+        );
+        let actions = row::with_children(vec![
+            super::windows::store_pill(editor.store(), self.settings_accent()),
+            self.compare_button(&look),
+            create.into(),
+            button::suggested("Visual editor")
+                .id("theme-visual-editor".into())
+                .on_press_maybe(
+                    (!editor.busy() && !self.native_busy && !resume && editor.writable())
+                        .then_some(Message::Visual(crate::settings::visual::Action::Open)),
+                )
+                .into(),
+        ])
+        .align_y(Alignment::Center)
+        .spacing(8)
+        .wrap()
+        .vertical_spacing(6)
+        .into();
+        // Keep the explanation readable beside the three actions. At
+        // compact widths a single extra row avoids a column of short words.
+        let mut rows = vec![if self.content_width() < 720. {
+            column::with_children(vec![title, actions])
+                .spacing(10)
+                .into()
+        } else {
+            split(title, actions)
+        }];
         // Like Looks: say so plainly, keep the raw error under Details in
         // the footer, and offer a way on.
         if editor.unavailable().is_some() {
@@ -211,6 +234,19 @@ impl Settings {
             edit(Edit::KeepRecovery),
         ));
         rows.push(self.appearance_styles(&look));
+        if look.family.is_some() {
+            let value = self.appearance_draft.widget_tint;
+            rows.push(self.search_target(
+                "appearance-widget-tint",
+                self.style_slider(
+                    "Widget tint",
+                    format!("{value}%"),
+                    0..=100,
+                    u16::from(value),
+                    AppearanceControl::Tint,
+                ),
+            ));
+        }
         let scene = self.theme_stage(&look);
         let wide = self.content_width() >= 660.;
         // The palette specimens and the live desktop have a similar aspect
@@ -256,6 +292,7 @@ impl Settings {
         }
         rows.push(group(Some("Dock and panel"), bars));
         rows.push(self.appearance_color(&look));
+        rows.push(self.living_themes());
         rows.push(self.appearance_surfaces());
         rows.push(self.appearance_windows());
         rows.push(self.appearance_looks());
@@ -457,13 +494,16 @@ impl Settings {
         let (columns, tile) = self.tile_grid();
         // One row of styles, the chosen one included; the rest on request.
         let all = self.open_sections.contains("appearance-all-styles");
-        let applied = self.config.appearance.family;
+        let applied = Some(self.config.appearance.family.unwrap_or(Family::Soft));
         // Give a small window visibly different starting points. The expanded
         // gallery keeps its familiar order and every saved family stays available.
         let mut families = if all {
-            Family::ALL.to_vec()
+            Family::FEATURED
+                .into_iter()
+                .chain(Family::ALL.into_iter().filter(|f| f.picture().is_none()))
+                .collect()
         } else {
-            vec![Family::Soft, Family::DarkGlass, Family::Paper, Family::MicaSlate, Family::Terminal, Family::Blueprint]
+            Family::FEATURED.to_vec()
         };
         if !all {
             if let Some(applied) = applied.filter(|family| !families.contains(family)) {
@@ -976,7 +1016,13 @@ impl Settings {
         a.surface = None;
         a.contrast_assist = false;
         a.accent = self.look_accent(look, family);
-        a.wallpaper_light = family.light();
+        a.wallpaper_colors = look.auto;
+        a.wallpaper_light = self
+            .profiles
+            .suggestion()
+            .map_or(family.light(), automatic::light);
+        a.widget_tint = self.appearance_draft.widget_tint;
+        config.wallpaper_lighting = self.profiles.suggestion().map(|s| s.lighting(0));
         config.widget_font = None;
         config.clock_font = None;
         config
@@ -984,6 +1030,9 @@ impl Settings {
 
     /// A style as a small desktop, including the chosen accent on the bars.
     fn style_specimen(&self, family: Family, look: &Look, width: f32) -> Element<'static, Message> {
+        if let Some(sample) = self.photo_specimen(family, look, width) {
+            return sample;
+        }
         let spec = family.spec();
         let seed = self
             .look_accent(look, family)
@@ -1526,16 +1575,15 @@ impl Settings {
             .profiles
             .suggestion()
             .is_some_and(|s| s.accents.is_empty() && !s.swatches.is_empty());
-        // A wallpaper with no usable color, or a problem reading it, stays in
-        // view; what each choice means sits behind "?".
-        let live = matches!(choice, Choice::Wallpaper) && (neutral || auto_rgb.is_none());
+        // Always show the scope and status of a wallpaper-linked accent.
+        let live = matches!(choice, Choice::Wallpaper);
         let description = match choice {
             Choice::Wallpaper if neutral => format!(
                 "This wallpaper has no strong color, so {}’s own is used until it changes",
                 family.map_or("your palette", Family::title)
             ),
             Choice::Wallpaper if auto_rgb.is_some() => {
-                "Follows your wallpaper, including when it changes".to_string()
+                "One accent across all displays. Updates when the wallpaper changes.".to_string()
             }
             Choice::Wallpaper => self
                 .profiles

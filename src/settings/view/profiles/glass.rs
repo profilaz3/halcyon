@@ -25,7 +25,8 @@ impl Lens {
     fn resolve(config: &Config, widget: Widget) -> Option<Self> {
         let prefs = &config.rain;
         let local = prefs.finishes.individual(widget).is_some();
-        if (!local && !(prefs.enabled && prefs.effect == Effect::Lens))
+        if config.borderless_widgets()
+            || (!local && !(prefs.enabled && prefs.effect == Effect::Lens))
             || (widget == Widget::Clock && crate::depth::behind_glass(config))
         {
             return None;

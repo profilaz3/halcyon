@@ -168,22 +168,25 @@ fn cached() -> Option<Snapshot> {
     })
 }
 
+/// A one-pixel measurement strip can round up to two logical pixels
+/// at fractional scale. Neither its thickness nor an initial placeholder
+/// is a usable screen dimension, including in caches from older versions.
+pub(crate) fn usable_dimension(length: f32) -> bool {
+    length > 2. && length <= 32768.
+}
+
 impl Snapshot {
     fn valid(&self) -> bool {
         self.monitors.len() <= 32
             && self.monitors.iter().all(|(k, s)| {
-                crate::displays::valid_name(k)
-                    && s.iter().all(|v| v.is_finite() && *v >= 1. && *v <= 32768.)
+                crate::displays::valid_name(k) && s.iter().copied().all(usable_dimension)
             })
             && self.widget_displays.len() <= Widget::ALL.len()
             && self
                 .widget_displays
                 .iter()
                 .all(|(k, d)| Widget::parse(k).is_some() && crate::displays::valid_name(d))
-            && self
-                .screen
-                .iter()
-                .all(|v| v.is_finite() && *v >= 1. && *v <= 32768.)
+            && self.screen.into_iter().all(usable_dimension)
             && self.widgets.len() == Widget::ALL.len()
             && Widget::ALL
                 .iter()
@@ -640,6 +643,21 @@ mod tests {
         let state = read(&config);
         let g = state.widgets.iter().find(|g| g.key == "glance").unwrap();
         assert!(g.position[1] + g.size[1] <= state.screen[1] - 48.);
+    }
+
+    #[test]
+    fn stale_strip_sizes_cannot_replace_a_usable_layout() {
+        let mut state = fallback(&Config::default());
+        state.screen = [1707.3334, 905.3333];
+        assert!(state.valid(), "real fractional dimensions are preserved");
+        for thickness in [1., 2. / 1.5, 2.] {
+            let mut stale = state.clone();
+            stale.screen[1] = thickness;
+            assert!(!stale.valid());
+            let mut other = state.clone();
+            other.monitors.insert("DP-2".into(), [thickness, 960.]);
+            assert!(!other.valid());
+        }
     }
 
     #[test]

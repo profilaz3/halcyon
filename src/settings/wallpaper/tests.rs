@@ -7,6 +7,31 @@ use cosmic::cosmic_theme::palette::Srgba;
 use std::fs;
 
 #[test]
+fn preview_backgrounds_recognize_distribution_paths_only() {
+    let roots = [PathBuf::from("/opt/share/backgrounds")];
+    assert!(pop_artwork(&BgEntry::fallback().source, &roots));
+    for path in [
+        "/opt/share/backgrounds/cosmic/round_moons_nasa.jpg",
+        "/opt/share/backgrounds/pop/kate-hazen-unleash-your-robot.png",
+        "/opt/share/backgrounds/Pop!_OS/mountains.jpg",
+        "/opt/share/backgrounds/System76-Honeycomb-by_Kate_Hazen_of_System76.png",
+        "/usr/share/backgrounds/cosmic",
+    ] {
+        assert!(pop_artwork(&BgSource::Path(path.into()), &roots), "{path}");
+    }
+    for path in [
+        "/home/me/Pictures/cosmic/round_moons_nasa.jpg",
+        "/home/me/.local/share/backgrounds/System76-Honeycomb.png",
+        "/usr/share/backgrounds/halcyon/eclipse.jpg",
+        "/opt/share/backgrounds/cosmic-garden/beach.jpg",
+        "/opt/share/backgrounds/other/forest.jpg",
+    ] {
+        assert!(!pop_artwork(&BgSource::Path(path.into()), &roots), "{path}");
+    }
+    assert!(!pop_artwork(&BgSource::Color(blue()), &roots));
+}
+
+#[test]
 fn ux_native_wallpaper_and_effect_apply_and_undo_are_one_change() {
     let fixture = seeded("ux-effect-transaction");
     let store = fixture

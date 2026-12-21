@@ -585,6 +585,11 @@ impl Preferences {
 
     /// Includes frame padding, the heading, each quote row and optional metadata.
     pub fn quote_height(&self) -> f32 {
+        self.compact_quote_height() + 8. * self.symbols.len().max(1) as f32
+    }
+
+    /// Existing short watchlists still have room for all their prices.
+    pub fn compact_quote_height(&self) -> f32 {
         90. + 24. * self.symbols.len().saturating_sub(1) as f32
             + 20. * f32::from(self.show_date)
             + 20. * f32::from(self.show_details)

@@ -120,3 +120,27 @@ impl Drop for Temp {
         let _ = std::fs::remove_dir_all(&self.0);
     }
 }
+
+#[test]
+fn attached_card_meets_the_actual_bar_for_legacy_and_theme_padding() {
+    use crate::desktop::store::tests::Fixture;
+    let fixture = Fixture::new("activity-card-geometry");
+    let store = fixture.store();
+    let namespace = "com.system76.CosmicPanel.Panel";
+    fixture.user(namespace, "padding", "10");
+    fixture.user(namespace, "border_radius", "16");
+    fixture.user(namespace, "expand_to_edges", "true");
+    fixture.user(namespace, "anchor_gap", "false");
+    let frame = || Frame::from_store(Some(&store), 56, true);
+    assert_eq!((frame().bar(), frame().radius), (76., 16.));
+    fixture.system(namespace, "padding_override", "None");
+    fixture.system(namespace, "border_radius_override", "None");
+    assert_eq!((frame().bar(), frame().radius), (56., 0.));
+    fixture.user(namespace, "padding_override", "Some(3)");
+    fixture.user(namespace, "border_radius_override", "Some(9)");
+    let before = fixture.tree();
+    assert_eq!((frame().bar(), frame().radius), (62., 9.));
+    let islands = Frame::from_store(Some(&store), 56, false);
+    assert_eq!((islands.bar(), islands.radius), (76., 16.));
+    assert_eq!(fixture.tree(), before);
+}

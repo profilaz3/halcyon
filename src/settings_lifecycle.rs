@@ -75,27 +75,43 @@ pub fn independent_scope() -> io::Result<Option<ExitStatus>> {
         .map(Some)
 }
 
-/// The installed program behind this one. An update replaces the file, and
-/// Linux then names the running copy “<path> (deleted)”.
-fn installed(executable: &Path) -> std::path::PathBuf {
-    let text = executable.to_string_lossy();
-    let path = Path::new(text.strip_suffix(" (deleted)").unwrap_or(&text));
-    if path.is_file() {
-        path.to_path_buf()
-    } else {
-        "halcyon".into()
+// An exec keeps its PID. Another Settings launched by a descendant must
+// ignore this hint, even if it inherited a copy of the environment.
+const REOPEN: &str = "HALCYON_SETTINGS_REOPEN";
+
+#[derive(Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct RestartView {
+    pub size: [u32; 2],
+    pub maximized: bool,
+    pub scroll: u32,
+}
+
+impl RestartView {
+    fn decode(raw: &str) -> Option<Self> {
+        let (owner, view) = serde_json::from_str::<(u32, Self)>(raw).ok()?;
+        (owner == std::process::id()).then_some(view)
+    }
+
+    pub fn for_current_process() -> Option<Self> {
+        Self::decode(&std::env::var(REOPEN).ok()?)
     }
 }
 
-/// Replaces this process with Settings from the installed program, opened on
-/// `page`. It only returns when that fails.
-pub fn restart(page: &str) -> io::Error {
+/// Exec from the open window. On failure the same process still owns its
+/// lock, its editors and its Wayland connection. Never search PATH for an
+/// unrelated copy when an update goes away during the handoff.
+pub fn restart(new: &crate::upgrade::Program, page: &str, view: RestartView) -> io::Error {
     use std::os::unix::process::CommandExt;
-    let executable = match std::env::current_exe() {
-        Ok(executable) => installed(&executable),
-        Err(_) => "halcyon".into(),
+    if !new.is_installed_replacement() {
+        return io::Error::other("The installed program changed during restart.");
+    }
+    let Ok(hint) = serde_json::to_string(&(std::process::id(), view)) else {
+        return io::Error::other("Could not prepare the Settings window.");
     };
-    Command::new(executable).args(["--settings", page]).exec()
+    Command::new(&new.path)
+        .args(["--settings", page])
+        .env(REOPEN, hint)
+        .exec()
 }
 
 fn lock_file(path: &Path) -> io::Result<File> {
@@ -220,19 +236,31 @@ mod tests {
     }
 
     #[test]
-    fn restart_runs_the_installed_program() {
+    fn reopening_a_window_never_affects_another_process() {
+        let view = RestartView {
+            size: [1080, 720],
+            maximized: true,
+            scroll: 302,
+        };
+        let encode = |owner| serde_json::to_string(&(owner, &view)).unwrap();
+        assert_eq!(RestartView::decode(&encode(0)), None);
+        assert_eq!(RestartView::decode("invalid"), None);
+        assert_eq!(RestartView::decode(&encode(std::process::id())), Some(view));
+    }
+
+    #[test]
+    fn restart_rejects_an_unrelated_executable_without_leaving_the_owner() {
         let fixture = Fixture::new();
+        let owner = prepare(&fixture.config(), b"{}").unwrap().unwrap();
         let program = fixture.0.join("halcyon");
-        fs::write(&program, "").unwrap();
-        // An update replaced the file under the running copy.
-        let replaced = fixture.0.join("halcyon (deleted)");
-        assert_eq!(installed(&replaced), program);
-        assert_eq!(installed(&program), program);
-        // Gone altogether: the one on PATH.
+        fs::write(&program, b"unrelated").unwrap();
+        let other = crate::upgrade::Program::at(&program).unwrap();
         assert_eq!(
-            installed(&fixture.0.join("missing (deleted)")),
-            Path::new("halcyon")
+            restart(&other, "home", RestartView::default()).kind(),
+            io::ErrorKind::Other
         );
+        assert!(!try_lock(&lock_file(&fixture.0.join("settings.lock")).unwrap()).unwrap());
+        drop(owner);
     }
 
     #[test]

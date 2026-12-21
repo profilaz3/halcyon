@@ -1,8 +1,8 @@
 use super::config_writes::{Failure, AfterWrite};
 use super::*;
+use crate::keyed_column::keyed_column;
 use cosmic::Application;
 use cosmic::iced::mouse;
-use cosmic::iced::widget::keyed_column;
 use drawer::{DrawerItem, DrawerKey};
 
 /// How long the edge menu shows a confirmation such as "Clock hidden".
@@ -29,6 +29,9 @@ impl Cards {
     }
 
     pub(super) fn set_widget_visible(&mut self, widget: Widget, visible: bool) -> Task<Message> {
+        if !self.config.workspace_can_add(widget) {
+            return Task::none();
+        }
         let mut config = self.config.clone();
         self.save_config_later(
             "Widget visibility",
@@ -113,7 +116,12 @@ impl Cards {
                     items
                         .iter()
                         .enumerate()
-                        .filter(|(_, item)| item.focusable())
+                        .filter(|(_, item)| {
+                            item.focusable()
+                                && item
+                                    .as_widget()
+                                    .is_none_or(|w| self.config.workspace_can_add(w))
+                        })
                         .map(|(index, _)| DrawerItem::Entry(index)),
                 )
                 .chain([DrawerItem::Customize])
@@ -125,6 +133,7 @@ impl Cards {
                     .ordered_right_cards()
                     .into_iter()
                     .chain(ELSEWHERE)
+                    .filter(|w| self.config.workspace_can_add(*w))
                     .map(DrawerItem::Widget),
             )
             .chain([
@@ -169,14 +178,15 @@ impl Cards {
         if key == DrawerKey::Close {
             return self.update(Message::HideControls);
         }
-        if self.notice.is_some() {
+        let recovery = self.paused_layout.as_ref().is_some_and(|e| e.exit_failed);
+        if recovery || self.notice.is_some() {
             return match key {
-                DrawerKey::Activate => self.update(Message::NoticeRetry),
+                DrawerKey::Next | DrawerKey::Previous => {
+                    Self::step_controls("edge-recovery-controls".into(), key == DrawerKey::Previous)
+                }
+                DrawerKey::Activate if !recovery => self.update(Message::NoticeRetry),
                 _ => Task::none(),
             };
-        }
-        if self.arrange_recovery_view().is_some() {
-            return Task::none();
         }
         let items = self.drawer_items();
         let index = index.min(items.len() - 1);
@@ -193,7 +203,7 @@ impl Cards {
                     DrawerItem::Widget(widget) => self.update(Message::ToggleWidget(widget)),
                     DrawerItem::Arrange => {
                         self.sidebar.hide();
-                        self.update(Message::Arrange)
+                        self.update(self.rail_arrange_action())
                     }
                     DrawerItem::Settings => {
                         self.sidebar.hide();
@@ -244,10 +254,33 @@ impl Cards {
             }
             DrawerKey::Close => {}
         }
+        if matches!(key, DrawerKey::Next | DrawerKey::Previous)
+            && let Some(DrawerItem::Widget(widget)) = self.drawer_focus()
+            && let Some(i) = ELSEWHERE.iter().position(|&w| w == widget)
+        {
+            // Keep keyboard focus in view as the widget catalog grows.
+            return cosmic::iced::widget::scrollable::snap_to(
+                cosmic::widget::Id::new("edge-other-widgets"),
+                cosmic::iced::widget::scrollable::RelativeOffset {
+                    x: None,
+                    y: Some(i as f32 / (ELSEWHERE.len() - 1) as f32),
+                },
+            );
+        }
         Task::none()
     }
+
+    fn rail_arrange_action(&self) -> Message {
+        if self.workspace_widgets_off() {
+            Message::SettingsPage("desktop-workspaces")
+        } else {
+            Message::Arrange
+        }
+    }
+
     fn rail_draggable(&self, widget: Widget) -> bool {
-        self.config.widgets_visible
+        self.config.workspace_scope().is_none()
+            && self.config.widgets_visible
             && !self.custom_layout()
             && !(self.config.glance.enabled
                 && matches!(widget, Widget::Clock | Widget::Weather | Widget::Calendar))
@@ -260,17 +293,12 @@ impl Cards {
                 self.provider_visible(widget)
             }
         };
+        let monitor = self.monitor_demand();
         [
             (self.provider_visible(Widget::Clock)).then_some(self.next_clock),
             (visible(Widget::Calendar)).then_some(self.next_calendar_view),
-            (visible(Widget::Devbox)
-                && self.config.devbox_sampling().needs_sample()
-                && !self.metrics_fetching)
-                .then_some(self.next_metrics),
-            (visible(Widget::Devbox)
-                && self.config.devbox_sampling().services
-                && !self.service_fetching)
-                .then_some(self.next_service),
+            (monitor.readings && !self.metrics_fetching).then_some(self.next_metrics),
+            (monitor.services && !self.service_fetching).then_some(self.next_service),
             self.provider_visible(Widget::Weather)
                 .then(|| self.weather_hub.deadline())
                 .flatten(),
@@ -369,12 +397,41 @@ impl Cards {
         cfg.sidebar_slide = false;
     }
     pub(super) fn apply_config(&mut self, mut cfg: Config) -> Task<Message> {
+        cfg.wallpaper_lighting = self.config.wallpaper_lighting;
+        if !cfg.workspace_identities.enabled {
+            self.workspace_frame = Default::default();
+        }
+        let scope = self.wanted_workspace(&cfg);
+        if cfg.workspace_scope() != scope {
+            cfg = cfg.for_workspace(scope);
+        }
         if !cfg.project_resume_enabled { self.resume_picker = None; }
         if !self.system_animations {
             Self::still(&mut cfg);
         }
         let mut tasks = Vec::new();
+        if !cfg.activity_island.shelf {
+            tasks.push(self.close_floating_shelf());
+        }
         let now = Instant::now();
+        if self.config.workspace_scope() != cfg.workspace_scope() {
+            tasks.push(self.close_widget_menu());
+            tasks.push(self.clear_pin_highlight());
+            // A menu gesture or a brief visibility Undo belongs to the
+            // layout it started in. Do not carry it to another identity.
+            if let Some(drag) = self.sidebar.drag.take() {
+                cfg.widget_order = drag.original_order.iter().map(|w| w.key().into()).collect();
+            }
+            if self
+                .notice
+                .as_ref()
+                .is_some_and(|n| matches!(n.retry, Some(Message::SetWidgetVisible(..))))
+            {
+                self.notice = None;
+            }
+            self.sidebar.focus = self.sidebar.focus.map(|_| 0);
+            self.edge.tip = None;
+        }
         if self.sidebar.drag.is_some() {
             cfg.widget_order = self.config.widget_order.clone();
         }
@@ -423,6 +480,16 @@ impl Cards {
                     | Widget::Folder
                     | Widget::Markets
                     | Widget::Tiles
+                    | Widget::Mixer
+                    | Widget::Storage
+                    | Widget::Github
+                    | Widget::Network
+                    | Widget::Clipboard
+                    | Widget::Countdown
+                    | Widget::Habits
+                    | Widget::Briefing
+                    | Widget::QuickLaunch
+                    | Widget::Scratchpad
                     | Widget::Messages => {}
                 }
             }
@@ -517,43 +584,36 @@ impl Cards {
             // Keep custom surfaces and the Settings miniature in sync as well.
             tasks.push(self.sync_widget_surfaces());
         }
-        if self.provider_visible(Widget::Devbox) {
-            if self.config.devbox_sampling().needs_sample()
-                && !self.metrics_fetching
-                && now >= self.next_metrics
-            {
-                self.metrics_fetching = true;
-                self.next_metrics = now + self.config.refresh_intervals.duration(Widget::Devbox);
-                let mut sampler = std::mem::take(&mut self.sampler);
-                let previous = self.metrics.clone();
-                let preferences = self.config.devbox_sampling().into_owned();
-                tasks.push(cosmic::task::future(async move {
-                    Message::Metrics(
-                        tokio::task::spawn_blocking(move || {
-                            let metrics = sampler.sample(&previous, &preferences);
-                            (sampler, metrics)
-                        })
-                        .await
-                        .map_err(|e| e.to_string()),
-                    )
-                }));
-            }
-            if self.config.devbox_sampling().services
-                && !self.service_fetching
-                && now >= self.next_service
-            {
-                self.service_fetching = true;
-                self.next_service = now
-                    + self
-                        .config
-                        .refresh_intervals
-                        .duration(Widget::Devbox)
-                        .max(Duration::from_secs(15));
-                let watched = self.config.devbox.watched.clone();
-                tasks.push(cosmic::task::future(async move {
-                    Message::Service(data::watched_states(watched).await)
-                }));
-            }
+        let monitor = self.monitor_demand();
+        if monitor.readings && !self.metrics_fetching && now >= self.next_metrics {
+            self.metrics_fetching = true;
+            self.next_metrics = now + self.config.refresh_intervals.duration(Widget::Devbox);
+            let mut sampler = std::mem::take(&mut self.sampler);
+            let previous = self.metrics.clone();
+            let preferences = self.config.devbox_sampling().into_owned();
+            tasks.push(cosmic::task::future(async move {
+                Message::Metrics(
+                    tokio::task::spawn_blocking(move || {
+                        let metrics = sampler.sample(&previous, &preferences);
+                        (sampler, metrics)
+                    })
+                    .await
+                    .map_err(|e| e.to_string()),
+                )
+            }));
+        }
+        if monitor.services && !self.service_fetching && now >= self.next_service {
+            self.service_fetching = true;
+            self.next_service = now
+                + self
+                    .config
+                    .refresh_intervals
+                    .duration(Widget::Devbox)
+                    .max(Duration::from_secs(15));
+            let watched = self.config.devbox.watched.clone();
+            tasks.push(cosmic::task::future(async move {
+                Message::Service(data::watched_states(watched).await)
+            }));
         }
         tasks.extend(self.refresh_weather(now));
         if self.provider_visible(Widget::Projects)
@@ -601,6 +661,10 @@ impl Cards {
     /// What a command written by Settings or the command line asks for.
     pub(super) fn command(value: &serde_json::Value) -> Option<Message> {
         match value["action"].as_str()? {
+            "arrange-workspace" => {
+                let scope = serde_json::from_value(value["workspace"].clone()).ok()?;
+                Some(Message::ArrangeIdentity(scope))
+            }
             "arrange" => {
                 let display = value["display"]
                     .as_str()
@@ -685,8 +749,8 @@ impl Cards {
         let p = self.config.surface_palette();
         // While every widget is hidden the switch shows the saved choice,
         // dimmed, and waits: "Show widgets" above brings them back.
-        let held = !self.config.widgets_visible;
-        let selected = if held {
+        let held = !self.config.widgets_visible || !self.config.workspace_can_add(widget);
+        let selected = if !self.config.widgets_visible {
             self.config.widget_selected(widget)
         } else if widget.is_tool() {
             self.config.widget_visible(widget)
@@ -791,11 +855,8 @@ impl Cards {
         if !self.sidebar.visible && self.sidebar.progress == 0. {
             return text::body("").into();
         }
-        if let Some(recovery) = self.arrange_recovery_view() {
-            return recovery;
-        }
-        if let Some(notice) = self.notice_view() {
-            return notice;
+        if let Some(content) = self.arrange_recovery_view().or_else(|| self.notice_view()) {
+            return container(content).id("edge-recovery-controls").into();
         }
         if let Some(items) = self.menu_items() {
             return if self.compact() {
@@ -813,13 +874,12 @@ impl Cards {
         };
         let right = self.config.ordered_right_cards();
         let count = right.len();
-        let rows = keyed_column(right.into_iter().enumerate().map(|(index, widget)| {
-            (
-                widget,
-                self.rail_button(widget, true, corners(index, count)),
-            )
-        }))
-        .spacing(drawer::ROW_STEP - drawer::ROW_HEIGHT);
+        let rows = keyed_column(
+            right.into_iter().enumerate().map(|(index, widget)| {
+                (widget, self.rail_button(widget, true, corners(index, count)))
+            }),
+            drawer::ROW_STEP - drawer::ROW_HEIGHT,
+        );
         let elsewhere = ELSEWHERE;
         let others = column::with_children(
             elsewhere
@@ -850,17 +910,13 @@ impl Cards {
         let header = container(
             column::with_children(vec![
                 // The same title as a customized menu and its Settings page.
-                label("Edge menu", 15., p.foreground),
+                label(self.edge_menu_title(), 15., p.foreground),
                 label(
-                    if hidden {
-                        "Widgets are hidden"
+                    self.edge_menu_hint(if self.sidebar.focus.is_some() {
+                        "Shift+Enter for widget controls"
                     } else {
-                        if self.sidebar.focus.is_some() {
-                            "Shift+Enter for widget controls"
-                        } else {
-                            "Show or hide each widget"
-                        }
-                    },
+                        "Show or hide each widget"
+                    }),
                     12.,
                     p.muted,
                 ),
@@ -907,9 +963,13 @@ impl Cards {
         let settings = row::with_children(vec![
             action(
                 "view-grid-symbolic",
-                "Arrange",
+                if self.workspace_widgets_off() {
+                    "Layouts"
+                } else {
+                    "Arrange"
+                },
                 DrawerItem::Arrange,
-                Message::Arrange,
+                self.rail_arrange_action(),
             )
             .into(),
             action(
@@ -931,11 +991,15 @@ impl Cards {
                 top.into_iter().chain([
                     heading("Right column"),
                     gap(drawer::LABEL_GAP),
-                    rows.into(),
+                    rows,
                     gap(6.),
                     container(label(
                         if hidden {
                             "Switches show what comes back"
+                        } else if self.workspace_widgets_off() {
+                            "Choose Layouts to show widgets here."
+                        } else if self.config.workspace_scope().is_some() {
+                            "Arrange changes only this workspace."
                         } else if self.custom_layout() {
                             "Your own layout. Use Arrange below to move widgets."
                         } else {
@@ -949,7 +1013,10 @@ impl Cards {
                     gap(14.),
                     heading("Other widgets"),
                     gap(drawer::LABEL_GAP),
-                    others.into(),
+                    scrollable(others)
+                        .id(cosmic::widget::Id::new("edge-other-widgets"))
+                        .height(Length::Fill)
+                        .into(),
                     gap(12.),
                     settings.into(),
                     gap(8.),
@@ -1098,17 +1165,18 @@ impl Cards {
         if widgets.is_empty() {
             return text::body("").into();
         }
-        let cards = keyed_column(widgets.into_iter().map(|widget| {
-            let view = match widget {
-                Widget::Projects => self.projects_card(),
-                Widget::Devbox => self.devbox(),
-                Widget::Weather => self.weather_card(),
-                _ => unreachable!("Calendar and Clock live on the left; tools float"),
-            };
-            (widget, self.with_menu(widget, view))
-        }))
-        .spacing(drawer::CARD_GAP)
-        .width(Length::Fill);
+        let cards = keyed_column(
+            widgets.into_iter().map(|widget| {
+                let view = match widget {
+                    Widget::Projects => self.projects_card(),
+                    Widget::Devbox => self.devbox(),
+                    Widget::Weather => self.weather_card(),
+                    _ => unreachable!("Calendar and Clock live on the left; tools float"),
+                };
+                (widget, self.with_menu(widget, view))
+            }),
+            drawer::CARD_GAP,
+        );
         container(cards)
             .padding(crate::widget_style::shadow_margin(&self.config))
             .height(Length::Fill)

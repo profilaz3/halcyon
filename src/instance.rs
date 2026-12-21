@@ -29,7 +29,9 @@ pub fn usage() -> String {
 Usage:
   halcyon                    Show the desktop widgets. Only one copy runs at a time.
   halcyon --settings [PAGE]  Open Settings, on PAGE if given (for example clock)
-  halcyon --toggle TARGET    Open or close the edge menu, or show or hide a widget
+  halcyon --toggle TARGET    Toggle a widget, the edge menu or screen sharing mode
+  halcyon --screen-sharing on|off|status
+                             Hide private Halcyon details during screen sharing
   halcyon --looks            List the Looks you can switch to
   halcyon --look NAME        Switch to a Look, by its name or id
   halcyon --styles           List the styles you can apply
@@ -39,6 +41,7 @@ Usage:
   halcyon --version          Show the version
 
 TARGET is one of:
+    screen-sharing    Hide or restore private Halcyon details
     peek      Peek at your selected widgets over the current app
     drawer    The edge menu (use Tab, Enter, Alt+Up or Alt+Down, and Esc)
 {widgets}
@@ -238,10 +241,14 @@ pub fn early_command(command: Option<&str>, argument: Option<&str>) -> Option<i3
                 }
             }
         }
+        "--screen-sharing" => Some(crate::screen_sharing::command(argument)),
+        "--toggle" if argument == Some("screen-sharing") => {
+            Some(crate::screen_sharing::command(Some("toggle")))
+        }
         "--toggle" => {
             let Some(toggle) = argument.and_then(Toggle::parse) else {
                 eprintln!(
-                    "Choose what to toggle: drawer, or a widget such as clock or notes.\nSee: halcyon --help"
+                    "Choose screen-sharing, peek, drawer or a widget such as clock.\nSee: halcyon --help"
                 );
                 return Some(2);
             };

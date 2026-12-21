@@ -10,7 +10,7 @@ impl Settings {
         column::with_children(vec![
             heading(
                 "Arrange widgets",
-                "Drag a widget to move it. Click one to see its size and place.",
+                "Drop a widget onto another to stack them. Select a widget to move or resize it.",
             ),
             self.canvas_body(),
         ])
@@ -22,12 +22,12 @@ impl Settings {
     fn canvas_objects(&self) -> Vec<Element<'_, Message>> {
         let mut objects: Vec<Element<'_, Message>> = Widget::ALL
             .into_iter()
-            .filter(|w| self.config.widget_visible(*w))
+            .filter(|w| self.config.widget_visible(*w) && self.placement.stack_front(*w) == *w)
             .map(|w| {
                 button::custom(
                     row::with_children(vec![
                         icon::from_name(w.icon()).size(16).icon().into(),
-                        text::body(w.title()).into(),
+                        text::body(self.placement.slot_title(w)).into(),
                     ])
                     .spacing(10)
                     .align_y(Alignment::Center),

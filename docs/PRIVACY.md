@@ -18,10 +18,14 @@ upgrade are not reconstructed, so historical counts remain incomplete.
 
 ## Your reporting choice
 
-**Share usage data** is checked by default in first-run setup and appears under
-App settings → Privacy. Uncheck it to stop new daily activity and country
-requests. The choice is saved independently of themes, portable setups and Undo,
-and survives restarts and upgrades. Running setup again preserves it.
+**Help improve Halcyon** is on by default in first-run setup and under
+**App settings → Privacy**. The description reads **Share usage data**.
+Select the information button beside the switch to see what a report contains.
+Older versions call the switch **Share usage data**.
+
+Turn the switch off to stop new daily activity and country requests. Halcyon
+saves your choice immediately and keeps it through restarts, upgrades, setup,
+theme changes, portable setups and Undo.
 
 Turning reporting off **still sends one minimal preference update**: a random
 installation token, whether reporting is enabled, the UTC action time and a
@@ -88,7 +92,7 @@ These are read from local settings files only, once per daily report. They are
 switch positions. Weather locations, calendar or player names, custom theme or
 font names, automation rules, display names, widget positions and widget
 contents are never included. The feature snapshot is covered by the same
-**Share usage data** choice and is absent from preference/opt-out messages.
+**Help improve Halcyon** choice and is absent from preference/opt-out messages.
 
 ### Schema 7: use, problems, setup and system
 
@@ -152,7 +156,7 @@ For example:
 ```
 
 The counts are kept in `~/.local/state/halcyon/usage-counts.json` until they
-are sent. Any Halcyon process adds to it, and only while **Share usage data** is
+are sent. Any Halcyon process adds to it, and only while **Help improve Halcyon** is
 on: nothing is counted while it is off, and turning it off deletes the file.
 Once the collector accepts a report, the counts it carried are subtracted, so
 each one is sent once. A failed report keeps them for the next try. The
@@ -323,6 +327,28 @@ The [client](../src/usage.rs), [collector and public statistics](../scripts/usag
 open source. Questions can go to the [issue tracker](https://github.com/profilaz3/halcyon/issues).
 Do not post installation tokens, credentials or private widget contents there.
 
+## Screen sharing mode
+
+[Screen sharing mode](WIDGETS.md#screen-sharing-mode) is manual and
+applies to Halcyon. It doesn't detect recordings, start a stream, mute a
+microphone, enable Do Not Disturb or change what other apps can display.
+Restart any older Halcyon windows left open during an upgrade. Check the
+screen before sharing it with others. Other apps, the
+desktop background, system dialogs, notifications and third-party panel
+applets may still show private information.
+
+An empty file at `$XDG_RUNTIME_DIR/halcyon/screen-sharing` records that
+the mode is on. Halcyon checks it at launch and watches it while running.
+The mode survives an app restart in the same session. Ending it removes
+the file. It isn't part of a saved Look or widget layout.
+
+Halcyon hides its private surfaces and pauses Clipboard collection.
+Previously collected items remain in memory and a new listener skips
+the selection already present when it resumes. The system clipboard
+remains usable. The magnifying dock stops requesting window thumbnails
+and shows numbered entries. Existing background tasks, timers, data
+connections and usage-reporting preferences continue as configured.
+
 ## Support reports
 
 **App settings → Help → Preview report** shows a local snapshot regardless of
@@ -399,6 +425,75 @@ The preview tells you which will happen. You decide whether to post the issue.
 - **Projects, notes and settings:** remain local; activity reports do not include
   their contents.
 
+### Personal widgets
+
+The ten [V1 widgets](WIDGETS.md) are off by default. Gallery previews use
+sample data. Editors can show the draft Countdown, Quick Launch shortcuts
+and Habits. The app leaves their names and individual Settings visits out
+of usage reports. A shared look can carry visibility, placement, size and
+stack membership. It cannot carry permission to collect copies, repository
+choices, widget contents or workspace assignments.
+
+- **Clipboard** needs both a visible desktop widget and **Remember new
+  copies**. It keeps up to ten recent text items, links or PNG images in
+  memory. Entries are limited to 16 KiB of text or a 2 MiB PNG. It skips
+  the selection already present at startup or resume,
+  mouse selections and copies marked sensitive. **Unmarked passwords can
+  still be captured.** Pause before copying sensitive information. Locking
+  the session or using a fullscreen app pauses collection and hides the
+  list. Clearing, hiding or closing the widget erases its history. An app
+  that already received a copy may still have it. Previews start hidden.
+- **GitHub** sends the selected repository name to GitHub while the card
+  is visible. Public mode requests open pull requests, the latest workflow
+  and, if the graph is on, recent commits. With **Use GitHub CLI** enabled,
+  the local `gh` program handles authentication and the graph requests your
+  contribution calendar. Halcyon stores the repository selection locally.
+  It keeps responses in memory and never asks for a token.
+- **Network** reads local interface counters. **Test router** sends one
+  ping to the active IPv4 gateway. Rates and measured daily totals stay
+  in memory. **Audio mixer** reads device and stream controls from the
+  local audio server. It does not record microphone audio.
+- **Storage** reads disk capacity. **Scan Home** reads folder entries and
+  file sizes on request. It skips symlinks and other mounts. **Countdown**
+  keeps the event in local settings. **Habits** keeps names there and
+  stores daily checkmarks separately in an owner-only file.
+- **Daily Briefing** reuses weather, calendar and countdown sources. It
+  follows your calendar privacy setting.
+- **Quick Launch** keeps app identifiers, paths and links in your local
+  settings. Opening a link hands it to the default browser.
+- **Scratchpad** reads only what you type, drop or choose to paste. It
+  holds up to ten entries in memory. Disabling the widget or exiting
+  Halcyon clears the entries. Clicking an entry copies it to the system
+  clipboard, where another clipboard manager may retain it.
+
+### Widget builder
+
+**Design with AI** is optional. An installed CLI can use a paid service
+and send requests to its configured provider. Halcyon builds a prompt from
+the chosen type, allowed parts, current layout and your instructions.
+It leaves out live readings, account details, existing captions and notes.
+Anything you type into the request is included. Avoid putting secrets in
+it. You can copy the prompt yourself and inspect it before sending.
+
+Direct drafting starts only on request. Halcyon passes the prompt to the
+selected installed assistant and accepts only a validated native design.
+Direct mode skips custom configuration. If you depend on a specific
+provider or local model, use **Copy prompt** in your chosen environment.
+Halcyon never runs returned code. It keeps prompts and replies out of its
+logs and usage reports. The assistant and its provider have their own
+retention settings.
+
+### Activity island files and media
+
+The optional Screenshots source watches for new local pictures in
+Pictures/Screenshots. File tools act only on the selected Shelf reference.
+Edited pictures use new files. Sharing requires a destination you choose.
+Meeting notes go into Notes locally.
+
+Choosing Lyrics reads the matching local LRC file. The panel receives the
+current and next lines. Halcyon does not send a track name to a lyrics
+service.
+
 ## Scene model
 
 “Let the scene cover the clock” on your own pictures needs a scene model. It
@@ -429,5 +524,6 @@ enrollment is unavailable until the source and bootstrap assets are verified.
 Spectrum and circular Music visualizers are optional and off by default. When
 enabled, Halcyon reads the default output monitor locally while the selected media
 player is playing. This includes other sound on that output. It does not select
-the microphone, save audio, or transmit samples. Capture stops when Music is hidden,
-playback stops, Arrange is open, or Reduce motion is enabled.
+the microphone, save audio, or transmit samples. The expanded Island player
+shares that monitor with the desktop visualizer. Capture stops when neither
+shows levels, playback stops, Arrange opens or Reduce motion is enabled.

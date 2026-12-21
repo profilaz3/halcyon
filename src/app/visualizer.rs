@@ -2,13 +2,20 @@ use super::*;
 use crate::tools::visualizer::{self, Circle};
 use cosmic::iced::platform_specific::shell::commands::layer_surface::destroy_layer_surface;
 impl Cards {
-    pub(super) fn visualizer_demand(&self) -> bool {
+    // A compact Island needs player metadata even while no one can see a
+    // waveform. Advertise availability before the first request for bars.
+    pub(super) fn visualizer_available(&self) -> bool {
         self.music_demand()
             && self.config.material_motion
             && self.config.music.visualizer.active()
             && self
                 .current_player()
                 .is_some_and(|p| p.status == crate::tools::music::Playback::Playing)
+    }
+    pub(super) fn visualizer_demand(&self) -> bool {
+        self.visualizer_available()
+            && (self.provider_visible(Widget::Music)
+                || (self.activity.player_visible() && !self.activity.quiet))
     }
     pub(super) fn spectrum_view(&self) -> Element<'_, Message> {
         if !self.visualizer_demand() {
@@ -31,9 +38,11 @@ impl Cards {
         if !self.visualizer_demand() {
             self.tools.audio_bins = [0.; visualizer::BINS];
         }
-        let visible = self.output_known
+        let visible = !self.sharing.enabled
+            && self.output_known
             && self.selected_output.is_some()
             && self.visualizer_demand()
+            && self.provider_visible(Widget::Music)
             && self.config.music.visualizer.spectrum
             && self.config.music.visualizer.opacity > 0;
         let key = visible.then(|| {
@@ -106,6 +115,10 @@ mod tests {
         app.config.material_motion = true;
         app.config.music.enabled = false;
         assert!(!app.visualizer_demand());
+        app.activity.clients = 1;
+        app.activity.quiet = false;
+        assert!(app.visualizer_available());
+        assert!(!app.visualizer_demand(), "an idle panel needs only metadata");
         app.config.music.enabled = true;
         app.layout_editor.active = true;
         assert!(!app.visualizer_demand());

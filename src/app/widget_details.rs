@@ -8,7 +8,7 @@ pub(super) fn summary_line(
     color: Color,
 ) -> Element<'static, Message> {
     text::body(value.into())
-        .font(crate::widget_style::font())
+        .font(crate::widget_style::label_font(size))
         .size(size)
         .class(cosmic::theme::Text::Color(color))
         .wrapping(cosmic::iced::advanced::text::Wrapping::None)
@@ -25,19 +25,11 @@ impl Cards {
         key: cosmic::iced::keyboard::Key,
         shift: bool,
     ) -> Task<Message> {
-        use cosmic::iced::advanced::widget::operation::{focusable, scoped};
         use cosmic::iced::keyboard::{Key, key::Named};
         match key {
             Key::Named(Named::Escape) if self.calendar_details.take().is_some() => Task::none(),
             Key::Named(Named::Escape) => self.update(Message::CloseReading),
-            Key::Named(Named::Tab) if shift => cosmic::iced::runtime::task::widget(scoped(
-                "reading-controls".into(),
-                focusable::focus_previous(),
-            )),
-            Key::Named(Named::Tab) => cosmic::iced::runtime::task::widget(scoped(
-                "reading-controls".into(),
-                focusable::focus_next(),
-            )),
+            Key::Named(Named::Tab) => Self::step_controls("reading-controls".into(), shift),
             _ => Task::none(),
         }
     }
@@ -491,15 +483,17 @@ impl Cards {
             ));
             here.push(
                 row::with_children(vec![
-                    cosmic::widget::icon::from_name(if entry.directory {
-                        "folder-symbolic"
-                    } else {
-                        "text-x-generic-symbolic"
-                    })
-                    .size(18)
-                    .into(),
+                    crate::tools::cards::ink_icon(
+                        if entry.directory {
+                            "folder-symbolic"
+                        } else {
+                            "text-x-generic-symbolic"
+                        },
+                        18,
+                        if entry.directory { p.accent } else { p.muted },
+                    ),
                     column::with_children(vec![
-                        label(name, 14., p.foreground),
+                        crate::tools::cards::file_name(name, 14., p.foreground),
                         label(detail, 11., p.muted),
                     ])
                     .spacing(1)
@@ -539,7 +533,7 @@ impl Cards {
         days: &[NaiveDate],
         height: f32,
         p: Palette,
-    ) -> Element<'_, Message> {
+    ) -> Element<'static, Message> {
         let today = Local::now().date_naive();
         let mut entries = Vec::new();
         for &day in days {

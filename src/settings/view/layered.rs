@@ -6,7 +6,9 @@
 //! over the pinned header and the sticky footer. Here the body is drawn
 //! first and every other child afterwards in a later layer, on an opaque
 //! window background, so the fixed parts cover anything that escapes.
-//! Layout, events, focus and overlays are those of a plain column.
+//! The illustrated setup card uses the same drawing order with two layers
+//! sharing one rectangle. Its foreground keeps the real buttons in the
+//! accessibility tree, which the pinned iced Stack currently discards.
 use super::Message;
 use cosmic::iced::advanced::widget::{Operation, Tree};
 use cosmic::iced::advanced::{
@@ -19,6 +21,7 @@ use cosmic::{Element, Renderer, Theme};
 pub(super) struct Layered<'a> {
     children: Vec<Element<'a, Message>>,
     body: usize,
+    illustration_height: Option<f32>,
 }
 
 /// `children` top to bottom; `body` is drawn first, the rest above it.
@@ -27,7 +30,24 @@ pub(super) fn layered<'a>(
     body: usize,
 ) -> Element<'a, Message> {
     assert!(body < children.len());
-    Element::new(Layered { children, body })
+    Element::new(Layered {
+        children,
+        body,
+        illustration_height: None,
+    })
+}
+
+/// The picture is decorative. All interaction belongs to the foreground.
+pub(super) fn illustrated<'a>(
+    picture: Element<'a, Message>,
+    foreground: Element<'a, Message>,
+    height: f32,
+) -> Element<'a, Message> {
+    Element::new(Layered {
+        children: vec![super::activate::quiet(picture), foreground],
+        body: 0,
+        illustration_height: Some(height),
+    })
 }
 
 /// The window background, fully opaque, for the parts drawn above the body.
@@ -54,7 +74,10 @@ impl Widget<Message, Theme, Renderer> for Layered<'_> {
     }
 
     fn size(&self) -> Size<Length> {
-        Size::new(Length::Fill, Length::Fill)
+        Size::new(
+            Length::Fill,
+            self.illustration_height.map_or(Length::Fill, Length::Fixed),
+        )
     }
 
     fn layout(
@@ -63,6 +86,17 @@ impl Widget<Message, Theme, Renderer> for Layered<'_> {
         renderer: &Renderer,
         limits: &layout::Limits,
     ) -> layout::Node {
+        if let Some(height) = self.illustration_height {
+            let size = limits.resolve(Length::Fill, Length::Fixed(height), Size::ZERO);
+            let bounds = layout::Limits::new(Size::ZERO, size);
+            let layers = self
+                .children
+                .iter_mut()
+                .zip(&mut tree.children)
+                .map(|(child, state)| child.as_widget_mut().layout(state, renderer, &bounds))
+                .collect();
+            return layout::Node::with_children(size, layers);
+        }
         layout::flex::resolve(
             layout::flex::Axis::Vertical,
             renderer,

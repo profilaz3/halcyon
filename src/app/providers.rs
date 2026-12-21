@@ -2,8 +2,17 @@
 use super::*;
 use crate::providers::weather::{Completion, Demand, Key, State};
 
+#[derive(Default)]
+pub(super) struct MonitorDemand {
+    pub(super) readings: bool,
+    pub(super) services: bool,
+}
+
 impl Cards {
     pub(super) fn provider_visible(&self, kind: Widget) -> bool {
+        if kind == Widget::Weather && self.provider_visible(Widget::Briefing) {
+            return true;
+        }
         if matches!(kind, Widget::Devbox | Widget::Projects)
             && self.reading_window.is_some_and(|(_, widget)| widget == kind)
         {
@@ -34,12 +43,38 @@ impl Cards {
         self.widget_output(owner).is_some()
     }
 
+    /// A covered stack page or sharing mask has no monitor to refresh.
+    /// Keep sampling if a graph needs uninterrupted history or another
+    /// visible window is showing these measurements.
+    pub(super) fn monitor_demand(&self) -> MonitorDemand {
+        let widget = Widget::Devbox;
+        if !self.provider_visible(widget) {
+            return MonitorDemand::default();
+        }
+        let visible = !self.sharing.enabled
+            && (self.page_visible(widget)
+                || self.reading_window.is_some_and(|(_, w)| w == widget)
+                || self
+                    .peek
+                    .as_ref()
+                    .is_some_and(|p| p.widgets.contains(&widget)));
+        let preferences = self.config.devbox_sampling();
+        MonitorDemand {
+            readings: if visible {
+                preferences.needs_sample()
+            } else {
+                history::MetricHistories::any_enabled(&preferences)
+            },
+            services: visible && preferences.services,
+        }
+    }
+
     /// Calendar also feeds the desktop rail's meeting indicator. Its saved
     /// visibility remains the demand boundary even when its own output is gone.
     pub(super) fn calendar_demand(&self) -> bool {
-        self.peek
-            .as_ref()
-            .is_some_and(|p| p.widgets.contains(&Widget::Calendar) || p.widgets.contains(&Widget::Glance))
+        self.peek.as_ref().is_some_and(|p| {
+            p.widgets.contains(&Widget::Calendar) || p.widgets.contains(&Widget::Glance)
+        }) || (self.config.briefing.show_agenda && self.provider_visible(Widget::Briefing))
             || self.config.data_visible(Widget::Calendar)
             || self.reading_window.is_some_and(|(_, widget)| matches!(widget, Widget::Calendar | Widget::Glance))
             || (self.activity.clients > 0 && self.config.activity_island.calendar)

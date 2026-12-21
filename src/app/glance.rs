@@ -461,6 +461,7 @@ impl Cards {
     }
     pub(super) fn seed_glance_position(&mut self) -> Option<Config> {
         if !self.output_known
+            || self.config.workspace_scope().is_some()
             || !self.config.glance.enabled
             || self.config.widget_positions.contains_key("glance")
         {
@@ -592,7 +593,7 @@ impl Cards {
         )
     }
 
-    fn glance_clock(&self) -> Element<'_, Message> {
+    fn glance_clock(&self) -> Element<'static, Message> {
         super::clock::Presentation::grouped(&self.config, self.glance_palette()).face(
             crate::widget_style::resolver::ClockReading::at(
                 self.clock_at.time(),
@@ -603,7 +604,7 @@ impl Cards {
             self.glance_clock_size(),
         )
     }
-    fn glance_weather(&self, block: bool) -> Element<'_, Message> {
+    fn glance_weather(&self, block: bool) -> Element<'static, Message> {
         let p = self.glance_palette();
         let compact = self.glance_compact();
         let dew_point = self.glance_dew_point();
@@ -746,7 +747,7 @@ impl Cards {
             .interaction(cosmic::iced::mouse::Interaction::Pointer)
             .into()
     }
-    fn glance_header(&self) -> Element<'_, Message> {
+    fn glance_header(&self) -> Element<'static, Message> {
         let p = self.glance_palette();
         let preferences = &self.config.glance;
         let compact = self.glance_compact();
@@ -858,7 +859,7 @@ impl Cards {
             .width(Length::Fill)
             .into()
     }
-    fn glance_event(&self, event: &CalendarEvent) -> Element<'_, Message> {
+    fn glance_event(&self, event: &CalendarEvent) -> Element<'static, Message> {
         let p = self.glance_palette();
         let state = event.meeting_state_at(Local::now(), self.config.meeting_notice_minutes);
         let highlighted = matches!(state, MeetingState::Soon(_) | MeetingState::Live);
@@ -962,7 +963,7 @@ impl Cards {
             }))
             .into()
     }
-    fn glance_agenda(&self) -> Element<'_, Message> {
+    fn glance_agenda(&self) -> Element<'static, Message> {
         let p = self.glance_palette();
         let today = Local::now().date_naive();
         let days = self.glance_days(today);
@@ -1018,7 +1019,7 @@ impl Cards {
             .width(Length::Fill)
             .into()
     }
-    fn glance_day_heading(&self, day: NaiveDate, today: NaiveDate) -> Element<'_, Message> {
+    fn glance_day_heading(&self, day: NaiveDate, today: NaiveDate) -> Element<'static, Message> {
         let p = self.glance_palette();
         let mut url = reqwest::Url::parse(&format!(
             "https://calendar.google.com/calendar/u/0/r/day/{}/{}/{}",
@@ -1042,7 +1043,7 @@ impl Cards {
                 } else {
                     "Tomorrow ↗"
                 },
-                10.,
+                12.,
                 p.accent,
             ))
             .on_press(Message::Open(url.into()))
@@ -1051,7 +1052,7 @@ impl Cards {
         } else {
             label(
                 if day == today { "Today" } else { "Tomorrow" },
-                10.,
+                12.,
                 p.accent,
             )
         };
@@ -1092,7 +1093,7 @@ impl Cards {
             .align_y(Alignment::Center)
             .into()
     }
-    pub(super) fn glance(&self) -> Element<'_, Message> {
+    pub(super) fn glance(&self) -> Element<'static, Message> {
         let _card = crate::widget_style::for_card(crate::drawer::Widget::Glance);
         let _style = crate::widget_style::scope(&self.config);
         let _fonts = crate::widget_style::fonts(
@@ -1222,54 +1223,20 @@ impl Cards {
         } else {
             24.
         };
-        let edge = crate::widget_style::edge(Palette {
+        let p = Palette {
             background: Color {
                 a: if panel { opacity } else { 0. },
                 ..p.background
             },
             ..p
-        });
-        let background = crate::widget_style::background(Color {
-            a: opacity,
-            ..p.background
-        });
-        let material_border = crate::widget_style::border(Color {
-            a: outline,
-            ..p.accent
-        });
+        };
         let content = container(column::with_children(vec![content]).width(Length::Fill))
             .padding(padding)
             .width(width)
             .height(height)
-            .class(cosmic::theme::Container::custom(move |_| {
-                cosmic::iced::widget::container::Style {
-                    text_color: Some(p.foreground),
-                    icon_color: Some(p.foreground),
-                    background: panel.then_some(background),
-                    border: Border {
-                        color: if panel {
-                            material_border
-                        } else {
-                            Color::TRANSPARENT
-                        },
-                        width: if panel { edge.0 } else { 0. },
-                        radius: radius.into(),
-                    },
-                    shadow: edge.1,
-                    ..Default::default()
-                }
-            }))
+            .class(crate::widget_style::card_class(p, radius, outline))
             .into();
-        crate::widget_style::surface(
-            content,
-            Palette {
-                background: Color {
-                    a: if panel { opacity } else { 0. },
-                    ..p.background
-                },
-                ..p
-            },
-        )
+        crate::widget_style::surface(content, p)
     }
 }
 
@@ -2010,10 +1977,9 @@ mod tests {
         cards.screen_size = [2560., 1440.];
         let clock_origin = cards.position_from(Widget::Clock, &cards.config.widget_positions);
         let original = cards.config.widget_positions.clone();
-        let _ = cards.update(Message::SurfaceResized(
-            cards.ids[5],
-            Size::new(2560., 1440.),
-        ));
+        for probe in cards.test_work_area([2560., 1440.]) {
+            let _ = cards.update(probe);
+        }
         // Geometry is authoritative only after the compositor identifies the
         // selected output. An early resize must not seed a saved placement.
         assert!(!cards.output_known);
@@ -2026,10 +1992,9 @@ mod tests {
             ))),
             wire.output(1),
         ));
-        let _ = cards.update(Message::SurfaceResized(
-            cards.ids[5],
-            Size::new(2560., 1440.),
-        ));
+        for probe in cards.test_work_area([2560., 1440.]) {
+            let _ = cards.update(probe);
+        }
         assert!(cards.output_known);
         let seeded = cards.config.widget_positions["glance"];
         let glance_origin = cards.glance_position(&cards.config.widget_positions);

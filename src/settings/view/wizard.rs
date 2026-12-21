@@ -5,6 +5,7 @@ mod first_impression;
 mod widget_pages;
 use crate::desktop::panels::{AutoHide, PanelDraft, PanelKind};
 use crate::desktop::profiles::Preset;
+use crate::settings::wizard::service::Change;
 use crate::settings::wizard::{Bars, Message as Step, Shape, Step as Screen, Wizard};
 use cosmic::widget::image::Handle;
 
@@ -166,38 +167,6 @@ fn quiet<'a>(label: &'static str, id: &'static str, message: Message) -> Element
         .into()
 }
 
-/// The selected look's mark: a check in a filled accent circle.
-fn picked<'a>(selected: bool) -> Element<'a, Message> {
-    if !selected {
-        return cosmic::iced::widget::space().width(18.).height(18.).into();
-    }
-    container(
-        icon::from_name("object-select-symbolic")
-            .size(12)
-            .icon()
-            .class(cosmic::theme::Svg::custom(|theme| {
-                cosmic::iced::widget::svg::Style {
-                    color: Some(theme.cosmic().on_accent_color().into()),
-                }
-            })),
-    )
-    .width(18.)
-    .height(18.)
-    .center_x(18.)
-    .center_y(18.)
-    .class(cosmic::theme::Container::custom(|theme| {
-        cosmic::iced::widget::container::Style {
-            background: Some(Background::Color(theme.cosmic().accent.base.into())),
-            border: Border {
-                radius: 9.0.into(),
-                ..Default::default()
-            },
-            ..Default::default()
-        }
-    }))
-    .into()
-}
-
 /// A segmented choice whose options keep stable ids.
 fn picker<'a>(
     options: Vec<(&'static str, bool, Option<Message>, String)>,
@@ -255,18 +224,15 @@ impl Settings {
             Host::Running => {
                 "The Islands panel is running. Your floating groups can appear in this session."
             }
-            Host::SignIn => "The Islands panel is ready. Sign out and back in when convenient.",
-            Host::Restoring => {
-                "COSMIC starts at your next sign-in. Your Islands layout will stay saved."
-            }
+            Host::SignIn => "Sign out and back in to start floating panel groups.",
+            Host::Restoring => "The standard panel returns at your next sign-in.",
             Host::Switch => {
-                "Setup saves the layout. On the final screen, switch to the Islands panel to use it at your next sign-in."
+                "Enable floating panel groups in the last step, then sign out and back in."
             }
-            Host::Checking | Host::Switching => {
-                "Setup saves the layout. The final screen shows the panel’s activation status."
-            }
+            Host::Checking => "Checking whether the Islands panel is ready…",
+            Host::Switching => "Changing the panel for your next sign-in…",
             Host::Failed(_) | Host::Unavailable(_) => {
-                "Setup can save the layout. The Islands panel needs attention before it can show floating groups."
+                "Check the Islands panel in Halcyon’s Updates page."
             }
         }
     }
@@ -277,7 +243,7 @@ impl Settings {
         format!(
             "{} · {} corners",
             if bars.islands {
-                "Islands"
+                "Floating panel groups"
             } else {
                 wizard.panel_span
             },
@@ -370,6 +336,7 @@ impl Settings {
         let restored = wizard.step == Screen::Done
             && wizard.undone
             && wizard.error.is_none()
+            && matches!(wizard.service_change, Change::Idle)
             && !wizard.leaving;
         let illustrated = wizard.step == Screen::Welcome || restored;
         let tint = if illustrated {
@@ -397,35 +364,68 @@ impl Settings {
 
     fn wizard_card<'a>(&'a self, wizard: &'a Wizard) -> Element<'a, Message> {
         let step = wizard.step;
+        let busy = wizard.service_change.busy();
+        let retry_service = wizard.service_change.failure().is_some();
+        let ready = step == Screen::Done
+            && !wizard.undone
+            && wizard.error.is_none()
+            && matches!(wizard.service_change, Change::Idle)
+            && (!wizard.bars.islands || self.panel_host() == Host::Running)
+            && (super::super::preview()
+                || (self.service_known && (self.service.running || self.service.standalone))
+                || !crate::drawer::Widget::ALL
+                    .into_iter()
+                    .any(|w| self.config.widget_visible(w)));
         let placement_error = matches!(step, Screen::Widgets | Screen::Arrange | Screen::Ready)
             .then(|| wizard.widget_plan(&self.config).error)
             .flatten();
+        let compact_review = step == Screen::Ready && self.wizard_inner_height() < 536.;
         let body = match step {
             Screen::Look => self.wizard_looks(wizard),
             Screen::Bars => self.wizard_bars(wizard),
             Screen::Widgets | Screen::Weather => self.wizard_widgets(wizard, false),
             Screen::Arrange => self.wizard_widgets(wizard, true),
-            Screen::Ready => self.wizard_ready(wizard),
-            Screen::Done if wizard.undone => cosmic::iced::widget::space().into(),
+            Screen::Ready => self.wizard_ready(wizard, compact_review),
+            Screen::Done if wizard.undone => column::with_children(vec![
+                self.home_scene(
+                    self.wizard_preview_height()
+                        .min((self.window.height - 320.).max(152.)),
+                    None,
+                    super::home_picture::Picks::Current,
+                ),
+                words("Layout preview · Sample content", 12., SOFT),
+            ])
+            .spacing(8)
+            .align_x(Alignment::Center)
+            .width(Length::Fill)
+            .into(),
             Screen::Done => self.wizard_done(wizard),
             Screen::Welcome => cosmic::iced::widget::space().into(),
         };
-        let compact_theme = step == Screen::Look && self.compact_theme_picker();
+        // COSMIC can tile a 1280 × 800 desktop into an 852 × 532 window.
+        // Keep the disclosure and setup hints above the fixed footer.
+        let compact_heading =
+            compact_review || (step == Screen::Look && self.compact_theme_picker());
         let title = heading(
             match step {
                 Screen::Look => "Choose a theme",
                 Screen::Bars => "Dock and panel",
                 Screen::Widgets | Screen::Arrange | Screen::Weather => "Your widgets",
                 Screen::Ready => "Review",
-                Screen::Done if wizard.undone => "Your desktop is back as it was",
-                Screen::Done => "Your desktop is ready",
+                Screen::Done if wizard.undone && busy => "Restoring your widgets…",
+                Screen::Done if wizard.undone => "Your previous layout is back",
+                Screen::Done if busy => "Starting your widgets…",
+                Screen::Done if ready => "Your desktop is ready",
+                Screen::Done => "Your layout is saved",
                 Screen::Welcome => "Welcome",
             },
-            if compact_theme { 22. } else { 26. },
+            if compact_heading { 22. } else { 26. },
         );
         let progress = container(words(
             if step == Screen::Done && wizard.undone {
-                "Setup undone".to_string()
+                "Undo setup".to_string()
+            } else if step == Screen::Done && !ready {
+                "Step 4 of 4".to_string()
             } else if step == Screen::Done {
                 "Setup finished".to_string()
             } else {
@@ -435,10 +435,24 @@ impl Settings {
             LAVENDER,
         ))
         .id(cosmic::widget::Id::new("wizard-progress"));
-        let mut parts = if compact_theme {
+        let expand = if self.can_inspect() {
+            super::inspect::setup_button()
+        } else {
+            cosmic::widget::space().width(0).height(0).into()
+        };
+        let mut parts = if compact_heading {
+            let title = if compact_review {
+                row::with_children(vec![title, words("You can undo setup.", 13., SOFT)])
+                    .align_y(Alignment::Center)
+                    .spacing(12)
+                    .into()
+            } else {
+                title
+            };
             vec![
                 row::with_children(vec![
                     container(title).width(Length::Fill).into(),
+                    expand,
                     progress.into(),
                     first_impression::progress(step),
                 ])
@@ -450,8 +464,10 @@ impl Settings {
             vec![
                 row::with_children(vec![
                     progress.width(Length::Fill).into(),
+                    expand,
                     first_impression::progress(step),
                 ])
+                .spacing(12)
                 .align_y(Alignment::Center)
                 .into(),
                 title,
@@ -484,6 +500,19 @@ impl Settings {
                         Screen::Ready => "You can undo this setup after applying it.",
                         Screen::Done if wizard.undone => {
                             "Your choices are saved. Edit them now or come back later."
+                        }
+                        Screen::Done if retry_service && self.widgets_stopped() => {
+                            "Try again below or start your widgets later from Home."
+                        }
+                        Screen::Done if retry_service => {
+                            "You can try again without changing your layout."
+                        }
+                        Screen::Done
+                            if !ready
+                                && wizard.bars.islands
+                                && self.panel_host() != Host::Running =>
+                        {
+                            self.wizard_host_summary()
                         }
                         Screen::Done => "Undo setup restores your previous desktop.",
                         Screen::Welcome => "Make yourself at home.",
@@ -525,17 +554,27 @@ impl Settings {
             };
             format!("{error} {fix}")
         });
-        if let Some(error) = wizard.error.as_ref().or(placement_note.as_ref()) {
-            parts.push(
-                container(words(error.clone(), 13., DANGER))
+        if let Some(error) = wizard
+            .error
+            .as_deref()
+            .or(placement_note.as_deref())
+            .or_else(|| wizard.service_change.failure().map(|failure| failure.shown))
+        {
+            let mut alert: Vec<Element<'_, Message>> = Vec::new();
+            if retry_service {
+                alert.push(icon::from_name("dialog-warning-symbolic").size(18).into());
+            }
+            alert.push(
+                container(words(error, if retry_service { 14. } else { 13. }, DANGER))
                     .id(cosmic::widget::Id::new("wizard-step-error"))
                     .width(Length::Fill)
                     .into(),
             );
             // The technical text stays under Details.
-            if let Some(details) = wizard.error_details() {
+            let details = wizard.error_details();
+            if let Some(details) = details {
                 let open = self.error_details.as_deref() == Some(details);
-                parts.push(
+                alert.push(
                     button::text(if open { "Hide details" } else { "Details" })
                         .id(cosmic::widget::Id::new("wizard-error-details"))
                         .class(cosmic::theme::Button::Text)
@@ -543,10 +582,33 @@ impl Settings {
                         .on_press(Message::ToggleErrorDetails)
                         .into(),
                 );
-                if open {
-                    parts.push(words(details.to_owned(), 11., SOFT));
-                }
             }
+            if let Change::Failed(request, _) = &wizard.service_change {
+                alert.push(
+                    button::standard("Try again")
+                        .id(crate::settings::wizard::service::RETRY_BUTTON.into())
+                        .on_press_maybe(
+                            (!self.native_busy).then_some(Message::RetrySetupService(request.id)),
+                        )
+                        .into(),
+                );
+            }
+            // Expanding Details must not move the button under the pointer.
+            if let Some(details) =
+                details.filter(|text| self.error_details.as_deref() == Some(*text))
+            {
+                parts.push(scrollable(words(details, 12., SOFT)).height(56.).into());
+            }
+            let row = row::with_children(alert).spacing(8).align_y(Alignment::Center);
+            parts.push(if retry_service {
+                container(row)
+                    .class(super::surfaces::list())
+                    .padding([7, 12])
+                    .width(Length::Fill)
+                    .into()
+            } else {
+                row.into()
+            });
         }
         if wizard.leaving {
             parts.push(
@@ -574,11 +636,12 @@ impl Settings {
         let (left, right): (Vec<Element<'a, Message>>, Element<'a, Message>) = match step {
             // Closing keeps the choices for later, as Set up later does.
             Screen::Done if wizard.undone => (
-                vec![secondary(
-                    "Change choices",
-                    "wizard-change-choices",
-                    go(Step::Show(Screen::Ready)),
-                )],
+                vec![
+                    button::standard("Change choices")
+                        .id("wizard-change-choices".into())
+                        .on_press_maybe((!busy).then_some(go(Step::Show(Screen::Ready))))
+                        .into(),
+                ],
                 primary(
                     "Close setup",
                     "wizard-close",
@@ -588,7 +651,14 @@ impl Settings {
             Screen::Done => {
                 let mut left = Vec::new();
                 if wizard.has_changes() {
-                    left.push(secondary("Undo setup", "wizard-undo", go(Step::UndoSetup)));
+                    left.push(
+                        button::standard("Undo setup")
+                            .id("wizard-undo".into())
+                            .on_press_maybe(
+                                (!busy && !self.native_busy).then_some(go(Step::UndoSetup)),
+                            )
+                            .into(),
+                    );
                 }
                 (
                     left,
@@ -621,6 +691,7 @@ impl Settings {
                     "Next"
                 })
                 .id(cosmic::widget::Id::new("wizard-next"))
+                .description(placement_note.clone().unwrap_or_default())
                 .on_press_maybe((!self.native_busy && !crowded).then_some(go(
                     if placement_error.is_some() {
                         Step::Show(Screen::Widgets)
@@ -710,7 +781,7 @@ impl Settings {
     }
 
     fn wizard_current_thumbnail<'a>(&'a self, height: f32) -> Element<'a, Message> {
-        match self.profiles.home_image() {
+        match self.home_preview() {
             Some(handle) => super::gallery::cover(handle.clone(), Length::Fill, height, 7.),
             None => fill_box(
                 container(icon::from_name("video-display-symbolic").size(32).icon())
@@ -779,7 +850,7 @@ impl Settings {
             let mut caption = column::with_capacity(2).push(
                 row::with_children(vec![
                     container(title).width(Length::Fill).into(),
-                    picked(selected),
+                    choices::picked(selected),
                 ])
                 .align_y(Alignment::Center)
                 .spacing(3),
@@ -815,12 +886,9 @@ impl Settings {
             .iter()
             .filter_map(|id| presets.iter().find(|p| p.id == *id))
             .map(|p| tile(Some(p), true));
-        let gallery = cosmic::iced::widget::Grid::with_children(
-            std::iter::once(tile(None, true)).chain(themes),
-        )
-        .columns(columns)
-        .height(Length::Shrink)
-        .spacing(gap);
+        let gallery = row::with_children(std::iter::once(tile(None, true)).chain(themes))
+            .spacing(gap)
+            .grid(columns);
 
         // Keep older setups available alongside, without mixing their
         // automatic widget choices into the opt-in theme layouts.
@@ -835,10 +903,7 @@ impl Settings {
                     && !p.profile.appearance_only
             }))
             .map(|p| tile(Some(p), false));
-        let setups = cosmic::iced::widget::Grid::with_children(older)
-            .columns(setup_columns)
-            .height(Length::Shrink)
-            .spacing(gap);
+        let setups = row::with_children(older).spacing(gap).grid(setup_columns);
         column::with_children(vec![
             gallery.into(),
             row::with_children(vec![
@@ -930,8 +995,8 @@ impl Settings {
                 vec![
                     group_row(
                         "Shape",
-                        if bars.islands {
-                            "Separate floating groups"
+                        if islands_ready && self.panel_host() != Host::Running {
+                            "Floating groups require signing out and back in"
                         } else {
                             ""
                         },
@@ -944,7 +1009,7 @@ impl Settings {
                                     "wizard-panel-bar".into(),
                                 ),
                                 (
-                                    "Islands",
+                                    "Floating panel groups",
                                     bars.islands,
                                     islands_ready.then_some(go(Step::Islands(true))),
                                     "wizard-panel-islands".into(),
@@ -1011,7 +1076,7 @@ impl Settings {
         }
         super::adaptive::columns(
             column::with_children(vec![
-                self.wizard_bars_preview(wizard, &config),
+                super::inspect::expandable(self.wizard_bars_preview(wizard, &config)),
                 words(
                     match (keep, source) {
                         (true, _) => "Current layout".to_owned(),
@@ -1088,13 +1153,16 @@ impl Settings {
             .look
             .filter(|id| !self.profiles.picture_missing(id))
             .and_then(|id| {
-                super::profiles::look_image(id).or_else(|| {
-                    let preset = self.profiles.presets().iter().find(|p| p.id == id)?;
-                    super::profiles::bundled_name(&preset.profile)
-                        .and_then(super::profiles::bundled_handle)
-                })
+                self.inspected_wallpaper()
+                    .cloned()
+                    .or_else(|| super::profiles::look_image(id))
+                    .or_else(|| {
+                        let preset = self.profiles.presets().iter().find(|p| p.id == id)?;
+                        super::profiles::bundled_name(&preset.profile)
+                            .and_then(super::profiles::bundled_handle)
+                    })
             })
-            .or_else(|| self.profiles.home_image().cloned())
+            .or_else(|| self.home_preview().cloned())
             .or_else(|| backdrop(false))
     }
 
@@ -1213,9 +1281,14 @@ impl Settings {
             parts.push(words(error.clone(), 13., DANGER));
         } else if !self.cities.is_empty() {
             for (index, city) in self.cities.iter().enumerate() {
-                let selected = self.config.location.as_ref().is_some_and(|location| {
-                    location.latitude == city.latitude && location.longitude == city.longitude
-                });
+                let selected = self
+                    .wizard
+                    .as_ref()
+                    .and_then(|wizard| wizard.city.as_ref())
+                    .or(self.config.location.as_ref())
+                    .is_some_and(|location| {
+                        location.latitude == city.latitude && location.longitude == city.longitude
+                    });
                 parts.push(
                     button::custom(
                         row::with_children(vec![
@@ -1229,6 +1302,7 @@ impl Settings {
                         ])
                         .align_y(Alignment::Center),
                     )
+                    .name(format!("{}, {}", city.name, city.region()))
                     .id(cosmic::widget::Id::new(format!("wizard-city-{index}")))
                     .class(button_style(
                         TILE,
@@ -1299,7 +1373,7 @@ impl Settings {
                 self.wizard_preview_height()
                     .min((self.window.height - 366.).max(152.)),
             ),
-            words("Your desktop now", 12., SOFT),
+            words("Layout preview · Sample content", 12., SOFT),
         ];
         if applied.is_some_and(|applied| applied.changed) {
             // Keep the way back in view even after a long list of changes.
@@ -1317,18 +1391,19 @@ impl Settings {
                 )],
             ));
         }
-        let pending: Vec<Element<'a, Message>> = crate::settings::wizard::follow_up::Task::ALL
+        let mut pending: Vec<Element<'a, Message>> = crate::settings::wizard::follow_up::Task::ALL
             .into_iter()
-            .filter(|task| task.needed(&self.config, self.calendar.connection.connected()))
+            .filter(|task| {
+                applied.is_some()
+                    && !wizard.undone
+                    && task.needed(&self.config, self.calendar.connection.connected())
+            })
             .map(|task| {
                 group_row(
                     task.title(),
-                    match task.key() {
-                        "weather" => "So the forecast shows your city",
-                        "calendar" => "So your events show on the desktop",
-                        _ => "So the Projects widget lists your work",
-                    },
+                    task.description(),
                     button::standard(task.action())
+                        .id(format!("wizard-done-{}", task.widget().key()).into())
                         .on_press_maybe(
                             (!self.native_busy).then_some(Message::FinishSetupTo(task.page())),
                         )
@@ -1336,6 +1411,25 @@ impl Settings {
                 )
             })
             .collect();
+        // The wizard applies one default layout. Additional workspace
+        // layouts are opt-in, after the setup transaction has finished.
+        if applied.is_some()
+            && !wizard.undone
+            && !wizard.widgets.active().is_empty()
+            && !self.config.workspace_identities.enabled
+        {
+            pending.push(group_row(
+                "Workspace identities",
+                "Give Work and Personal their own layouts or hide widgets while gaming.",
+                button::standard("Workspaces")
+                    .id("wizard-done-workspaces".into())
+                    .on_press_maybe(
+                        (!self.native_busy)
+                            .then_some(Message::FinishSetupTo(Page::DesktopWorkspaces)),
+                    )
+                    .into(),
+            ));
+        }
         if !pending.is_empty() {
             parts.push(group(Some("Later, if you like"), pending));
         }
@@ -1353,7 +1447,7 @@ impl Settings {
         )
     }
 
-    fn wizard_ready<'a>(&'a self, wizard: &'a Wizard) -> Element<'a, Message> {
+    fn wizard_ready<'a>(&'a self, wizard: &'a Wizard, compact: bool) -> Element<'a, Message> {
         let bars = wizard.bars;
         let look = wizard
             .look
@@ -1382,9 +1476,17 @@ impl Settings {
             group_row(
                 name,
                 value,
-                button::standard("Change")
-                    .on_press(go(Step::Show(target)))
-                    .into(),
+                button::custom(
+                    container(text::body("Change").size(14.))
+                        .padding([0, cosmic::theme::spacing().space_s])
+                        .center_y(cosmic::theme::spacing().space_l),
+                )
+                .name(format!("Change {name}"))
+                .id(format!("wizard-review-{}", target.key()).into())
+                .class(cosmic::theme::Button::Standard)
+                .padding(0)
+                .on_press(go(Step::Show(target)))
+                .into(),
             )
         };
         let mut choices = vec![
@@ -1416,32 +1518,54 @@ impl Settings {
                 } else {
                     city
                 },
-                Screen::Widgets,
+                Screen::Weather,
             ));
         }
         if crate::settings::wizard::new_edge_menu(&self.config) {
             choices.push(group_row(
                 "Show edge menu handle",
-                "Open widget shortcuts from the right edge",
+                "Open shortcuts from the right edge",
                 container(
-                    toggler(wizard.show_edge_handle).on_toggle(|on| go(Step::ShowEdgeHandle(on))),
+                    toggler(wizard.show_edge_handle)
+                        .name("Show edge menu handle")
+                        .on_toggle(|on| go(Step::ShowEdgeHandle(on))),
                 )
                 .id(cosmic::widget::Id::new("wizard-edge-handle"))
                 .into(),
             ));
         }
         let mut parts = vec![group(Some("Your choices"), choices)];
-        if wizard.bars.islands && wizard.has_bar_choices() {
-            parts.push(words(self.wizard_host_summary(), 12., SOFT));
+        if wizard.bars.islands
+            && (wizard.bar_choices().islands || wizard.uses_cover_bars())
+            && self.panel_host() != Host::Running
+        {
+            parts.push(
+                container(words(self.wizard_host_summary(), 12., SOFT))
+                    .id("wizard-review-host")
+                    .into(),
+            );
+        }
+        if wizard.widgets.selected(Widget::Music)
+            && let Some(hint) = self.music_preview_hint()
+        {
+            parts.push(
+                container(words(hint, 12., SOFT))
+                    .id("wizard-review-music")
+                    .into(),
+            );
         }
         let mut running = Vec::new();
         if !wizard.widgets.active().is_empty() {
             running.push(group_row(
                 "Start Halcyon at sign-in",
                 "",
-                container(toggler(wizard.startup).on_toggle(|on| go(Step::Startup(on))))
-                    .id(cosmic::widget::Id::new("wizard-startup"))
-                    .into(),
+                container(
+                    toggler(wizard.startup)
+                        .name("Start Halcyon at sign-in")
+                        .on_toggle(|on| go(Step::Startup(on))),
+                )
+                .id(cosmic::widget::Id::new("wizard-startup"))
+                .into(),
             ));
         }
         running.push(self.usage_control());
@@ -1461,7 +1585,7 @@ impl Settings {
         if !pending.is_empty() {
             parts.push(
                 container(words(
-                    format!("Finish later in Widgets · {}", pending.join(" · ")),
+                    format!("Optional in Widgets · {}", pending.join(" · ")),
                     12.,
                     SOFT,
                 ))
@@ -1469,13 +1593,31 @@ impl Settings {
                 .into(),
             );
         }
-        // Reserve the heading and footer plus the full sign-in and privacy
-        // group, including wrapped lines at the minimum two-column width.
+        // Keep both switches in place while the explanation replaces the
+        // miniature. The header can still open the full desktop preview.
+        let chrome = if compact { 90. } else { 142. };
         let height = self
             .wizard_preview_height()
-            .min((self.wizard_inner_height() - 400.).max(108.));
+            .min(self.wizard_inner_height() - chrome - 144.)
+            .max(174.);
+        let preview = if self.usage_details_open() {
+            // Let long lines grow naturally, including under text scaling.
+            container(
+                row::with_children(vec![
+                    cosmic::widget::space().height(height).into(),
+                    self.usage_details(),
+                ])
+                .align_y(Alignment::Center),
+            )
+            .padding([0, 12])
+            .class(super::surfaces::list())
+            .width(Length::Fill)
+            .into()
+        } else {
+            self.wizard_widget_preview(wizard, height)
+        };
         super::adaptive::columns(
-            column::with_children(vec![self.wizard_widget_preview(wizard, height), privacy])
+            column::with_children(vec![preview, privacy])
                 .spacing(8)
                 .align_x(Alignment::Center)
                 .width(Length::Fill)

@@ -32,6 +32,19 @@ pub struct Suggestion {
     /// Accents to choose from, best first: one per distinct wallpaper hue,
     /// toned like COSMIC's own dark accents, so none is dark or muddy.
     pub accents: Vec<[u8; 3]>,
+    /// Brightness-weighted center of the thumbnail, in percent.
+    pub focus: Option<[u8; 2]>,
+}
+
+impl Suggestion {
+    pub fn lighting(&self, stamp: u64) -> crate::desktop_theme::Lighting {
+        crate::desktop_theme::Lighting {
+            stamp,
+            accent: self.accent,
+            second: self.accents.get(1).copied(),
+            focus: self.focus,
+        }
+    }
 }
 
 fn oklab(rgb: [u8; 3]) -> [f32; 3] {
@@ -59,13 +72,31 @@ pub fn visible_accent(rgb: [u8; 3]) -> [u8; 3] {
 pub fn from_pixels(pixels: &Pixels) -> Suggestion {
     let total = (pixels.width as usize * pixels.height as usize).min(pixels.rgba.len() / 4);
     let step = total.div_ceil(MAX_PIXELS).max(1);
-    let points: Vec<[f32; 3]> = (0..total)
-        .step_by(step)
-        .map(|index| &pixels.rgba[index * 4..index * 4 + 4])
-        .filter(|pixel| pixel[3] >= 128)
-        .map(|pixel| oklab([pixel[0], pixel[1], pixel[2]]))
-        .collect();
-    analyse(&points)
+    let mut points = Vec::with_capacity(total.div_ceil(step));
+    let (mut x, mut y, mut weight) = (0., 0., 0.);
+    let width = pixels.width as usize;
+    for index in (0..total).step_by(step) {
+        let pixel = &pixels.rgba[index * 4..index * 4 + 4];
+        if pixel[3] < 128 {
+            continue;
+        }
+        let lab = oklab([pixel[0], pixel[1], pixel[2]]);
+        // Weight highlights more than shadows, using the lightness we
+        // already computed for the palette. No second pass over the image.
+        let w = lab[0].powi(6);
+        weight += w;
+        x += w * ((index % width) as f32 + 0.5);
+        y += w * ((index / width) as f32 + 0.5);
+        points.push(lab);
+    }
+    let mut suggestion = analyse(&points);
+    if weight > 0. {
+        suggestion.focus = Some([
+            (100. * x / (weight * pixels.width as f32)).round() as u8,
+            (100. * y / (weight * pixels.height as f32)).round() as u8,
+        ]);
+    }
+    suggestion
 }
 
 /// Swatches of a colour background: its displayed stops, equally weighted.
@@ -188,6 +219,7 @@ fn analyse(points: &[[f32; 3]]) -> Suggestion {
             .collect(),
         accent: accents.first().copied(),
         accents,
+        focus: None,
     }
 }
 

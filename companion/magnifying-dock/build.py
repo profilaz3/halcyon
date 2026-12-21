@@ -46,6 +46,16 @@ def write_licenses(tree, output, env, offline):
                            + (work / "about.txt").read_bytes() + b"\n" + (work / "notices.txt").read_bytes())
 
 
+def export_binary(source, output):
+    """Strip before package provenance is recorded. Keep Cargo's binary intact."""
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=output.parent) as work:
+        staged = Path(work) / output.name
+        subprocess.run(["strip", "--strip-unneeded", "-o", str(staged), str(source)], check=True)
+        staged.chmod(0o755)
+        staged.replace(output)
+
+
 def build(output, source, offline, prepare_source=None, license_output=None):
     env = os.environ.copy()
     if shutil.which("rustup") and not env.get("RUSTUP_TOOLCHAIN"):
@@ -58,7 +68,13 @@ def build(output, source, offline, prepare_source=None, license_output=None):
         subprocess.run(["git", "clone", "--quiet", "--no-checkout", str(source or URL), str(tree)], check=True)
         subprocess.run(["git", "-C", str(tree), "checkout", "--quiet", "--detach", REVISION], check=True)
         subprocess.run(["git", "-C", str(tree), "apply", str(ROOT / "app-list.patch")], check=True)
-        shutil.copyfile(ROOT / "magnify.rs", tree / "cosmic-app-list/src/magnify.rs")
+        for module in ("magnify.rs", "capture.rs", "chooser.rs", "hover.rs", "progress.rs"):
+            shutil.copyfile(ROOT / module, tree / "cosmic-app-list/src" / module)
+        # Share motion and screen sharing with the other Halcyon processes.
+        # Include the same modules in the corresponding source archive.
+        for module in ("transition/easing.rs", "watch/dir.rs", "screen_sharing/session.rs"):
+            shutil.copyfile(ROOT.parents[1] / "src" / module,
+                            tree / "cosmic-app-list/src" / Path(module).name)
         if license_output:
             write_licenses(tree, license_output, env, offline)
         if prepare_source:
@@ -69,8 +85,7 @@ def build(output, source, offline, prepare_source=None, license_output=None):
         if offline:
             command.append("--offline")
         subprocess.run(command, cwd=tree, env=env, check=True)
-        output.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(target / "release/cosmic-app-list", output)
+        export_binary(target / "release/cosmic-app-list", output)
 
 
 if __name__ == "__main__":

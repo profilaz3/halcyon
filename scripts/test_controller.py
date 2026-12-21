@@ -100,9 +100,34 @@ class ControllerTests(unittest.TestCase):
     def test_every_native_settings_page_is_reachable_from_the_controller(self):
         source = (Path(__file__).parents[1] / 'src/settings.rs').read_text()
         keys = re.search(r'fn key\(self\) -> &\'static str \{(.*?)\n    \}', source, re.S).group(1)
-        native = set(re.findall(r'=> "([a-z-]+)"', keys))
+        native = set(re.findall(r'=> "([a-z_-]+)"', keys))
         self.assertIn('desktop-motion', native)
         self.assertEqual(native - set(controller.SETTINGS_PAGES), set())
+
+    def test_every_widget_can_be_shown_from_the_controller(self):
+        source = (Path(__file__).parents[1] / 'src/drawer.rs').read_text()
+        keys = re.search(r"pub fn key\(self\) -> &'static str \{(.*?)\n    \}", source, re.S).group(1)
+        self.assertEqual(set(re.findall(r'=> "([a-z_-]+)"', keys)), set(controller.WIDGETS))
+
+    def test_screen_sharing_uses_the_native_session_even_without_widgets(self):
+        self.run.return_value = subprocess.CompletedProcess([], 0, 'Halcyon screen sharing mode is on\n', '')
+        for action in ('on', 'off', 'status', 'toggle'):
+            if action == 'toggle':
+                args = ['toggle', 'screen-sharing']
+                native = ['--toggle', 'screen-sharing']
+            else:
+                args = ['screen-sharing', action]
+                native = ['--screen-sharing', action]
+            output = io.StringIO()
+            with self.subTest(action=action), patch.object(controller.sys, 'argv', ['halcyon-ctl', *args]), \
+                    redirect_stdout(output):
+                controller.main()
+                self.run.assert_called_with([str(controller.BINARY), *native], text=True, capture_output=True)
+                self.assertEqual(output.getvalue(), self.run.return_value.stdout)
+        self.run.return_value = subprocess.CompletedProcess([], 1, '', 'Session unavailable\n')
+        with patch.object(controller.sys, 'argv', ['halcyon-ctl', 'screen-sharing', 'on']), \
+                self.assertRaisesRegex(RuntimeError, 'Session unavailable'):
+            controller.main()
 
     def test_desktop_subpage_deep_links_and_old_desktop_page_all_route(self):
         for page in ('home', 'appearance-menu', 'desktop-controls', 'desktop-panel', 'activity-island', 'effects', 'looks',
@@ -117,7 +142,10 @@ class ControllerTests(unittest.TestCase):
                     settings.assert_called_once_with(page)
 
     def test_tool_pages_toggles_and_focus_commands_reach_the_desktop(self):
-        for page in ('music', 'notes', 'focus', 'devices', 'messages', 'markets', 'folder'):
+        tools = ('music', 'notes', 'focus', 'devices', 'messages', 'markets', 'folder', 'tiles',
+                 'mixer', 'storage', 'github', 'network', 'clipboard', 'countdown', 'habits',
+                 'briefing', 'quick_launch', 'scratchpad')
+        for page in tools:
             with patch.object(controller.sys, 'argv', ['desktop-cards', 'settings', '--page', page]):
                 with patch.object(controller, 'settings') as settings:
                     controller.main()
@@ -125,7 +153,7 @@ class ControllerTests(unittest.TestCase):
         with patch.dict(controller.os.environ, {'XDG_RUNTIME_DIR': self.directory.name}), \
                 running_widgets(self.directory.name):
             command = Path(self.directory.name) / 'halcyon/command.json'
-            for widget in ('notes', 'devices', 'messages', 'markets', 'folder'):
+            for widget in tools:
                 with self.subTest(widget=widget), patch.object(controller.sys, 'argv', ['desktop-cards', 'toggle', widget]):
                     controller.main()
                     self.assertEqual(json.loads(command.read_text()), {'action': 'toggle', 'widget': widget})
@@ -331,7 +359,7 @@ class ControllerTests(unittest.TestCase):
                 controller.main()
         text = output.getvalue()
         for name in ('start', 'stop', 'restart', 'status', 'settings', 'drawer', 'panel', 'toggle',
-                     'looks', 'look', 'styles', 'style', 'focus', 'timer', 'theme',
+                     'screen-sharing', 'looks', 'look', 'styles', 'style', 'focus', 'timer', 'theme',
                      'cosmic-colors', 'weather',
                      'weather-picker', 'restore', 'restore-wallpaper', 'wallpapers-install'):
             line = next((line for line in text.splitlines() if line.strip().startswith(name + ' ')

@@ -129,7 +129,7 @@ impl Default for EdgeMenuPage {
 }
 
 /// Installed apps; a desktop fixture's own apps in place of the system's.
-fn catalog() -> AppCatalog {
+pub(super) fn catalog() -> AppCatalog {
     let fixture = crate::desktop::DesktopStore::from_env()
         .ok()
         .and_then(|store| store.fixture_root().map(|root| root.join("applications")));

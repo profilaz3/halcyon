@@ -3,9 +3,12 @@ use cosmic::iced::Color;
 use serde::{Deserialize, Serialize};
 
 pub mod edge_menu;
+pub(crate) mod living;
 pub mod monitors;
 mod repair;
+pub(crate) mod stacks;
 mod widget_colors;
+pub(crate) mod workspaces;
 
 pub use repair::{
     Repair, check_config_change, config_from_value, repair_config_value, repair_note,
@@ -38,6 +41,12 @@ pub struct Config {
     pub desktop_palette: Option<Palette>,
     #[serde(skip)]
     pub theme_cache: std::cell::RefCell<Option<crate::desktop_theme::Cache>>,
+    /// A compact, in-memory observation of the active wallpaper.
+    #[serde(skip)]
+    pub wallpaper_lighting: Option<crate::desktop_theme::Lighting>,
+    /// Snapshot shared by the desktop renderers, never stored in a look.
+    #[serde(skip)]
+    pub local_evening: bool,
     /// Widget choices the saved file holds: the person's own, even where
     /// they equal the defaults. Not saved; filled when a file is read.
     #[serde(skip)]
@@ -100,6 +109,12 @@ pub struct Config {
     pub widget_positions: std::collections::BTreeMap<String, [f32; 2]>,
     /// Explicit logical-pixel dimensions; absence preserves content-sized layout.
     pub widget_sizes: std::collections::BTreeMap<String, [f32; 2]>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub widget_stacks: Vec<stacks::WidgetStack>,
+    #[serde(skip_serializing_if = "workspaces::Preferences::empty")]
+    pub workspace_identities: workspaces::Preferences,
+    #[serde(skip)]
+    pub active_workspace: Option<Box<workspaces::Active>>,
     pub placement: PlacementPreferences,
     pub music: MusicPreferences,
     pub notes: NotesPreferences,
@@ -109,6 +124,16 @@ pub struct Config {
     pub markets: crate::markets::Preferences,
     pub folder: crate::folder::Preferences,
     pub tiles: crate::tiles::Preferences,
+    pub mixer: crate::widgets::mixer::Preferences,
+    pub storage: crate::widgets::storage::Preferences,
+    pub github: crate::widgets::github::Preferences,
+    pub network: crate::widgets::network::Preferences,
+    pub clipboard: crate::widgets::clipboard::Preferences,
+    pub countdown: crate::widgets::countdown::Preferences,
+    pub habits: crate::widgets::habits::Preferences,
+    pub briefing: crate::widgets::desk::Briefing,
+    pub quick_launch: crate::widgets::desk::QuickLaunch,
+    pub scratchpad: crate::widgets::desk::Scratchpad,
     /// The edge sidebar slides in and out; off, it appears and hides at
     /// once (Pop!_OS › Motion).
     pub sidebar_slide: bool,
@@ -134,6 +159,8 @@ impl Default for Config {
             saved: SavedChoices::default(),
             repaired: Vec::new(),
             theme_cache: Default::default(),
+            wallpaper_lighting: None,
+            local_evening: false,
             location: None,
             widgets_visible: true,
             enabled_widgets: Widget::ALL
@@ -176,6 +203,9 @@ impl Default for Config {
             monitor_layouts: Default::default(),
             widget_positions: std::collections::BTreeMap::new(),
             widget_sizes: Default::default(),
+            widget_stacks: Vec::new(),
+            workspace_identities: Default::default(),
+            active_workspace: None,
             placement: PlacementPreferences::default(),
             music: MusicPreferences::default(),
             notes: NotesPreferences::default(),
@@ -185,6 +215,16 @@ impl Default for Config {
             markets: crate::markets::Preferences::default(),
             folder: Default::default(),
             tiles: Default::default(),
+            mixer: Default::default(),
+            storage: Default::default(),
+            github: Default::default(),
+            network: Default::default(),
+            clipboard: Default::default(),
+            countdown: Default::default(),
+            habits: Default::default(),
+            briefing: Default::default(),
+            quick_launch: Default::default(),
+            scratchpad: Default::default(),
             sidebar_slide: true,
             edge_menu: edge_menu::EdgeMenu::default(),
             settings_animations: true,
@@ -214,6 +254,7 @@ impl Config {
             network: has(Part::Network),
             gpu: has(Part::Gpu),
             uptime: has(Part::Uptime),
+            power: has(Part::Power),
             services: false,
             watched: Vec::new(),
             history: Default::default(),
@@ -282,6 +323,9 @@ impl Config {
         let (value, repaired) = repair_config_value(&value)?;
         let saved = SavedChoices::of(&value);
         let mut config: Self = serde_json::from_value(value).map_err(|e| e.to_string())?;
+        if config.appearance.evening_warmth {
+            config.local_evening = living::local_evening();
+        }
         config.saved = saved;
         config.repaired = repaired;
         Ok(config)
@@ -306,6 +350,9 @@ impl Config {
         self.rain.validate()?;
         self.recipes.validate()?;
         self.validate_monitors()?;
+        stacks::validate(&self.widget_stacks)?;
+        self.workspace_identities.validate()?;
+        crate::widgets::validate(self)?;
         if self
             .widget_display
             .as_deref()
@@ -329,6 +376,9 @@ impl Config {
         }
         if self.appearance.border_opacity > 50 {
             return Err("Card outlines must be between 0 and 50 percent".into());
+        }
+        if self.appearance.widget_tint > 100 {
+            return Err("Widget tint must be between 0 and 100 percent".into());
         }
         if self.glance.opacity > 100 {
             return Err("Glance panel opacity must be between 0 and 100 percent".into());
@@ -368,22 +418,27 @@ impl Config {
         }
         Ok(())
     }
+    fn glass_palette(&self, mut palette: Palette) -> Palette {
+        if let Some(glass) = crate::widget_style::selected_glass(self)
+            && palette.background.a > 0.
+            && !self.appearance.contrast_assist
+        {
+            palette.background.a = f32::from(glass.opacity) / 100.;
+        }
+        palette
+    }
     pub fn palette(&self) -> Palette {
-        let glass_palette = |mut p: Palette| {
-            if let Some(glass) = crate::widget_style::selected_glass(self)
-                && p.background.a > 0.
-                && !self.appearance.contrast_assist
-            {
-                p.background.a = f32::from(glass.opacity) / 100.;
-            }
-            p
-        };
         if let Some(frame) = crate::widget_style::transition::current(|look| look.card) {
-            return glass_palette(frame);
+            return self.glass_palette(frame);
         }
         if let Some(roles) = self.theme_roles() {
-            return glass_palette(roles.card);
+            return self.glass_palette(roles.card);
         }
+        self.living_palette(self.legacy_palette())
+    }
+    /// Older looks share one palette across cards, wallpaper and popups.
+    /// Keep a copy without card-only lighting for the latter two roles.
+    pub(crate) fn legacy_palette(&self) -> Palette {
         let mut palette = match self.appearance.color_source {
             ColorSource::Desktop => self
                 .desktop_palette
@@ -397,7 +452,7 @@ impl Config {
         if self.appearance.contrast_assist {
             palette = crate::widget_style::readable(palette);
         }
-        glass_palette(crate::materials::palette(
+        self.glass_palette(crate::materials::palette(
             palette,
             self.materials.widgets(),
             self.appearance.contrast_assist,
@@ -424,7 +479,7 @@ impl Config {
         }
     }
     pub fn widget_visible(&self, widget: Widget) -> bool {
-        if !self.widgets_visible {
+        if !self.widgets_visible || !self.workspace_allows(widget) {
             return false;
         }
         if widget == Widget::Glance || widget.is_tool() {
@@ -449,6 +504,16 @@ impl Config {
             Widget::Markets => return self.markets.enabled,
             Widget::Folder => return self.folder.enabled,
             Widget::Tiles => return self.tiles.enabled,
+            Widget::Mixer => return self.mixer.enabled,
+            Widget::Storage => return self.storage.enabled,
+            Widget::Github => return self.github.enabled,
+            Widget::Network => return self.network.enabled,
+            Widget::Clipboard => return self.clipboard.enabled,
+            Widget::Countdown => return self.countdown.enabled,
+            Widget::Habits => return self.habits.enabled,
+            Widget::Briefing => return self.briefing.enabled,
+            Widget::QuickLaunch => return self.quick_launch.enabled,
+            Widget::Scratchpad => return self.scratchpad.enabled,
             _ => {}
         }
         self.enabled_widgets.iter().any(|key| key == widget.key())
@@ -475,7 +540,11 @@ impl Config {
         self.widget_enabled(widget)
     }
     pub fn data_visible(&self, widget: Widget) -> bool {
-        if !self.widgets_visible {
+        if !self.widgets_visible
+            || (self.glance.enabled
+                && !self.workspace_allows(Widget::Glance)
+                && matches!(widget, Widget::Clock | Widget::Weather | Widget::Calendar))
+        {
             return false;
         }
         if self.glance.enabled {
@@ -490,7 +559,7 @@ impl Config {
     }
     /// Glance and the tools are placed by their own position in every mode.
     pub fn has_custom_positions(&self) -> bool {
-        self.widget_positions
+        !self.widget_stacks.is_empty() || self.widget_positions
             .keys()
             .chain(self.widget_sizes.keys())
             .chain(self.monitor_layouts.iter().filter_map(|(key, layouts)| {
@@ -761,34 +830,12 @@ impl Config {
             baseline_placement,
         )
     }
-    pub fn save_layout_on_displays(
-        contexts: &monitors::Contexts,
-        positions: &std::collections::BTreeMap<String, [f32; 2]>,
-        baseline_positions: &std::collections::BTreeMap<String, [f32; 2]>,
-        sizes: &std::collections::BTreeMap<String, [f32; 2]>,
-        baseline_sizes: &std::collections::BTreeMap<String, [f32; 2]>,
-        implicit_positions: &std::collections::BTreeMap<String, [f32; 2]>,
-        placement: PlacementPreferences,
-        baseline_placement: PlacementPreferences,
-    ) -> Result<Self, String> {
-        let path = Self::path().ok_or("Configuration directory unavailable")?;
-        Self::save_layout_context_at(
-            &path,
-            contexts,
-            positions,
-            baseline_positions,
-            sizes,
-            baseline_sizes,
-            implicit_positions,
-            placement,
-            baseline_placement,
-        )
-    }
     /// Saves an Arrange gesture: the layout and the widgets shown or hidden
     /// in it, in one change. `shown` lists only the widgets this gesture
     /// showed or hid; one already as asked is left alone, so a side effect
     /// of an earlier one (Daily overview bringing back the clock) is kept.
     pub fn save_arrangement_on_displays(
+        workspace: Option<workspaces::Scope>,
         contexts: &monitors::Contexts,
         positions: &std::collections::BTreeMap<String, [f32; 2]>,
         baseline_positions: &std::collections::BTreeMap<String, [f32; 2]>,
@@ -798,10 +845,12 @@ impl Config {
         placement: PlacementPreferences,
         baseline_placement: PlacementPreferences,
         shown: &[(Widget, bool)],
+        stacks: (&[stacks::WidgetStack], &[stacks::WidgetStack]),
     ) -> Result<Self, String> {
         let path = Self::path().ok_or("Configuration directory unavailable")?;
         Self::edit_layout_context_at(
             &path,
+            workspace,
             contexts,
             positions,
             baseline_positions,
@@ -810,7 +859,14 @@ impl Config {
             implicit_positions,
             placement,
             baseline_placement,
-            |value| Self::patch_shown(value, shown),
+            |value| {
+                if workspace.is_some() {
+                    workspaces::patch_shown(value, shown)?;
+                } else {
+                    Self::patch_shown(value, shown)?;
+                }
+                stacks::patch(value, stacks.0, stacks.1)
+            },
         )
     }
     fn patch_shown(value: &mut serde_json::Value, shown: &[(Widget, bool)]) -> Result<(), String> {
@@ -823,6 +879,7 @@ impl Config {
         }
         Ok(())
     }
+    #[cfg(test)]
     fn save_layout_context_at(
         path: &std::path::Path,
         contexts: &monitors::Contexts,
@@ -836,6 +893,7 @@ impl Config {
     ) -> Result<Self, String> {
         Self::edit_layout_context_at(
             path,
+            None,
             contexts,
             positions,
             baseline_positions,
@@ -849,6 +907,7 @@ impl Config {
     }
     pub(crate) fn edit_layout_context_at(
         path: &std::path::Path,
+        workspace: Option<workspaces::Scope>,
         contexts: &monitors::Contexts,
         positions: &std::collections::BTreeMap<String, [f32; 2]>,
         baseline_positions: &std::collections::BTreeMap<String, [f32; 2]>,
@@ -862,6 +921,13 @@ impl Config {
         // Apply only edits made in this draft while holding the shared file lock.
         // Another editor may have moved untouched cards or changed the grid.
         let value = patch_config(path, |value| {
+            // Workspace geometry follows the widget onto its assigned output.
+            // Keep display identities and the default desktop out of this edit.
+            let empty = monitors::Contexts::new();
+            let (value, contexts) = match workspace {
+                Some(scope) => (scope.layout_mut(value)?, &empty),
+                None => (value, contexts),
+            };
             let original_positions = value.get("widget_positions").cloned();
             let original_sizes = value.get("widget_sizes").cloned();
             let projected = serde_json::from_value::<Config>(value.clone())
@@ -986,7 +1052,7 @@ impl Config {
             }
             extra(value)
         })?;
-        Self::from_saved_value(value)
+        Self::from_saved_value(value).map(|config| config.for_workspace(workspace))
     }
     fn save_section_at(
         path: &std::path::Path,
@@ -1054,10 +1120,21 @@ impl Config {
         widget: Widget,
         visible: bool,
     ) -> Result<(), String> {
+        let workspace = self.workspace_scope();
         let value = patch_config(path, |value| {
-            Self::patch_widget_visibility(value, widget, visible)
+            if let Some(scope) = workspace {
+                if visible && !self.workspace_can_add(widget) {
+                    return Err(
+                        "Enable this widget in Settings and allow widgets on this workspace first."
+                            .into(),
+                    );
+                }
+                workspaces::patch_shown(scope.layout_mut(value)?, &[(widget, visible)])
+            } else {
+                Self::patch_widget_visibility(value, widget, visible)
+            }
         })?;
-        *self = Self::from_saved_value(value)?;
+        *self = Self::from_saved_value(value)?.for_workspace(workspace);
         Ok(())
     }
     /// Shows or hides `widget` in a raw configuration, with the same Daily
@@ -1235,8 +1312,18 @@ pub struct Appearance {
     pub opacity: u8,
     pub corner_radius: u16,
     pub border_opacity: u8,
+    /// None keeps the selected family’s edge treatment.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub widget_shadow: Option<crate::desktop_theme::Shadow>,
+    /// Surface saturation, independent of the accent and window tone.
+    #[serde(skip_serializing_if = "default_widget_tint")]
+    pub widget_tint: u8,
     /// Opt-in: enough surface opacity for text over any wallpaper.
     pub contrast_assist: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub evening_warmth: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub pointer_highlight: bool,
     pub color_source: ColorSource,
     /// The app-owned source color. Widget ink is adjusted for contrast.
     pub accent: Option<[u8; 3]>,
@@ -1261,6 +1348,9 @@ pub struct Appearance {
     )]
     pub window_tone: crate::desktop_theme::WindowTone,
 }
+fn default_widget_tint(value: &u8) -> bool {
+    *value == crate::desktop_theme::DEFAULT_TINT
+}
 impl Default for Appearance {
     fn default() -> Self {
         Self {
@@ -1273,7 +1363,11 @@ impl Default for Appearance {
             opacity: 92,
             corner_radius: 24,
             border_opacity: 20,
+            widget_shadow: None,
+            widget_tint: crate::desktop_theme::DEFAULT_TINT,
             contrast_assist: false,
+            evening_warmth: false,
+            pointer_highlight: false,
             color_source: ColorSource::Custom,
             accent: None,
             sync_colors: true,
@@ -1521,20 +1615,23 @@ pub enum DevboxSection {
     Cpu,
     Memory,
     Disk,
-    Network,
     Gpu,
+    Network,
     Uptime,
     Services,
+    Power,
 }
 impl DevboxSection {
-    pub const ALL: [Self; 7] = [
+    // Keep the four utilization bars together above the Network and Uptime readings.
+    pub const ALL: [Self; 8] = [
         Self::Cpu,
         Self::Memory,
         Self::Disk,
-        Self::Network,
         Self::Gpu,
+        Self::Network,
         Self::Uptime,
         Self::Services,
+        Self::Power,
     ];
 
     pub fn key(self) -> &'static str {
@@ -1545,6 +1642,7 @@ impl DevboxSection {
             Self::Network => "network",
             Self::Gpu => "gpu",
             Self::Uptime => "uptime",
+            Self::Power => "power",
             Self::Services => "services",
         }
     }
@@ -1558,6 +1656,7 @@ impl DevboxSection {
             Self::Gpu => "Graphics (GPU)",
             // The word the card itself shows.
             Self::Uptime => "Uptime",
+            Self::Power => "Power",
             Self::Services => "Background services",
         }
     }
@@ -1570,7 +1669,7 @@ impl DevboxSection {
                 Self::Cpu => preferences.history.cpu,
                 Self::Network => preferences.history.network,
                 Self::Gpu => preferences.history.gpu,
-                Self::Memory | Self::Disk | Self::Uptime | Self::Services => false,
+                Self::Memory | Self::Disk | Self::Uptime | Self::Services | Self::Power => false,
             }
     }
 
@@ -1582,6 +1681,7 @@ impl DevboxSection {
             Self::Network => preferences.network,
             Self::Gpu => preferences.gpu,
             Self::Uptime => preferences.uptime,
+            Self::Power => preferences.power,
             Self::Services => preferences.services,
         }
     }
@@ -1658,6 +1758,7 @@ pub struct DevboxPreferences {
     pub network: bool,
     pub gpu: bool,
     pub uptime: bool,
+    pub power: bool,
     pub services: bool,
     /// What the Services row watches; personal, never exported.
     pub watched: Vec<Watched>,
@@ -1680,6 +1781,7 @@ struct SavedDevboxPreferences {
     network: bool,
     gpu: bool,
     uptime: bool,
+    power: bool,
     services: bool,
     watched: Option<Vec<Watched>>,
     history: DevboxHistoryPreferences,
@@ -1697,6 +1799,7 @@ impl Default for SavedDevboxPreferences {
             network: d.network,
             gpu: d.gpu,
             uptime: d.uptime,
+            power: d.power,
             services: d.services,
             watched: None,
             history: d.history,
@@ -1715,6 +1818,7 @@ impl From<SavedDevboxPreferences> for DevboxPreferences {
             network: saved.network,
             gpu: saved.gpu,
             uptime: saved.uptime,
+            power: saved.power,
             services: saved.services,
             // Before the list, Services on showed these two (ADR 0014).
             watched: match saved.watched {
@@ -1761,6 +1865,7 @@ impl DevboxPreferences {
             || self.network
             || self.gpu
             || self.uptime
+            || self.power
             || self.services
     }
 }
@@ -1776,6 +1881,7 @@ impl Default for DevboxPreferences {
             network: true,
             gpu: true,
             uptime: true,
+            power: false,
             services: false,
             watched: Vec::new(),
             history: DevboxHistoryPreferences::default(),
@@ -1995,6 +2101,16 @@ impl RefreshIntervals {
             | Widget::Folder
             | Widget::Markets
             | Widget::Tiles
+            | Widget::Mixer
+            | Widget::Storage
+            | Widget::Github
+            | Widget::Network
+            | Widget::Clipboard
+            | Widget::Countdown
+            | Widget::Habits
+            | Widget::Briefing
+            | Widget::QuickLaunch
+            | Widget::Scratchpad
             | Widget::Messages => self.clock,
         }
     }
@@ -2014,6 +2130,16 @@ impl RefreshIntervals {
             | Widget::Folder
             | Widget::Markets
             | Widget::Tiles
+            | Widget::Mixer
+            | Widget::Storage
+            | Widget::Github
+            | Widget::Network
+            | Widget::Clipboard
+            | Widget::Countdown
+            | Widget::Habits
+            | Widget::Briefing
+            | Widget::QuickLaunch
+            | Widget::Scratchpad
             | Widget::Messages => (1, 60),
             Widget::Weather => (300, 10800),
             Widget::Calendar => (60, 3600),
@@ -2035,6 +2161,16 @@ impl RefreshIntervals {
             | Widget::Folder
             | Widget::Markets
             | Widget::Tiles
+            | Widget::Mixer
+            | Widget::Storage
+            | Widget::Github
+            | Widget::Network
+            | Widget::Clipboard
+            | Widget::Countdown
+            | Widget::Habits
+            | Widget::Briefing
+            | Widget::QuickLaunch
+            | Widget::Scratchpad
             | Widget::Messages => &[1, 15, 30, 60],
         }
     }
@@ -2511,6 +2647,7 @@ mod tests {
                 DevboxSection::Disk,
                 DevboxSection::Network,
                 DevboxSection::Uptime,
+                DevboxSection::Power,
             ]
         );
         let visible: Vec<_> = preferences
@@ -2537,7 +2674,7 @@ mod tests {
         assert_eq!(
             keys,
             [
-                "cpu", "memory", "disk", "network", "gpu", "uptime", "services"
+                "cpu", "memory", "disk", "gpu", "network", "uptime", "services", "power"
             ]
         );
     }
@@ -2573,12 +2710,13 @@ mod tests {
                 "disk",
                 "network",
                 "uptime",
+                "power",
                 "services",
             ] {
                 // Services are personal; cache and swap are opt-in memory details.
                 assert_eq!(
                     saved["devbox"][key],
-                    !matches!(key, "services" | "memory_cache" | "swap"),
+                    !matches!(key, "services" | "memory_cache" | "swap" | "power"),
                     "{key}"
                 );
             }
@@ -2589,7 +2727,7 @@ mod tests {
             assert_eq!(
                 saved["devbox"]["order"],
                 serde_json::json!([
-                    "cpu", "memory", "disk", "network", "gpu", "uptime", "services"
+                    "cpu", "memory", "disk", "gpu", "network", "uptime", "services", "power"
                 ])
             );
         }
@@ -3022,7 +3160,7 @@ mod tests {
         assert!(!chosen.memory_cache, "an explicit cache choice wins");
         assert!(!devbox(serde_json::json!({})).memory_cache);
         assert!(!devbox(serde_json::json!({"history": {"cpu": true}})).memory_cache);
-        // Disk keeps its bar too; CPU, Network and GPU still graph.
+        // Disk keeps its bar too. CPU, GPU and Network still graph.
         let all = devbox(serde_json::json!({"history": {
             "cpu": true, "memory": true, "disk": true, "network": true, "gpu": true
         }}));
@@ -3034,8 +3172,8 @@ mod tests {
             graphed,
             [
                 DevboxSection::Cpu,
-                DevboxSection::Network,
-                DevboxSection::Gpu
+                DevboxSection::Gpu,
+                DevboxSection::Network
             ]
         );
         // Saving writes the cache choice, so the next start reads it as made.

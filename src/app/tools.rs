@@ -1,12 +1,9 @@
-//! The desktop tools — Music, Notes and Focus — on surfaces of their own.
+//! Floating desktop widgets have independent positions and surfaces.
 //!
-//! Each tool is placed by its own position in every layout mode, like
-//! Glance, and is recreated alone when its size changes, so showing or
-//! resizing a tool never disturbs the other cards. Surfaces stay below
-//! windows and never take the keyboard, except while the note is being
-//! edited: Edit lifts the note above windows with the keyboard until Save
-//! or Cancel. Hiding the note or arranging the desktop pauses an unsaved
-//! draft without the keyboard; only Resume (or Edit) takes it again.
+//! Shift+Enter in the edge menu brings a widget forward and scopes Tab to
+//! its controls. Escape releases the keyboard and clears its focus ring.
+//! Editing a note keeps the keyboard until Save or Cancel. Hiding the note
+//! or arranging the desktop pauses the draft until an explicit Resume.
 use super::*;
 use crate::tools::cards::{self, Action};
 use crate::tools::{focus, music, notes};
@@ -93,8 +90,10 @@ pub(super) struct Tools {
     pub folder_reading: Option<crate::folder::Listing>,
     /// The page of the note the card shows, when it is split into pages.
     pub note_page: usize,
+    pub tile_page: usize,
     /// The Data tiles' readings, while the widget shows.
     pub tiles: crate::tiles::State,
+    pub personal: crate::widgets::runtime::State,
 }
 
 impl Tools {
@@ -127,7 +126,9 @@ impl Tools {
             folder_view: None,
             folder_reading: None,
             note_page: 0,
+            tile_page: 0,
             tiles: Default::default(),
+            personal: Default::default(),
         }
     }
     pub(super) fn sample() -> Self {
@@ -159,12 +160,22 @@ impl Tools {
             folder_view: None,
             folder_reading: None,
             note_page: 0,
+            tile_page: 0,
             tiles: Default::default(),
+            personal: Default::default(),
         }
     }
-    /// No note being written, saved, checked or waiting for Undo.
+    /// An unattended restart must not lose pending Notes edits or the
+    /// contents of Scratchpad, which exist only in this process.
     pub(super) fn settled(&self) -> bool {
-        self.draft.is_none() && self.discarded.is_none() && !self.checking_note
+        let pad = &self.personal.pad;
+        self.draft.is_none()
+            && self.discarded.is_none()
+            && !self.checking_note
+            && pad.draft.is_none()
+            && !pad.receiving
+            && !pad.dropping
+            && pad.history.items.is_empty()
     }
     fn players(&self) -> &[music::Player] {
         match &self.feed {
@@ -208,7 +219,9 @@ impl Cards {
     pub(super) fn tool_shown(&self, widget: Widget) -> bool {
         self.widget_available(widget)
             && self.config.widget_visible(widget)
+            && self.page_visible(widget)
             && (widget != Widget::Music
+                || self.stack_for(widget).is_some()
                 || (self.layout_editor.active && self.layout_editor.pinning.is_none())
                 || self.music_present())
     }
@@ -238,6 +251,11 @@ impl Cards {
             return Task::none();
         }
         self.tools.music_shown = shown;
+        // A track appearing or leaving can change the room available to
+        // other cards in a saved layout. Do this once per transition.
+        if self.config.has_custom_positions() && !self.layout_editor.active {
+            return self.sync_widget_surfaces();
+        }
         // Only the arrival or departure of a player affects findability.
         // Playback progress never republishes the desktop geometry.
         Task::batch(self.sync_tool_surfaces()).chain(self.publish_widget_layout())
@@ -351,13 +369,29 @@ impl Cards {
                 Some(on_desktop as fn(Action) -> Message),
                 Some(size),
             ),
-            Widget::Tiles => cards::tiles(
+            Widget::Tiles => cards::tiles_at(
                 &self.tools.tiles,
                 &self.config.tiles.tiles,
                 &self.config,
                 Some(size),
                 Some(Message::SettingsPage("tiles")),
+                self.tools.tile_page,
+                Some(on_desktop),
             ),
+            w if Widget::PERSONAL.contains(&w) => {
+                let session = self.tools.personal.session(w);
+                let card = if w == Widget::Briefing {
+                    let brief = self.daily_brief();
+                    cards::personal::briefing(&self.config, size, &self.tools.personal, &brief)
+                } else {
+                    cards::personal::view(w, &self.config, size, &self.tools.personal)
+                };
+                card.map(move |a| {
+                    session.map_or(Message::Preview, |id| {
+                        Message::Personal((id, crate::widgets::runtime::Event::Click(a)))
+                    })
+                })
+            }
             _ => cards::focus(
                 &self.tools.focus,
                 &self.config,
@@ -372,6 +406,8 @@ impl Cards {
     /// A new list of players: remember who started playing and fetch the
     /// followed track's artwork.
     pub(super) fn music_feed(&mut self, mut feed: music::Feed) -> Task<Message> {
+        let playing = |players: &[music::Player]| players.iter().any(|p| p.status == music::Playback::Playing);
+        let was_playing = playing(self.tools.players());
         if let music::Feed::Players(players) = &mut feed {
             let before = self.tools.players().to_vec();
             music::reconcile_timing(&before, players);
@@ -386,6 +422,7 @@ impl Cards {
             }
         }
         self.tools.feed = Some(feed);
+        self.stack_music_transition(was_playing, playing(self.tools.players()));
         // Only a track the card showed: playing, or paused to resume.
         if let Some(last) = self
             .current_player()
@@ -398,7 +435,7 @@ impl Cards {
     }
 
     fn music_art_task(&mut self) -> Task<Message> {
-        if !self.config.music_artwork() || self.tools.art_loading.is_some() {
+        if self.tools.art_loading.is_some() {
             return Task::none();
         }
         let Some((url, reach)) = self
@@ -407,11 +444,14 @@ impl Cards {
         else {
             return Task::none();
         };
-        // For the island alone, only a picture already on this computer is
-        // cheap enough to read for its tint.
-        if self.activity.clients > 0
-            && !self.provider_visible(Widget::Music)
-            && !url.starts_with("file://")
+        // The circle replaces artwork on the desktop card only. The Island
+        // can still use a local picture, never requesting extra network art.
+        let island_art = self.activity.clients > 0
+            && self.config.activity_island.media
+            && self.config.music.show_artwork
+            && url.starts_with("file://");
+        if !island_art && (!self.config.music_artwork()
+            || (self.activity.clients > 0 && !self.provider_visible(Widget::Music)))
         {
             return Task::none();
         }
@@ -598,6 +638,16 @@ impl Cards {
                 | Widget::Markets
                 | Widget::Folder
                 | Widget::Tiles
+                | Widget::Mixer
+                | Widget::Storage
+                | Widget::Github
+                | Widget::Network
+                | Widget::Clipboard
+                | Widget::Countdown
+                | Widget::Habits
+                | Widget::Briefing
+                | Widget::QuickLaunch
+                | Widget::Scratchpad
                 | Widget::Messages
         ) && self.tool_shown(widget)
             && !self.layout_editor.active
@@ -605,18 +655,16 @@ impl Cards {
             && self.placed_position(widget)[0] >= 0.
     }
 
-    pub(super) fn move_tool_focus(previous: bool) -> Task<Message> {
+    pub(super) fn tool_controls(widget: Widget) -> cosmic::widget::Id {
+        cosmic::widget::Id::new(format!("tool-controls-{}", widget.key()))
+    }
+
+    pub(super) fn step_controls(scope: cosmic::widget::Id, previous: bool) -> Task<Message> {
         use cosmic::iced::advanced::widget::operation::{focusable, scoped};
         if previous {
-            cosmic::iced::runtime::task::widget(scoped(
-                "tool-controls".into(),
-                focusable::focus_previous(),
-            ))
+            cosmic::iced::runtime::task::widget(scoped(scope, focusable::focus_previous()))
         } else {
-            cosmic::iced::runtime::task::widget(scoped(
-                "tool-controls".into(),
-                focusable::focus_next(),
-            ))
+            cosmic::iced::runtime::task::widget(scoped(scope, focusable::focus_next()))
         }
     }
 
@@ -635,7 +683,7 @@ impl Cards {
             return leave.chain(release_drawer).chain(self.update(Message::ReadingDetails(widget)));
         }
         self.interacting_tool = Some(widget);
-        let id = self.widget_id(widget);
+        let id = self.surface_of(widget);
         leave
             .chain(release_drawer)
             .chain(set_layer(id, Layer::Top))
@@ -643,19 +691,28 @@ impl Cards {
                 id,
                 KeyboardInteractivity::Exclusive,
             ))
-            .chain(Self::move_tool_focus(false))
+            .chain(Self::step_controls(Self::tool_controls(widget), false))
     }
 
     pub(super) fn leave_tool(&mut self) -> Task<Message> {
         let Some(widget) = self.interacting_tool.take() else {
             return Task::none();
         };
-        let id = self.widget_id(widget);
+        if widget == Widget::Scratchpad {
+            self.tools.personal.pad.draft = None;
+            self.tools.personal.pad.editing = None;
+        }
+        use cosmic::iced::advanced::widget::operation::{focusable, scoped};
+        let id = self.surface_of(widget);
         Task::batch([
-            set_keyboard_interactivity(id, KeyboardInteractivity::None),
+            cosmic::iced::runtime::task::widget(scoped(
+                Self::tool_controls(widget),
+                focusable::unfocus(),
+            )),
+            set_keyboard_interactivity(id, self.widget_keyboard(widget)),
             set_layer(
                 id,
-                if self.pin_highlight.is_some_and(|(w, _)| w == widget) {
+                if self.pin_highlight.is_some_and(|(w, _)| self.slot_owner(w) == self.slot_owner(widget)) {
                     Layer::Top
                 } else {
                     Layer::Bottom
@@ -665,9 +722,10 @@ impl Cards {
     }
 
     /// Whether the note surface holds the keyboard above windows.
-    fn note_lifted(&self) -> bool {
+    pub(super) fn note_lifted(&self) -> bool {
         self.tools.draft.as_ref().is_some_and(|draft| draft.typing)
             && (self.peek_note_surface().is_some() || (self.config.widget_visible(Widget::Notes)
+            && self.page_visible(Widget::Notes)
             && self.widget_available(Widget::Notes)
             && self.placed_position(Widget::Notes)[0] >= 0.
             && !(self.layout_editor.active && self.arranging_widget(Widget::Notes))))
@@ -683,7 +741,7 @@ impl Cards {
 
     /// The note surface while it holds the keyboard for typing.
     pub(super) fn note_typing_surface(&self) -> Option<window::Id> {
-        self.note_lifted().then(|| self.peek_note_surface().unwrap_or_else(|| self.widget_id(Widget::Notes)))
+        self.note_lifted().then(|| self.peek_note_surface().unwrap_or_else(|| self.surface_of(Widget::Notes)))
     }
 
     /// The pointer left the note while typing: keep the keys here, but let
@@ -692,7 +750,7 @@ impl Cards {
         if self.peek_note_surface().is_some() {
             return Task::none();
         }
-        let id = self.widget_id(Widget::Notes);
+        let id = self.surface_of(Widget::Notes);
         match &mut self.tools.draft {
             Some(draft) if draft.typing && !draft.on_demand => {
                 draft.on_demand = true;
@@ -733,7 +791,7 @@ impl Cards {
                 Task::none()
             };
         }
-        let id = self.widget_id(Widget::Notes);
+        let id = self.surface_of(Widget::Notes);
         let mut tasks = vec![
             set_layer(id, if editing { Layer::Top } else { Layer::Bottom }),
             set_keyboard_interactivity(
@@ -741,7 +799,7 @@ impl Cards {
                 if editing {
                     KeyboardInteractivity::Exclusive
                 } else {
-                    KeyboardInteractivity::None
+                    self.widget_keyboard(Widget::Notes)
                 },
             ),
         ];
@@ -1045,6 +1103,9 @@ impl Cards {
                     self.tools.discarded = None;
                 }
             }
+            Action::TilePage(first) => {
+                self.tools.tile_page = first.min(self.config.tiles.tiles.len().saturating_sub(1));
+            }
             Action::NotePage(page) => {
                 self.tools.note_page = page;
                 return Task::none();
@@ -1199,10 +1260,18 @@ impl Cards {
         focus.into_iter().chain(music).min()
     }
 
+    /// The first available member keeps its native window. A tool can be
+    /// the host for a different page, or visible inside a different host.
+    fn tool_surface_needed(&self, widget: Widget) -> bool {
+        !self.sharing.enabled
+            && self.slot_owner(widget) == widget
+            && (self.stack_for(widget).is_some() || self.tool_shown(widget))
+    }
+
     /// A shown tool's surface size. A hidden tool has no surface: an open
     /// window that draws nothing still holds its buffers and renderer.
     fn tool_surface_size(&self, widget: Widget) -> Option<[u32; 2]> {
-        self.tool_shown(widget).then(|| {
+        self.tool_surface_needed(widget).then(|| {
             let (_, mu) = self.shadow_px();
             self.widget_size(widget)
                 .map(|value| value.ceil() as u32 + mu)
@@ -1210,6 +1279,9 @@ impl Cards {
     }
 
     fn tool_input_zone(&self, widget: Widget) -> Vec<cosmic::iced::Rectangle> {
+        if self.stack_for(widget).is_some() {
+            return layout::zone(&self.card_input_rects(widget));
+        }
         if !self.tool_shown(widget) {
             return Vec::new();
         }
@@ -1224,19 +1296,17 @@ impl Cards {
     }
 
     fn tool_surface(&self, widget: Widget, size: [u32; 2]) -> Task<Message> {
-        let position = if self.tool_shown(widget)
-            && !self.arrange_hides_surface(widget)
+        let position = if self.tool_surface_needed(widget) && !self.arrange_hides_surface(widget)
         {
             self.placed_position(widget)
         } else {
             [-10000., 0.]
         };
-        let editing =
-            widget == Widget::Notes && self.note_lifted() || self.interacting_tool == Some(widget);
+        let editing = self.stack_editing(widget);
         get_layer_surface(SctkLayerSurfaceSettings {
             id: self.widget_id(widget),
             output: self.widget_layer_output(widget),
-            layer: if editing || self.pin_highlight.is_some_and(|(w, _)| w == widget) {
+            layer: if editing || self.pin_highlight.is_some_and(|(w, _)| self.slot_owner(w) == widget) {
                 Layer::Top
             } else {
                 Layer::Bottom
@@ -1244,7 +1314,7 @@ impl Cards {
             keyboard_interactivity: if editing {
                 KeyboardInteractivity::Exclusive
             } else {
-                KeyboardInteractivity::None
+                self.widget_keyboard(widget)
             },
             anchor: Anchor::TOP | Anchor::LEFT,
             margin: IcedMargin {
@@ -1323,9 +1393,10 @@ impl Cards {
                 tasks.push(release);
                 continue;
             }
-            let point = if self.tool_shown(widget)
-                && !self.arrange_hides_surface(widget)
-            {
+            if self.stack_for(widget).is_some() {
+                tasks.push(layout::set_input_zone(self.widget_id(widget), &self.card_input_rects(widget)));
+            }
+            let point = if !self.arrange_hides_surface(widget) {
                 self.placed_position(widget)
             } else {
                 [-10000., 0.]

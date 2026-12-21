@@ -69,9 +69,16 @@ impl Settings {
             ))
             .push(toggle(
                 "File shelf",
-                "Keeps files you drop on the island, ready to drag into an app.",
+                "Drop files or folders on the island. Float Shelf supports outgoing drags. File tools can annotate images, convert, rename and pack files.",
                 "shelf",
                 p.shelf,
+                false,
+            ))
+            .push(toggle(
+                "Screenshot actions",
+                "Show new images from Pictures/Screenshots. Copy on request. Turn on File shelf to annotate, drag or share them.",
+                "screenshots",
+                p.screenshots,
                 false,
             ));
         let mut controls = options("Notification privacy")
@@ -340,9 +347,9 @@ impl Settings {
             && !regions.contains(crate::activity_island::APPLET_ID))
         .then(|| {
             (if self.page == Page::ActivityIsland {
-                button::suggested("Add Activity island")
+                button::suggested("Add Activity Island")
             } else {
-                button::text("Add Activity island")
+                button::text("Add Activity Island")
             })
             .id("panel-add-activity".into())
             .on_press_maybe(
@@ -410,7 +417,7 @@ impl Settings {
         if let Some(add) = self.add_activity_island(draft, &regions) {
             blocks.push(split(
                 detail_state(
-                    "Activity island",
+                    "Activity Island",
                     "Beta · System, music and meetings in the middle of the panel",
                 ),
                 add,
@@ -475,7 +482,7 @@ impl Settings {
                     ..Default::default()
                 }
             }));
-            blocks.push(self.drop_target(header.into(), start));
+            blocks.push(Self::drop_target(header.into(), start));
             if picking {
                 blocks.push(self.item_picker(draft, region));
             }
@@ -514,7 +521,7 @@ impl Settings {
                         ..Default::default()
                     }
                 }));
-                rows.push(self.drop_target(zone.into(), start));
+                rows.push(Self::drop_target(zone.into(), start));
             }
             blocks.push(column::with_children(rows).spacing(2).into());
         }
@@ -548,7 +555,7 @@ impl Settings {
         {
             blocks.push(separator());
             blocks.push(self.link_row_state(
-                "Activity island",
+                "Activity Island",
                 self.part_state(Page::ActivityIsland),
                 Message::Page(Page::ActivityIsland),
                 "panel-open-island".into(),
@@ -560,7 +567,10 @@ impl Settings {
             .into()
     }
 
-    fn drop_target<'a>(&self, content: Element<'a, Message>, slot: Slot) -> Element<'a, Message> {
+    pub(super) fn drop_target<'a>(
+        content: Element<'a, Message>,
+        slot: Slot,
+    ) -> Element<'a, Message> {
         mouse_area(content)
             .on_release(edit(Edit::DropAt(slot)))
             .on_enter(edit(Edit::DragOver(slot)))
@@ -614,7 +624,7 @@ impl Settings {
             .iter()
             .any(|id| id.as_str() == crate::activity_island::APPLET_ID)
         {
-            blocks.push(label("Keeps the Activity island.", 12., MUTED));
+            blocks.push(label("Keeps the Activity Island.", 12., MUTED));
         }
         if !removed.is_empty() {
             blocks.push(
@@ -798,7 +808,7 @@ impl Settings {
                 ..Default::default()
             }
         }));
-        self.drop_target(content.into(), slot)
+        Self::drop_target(content.into(), slot)
     }
 
     /// Under a picked row: what the item is, and a move to another region.

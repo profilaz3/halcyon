@@ -7,8 +7,9 @@ After=graphical-session.target
 Type=simple
 ExecStart=/usr/bin/halcyon
 Restart=on-failure
-# After a package upgrade the widgets exit with 75 to be started again on
-# the new program (src/upgrade.rs). Named so it restarts whatever Restart= says.
+# The desktop leaves with 75 after verifying its replacement (src/upgrade.rs).
+# Record a successful handoff and still start the new program.
+SuccessExitStatus=75
 RestartForceExitStatus=75
 RestartSec=5
 

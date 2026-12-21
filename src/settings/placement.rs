@@ -1,4 +1,6 @@
 use super::Settings;
+pub(super) mod stacks;
+use crate::config::stacks::WidgetStack;
 use crate::config::{Config, PlacementPreferences};
 use crate::drawer::Widget;
 use crate::layout_state::{Snapshot, WidgetGeometry};
@@ -14,6 +16,7 @@ pub enum Message {
     Pointer(Point, f32),
     Press(String),
     Select(String),
+    Stack(stacks::Action),
     ResizePress(String),
     Resize([i8; 2], bool),
     ResizeMode(bool),
@@ -36,6 +39,8 @@ pub enum Message {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(super) struct EditState {
+    #[serde(default)]
+    stacks: Vec<WidgetStack>,
     positions: BTreeMap<String, [f32; 2]>,
     sizes: BTreeMap<String, [f32; 2]>,
     materialized: BTreeMap<String, [f32; 2]>,
@@ -63,6 +68,8 @@ pub(super) fn input(
         {
             match key {
                 keyboard::Key::Named(Named::Escape) => Message::Escape,
+                keyboard::Key::Named(Named::PageUp) => Message::Stack(stacks::Action::Step(-1)),
+                keyboard::Key::Named(Named::PageDown) => Message::Stack(stacks::Action::Step(1)),
                 keyboard::Key::Named(Named::ArrowLeft) => {
                     Message::Nudge([-1, 0], modifiers.shift())
                 }
@@ -97,6 +104,24 @@ struct Geometry {
 }
 
 impl Geometry {
+    fn fitted(
+        &self,
+        groups: &[WidgetStack],
+        enabled: &BTreeSet<Widget>,
+    ) -> Vec<crate::layout::fit::Card> {
+        let mut snapshot = std::borrow::Cow::Borrowed(&self.snapshot);
+        let heights = if groups.is_empty() {
+            BTreeMap::new()
+        } else {
+            stacks::project(snapshot.to_mut(), groups, |w| enabled.contains(&w))
+        };
+        crate::layout::fit::preview(
+            &snapshot,
+            |widget| self.visible.contains(widget.key()),
+            &heights,
+        )
+    }
+
     fn read(config: &Config) -> Self {
         Self::on_display(config, None)
     }
@@ -127,8 +152,15 @@ impl Geometry {
 }
 
 pub(super) struct PlacementEditor {
+    enabled: BTreeSet<Widget>,
+    saved_stacks: Vec<WidgetStack>,
+    stacks: Vec<WidgetStack>,
+    fitted: Vec<crate::layout::fit::Card>,
     markets_limit: Option<f32>,
     displays: crate::displays::Registry,
+    // Preview choice belongs to this window. A temporary fallback while
+    // unplugged must not replace it or change the default for new widgets.
+    pub(super) preview_target: Option<String>,
     pub(super) display: Option<String>,
     contexts: crate::config::monitors::Contexts,
     snapshot: Snapshot,
@@ -163,6 +195,10 @@ pub(super) struct PlacementEditor {
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub(super) struct SavedPlacement {
     #[serde(default)]
+    pub(super) saved_stacks: Vec<WidgetStack>,
+    #[serde(default)]
+    pub(super) stacks: Vec<WidgetStack>,
+    #[serde(default)]
     pub(super) contexts: crate::config::monitors::Contexts,
     #[serde(default)]
     pub(super) saved_sizes: BTreeMap<String, [f32; 2]>,
@@ -180,19 +216,7 @@ pub(super) struct SavedPlacement {
 
 impl PlacementEditor {
     pub(super) fn session_draft(&self) -> Option<SavedPlacement> {
-        self.dirty().then(|| SavedPlacement {
-            contexts: self.contexts.clone(),
-            saved_sizes: self.saved_sizes.clone(),
-            sizes: self.sizes.clone(),
-            saved_positions: self.saved_positions.clone(),
-            positions: self.positions.clone(),
-            materialized: self.materialized.clone(),
-            saved_snap: self.saved_snap,
-            saved_columns: self.saved_columns,
-            snap: self.snap,
-            columns: self.columns,
-            reset: self.reset,
-        })
+        self.dirty().then(|| self.canvas_snapshot())
     }
     pub(super) fn restore_session(&mut self, saved: SavedPlacement) -> Result<(), String> {
         for positions in [
@@ -228,6 +252,10 @@ impl PlacementEditor {
                 "Reconnect the displays used by this arrangement before restoring it.".into(),
             );
         }
+        crate::config::stacks::validate(&saved.saved_stacks)?;
+        crate::config::stacks::validate(&saved.stacks)?;
+        self.saved_stacks = saved.saved_stacks;
+        self.stacks = saved.stacks;
         self.saved_sizes = saved.saved_sizes;
         self.sizes = saved.sizes;
         self.saved_positions = saved.saved_positions;
@@ -247,11 +275,27 @@ impl PlacementEditor {
         Self::from_geometry(config, Geometry::read(config))
     }
 
+    fn enabled(config: &Config) -> BTreeSet<Widget> {
+        Widget::ALL
+            .into_iter()
+            .filter(|w| config.widget_visible(*w))
+            .collect()
+    }
     fn from_geometry(config: &Config, geometry: Geometry) -> Self {
         let config = config.on_displays(&geometry.snapshot.widget_displays);
+        let enabled = Self::enabled(&config);
         Self {
+            saved_stacks: config.widget_stacks.clone(),
+            stacks: config.widget_stacks.clone(),
+            fitted: if config.has_custom_positions() {
+                geometry.fitted(&config.widget_stacks, &enabled)
+            } else {
+                Vec::new()
+            },
+            enabled,
             markets_limit: config.markets.height_limit(),
             displays: Default::default(),
+            preview_target: None,
             display: geometry
                 .snapshot
                 .display
@@ -292,7 +336,8 @@ impl PlacementEditor {
         self.snapshot.screen
     }
     pub(super) fn dirty(&self) -> bool {
-        self.sizes != self.saved_sizes
+        self.stacks != self.saved_stacks
+            || self.sizes != self.saved_sizes
             || self.positions != self.saved_positions
             || self.snap != self.saved_snap
             || self.columns != self.saved_columns
@@ -311,7 +356,11 @@ impl PlacementEditor {
         let before = self
             .displays
             .selected(self.display.as_deref().or(config.widget_display.as_deref()));
-        let after = displays.selected(self.display.as_deref().or(config.widget_display.as_deref()));
+        let after = displays.selected(
+            self.preview_target
+                .as_deref()
+                .or(config.widget_display.as_deref()),
+        );
         if !matches!((before, after), (Some(a), Some(b)) if a.same_geometry(b))
             && (before.is_some() || after.is_some())
         {
@@ -324,7 +373,13 @@ impl PlacementEditor {
     }
     pub(super) fn refresh(&mut self, config: &Config) {
         self.markets_limit = config.markets.height_limit();
-        let next = Geometry::on_live_display(config, self.display.as_deref(), &self.displays);
+        self.enabled = Self::enabled(config);
+        let requested = if self.displays.outputs().is_empty() || self.dirty() || self.dragging() {
+            self.display.as_deref()
+        } else {
+            self.preview_target.as_deref()
+        };
+        let next = Geometry::on_live_display(config, requested, &self.displays);
         let next_contexts = if config.multi_monitor() || next.snapshot.monitors.len() > 1 {
             next.snapshot.widget_displays.clone()
         } else {
@@ -350,7 +405,9 @@ impl PlacementEditor {
         } else {
             displays.effective_config(config)
         };
+        let preview_target = self.preview_target.take();
         *self = Self::from_geometry(&effective, next);
+        self.preview_target = preview_target;
         self.displays = displays;
         self.session_actions = actions;
         self.selected =
@@ -365,8 +422,10 @@ impl PlacementEditor {
 
     /// Selects a visible card without starting a drag (keyboard placement).
     pub(super) fn select(&mut self, key: &str) {
-        if !self.dragging() && Widget::parse(key).is_some() {
-            self.selected = Some(key.into());
+        if !self.dragging()
+            && let Some(widget) = Widget::parse(key)
+        {
+            self.selected = Some(self.stack_front(widget).key().into());
         }
     }
 
@@ -407,6 +466,14 @@ impl PlacementEditor {
             self.pointer = None;
             self.inside = false;
         }
+        self.fitted = if self.saved_positions.is_empty()
+            && self.saved_sizes.is_empty()
+            && self.stacks.is_empty()
+        {
+            Vec::new()
+        } else {
+            next.fitted(&self.stacks, &self.enabled)
+        };
         self.visible = next.visible;
         self.snapshot = next.snapshot;
         self.defaults = next.defaults;
@@ -423,6 +490,7 @@ impl PlacementEditor {
     }
 
     pub(super) fn cancel(&mut self) {
+        self.stacks = self.saved_stacks.clone();
         self.positions = self.saved_positions.clone();
         self.sizes = self.saved_sizes.clone();
         self.history.clear();
@@ -437,6 +505,45 @@ impl PlacementEditor {
 
     pub(super) fn preview_snapshot(&self) -> &Snapshot {
         &self.snapshot
+    }
+
+    pub(super) fn on_preview(&self, widget: Widget) -> bool {
+        self.visible.contains(widget.key()) && self.stack_front(widget) == widget
+    }
+
+    /// Home shows the result of resolving collisions on the desktop.
+    /// Keep the anchors in the placement editor untouched. Saving a resize
+    /// must not permanently pin a neighbour at a temporary offset.
+    pub(super) fn home_offsets(&self) -> Vec<crate::layout::fit::Card> {
+        if (self.dirty() && !self.dragging())
+            || (self.saved_positions.is_empty()
+                && self.saved_sizes.is_empty()
+                && self.saved_stacks.is_empty())
+        {
+            return Vec::new();
+        }
+        let mut snapshot = std::borrow::Cow::Borrowed(&self.snapshot);
+        let heights = if self.stacks.is_empty() {
+            BTreeMap::new()
+        } else {
+            stacks::project(snapshot.to_mut(), &self.stacks, |w| {
+                self.enabled.contains(&w)
+            })
+        };
+        crate::layout::fit::scene(&snapshot, |w| self.visible.contains(w.key()), &heights)
+    }
+
+    pub(super) fn home_position(
+        &self,
+        key: &str,
+        offsets: &[crate::layout::fit::Card],
+    ) -> Option<[f32; 2]> {
+        if self.drag.as_ref().is_none_or(|d| d.key != key)
+            && let Some(card) = offsets.iter().find(|c| c.widget.key() == key)
+        {
+            return Some(card.at);
+        }
+        self.position(key)
     }
 
     /// Where a visible card sits now, draft included.
@@ -465,11 +572,13 @@ impl PlacementEditor {
         if self.dragging() || self.geometry(key).is_none() || !point.iter().all(|v| v.is_finite()) {
             return false;
         }
-        self.materialize();
-        self.positions.insert(
-            key.into(),
-            crate::layout_state::encode_position(widget, point, size, self.snapshot.screen),
-        );
+        if !self.put_stack(key, point, None) {
+            self.materialize();
+            self.positions.insert(
+                key.into(),
+                crate::layout_state::encode_position(widget, point, size, self.snapshot.screen),
+            );
+        }
         true
     }
     /// Ends a move with the card at `point` instead of where the pointer
@@ -501,8 +610,53 @@ impl PlacementEditor {
             .find(|widget| widget.key == key)
     }
 
+    fn fitted_card(&self, key: &str) -> Option<&crate::layout::fit::Card> {
+        if self.fitted.is_empty() || self.reset {
+            return None;
+        }
+        if let Some((index, pages)) = self.stack_slot(key) {
+            let group = &self.stacks[index];
+            // Paging or following Music cannot change the rectangle. The
+            // preview fit may still be keyed to the previous front page.
+            self.saved_stacks
+                .iter()
+                .find(|saved| saved.members == group.members && saved.size == group.size)?;
+            return self.fitted.iter().find(|card| pages.contains(&card.widget));
+        }
+        if self.sizes.get(key) != self.saved_sizes.get(key)
+            || self
+                .saved_stacks
+                .iter()
+                .any(|s| s.members.iter().any(|w| w.key() == key))
+        {
+            return None;
+        }
+        self.fitted.iter().find(|card| card.widget.key() == key)
+    }
+
     fn position(&self, key: &str) -> Option<[f32; 2]> {
         self.geometry(key)?;
+        if let Some((index, _)) = self.stack_slot(key) {
+            let group = &self.stacks[index];
+            if let Some(card) = self.fitted_card(key)
+                && self
+                    .saved_stacks
+                    .iter()
+                    .any(|saved| saved.members == group.members && saved.position == group.position)
+            {
+                return Some(card.at);
+            }
+            return Some(crate::layout::decode(
+                group.position,
+                self.size(key)?,
+                self.screen(),
+            ));
+        }
+        if let Some(card) = self.fitted_card(key)
+            && self.positions.get(key) == self.saved_positions.get(key)
+        {
+            return Some(card.at);
+        }
         if let Some(position) = self.positions.get(key) {
             let size = self.size(key)?;
             let point = crate::layout_state::decode_position(
@@ -546,7 +700,7 @@ impl PlacementEditor {
                     let start = drag.size;
                     self.put_kept(&key, top_left, start, size);
                 } else if drag.resize {
-                    self.put_size(&key, size);
+                    self.put_size(&key, drag.size, size);
                 } else {
                     let next = [point[0] - drag.offset[0], point[1] - drag.offset[1]];
                     self.put_point(&key, next);
@@ -558,7 +712,11 @@ impl PlacementEditor {
     pub(super) fn display_size(&self, key: &str) -> Option<[f32; 2]> {
         let geometry = self.geometry(key)?;
         let mut size = self.size(key)?;
-        if key == Widget::Glance.key() && !self.sizes.contains_key(key) {
+        if key == Widget::Glance.key()
+            && self.stack_slot(key).is_none()
+            && !self.sizes.contains_key(key)
+            && self.fitted_card(key).is_none()
+        {
             let position = self.position(key)?;
             size[1] = geometry
                 .natural_height
@@ -601,7 +759,7 @@ impl PlacementEditor {
         let Some(size) = self.size(key) else {
             return;
         };
-        let placement_size = if self.sizes.contains_key(key) {
+        let placement_size = if self.sizes.contains_key(key) || self.stack_slot(key).is_some() {
             size
         } else {
             crate::layout_state::placement_size(widget, size)
@@ -611,11 +769,13 @@ impl PlacementEditor {
         } else {
             crate::layout::clamp(point, placement_size, self.snapshot.screen)
         };
-        self.materialize();
-        self.positions.insert(
-            key.into(),
-            crate::layout_state::encode_position(widget, point, size, self.snapshot.screen),
-        );
+        if !self.put_stack(key, point, None) {
+            self.materialize();
+            self.positions.insert(
+                key.into(),
+                crate::layout_state::encode_position(widget, point, size, self.snapshot.screen),
+            );
+        }
     }
 
     fn center(&mut self, axis: usize) {
@@ -632,7 +792,11 @@ impl PlacementEditor {
             return;
         };
         let widget = Widget::parse(&key).unwrap();
-        if widget == Widget::Glance && !self.sizes.contains_key(&key) && axis == 1 {
+        if widget == Widget::Glance
+            && self.stack_slot(&key).is_none()
+            && !self.sizes.contains_key(&key)
+            && axis == 1
+        {
             // A growing agenda can expand when moved up. Center the height it
             // will actually have at its new position, including screen limits.
             size[1] = self
@@ -642,6 +806,9 @@ impl PlacementEditor {
                 .min((self.screen()[1] - 96.).max(1.));
         }
         point[axis] = (self.screen()[axis] - size[axis]) / 2.;
+        if self.put_stack(&key, point, None) {
+            return;
+        }
         self.materialize();
         // Deliberately independent of Snap: center is a precise alignment.
         self.positions.insert(
@@ -656,6 +823,7 @@ impl PlacementEditor {
         let current: Vec<_> = self
             .visible
             .iter()
+            .filter(|key| self.stack_slot(key).is_none())
             .filter_map(|key| {
                 Some((
                     key.clone(),
@@ -677,6 +845,12 @@ impl PlacementEditor {
     }
     fn size(&self, key: &str) -> Option<[f32; 2]> {
         let geometry = self.geometry(key)?;
+        if let Some(card) = self.fitted_card(key) {
+            return Some(card.size);
+        }
+        if let Some(size) = self.stack_size(key) {
+            return Some(size);
+        }
         let automatic = self
             .defaults
             .widgets
@@ -695,6 +869,7 @@ impl PlacementEditor {
     }
     pub(super) fn state(&self) -> EditState {
         EditState {
+            stacks: self.stacks.clone(),
             positions: self.positions.clone(),
             sizes: self.sizes.clone(),
             materialized: self.materialized.clone(),
@@ -704,6 +879,10 @@ impl PlacementEditor {
         }
     }
     pub(super) fn restore(&mut self, state: EditState) {
+        self.stacks = state.stacks;
+        if let Some(widget) = self.selected() {
+            self.selected = Some(self.stack_front(widget).key().into());
+        }
         self.positions = state.positions;
         self.sizes = state.sizes;
         self.materialized = state.materialized;
@@ -752,6 +931,9 @@ impl PlacementEditor {
         };
         let screen = self.screen();
         let (point, size) = crate::layout::resize_kept(widget, top_left, start, requested, screen);
+        if self.put_stack(key, point, Some(size)) {
+            return;
+        }
         self.materialize();
         self.sizes.insert(key.into(), size);
         self.positions.insert(
@@ -789,14 +971,23 @@ impl PlacementEditor {
         self.put_kept(key, point, size, requested);
         true
     }
-    fn put_size(&mut self, key: &str, requested: [f32; 2]) {
+    fn put_size(&mut self, key: &str, start: [f32; 2], requested: [f32; 2]) {
         let Some(widget) = Widget::parse(key) else {
             return;
         };
         let Some(position) = self.position(key) else {
             return;
         };
-        let size = crate::layout::fitted_resize(widget, position, requested, self.screen(), self.snap, self.markets_limit);
+        let size = crate::layout::fitted_resize(
+            widget,
+            position,
+            start,
+            requested,
+            self.screen(),
+            self.snap,
+            if self.stack_slot(key).is_some() { None } else { self.markets_limit },
+        );
+        if self.put_stack(key, position, Some(size)) { return; }
         self.materialize();
         self.sizes.insert(key.into(), size);
         self.positions.insert(
@@ -817,6 +1008,7 @@ impl PlacementEditor {
         let step = (if self.snap { 12. } else { 8. }) * if large { 4. } else { 1. };
         self.put_size(
             &key,
+            size,
             [0, 1].map(|axis| size[axis] + f32::from(direction[axis]) * step),
         );
     }
@@ -828,7 +1020,7 @@ impl PlacementEditor {
         let Some(point) = self.position(&key) else {
             return;
         };
-        if !self.sizes.contains_key(&key) {
+        if self.stack_slot(&key).is_some() || !self.sizes.contains_key(&key) {
             return;
         }
         // Returning to natural size can change automatic stack positions too.
@@ -846,6 +1038,9 @@ impl PlacementEditor {
         let baseline = self.save_baseline();
         let size_baseline = self.size_baseline();
         let mut fields = Vec::new();
+        if self.stacks != self.saved_stacks {
+            fields.push("/widget_stacks".into());
+        }
         for (name, draft, before) in [
             ("widget_positions", &self.positions, &baseline),
             ("widget_sizes", &self.sizes, &size_baseline),
@@ -935,6 +1130,8 @@ impl PlacementEditor {
 
     fn reset(&mut self) {
         self.cancel_drag();
+        self.stacks
+            .retain(|s| !s.members.iter().any(|w| self.visible.contains(w.key())));
         self.positions.retain(|key, _| !self.visible.contains(key));
         self.sizes.retain(|key, _| !self.visible.contains(key));
         if self.visible.contains(Widget::Glance.key()) {
@@ -1078,7 +1275,14 @@ impl Settings {
     ) -> Element<'a, super::Message> {
         let widget = Widget::parse(&geometry.key).unwrap();
         let accent = self.settings_accent();
-        let content = super::view::profiles::card(widget, size, self.canvas_config(), scale);
+        let group = self.placement.stack_slot(widget.key());
+        let content = stacks::thumbnail(
+            widget,
+            size,
+            scale,
+            self.canvas_config(),
+            group.as_ref().map(|(_, pages)| pages.as_slice()),
+        );
         if !interactive {
             return content;
         }
@@ -1146,9 +1350,9 @@ impl Settings {
             return row::with_children(
                 Widget::ALL
                     .into_iter()
-                    .filter(|w| self.config.widget_visible(*w))
+                    .filter(|w| self.config.widget_visible(*w) && editor.stack_front(*w) == *w)
                     .map(|w| {
-                        button::text(w.title())
+                        button::text(editor.slot_title(w))
                             .on_press(message(Message::Select(w.key().into())))
                             .into()
                     })
@@ -1196,7 +1400,7 @@ impl Settings {
             .into()
         };
         let mut actions = vec![
-            label(widget.title(), 13., accent),
+            label(editor.slot_title(widget), 13., accent),
             button::text(if self.canvas.is_some() {
                 "Content settings"
             } else {
@@ -1218,6 +1422,9 @@ impl Settings {
             .on_press(message(Message::ResizeMode(!editor.resize_mode)))
             .into(),
         ];
+        if let Some(group) = editor.stack_controls(widget) {
+            actions.push(group);
+        }
         // On the canvas its own Done applies the moves; clicking empty space
         // or Escape ends the selection.
         if self.canvas.is_none() {
@@ -1245,9 +1452,7 @@ impl Settings {
                 button::text("Fit content")
                     .id(cosmic::widget::Id::new("layout-automatic"))
                     .on_press_maybe(
-                        editor
-                            .sizes
-                            .contains_key(widget.key())
+                        (editor.stack_slot(widget.key()).is_none() && editor.sizes.contains_key(widget.key()))
                             .then_some(message(Message::Automatic)),
                     )
                     .into(),
@@ -1280,6 +1485,7 @@ impl Settings {
         for g in &editor.snapshot.widgets {
             if editor.visible.contains(&g.key)
                 && let Some(w) = Widget::parse(&g.key)
+                && editor.stack_front(w) == w
                 && let Some(at) = editor.position(&g.key)
             {
                 boxes[w as usize] = Some(crate::transition::BoxOnScreen {
@@ -1368,6 +1574,10 @@ impl Settings {
                 self.placement.cancel_drag();
                 return self.undo_desktop_change();
             }
+            Message::Stack(action) => self.placement.edit_stack(action),
+            Message::Release if self.canvas.is_some() || self.arranging => {
+                self.placement.release_on_canvas()
+            }
             Message::Release => self.placement.release(),
             Message::Leave => self.placement.inside = false,
             Message::ClearSelection => {
@@ -1427,15 +1637,16 @@ impl Settings {
                     self.failed("Displays changed. Cancel this move and try again.".into());
                     return Task::none();
                 }
-                let baseline = self.placement.save_baseline();
+                let layout = self.placement.canvas_apply_snapshot();
                 let (result, receipts) = crate::desktop::actions::with_receipts(|| {
-                    Config::save_layout_on_displays(
-                        &self.placement.contexts,
-                        &self.placement.positions,
-                        &baseline,
-                        &self.placement.sizes,
-                        &self.placement.size_baseline(),
-                        &self.placement.materialized,
+                    Config::save_arrangement_on_displays(
+                        None,
+                        &layout.contexts,
+                        &layout.positions,
+                        &layout.saved_positions,
+                        &layout.sizes,
+                        &layout.saved_sizes,
+                        &layout.materialized,
                         PlacementPreferences {
                             snap: self.placement.snap,
                             // Opening a legacy layout leaves it clean. Upgrade its
@@ -1446,6 +1657,8 @@ impl Settings {
                             snap: self.placement.saved_snap,
                             columns: self.placement.saved_columns,
                         },
+                        &[],
+                        (&layout.saved_stacks, &layout.stacks),
                     )
                 });
                 self.placement.session_actions.extend(receipts);
@@ -1474,7 +1687,8 @@ impl Settings {
         if record && !self.placement.dragging() {
             self.placement.remember(before.clone());
         }
-        if before.sizes != self.placement.sizes
+        if before.stacks != self.placement.stacks
+            || before.sizes != self.placement.sizes
             || previous_positions != self.placement.positions
             || previous_preferences
                 != (
@@ -1499,7 +1713,12 @@ impl Settings {
     }
 
     pub(super) fn select_monitor_preview(&mut self, display: String) {
+        if !self.displays.outputs().is_empty() && self.displays.unique(&display).is_none() {
+            self.failed("That display is no longer connected.".into());
+            return;
+        }
         if self.placement.display.as_ref() == Some(&display) {
+            self.placement.preview_target = Some(display);
             return;
         }
         if self.canvas.is_some() && self.canvas_dirty() {
@@ -1511,6 +1730,7 @@ impl Settings {
             let _ = self.update_placement(Message::Save);
         }
         if !self.placement.dirty() {
+            self.placement.preview_target = Some(display.clone());
             self.placement.display = Some(display);
             self.placement.refresh(&self.config);
             self.canvas_retarget();
@@ -1628,12 +1848,19 @@ impl Settings {
                 .snapshot
                 .widgets
                 .iter()
-                .filter(|geometry| editor.visible.contains(&geometry.key))
+                .filter(|geometry| {
+                    editor.visible.contains(&geometry.key)
+                        && Widget::parse(&geometry.key).is_some_and(|w| editor.stack_front(w) == w)
+                })
                 .collect();
             // The selected card stays on top while it crosses another card.
             widgets
                 .sort_by_key(|geometry| editor.selected.as_deref() == Some(geometry.key.as_str()));
+            let target = interactive.then(|| editor.drop_target()).flatten();
             for geometry in widgets {
+                if target.is_some() && editor.drag.as_ref().is_some_and(|d| d.key == geometry.key) {
+                    continue;
+                }
                 let Some(position) = editor.position(&geometry.key) else {
                     continue;
                 };
@@ -1660,6 +1887,21 @@ impl Settings {
                         interactive,
                     ))
                     .position(Point::new(position[0] * scale, position[1] * scale))
+                    .into(),
+                );
+            }
+            if let Some(widget) = target
+                && let Some((at, size)) = editor
+                    .position(widget.key())
+                    .zip(editor.display_size(widget.key()))
+            {
+                layers.push(
+                    pin(stacks::drop_hint(
+                        size[0] * scale,
+                        size[1] * scale,
+                        self.settings_accent(),
+                    ))
+                    .position(Point::new(at[0] * scale, at[1] * scale))
                     .into(),
                 );
             }
@@ -2310,6 +2552,71 @@ mod tests {
         config.enabled_widgets = vec!["weather".into()];
         config.placement.snap = snap;
         PlacementEditor::from_geometry(&config, weather_geometry())
+    }
+
+    #[test]
+    fn side_stacks_are_a_viewport_not_a_draft_edit() {
+        let mut config = Config::default();
+        let mut geometry = weather_geometry();
+        let screen = [960., 540.];
+        geometry.snapshot.screen = screen;
+        geometry.snapshot.widgets.clear();
+        for (key, anchor, size) in [
+            ("clock", [0.05, 0.05], [490., 200.]),
+            ("weather", [0.95, 0.06], [377., 195.]),
+            ("calendar", [0.05, 0.74], [372., 305.]),
+            ("devbox", [0.95, 0.80], [377., 301.]),
+        ] {
+            config.widget_positions.insert(key.into(), anchor);
+            config.widget_sizes.insert(key.into(), size);
+            geometry.visible.insert(key.into());
+            geometry.snapshot.widgets.push(WidgetGeometry {
+                key: key.into(),
+                presence: None,
+                natural_height: None,
+                natural_size: Some(size),
+                size,
+                position: crate::layout::decode(anchor, size, screen),
+            });
+        }
+        config.enabled_widgets = geometry.visible.iter().cloned().collect();
+        geometry.defaults = geometry.snapshot.clone();
+        let mut editor = PlacementEditor::from_geometry(&config, geometry);
+        assert!(!editor.dirty());
+        let calendar = editor.position("calendar").unwrap();
+        let size = editor.display_size("calendar").unwrap();
+        assert!(size[1] < config.widget_sizes["calendar"][1]);
+        assert!(calendar[1] + size[1] <= screen[1] - crate::layout::EDGE_GAPS[1]);
+        let moved = [calendar[0] + 10., calendar[1]];
+        assert!(editor.place_widget("calendar", moved));
+        assert!(editor.dirty());
+        assert_eq!(editor.sizes, config.widget_sizes);
+        assert_eq!(editor.display_size("calendar"), Some(size));
+        assert!((editor.position("calendar").unwrap()[0] - moved[0]).abs() < 0.001);
+        assert_eq!(
+            editor.positions["weather"],
+            config.widget_positions["weather"]
+        );
+        let moved = editor.canvas_apply_snapshot();
+        assert_eq!(
+            moved.positions["calendar"][1],
+            config.widget_positions["calendar"][1]
+        );
+        assert_ne!(
+            moved.positions["calendar"][0],
+            config.widget_positions["calendar"][0]
+        );
+        editor.select("calendar");
+        editor.resize_nudge([1, 0], false);
+        let wider = editor.canvas_apply_snapshot();
+        assert_eq!(
+            wider.sizes["calendar"][1],
+            config.widget_sizes["calendar"][1]
+        );
+        assert!(wider.sizes["calendar"][0] > config.widget_sizes["calendar"][0]);
+        editor.cancel();
+        assert!(!editor.dirty());
+        assert_eq!(editor.position("calendar"), Some(calendar));
     }
 
     #[test]
@@ -3288,6 +3595,8 @@ impl PlacementEditor {
     }
     pub(super) fn canvas_snapshot(&self) -> SavedPlacement {
         SavedPlacement {
+            stacks: self.stacks.clone(),
+            saved_stacks: self.saved_stacks.clone(),
             contexts: self.contexts.clone(),
             saved_sizes: self.saved_sizes.clone(),
             sizes: self.sizes.clone(),
@@ -3305,6 +3614,23 @@ impl PlacementEditor {
         let mut saved = self.canvas_snapshot();
         saved.saved_positions = self.save_baseline();
         saved.saved_sizes = self.size_baseline();
+        // Only persistence needs the original anchors. The editor, gesture
+        // history and session draft continue to use the visible rectangles.
+        if !self.reset {
+            for &card in &self.fitted {
+                if self.stack_slot(card.widget.key()).is_some() {
+                    continue;
+                }
+                let edit = crate::layout::fit::Edit::new(
+                    card,
+                    self.screen(),
+                    &self.saved_positions,
+                    &self.saved_sizes,
+                );
+                edit.restore(&mut saved.positions, &mut saved.sizes);
+                edit.restore(&mut saved.saved_positions, &mut saved.saved_sizes);
+            }
+        }
         if self.dirty() {
             saved.columns = PlacementPreferences::FINE_COLUMNS;
         }

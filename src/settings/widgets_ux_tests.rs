@@ -17,7 +17,6 @@ fn child(name: &str) -> bool {
     for dir in ["config", "data", "cache", "state", "desktop"] {
         std::fs::create_dir_all(root.join(dir)).unwrap();
     }
-    std::fs::write(root.join("dconf-profile"), "").unwrap();
     std::fs::write(
         root.join("config.json"),
         r#"{"setup_dismissed":true,"onboarded":true,"enabled_widgets":["clock","calendar","weather","devbox","projects"]}"#,
@@ -33,7 +32,7 @@ fn child(name: &str) -> bool {
         .env("XDG_DATA_HOME", root.join("data"))
         .env("XDG_CACHE_HOME", root.join("cache"))
         .env("XDG_STATE_HOME", root.join("state"))
-        .env("DCONF_PROFILE", root.join("dconf-profile"))
+        .env("GSETTINGS_BACKEND", "memory")
         .env_remove("DBUS_SESSION_BUS_ADDRESS")
         .output()
         .unwrap();
@@ -281,7 +280,6 @@ fn wid11_previews_say_sample_and_weather_shows_the_desktops_reading() {
     }
     let (mut app, mut native) = open(Page::Devbox);
     // Nothing playing and an empty note: the cards show examples.
-    app.tools.feed = None;
     app.tools.note = Ok(crate::tools::notes::Note {
         text: String::new(),
         updated_at: None,
@@ -298,6 +296,11 @@ fn wid11_previews_say_sample_and_weather_shows_the_desktops_reading() {
         (Page::Overview, "home-sample-note"),
     ] {
         super::tests::send_settings(&mut app, Message::Page(page));
+        if page == Page::Music {
+            // Opening Music probes the session bus. This fixture models a
+            // working bus with no players, so set it after navigation.
+            app.tools.feed = Some(crate::tools::music::Feed::Players(Vec::new()));
+        }
         if page == Page::Calendar {
             app.calendar.connection = crate::calendar::Connection::default();
         }
@@ -405,6 +408,11 @@ fn music_gives_one_next_step_and_switches_to_the_live_player() {
     native.text_bounds(app.settings_view(), prompt);
     native.bounds(app.settings_view(), "music-sample-note");
     app.tools.feed = Some(Feed::Unavailable("offline".into()));
+    assert!(
+        native
+            .try_bounds(app.settings_view(), "music-sample-note")
+            .is_none()
+    );
     assert!(native.text_all(app.settings_view(), prompt).is_empty());
     native.text_bounds(
         app.settings_view(),

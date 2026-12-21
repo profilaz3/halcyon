@@ -31,6 +31,7 @@ pub mod previews;
 mod sharing;
 pub(super) mod signature;
 pub mod studio;
+pub mod trial;
 
 static NEXT_FILE: AtomicU64 = AtomicU64::new(0);
 /// Backdrops fill a Settings scene. Four stable handles cap retained CPU pixels
@@ -129,6 +130,7 @@ pub enum Message {
     /// The Look studio: a look made part by part.
     Studio(studio::Edit),
     Select(Selection),
+    UseTrial(trial::Trial),
     StyleMenu(ProfileId),
     ExportStyle(ProfileId),
     ConfirmStyleDelete(ProfileId, bool),
@@ -569,6 +571,8 @@ pub struct ProfilesEditor {
     share_cancel: Option<tokio::sync::watch::Sender<bool>>,
     share_jobs: Vec<super::sharing::Job>,
     store: Option<Result<DesktopStore, String>>,
+    /// Resolve XDG roots once, outside the render loop.
+    system_dirs: Vec<PathBuf>,
     /// The Islands panel component answered when the looks were fitted.
     islands: bool,
     /// A widget style leaves the dock and panel as they are
@@ -659,6 +663,7 @@ impl ProfilesEditor {
             });
             if let Ok(store) = &store {
                 self.installed = Installed::discover(store);
+                self.system_dirs = wallpaper::background_dirs(store);
             }
             self.store = Some(store);
         }
@@ -672,13 +677,25 @@ impl ProfilesEditor {
     /// Colors from the applied wallpaper, for the color row and the style
     /// specimens before a look is selected. Reads only.
     fn queue_current_colors(&mut self) {
-        let Some(store) = self.store() else {
+        // A studio can have a different picture before it has a saved
+        // composition. Analyze that picture without changing the draft.
+        let source = if self.studio.is_some() {
+            self.planned_theme_source()
+        } else {
+            self.store().and_then(|store| {
+                wallpaper::WallpaperDraft::load(store).ok()
+                    .map(|draft| wallpaper::automatic::source(store, &draft))
+            })
+        };
+        let Some(source) = source else {
+            if let Some(old) = self.current_cancel.take() {
+                let _ = old.send(true);
+            }
+            self.current_pending = None;
+            self.analysis = None;
+            self.current_error = Some("Wallpaper colors unavailable".into());
             return;
         };
-        let Ok(draft) = wallpaper::WallpaperDraft::load(store) else {
-            return;
-        };
-        let source = wallpaper::automatic::source(store, &draft);
         let known = self
             .analysis
             .as_ref()
@@ -686,7 +703,17 @@ impl ProfilesEditor {
         let making = self
             .current_pending
             .is_some_and(|(_, stamp)| stamp == source.stamp);
-        if known || making {
+        if known {
+            // Undo can return to an already analyzed picture while a
+            // different one is still decoding. Ignore that late result.
+            if let Some(old) = self.current_cancel.take() {
+                let _ = old.send(true);
+            }
+            self.current_pending = None;
+            self.current_error = None;
+            return;
+        }
+        if making {
             return;
         }
         self.next_request = self.next_request.wrapping_add(1);
@@ -710,14 +737,17 @@ impl ProfilesEditor {
     }
     /// Never offer fixed swatches from a previous picture while the
     /// new wallpaper is being analysed or its source is unavailable.
-    pub fn wallpaper_accents(&self) -> &[[u8; 3]] {
+    pub fn visible_palette(&self) -> Option<&wallpaper::palette::Suggestion> {
         if self.stale || self.theme_pending.is_some() || self.theme_error.is_some()
             || (self.theme_source.is_none()
                 && (self.current_pending.is_some() || self.current_error.is_some()))
         {
-            return &[];
+            return None;
         }
-        self.suggestion().map_or(&[], |s| s.accents.as_slice())
+        self.suggestion()
+    }
+    pub fn wallpaper_accents(&self) -> &[[u8; 3]] {
+        self.visible_palette().map_or(&[], |s| s.accents.as_slice())
     }
     /// Why the applied wallpaper offers no colors.
     pub fn colors_unavailable(&self) -> Option<&str> {
@@ -804,6 +834,7 @@ impl ProfilesEditor {
     pub(super) fn with_store(store: DesktopStore) -> Self {
         let mut editor = Self {
             installed: Installed::discover(&store),
+            system_dirs: wallpaper::background_dirs(&store),
             store: Some(Ok(store)),
             ..Default::default()
         };
@@ -965,6 +996,22 @@ impl ProfilesEditor {
     pub fn home_entry(&self) -> Option<&BgEntry> {
         Some(&self.home_background.as_ref()?.entry)
     }
+    /// A wallpaper selected by a look is part of the change under review.
+    /// Only replace stock art when it is incidental to the preview.
+    pub(super) fn use_sample_wallpaper(&self, current: bool) -> bool {
+        let entry = if current {
+            self.home_entry()
+        } else {
+            self.backdrop_key
+                .as_ref()
+                .map(|key| &key.entry)
+                .filter(|entry| {
+                    self.home_entry()
+                        .is_none_or(|home| entry.source == home.source)
+                })
+        };
+        entry.is_some_and(|entry| super::wallpaper::pop_artwork(&entry.source, &self.system_dirs))
+    }
     pub fn home_image(&self) -> Option<&Handle> {
         let entry = self.home_background.as_ref()?;
         self.backdrops
@@ -1087,6 +1134,10 @@ impl ProfilesEditor {
     }
     /// The backdrop's finished picture, if it has one.
     pub(super) fn depth_background(&self, current: bool) -> Option<(String, BgEntry)> {
+        // A depth mask belongs to the actual image, never its stand-in.
+        if self.use_sample_wallpaper(current) {
+            return None;
+        }
         let key = if current {
             self.home_background.as_ref()
         } else {
@@ -1536,6 +1587,9 @@ impl ProfilesEditor {
     }
 
     fn select(&mut self, selection: Selection) {
+        self.select_with_trial(selection, None);
+    }
+    fn select_with_trial(&mut self, selection: Selection, trial: Option<trial::Trial>) {
         self.islands_off = false;
         self.preview_baseline = None;
         self.preview_source = None;
@@ -1610,7 +1664,7 @@ impl ProfilesEditor {
         // dock and panel: floating or attached, margins, corners and
         // spacing stay as they are. "Use this style's dock and panel" asks
         // for the style's own, for that one choice.
-        let own_bars = std::mem::take(&mut self.own_bars);
+        let own_bars = std::mem::take(&mut self.own_bars) || trial.is_some_and(|t| t.shape_bars);
         if let Selection::Preset(id) = self.selection
             && (profiles::themes::is_named(id) || crate::desktop_theme::Family::parse(id).is_some())
             && let Some(record) = self
@@ -1619,6 +1673,9 @@ impl ProfilesEditor {
                 .filter(|p| p.appearance_only)
         {
             let mut p = self.theme_override.take().unwrap_or_else(|| record.clone());
+            if let Some(trial) = trial {
+                trial.stage(&mut p);
+            }
             if own_bars {
                 profiles::themes::use_bar_shape(&mut p, &record);
             } else {
@@ -2120,6 +2177,7 @@ impl ProfilesEditor {
         }
         let step = match &message {
             Message::Select(_) if self.owner == previews::PreviewKind::Theme => Some("theme"),
+            Message::UseTrial(_) => Some("theme"),
             Message::Color(_) => Some("colors"),
             Message::Include(..) | Message::SignatureLayout(_) | Message::CoverBars(_) => {
                 Some("included part")
@@ -2173,6 +2231,12 @@ impl ProfilesEditor {
                     self.confirm_style_delete = false;
                     self.delete(id);
                 }
+            }
+            Message::UseTrial(trial) => {
+                let colors = self.color_options.clone();
+                self.select_with_trial(Selection::Preset(trial.family.preset()), Some(trial));
+                self.color_options = colors;
+                self.replan();
             }
             Message::Select(selection) => {
                 if self.owner == previews::PreviewKind::Theme {

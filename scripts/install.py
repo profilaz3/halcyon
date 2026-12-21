@@ -69,12 +69,7 @@ def unit(prefix):
 
 def launcher(prefix, suffix=""):
     text = (SOURCE / 'packaging' / f'{APP_ID}{suffix}.desktop').read_text()
-    lines = []
-    for line in text.splitlines():
-        if line.startswith('Exec=halcyon'):
-            line = 'Exec=' + str(prefix / 'bin') + '/' + line[len('Exec='):]
-        lines.append(line)
-    return '\n'.join(lines) + '\n'
+    return text.replace('Exec=/usr/bin/halcyon', f'Exec={prefix}/bin/halcyon')
 
 
 def files(binary, prefix, google_client):
@@ -134,8 +129,10 @@ def install(binary, home, *, systemd=True, google_client=None, run=system_run):
     home = Path(home)
     prefix = home / '.local'
     planned = files(binary, prefix, google_client)
-    # Replaced programs are kept, so an upgrade can be rolled back by hand.
-    replaced = [path for path, data, _ in planned[:2] if path.exists() and path.read_bytes() != data]
+    # The optional dock also participates in screen sharing. Keep every
+    # replaced program together, independent of the order in files().
+    replaced = [path for path, data, _ in planned
+                if path.parent == prefix / 'bin' and path.exists() and path.read_bytes() != data]
     backup = None
     if replaced:
         stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')

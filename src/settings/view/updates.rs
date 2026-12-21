@@ -1,7 +1,73 @@
 use super::*;
-use crate::settings::updates::{Check, Message as Update, UpdateChannel};
+use crate::settings::updates::{
+    Check, Message as Update, UpdateChannel, restart::Action as Restart,
+};
 
 impl Settings {
+    // Place the notice after the editor so it never replaces a focused
+    // input or shifts the pointer target at the top of the page.
+    pub(super) fn restart_strip(&self) -> Option<Element<'_, Message>> {
+        if !self.updates.restart.show()
+            || self.sharing.enabled
+            || self.wizard.is_some()
+            || self.inspection.is_some()
+            || (self.page == Page::General
+                && self.app_settings_page == AppSettingsPage::Updates
+                && self.updates.identity.is_some())
+        {
+            return None;
+        }
+        let later = button::text("Later")
+            .id("updates-later".into())
+            .on_press(Message::Updates(Update::Restart(Restart::Later)));
+        Some(
+            container(
+                row::with_children(vec![
+                    icon::from_name("software-update-available-symbolic")
+                        .size(18)
+                        .symbolic(true)
+                        .into(),
+                    container(label(self.restart_notice(), BODY, FG))
+                        .width(Length::Fill)
+                        .into(),
+                    later.into(),
+                    self.restart_button(),
+                ])
+                .align_y(Alignment::Center)
+                .spacing(10),
+            )
+            .width(Length::Fill)
+            .padding([9, 16])
+            .class(cosmic::theme::Container::Card)
+            .into(),
+        )
+    }
+
+    fn restart_notice(&self) -> String {
+        if let Some(page) = self.restart_form() {
+            format!("Update ready. Finish your edit in {} first.", page.title())
+        } else if self.restart_busy() {
+            "Update ready. Restart when the current task finishes.".into()
+        } else {
+            self.updates.restart.notice().into()
+        }
+    }
+
+    fn restart_button(&self) -> Element<'_, Message> {
+        let edit = self.restart_form();
+        if let Some(page) = edit.filter(|p| *p != self.page) {
+            return button::standard("View edit")
+                .id("updates-edit".into())
+                .on_press(Message::Page(page))
+                .into();
+        }
+        let ready = !self.updates.restart.checking() && !self.restart_busy() && edit.is_none();
+        button::suggested("Restart Settings")
+            .id("updates-restart".into())
+            .on_press_maybe(ready.then_some(Message::Updates(Update::Restart(Restart::Request))))
+            .into()
+    }
+
     /// One line for the Settings landing; never claims more than a check found.
     pub(in crate::settings) fn updates_summary_line(&self) -> String {
         self.updates.summary_line()
@@ -25,29 +91,49 @@ impl Settings {
                     &self.updates.check,
                     &self.desktop.islands.installation,
                 );
+                let ready = self.updates.restart.available();
                 let main = identity
                     .installed_version
                     .as_deref()
                     .unwrap_or(&identity.running_version);
-                content.push(group_row("Version", "", label(main, 14., MUTED)));
+                content.push(group_row(
+                    if ready && identity.installed_version.is_none() {
+                        "Running version"
+                    } else {
+                        "Version"
+                    },
+                    "",
+                    label(main, 14., MUTED),
+                ));
                 // The status changes with the package, check result and version.
                 // Search opens Updates itself for these live values.
                 content.push(
                     column::with_children(vec![
-                        value_text(summary.title.clone(), BODY, FG),
-                        label(summary.detail, CAPTION, MUTED),
+                        value_text(
+                            if ready {
+                                "Update installed".into()
+                            } else {
+                                summary.title.clone()
+                            },
+                            BODY,
+                            FG,
+                        ),
+                        label(
+                            if ready {
+                                self.restart_notice()
+                            } else {
+                                summary.detail
+                            },
+                            CAPTION,
+                            MUTED,
+                        ),
                     ])
                     .spacing(3)
                     .width(Length::Fill)
                     .into(),
                 );
-                if summary.restart {
-                    actions.push(
-                        button::suggested("Restart Settings")
-                            .id(cosmic::widget::Id::new("updates-restart"))
-                            .on_press(Message::Updates(Update::Restart))
-                            .into(),
-                    );
+                if summary.restart || ready {
+                    actions.push(self.restart_button());
                 }
                 // Keep the same switch and next-sign-in state here as on
                 // the bars. Diagnostics are specific to Updates.
@@ -58,6 +144,7 @@ impl Settings {
                     content.push(label(error.label(), 12., MUTED));
                 }
                 match identity.channel {
+                    _ if ready => {}
                     UpdateChannel::Apt | UpdateChannel::Dnf if identity.can_check() => {
                         if self.updates.check == Check::Checking {
                             actions.push(action("Cancel check", "updates-cancel", Update::Cancel));
@@ -195,6 +282,9 @@ impl Settings {
         if releases.is_empty() {
             return label("There are no notes for this version.", 14., MUTED);
         }
+        // COSMIC can tile Settings into a shorter window on first launch.
+        // Keep the full set of shortcuts visible without shrinking the buttons.
+        let inset = if self.window.height < 640. { 3 } else { 6 };
         let mut groups: Vec<Element<'_, Message>> = Vec::new();
         let mut index = 0;
         for release in releases {
@@ -233,7 +323,7 @@ impl Settings {
                         );
                     }
                     index += 1;
-                    container(line).padding([6, 0]).into()
+                    container(line).padding([inset, 0]).into()
                 })
                 .collect();
             groups.push(text::heading(format!("Halcyon {}", release.version)).into());

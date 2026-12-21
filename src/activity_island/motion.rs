@@ -1,74 +1,103 @@
-//! A critically damped transition with continuous position and velocity on retarget.
-use std::time::Instant;
+//! One bounded timeline for the outline and a separate one for card height.
+//! Reversing direction starts at the current position and has no inertia.
+use crate::transition::easing::{Curve, Segment};
+use std::time::{Duration, Instant};
+
+const OPEN: Duration = Duration::from_millis(265);
+const CLOSE: Duration = Duration::from_millis(215);
+const RESIZE: Duration = Duration::from_millis(212);
+
 #[derive(Debug)]
 pub struct Motion {
     pub value: f32,
-    velocity: f32,
-    target: f32,
+    change: Segment,
     last: Instant,
+    pixels: bool,
 }
+
 impl Motion {
     pub fn new(now: Instant) -> Self {
         Self {
             value: 0.,
-            velocity: 0.,
-            target: 0.,
+            change: Segment::reveal(0., false, now, CLOSE),
             last: now,
+            pixels: false,
+        }
+    }
+    pub fn pixels(value: f32, now: Instant) -> Self {
+        Self {
+            value,
+            change: Segment::new(value, value, now, RESIZE, Curve::Reflow),
+            last: now,
+            pixels: true,
         }
     }
     pub fn active(&self) -> bool {
-        self.value != self.target || self.velocity != 0.
+        self.value != self.change.to
     }
     pub fn target(&self) -> f32 {
-        self.target
+        self.change.to
     }
     pub fn retarget(&mut self, target: f32, animate: bool, now: Instant) {
         self.advance(now);
-        self.target = target.clamp(0., 1.);
+        let target = target.max(0.);
         if !animate {
-            self.value = self.target;
-            self.velocity = 0.
+            self.value = target;
+            self.change = Segment::new(target, target, self.last, Duration::ZERO, Curve::Reflow);
+        } else if target != self.target() {
+            self.change = if self.pixels {
+                Segment::new(self.value, target, self.last, RESIZE, Curve::Reflow)
+            } else {
+                let open = target > 0.;
+                Segment::reveal(self.value, open, self.last, if open { OPEN } else { CLOSE })
+            };
         }
-        self.last = now;
     }
     pub fn advance(&mut self, now: Instant) {
-        if now < self.last {
-            return;
-        }
-        let dt = now.saturating_duration_since(self.last).as_secs_f32();
-        self.last = now;
-        let omega = 30.;
-        let delta = self.value - self.target;
-        let c = self.velocity + omega * delta;
-        let decay = (-omega * dt).exp();
-        self.value = self.target + (delta + c * dt) * decay;
-        self.velocity = (self.velocity - omega * c * dt) * decay;
-        if (self.value - self.target).abs() < 0.001 && self.velocity.abs() < 0.015 {
-            self.value = self.target;
-            self.velocity = 0.;
-        }
-        if self.value < 0. || self.value > 1. {
-            self.value = self.value.clamp(0., 1.);
-            self.velocity = 0.;
+        if now >= self.last {
+            self.last = now;
+            self.value = self.change.at(now);
         }
     }
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::time::Duration;
     #[test]
-    fn reversal_preserves_position_and_velocity() {
+    fn reversal_starts_at_the_same_position_and_moves_back_immediately() {
         let t = Instant::now();
         let mut m = Motion::new(t);
         m.retarget(1., true, t);
         m.advance(t + Duration::from_millis(90));
-        let before = (m.value, m.velocity);
+        let before = m.value;
         m.retarget(0., true, t + Duration::from_millis(90));
-        assert_eq!(before, (m.value, m.velocity));
-        m.advance(t + Duration::from_secs(1));
+        assert_eq!(m.value, before);
+        m.advance(t + Duration::from_millis(106));
+        assert!(m.value > 0. && m.value < before);
+        m.advance(t + Duration::from_millis(90) + CLOSE);
         assert!(!m.active());
         assert_eq!(m.value, 0.);
+    }
+    #[test]
+    fn loading_repeated_targets_and_old_frames_cannot_restart_a_resize() {
+        let t = Instant::now();
+        let mut m = Motion::pixels(187., t);
+        m.retarget(410., true, t);
+        m.retarget(410., true, t + RESIZE / 2);
+        let shown = m.value;
+        assert!(shown > 187. && shown < 410.);
+        m.advance(t);
+        assert_eq!(m.value, shown);
+        m.advance(t + RESIZE);
+        assert_eq!(m.value, 410.);
+        assert!(!m.active());
+        m.retarget(70., true, t + RESIZE);
+        m.advance(t + RESIZE + RESIZE / 3);
+        m.retarget(70., false, t);
+        assert_eq!(m.value, 70.);
+        assert!(!m.active());
     }
     #[test]
     fn settles_independently_of_refresh_rate() {

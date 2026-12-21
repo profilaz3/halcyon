@@ -1,5 +1,5 @@
 //! The island's file shelf: files, folders and links dropped on the island,
-//! kept as references (paths and addresses, never copies) to drag out again.
+//! kept as references so the originals stay in place.
 //! The list lives in `$XDG_RUNTIME_DIR/halcyon/shelf.json`, so it outlives the
 //! applet restarting into an update but not the session. Files are looked at
 //! only when the shelf is shown or something lands on it: nothing polls.
@@ -10,6 +10,9 @@
 //! for changes made by the others. File checks and writes run on a worker
 //! thread, one change at a time, never on the UI thread.
 use super::*;
+pub(crate) mod floating;
+pub(super) mod files;
+mod markup;
 use cosmic::iced::clipboard::dnd::DndAction;
 use cosmic::iced::clipboard::mime::AsMimeTypes;
 use serde::{Deserialize, Serialize};
@@ -54,6 +57,7 @@ pub(super) struct Item {
     pub size: Option<u64>,
     pub folder: bool,
     pub modified: Option<SystemTime>,
+    identity: Option<(u64, u64)>,
 }
 impl Item {
     fn new(target: Target) -> Self {
@@ -70,6 +74,7 @@ impl Item {
             size: None,
             folder: false,
             modified: None,
+            identity: None,
         }
     }
     /// Reads the file's size and kind. False only once the file is gone:
@@ -81,6 +86,8 @@ impl Item {
         };
         match std::fs::metadata(path) {
             Ok(meta) => {
+                use std::os::unix::fs::MetadataExt;
+                self.identity = Some((meta.dev(), meta.ino()));
                 self.folder = meta.is_dir();
                 self.size = (!self.folder).then_some(meta.len());
                 self.modified = meta.modified().ok();
@@ -88,6 +95,15 @@ impl Item {
             }
             Err(error) => !gone(&error),
         }
+    }
+    /// Resolves only against the current Shelf, never as a filesystem path.
+    fn selection(&self) -> u64 {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let mut hasher = DefaultHasher::new();
+        self.target.hash(&mut hasher);
+        self.identity.hash(&mut hasher);
+        self.modified.hash(&mut hasher);
+        hasher.finish()
     }
     pub fn path(&self) -> Option<&Path> {
         match &self.target {
@@ -406,16 +422,39 @@ pub(super) struct Files {
 }
 impl Files {
     fn of(item: &Item, clipboard: bool) -> Self {
+        let mut files = Self::for_drag(std::slice::from_ref(item));
+        files.clipboard = clipboard && item.path().is_some();
+        files
+    }
+
+    fn for_drag(items: &[Item]) -> Self {
         Self {
-            uris: vec![item.uri()],
-            text: match &item.target {
+            uris: items.iter().map(Item::uri).collect(),
+            text: items.iter().map(|item| match &item.target {
                 Target::Path(path) => path.to_string_lossy().into_owned(),
                 Target::Url(url) => url.clone(),
-            },
-            clipboard: clipboard && item.path().is_some(),
+            }).collect::<Vec<_>>().join("\n"),
+            clipboard: false,
         }
     }
 }
+#[derive(Clone)]
+pub struct Picture(std::sync::Arc<Vec<u8>>);
+impl AsMimeTypes for Picture {
+    fn available(&self) -> Cow<'static, [String]> {
+        Cow::Owned(vec!["image/png".into()])
+    }
+    fn as_bytes(&self, mime: &str) -> Option<Cow<'static, [u8]>> {
+        (mime == "image/png").then(|| Cow::Owned((*self.0).clone()))
+    }
+}
+
+impl std::fmt::Debug for Picture {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Screenshot")
+    }
+}
+
 impl AsMimeTypes for Files {
     fn available(&self) -> Cow<'static, [String]> {
         let mut mimes = vec![URI_LIST.to_owned()];
@@ -469,16 +508,27 @@ fn thumbnail(path: &Path) -> Option<Vec<u8>> {
     )
 }
 
+/// COSMIC transfers a drag from the panel to the popup as a leave followed
+/// by another enter. Keep the drop target visible throughout that handoff.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum Drag {
+    #[default]
+    Idle,
+    Over,
+    Crossing,
+}
+
 #[derive(Default)]
 pub(super) struct Shelf {
     /// Newest first.
     pub items: Vec<Item>,
     /// The open island shows the shelf.
     pub open: bool,
-    /// Something is being dragged over the island.
-    pub over: bool,
+    pub drag: Drag,
     /// The item the actions under the rows are for.
     pub selected: usize,
+    pub more: bool,
+    sample: bool,
     pub devices: Vec<Device>,
     thumbs: HashMap<PathBuf, (Option<SystemTime>, widget::image::Handle)>,
     /// Where the list is kept; nowhere in tests unless one asks.
@@ -503,8 +553,10 @@ pub struct Changed {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum After {
     Nothing,
-    /// Open on the list when something was added, as after a drop.
+    /// Display the added items after a drop.
     Grow,
+    /// A completed file was sent here from this job.
+    Transfer(transfers::Target, bool),
     /// Fetch thumbnails and phones for the list, if it is shown.
     Look,
 }
@@ -514,6 +566,24 @@ struct Stored {
     items: Vec<Target>,
 }
 impl Shelf {
+    /// The Settings playground never opens a store, reads a path, or
+    /// advertises real drag data to another app.
+    pub(super) fn example() -> Self {
+        let mut image = Item::new(Target::Path("Sunrise.jpg".into()));
+        image.size = Some(184_320);
+        let mut folder = Item::new(Target::Path("Design notes".into()));
+        folder.folder = true;
+        Self {
+            sample: true,
+            open: true,
+            items: vec![image, folder],
+            ..Default::default()
+        }
+    }
+
+    pub fn dragging(&self) -> bool {
+        self.drag != Drag::Idle
+    }
     /// Where the session's shelf is kept.
     pub fn session_store() -> Option<PathBuf> {
         #[cfg(not(test))]
@@ -563,8 +633,27 @@ impl Shelf {
     }
     /// Takes a change back from the worker.
     pub fn changed(&mut self, changed: Changed) {
-        self.items = changed.items;
-        self.selected = self.selected.min(self.items.len().saturating_sub(1));
+        let selected = self.items.get(self.selected).map(Item::selection);
+        let mut incoming = changed.items;
+        if self.open && changed.added == 0 {
+            // Keep an open shelf still when another monitor adds an item.
+            // An explicit local drop still goes to the front.
+            incoming.sort_by_key(|item| {
+                self.items
+                    .iter()
+                    .position(|old| old.target == item.target)
+                    .unwrap_or(usize::MAX)
+            });
+        }
+        self.items = incoming;
+        let keep = selected.and_then(|selected| {
+            self.items
+                .iter()
+                .position(|item| item.selection() == selected)
+        });
+        self.more &= keep.is_some() && changed.added == 0;
+        self.selected =
+            keep.unwrap_or_else(|| self.selected.min(self.items.len().saturating_sub(1)));
         self.forget_thumbs();
     }
     /// Puts dropped files and links first, in the order they came. One
@@ -605,6 +694,7 @@ impl Shelf {
         if index >= self.items.len() {
             return false;
         }
+        self.more = false;
         self.items.remove(index);
         if self.selected > index || self.selected >= self.items.len() {
             self.selected = self.selected.saturating_sub(1);
@@ -614,6 +704,7 @@ impl Shelf {
     }
     pub fn clear(&mut self) {
         self.items.clear();
+        self.more = false;
         self.selected = 0;
         self.thumbs.clear();
     }
@@ -825,6 +916,7 @@ pub enum Msg {
     /// A `text/uri-list` was dropped.
     Dropped(Vec<u8>),
     Select(usize),
+    More(bool),
     Open(usize),
     Reveal(usize),
     Copy(usize),
@@ -845,6 +937,9 @@ impl Applet {
     pub(super) fn shelf_enabled(&self) -> bool {
         self.snapshot.preferences.shelf && self.active
     }
+    pub(super) fn shelf_ready(&self) -> bool {
+        self.shelf_enabled() && !self.shelf.items.is_empty()
+    }
     /// The open island shows the shelf, or a drop onto it.
     pub(super) fn shelf_shown(&self) -> bool {
         self.shelf.open && self.shelf_enabled()
@@ -856,7 +951,7 @@ impl Applet {
     /// the actions. A drop needs no more than the card.
     pub(super) fn shelf_extra(&self) -> f32 {
         let count = self.shelf.items.len().min(VISIBLE);
-        if count == 0 || self.shelf.over {
+        if count == 0 || self.shelf.dragging() {
             return 0.;
         }
         let rows = count as f32 * ROW + (count - 1) as f32 * GAP;
@@ -869,8 +964,8 @@ impl Applet {
         // title carries only the count.
         let attached = self.frame().attached && !self.card_header();
         match self.shelf.items.len() {
-            _ if self.shelf.over && attached => String::new(),
-            _ if self.shelf.over => "Shelf".into(),
+            _ if self.shelf.dragging() && attached => String::new(),
+            _ if self.shelf.dragging() => "Shelf".into(),
             0 if attached => String::new(),
             0 => "Shelf".into(),
             count if attached => count.to_string(),
@@ -893,6 +988,16 @@ impl Applet {
             .on_leave(|| Message::Shelf(Msg::DragLeave))
             .on_finish(|_, data, _, _, _| Message::Shelf(Msg::Dropped(data)))
             .into()
+    }
+    /// Size the first frame for the stored items without turning a hover
+    /// into a grabbed popup. Check the files off the UI thread as usual.
+    pub(super) fn open_panel_shelf(&mut self) -> Task<Message> {
+        self.shelf.open = true;
+        self.shelf.more = false;
+        Task::batch([
+            self.open_popup_sized(),
+            self.shelf_change(Change::Refresh, After::Look),
+        ])
     }
     /// Opens the island on the shelf, in hand and tall enough for the rows.
     fn shelf_grow(&mut self, now: Instant) -> Task<Message> {
@@ -948,17 +1053,58 @@ impl Applet {
         Task::batch([thumbs, phones])
     }
     /// Sends `change` to the worker; its answer comes back as `Changed`.
+    pub(super) fn transfer_to_shelf(&mut self, target: transfers::Target, annotate: bool) -> Task<Message> {
+        if !self.shelf_enabled() { return Task::none(); }
+        let Some(job) = self.ui.jobs.get(target).filter(|job| job.done() && !job.failed()) else {
+            return Task::none();
+        };
+        if annotate && (!job.screenshot() || !self.screenshots_enabled()) {
+            return Task::none();
+        }
+        let Some(file) = &job.file else { return Task::none() };
+        self.shelf_change(Change::Add(vec![Target::Path(file.path.clone())]), After::Transfer(target, annotate))
+    }
+
+    pub(super) fn copy_screenshot(&self, target: transfers::Target) -> Task<Message> {
+        if !self.screenshots_enabled() { return Task::none() }
+        let Some(job) = self.ui.jobs.get(target).filter(|job| job.screenshot() && job.done() && !job.failed()) else {
+            return Task::none();
+        };
+        let Some(file) = &job.file else { return Task::none() };
+        let path = file.path.clone();
+        let key = job.key.clone();
+        cosmic::task::future(async move {
+            let result = tokio::task::spawn_blocking(move || {
+                let mut item = Item::new(Target::Path(path.clone()));
+                if !item.stat() || screenshots::key(&path).as_deref() != Some(key.as_str()) {
+                    return Err("Screenshot changed".to_string());
+                }
+                match files::perform(&item, files::Operation::Copy(Vec::new()))? {
+                    files::Product::Clipboard(bytes) => Ok(Picture(bytes)),
+                    _ => Err("Couldn’t copy image".into()),
+                }
+            }).await.unwrap_or_else(|_| Err("Couldn’t copy image".into()));
+            Message::Live(live::Msg::CopiedImage(target, result))
+        })
+    }
+
     fn shelf_change(&self, change: Change, after: After) -> Task<Message> {
         let store = self.shelf.store.clone();
         let current = self.shelf.items.clone();
         let answer = change_later(store, current, change);
         cosmic::task::future(async move { Message::Shelf(Msg::Changed(answer.await, after)) })
     }
-    /// Makes the open island tall enough again when the list grew under it.
+    /// A drop or another monitor can make a peek too small. A new grab
+    /// would consume the next press in Files, so preserve the open mode.
     fn shelf_fit(&mut self) -> Task<Message> {
-        if self.shelf.open && self.held {
-            return self.resize_popup();
+        if !self.held && self.promote_popup.is_none() && self.motion.target() > 0.
+            && self.resize.as_ref().is_some_and(|s| {
+                s.room < self.shelf_extra().min(self.extra_room())
+            })
+        {
+            return self.remap_popup();
         }
+        // The surrounding Shelf handler resizes the existing card.
         Task::none()
     }
     /// A drop that brought nothing the shelf keeps: an island opened only
@@ -973,7 +1119,8 @@ impl Applet {
     /// The open island has closed: the shelf is put away with it.
     pub(super) fn shelf_closed(&mut self) {
         self.shelf.open = false;
-        self.shelf.over = false;
+        self.shelf.more = false;
+        self.shelf.drag = Drag::Idle;
     }
     pub(super) fn shelf_update(&mut self, msg: Msg, now: Instant) -> Task<Message> {
         if !self.shelf_enabled() {
@@ -983,19 +1130,26 @@ impl Applet {
         let item = |s: &Self, index: usize| s.shelf.items.get(index).cloned();
         match msg {
             Msg::Show => {
-                self.shelf.over = false;
+                self.shelf.drag = Drag::Idle;
                 // Opens on the list as last known; the worker checks the
                 // files and the island follows its answer.
                 let grow = self.shelf_grow(now);
                 Task::batch([grow, self.shelf_change(Change::Refresh, After::Look)])
+            }
+            Msg::Back if self.shelf.more => {
+                self.shelf.more = false;
+                Task::none()
             }
             Msg::Back => {
                 self.shelf.open = false;
                 self.back_from_detail()
             }
             Msg::DragEnter => {
-                self.shelf.over = true;
+                self.shelf.more = false;
+                self.shelf.drag = Drag::Over;
                 self.shelf.open = true;
+                self.hovered = false;
+                self.popup_entered = false;
                 self.hover_deadline = None;
                 self.leave_deadline = None;
                 self.reveal_deadline = None;
@@ -1018,26 +1172,41 @@ impl Applet {
                     }
                 }
             }
+            Msg::DragLeave if self.shelf.drag != Drag::Over => Task::none(),
             Msg::DragLeave => {
-                self.shelf.over = false;
                 if self.popup.is_some() && !self.held {
                     // Crossing from the pill to the open island leaves one
                     // and enters the other; only a real departure closes.
+                    self.shelf.drag = Drag::Crossing;
                     self.leave_deadline = Some(now + LEAVE_GRACE);
-                } else if self.shelf.items.is_empty() && self.held {
-                    self.shelf.open = false;
+                } else {
+                    self.shelf.drag = Drag::Idle;
+                    if self.shelf.items.is_empty() && self.held {
+                        self.shelf.open = false;
+                    }
                 }
                 Task::none()
             }
             Msg::Dropped(data) => {
-                self.shelf.over = false;
+                self.shelf.drag = Drag::Idle;
+                if !self.held {
+                    // The pointer may enter the popup before the data arrives.
+                    // A stationary pointer won't send another enter.
+                    self.hovered = self.popup_entered;
+                    self.leave_deadline = (!self.hovered).then_some(now + UNENTERED_GRACE);
+                }
                 let targets = parse_uri_list(&data);
                 if targets.is_empty() {
                     return self.shelf_dropped_nothing();
                 }
                 self.shelf_change(Change::Add(targets), After::Grow)
             }
+            Msg::More(open) => {
+                self.shelf.more = open && self.shelf_shown() && self.shelf_ready();
+                Task::none()
+            }
             Msg::Select(index) => {
+                self.shelf.more = false;
                 if index < self.shelf.items.len() {
                     self.shelf.selected = index;
                 }
@@ -1104,11 +1273,47 @@ impl Applet {
                 let added = changed.added;
                 self.shelf.changed(changed);
                 match after {
+                    After::Transfer(target, annotate) => {
+                        // A worker finishing late must not reopen a dismissed
+                        // popup or replace another task's controls.
+                        if self.popup.is_none() || self.motion.target() == 0. || self.kind != Kind::Transfer
+                            || self.ui.job.is_some_and(|shown| shown != target) || self.shelf.dragging() {
+                            return Task::none();
+                        }
+                        let Some(file) = self.ui.jobs.get(target).and_then(|job| job.file.as_ref()) else {
+                            return Task::none();
+                        };
+                        let Some(index) = self.shelf.items.iter().position(|item| item.path() == Some(file.path.as_path())) else {
+                            self.problem = Some("File no longer available".into());
+                            return Task::none();
+                        };
+                        self.shelf.selected = index;
+                        if annotate {
+                            if !self.screenshots_enabled() { return Task::none(); }
+                            return self.update(Message::Control(Command::ShelfTools {
+                                output: self.core.applet.output_name.clone(),
+                                item: self.shelf.items[index].selection(), annotate: true,
+                            }));
+                        }
+                        Task::batch([self.shelf_grow(now), self.shelf_fit(), self.shelf_look()])
+                    }
                     After::Grow if added == 0 => self.shelf_dropped_nothing(),
                     After::Grow => {
                         self.shelf.selected = 0;
-                        let grow = self.shelf_grow(now);
-                        Task::batch([grow, self.shelf_look()])
+                        if !self.shelf.open || self.shelf.dragging() || self.motion.target() == 0. {
+                            // A slow file check can finish after dismissal or
+                            // after the user has started the next drag.
+                            return Task::none();
+                        }
+                        Task::batch([self.shelf_fit(), self.shelf_look()])
+                    }
+                    After::Look
+                        if self.shelf.open && !self.held && !self.shelf.dragging()
+                            && self.shelf.items.is_empty() =>
+                    {
+                        // The files disappeared since the capsule was drawn.
+                        self.shelf.open = false;
+                        Task::none()
                     }
                     After::Look if self.shelf.open => {
                         let fit = self.shelf_fit();
@@ -1145,11 +1350,15 @@ impl Applet {
         palette: Palette,
         tint: Color,
         reveal: f32,
+        label: bool,
     ) -> Element<'a, Message> {
         let count = self.shelf.items.len();
-        let mut content = widget::row([tinted(ICON, 16, alpha(palette.ink, reveal))])
+        let mut content = widget::row([tinted(ICON, 16, alpha(self.shelf_accent(palette), reveal))])
         .spacing(6)
         .align_y(cosmic::iced::Alignment::Center);
+        if label {
+            content = content.push(self.text("Shelf", 13., alpha(palette.ink, reveal)));
+        }
         if count > 0 {
             content = content.push(self.text(count.to_string(), 12., alpha(palette.ink, reveal)));
         }
@@ -1161,77 +1370,45 @@ impl Applet {
                     .align_y(cosmic::iced::Alignment::Center),
             )
             .id("activity-shelf".into())
-            .height(32)
-            .padding(if count > 0 { [0, 12] } else { [0, 14] })
+            .name("Shelf")
+            .height(36)
+            .padding([0, 12])
             .class(capsule_button(palette, tint, reveal, Role::Quiet))
             .on_press(Message::Shelf(Msg::Show)),
             "Shelf",
             widget::tooltip::Position::Top,
         )
     }
-    /// Activity settings as a glyph, where the shelf or the devices button
-    /// leaves no room for its label.
-    pub(super) fn settings_glyph_button<'a>(
-        &self,
-        palette: Palette,
-        tint: Color,
-        reveal: f32,
-    ) -> Element<'a, Message> {
-        self.tip(
-            palette,
-            widget::button::icon(
-                widget::icon::from_name("preferences-system-symbolic").symbolic(true),
-            )
-            .icon_size(16)
-            .padding([8, 14])
-            .width(44)
-            .height(32)
-            .id("activity-preferences".into())
-            .class(capsule_button(palette, tint, reveal, Role::Quiet))
-            .on_press(Message::Settings(SETTINGS_PAGE)),
-            "Activity settings",
-            widget::tooltip::Position::Top,
-        )
-    }
-    /// Resting with nothing else to show, the pill shows the shelf's tray
-    /// and how many it holds.
+    /// The count beside the resting Shelf title.
     pub(super) fn shelf_trailing<'a>(&self, palette: Palette) -> Option<Element<'a, Message>> {
-        let count = self.shelf.items.len();
-        (self.shelf_enabled() && count > 0).then(|| {
-            let ink = palette.quiet;
-            widget::container(
-                widget::row([
-                    tinted(ICON, 14, ink),
-                    live::tabular_text(&count.to_string(), 11., ink),
-                ])
-                .spacing(3)
-                .align_y(cosmic::iced::Alignment::Center),
-            )
-            .id(widget::Id::new("activity-shelf-count"))
-            .into()
+        self.shelf_ready().then(|| {
+            let count = self.shelf.items.len().to_string();
+            widget::container(live::tabular_text(&count, 12., self.shelf_accent(palette)))
+                .id(widget::Id::new("activity-shelf-count"))
+                .into()
         })
     }
-    /// Width the pill's tray and count take beside the title.
+    /// Width of the count and the space after the title.
     pub(super) fn shelf_trailing_width(&self) -> f32 {
         match self.shelf.items.len() {
             _ if !self.shelf_enabled() => 0.,
             0 => 0.,
-            1..10 => 14. + 3. + 7. + 8.,
-            _ => 14. + 3. + 14. + 8.,
+            1..10 => 8. + 8.,
+            _ => 16. + 8.,
         }
     }
     /// Below the title while open: the drop zone, the empty shelf or the
     /// rows with the selected item's actions.
     pub(super) fn shelf_view<'a>(&'a self, palette: Palette, reveal: f32) -> Element<'a, Message> {
         let accent = self.shelf_accent(palette);
-        if self.shelf.over {
+        if self.shelf.dragging() {
             return self.shelf_drop_zone(palette, accent, reveal);
         }
         if self.shelf.items.is_empty() {
             return widget::container(
                 widget::column([
                     tinted(ICON, 20, alpha(palette.quiet, reveal)),
-                    widget::text("Drop files to keep them here")
+                    widget::text("Drop files or folders here")
                         .size(12.)
                         .width(Length::Fill)
                         .align_x(cosmic::iced::Alignment::Center)
@@ -1250,10 +1427,15 @@ impl Applet {
             .align_y(cosmic::iced::Alignment::Center)
             .into();
         }
-        let mut rows = widget::column([]).spacing(GAP);
-        for (index, item) in self.shelf.items.iter().enumerate() {
-            rows = rows.push(self.shelf_row(palette, accent, reveal, index, item));
-        }
+        let rows = cosmic::iced::widget::keyed_column(self.shelf.items.iter().enumerate().map(
+            |(index, item)| {
+                (
+                    item.selection(),
+                    self.shelf_row(palette, accent, reveal, index, item),
+                )
+            },
+        ))
+        .spacing(GAP);
         let shown = self.shelf.items.len().min(VISIBLE);
         let height = shown as f32 * ROW + shown.saturating_sub(1) as f32 * GAP;
         let list: Element<'a, Message> = if self.shelf.items.len() > VISIBLE {
@@ -1265,7 +1447,20 @@ impl Applet {
         } else {
             rows.into()
         };
-        widget::column([list, self.shelf_strip(palette, accent, reveal)])
+        // A press in progress belongs only to this item and this set of
+        // commands, even if a worker refreshes the list before release.
+        let strip = cosmic::iced::widget::keyed_column([(
+            (
+                self.shelf
+                    .items
+                    .get(self.shelf.selected)
+                    .map(Item::selection),
+                self.shelf.more,
+            ),
+            self.shelf_strip(palette, accent, reveal),
+        )])
+        .width(Length::Fill);
+        widget::column([list, strip.into()])
             .spacing(STRIP_GAP)
             .width(Length::Fill)
             .into()
@@ -1378,22 +1573,15 @@ impl Applet {
                 if selected { Role::Quiet } else { Role::Ghost },
             ))
             .on_press(Message::Shelf(Msg::Select(index)));
-        let files = Files::of(item, false);
-        let name = item.name.clone();
-        let icon = item.icon();
-        let drag = widget::dnd_source::<Message, Files>(pick)
-            .action(DndAction::Copy)
-            .drag_content(move || files.clone())
-            .drag_icon(move |offset| {
-                (
-                    drag_face(palette, icon, name.clone()),
-                    cosmic::iced::advanced::widget::tree::State::None,
-                    offset,
-                )
-            })
-            .on_start(Some(Message::Shelf(Msg::Select(index))));
+        let drag: Element<'_, Message> = if self.shelf.sample {
+            pick.into()
+        } else {
+            drag_source(pick, std::slice::from_ref(item), palette)
+                .on_start(Some(Message::Shelf(Msg::Select(index))))
+                .into()
+        };
         widget::row([
-            drag.into(),
+            drag,
             self.tip(
                 palette,
                 widget::button::icon(widget::icon::from_name("window-close-symbolic").symbolic(true))
@@ -1423,6 +1611,7 @@ impl Applet {
                 palette,
                 widget::button::icon(widget::icon::from_name(icon).symbolic(true))
                     .id(widget::Id::new(id))
+                    .name(label.clone())
                     .icon_size(16)
                     .padding(8)
                     .width(32)
@@ -1433,65 +1622,109 @@ impl Applet {
                 widget::tooltip::Position::Top,
             )
         };
-        let mut row = widget::row([
-            control(
+        let mut buttons = Vec::new();
+        let space = || widget::Space::new().width(Length::Fill).into();
+        if self.shelf.more {
+            buttons.push(control(
                 "activity-shelf-open".into(),
                 "document-open-symbolic",
                 "Open".into(),
                 Some(Message::Shelf(Msg::Open(index))),
-            ),
-        ])
-        .spacing(6)
-        .align_y(cosmic::iced::Alignment::Center);
-        if item.path().is_some() {
-            row = row.push(control(
-                "activity-shelf-folder".into(),
-                "folder-open-symbolic",
-                "Show in folder".into(),
-                Some(Message::Shelf(Msg::Reveal(index))),
             ));
-        }
-        row = row.push(control(
-            "activity-shelf-copy".into(),
-            "edit-copy-symbolic",
-            if item.path().is_some() { "Copy file" } else { "Copy link" }.into(),
-            Some(Message::Shelf(Msg::Copy(index))),
-        ));
-        for (at, device) in self.shelf.devices.iter().enumerate() {
-            row = row.push(control(
-                format!("activity-shelf-send-{at}"),
-                "smartphone-symbolic",
-                format!("Send to {}", device.name),
-                Some(Message::Shelf(Msg::Send(index, at))),
-            ));
-        }
-        let controls = 2 + usize::from(item.path().is_some()) + self.shelf.devices.len();
-        let inner = if self.frame().attached { 220. } else { 268. };
-        row = row.push(widget::Space::new().width(Length::Fill));
-        // Crowded by phones, Clear all keeps to a glyph.
-        row = row.push(if controls as f32 * 38. + 92. > inner {
-            control(
+            if item.path().is_some() {
+                buttons.push(control(
+                    "activity-shelf-folder".into(),
+                    "folder-open-symbolic",
+                    "Show in folder".into(),
+                    Some(Message::Shelf(Msg::Reveal(index))),
+                ));
+                buttons.push(control(
+                    "activity-shelf-tools".into(),
+                    "document-edit-symbolic",
+                    "File tools".into(),
+                    Some(Message::Control(Command::ShelfTools {
+                        output: self.core.applet.output_name.clone(),
+                        item: item.selection(),
+                        annotate: false,
+                    })),
+                ));
+            }
+            for (at, device) in self.shelf.devices.iter().enumerate() {
+                buttons.push(control(
+                    format!("activity-shelf-send-{at}"),
+                    "smartphone-symbolic",
+                    format!("Send to {}", device.name),
+                    Some(Message::Shelf(Msg::Send(index, at))),
+                ));
+            }
+            buttons.push(space());
+            buttons.push(control(
                 "activity-shelf-clear".into(),
                 "edit-clear-all-symbolic",
-                "Clear all".into(),
+                "Clear Shelf".into(),
                 Some(Message::Shelf(Msg::Clear)),
-            )
+            ));
+            // A second press where More was must return to the first row.
+            buttons.push(control(
+                "activity-shelf-back".into(),
+                "go-previous-symbolic",
+                "Back".into(),
+                Some(Message::Shelf(Msg::More(false))),
+            ));
         } else {
-            self.label_button(
+            let copy = match (&item.target, item.folder) {
+                (Target::Url(_), _) => "Copy link",
+                (_, true) => "Copy folder",
+                _ => "Copy file",
+            };
+            buttons.push(self.label_button(
                 palette,
-                "activity-shelf-clear",
-                "Clear all",
+                "activity-shelf-copy",
+                copy,
                 accent,
                 reveal,
-                Role::Quiet,
-                Some(Message::Shelf(Msg::Clear)),
-            )
-        });
-        row.width(Length::Fill).height(STRIP).into()
+                Role::Primary,
+                Some(Message::Shelf(Msg::Copy(index))),
+            ));
+            let float = Some(Message::Control(Command::OpenShelf {
+                output: self.core.applet.output_name.clone(),
+            }));
+            if self.card_width() >= 320. {
+                buttons.push(self.label_button(
+                    palette,
+                    "activity-shelf-float",
+                    "Float Shelf",
+                    accent,
+                    reveal,
+                    Role::Quiet,
+                    float,
+                ));
+            } else {
+                buttons.push(control(
+                    "activity-shelf-float".into(),
+                    "window-new-symbolic",
+                    "Float Shelf to drag into another app".into(),
+                    float,
+                ));
+            }
+            buttons.push(space());
+            buttons.push(control(
+                "activity-shelf-more".into(),
+                "view-more-symbolic",
+                "More actions".into(),
+                Some(Message::Shelf(Msg::More(true))),
+            ));
+        }
+        widget::Row::from_vec(buttons)
+            .spacing(6)
+            .align_y(cosmic::iced::Alignment::Center)
+            .width(Length::Fill)
+            .height(STRIP)
+            .into()
     }
 }
 /// A symbolic glyph in a given colour: buttons do not tint drawn icons.
-pub(super) fn tinted<'a>(name: &'static str, size: u16, color: Color) -> Element<'a, Message> {
+pub(super) fn tinted<'a, M: 'a>(name: &'static str, size: u16, color: Color) -> Element<'a, M> {
     widget::icon::from_name(name)
         .symbolic(true)
         .size(size)
@@ -1501,6 +1734,28 @@ pub(super) fn tinted<'a>(name: &'static str, size: u16, color: Color) -> Element
         }))
         .into()
 }
+fn drag_source<'a, M: Clone + 'static>(
+    content: impl Into<Element<'a, M>>,
+    items: &[Item],
+    palette: Palette,
+) -> widget::DndSource<'a, M, Files> {
+    let files = Files::for_drag(items);
+    let (icon, name) = match items {
+        [item] => (item.icon(), item.name.clone()),
+        _ => (ICON, format!("{} items", items.len())),
+    };
+    widget::dnd_source(content)
+        .action(DndAction::Copy)
+        .drag_content(move || files.clone())
+        .drag_icon(move |offset| {
+            (
+                drag_face(palette, icon, name.clone()),
+                cosmic::iced::advanced::widget::tree::State::None,
+                offset,
+            )
+        })
+}
+
 /// What follows the pointer while an item is dragged out.
 fn drag_face(palette: Palette, icon: &'static str, name: String) -> Element<'static, ()> {
     widget::container(
@@ -1666,6 +1921,19 @@ mod tests {
         assert!(shelf.remove(0));
         assert!(!shelf.remove(0));
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn shelf_drag_all_preserves_file_order_and_escapes_names() {
+        let items = [
+            Item::new(Target::Path("/tmp/Meeting notes".into())),
+            Item::new(Target::Path("/tmp/Plan #2.txt".into())),
+        ];
+        let files = Files::for_drag(&items);
+        let bytes = files.as_bytes(URI_LIST).unwrap();
+        assert_eq!(bytes.as_ref(), b"file:///tmp/Meeting%20notes\r\nfile:///tmp/Plan%20%232.txt\r\n");
+        assert_eq!(parse_uri_list(&bytes), items.map(|i| i.target));
+        assert!(files.as_bytes("x-special/gnome-copied-files").is_none());
     }
 
     #[test]

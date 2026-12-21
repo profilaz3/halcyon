@@ -3,6 +3,7 @@ use crate::recipes::{self as model, Arrangement, Kind, Part, Recipe};
 #[derive(Clone, Debug)]
 pub enum Message {
     New(Kind),
+    Proposed(Box<Recipe>),
     Template(usize),
     Finish(Option<model::Finish>),
     TimerFace(model::TimerFace),
@@ -12,6 +13,8 @@ pub enum Message {
     Add(Part),
     Remove(usize),
     Move(usize, bool),
+    Pick(Part),
+    Place(Part, Part),
     Arrangement(bool, Arrangement),
     Wide(bool),
     Missing(bool),
@@ -43,6 +46,7 @@ pub struct Editor {
     pub expected: Option<Recipe>,
     pub wide: bool,
     pub missing: bool,
+    pub selection: Option<Part>,
     pub preview_state: crate::tools::cards::recipe::PreviewState,
     pub delete_review: bool,
     pub notice: Option<String>,
@@ -63,6 +67,7 @@ impl Default for Editor {
             expected: None,
             wide: false,
             missing: false,
+            selection: None,
             preview_state: Default::default(),
             delete_review: false,
             notice: None,
@@ -155,6 +160,10 @@ impl Editor {
         }
     }
     pub fn update(&mut self, edit: Message) {
+        if let Message::Pick(part) = edit {
+            self.selection = self.draft.parts.contains(&part).then_some(part);
+            return;
+        }
         let before = self.draft.clone();
         let typing = matches!(edit, Message::Name(_) | Message::Caption(_));
         let reset = matches!(edit, Message::New(_) | Message::Load(_));
@@ -170,6 +179,12 @@ impl Editor {
         }
         self.delete_review = matches!(edit, Message::Delete);
         match edit {
+            Message::Proposed(proposal) if proposal.kind == self.draft.kind
+                && proposal.id == self.draft.id && proposal.validate().is_ok() => {
+                self.draft = *proposal;
+                self.notice = None;
+                self.error = false;
+            }
             Message::New(kind) => {
                 self.draft = Recipe::starter(kind);
                 self.preview_state = crate::tools::cards::recipe::PreviewState::first(kind);
@@ -199,6 +214,14 @@ impl Editor {
                     self.draft.parts.remove(i);
                 }
             }
+            Message::Place(from, to) => {
+                let position = |part| self.draft.parts.iter().position(|p| *p == part);
+                if let (Some(source), Some(target)) = (position(from), position(to)) {
+                    let part = self.draft.parts.remove(source);
+                    self.draft.parts.insert(target, part);
+                    self.selection = Some(part);
+                }
+            }
             Message::Move(i, up) => {
                 let to = if up {
                     i.checked_sub(1)
@@ -208,6 +231,7 @@ impl Editor {
                 if let Some(to) = to.filter(|to| *to < self.draft.parts.len())
                     && i < self.draft.parts.len()
                 {
+                    self.selection = Some(self.draft.parts[i]);
                     self.draft.parts.swap(i, to);
                 }
             }
@@ -245,6 +269,9 @@ impl Editor {
             },
             _ => {}
         }
+        self.selection = self
+            .selection
+            .filter(|part| !reset && self.draft.parts.contains(part));
         self.draft.seal();
         if reset {
             self.origin = None;
@@ -375,6 +402,9 @@ impl Settings {
                 .get(self.recipe_editor.draft.kind)
                 .and_then(|recipe| serde_json::to_value(recipe).ok());
             self.recipe_editor.baseline_captured = true;
+        }
+        if !matches!(edit, Message::Proposed(_)) {
+            self.assisted.status = None;
         }
         self.recipe_editor.update(edit);
     }

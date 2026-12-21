@@ -10,6 +10,9 @@ use cosmic::iced::widget::{pin, stack};
 use cosmic::widget::responsive;
 use dock_islands_core::{Section, Span};
 
+mod editing;
+use editing::Editing;
+
 /// Bars draw at about this share of their real size: a large dock's icons
 /// land near 29 px. Small bars zoom a little more so their icons stay at
 /// 18 px or more; the largest stop at 32 px.
@@ -153,7 +156,13 @@ fn applet_icons(draft: &PanelDraft, catalog: &AppletCatalog, region: Region) -> 
 }
 
 /// Only show a "more" icon if even the last title won't fit.
-fn icon_run<'a>(names: &[String], look: &Look, room: f32) -> (Element<'a, Message>, f32) {
+fn icon_run<'a>(
+    names: &[String],
+    look: &Look,
+    room: f32,
+    editing: Option<Editing<'_>>,
+    region: Region,
+) -> (Element<'a, Message>, f32) {
     let (count, overflow, used) = fit_run(look, names, room);
     let icons: Vec<Element<'a, Message>> = names
         .iter()
@@ -188,7 +197,15 @@ fn icon_run<'a>(names: &[String], look: &Look, room: f32) -> (Element<'a, Messag
                 .into()
         })
         .collect();
-    let run = if look.horizontal() {
+    let icons = match editing {
+        Some(editor) => editor.group(icons, count, region, look),
+        None => icons,
+    };
+    (along_bar(icons, look), used)
+}
+
+fn along_bar<'a>(icons: Vec<Element<'a, Message>>, look: &Look) -> Element<'a, Message> {
+    if look.horizontal() {
         row::with_children(icons)
             .spacing(look.spacing)
             .align_y(Alignment::Center)
@@ -198,8 +215,7 @@ fn icon_run<'a>(names: &[String], look: &Look, room: f32) -> (Element<'a, Messag
             .spacing(look.spacing)
             .align_x(Alignment::Center)
             .into()
-    };
-    (run, used)
+    }
 }
 
 /// The clock applet: the date and time as the panel writes them, upright on
@@ -352,6 +368,7 @@ fn whole_bar<'a>(
     paint: Paint,
     accent: Color,
     on_press: Option<Message>,
+    editing: Option<Editing<'_>>,
 ) -> Element<'a, Message> {
     let mut look = Look::of(draft);
     look.paint = paint;
@@ -413,7 +430,13 @@ fn whole_bar<'a>(
                 cosmic::widget::space().height(gap).into()
             });
         }
-        let (run, used) = icon_run(names, &look, if look.extend { share } else { left });
+        let (run, used) = icon_run(
+            names,
+            &look,
+            if look.extend { share } else { left },
+            editing,
+            Region::ALL[index],
+        );
         if !names.is_empty() {
             left -= used + gap;
         }
@@ -464,6 +487,7 @@ fn islands<'a>(
     output: &str,
     on_press: Option<Message>,
     selectable: bool,
+    editing: Option<Editing<'_>>,
 ) -> Vec<Element<'a, Message>> {
     let mut look = Look::of(draft);
     look.paint = paint;
@@ -527,7 +551,7 @@ fn islands<'a>(
         };
         let names: &[String] = if alpha < 0.5 { &[] } else { &groups[i] };
         let room = length - look.padding * 2.;
-        let (run, _) = icon_run(names, &look, room);
+        let (run, _) = icon_run(names, &look, room, editing, Region::ALL[i]);
         let outline = (selected == Some(Section::ALL[i])).then_some(accent);
         let body = surface(run, &look, size, alpha, outline);
         let message = on_press.clone().or_else(|| {
@@ -638,7 +662,7 @@ impl Settings {
                     .into(),
             ];
             // The already decoded wallpaper: no image work starts here.
-            let band = self.profiles.home_image().and_then(|handle| {
+            let band = self.home_preview().and_then(|handle| {
                 Some((
                     handle,
                     wallpaper_band(handle, Some(look.anchor), screen, frame)?,
@@ -658,6 +682,21 @@ impl Settings {
             }
             // On a shared edge the bar nearer the screen edge has priority,
             // like cosmic-panel. The other bar only shows when it is there.
+            let applets = subject.applets();
+            let editing = applets
+                .known()
+                .filter(|_| {
+                    !self.native_busy
+                        && !editor.arranging()
+                        && subject.listed()
+                        && editor.writable()
+                        && editor.recovery().is_none()
+                })
+                .map(|regions| Editing {
+                    editor,
+                    regions,
+                    accent,
+                });
             let mut bars: Vec<&PanelDraft> = PanelKind::ALL
                 .into_iter()
                 .filter_map(|kind| editor.draft(kind))
@@ -694,6 +733,7 @@ impl Settings {
                         &editor.island_output(),
                         on_press,
                         subject,
+                        editing.filter(|_| subject),
                     ));
                 } else {
                     drawn.push(whole_bar(
@@ -705,6 +745,7 @@ impl Settings {
                         self.bar_paint(draft),
                         accent,
                         on_press,
+                        editing.filter(|_| subject),
                     ));
                 }
                 let other = Look::of(draft);
@@ -720,7 +761,9 @@ impl Settings {
                     .is_some_and(|regions| editor.catalog.unpinned_list(regions))
                     .then_some("Open and pinned apps appear here")
             });
-            if let Some(words) = hint {
+            if let Some(editor) = editing {
+                layers.push(editor.controls(&look, frame, hint));
+            } else if let Some(words) = hint {
                 layers.push(note(words, &look, frame));
             }
             container(stack(layers).width(frame[0]).height(frame[1]).clip(true))
@@ -862,6 +905,7 @@ impl Settings {
                         &editor.island_output(),
                         None,
                         false,
+                        None,
                     ));
                 } else {
                     layers.push(whole_bar(
@@ -872,6 +916,7 @@ impl Settings {
                         alpha,
                         style.draft(draft),
                         accent,
+                        None,
                         None,
                     ));
                 }

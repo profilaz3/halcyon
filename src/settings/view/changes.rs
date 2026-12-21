@@ -4,9 +4,9 @@
 //! setups to go back to, and work left unfinished by an update, live here too.
 use super::desktop::{WARN, banner};
 use super::*;
-use chrono::Datelike;
-use crate::desktop::store::activity::{Action, Cause, Summary};
+use crate::desktop::store::activity::{Action, Cause, LookSample, Summary};
 use crate::settings::support::{Destination, Filter, Message as Edit};
+use chrono::Datelike;
 
 fn edit(message: Edit) -> Message {
     Message::Support(message)
@@ -56,19 +56,6 @@ fn day_title(date: Option<chrono::DateTime<chrono::Local>>) -> String {
     }
 }
 
-/// The rail's count badge: the theme's accent with black or white on it,
-/// whichever reads better, so the number passes 4.5:1 in any theme.
-fn badge_colors(theme: &cosmic::Theme) -> [Color; 2] {
-    let fill: Color = theme.cosmic().accent_color().into();
-    let ink = [Color::BLACK, Color::WHITE]
-        .into_iter()
-        .max_by(|a, b| {
-            crate::widget_style::ratio(*a, fill).total_cmp(&crate::widget_style::ratio(*b, fill))
-        })
-        .unwrap_or(Color::WHITE);
-    [fill, ink]
-}
-
 impl Settings {
     /// Recorded changes and automatic switches, newest first.
     pub(in crate::settings) fn change_timeline(&self) -> Vec<(i64, Row<'_>)> {
@@ -102,7 +89,7 @@ impl Settings {
         timeline
     }
 
-    /// How many changes were made today, for the sidebar. Automatic
+    /// How many changes were made today, for the history heading. Automatic
     /// checks that left the desktop as it was don't count.
     pub(in crate::settings) fn changes_today(&self) -> usize {
         let today = chrono::Local::now().date_naive();
@@ -137,13 +124,10 @@ impl Settings {
         })
     }
 
-    /// Give pending decisions priority over today's history count.
-    /// The narrow rail has room for a count and a dot above its label.
+    /// Only unresolved decisions deserve a sidebar indicator.
     pub(super) fn changes_entry(&self, rail: bool) -> Element<'_, Message> {
         let active = self.page.sidebar() == Page::Changes;
-        let today = self.changes_today();
         let unfinished = !self.recovery_sheet.rows.is_empty();
-        // The dot means something waits for a choice; the count is news.
         let waiting_count = self.recovery_sheet.rows.len() + self.kept_previews().len();
         let waiting = waiting_count != 0;
         let accent = self.settings_accent();
@@ -169,33 +153,11 @@ impl Settings {
         let status: Element<'_, Message> = match (waiting, rail) {
             (true, true) => dot(WARN, 7.),
             (true, false) => label(format!("{waiting_count} waiting"), CAPTION, WARN),
-            (false, false) if today > 0 => label(today.to_string(), 12., MUTED),
             _ => cosmic::iced::widget::space().width(0).into(),
         };
         let content: Element<'_, Message> = if rail {
-            // Today's count is a small badge beside the icon, so the one-line
-            // label never reads as "Changes 2".
-            let badge: Element<'_, Message> = if today > 0 {
-                container(text::body(today.to_string()).size(CAPTION).line_height(1.0))
-                    .padding([2, 5])
-                    .class(cosmic::theme::Container::custom(move |theme| {
-                        let [fill, ink] = badge_colors(theme);
-                        cosmic::iced::widget::container::Style {
-                            background: Some(Background::Color(fill)),
-                            text_color: Some(ink),
-                            border: Border {
-                                radius: 8.0.into(),
-                                ..Default::default()
-                            },
-                            ..Default::default()
-                        }
-                    }))
-                    .into()
-            } else {
-                cosmic::iced::widget::space().width(0).into()
-            };
             column::with_children(vec![
-                row::with_children(vec![icon, badge, status])
+                row::with_children(vec![icon, status])
                     .spacing(2)
                     .align_y(Alignment::Start)
                     .into(),
@@ -243,10 +205,16 @@ impl Settings {
     }
 
     pub(super) fn changes_page(&self) -> Element<'_, Message> {
-        let mut items = vec![heading(
+        let today = self.changes_today();
+        let heading = heading(
             "Changes",
             "Review recent changes and undo individual edits.",
-        )];
+        );
+        let mut items = vec![if today == 0 {
+            heading
+        } else {
+            split(heading, label(format!("{today} today"), CAPTION, MUTED))
+        }];
         let unfinished = self.recovery_sheet.rows.len();
         if unfinished > 0 {
             items.push(banner(
@@ -472,6 +440,22 @@ impl Settings {
             meta,
             row::with_children(actions).spacing(8).wrap().into(),
         )];
+        if entry.action == Action::Changed
+            && let Some([before, after]) = self.support.local.recent.looks.get(&entry.id)
+        {
+            let comparison = row::with_children(vec![
+                look_sample("Before", *before),
+                icon::from_name("go-next-symbolic").size(14).icon().into(),
+                look_sample("After", *after),
+            ])
+            .align_y(Alignment::Center)
+            .spacing(12);
+            rows.push(
+                container(comparison)
+                    .id(format!("look-change-{}", entry.id))
+                    .into(),
+            );
+        }
         if put_back {
             rows.push(label(
                 "Undoes only this change. Later changes stay.",
@@ -535,6 +519,70 @@ impl Settings {
     }
 }
 
+/// Only values recorded in this transaction belong in the legend. A
+/// missing field may have inherited its value from a different theme.
+fn look_sample(title: &'static str, look: LookSample) -> Element<'static, Message> {
+    let mut labels = Vec::new();
+    if let Some(family) = look.family {
+        labels.push(family.title().to_string());
+    }
+    if let Some(finish) = look.material {
+        labels.push(finish.title().to_string());
+    }
+    if let Some([r, g, b]) = look.accent {
+        labels.push(format!("#{r:02X}{g:02X}{b:02X}"));
+    }
+    if let Some(opacity) = look.opacity {
+        labels.push(format!("{opacity}%"));
+    }
+    if let Some(radius) = look.radius {
+        labels.push(format!("{radius} px"));
+    }
+    if labels.is_empty() {
+        labels.push("Inherited".to_string());
+    }
+    let accent = look.accent.or_else(|| look.family.map(|f| f.accent()));
+    let tile = container(cosmic::widget::space())
+        .width(46.)
+        .height(31.)
+        .class(cosmic::theme::Container::custom(move |theme| {
+            let rgb = |[r, g, b]: [u8; 3]| Color::from_rgb8(r, g, b);
+            let line = accent
+                .map(rgb)
+                .unwrap_or_else(|| theme.cosmic().on_bg_color().into());
+            let fill = look
+                .family
+                .map(|family| rgb(family.surface(accent.unwrap_or(family.accent()))))
+                .or_else(|| accent.map(rgb))
+                .unwrap_or_else(|| surface_color(theme, BASE));
+            cosmic::iced::widget::container::Style {
+                background: Some(
+                    Color {
+                        a: f32::from(look.opacity.unwrap_or(100)) / 100.,
+                        ..fill
+                    }
+                    .into(),
+                ),
+                border: Border {
+                    width: 2.,
+                    color: line,
+                    radius: (f32::from(look.radius.unwrap_or(12)) * 0.45).into(),
+                },
+                ..Default::default()
+            }
+        }));
+    let text = column::with_children(vec![
+        label(title, 13., MUTED),
+        label(labels.join(" · "), 13., FG),
+    ])
+    .spacing(2);
+    row::with_children(vec![tile.into(), text.into()])
+        .align_y(Alignment::Center)
+        .width(Length::FillPortion(1))
+        .spacing(9)
+        .into()
+}
+
 fn local_is_empty(app: &Settings) -> bool {
     app.support.local.recent.entries.is_empty() && app.support.local.automation.recent.is_empty()
 }
@@ -548,22 +596,20 @@ fn day_group<'a>(day: String, rows: Vec<Element<'a, Message>>) -> Element<'a, Me
 }
 
 #[cfg(test)]
-mod badge_tests {
+mod indicator_tests {
     use super::*;
     use crate::widget_style::ratio;
 
-    /// The count reads on its badge, and every status dot stands out from
+    /// Every status dot stands out from
     /// the page, in the light and dark themes and their high-contrast forms.
     #[test]
-    fn badge_and_status_dots_stand_out_in_every_theme() {
+    fn status_dots_stand_out_in_every_theme() {
         for theme in [
             cosmic::Theme::light(),
             cosmic::Theme::dark(),
             cosmic::Theme::light_hc(),
             cosmic::Theme::dark_hc(),
         ] {
-            let [fill, ink] = badge_colors(&theme);
-            assert!(ratio(ink, fill) >= 4.5, "{fill:?} {ink:?}");
             let pages: [Color; 2] = [
                 theme.cosmic().bg_color().into(),
                 theme.cosmic().primary(theme.transparent).base.into(),

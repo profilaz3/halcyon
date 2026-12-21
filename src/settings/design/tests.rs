@@ -113,6 +113,9 @@ fn fb16_native_migration_review_keyboard_apply_and_recovery_fit() {
     let nav = format!("nav-{}", Page::AppearanceMenu.key());
     assert!(native.try_bounds(app.settings_view(), &nav).is_some());
     crate::settings::tests::native_click(&mut app, &mut native, &nav);
+    assert_eq!(app.page, Page::AppearanceMenu);
+    assert!(native.try_bounds(app.settings_view(), "design-banner-restore").is_some());
+    assert!(native.try_bounds(app.settings_view(), "visual-tabs").is_none());
     crate::settings::tests::native_click(&mut app, &mut native, Page::DesktopWallpaper.key());
     assert_eq!(app.page, Page::DesktopWallpaper);
     assert!(

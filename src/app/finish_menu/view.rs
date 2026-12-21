@@ -121,7 +121,7 @@ impl Cards {
         }
         if widget == Widget::Messages {
             body = body.push(text::caption(
-                "Also applies to phone messages in the Activity island.",
+                "Also applies to phone messages in the Activity Island.",
             ));
         }
         body.push(link(
@@ -252,7 +252,11 @@ impl Cards {
                 } else {
                     format!("Following {follows}")
                 }));
-                for modes in GlassMode::ALL.chunks(3) {
+                // Keep the adaptive pair together, with room for both full names.
+                let groups = GlassMode::ALL.chunk_by(|a, b| {
+                    a.follows_picture() == b.follows_picture()
+                });
+                for modes in groups.flat_map(|group| group.chunks(3)) {
                     body = body.push(group(modes.iter().map(|&m| {
                         select(
                             m.title(),

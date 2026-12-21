@@ -42,7 +42,7 @@ class PackageTests(unittest.TestCase):
             "docs/google-calendar-setup.html", "LICENSE", "THIRD_PARTY.md", "ASSETS.md",
             "packaging/debian/copyright", "packaging/debian/changelog",
             "packaging/systemd/halcyon.service", "packaging/man/halcyon.1",
-            "packaging/man/halcyon-ctl.1",
+            "packaging/man/halcyon-ctl.1", "packaging/man/halcyon-magnifying-app-list.1",
             f"packaging/{builder.APP_ID}.Activity.desktop", f"packaging/{builder.APP_ID}.desktop", f"packaging/{builder.APP_ID}.metainfo.xml",
             "packaging/licenses/THIRD_PARTY_LICENSES.txt", "assets/wallpapers-jpg/scene.jpg",
             "assets/wallpapers/halcyon-ridge.png",
@@ -75,6 +75,34 @@ class PackageTests(unittest.TestCase):
             builder.build(self.args)
         return next(self.args.out.glob("*.deb"))
 
+    def test_compact_release_preserves_dpkg_payload_and_control(self):
+        root = self.root / "stage"
+        control = root / "DEBIAN"
+        control.mkdir(parents=True)
+        (control / "control").write_text(
+            "Package: halcyon-test\nVersion: 0.9.5\nArchitecture: amd64\n"
+            "Maintainer: Test <test@example.org>\nDescription: test package\n"
+        )
+        (control / "postinst").write_text("#!/bin/sh\nexit 0\n")
+        (control / "postinst").chmod(0o755)
+        payload = root / "usr/bin/halcyon"
+        payload.parent.mkdir(parents=True)
+        payload.write_bytes(self.args.binary.read_bytes())
+        payload.chmod(0o755)
+        env = {"SOURCE_DATE_EPOCH": "1792627200", "PATH": "/usr/bin:/bin"}
+        standard, compact = self.root / "standard.deb", self.root / "compact.deb"
+        subprocess.run(["dpkg-deb", "--build", "--root-owner-group", root, standard],
+                       env=env, check=True)
+        builder.compact_release(root, compact, env)
+        self.assertEqual(subprocess.check_output(["ar", "t", compact], text=True).splitlines(),
+                         ["debian-binary", "control.tar.gz", "data.tar.xz"])
+        for option in ("--ctrl-tarfile", "--fsys-tarfile"):
+            self.assertEqual(subprocess.check_output(["dpkg-deb", option, standard]),
+                             subprocess.check_output(["dpkg-deb", option, compact]))
+        first = compact.read_bytes()
+        builder.compact_release(root, compact, {**env, "XZ_OPT": "--check=sha256"})
+        self.assertEqual(compact.read_bytes(), first)
+
     def test_layout_modes_license_bundle_and_checksums(self):
         package = self.build()
         data = subprocess.check_output(["dpkg-deb", "--fsys-tarfile", str(package)])
@@ -88,6 +116,7 @@ class PackageTests(unittest.TestCase):
                 self.assertEqual((member.uid, member.gid), (0, 0), name)
                 self.assertEqual(member.mode, 0o755 if member.isdir() or name in executables else 0o644, name)
             self.assertIn(f"usr/share/applications/{builder.APP_ID}.Activity.desktop", members)
+            self.assertNotIn("usr/share/man/man1/halcyon-magnifying-app-list.1.gz", members)
             client = members["usr/share/cosmic-ext-halcyon/google-calendar-client.json"]
             self.assertEqual(archive.extractfile(client).read(), self.client.read_bytes())
             self.assertIn("usr/lib/cosmic-ext-halcyon/islands-status.py", members)
@@ -195,6 +224,10 @@ class PackageTests(unittest.TestCase):
         self.assertEqual((unpacked / "usr/bin/halcyon-magnifying-app-list").read_bytes(),
                          self.args.magnifying_dock.read_bytes())
         self.assertTrue((unpacked / "usr/share/applications" / launcher).is_file())
+        manual = unpacked / "usr/share/man/man1/halcyon-magnifying-app-list.1.gz"
+        self.assertEqual(gzip.decompress(manual.read_bytes()),
+                         (builder.REPO / "packaging/man/halcyon-magnifying-app-list.1").read_bytes())
+        self.assertEqual(manual.read_bytes()[4:8], bytes(4))
         self.assertTrue((unpacked / "usr/share/doc" / builder.PACKAGE / "MAGNIFYING_DOCK_LICENSES.txt").is_file())
 
     def test_package_mode_is_explicit_and_development_cannot_enroll(self):
@@ -249,6 +282,7 @@ class UnitTests(unittest.TestCase):
                 service[key] = value
         self.assertEqual(service["ExecStart"], "/usr/bin/halcyon")
         self.assertEqual(service["Restart"], "on-failure")
+        self.assertEqual(service["SuccessExitStatus"], "75")
         self.assertEqual(service["RestartForceExitStatus"], "75")
         # Fewer than systemd's default five starts in ten seconds.
         self.assertGreaterEqual(int(service["RestartSec"]), 3)

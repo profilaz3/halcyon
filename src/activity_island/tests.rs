@@ -1070,6 +1070,9 @@ fn pressing_the_closing_capsule_reopens_and_keeps_it() {
     let _ = app.update(Message::Hold);
     assert_eq!(app.motion.target(), 1.);
     assert!(app.held);
+    assert_eq!(app.promote_popup, app.popup);
+    let _ = app.update(Message::PopupGone(app.promote_popup.unwrap()));
+    assert!(app.popup.is_some() && app.held && app.promote_popup.is_none());
 }
 
 #[test]
@@ -1752,8 +1755,8 @@ fn slim_compact_identity_is_centered_and_popup_retains_full_transport_targets() 
         assert_eq!(b.height, 44.);
         assert!(b.y + b.height <= HEIGHT - 8.);
     }
-    assert_eq!(a.frame().popup_width(), 380.);
-    assert_eq!(a.frame().popup_height(), 128.);
+    assert_eq!(a.frame().popup_width(), 472.);
+    assert_eq!(a.frame().popup_height(), 148.);
 }
 
 #[test]
@@ -2071,6 +2074,7 @@ fn note(id: u32, app: &str, icon: &str, title: &str, body: &str) -> notification
         entry: String::new(),
         timeout_ms: 0,
         progress: None,
+        outcome: None,
     }
 }
 fn notify(app: &mut Applet, note: notifications::Note) {
@@ -3491,6 +3495,9 @@ fn regrow(app: &mut Applet) -> crate::native_test::Native {
         let _ = app.update(Message::PopupGone(id));
     }
     app.motion.retarget(1., false, Instant::now());
+    // Finish the independent content-height transition before clicking
+    // rows that were below the previous card's visible edge.
+    let _ = app.update(Message::Frame(Instant::now() + Duration::from_secs(1)));
     crate::native_test::Native::new(cosmic::iced::Size::new(
         app.popup_width(),
         app.popup_height(),
@@ -4271,7 +4278,7 @@ fn transfers_from_notifications_show_progress_then_done_then_retract() {
         content.meta, "In progress",
         "no estimate before a steady rate"
     );
-    copy.progress = Some(99);
+    copy.progress = Some(100);
     notify(&mut app, copy);
     let _ = app.update(Message::Notes(notifications::Event::Closed(7)));
     app.kind = Kind::Transfer;
@@ -4280,7 +4287,7 @@ fn transfers_from_notifications_show_progress_then_done_then_retract() {
         app.ui
             .jobs
             .lead(Instant::now())
-            .is_some_and(|j| j.done_at.is_some())
+            .is_some_and(|j| j.done())
     );
     let _ = app.update(Message::Wake(transfers::DONE + Duration::from_secs(1)));
     assert!(app.ui.jobs.is_empty(), "Done retracts after a few seconds");
@@ -4382,7 +4389,7 @@ fn progress_follows_each_apps_rule() {
     assert!(app.popup.is_none());
     notify(&mut app, progress_note(7, "Files", 100));
     settle(&mut app);
-    assert!(app.ui.jobs.for_note(7).is_some_and(|j| j.done_at.is_some()));
+    assert!(app.ui.jobs.for_note(7).is_some_and(|j| j.done()));
     assert!(app.popup.is_none(), "List only never reveals Done");
     // Always show: start and Done reveal even with reveals off.
     snapshot.preferences.reveals = false;
@@ -4418,7 +4425,7 @@ fn download(bytes: u64, rate: Option<f64>, paused: bool, finished: bool) -> tran
         key: "download:41".into(),
         app: "Firefox".into(),
         visible: Some(true),
-        finished,
+        outcome: finished.then_some(transfers::Outcome::Completed),
         file: Some(transfers::FileState {
             name: name.into(),
             bytes,
@@ -4500,7 +4507,7 @@ fn downloads_show_size_and_rate_without_a_percentage_then_done() {
     assert!(text.iter().any(|t| t == "Open"), "{text:?}");
     assert!(matches!(
         click(&mut ui, &app, "activity-transfer-folder").as_slice(),
-        [Message::Live(live::Msg::TransferOpenFolder)]
+        [Message::Live(live::Msg::TransferOpenFolder(_))]
     ));
     close(&mut app);
     // List only for Firefox: followed, but Done is not revealed.
@@ -5303,12 +5310,12 @@ fn island_shelf_renders_for_review() {
         ),
         ("drop-zone", 1., &["activity-shelf-zone"], |app, _| {
             app.shelf.open = true;
-            app.shelf.over = true;
+            app.shelf.drag = shelf::Drag::Over;
         }),
         ("drop-zone-over-shelf", 1., &["activity-shelf-zone"], |app, dir| {
             shelve(app, dir, false);
             app.shelf.open = true;
-            app.shelf.over = true;
+            app.shelf.drag = shelf::Drag::Over;
         }),
         ("empty", 1., &["activity-shelf-empty"], |app, _| app.shelf.open = true),
         (
@@ -5318,10 +5325,9 @@ fn island_shelf_renders_for_review() {
                 "activity-shelf-row-0",
                 "activity-shelf-row-3",
                 "activity-shelf-remove-0",
-                "activity-shelf-open",
-                "activity-shelf-folder",
                 "activity-shelf-copy",
-                "activity-shelf-clear",
+                "activity-shelf-float",
+                "activity-shelf-more",
             ],
             |app, dir| {
                 shelve(app, dir, false);
@@ -5335,6 +5341,7 @@ fn island_shelf_renders_for_review() {
             |app, dir| {
                 shelve(app, dir, false);
                 app.shelf.put_device("Pixel 8");
+                app.shelf.more = true;
                 app.shelf.selected = 1;
                 app.shelf.open = true;
             },
@@ -5342,7 +5349,11 @@ fn island_shelf_renders_for_review() {
         (
             "link-selected",
             1.,
-            &["activity-shelf-open", "activity-shelf-copy", "activity-shelf-clear"],
+            &[
+                "activity-shelf-float",
+                "activity-shelf-copy",
+                "activity-shelf-more",
+            ],
             |app, dir| {
                 shelve(app, dir, false);
                 app.shelf.selected = 3;
@@ -5352,7 +5363,11 @@ fn island_shelf_renders_for_review() {
         (
             "scrolling",
             1.,
-            &["activity-shelf-row-0", "activity-shelf-row-3", "activity-shelf-clear"],
+            &[
+                "activity-shelf-row-0",
+                "activity-shelf-row-3",
+                "activity-shelf-more",
+            ],
             |app, dir| {
                 shelve(app, dir, true);
                 app.shelf.open = true;
@@ -5387,6 +5402,7 @@ fn island_shelf_renders_for_review() {
                 }
                 setup(&mut app, &dir);
                 app.popup = Some(window::Id::unique());
+                app.open_slot = Some(app.slot_width());
                 app.held = true;
                 app.popup_extra = if app.shelf_shown() { app.shelf_extra() } else { app.live_extra() };
                 app.motion.retarget(*p, false, Instant::now());
@@ -5432,14 +5448,14 @@ fn shelf_drag_opens_a_drop_zone_and_a_drop_keeps_the_files() {
     let _ = app.update(Message::Shelf(Msg::DragEnter));
     // Open, but not in hand: a grab would take the drag away.
     assert!(app.popup.is_some() && !app.held);
-    assert!(app.shelf.over && app.shelf_shown());
+    assert!(app.shelf.drag == shelf::Drag::Over && app.shelf_shown());
     // The pointer leaving for the drag does not close the island under it.
     app.leave_deadline = Some(now);
     let _ = app.update(Message::Wake(Duration::ZERO));
-    assert!(app.popup.is_some() && app.shelf.over);
+    assert!(app.popup.is_some() && app.shelf.drag == shelf::Drag::Over);
     // Crossing between the pill and the island leaves, then enters again.
     let _ = app.update(Message::Shelf(Msg::DragLeave));
-    assert!(!app.shelf.over && app.leave_deadline.is_some());
+    assert!(app.shelf.drag == shelf::Drag::Crossing && app.leave_deadline.is_some());
     let _ = app.update(Message::Shelf(Msg::DragEnter));
     assert!(app.leave_deadline.is_none());
     let list = format!(
@@ -5455,11 +5471,13 @@ fn shelf_drag_opens_a_drop_zone_and_a_drop_keeps_the_files() {
     shelf_answer(&mut app, task);
     assert_eq!(app.shelf.items.len(), 2);
     assert_eq!(app.shelf.items[0].name, "Quarterly report.pdf");
-    // Dropped, the island stays open in hand on the list.
-    assert!(app.held && app.shelf_shown() && !app.shelf.over);
+    // Keep a peek so the next press in Files can start another drag.
+    assert!(!app.held && app.shelf_shown() && !app.shelf.dragging());
+    let previous = app.popup.unwrap();
+    assert_eq!(app.promote_popup, Some(previous));
+    let _ = app.update(Message::PopupGone(previous));
+    assert!(!app.held && app.popup.is_some() && app.popup_extra == app.shelf_extra());
     // Its title goes back to the card.
-    app.popup = Some(window::Id::unique());
-    app.popup_extra = app.shelf_extra();
     app.motion.retarget(1., false, now);
     let mut ui = crate::native_test::Native::new(cosmic::iced::Size::new(
         app.frame().popup_width(),
@@ -5497,7 +5515,7 @@ fn shelf_drop_of_nothing_usable_closes_and_switched_off_ignores_drags() {
     shelve(&mut app, &dir, false);
     app.snapshot.preferences.shelf = false;
     let _ = app.update(Message::Shelf(Msg::DragEnter));
-    assert!(app.popup.is_none() && !app.shelf.over);
+    assert!(app.popup.is_none() && !app.shelf.dragging());
     let palette = app.palette();
     assert!(app.shelf_trailing(palette).is_none());
     let _ = std::fs::remove_dir_all(dir);
@@ -5518,16 +5536,28 @@ fn d8_an_island_follows_and_keeps_what_another_monitor_shelved() {
     let palette_list = format!("file://{}", dir.join("Beach.png").display());
     let task = left.update(Message::Shelf(Msg::Dropped(palette_list.into_bytes())));
     shelf_answer(&mut left, task);
+    let task = left.update(Message::Open);
+    shelf_answer(&mut left, task);
+    let first = left.popup.unwrap();
+    assert!(left.shelf_shown() && !left.held);
     let report = format!("file://{}", dir.join("Quarterly report.pdf").display()).replace(' ', "%20");
     let task = right.update(Message::Shelf(Msg::Dropped(report.into_bytes())));
     shelf_answer(&mut right, task);
     // The right island's write kept the left one's picture.
     assert_eq!(right.shelf.items.len(), 2);
-    // The left island hears of the change and shows both.
+    // A new view sees the newest drop first. An open shelf keeps the
+    // current item under the pointer when another monitor adds a file.
+    let stored = Shelf::at(Some(store));
+    let names: Vec<_> = stored.items.iter().map(|i| i.name.as_str()).collect();
+    assert_eq!(names, ["Quarterly report.pdf", "Beach.png"]);
     let task = left.update(Message::Shelf(Msg::StoreChanged));
     shelf_answer(&mut left, task);
     let names: Vec<_> = left.shelf.items.iter().map(|i| i.name.as_str()).collect();
-    assert_eq!(names, ["Quarterly report.pdf", "Beach.png"]);
+    assert_eq!(names, ["Beach.png", "Quarterly report.pdf"]);
+    assert_eq!(left.shelf.selected, 0);
+    assert_eq!(left.promote_popup, Some(first));
+    let _ = left.update(Message::PopupGone(first));
+    assert!(!left.held && left.popup_extra == left.shelf_extra());
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -5849,4 +5879,544 @@ fn the_timer_card_turns_the_timer_into_a_focus_session() {
     let sent = press(&mut app, &mut rx, "activity-timer-focus");
     assert!(matches!(sent, Command::TimerToFocus), "{sent:?}");
     assert!(!app.held, "the island closes for the desktop to place Focus");
+}
+
+#[test]
+fn a_focused_peek_expands_without_replacing_the_popup_and_closes_on_focus_loss() {
+    let (mut a, _rx) = listening();
+    timed(&mut a, 15_000);
+    a.snapshot.quiet = Some(false);
+    a.snapshot.music_source = Some("player".into());
+    a.snapshot.reduced_motion = false;
+    a.supported = true;
+    a.display = Some((1200, 800));
+    let _ = a.update(Message::Open);
+    let peek = a.popup.unwrap();
+    let initial_surface = a.surface_height();
+    let initial = a.outline_bottom();
+    let now = Instant::now();
+    let _ = a.update(Message::Frame(now + Duration::from_secs(1)));
+    let _ = a.update(Message::Enter(true));
+    let _ = a.update(Message::Focused(peek));
+    let _ = a.update(Message::Live(live::Msg::Player("track-1".into())));
+    assert!(a.held && a.in_player() && a.promote_popup.is_none());
+    assert_eq!(a.popup, Some(peek));
+    assert!(a.surface_height() > initial_surface);
+    let child = a.expansion().unwrap();
+    assert_ne!(child.id, peek);
+    assert_eq!(child.preview_height, initial_surface);
+    assert!(!child.ready);
+    let detail = child.id;
+    let _ = a.update(Message::Leave(true));
+    let _ = a.update(Message::FocusLost(peek));
+    assert!(a.held && a.motion.target() == 1.);
+    let _ = a.update(Message::Focused(detail));
+    assert!(!a.expansion().unwrap().ready);
+    let _ = a.update(Message::ExpansionDrawn(detail));
+    let _ = a.update(Message::Enter(true));
+    assert!(a.expansion().unwrap().ready);
+    let height = &a.resize.as_ref().unwrap().height;
+    assert_eq!(height.value, initial);
+    assert!(height.active());
+    let end = height.target();
+    let _ = a.update(Message::Frame(now + Duration::from_millis(1060)));
+    let height = &a.resize.as_ref().unwrap().height;
+    assert!(height.value > initial && height.value < end);
+    let room = a.surface_height();
+    let _ = a.update(Message::Frame(now + Duration::from_secs(2)));
+    assert_eq!(a.resize.as_ref().unwrap().height.value, end);
+    let _ = a.update(Message::Leave(true));
+    assert!(a.leave_deadline.is_none());
+    let _ = a.update(Message::FocusLost(window::Id::unique()));
+    assert!(a.popup_focused && a.held);
+    let _ = a.update(Message::FocusLost(peek));
+    assert!(a.popup_focused && a.held);
+    let _ = a.update(Message::FocusLost(detail));
+    assert!(!a.popup_focused && !a.held);
+    assert_eq!(a.surface_height(), room);
+    let _ = a.update(Message::Frame(now + Duration::from_secs(3)));
+    assert!(a.popup.is_none());
+}
+
+#[test]
+fn a_quick_exit_after_expanding_a_peek_does_not_keep_the_parent_hovered() {
+    use cosmic::iced::{Event, Point, Size};
+    let mut a = app();
+    timed(&mut a, 15_000);
+    a.snapshot.reduced_motion = true;
+    a.supported = true;
+    a.display = Some((1200, 800));
+    let _ = a.update(Message::Open);
+    let root = a.popup.unwrap();
+    let _ = a.update(Message::Enter(true));
+    let _ = a.update(Message::Focused(root));
+    let _ = a.update(Message::Hold);
+    let child = a.expansion().unwrap().id;
+    let _ = a.update(Message::FocusLost(root));
+    let _ = a.update(Message::Focused(child));
+    assert!(a.held && !a.hovered && !a.popup_entered);
+    let _ = a.update(Message::ExpansionDrawn(window::Id::unique()));
+    let mut ui = crate::native_test::Native::new(Size::new(a.popup_width(), a.surface_height()));
+    let start = Instant::now();
+    for frame in 0..3 {
+        let (messages, _) = ui.event(
+            a.view_window(child),
+            Event::Window(window::Event::RedrawRequested(start + Duration::from_millis(frame * 16))),
+            Point::new(120., 32.),
+        );
+        assert!(!messages.iter().any(|m| matches!(m, Message::Frame(_))));
+        assert_eq!(
+            messages.iter().any(|m| matches!(m, Message::ExpansionDrawn(id) if *id == child)),
+            frame == 1,
+        );
+        for message in messages {
+            let _ = a.update(message);
+        }
+        assert_eq!(a.expansion().unwrap().ready, frame >= 1);
+    }
+    // Leaving directly from the old preview can skip CursorEntered on
+    // the new window. Focus loss must still dismiss both.
+    let _ = a.update(Message::FocusLost(child));
+    assert!(a.popup.is_none() && a.expansion().is_none());
+    let _ = a.update(Message::Hold);
+    let direct = a.popup.unwrap();
+    assert_ne!(direct, root);
+    assert!(a.expansion().is_none() && a.held);
+    let _ = a.update(Message::PopupGone(root));
+    let _ = a.update(Message::PopupGone(child));
+    assert_eq!(a.popup, Some(direct));
+}
+
+#[test]
+fn the_music_card_edge_moves_continuously_in_both_panel_styles() {
+    fn edge(a: &Applet) -> f32 {
+        let height = &a.resize.as_ref().unwrap().height;
+        a.outline_bottom() + (height.value - height.target())
+    }
+
+    for attached in [true, false] {
+        let (mut a, _rx) = listening();
+        timed(&mut a, 15_000);
+        a.snapshot.quiet = Some(false);
+        a.snapshot.music_source = Some("player".into());
+        a.snapshot.reduced_motion = false;
+        a.supported = true;
+        a.panel_frame.attached = attached;
+        a.display = Some((1200, 800));
+        let _ = a.update(Message::Open);
+        let peek = a.popup.unwrap();
+        let mut time = Instant::now() + Duration::from_secs(1);
+        let _ = a.update(Message::Frame(time));
+        let _ = a.update(Message::Enter(true));
+        let _ = a.update(Message::Focused(peek));
+        let compact = a.outline_bottom();
+        for expand in [true, false] {
+            let before = edge(&a);
+            let action = if expand {
+                live::Msg::Player("track-1".into())
+            } else {
+                live::Msg::Back
+            };
+            let _ = a.update(Message::Live(action));
+            let after = a.outline_bottom();
+            assert_eq!(a.in_player(), expand);
+            assert!(if expand { after > before } else { after == compact });
+            // The first frame after the controls change must share the old
+            // bottom edge, even when their inner padding differs.
+            assert_eq!(edge(&a), before);
+            let mut previous = before;
+            for _ in 0..18 {
+                time += Duration::from_millis(16);
+                let _ = a.update(Message::Frame(time));
+                let current = edge(&a);
+                assert!((previous.min(after)..=previous.max(after)).contains(&current));
+                previous = current;
+            }
+            assert_eq!(previous, after);
+            assert_eq!(a.popup, Some(peek));
+        }
+    }
+}
+
+#[test]
+fn island_resize_keeps_the_surface_and_settles_after_an_interruption() {
+    let mut a = app();
+    a.kind = Kind::Idle;
+    a.supported = true;
+    a.snapshot.reduced_motion = false;
+    let _ = a.update(Message::Hold);
+    let id = a.popup.unwrap();
+    let opened = Instant::now() + Duration::from_secs(1);
+    let _ = a.update(Message::Frame(opened));
+    let start = a.outline_bottom();
+    let surface = a.surface_height();
+    let _ = a.update(Message::Choose);
+    let end = a.outline_bottom();
+    assert!(end > start);
+    let _ = a.update(Message::Frame(opened + Duration::from_millis(56)));
+    let current = a.resize.as_ref().unwrap().height.value;
+    assert!(current > start && current < end);
+    let _ = a.update(Message::Choose);
+    let resize = a.resize.as_ref().unwrap();
+    assert!(surface >= end);
+    assert_eq!(a.surface_height(), surface);
+    assert_eq!(resize.height.value, current);
+    assert_eq!(resize.height.target(), start);
+    let _ = a.update(Message::Frame(Instant::now() + Duration::from_secs(2)));
+    let resize = a.resize.as_ref().unwrap();
+    assert!(!resize.height.active());
+    assert_eq!(a.surface_height(), surface);
+    assert_eq!(resize.height.value, start);
+    assert_eq!(a.popup, Some(id));
+    let _ = a.update(Message::Close);
+    assert!(a.motion.active());
+    let mut snapshot = a.snapshot.clone();
+    snapshot.reduced_motion = true;
+    let _ = a.update(Message::Backend(ClientEvent::Snapshot(snapshot)));
+    assert!(a.popup.is_none() && a.resize.is_none());
+}
+
+#[test]
+fn island_popup_follows_its_logical_display_and_preserves_control_positions() {
+    use cosmic::iced::Size;
+    for attached in [false, true] {
+        for (w, h) in [(360, 540), (800, 360), (1280, 720), (2560, 1440)] {
+            let mut a = app();
+            a.supported = true;
+            a.panel_frame.attached = attached;
+            a.display = Some((w, h));
+            a.kind = Kind::Idle;
+            a.snapshot.reduced_motion = true;
+            let _ = a.update(Message::Hold);
+            let mut ui =
+                crate::native_test::Native::new(Size::new(a.popup_width(), a.popup_height()));
+            let base = ui.bounds(a.capsule(true), "activity-timer");
+            assert!(base.width >= 32. && base.x >= 0.);
+            for progress in [0.55, 0.72, 0.9, 1.] {
+                a.motion.retarget(progress, false, Instant::now());
+                assert_eq!(base, ui.bounds(a.capsule(true), "activity-timer"));
+            }
+            for key in [
+                "activity-timer",
+                "activity-shelf",
+                "activity-dnd",
+                "activity-preferences",
+            ] {
+                let Some(rect) = ui.try_bounds(a.capsule(true), key) else {
+                    continue;
+                };
+                assert!(
+                    rect.width >= 32. && rect.x + rect.width <= a.popup_width(),
+                    "{w} {attached} {key} {rect:?}"
+                );
+            }
+            ui.capture(
+                a.capsule(true),
+                &cosmic::Theme::dark(),
+                &format!("island-{w}-{attached}"),
+            );
+            let id = a.popup;
+            let _ = a.update(Message::Choose);
+            assert!(a.popup_width() <= w as f32 - 16.);
+            assert!(a.popup_height() <= h as f32 - 16.);
+            let mut ui =
+                crate::native_test::Native::new(Size::new(a.popup_width(), a.popup_height()));
+            let timer = ui.bounds(a.capsule(true), "activity-choice-timer");
+            assert!(timer.width > 160. && timer.y + timer.height <= a.popup_height());
+            let _ = a.update(Message::Key(keyboard::Key::Named(
+                keyboard::key::Named::Escape,
+            )));
+            assert_eq!(a.popup, id);
+            assert!(a.held && !a.chooser);
+        }
+    }
+}
+
+#[test]
+fn holding_an_attached_island_waits_for_button_release_and_cancels_outside() {
+    use cosmic::iced::{Event, Point, Size, mouse};
+    let mut a = app();
+    a.kind = Kind::Idle;
+    a.supported = true;
+    a.panel_frame.attached = true;
+    a.snapshot.reduced_motion = true;
+    let _ = a.update(Message::Open);
+    let mut ui = crate::native_test::Native::new(Size::new(a.popup_width(), a.popup_height()));
+    let slot = Point::new(a.popup_width() / 2., 14.);
+    let mut hold = |event, at| {
+        ui.event(a.capsule(true), Event::Mouse(event), at)
+            .0
+            .iter()
+            .any(|msg| matches!(msg, Message::Hold))
+    };
+    let press = mouse::Event::ButtonPressed(mouse::Button::Left);
+    let release = mouse::Event::ButtonReleased(mouse::Button::Left);
+    assert!(!hold(press, slot));
+    assert!(!hold(release, Point::new(0., 2.)));
+    assert!(!hold(press, slot));
+    assert!(!hold(mouse::Event::CursorLeft, slot));
+    assert!(!hold(mouse::Event::CursorEntered, slot));
+    assert!(!hold(release, slot));
+    assert!(!hold(press, slot));
+    assert!(hold(release, slot));
+    assert!(!hold(release, slot));
+}
+
+#[test]
+fn island_diagonal_crossing_keeps_a_peek_alive_without_expanding_hit_targets() {
+    use cosmic::iced::{Event, Point, Size, mouse};
+    let mut a = app();
+    a.kind = Kind::Idle;
+    a.supported = true;
+    a.panel_frame.attached = true;
+    a.snapshot.preferences.style = preferences::IslandStyle::Dark;
+    a.core.applet.background = cosmic::applet::cosmic_panel_config::CosmicPanelBackground::Light;
+    let _ = a.update(Message::Open);
+    a.motion.retarget(0.25, false, Instant::now());
+    let mut ui = crate::native_test::Native::new(Size::new(a.popup_width(), a.popup_height()));
+    let x = a.popup_width() / 2.;
+    let mut move_to = |a: &mut Applet, position: Point| {
+        let (messages, _) = ui.event(
+            a.capsule(true),
+            Event::Mouse(mouse::Event::CursorMoved { position }),
+            position,
+        );
+        for message in messages {
+            let _ = a.update(message);
+        }
+    };
+    for at in [
+        Point::new(x, 14.),
+        Point::new(x + 64., a.frame().bar() + 3.),
+        Point::new(x + 130., 94.),
+    ] {
+        move_to(&mut a, at);
+        assert!(a.hovered && a.leave_deadline.is_none() && !a.held);
+    }
+    move_to(&mut a, Point::new(1., 2.));
+    assert!(a.leave_deadline.is_some());
+    let _ = a.update(Message::FocusLost(a.popup.unwrap()));
+    assert!(a.motion.target() > 0.);
+    move_to(&mut a, Point::new(x, 16.));
+    assert!(a.leave_deadline.is_none());
+    let _ = a.update(Message::Key(keyboard::Key::Named(
+        keyboard::key::Named::ArrowDown,
+    )));
+    assert!(a.held);
+}
+
+#[test]
+fn a_click_expands_the_peek_without_moving_controls_and_opens_focus() {
+    use cosmic::iced::Size;
+    for attached in [false, true] {
+        let mut island = app();
+        island.supported = true;
+        island.panel_frame.attached = attached;
+        island.kind = Kind::Idle;
+        island.snapshot.reduced_motion = true;
+        let _ = island.update(Message::Open);
+        let peek = island.popup_height();
+        assert_eq!(island.surface_height(), peek);
+        let mut ui = crate::native_test::Native::new(Size::new(island.popup_width(), peek));
+        let first = ui.bounds(island.capsule(true), "activity-timer");
+        assert!(
+            ui.try_bounds(island.capsule(true), "activity-also-focus")
+                .is_none()
+        );
+        let _ = island.update(Message::Hold);
+        let _ = island.update(Message::PopupGone(island.promote_popup.unwrap()));
+        let expanded = island.popup_height();
+        assert_eq!(expanded, peek + overview::ROW);
+        let mut ui = crate::native_test::Native::new(Size::new(island.popup_width(), expanded));
+        assert_eq!(first, ui.bounds(island.capsule(true), "activity-timer"));
+        let row = ui.bounds(island.capsule(true), "activity-also-focus");
+        assert!(row.y >= first.y + first.height && row.y + row.height <= expanded);
+        let popup = island.popup;
+        for message in click(&mut ui, &island, "activity-also-focus") {
+            let _ = island.update(message);
+        }
+        assert_eq!(island.kind, Kind::Focus);
+        assert!(!island.snapshot.focus.running && island.held);
+        assert_eq!(island.popup, popup);
+    }
+}
+
+#[test]
+fn the_expanded_island_surfaces_other_activities_without_leaking_meeting_titles() {
+    use cosmic::iced::Size;
+    for attached in [false, true] {
+        for (width, height) in [(360, 320), (800, 560), (1440, 900)] {
+            let mut island = app();
+            island.supported = true;
+            island.panel_frame.attached = attached;
+            island.snapshot.reduced_motion = true;
+            island.display = Some((width, height));
+            island.snapshot.music = Some(music());
+            island.snapshot.quiet = Some(false);
+            island.snapshot.calendar = Some(bridge::Calendar {
+                key: "event".into(),
+                title: "Design review".into(),
+                starts_at_ms: island.now_ms + 240_000,
+                ends_at_ms: island.now_ms + 1_000_000,
+                all_day: false,
+                join: None,
+                color: None,
+            });
+            copying(&mut island);
+            island.kind = Kind::Music;
+            let _ = island.update(Message::Hold);
+            let height = island.popup_height();
+            assert!(height <= island.surface_height());
+            assert!(island.surface_height() <= island.display.unwrap().1 as f32 - 16.);
+            let mut ui = crate::native_test::Native::new(Size::new(island.popup_width(), height));
+            let play = ui.bounds(island.capsule(true), "activity-pause");
+            let row = ui.bounds(island.capsule(true), "activity-also-transfer");
+            assert!(row.y >= play.y + play.height && row.y + row.height <= height);
+            assert!(ui.duplicate_ids(island.capsule(true)).is_empty());
+            let cal = ui.try_bounds(island.capsule(true), "activity-also-calendar");
+            if width >= 800 {
+                assert_eq!(
+                    island.visible_clock_interval(),
+                    Some(Duration::from_secs(60))
+                );
+                let cal = cal.unwrap();
+                assert!(cal.y >= row.y + row.height && cal.y + cal.height <= height);
+                assert!(
+                    ui.all_text(island.capsule(true))
+                        .iter()
+                        .any(|s| s == "Design review")
+                );
+                ui.capture(
+                    island.capsule(true),
+                    &cosmic::Theme::dark(),
+                    &format!("island-dashboard-{width}-{attached}"),
+                );
+                island.snapshot.quiet = Some(true);
+                assert!(
+                    !ui.all_text(island.capsule(true))
+                        .iter()
+                        .any(|s| s == "Design review")
+                );
+            }
+            for message in click(&mut ui, &island, "activity-also-transfer") {
+                let _ = island.update(message);
+            }
+            assert_eq!(island.kind, Kind::Transfer);
+        }
+    }
+}
+
+mod file_shelf;
+mod live_activities;
+mod rebuild;
+
+#[test]
+fn player_expands_in_place_with_lyrics_transport_and_no_stale_requests() {
+    use bridge::media::{BARS, Reply};
+    let (mut a, mut rx) = listening();
+    timed(&mut a, 67_000);
+    a.snapshot.quiet = Some(false);
+    a.snapshot.music_levels = true;
+    a.snapshot.music_local = true;
+    a.snapshot.music_album = "Solstice".into();
+    a.snapshot.music.as_mut().unwrap().artist = "Aura".into();
+    a.snapshot.preferences.style = preferences::IslandStyle::Dark;
+    a.snapshot.reduced_motion = false;
+    a.snapshot.music_source = Some("player".into());
+    artwork(&mut a);
+    a.display = Some((1024,768));
+    a.popup = Some(window::Id::unique());
+    a.held = true;
+    a.capture_source();
+    let mut ui = regrow(&mut a);
+    let action = click(&mut ui,&a,"activity-expand-player");
+    ui.capture(a.capsule(true),&cosmic::Theme::dark(),"island-music");
+    let _ = a.update(action.into_iter().next().unwrap());
+    assert!(matches!(rx.try_recv(),Ok(Command::InspectTrack{key:Some(k),lyrics_at:None}) if k=="track-1"));
+    let mut ui = regrow(&mut a);
+    assert!(a.in_player());
+    for id in ["activity-previous","activity-pause","activity-next","activity-outputs","activity-artwork","player-lyrics"] {
+        let rect=ui.bounds(a.capsule(true),id);
+        assert!(rect.width>=30. && rect.y+rect.height<=a.popup_height() && rect.x+rect.width<=a.popup_width(),"{id} {rect:?}");
+    }
+    assert!(ui.duplicate_ids(a.capsule(true)).is_empty());
+    let _=a.update(Message::Backend(ClientEvent::Player(Reply::Levels{
+        key:"track-1".into(),bars:std::array::from_fn::<_,BARS,_>(|i|((i*41+65)%245) as u8)
+    })));
+    let action=click(&mut ui,&a,"player-lyrics");
+    let _=a.update(action.into_iter().next().unwrap());
+    assert!(matches!(rx.try_recv(),Ok(Command::InspectTrack{lyrics_at:Some(at),..}) if at>=67_000));
+    let _=a.update(Message::Backend(ClientEvent::Player(Reply::Lyrics{
+        key:"track-1".into(),
+        lines:Some(bridge::lyrics::Excerpt{from_ms:60_000,to_ms:69_000,line:"Last light on the water".into(),next:"We follow the shore home".into()})
+    })));
+    let mut ui = regrow(&mut a);
+    let words=ui.all_text(a.capsule(true));
+    assert!(words.iter().any(|s|s=="Last light on the water"),"{words:?}");
+    ui.capture(a.capsule(true),&cosmic::Theme::dark(),"island-player");
+    assert!(rx.try_recv().is_err());
+    let _=a.update(Message::Key(keyboard::Key::Named(keyboard::key::Named::ArrowRight)));
+    assert!(matches!(rx.try_recv(),Ok(Command::Seek{position_ms,..}) if position_ms>=72_000));
+    assert!(matches!(rx.try_recv(),Ok(Command::InspectTrack{lyrics_at:Some(at),..}) if at>=72_000));
+    let _=a.update(Message::Live(live::Msg::Outputs));
+    assert_eq!(a.ui.view, live::View::Outputs);
+    assert!(matches!(rx.try_recv(),Ok(Command::InspectTrack{key:None,..})));
+    let _=a.update(Message::Live(live::Msg::Back));
+    assert!(a.in_player());
+    assert!(matches!(rx.try_recv(),Ok(Command::InspectTrack{lyrics_at:Some(at),..}) if at>=72_000));
+    let _=a.update(Message::Live(live::Msg::Back));
+    assert!(matches!(rx.try_recv(),Ok(Command::InspectTrack{key:None,..})));
+    assert!(!a.in_player());
+    let _=a.update(Message::Live(live::Msg::Player("invalid".into())));
+    assert!(!a.in_player() && rx.try_recv().is_err());
+    a.snapshot.quiet=Some(true);
+    let _=a.update(Message::Live(live::Msg::Player("track-1".into())));
+    assert!(!a.in_player() && rx.try_recv().is_err());
+}
+
+#[test]
+fn sharing_hides_open_card_queues_no_reveals_and_rejects_old_actions() {
+    if crate::displays::test_support::isolated(
+        "activity_island::tests::sharing_hides_open_card_queues_no_reveals_and_rejects_old_actions",
+    ) {
+        return;
+    }
+    let mut a = app();
+    a.supported = true;
+    a.snapshot.quiet = Some(false);
+    a.snapshot.preferences.reveals = true;
+    a.popups = Some(true);
+    let _ = a.update(Message::Notes(notifications::Event::Ready(true)));
+    notify(
+        &mut a,
+        note(1, "Mail", "", "Budget discussion", "Project Iris"),
+    );
+    let _ = a.update(Message::Hold);
+    let old = a.popup.unwrap();
+    crate::screen_sharing::set(true).unwrap();
+    let _ = a.update(Message::SharingChanged);
+    assert!(a.sharing && a.popup.is_none());
+    let mut ui = crate::native_test::Native::new(cosmic::iced::Size::new(450., 200.));
+    assert!(ui.all_text(a.view_window(old)).is_empty());
+    ui.text_bounds(a.view(), "Screen sharing");
+    let (tx, mut rx) = tokio::sync::mpsc::channel(4);
+    a.commands = Some(tx);
+    let _ = a.update(Message::Control(Command::PinMessages));
+    let _ = a.update(Message::Shelf(shelf::Msg::DragEnter));
+    let _ = a.update(Message::Hold);
+    let _ = a.update(Message::ShowNotes);
+    notify(
+        &mut a,
+        note(3, "Chat", "", "Another private message", "Private"),
+    );
+    assert!(rx.try_recv().is_err());
+    assert!(a.popup.is_none() && !a.shelf.dragging() && a.pending.is_empty());
+    assert!(ui.all_text(a.view()).iter().all(|s| !s.contains("Private")));
+    let (new, _) = Applet::init(Core::default(), ());
+    assert!(new.sharing);
+    crate::screen_sharing::set(false).unwrap();
+    let _ = a.update(Message::SharingChanged);
+    assert!(!a.sharing && a.pending.is_empty() && a.popup.is_none());
+    let _ = a.update(Message::Hold);
+    assert!(a.popup.is_some());
 }

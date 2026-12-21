@@ -889,6 +889,65 @@ fn shared_theme_preview_variations_reset_and_undo_use_one_transaction() {
 }
 
 #[test]
+fn compared_style_and_picture_apply_and_undo_together() {
+    use crate::desktop::wallpaper::{automatic, bundled_dir, bundled_path};
+    use crate::desktop_theme::Family;
+    let desk = Desk::new("paired-style");
+    let store = desk.store();
+    let bundled = bundled_dir(&store);
+    fs::create_dir_all(&bundled).unwrap();
+    let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/wallpapers");
+    fs::copy(
+        bundled_path(&assets, "halcyon-night"),
+        bundled_path(&bundled, "halcyon-night"),
+    )
+    .unwrap();
+    let mut editor = desk.editor();
+    editor.open();
+    editor.enter(previews::PreviewKind::Theme);
+    finish_theme(&mut editor);
+    let original = desk.widget_config();
+    let mut trial = trial::Trial::new(Family::Aurora, 82);
+    trial.shape_bars = true;
+    editor.update(Message::UseTrial(trial));
+    finish_theme(&mut editor);
+    assert_eq!(desk.widget_config(), original);
+    assert!(editor.can_apply(), "{:?}", editor.plan());
+    assert_eq!(editor.update(Message::Apply), Outcome::Changed);
+    let (raw, config) = automatic::read_config(&store).unwrap();
+    assert_eq!(config.appearance.family, Some(Family::Aurora));
+    assert_eq!(config.appearance.widget_tint, 82);
+    assert!(config.appearance.wallpaper_colors);
+    assert_eq!(raw["location"], original["location"]);
+    assert_eq!(raw["future_field"], 7);
+    let draft = wallpaper::WallpaperDraft::load(&store).unwrap();
+    let source = automatic::source(&store, &draft);
+    assert_eq!(
+        source.picture(),
+        Some(bundled_path(&bundled, "halcyon-night").as_path())
+    );
+    let sample = source.analyse().unwrap();
+    assert_eq!(sample.accent, config.appearance.accent);
+    let observation = automatic::observe(&store, None).unwrap();
+    assert!(
+        observation.change.is_none(),
+        "observing a confirmed style must not write it again"
+    );
+    let light = observation.lighting.unwrap();
+    assert_eq!(light.second, sample.accents.get(1).copied());
+    assert!(light.focus.is_some());
+    assert_eq!(editor.update(Message::Undo), Outcome::Changed);
+    let (_, restored) = automatic::read_config(&store).unwrap();
+    assert_eq!(restored.appearance.family, None);
+    assert_eq!(
+        restored.appearance.widget_tint,
+        crate::desktop_theme::DEFAULT_TINT
+    );
+    let restored = wallpaper::WallpaperDraft::load(&store).unwrap();
+    assert_ne!(source.stamp, automatic::source(&store, &restored).stamp);
+}
+
+#[test]
 fn review_r1_matching_wallpaper_must_analyse_effective_display_background() {
     use crate::desktop::wallpaper::{self, BgColor, BgEntry, BgSource, automatic};
     let desk = Desk::new("review-r1-effective-background");

@@ -7,7 +7,7 @@ use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The daily widgets, then [`Widget::MORE`] (a test keeps them together).
-pub const CHOICES: [Widget; 13] = [
+pub const CHOICES: [Widget; 23] = [
     Widget::Clock,
     Widget::Weather,
     Widget::Calendar,
@@ -21,9 +21,19 @@ pub const CHOICES: [Widget; 13] = [
     Widget::Markets,
     Widget::Folder,
     Widget::Tiles,
+    Widget::Mixer,
+    Widget::Storage,
+    Widget::Github,
+    Widget::Network,
+    Widget::Clipboard,
+    Widget::Countdown,
+    Widget::Habits,
+    Widget::Briefing,
+    Widget::QuickLaunch,
+    Widget::Scratchpad,
 ];
 const DAILY: [Widget; 3] = [Widget::Clock, Widget::Weather, Widget::Calendar];
-const VISIBILITY: [&str; 15] = [
+const VISIBILITY: [&str; 25] = [
     "/widgets_visible",
     "/enabled_widgets",
     "/glance/enabled",
@@ -39,6 +49,16 @@ const VISIBILITY: [&str; 15] = [
     "/markets/enabled",
     "/folder/enabled",
     "/tiles/enabled",
+    "/mixer/enabled",
+    "/storage/enabled",
+    "/github/enabled",
+    "/network/enabled",
+    "/clipboard/enabled",
+    "/countdown/enabled",
+    "/habits/enabled",
+    "/briefing/enabled",
+    "/quick_launch/enabled",
+    "/scratchpad/enabled",
 ];
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -146,6 +166,51 @@ fn ordered_positions(sizes: &[[f32; 2]], area: [f32; 2]) -> Vec<[f32; 2]> {
         }
     }
     best
+}
+
+/// Existing cards keep their positions. Try the normal anchors first. If
+/// they fragment the remaining space, try the corners in two fixed orders.
+/// Only newly selected widgets are candidates for moving.
+fn added_positions(
+    additions: &[(Widget, [f32; 2], [f32; 2])],
+    fixed: &[[f32; 4]],
+    area: [f32; 2],
+) -> BTreeMap<Widget, [f32; 2]> {
+    let place = |order: &[(Widget, [f32; 2], [f32; 2])], anchor: Option<[f32; 2]>| {
+        let mut occupied = fixed.to_vec();
+        let mut result = BTreeMap::new();
+        for &(widget, preferred, size) in order {
+            let Some(point) = crate::layout::free_spot_in_area(
+                anchor.unwrap_or(preferred), size, &occupied, area,
+            ) else { break; };
+            occupied.push([point[0], point[1], size[0], size[1]]);
+            result.insert(widget, point);
+        }
+        result
+    };
+    let preferred = place(additions, None);
+    if preferred.len() == additions.len() || additions.len() < 2 {
+        return preferred;
+    }
+    let from_corners = |order: &[_]| {
+        [[0., 0.], [area[0], 0.], [0., area[1]], area]
+            .into_iter()
+            .map(|anchor| place(order, Some(anchor)))
+            .find(|placed| placed.len() == additions.len())
+    };
+    let mut order = additions.to_vec();
+    order.sort_by(|a, b| b.2[1].total_cmp(&a.2[1]));
+    if let Some(placed) = from_corners(&order) {
+        return placed;
+    }
+    // Tall cards can seal off narrow gaps beside existing widgets. Try the
+    // preferred rows top to bottom, placing shorter cards in each row first.
+    order.sort_by(|a, b| {
+        a.1[1]
+            .total_cmp(&b.1[1])
+            .then_with(|| a.2[1].total_cmp(&b.2[1]))
+    });
+    from_corners(&order).unwrap_or(preferred)
 }
 
 impl Draft {
@@ -496,6 +561,16 @@ impl Draft {
         config.markets.enabled = self.selected(Widget::Markets);
         config.folder.enabled = self.selected(Widget::Folder);
         config.tiles.enabled = self.selected(Widget::Tiles);
+        config.mixer.enabled = self.selected(Widget::Mixer);
+        config.storage.enabled = self.selected(Widget::Storage);
+        config.github.enabled = self.selected(Widget::Github);
+        config.network.enabled = self.selected(Widget::Network);
+        config.clipboard.enabled = self.selected(Widget::Clipboard);
+        config.countdown.enabled = self.selected(Widget::Countdown);
+        config.habits.enabled = self.selected(Widget::Habits);
+        config.briefing.enabled = self.selected(Widget::Briefing);
+        config.quick_launch.enabled = self.selected(Widget::QuickLaunch);
+        config.scratchpad.enabled = self.selected(Widget::Scratchpad);
         for (key, destination) in &self.destinations {
             config
                 .widget_monitors
@@ -612,58 +687,27 @@ impl Draft {
             let minimum = crate::layout::minimum_size(widget);
             [size[0].max(minimum[0]), size[1].max(minimum[1])]
         };
-        let ordered = if arranged {
-            let sizes: Vec<_> = visible
-                .iter()
-                .map(|w| {
-                    let g = snapshot
-                        .widgets
-                        .iter()
-                        .find(|g| g.key == w.key())
-                        .expect("complete geometry");
-                    footprint(*w, g.size)
-                })
-                .collect();
-            ordered_positions(&sizes, available)
+        let additions: Vec<_> = visible.iter().copied().filter(|&w| !fixed(w)).map(|w| {
+            let g = snapshot.widgets.iter().find(|g| g.key == w.key()).expect("complete geometry");
+            (w, [g.position[0] - left, g.position[1] - top], footprint(w, g.size))
+        }).collect();
+        let points = if arranged {
+            let sizes: Vec<_> = additions.iter().map(|(_,_,size)| *size).collect();
+            additions.iter().map(|(w,_,_)| *w).zip(ordered_positions(&sizes,available)).collect()
         } else {
-            Vec::new()
+            added_positions(&additions, &occupied, available)
         };
-        for (index, w) in visible.iter().enumerate() {
-            if fixed(*w) {
-                continue;
-            }
-            let g = snapshot
-                .widgets
-                .iter_mut()
-                .find(|g| g.key == w.key())
-                .expect("complete geometry");
-            let size = footprint(*w, g.size);
-            let point = if arranged {
-                ordered.get(index).copied()
-            } else if size[0] > available[0] || size[1] > available[1] {
-                None
-            } else {
-                crate::layout::free_spot_in_area(
-                    [g.position[0] - left, g.position[1] - top],
-                    size,
-                    &occupied,
-                    available,
-                )
-            };
-            let Some(point) = point else {
-                // The wizard says how to fix it, which depends on the step.
+        for (w,_,_) in additions {
+            let Some(point) = points.get(&w) else {
                 error = Some(format!("{} needs more room.", w.title()));
                 break;
             };
-            if !arranged {
-                occupied.push([point[0], point[1], size[0], size[1]]);
-            }
+            let g = snapshot.widgets.iter_mut().find(|g| g.key == w.key()).expect("complete geometry");
             g.position = [point[0] + left, point[1] + top];
-            // Do not change saved sizes. The plan uses the same effective dimensions as the desktop.
-            positions.insert(
-                w.key().into(),
-                crate::layout_state::encode_position(*w, g.position, g.size, snapshot.screen),
-            );
+            // Use the desktop's effective dimensions without changing saved sizes.
+            positions.insert(w.key().into(), crate::layout_state::encode_position(
+                w, g.position, g.size, snapshot.screen,
+            ));
         }
         Plan {
             config,
@@ -967,6 +1011,7 @@ mod tests {
     #[test]
     fn grouped_sections_and_every_tool_preserve_content() {
         let (c, raw, s, mut d) = fixture();
+        let fixed = d.active();
         for w in CHOICES {
             if !d.selected(w) {
                 d.toggle(w);
@@ -987,6 +1032,34 @@ mod tests {
         assert_eq!(d.active().len(), CHOICES.len());
         let p = d.plan(&c, s, &Registry::default(), [24.; 4]);
         assert!(p.error.is_none(), "{:?}", p.error);
+        assert_eq!(p.visible.len(), CHOICES.len());
+        assert_eq!(p.positions.len(), CHOICES.len() - fixed.len());
+        for widget in fixed {
+            assert!(!p.positions.contains_key(widget.key()));
+        }
+        for added in &p.snapshot.widgets {
+            let Some(encoded) = p.positions.get(&added.key) else { continue };
+            let widget = Widget::parse(&added.key).unwrap();
+            let at = crate::layout_state::decode_position(
+                widget, *encoded, added.size, p.snapshot.screen,
+            );
+            for axis in 0..2 {
+                let inset = crate::layout::EDGE_GAPS[axis];
+                assert!(at[axis] >= inset - 0.01);
+                assert!(at[axis] + added.size[axis] <= p.snapshot.screen[axis] - inset + 0.01);
+                assert!((at[axis] - added.position[axis]).abs() < 0.01);
+            }
+            for other in &p.snapshot.widgets {
+                if added.key == other.key || !p.visible.contains(&Widget::parse(&other.key).unwrap()) {
+                    continue;
+                }
+                let gap = crate::layout::WIDGET_GAP - 0.01;
+                assert!((0..2).any(|axis|
+                    at[axis] + added.size[axis] + gap <= other.position[axis]
+                        || other.position[axis] + other.size[axis] + gap <= at[axis]),
+                    "{} is too close to {}", added.key, other.key);
+            }
+        }
         let patch = d.patch(&p, &Registry::default()).unwrap();
         let mut applied = raw.clone();
         for (ptr, e) in patch.changes() {

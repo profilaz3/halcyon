@@ -34,7 +34,8 @@ fn widget_recovery_tracks_runtime_and_recovers_on_a_second_display() {
         });
     }
     layout_state::publish(&snapshot, layout_state::next_generation());
-    assert!(layout_state::path().unwrap().starts_with(root));
+    let path = layout_state::path().expect("isolated runtime state");
+    assert!(path.starts_with(root) && path.is_file());
     let (mut app, initial) = Settings::init(Core::default(), Page::Overview);
     settle_settings(&mut app, initial);
     let wire = Wire::new();
@@ -68,7 +69,19 @@ fn widget_recovery_tracks_runtime_and_recovers_on_a_second_display() {
         "widget-recovery-compact",
     );
     assert!(native.duplicate_ids(app.settings_view()).is_empty());
-    native.text_bounds(app.settings_view(), "Running on Display 2 · Studio");
+    let display = native.text_bounds(app.settings_view(), "Display 2");
+    assert!(
+        display.height <= 20.,
+        "A library location fits one line: {display:?}"
+    );
+    let mut detail = crate::native_test::Native::new(native.size);
+    send_settings(&mut app, Message::Page(Page::Clock));
+    detail.text_bounds(app.settings_view(), "Running on Display 2 · Studio");
+    send_settings(&mut app, Message::Page(Page::Overview));
+    // Entering Overview checks the service again. Restore the simulated
+    // running service after that isolated check, as on initial entry.
+    running(&mut app, true);
+    native_reveal(&app, &mut native, "widget-toggle-notes");
     native.text_bounds(app.settings_view(), "Waiting for a track");
     native.bounds(app.settings_view(), "widget-make-room-notes");
     native.bounds(app.settings_view(), "widget-setup-weather");
@@ -81,8 +94,11 @@ fn widget_recovery_tracks_runtime_and_recovers_on_a_second_display() {
     ]
     .map(|id| native.bounds(app.settings_view(), id));
     assert!(
-        cols.iter()
-            .all(|r| (r.x + r.width - cols[0].x - cols[0].width).abs() < 1.),
+        cols.iter().all(|r| (r.width - cols[0].width).abs() < 1.
+            && r.width >= 150.
+            && r.x >= 0.
+            && r.x + r.width <= native.size.width)
+            && cols.iter().any(|r| r.x != cols[0].x),
         "{cols:?}"
     );
     // A process launched by hand also accepts Locate, even when the
@@ -142,7 +158,7 @@ fn widget_recovery_tracks_runtime_and_recovers_on_a_second_display() {
     send_settings(&mut app, Message::Page(Page::Overview));
     running(&mut app, false);
     send_settings(&mut app, Message::Desktop(false));
-    native_click(&mut app, &mut native, "widget-show-all-for-weather");
+    native_click(&mut app, &mut native, "library-show-all");
     assert!(Config::load().widgets_visible);
     native_click(&mut app, &mut native, "widget-toggle-projects");
     assert!(Config::load().widget_selected(Widget::Projects));

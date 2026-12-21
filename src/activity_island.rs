@@ -6,20 +6,25 @@ mod downloads;
 mod host;
 mod inbox;
 mod live;
+pub(crate) use live::timer_clock;
 pub(crate) mod messages;
 mod motion;
 mod notifications;
 mod outputs;
+mod overview;
 mod palette;
 pub(crate) mod playground;
 pub(crate) mod popups;
 pub mod preferences;
-mod quiet;
+// Clipboard history uses the same conservative session and fullscreen privacy gate.
+pub(crate) mod quiet;
 #[cfg(test)]
 pub(crate) mod test_bus;
 mod reactive;
 mod renderer;
 mod shelf;
+mod screenshots;
+pub(crate) use shelf::floating;
 mod surface;
 pub(crate) mod system;
 #[cfg(test)]
@@ -37,9 +42,9 @@ use cosmic::iced::{Color, Length, Subscription, keyboard, window};
 use cosmic::{Application, Element, widget};
 use std::time::{Duration, Instant};
 pub use renderer::choose as choose_renderer;
-/// Reading width shared by all expanded cards, independent of the panel slot.
-const WIDTH: f32 = 380.;
-const HEIGHT: f32 = 128.;
+/// A comfortable default when a panel proxy omits the output geometry.
+const WIDTH: f32 = 472.;
+const HEIGHT: f32 = 148.;
 pub(crate) const COMPACT_WIDTH: f32 = 220.;
 const COMPACT_HEIGHT: f32 = 32.;
 /// Other activities shown as icons beside the title, at most.
@@ -93,7 +98,7 @@ fn note_age(at_ms: i64, now_ms: i64, format_24h: bool) -> String {
 /// way to something else does nothing. Motion can only postpone it up to the cap.
 const HOVER_DELAY: Duration = Duration::from_millis(150);
 const HOVER_MAX_WAIT: Duration = Duration::from_millis(600);
-const LEAVE_GRACE: Duration = Duration::from_millis(300);
+const LEAVE_GRACE: Duration = Duration::from_millis(480);
 /// The panel proxy withholds the popup's pointer enter until the next motion,
 /// and sends nothing when the pointer had already gone while the popup mapped.
 /// This bounds that otherwise stuck-open view and leaves time to read it.
@@ -152,6 +157,29 @@ fn pin_glyph() -> widget::icon::Named {
             "view-pin-symbolic".into(),
         ])))
 }
+fn entry_style(p: Palette, tint: Color) -> cosmic::theme::TextInput {
+    let appearance = move |border_color| widget::text_input::Appearance {
+        background: alpha(p.ink, 0.06).into(),
+        border_radius: 9.0.into(),
+        border_offset: None,
+        border_width: 1.5,
+        border_color,
+        label_color: p.quiet,
+        placeholder_color: p.quiet,
+        selected_text_color: p.on_accent(tint),
+        text_color: Some(p.ink),
+        icon_color: Some(p.ink),
+        selected_fill: tint,
+    };
+    cosmic::theme::TextInput::Custom {
+        active: Box::new(move |_| appearance(p.line)),
+        hovered: Box::new(move |_| appearance(p.quiet)),
+        focused: Box::new(move |_| appearance(tint)),
+        error: Box::new(move |_| appearance(p.line)),
+        disabled: Box::new(move |_| appearance(p.line)),
+    }
+}
+
 fn capsule_button(palette: Palette, tint: Color, reveal: f32, role: Role) -> cosmic::theme::Button {
     let style = move |focused: bool, level: usize, disabled: bool| {
         let ink = match role {
@@ -353,7 +381,31 @@ enum ActivitySelection {
     Card,
     Detail,
 }
+struct CardLayout {
+    outline: surface::Outline,
+    listing: bool,
+    shelf: bool,
+    panel: bool,
+    note: bool,
+    position: Option<(i64, i64)>,
+}
+/// The panel snapshots a popup's input region when creating it. Keep the
+/// preview small, then cover it with a child only after a deliberate click.
+struct Expansion {
+    id: window::Id,
+    preview_height: f32,
+    ready: bool,
+}
+struct Resize {
+    expansion: Option<Expansion>,
+    /// Bottom of the visible outline in popup coordinates.
+    height: motion::Motion,
+    /// A preview reserves just its content. The expanded surface reserves
+    /// space to navigate. The card animates inside the active surface.
+    room: f32,
+}
 pub struct Applet {
+    sharing: bool,
     core: Core,
     popup: Option<window::Id>,
     motion: motion::Motion,
@@ -382,6 +434,7 @@ pub struct Applet {
     /// The first line of why the start failed, under `START_FAILED`.
     start_error: Option<String>,
     popup_entered: bool,
+    popup_focused: bool,
     hover_block: Option<Instant>,
     format_24h: bool,
     chooser: bool,
@@ -425,6 +478,11 @@ pub struct Applet {
     list: bool,
     /// Height the open popup has beyond its usual size, for the list.
     popup_extra: f32,
+    /// The panel's own logical display size, including fractional scaling.
+    display: Option<(i32, i32)>,
+    output: Option<crate::displays::WlOutput>,
+    /// The window stays large until a shrinking card has finished drawing.
+    resize: Option<Resize>,
     /// Reserve the original panel slot until this visit closes, including grab promotion.
     open_slot: Option<f32>,
     /// Notifications that left the list this session, newest first. Kept
@@ -481,8 +539,10 @@ struct Cleared {
 }
 #[derive(Debug, Clone)]
 pub enum Message {
+    SharingChanged,
     PanelMode(bool),
     PanelObserved(host::Observation),
+    Output(crate::displays::OutputEvent, crate::displays::WlOutput),
     Enter(bool),
     Leave(bool),
     /// The pointer moved while waiting to open.
@@ -491,6 +551,8 @@ pub enum Message {
     Open,
     Close,
     PopupGone(window::Id),
+    ExpansionDrawn(window::Id),
+    Focused(window::Id),
     FocusLost(window::Id),
     Frame(Instant),
     Wake(Duration),
@@ -572,15 +634,27 @@ impl Application for Applet {
         &mut self.core
     }
     fn init(core: Core, _: ()) -> (Self, Task<Message>) {
-        (Self::initial(core, read_24h(), shelf::Shelf::load()), Task::none())
+        let mut app = Self::initial(core, read_24h(), shelf::Shelf::load());
+        app.sharing = crate::screen_sharing::active();
+        (app, Task::none())
     }
     fn style(&self) -> Option<cosmic::iced::theme::Style> {
         Some(cosmic::applet::style())
     }
     fn subscription(&self) -> Subscription<Message> {
         let mut all = vec![
+            crate::screen_sharing::subscription().map(|_| Message::SharingChanged),
             host::subscription(&self.core.applet).map(Message::PanelObserved),
             crate::upgrade::watch().map(Message::Updated),
+            // Initial output events can precede panel activation.
+            cosmic::iced::event::listen_with(|event, _, _| match event {
+                cosmic::iced::Event::PlatformSpecific(
+                    cosmic::iced::event::PlatformSpecific::Wayland(
+                        cosmic::iced::event::wayland::Event::Output(event, output),
+                    ),
+                ) => Some(Message::Output(event, output)),
+                _ => None,
+            }),
         ];
         if let Some(at) = self.restart_at {
             all.push(crate::schedule::wake_at(at).map(Message::RestartDue));
@@ -589,7 +663,11 @@ impl Application for Applet {
             return Subscription::batch(all);
         }
         all.push(bridge::client().map(Message::Backend));
-        if self.shelf_enabled()
+        if let Some(mic) = self.meeting_subscription() {
+            all.push(mic);
+        }
+        if !self.sharing
+            && self.shelf_enabled()
             && let Some(store) = self.shelf.store()
         {
             // Islands on other monitors change the same list.
@@ -601,6 +679,9 @@ impl Application for Applet {
         all.push(notifications::subscription().map(Message::Notes));
         all.push(transfers::subscription().map(|u| Message::Live(live::Msg::Transfer(u))));
         all.push(downloads::subscription().map(|u| Message::Live(live::Msg::Transfer(u))));
+        if self.screenshots_enabled() {
+            all.push(screenshots::subscription().map(|u| Message::Live(live::Msg::Transfer(u))));
+        }
         if let Some(at) = self
             .hover_deadline
             .into_iter()
@@ -632,6 +713,15 @@ impl Application for Applet {
                         ),
                     ),
                 ) => Some(Message::FocusLost(id)),
+                cosmic::iced::Event::PlatformSpecific(
+                    cosmic::iced::event::PlatformSpecific::Wayland(
+                        cosmic::iced::event::wayland::Event::Popup(
+                            cosmic::iced::event::wayland::PopupEvent::Focused,
+                            _,
+                            id,
+                        ),
+                    ),
+                ) => Some(Message::Focused(id)),
                 _ => None,
             },
         ));
@@ -642,8 +732,14 @@ impl Application for Applet {
     }
     fn update(&mut self, message: Message) -> Task<Message> {
         let task = self.handle(message);
+        let task = if self.expire_meeting() {
+            Task::batch([task, self.resize_popup()])
+        } else {
+            task
+        };
+        let sync = self.sync_player();
         self.arm_restart(Instant::now());
-        task
+        Task::batch([task, sync])
     }
     fn view(&self) -> Element<'_, Message> {
         if !self.active {
@@ -653,19 +749,67 @@ impl Application for Applet {
                 .autosize_window(widget::Space::new().width(1.).height(1.))
                 .into();
         }
+        if self.sharing {
+            let shield = widget::icon::from_name("security-high-symbolic")
+                .symbolic(true)
+                .size(16);
+            let button: Element<'_, Message> = if self.supported {
+                let label = widget::row::with_children(vec![
+                    shield.into(),
+                    widget::text::body("Screen sharing").size(13.).into(),
+                ])
+                .align_y(cosmic::iced::Alignment::Center)
+                .spacing(7);
+                widget::button::custom(label)
+                    .name("Screen sharing mode is on. Open Halcyon Settings")
+                    .id("sharing-island".into())
+                    .class(cosmic::theme::Button::AppletIcon)
+                    .padding([2, 9])
+                    .on_press(Message::Settings("general"))
+                    .into()
+            } else {
+                self.core
+                    .applet
+                    .icon_button("security-high-symbolic")
+                    .on_press(Message::Settings("general"))
+                    .into()
+            };
+            return self.core.applet.autosize_window(button).into();
+        }
         if !self.supported {
-            return self
+            let button = self
                 .core
                 .applet
                 .icon_button("view-more-symbolic")
                 .on_press(Message::Hold)
                 .into();
+            return self.shelf_target(button);
         }
         let pill = self.shelf_target(self.capsule(false));
         self.core.applet.autosize_window(pill).into()
     }
-    fn view_window(&self, _: window::Id) -> Element<'_, Message> {
-        self.shelf_target(self.capsule(true))
+    fn view_window(&self, id: window::Id) -> Element<'_, Message> {
+        if self.sharing {
+            return widget::space().into();
+        }
+        if self.popup == Some(id)
+            && let Some(child) = self.expansion()
+        {
+            if child.ready {
+                return widget::Space::new()
+                    .width(self.popup_width())
+                    .height(child.preview_height)
+                    .into();
+            }
+            let mut preview = self.card_surface(true, false);
+            preview.window_height = child.preview_height;
+            return preview.into();
+        }
+        let mut card = self.card_surface(true, false);
+        if self.expansion().is_some_and(|child| child.id == id && !child.ready) {
+            card.handoff = Some(id);
+        }
+        self.shelf_target(card.into())
     }
 }
 impl Applet {
@@ -675,6 +819,7 @@ impl Applet {
         let supported = core.applet.anchor == cosmic::applet::cosmic_panel_config::PanelAnchor::Top;
         Self {
             core,
+            sharing: false,
             popup: None,
             motion: motion::Motion::new(now),
             snapshot: Snapshot::default(),
@@ -697,6 +842,7 @@ impl Applet {
             start_deadline: None,
             start_error: None,
             popup_entered: false,
+            popup_focused: false,
             hover_block: None,
             format_24h,
             chooser: false,
@@ -724,6 +870,9 @@ impl Applet {
             revealed: false,
             list: false,
             popup_extra: 0.,
+            display: None,
+            output: None,
+            resize: None,
             open_slot: None,
             recent: Vec::new(),
             recent_open: false,
@@ -770,6 +919,33 @@ impl Applet {
     /// Every message, before the restart for an update is re-armed.
     fn handle(&mut self, message: Message) -> Task<Message> {
         let now = Instant::now();
+        // Keep receiving changes in the background. Old controls, file
+        // drops and shortcut events must not reach the hidden card.
+        if self.sharing
+            && !matches!(
+                &message,
+                Message::SharingChanged
+                    | Message::PanelMode(_)
+                    | Message::PanelObserved(_)
+                    | Message::Output(..)
+                    | Message::Updated(_)
+                    | Message::RestartDue(_)
+                    | Message::Notes(_)
+                    | Message::Backend(_)
+                    | Message::PopupsSet(_)
+                    | Message::Live(live::Msg::Transfer(_))
+                    | Message::Wake(_)
+                    | Message::Frame(_)
+                    | Message::Close
+                    | Message::PopupGone(_)
+                    | Message::Surface(_)
+                    | Message::Settings("general")
+                    | Message::SettingsOpened(_)
+                    | Message::Started(_)
+            )
+        {
+            return Task::none();
+        }
         if !self.active
             && matches!(
                 &message,
@@ -834,6 +1010,7 @@ impl Applet {
                 Message::Frame(_) => "frame",
                 Message::Wake(_) => "wake",
                 Message::PopupGone(_) => "gone",
+                Message::Focused(_) => "focused",
                 Message::FocusLost(_) => "focus_lost",
                 _ => "other",
             };
@@ -847,6 +1024,36 @@ impl Applet {
             }
         }
         match message {
+            Message::Output(event, output) => {
+                use crate::displays::OutputEvent;
+                match event {
+                    OutputEvent::Created(Some(info)) | OutputEvent::InfoUpdate(info)
+                        if info.name.as_deref() == Some(&self.core.applet.output_name) =>
+                    {
+                        self.output = Some(output);
+                        let size = info.logical_size.filter(|&(w, h)| w > 0 && h > 0);
+                        if self.display != size {
+                            let width = self.popup_width();
+                            self.display = size;
+                            if self.popup.is_some()
+                                && (width != self.popup_width()
+                                    || self
+                                        .resize
+                                        .as_ref()
+                                        .is_some_and(|s| s.room > self.extra_room()))
+                            {
+                                return self.destroy_popup();
+                            }
+                        }
+                    }
+                    OutputEvent::Removed if self.output.as_ref() == Some(&output) => {
+                        self.display = None;
+                        self.output = None;
+                        return self.destroy_popup();
+                    }
+                    _ => {}
+                }
+            }
             Message::PanelObserved(observed) => {
                 let changed = self.panel_frame != observed.frame;
                 self.host_reveals = observed.reveals_allowed;
@@ -875,13 +1082,27 @@ impl Applet {
                         self.paused_until = None;
                         self.commands = None;
                         self.snapshot = Snapshot::default();
+                        self.ui.jobs.forget(transfers::Job::screenshot);
                         self.priority_deadline = None;
                         self.motion.retarget(0., false, now);
                         return Task::batch([self.destroy_popup(), self.sync_popups()]);
                     }
                 }
             }
+            Message::SharingChanged => {
+                let sharing = crate::screen_sharing::active();
+                if self.sharing != sharing {
+                    self.sharing = sharing;
+                    self.seen_pending();
+                    self.observed = false;
+                    if sharing {
+                        return self.destroy_popup();
+                    }
+                    self.kind = self.automatic_kind();
+                }
+            }
             Message::Backend(event) => match event {
+                ClientEvent::Player(reply) => self.receive_player(reply),
                 ClientEvent::Connected(tx) => {
                     self.commands = Some(tx);
                     self.problem = None;
@@ -894,6 +1115,7 @@ impl Applet {
                     }
                     self.priority_deadline = None;
                     self.commands = None;
+                    self.ui.jobs.forget(transfers::Job::screenshot);
                     self.snapshot = Snapshot {
                         preferences: self.snapshot.preferences.clone(),
                         ..Snapshot::default()
@@ -935,8 +1157,15 @@ impl Applet {
                     if !self.snapshot.preferences.open_on_hover {
                         self.hover_deadline = None;
                     }
+                    if !self.screenshots_enabled() {
+                        self.ui.jobs.forget(transfers::Job::screenshot);
+                    }
+                    if !self.snapshot.preferences.shelf {
+                        self.shelf_closed();
+                    }
                     self.keep_art();
                     if !self.snapshot.preferences.notifications {
+                        self.ui.jobs.forget(|job| job.note.is_some());
                         self.notes.clear();
                         self.pending.clear();
                         self.recent.clear();
@@ -955,6 +1184,9 @@ impl Applet {
                     }
                     if self.snapshot.reduced_motion {
                         self.motion.retarget(self.motion.target(), false, now);
+                        if self.motion.target() == 0. && self.popup.is_some() {
+                            return Task::batch([popups, self.destroy_popup()]);
+                        }
                     }
                     let critical = self.showing_critical();
                     if (self.snapshot.quiet != Some(false)
@@ -981,6 +1213,10 @@ impl Applet {
                     return Task::batch([popups, reveal, resize]);
                 }
             },
+            // Panel crossings during a drag are synthetic. Remember a real
+            // popup entry for the drop, without changing the drag's grace.
+            Message::Enter(popup) if self.shelf.dragging() => self.popup_entered |= popup,
+            Message::Leave(popup) if self.shelf.dragging() => self.popup_entered &= !popup,
             Message::Enter(popup) => {
                 self.hovered = true;
                 self.leave_deadline = None;
@@ -1034,8 +1270,7 @@ impl Applet {
                 self.now_ms = chrono::Utc::now().timestamp_millis();
                 self.paused_until = None;
                 if self.popup.is_none() {
-                    self.seen_pending();
-                    return self.open_popup();
+                    return self.open_from_panel();
                 }
                 self.motion.retarget(1., self.animates(), now);
             }
@@ -1049,16 +1284,11 @@ impl Applet {
                 if self.popup.is_none() {
                     self.held = true;
                     self.paused_until = None;
-                    self.seen_pending();
-                    return self.open_popup();
+                    return self.open_from_panel();
                 }
-                if self.motion.target() == 0. {
-                    // A press on the closing capsule reopens and keeps it.
-                    self.held = true;
-                    self.motion.retarget(1., self.animates(), now);
-                    return Task::none();
-                }
-                if !self.held {
+                // A press during dismissal also needs a native grab. Otherwise
+                // outside clicks and keyboard focus would still belong to a peek.
+                if !self.held || self.motion.target() == 0. {
                     return self.hold_popup();
                 }
                 return self.update(Message::Close);
@@ -1068,6 +1298,9 @@ impl Applet {
                 let cleared = self.finish_clear();
                 self.promote_popup = None;
                 self.reveal_deadline = None;
+                if self.held && self.hovered {
+                    self.hover_block = Some(now + ESCAPE_HOVER_BLOCK);
+                }
                 self.held = false;
                 self.hover_deadline = None;
                 self.leave_deadline = None;
@@ -1077,22 +1310,47 @@ impl Applet {
                 }
                 return cleared;
             }
+            Message::ExpansionDrawn(id) => {
+                // The keyboard can arrive before the first configure. Keep
+                // the original painted until the child has sent a frame.
+                if let Some(child) = self.resize.as_mut().and_then(|s| s.expansion.as_mut())
+                    && child.id == id
+                {
+                    child.ready = true;
+                }
+            }
+            Message::Focused(id) => {
+                if self.active_card() == Some(id) {
+                    self.popup_focused = true;
+                }
+            }
             Message::FocusLost(id) => {
+                let active = self.active_card();
+                if active == Some(id) {
+                    self.popup_focused = false;
+                }
                 if self.promote_popup == Some(id) {
                     return Task::none();
                 }
                 // The panel can briefly transfer keyboard focus while a
                 // pointer click is delivered inside its embedded popup.
-                if self.popup == Some(id) && !self.hovered {
+                if active == Some(id)
+                    && !self.shelf.dragging()
+                    && !self.hovered
+                    && (self.held || self.leave_deadline.is_none())
+                {
                     return self.update(Message::Close);
                 }
             }
             Message::PopupGone(id) => {
+                if self.expansion().is_some_and(|child| child.id == id) {
+                    return self.destroy_popup();
+                }
                 if self.promote_popup == Some(id) && self.active {
                     self.promote_popup = None;
                     self.popup = None;
                     let source = self.selected_source.clone();
-                    // Reopened in hand, it keeps what it was showing.
+                    // Keep the current content across a grab or a larger peek.
                     let open = self.open_popup_sized();
                     self.selected_source = source;
                     return open;
@@ -1104,6 +1362,9 @@ impl Applet {
             Message::Frame(at) => {
                 if self.popup.is_some() {
                     self.motion.advance(at);
+                    if let Some(size) = &mut self.resize {
+                        size.height.advance(at);
+                    }
                     if !self.motion.active() && self.motion.target() == 0. {
                         return self.destroy_popup();
                     }
@@ -1197,10 +1458,12 @@ impl Applet {
                 }
                 if self.leave_deadline.is_some_and(|at| at <= now) {
                     self.leave_deadline = None;
-                    if !self.held && !self.hovered && !self.shelf.over {
+                    if !self.held && !self.hovered && self.shelf.drag != shelf::Drag::Over {
                         return self.update(Message::Close);
                     }
                 }
+                // Activity deadlines can add or retire an overview row.
+                return self.resize_popup();
             }
             Message::Choose => {
                 self.reveal_deadline = None;
@@ -1413,7 +1676,10 @@ impl Applet {
                 return self.update(Message::Close);
             }
             Message::Select(kind) => {
-                if !self.live() || !self.eligible_kinds().contains(&kind) {
+                if !self.live()
+                    || !(self.eligible_kinds().contains(&kind)
+                        || (kind == Kind::Focus && self.secondary_kinds().contains(&kind)))
+                {
                     return Task::none();
                 }
                 self.from_activities = self.chooser.then_some(ActivitySelection::Card);
@@ -1427,15 +1693,21 @@ impl Applet {
                 self.shelf.open = false;
                 self.batch.clear();
                 self.kind = kind;
+                self.ui.job = None;
                 self.capture_source();
                 self.problem = None;
                 self.now_ms = chrono::Utc::now().timestamp_millis();
                 return self.hold_popup();
             }
             Message::Control(command) => {
-                let pin = matches!(
+                if matches!(command, Command::OpenShelf { .. } | Command::ShelfTools { .. }) && !self.shelf_ready() {
+                    return Task::none();
+                }
+                let close_after_send = matches!(
                     command,
-                    Command::PinMusic
+                    Command::OpenShelf { .. }
+                        | Command::ShelfTools { .. }
+                        | Command::PinMusic
                         | Command::PinMessages
                         | Command::PinFocus
                         | Command::PinCalendar
@@ -1446,7 +1718,7 @@ impl Applet {
                         self.problem = Some("Please try again".into());
                     } else {
                         self.problem = None;
-                        if pin {
+                        if close_after_send {
                             return self.update(Message::Close);
                         }
                     }
@@ -1494,6 +1766,12 @@ impl Applet {
                     self.keyed = true;
                     return self.hold_popup();
                 }
+                keyboard::Key::Named(keyboard::key::Named::ArrowDown)
+                    if !self.held && self.popup.is_some() =>
+                {
+                    self.keyed = true;
+                    return self.hold_popup();
+                }
                 keyboard::Key::Named(keyboard::key::Named::ArrowDown) if self.popup.is_none() => {
                     self.held = true;
                     return self.update(Message::Open);
@@ -1501,6 +1779,12 @@ impl Applet {
                 _ => {}
             },
             Message::Join(url) => {
+                let time = chrono::Utc::now().timestamp_millis();
+                if !self.snapshot.preferences.calendar
+                    || !self.snapshot.calendar.iter().chain(&self.snapshot.ongoing)
+                        .any(|e| e.ends_at_ms > time && e.join.as_ref() == Some(&url)) {
+                    return Task::none();
+                }
                 let close = self.update(Message::Close);
                 let launch = cosmic::task::future(async move {
                     Message::SettingsOpened(
@@ -1654,6 +1938,10 @@ impl Applet {
     fn live(&self) -> bool {
         self.commands.is_some() && !self.snapshot.focus.key.is_empty()
     }
+    fn screenshots_enabled(&self) -> bool {
+        self.live() && self.active && self.snapshot.preferences.screenshots
+            && self.snapshot.quiet == Some(false) && !self.snapshot.dnd
+    }
     fn showing_activity_card(&self) -> bool {
         self.live() && !self.chooser && self.ui.view == live::View::Card
             && !self.shelf_shown() && !self.listing()
@@ -1661,8 +1949,18 @@ impl Applet {
     /// Wake for the time shown on the visible card. Source changes and activity
     /// boundaries keep their own deadlines while a chooser or a detail is open.
     fn visible_clock_interval(&self) -> Option<Duration> {
+        if self.in_meeting() {
+            return Some(Duration::from_secs(1));
+        }
+        if self.in_player() {
+            return self.player_clock();
+        }
         if !self.showing_activity_card() {
             return None;
+        }
+        let secondary = self.secondary_kinds();
+        if secondary.contains(&Kind::Timer) && self.timer().is_some_and(|t| t.running()) {
+            return Some(Duration::from_secs(1));
         }
         let seconds = match self.kind {
             Kind::Music
@@ -1675,6 +1973,7 @@ impl Applet {
             Kind::Timer if self.timer().is_some_and(|t| t.running()) => 1,
             Kind::Calendar
                 if self.snapshot.calendar.as_ref().is_some_and(|c| c.ends_at_ms > self.now_ms) => 60,
+            _ if secondary.contains(&Kind::Calendar) => 60,
             _ => return None,
         };
         Some(Duration::from_secs(seconds))
@@ -1717,17 +2016,56 @@ impl Applet {
             self.resize_popup()
         }
     }
+    fn expansion(&self) -> Option<&Expansion> {
+        self.resize.as_ref()?.expansion.as_ref()
+    }
+    fn active_card(&self) -> Option<window::Id> {
+        self.expansion().map(|child| child.id).or(self.popup)
+    }
     fn hold_popup(&mut self) -> Task<Message> {
         self.reveal_deadline = None;
         self.revealed = false;
         self.leave_deadline = None;
+        if self.motion.target() == 0. && self.popup.is_some() {
+            self.motion.retarget(1., self.animates(), Instant::now());
+        }
         if self.held {
             return self.resize_popup();
         }
         self.held = true;
-        // Retire the hover popup before requesting a new native grab. Sending
-        // both lifecycle requests together can let the old popup's teardown
-        // remove the replacement's keyboard focus in the panel proxy.
+        // A focused preview already owns keyboard input. Map a child at its
+        // origin so the panel never replaces the buffer in a visible frame.
+        // A press on the panel itself still needs a native grab.
+        if let Some(id) = self.popup
+            && self.popup_entered
+            && self.popup_focused
+            && self.promote_popup.is_none()
+            && !self.shelf.dragging()
+            && self.resize.is_some()
+        {
+            let room = self.extra_room();
+            let preview_height = self.surface_height();
+            if let Some(resize) = &mut self.resize && resize.room < room {
+                // The pointer might leave before the child receives its
+                // first Enter. Never carry the old surface's hover across.
+                self.hovered = false;
+                self.popup_entered = false;
+                let child = window::Id::unique();
+                resize.room = room;
+                resize.expansion = Some(Expansion {
+                    id: child,
+                    preview_height,
+                    ready: false,
+                });
+                return Task::batch([self.resize_popup(), self.map_card(child, Some(id))]);
+            }
+            return self.resize_popup();
+        }
+        self.remap_popup()
+    }
+    /// Retire a peek before requesting a new grab or a larger surface.
+    /// Otherwise the old popup's teardown can remove the new one's focus.
+    fn remap_popup(&mut self) -> Task<Message> {
         if let Some(id) = self.popup {
             self.promote_popup = Some(id);
             self.update(Message::Surface(cosmic::surface::action::destroy_popup(id)))
@@ -1768,13 +2106,52 @@ impl Applet {
         self.frame().popup_height() + self.popup_extra + self.header_room()
     }
     fn card_header(&self) -> bool {
-        self.frame().attached && self.open_slot.is_some_and(|width| width < COMPACT_WIDTH)
+        // On a Standard bar the panel title stays legible, even when
+        // several activities and privacy dots compete for the same space.
+        self.frame().attached && self.open_slot.is_some()
     }
     fn header_room(&self) -> f32 {
         if self.card_header() { surface::CARD_HEADER } else { 0. }
     }
+    fn card_width(&self) -> f32 {
+        let Some((width, _)) = self.display else {
+            return WIDTH;
+        };
+        let available = width as f32 - self.frame().outer_width(0.) - 16.;
+        // Use more of a laptop screen than of a wide monitor. Reserve a
+        // little clearance at both edges on narrow portrait displays.
+        (width as f32 * 0.37)
+            .round()
+            .clamp(416., 536.)
+            .min(available.max(1.))
+    }
     fn popup_width(&self) -> f32 {
-        self.frame().popup_width()
+        self.frame().outer_width(self.card_width())
+    }
+    fn extra_room(&self) -> f32 {
+        let max = inbox::LIST_MAX - LIST_ROOM;
+        let Some((_, height)) = self.display else {
+            return max;
+        };
+        (height as f32 - self.frame().popup_height() - self.header_room() - 16.).clamp(0., max)
+    }
+    fn surface_height(&self) -> f32 {
+        self.resize.as_ref().map_or_else(
+            || self.popup_height(),
+            |size| self.frame().popup_height() + self.header_room() + size.room,
+        )
+    }
+    /// Hover, click and keyboard opens agree with the resting capsule.
+    /// An automatic reveal or a return from a detail keeps its own selection.
+    fn open_from_panel(&mut self) -> Task<Message> {
+        self.seen_pending();
+        if self.live() && self.kind == Kind::Idle {
+            self.kind = self.automatic_kind();
+            if self.kind == Kind::Idle && self.shelf_ready() {
+                return self.open_panel_shelf();
+            }
+        }
+        self.open_popup()
     }
     fn open_popup(&mut self) -> Task<Message> {
         self.list = self.wants_list();
@@ -1789,36 +2166,69 @@ impl Applet {
             self.list_extra()
         } else if self.shelf_shown() {
             self.shelf_extra()
-        } else {
+        } else if self.live_panel() {
             self.live_extra()
+        } else {
+            self.secondary_kinds().len() as f32 * overview::ROW
         }
     }
-    /// Resize the existing Wayland popup so pointer, keyboard focus and scroll
-    /// state stay with the current visit. Only promotion from hover needs a new grab.
+    /// Animate only the visible card. Keeping native dimensions fixed
+    /// through navigation preserves the grab, keyboard and scroll.
     fn resize_popup(&mut self) -> Task<Message> {
-        let Some(id) = self.popup else { return Task::none(); };
-        if self.promote_popup.is_some() || self.motion.target() == 0. {
+        if self.popup.is_none() || self.promote_popup.is_some() || self.motion.target() == 0. {
             return Task::none();
         }
-        let extra = self.content_extra();
-        if (extra - self.popup_extra).abs() <= 0.5 {
-            return Task::none();
+        let room = self
+            .resize
+            .as_ref()
+            .map_or_else(|| self.extra_room(), |s| s.room);
+        self.popup_extra = self.content_extra().min(room);
+        let height = self.outline_bottom();
+        let animate = self.animates();
+        if let Some(size) = &mut self.resize
+            && (size.height.target() != height || !animate)
+        {
+            size.height.retarget(height, animate, Instant::now());
         }
-        self.popup_extra = extra;
-        cosmic::iced::platform_specific::shell::commands::popup::set_size(
-            id, self.popup_width() as u32, self.popup_height() as u32,
-        )
+        Task::none()
     }
-    /// Opens the popup at the size of its current contents.
     fn open_popup_sized(&mut self) -> Task<Message> {
-        self.popup_extra = self.content_extra();
+        if self.sharing {
+            return Task::none();
+        }
         self.open_slot = Some(self.slot_width());
+        let available = self.extra_room();
+        self.popup_extra = self.content_extra().min(available);
+        // A promoted hover keeps its current outline while the native
+        // popup acquires the grab and makes room for the expanded card.
+        let now = Instant::now();
         let id = window::Id::unique();
         self.capture_source();
         self.popup = Some(id);
+        let target = self.outline_bottom();
+        let mut height = self.resize.take().map_or_else(
+            || motion::Motion::pixels(target, now),
+            |previous| previous.height,
+        );
+        height.retarget(target, self.animates(), now);
+        self.resize = Some(Resize {
+            height,
+            expansion: None,
+            // A peek reserves only its own space. If a drop needs more
+            // room, the Shelf remaps it to fit the new items.
+            room: if self.held {
+                available
+            } else {
+                self.popup_extra
+            },
+        });
+        self.popup_focused = false;
         self.popup_entered = false;
         self.format_24h = read_24h();
         self.motion.retarget(1., self.animates(), Instant::now());
+        self.map_card(id, None)
+    }
+    fn map_card(&mut self, id: window::Id, parent: Option<window::Id>) -> Task<Message> {
         // The host reserves this fixed slot. The popup never asks the panel to relayout.
         self.update(Message::Surface(
             cosmic::surface::action::app_popup::<Self>(
@@ -1828,26 +2238,31 @@ impl Applet {
                 },
                 move |s| {
                     let mut p = s.core.applet.get_popup_settings(
-                        s.core.main_window_id().unwrap(),
+                        parent.unwrap_or_else(|| s.core.main_window_id().unwrap()),
                         id,
-                        Some((s.popup_width() as u32, s.popup_height() as u32)),
+                        Some((s.popup_width() as u32, s.surface_height() as u32)),
                         None,
                         None,
                     );
-                    p.grab = s.held;
-                    if s.supported {
+                    p.grab = parent.is_none() && s.held;
+                    if parent.is_some() {
+                        // A child is positioned relative to the preview itself.
+                        p.positioner.anchor_rect = cosmic::iced::Rectangle {
+                            x: 0,
+                            y: 0,
+                            width: s.popup_width() as i32,
+                            height: 1,
+                        };
+                        p.positioner.offset = (0, -1);
+                    } else if s.supported {
                         p.positioner.anchor_rect = cosmic::iced::Rectangle {
                             x: 0,
                             y: 0,
                             width: s.slot_width() as i32,
                             height: 1,
                         };
+                        p.positioner.offset = (0, -1 - s.frame().padding as i32);
                     }
-                    p.positioner.offset = if s.supported {
-                        (0, -1 - s.frame().padding as i32)
-                    } else {
-                        p.positioner.offset
-                    };
                     p.positioner.size_limits = cosmic::iced::Limits::NONE
                         .width(s.popup_width())
                         .min_height(1.);
@@ -1858,7 +2273,9 @@ impl Applet {
                     p.input_zone = None;
                     p
                 },
-                Some(Box::new(|s| s.capsule(true).map(cosmic::Action::App))),
+                // Use view_window so the popup keeps accepting files when
+                // it takes the drag from the panel. A custom view bypasses it.
+                None,
             ),
         ))
     }
@@ -1867,6 +2284,7 @@ impl Applet {
         let now = Instant::now();
         let had_popup = self.popup.take().is_some();
         self.open_slot = None;
+        self.resize = None;
         let cleared = self.finish_clear();
         self.cleared = None;
         self.promote_popup = None;
@@ -1884,9 +2302,11 @@ impl Applet {
         self.reveal_deadline = None;
         self.hovered = false;
         self.popup_entered = false;
+        self.popup_focused = false;
         self.batch.clear();
         self.revealed = false;
         self.selected_source = None;
+        self.ui.job = None;
         self.motion.retarget(0., false, now);
         self.now_ms = chrono::Utc::now().timestamp_millis();
         self.kind = self.automatic_kind();
@@ -2051,7 +2471,8 @@ impl Applet {
                         .filter(|kind| *kind != Kind::Idle)
                         .collect();
                     match waiting.as_slice() {
-                        [] => "Nothing going on".into(),
+                        [] if self.popup.is_some() && !self.held => "Click to keep open".into(),
+                        [] => "No activities right now".into(),
                         [one] => format!("{} is waiting", one.label()),
                         [first, rest @ ..] => {
                             format!("{} and {} more waiting", first.label(), rest.len())
@@ -2287,6 +2708,7 @@ impl Applet {
                 .align_y(cosmic::iced::Alignment::Center),
         )
         .id(id.into())
+        .name(label.to_owned())
         .height(Length::Fixed(32.))
         .padding([0, 14])
         .class(capsule_button(palette, tint, reveal, role))
@@ -2309,7 +2731,8 @@ impl Applet {
                 .align_y(cosmic::iced::Alignment::Center),
             )
             .id("activity-recent-show".into())
-            .height(32)
+            .name("Recent notifications")
+            .height(36)
             .padding([0, 12])
             .class(capsule_button(palette, tint, reveal, Role::Quiet))
             .on_press(Message::ShowRecent),
@@ -2317,30 +2740,59 @@ impl Applet {
             widget::tooltip::Position::Top,
         )
     }
-    /// COSMIC's Do Not Disturb, lit while on.
-    fn dnd_button<'a>(&self, palette: Palette, tint: Color, reveal: f32) -> Element<'a, Message> {
-        let on = self.snapshot.dnd;
+    /// Label the common actions first. In a crowded card each still has
+    /// a name for assistive technology and a tooltip.
+    #[allow(clippy::too_many_arguments)]
+    fn shortcut<'a>(
+        &self,
+        palette: Palette,
+        tint: Color,
+        reveal: f32,
+        id: &'static str,
+        icon: &'static str,
+        name: &'static str,
+        label: bool,
+        active: bool,
+        press: Message,
+    ) -> Element<'a, Message> {
+        let ink = if active {
+            palette.on_accent(tint)
+        } else {
+            palette.ink
+        };
+        let glyph = match icon {
+            "alarm-symbolic" => palette.accent(Kind::Timer),
+            MOON if !active => palette.accent(Kind::Focus),
+            _ => ink,
+        };
+        let mut content = widget::row([shelf::tinted(icon, 16, alpha(glyph, reveal))])
+            .spacing(7)
+            .align_y(cosmic::iced::Alignment::Center);
+        if label {
+            content = content.push(self.text(name, 13., alpha(ink, reveal)));
+        }
         self.tip(
             palette,
-            widget::button::icon(
-                widget::icon::from_name(MOON).symbolic(true),
+            widget::button::custom(
+                widget::container(content)
+                    .height(Length::Fill)
+                    .align_y(cosmic::iced::Alignment::Center),
             )
-            .icon_size(16)
-            .padding([8, 14])
-            .width(44)
-            .height(32)
-            .id("activity-dnd".into())
+            .id(id.into())
+            .name(name)
+            .height(36)
+            .padding(if label { [0, 12] } else { [0, 14] })
             .class(capsule_button(
                 palette,
                 tint,
                 reveal,
-                if on { Role::Primary } else { Role::Quiet },
+                if active { Role::Primary } else { Role::Quiet },
             ))
-            .on_press(Message::Dnd(!on)),
-            if on {
+            .on_press(press),
+            if active {
                 "Turn off Do Not Disturb"
             } else {
-                "Do Not Disturb"
+                name
             },
             widget::tooltip::Position::Top,
         )
@@ -2354,12 +2806,12 @@ impl Applet {
         reveal: f32,
         key: &str,
     ) -> Element<'a, Message> {
-        const SIZE: f32 = surface::ART;
+        let size = if self.in_player() { 86. } else { surface::ART };
         // The disc carries its own soft edge, so it is drawn unclipped.
         let content: Element<'a, Message> = match &self.art {
             Some((_, handle)) => widget::image(handle.clone())
-                .width(SIZE)
-                .height(SIZE)
+                .width(size)
+                .height(size)
                 .content_fit(cosmic::iced::ContentFit::Fill)
                 .opacity(reveal)
                 .into(),
@@ -2368,7 +2820,7 @@ impl Applet {
                 widget::container(
                     widget::icon::from_name(Kind::Music.icon())
                         .symbolic(true)
-                        .size(18)
+                        .size(if self.in_player() { 34 } else { 18 })
                         .icon()
                         .class(cosmic::theme::Svg::custom(move |_| {
                             cosmic::iced::widget::svg::Style {
@@ -2376,15 +2828,15 @@ impl Applet {
                             }
                         })),
                 )
-                .width(SIZE)
-                .height(SIZE)
+                .width(size)
+                .height(size)
                 .align_x(cosmic::iced::Alignment::Center)
                 .align_y(cosmic::iced::Alignment::Center)
                 .class(cosmic::theme::Container::custom(move |_| {
                     cosmic::widget::container::Style {
                         background: Some(fill.into()),
                         border: cosmic::iced::Border {
-                            radius: (SIZE / 2.).into(),
+                            radius: (size / 2.).into(),
                             ..Default::default()
                         },
                         ..Default::default()
@@ -2397,8 +2849,8 @@ impl Applet {
             palette,
             widget::button::custom(content)
                 .id("activity-artwork".into())
-                .width(SIZE)
-                .height(SIZE)
+                .width(size)
+                .height(size)
                 .padding(0)
                 .class(capsule_button(palette, tint, reveal, Role::Identity))
                 .on_press(Message::Control(Command::Raise { key: key.to_owned() })),
@@ -2471,41 +2923,56 @@ impl Applet {
         match self.kind {
             Kind::Idle => {
                 let recent = self.notes_shown() && self.has_recent();
+                let shelf = self.shelf_enabled();
+                let devices = self.devices_button(palette, tint, reveal);
+                let space = self.card_width()
+                    - 32.
+                    - if shelf {
+                        48. + self.shelf_trailing_width()
+                    } else {
+                        0.
+                    }
+                    - if recent { 70. } else { 0. }
+                    - if devices.is_some() { 58. } else { 0. };
+                row = row.spacing(7).push(self.shortcut(
+                    palette,
+                    tint,
+                    reveal,
+                    "activity-timer",
+                    "alarm-symbolic",
+                    "Timer",
+                    space >= 186.,
+                    false,
+                    Message::Live(live::Msg::TimerPicker),
+                ));
+                if shelf {
+                    row = row.push(self.shelf_button(palette, tint, reveal, space >= 230.));
+                }
                 if recent {
                     row = row.push(self.recent_button(palette, tint, reveal));
                 }
-                let shelf = self.shelf_enabled();
-                if shelf {
-                    row = row.push(self.shelf_button(palette, tint, reveal));
-                }
-                let devices = self.devices_button(palette, tint, reveal);
-                let has_devices = devices.is_some();
-                let attached = self.frame().attached;
-                row = row
-                    .push(self.dnd_button(palette, tint, reveal))
-                    .push(self.timer_button(palette, tint, reveal))
-                    .push_maybe(devices);
-                // Beside the shelf or the devices button, settings keeps the
-                // row on one line as a glyph.
-                if (shelf && (recent || attached || has_devices)) || (has_devices && attached) {
-                    return row
-                        .push(self.settings_glyph_button(palette, tint, reveal))
-                        .into();
-                }
+                row = row.push_maybe(devices).push(self.shortcut(
+                    palette,
+                    tint,
+                    reveal,
+                    "activity-dnd",
+                    MOON,
+                    "Do Not Disturb",
+                    space >= 338.,
+                    self.snapshot.dnd,
+                    Message::Dnd(!self.snapshot.dnd),
+                ));
                 return row
-                    .push(self.label_button(
+                    .push(self.shortcut(
                         palette,
-                        "activity-preferences",
-                        // A Standard bar's narrower card keeps the row on one line.
-                        if attached || shelf || has_devices {
-                            "Settings"
-                        } else {
-                            "Activity settings"
-                        },
                         tint,
                         reveal,
-                        Role::Quiet,
-                        Some(Message::Settings(SETTINGS_PAGE)),
+                        "activity-preferences",
+                        "preferences-system-symbolic",
+                        "Settings",
+                        (292. ..338.).contains(&space) || space >= 400.,
+                        false,
+                        Message::Settings(SETTINGS_PAGE),
                     ))
                     .into();
             }
@@ -2590,12 +3057,12 @@ impl Applet {
                 // The card's width decides how many of the app's own buttons
                 // fit beside Dismiss; Clear all comes last.
                 let mut room = if self.frame().attached {
-                    WIDTH - 24.
+                    self.card_width() - 24.
                 } else {
-                    WIDTH - 32.
+                    self.card_width() - 32.
                 };
                 let width = |label: &str| label.chars().count() as f32 * 7.5 + 32.;
-                room -= width("Dismiss");
+                room -= width("Dismiss") + 40.;
                 row = row.push(self.label_button(
                     palette,
                     "activity-note-dismiss",
@@ -2605,12 +3072,16 @@ impl Applet {
                     Role::Quiet,
                     Some(Message::NoteDismiss(id)),
                 ));
+                // Keep the optional app actions in their own row. Their
+                // appearance must never move Clear all into a text button's
+                // widget state when a replacement notification arrives.
+                let mut actions = widget::row([]).spacing(4);
                 for (index, (key, label)) in note.actions.iter().take(2).enumerate() {
                     if width(label) > room {
                         break;
                     }
                     room -= width(label);
-                    row = row.push(self.label_button(
+                    actions = actions.push(self.label_button(
                         palette,
                         ["activity-note-action-0", "activity-note-action-1"][index],
                         label,
@@ -2620,8 +3091,8 @@ impl Applet {
                         Some(Message::NoteAction(id, key.clone())),
                     ));
                 }
+                row = row.push(actions);
                 // The app's rules stay in reach from the keyboard.
-                room -= 36.;
                 if self.notes.len() > 1 && width("Clear all") <= room {
                     row = row.push(self.label_button(
                         palette,
@@ -2662,6 +3133,7 @@ impl Applet {
                                 .padding(14)
                                 .width(44)
                                 .height(44)
+                                .name(label)
                                 .id(cosmic::widget::Id::new(format!(
                                     "activity-{}",
                                     label.to_lowercase()
@@ -2685,6 +3157,7 @@ impl Applet {
                         .width(Length::Fill)
                         .spacing(0)
                         .push(pin)
+                        .push_maybe(self.player_button(palette, tint, reveal))
                         .push(widget::Space::new().width(Length::Fill))
                         .push(transport(
                             "media-skip-backward-symbolic",
@@ -2718,6 +3191,7 @@ impl Applet {
                             Command::Next { key: key() },
                         ))
                         .push(widget::Space::new().width(Length::Fill))
+                        .push_maybe(self.show_player_button().then(|| widget::Space::new().width(40.)))
                         .push(self.outputs_button(palette, tint, reveal));
                 }
                 None => {
@@ -2801,6 +3275,14 @@ impl Applet {
                         Some(Message::Dismiss),
                     ));
                 }
+                if let Some(c) = self.meeting_choice(now) {
+                    row = row.push(self.label_button(
+                        palette, "activity-meeting",
+                        if self.snapshot.ongoing.as_ref().is_some_and(|e| e.key == c.key) { "Ongoing" } else { "Meeting" },
+                        tint, reveal, Role::Quiet,
+                        Some(Message::Live(live::Msg::Meeting(live::meeting::Action::Open(c.key.clone())))),
+                    ));
+                }
                 row = row.push(self.pin_icon(
                     palette,
                     tint,
@@ -2840,19 +3322,88 @@ impl Applet {
             host::Frame::default()
         }
     }
+    /// Resolve the card once for each view. Resizing uses the same geometry
+    /// as painting, including the shorter controls inside a taller surface.
+    fn card_layout(&self, popup: bool, palette: Palette, progress: Option<f32>) -> CardLayout {
+        let live = self.live();
+        let listing = live && self.listing();
+        let shelf = popup && live && !self.chooser && !listing && self.shelf_shown();
+        let panel = popup && live && self.live_panel() && !shelf;
+        let note = live
+            && !self.chooser
+            && !listing
+            && !shelf
+            && matches!(self.kind, Kind::Notification(_));
+        // The artwork beside the title changes the height of a compact track.
+        let art = popup
+            && live
+            && !shelf
+            && !self.chooser
+            && !listing
+            && !panel
+            && self.kind == Kind::Music
+            && self.snapshot.music.is_some();
+        let position = (self.kind == Kind::Music)
+            .then(|| self.music_progress())
+            .flatten();
+        let tight = shelf
+            || (position.is_none() && progress.is_none() && !note && self.kind != Kind::Transfer);
+        let extra = if popup { self.popup_extra } else { 0. };
+        let outline = surface::Outline {
+            chooser: self.chooser || listing || panel || shelf,
+            card_header: popup && self.card_header(),
+            card_extra: if self.chooser {
+                self.chooser_extra().min(extra)
+            } else if listing {
+                self.list_card_extra(extra)
+            } else if panel {
+                self.live_extra().clamp(0., extra)
+            } else if shelf {
+                self.shelf_extra().clamp(0., extra)
+            } else {
+                extra
+            },
+            joined: palette.joins(
+                Palette::new(&self.core.applet, preferences::IslandStyle::Theme).surface,
+            ),
+            art,
+            tight,
+        };
+        CardLayout { outline, listing, shelf, panel, note, position }
+    }
+    fn outline_bottom(&self) -> f32 {
+        self.card_layout(true, self.palette(), self.content().progress)
+            .outline
+            .bottom(self.frame())
+    }
     fn capsule(&self, popup: bool) -> Element<'_, Message> {
         self.capsule_view(popup, false)
     }
     fn capsule_view(&self, popup: bool, embedded: bool) -> Element<'_, Message> {
+        self.card_surface(popup, embedded).into()
+    }
+    fn card_surface(&self, popup: bool, embedded: bool) -> surface::Surface<'_> {
         let palette = self.palette();
-        let p = if popup { self.motion.value } else { 0. };
+        let p = if popup {
+            self.motion.value.clamp(0., 1.)
+        } else {
+            0.
+        };
+        let width = if embedded { 380. } else { self.card_width() };
         let live = self.live();
+        let content = self.content();
+        let CardLayout { outline, listing, shelf, panel, note, position } =
+            self.card_layout(popup, palette, content.progress);
+        let art = outline.art;
+        let card_header = outline.card_header;
         let chooser_title = self.chooser && (popup || !self.card_header());
-        let recent_only = live && self.listing() && self.notes.is_empty();
-        // Open on the shelf, or something dragged over the island.
-        let shelf = popup && live && !self.chooser && !self.listing() && self.shelf_shown();
+        let recent_only = listing && self.notes.is_empty();
         let shelf_title = shelf && p >= 0.5;
-        let (icon, accent) = if shelf {
+        let shelf_count = (live && p < 0.5 && !self.chooser && self.kind == Kind::Idle)
+            .then(|| self.shelf_trailing(palette))
+            .flatten();
+        let shelf_pill = shelf_count.is_some();
+        let (icon, accent) = if shelf || shelf_pill {
             (shelf::ICON, self.shelf_accent(palette))
         } else if recent_only {
             (
@@ -2891,19 +3442,38 @@ impl Applet {
             mut meta,
             progress,
             bar_start,
-        } = self.content();
+        } = content;
         // Open, a meeting name gets the whole first line; when moves under it.
         if self.kind == Kind::Calendar && p >= 0.5 && !cue.is_empty() && !self.chooser {
             meta = format!("{cue} · {meta}");
             cue.clear();
         }
+        if !popup && self.ui.view == live::View::Jobs && !self.chooser {
+            title = "Live activities".into();
+            cue.clear();
+        }
         let summary = self.summary().is_some();
-        let listing = live && self.listing();
-        // The timer, the picker or the outputs fill the card below the title.
-        let panel = popup && live && self.live_panel() && !shelf;
         if let Some(heading) = self.live_heading(p).filter(|_| !shelf) {
             title = heading;
             cue.clear();
+        }
+        if popup
+            && live
+            && self.kind == Kind::Idle
+            && p >= 0.5
+            && !panel
+            && !self.chooser
+            && !listing
+            && self.cleared.is_none()
+            && !shelf
+        {
+            title = "Quick actions".into();
+            if self.shelf_enabled() && self.eligible_kinds().is_empty() {
+                meta = "Drag files or folders here to add them to Shelf".into();
+            }
+        }
+        if shelf_pill {
+            title = "Shelf".into();
         }
         if shelf_title {
             title = self.shelf_heading();
@@ -2939,10 +3509,16 @@ impl Applet {
         let leads = !self.chooser && matches!(self.kind, Kind::Notification(_));
         let mut more_notes = 0;
         let mut others: Vec<Kind> = Vec::new();
-        for kind in self.eligible_kinds() {
+        for kind in self.presented_kinds() {
             if kind == self.kind
                 // A camera or microphone on is its dot beside the title, not an icon.
                 || (live && matches!(kind, Kind::System(source) if source.privacy()))
+            {
+                continue;
+            }
+            if kind == Kind::Transfer
+                && matches!(self.kind, Kind::Notification(id)
+                if self.ui.jobs.for_note(id).is_some() && self.ui.jobs.iter().len() == 1)
             {
                 continue;
             }
@@ -2983,11 +3559,10 @@ impl Applet {
         let compact = COMPACT_WIDTH.min(self.slot_width());
         // A narrow Standard slot puts the full header inside the attached card.
         let attached = self.frame().attached;
-        let card_header = popup && self.card_header();
         let slot = if attached && !card_header {
             compact - 24.
         } else {
-            compact + (WIDTH - compact) * p - 2. * (12. + 2. * p)
+            compact + (width - compact) * p - 2. * (12. + 2. * p)
         } - (32. + tools) * p
             - balance * (1. - p)
             - others_width
@@ -3004,10 +3579,6 @@ impl Applet {
             cue.chars().count() as f32 * 7. + 12.
         };
         let dnd = live && self.snapshot.dnd;
-        // Resting with nothing going on, the shelf shows how many it holds.
-        let shelf_count = (live && p < 0.5 && !self.chooser && self.kind == Kind::Idle)
-            .then(|| self.shelf_trailing(palette))
-            .flatten();
         let room = slot
             - if shelf_count.is_some() { self.shelf_trailing_width() } else { 0. }
             - 24.
@@ -3026,22 +3597,12 @@ impl Applet {
         } else {
             cue
         };
-        // Open on a track, the artwork disc leads the card: floating, it
-        // takes the glyph's place beside the title; attached, the card
-        // repeats the title beside it under the bar.
-        let art = popup
-            && live
-            && !shelf
-            && !self.chooser
-            && !listing
-            && !panel
-            && self.kind == Kind::Music
-            && self.snapshot.music.is_some();
         let art_glyph = art && !attached && p >= 0.5;
         let title_width = (room
             - if cue.is_empty() { 0. } else { cue_width }
             - if art_glyph { (surface::ART - 14.) * reveal } else { 0. }
-            - if live { self.devices_trailing_room() } else { 0. })
+            - if live { self.devices_trailing_room() } else { 0. }
+            - if live && !shelf && p < 0.5 { self.transfer_trailing_room() } else { 0. })
         .max(40.);
         let live_glyph = (live && !self.chooser && !heading && !shelf)
             .then(|| self.live_glyph(palette, accent))
@@ -3052,7 +3613,7 @@ impl Applet {
                 .into()
         } else if let Some(glyph) = live_glyph {
             glyph
-        } else if shelf {
+        } else if shelf || shelf_pill {
             shelf::tinted(icon, 16, accent)
         } else if live
             && !self.chooser
@@ -3064,7 +3625,17 @@ impl Applet {
         } else {
             widget::icon::from_name(icon).symbolic(true).size(16).into()
         };
-        let header = (art && attached).then(|| title.clone());
+        let header = (art && attached).then(|| {
+            let song = title.clone();
+            if card_header {
+                title = if self.snapshot.music.as_ref().is_some_and(|m| m.playing) {
+                    "Now playing".into()
+                } else {
+                    "Paused".into()
+                };
+            }
+            song
+        });
         // A counting timer keeps its figures still.
         let title_text: Element<'_, Message> =
             match (live && !shelf_title)
@@ -3163,7 +3734,7 @@ impl Applet {
                     .class(cosmic::theme::Text::Color(accent)),
             );
         }
-        if let Some(ring) = (live && !shelf)
+        if let Some(ring) = (live && !shelf && (self.kind != Kind::Transfer || p < 0.5))
             .then(|| self.live_trailing(palette, accent))
             .flatten()
         {
@@ -3175,30 +3746,10 @@ impl Applet {
         // Keep the full hit target while moving the measured identity smoothly
         // from the capsule centre to the expanded reading edge.
         let leading = ((1. - p) * 1000.).round() as u16;
-        let trailing = ((1. + p) * 1000.).round() as u16;
-        let title = widget::button::custom(
-            widget::row([
-                widget::Space::new()
-                    .width(if leading == 0 {
-                        Length::Fixed(0.)
-                    } else {
-                        Length::FillPortion(leading)
-                    })
-                    .into(),
-                identity.into(),
-                widget::Space::new()
-                    .width(Length::FillPortion(trailing))
-                    .into(),
-            ])
-            .width(Length::Fill)
-            .align_y(cosmic::iced::Alignment::Center),
-        )
-        .id("activity-title".into())
-        .padding([4, 0])
-        .width(Length::Fill)
-        .height(28)
-        .class(capsule_button(palette, accent, 1., Role::Identity))
-        .on_press(match self.kind {
+        // On a wide card the title must travel further. Bias the free
+        // space to the trailing edge early, before the controls appear.
+        let trailing = ((1. + 2. * p + 1.4 * p * p) * 1000.).round() as u16;
+        let title_press = match self.kind {
             // Open on the shelf, the title goes back to the card.
             _ if shelf && p > 0.9 => Message::Shelf(shelf::Msg::Back),
             // Open, the notification itself is the target, as in a popup.
@@ -3219,14 +3770,47 @@ impl Applet {
                 Message::Live(live::Msg::Back)
             }
             _ => Message::Hold,
-        });
+        };
+        let title_action = match &title_press {
+            Message::Shelf(_) | Message::Live(_) => "Back to activity",
+            Message::ShowNotes => "Show notifications",
+            Message::NoteAction(..) => "Open notification",
+            _ if self.held => "Collapse island",
+            _ if popup => "Keep island open",
+            _ => "Open island",
+        };
+        let title = widget::button::custom(
+            widget::row([
+                widget::Space::new()
+                    .width(if leading == 0 {
+                        Length::Fixed(0.)
+                    } else {
+                        Length::FillPortion(leading)
+                    })
+                    .into(),
+                identity.into(),
+                widget::Space::new()
+                    .width(Length::FillPortion(trailing))
+                    .into(),
+            ])
+            .width(Length::Fill)
+            .align_y(cosmic::iced::Alignment::Center),
+        )
+        .id("activity-title".into())
+        .name(title_action)
+        .padding([4, 0])
+        .width(Length::Fill)
+        .height(28)
+        .class(capsule_button(palette, accent, 1., Role::Identity))
+        .on_press(title_press);
         // Round glyphs on the title line: Collapse, and the list's Clear
         // all, the same ✕ a row dismisses with.
-        let round = |icon: &'static str, id: &'static str, press: Message, tip: &str| {
+        let round = |icon: &'static str, id: &'static str, press: Message, tip: &'static str| {
             self.tip(
                 palette,
                 widget::button::icon(widget::icon::from_name(icon).symbolic(true))
                     .id(id.into())
+                    .name(tip)
                     .icon_size(16)
                     .padding(6)
                     .width(28)
@@ -3243,7 +3827,14 @@ impl Applet {
             Message::Close,
             "Collapse island",
         );
-        let home = if live {
+        let home = if live && !self.chooser && self.ui.view == live::View::Jobs {
+            round(
+                "go-previous-symbolic",
+                "activity-home",
+                Message::Live(live::Msg::Back),
+                "Back to activity",
+            )
+        } else if live {
             round(
                 if self.chooser { "go-previous-symbolic" } else { "view-list-symbolic" },
                 "activity-home",
@@ -3259,8 +3850,7 @@ impl Applet {
                 "window-close-symbolic", "activity-note-clear", Message::NotesClear, "Clear all",
             ));
         }
-        let pin = buttons.push(collapse).into();
-        let note = live && !self.chooser && !listing && !shelf && matches!(self.kind, Kind::Notification(_));
+        let pin = widget::row([buttons.into(), collapse]).spacing(2).into();
         let meta = if note {
             // A notification's message may take a second line. Clipped, not
             // ellipsized: wrapped ellipsis keeps a space at the line start.
@@ -3380,13 +3970,9 @@ impl Applet {
             }
             row.into()
         };
-        let position = (self.kind == Kind::Music)
-            .then(|| self.music_progress())
-            .flatten();
-        let scrubber = live
+        let scrubber = (live && !panel)
             .then(|| self.scrubber(palette, accent, reveal))
             .flatten();
-        let tight = position.is_none() && progress.is_none() && !note;
         let seeking = scrubber.is_some();
         let times = if let Some(scrubber) = scrubber {
             scrubber
@@ -3404,34 +3990,23 @@ impl Applet {
                 .unwrap_or_else(|| widget::Space::new().into())
         };
         let extra = if popup { self.popup_extra } else { 0. };
+        let resize = self.resize.as_ref().filter(|_| popup);
+        let height_delta = resize.map_or(0., |size| size.height.value - size.height.target());
         surface::Surface {
             embedded,
             palette,
             frame: self.frame(),
             slot_width: self.slot_width(),
-            // The list takes the chooser's place below the title line.
-            chooser: self.chooser || listing || panel || shelf,
-            extra,
-            card_header,
+            width,
+            window_height: self.surface_height(),
+            height_delta,
+            handoff: None,
+            peek: popup && !self.held && self.motion.target() > 0.,
+            outline,
             tools,
-            card_extra: if self.chooser {
-                self.chooser_extra().min(extra)
-            } else if listing {
-                self.list_card_extra(extra)
-            } else if panel {
-                self.live_extra().clamp(0., extra)
-            } else if shelf {
-                self.shelf_extra().clamp(0., extra)
-            } else {
-                0.
-            },
             others_width: if others > 0 { others_width } else { 0. },
             balance: if others > 0 { balance } else { 0. },
             wrap_meta: note,
-            joined: palette.joins(
-                Palette::new(&self.core.applet, preferences::IslandStyle::Theme).surface,
-            ),
-            art,
             // Hand the title to the popup after its first frame. Restore it at
             // the exact resting frame before destroying the closing popup.
             show_content: popup || self.popup.is_none() || self.motion.value == 0. || self.card_header(),
@@ -3439,7 +4014,9 @@ impl Applet {
                 title.into(),
                 pin,
                 meta,
-                if self.chooser {
+                if !popup || p <= surface::CONTENT_FROM {
+                    widget::Space::new().into()
+                } else if self.chooser {
                     self.chooser_view(palette, accent, reveal)
                 } else if listing {
                     self.list_view(palette, accent, reveal)
@@ -3464,17 +4041,20 @@ impl Applet {
                     Some(m) => self.artwork(palette, accent, reveal, &m.key),
                     None => widget::Space::new().into(),
                 },
+                if popup && p > surface::CONTENT_FROM && !panel && extra >= overview::ROW {
+                    self.secondary_view(palette, reveal, extra)
+                } else {
+                    widget::Space::new().into()
+                },
             ],
             progress: p,
             popup,
-            animate: popup && self.motion.active(),
+            animate: popup && (self.motion.active() || resize.is_some_and(|s| s.height.active())),
             waiting: !popup && self.hover_deadline.is_some(),
             // The scrubber is the music's progress line.
             bar: progress
                 .filter(|_| !seeking)
                 .map(|fraction| (bar_start, fraction, accent)),
-            tight,
         }
-        .into()
     }
 }

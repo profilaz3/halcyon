@@ -121,6 +121,11 @@ pub fn read_bounded(path: &Path, limit: usize) -> Result<Option<Vec<u8>>, String
 /// Best effort: a missing service is not an error the user needs to see.
 pub async fn notify(summary: String, body: String) -> Result<(), String> {
     let connection = music::connection().await?;
+    // Check after connecting, including notifications queued before a
+    // presentation. A private event must not move to a system banner.
+    if crate::screen_sharing::active() {
+        return Ok(());
+    }
     let hints: std::collections::HashMap<&str, zbus::zvariant::Value<'_>> =
         std::collections::HashMap::from([("category", zbus::zvariant::Value::from("presence"))]);
     let message = (

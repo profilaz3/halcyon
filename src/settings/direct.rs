@@ -149,6 +149,7 @@ pub(super) fn completion(message: &Message) -> Option<Message> {
             if matches!(
                 edit,
                 placement::Message::Release
+                    | placement::Message::Stack(_)
                     | placement::Message::Nudge(..)
                     | placement::Message::Resize(..)
                     | placement::Message::Automatic
@@ -164,7 +165,8 @@ pub(super) fn completion(message: &Message) -> Option<Message> {
 }
 pub(super) fn label(message: &Message) -> String {
     match message {
-        Message::ActivityProfile(_) => "Activity island sources",
+        Message::ActivityProfile(_) => "Activity Island sources",
+        Message::Identity(_) => "Workspace identities",
         Message::HomeEdit(super::home_edit::Input::Release(_)) => "Move widget",
         Message::Rain(_) => "Wallpaper effect",
         Message::EdgeMenu(_) => "Edge menu",
@@ -214,6 +216,7 @@ pub(super) fn label(message: &Message) -> String {
         },
         Message::MaterialChoose(_) | Message::MaterialSave => "Glass material",
         Message::MaterialMotion(_) => "Liquid widget motion",
+        Message::LivingTheme(effect, _) => effect.label(),
         // Only when turning it off also brings back the clock and weather;
         // turning it off alone is named by its one field.
         Message::Widget(Widget::Glance, false) => "Daily overview off, clock and weather shown",
@@ -285,6 +288,8 @@ pub(super) fn property(app: &Settings, message: &Message) -> u64 {
             .iter()
             .map(|control| match control {
                 AppearanceControl::Opacity => widget_property("opacity"),
+                // Built-in styles never replace a user's tint setting.
+                AppearanceControl::Tint => 0,
                 AppearanceControl::Corners => widget_property("corner_radius"),
                 AppearanceControl::Border => widget_property("border_opacity"),
             })

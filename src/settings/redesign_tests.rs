@@ -618,9 +618,16 @@ fn polish_privacy_discloses_activity_and_opt_out_status_in_view() {
     send_settings(&mut app, Message::Resized(size));
     send_settings(&mut app, Message::AppSettingsPage(AppSettingsPage::Privacy));
     let mut native = crate::native_test::Native::new(size);
+    for query in ["Help improve Halcyon", "share usage data", "telemetry"] {
+        assert!(
+            navigation::search(query)
+                .iter()
+                .any(|hit| hit.label == "Help improve Halcyon")
+        );
+    }
     for label in [
-        crate::settings::view::USAGE_CHOICE,
-        crate::settings::view::USAGE_SHARED,
+        "Help improve Halcyon",
+        "Share usage data",
         "Weather sends searches and coordinates to Open-Meteo. Markets sends symbols to your quote provider. These connections work even when usage sharing is off.",
     ] {
         let bounds = native.text_bounds(app.settings_view(), label);
@@ -631,7 +638,22 @@ fn polish_privacy_discloses_activity_and_opt_out_status_in_view() {
             "{bounds:?}"
         );
     }
-    // The opt-out switch sits beside what it shares, in the same view.
+    assert!(
+        native
+            .text_all(app.settings_view(), view::USAGE_SHARED)
+            .is_empty()
+    );
+    let enabled = app.usage_enabled;
+    send_settings(&mut app, Message::ToggleHelp("usage-details"));
+    for label in [view::USAGE_CHOICE, view::USAGE_SHARED] {
+        let bounds = native.text_bounds(app.settings_view(), label);
+        assert!(
+            bounds.y > 0. && bounds.y + bounds.height < size.height,
+            "{bounds:?}"
+        );
+    }
+    assert_eq!(app.usage_enabled, enabled);
+    // Opening the explanation keeps the opt-out switch in the same view.
     let toggle = native.bounds(app.settings_view(), "share-usage-data");
     assert!(
         toggle.y > 0.
@@ -735,6 +757,7 @@ fn comfort_navigation_and_scene_shortcuts_are_reachable_without_writes() {
     }
     assert_eq!(app.page, Page::Themes);
     native_click(&mut app, &mut native, "nav-appearance-menu");
+    native_click(&mut app, &mut native, "visual-tab-more");
     native_click(&mut app, &mut native, "desktop-appearance");
     assert_eq!(app.page, Page::DesktopAppearance);
     assert_eq!(std::fs::read(Config::path().unwrap()).unwrap(), before);
@@ -1201,7 +1224,7 @@ fn reactive_activity_preferences_are_reachable_saved_and_undoable() {
                 .is_none()
         );
         let hit = navigation::search("Bluetooth devices")[0];
-        assert_eq!(hit.crumb(), "Desktop › Activity island");
+        assert_eq!(hit.crumb(), "Desktop › Activity Island");
         send_settings(&mut app, Message::SearchResult(hit));
         native_reveal(&app, &mut native, hit.anchor());
         assert!(app.open_sections.contains("island-system-sources"));
@@ -1516,6 +1539,26 @@ fn whats_new_opens_from_updates_and_each_note_leads_to_its_setting() {
         );
     }
     let release = crate::settings::release_notes::current().unwrap();
+    // On a 1280 × 860 desktop COSMIC offered 852 × 572, including the
+    // title bar. Check the bottom line as well as the adjacent action.
+    let original = app.window;
+    app.window = Size::new(852., 572.);
+    let mut tiled = crate::native_test::Native::new(Size::new(852., 572. - 48.));
+    let viewport = tiled.bounds(app.settings_view(), "settings-viewport");
+    for (index, note) in release.notes.iter().enumerate() {
+        let visible = |bounds: cosmic::iced::Rectangle| {
+            assert!(
+                bounds.y >= viewport.y && bounds.y + bounds.height <= viewport.y + viewport.height,
+                "{} {bounds:?} outside {viewport:?}",
+                note.title
+            );
+        };
+        visible(tiled.text_bounds(app.settings_view(), note.body));
+        if note.place.is_some() {
+            visible(tiled.bounds(app.settings_view(), &format!("whats-new-open-{index}")));
+        }
+    }
+    app.window = original;
     for (index, note) in release.notes.iter().enumerate() {
         let id = format!("whats-new-open-{index}");
         let Some(place) = note.place else {
@@ -1636,7 +1679,7 @@ fn islands_shape_shows_one_step_then_layout_controls() {
     native_reveal(&app, &mut native, "enable-islands");
     native.text_bounds(
         app.settings_view(),
-        "Use floating groups and wallpaper blending from your next sign-in.",
+        "Sign out and back in to use floating groups and wallpaper blending.",
     );
     native.text_bounds(
         app.settings_view(),
@@ -1663,6 +1706,14 @@ fn islands_shape_shows_one_step_then_layout_controls() {
         status: Some(CompatibilityStatus::Ready),
         diagnostics: String::new(),
     };
+    // A registered package without a live reply must offer repair.
+    native_reveal(&app, &mut native, "retry-islands");
+    native.text_bounds(app.settings_view(), "Restore standard panel");
+    assert!(
+        native
+            .try_bounds(app.settings_view(), "islands-arrange")
+            .is_none()
+    );
     app.desktop.islands.compatible = true;
     app.desktop.penumbra_supported = true;
     native_reveal(&app, &mut native, "disable-islands");

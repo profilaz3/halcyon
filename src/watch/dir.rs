@@ -123,8 +123,12 @@ impl DirWatch {
                 continue;
             }
             if let Some(dir) = self.dirs.get(&event.wd)
-                && !name.is_empty()
-                && wanted(&dir.join(OsStr::from_bytes(name)))
+                && if name.is_empty() {
+                    // The directory itself became accessible or inaccessible.
+                    event.mask & libc::IN_ATTRIB != 0 && wanted(dir)
+                } else {
+                    wanted(&dir.join(OsStr::from_bytes(name)))
+                }
             {
                 relevant = true;
             }

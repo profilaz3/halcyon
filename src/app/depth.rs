@@ -330,18 +330,11 @@ impl Cards {
             self.depth.cancel();
             return Task::none();
         };
-        let Some(scale) = output.info.logical_size.and_then(|logical| {
-            let mode = output.info.modes.iter().find(|m| m.current)?;
-            let mut pixels = mode.dimensions;
-            use cosmic::cctk::sctk::reexports::client::protocol::wl_output::Transform;
-            if matches!(
-                output.info.transform,
-                Transform::_90 | Transform::_270 | Transform::Flipped90 | Transform::Flipped270
-            ) {
-                pixels = (pixels.1, pixels.0);
-            }
-            full_output_scale(full, logical, pixels)
-        }) else {
+        let Some(scale) = output
+            .info
+            .logical_size
+            .and_then(|logical| full_output_scale(full, logical, output.pixel_size()?))
+        else {
             self.depth.cancel();
             return Task::none();
         };

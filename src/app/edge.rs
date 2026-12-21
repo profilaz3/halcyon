@@ -378,7 +378,7 @@ impl Cards {
             .selected_output
             .as_ref()
             .and_then(|output| self.displays.key(output));
-        menu.enabled && menu.on_display(true, key.as_deref())
+        !self.sharing.enabled && menu.enabled && menu.on_display(true, key.as_deref())
     }
     fn edge_strip_measures(&self) -> bool {
         self.edge_on_main() && self.config.edge_menu.length >= 100
@@ -492,7 +492,8 @@ impl Cards {
     fn sync_other_strips(&mut self) -> Task<Message> {
         let menu = &self.config.edge_menu;
         let main = self.selected_output.as_ref().map(|o| o.handle.clone());
-        let wanted: Vec<OtherStrip> = if self.output_known && menu.enabled {
+        let wanted: Vec<OtherStrip> = if !self.sharing.enabled && self.output_known && menu.enabled
+        {
             self.displays
                 .outputs()
                 .iter()
@@ -609,16 +610,7 @@ impl Cards {
         }
         self.update(Message::Hover(true, entered))
     }
-    /// The edge menu settings changed: every change shows at once.
-    pub(super) fn edge_menu_changed(&mut self, old: &EdgeMenu) -> Task<Message> {
-        let menu = self.config.edge_menu.clone();
-        if &menu == old {
-            return Task::none();
-        }
-        self.sidebar.dwell = menu.dwell();
-        self.sidebar.rate = menu.speed.rate();
-        self.sidebar.width = self.controls_width();
-        self.edge.tip = None;
+    pub(super) fn sync_edge_visibility(&mut self) -> Task<Message> {
         let mut tasks = Vec::new();
         if self
             .edge
@@ -631,6 +623,19 @@ impl Cards {
             tasks.push(destroy(id).chain(self.edge_surface(id)));
         }
         tasks.push(self.sync_edge_strip());
+        Task::batch(tasks)
+    }
+    /// The edge menu settings changed: every change shows at once.
+    pub(super) fn edge_menu_changed(&mut self, old: &EdgeMenu) -> Task<Message> {
+        let menu = self.config.edge_menu.clone();
+        if &menu == old {
+            return Task::none();
+        }
+        self.sidebar.dwell = menu.dwell();
+        self.sidebar.duration = menu.speed.duration();
+        self.sidebar.width = self.controls_width();
+        self.edge.tip = None;
+        let mut tasks = vec![self.sync_edge_visibility()];
         if old.items != menu.items || old.classic() != menu.classic() {
             self.edge.available.clear();
             self.edge.checking = None;
@@ -773,9 +778,8 @@ impl Cards {
         }
         use crate::activity_island::bridge::{Command, Event};
         Some(match &item.kind {
-            // A widget's switch waits while every widget is hidden; Show
-            // widgets at the top of the menu brings them back.
-            Kind::Widget { .. } if !self.config.widgets_visible => return None,
+            // A disabled switch cannot change the desktop or its workspace.
+            Kind::Widget { .. } if self.item_held(item) => return None,
             Kind::Widget { .. } => Message::ToggleWidget(item.as_widget()?),
             Kind::Action { .. } => match item.as_action()? {
                 Action::ShowWidgets => Message::SetWidgetsVisible(!self.config.widgets_visible),
@@ -968,13 +972,9 @@ impl Cards {
         let focus = self.drawer_focus();
         let header = container(
             column::with_children(vec![
-                label("Edge menu", 15., p.foreground),
+                label(self.edge_menu_title(), 15., p.foreground),
                 label(
-                    if self.config.widgets_visible {
-                        "Your shortcuts and switches"
-                    } else {
-                        "Widgets are hidden"
-                    },
+                    self.edge_menu_hint("Your shortcuts and switches"),
                     12.,
                     p.muted,
                 ),
@@ -1199,10 +1199,12 @@ impl Cards {
             })
             .into()
     }
-    /// Whether `item` is a widget's switch, which waits while every widget
-    /// is hidden.
+    /// Hide actions for unavailable widgets, including those outside the
+    /// current workspace’s allowed set.
     pub(super) fn item_held(&self, item: &Item) -> bool {
-        !self.config.widgets_visible && item.as_widget().is_some()
+        item.as_widget().is_some_and(|widget| {
+            !self.config.widgets_visible || !self.config.workspace_can_add(widget)
+        })
     }
     /// On or off, for an item whose state is known.
     pub(super) fn item_state(&self, item: &Item) -> Option<bool> {

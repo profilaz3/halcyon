@@ -798,6 +798,19 @@ impl DesktopEditor {
     pub fn items_held(&self) -> bool {
         self.items_due.is_some()
     }
+    /// The gap input may lose focus *after* the same press started moving
+    /// an applet. Only an edited field has anything to commit. Coalesce it
+    /// with that gesture, even when the gesture is later cancelled.
+    pub fn hold_gap_completion(&mut self) -> bool {
+        if self.islands.gap_text.is_none() {
+            return true;
+        }
+        if !self.drag.active() {
+            return false;
+        }
+        self.items_due = Some(std::time::Instant::now() + ITEMS_HOLD);
+        true
+    }
     /// The panel's starter layout: COSMIC's usual installed items, keeping
     /// the Activity island when the panel has it.
     pub fn starter(&self) -> Regions {
@@ -1076,6 +1089,11 @@ impl DesktopEditor {
             Message::DragLeave(slot) => self.drag.leave(slot),
             Message::DragCancel => self.drag.cancel(),
             Message::DropAt(slot) => {
+                // A simple press and release selects this occurrence. It must
+                // not schedule a panel restart or reset an earlier held edit.
+                if self.drag.source == Some(slot) {
+                    return self.update(Message::SelectApplet(Some(slot)));
+                }
                 self.drag.over(slot);
                 return self.update(Message::Drop);
             }
@@ -1148,6 +1166,7 @@ impl DesktopEditor {
             self.notice = Some(Notice::Error("Gap must be between 0 and 64 pixels".into()));
             return;
         }
+        self.islands.gap_text = None;
         if self.drafts.values().any(|d| {
             d.edited().any(|key| key == "islands") && d.islands().known().is_some_and(|s| s.enabled)
         }) {

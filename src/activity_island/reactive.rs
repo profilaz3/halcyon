@@ -1,10 +1,17 @@
 //! Eligibility and selection are independent of drawing and provider observation.
 use super::*;
-pub(super) const CHOICE_HEIGHT: f32 = 36.;
+const CHOICE_HEIGHT: f32 = 36.;
 const CHOICE_GAP: f32 = 3.;
 
 impl Applet {
     pub(super) fn capture_source(&mut self) {
+        if self.kind == Kind::Transfer {
+            if self.ui.job.is_none() {
+                self.ui.job = self.ui.jobs.lead(Instant::now()).map(|job| job.target);
+            }
+        } else {
+            self.ui.job = None;
+        }
         self.selected_source = match self.kind {
             Kind::Music => self.snapshot.music_source.clone(),
             Kind::Calendar => self.snapshot.calendar.as_ref().map(|c| c.key.clone()),
@@ -49,7 +56,7 @@ impl Applet {
             return width;
         }
         if self.kind == Kind::Idle && self.live() {
-            // The shelf's tray and count sit beside the title.
+            // The Shelf title can also show the saved item count.
             112. + self.shelf_trailing_width()
         } else {
             COMPACT_WIDTH
@@ -193,8 +200,21 @@ impl Applet {
         }
         kinds
     }
+    /// Keep original notification controls reachable in the inbox. In the
+    /// activity switcher and compact badges the corresponding job already
+    /// represents an ordinary progress notification.
+    pub(super) fn presented_kinds(&self) -> Vec<Kind> {
+        let mut kinds = self.eligible_kinds();
+        kinds.retain(|kind| match *kind {
+            Kind::Notification(id) => {
+                self.ui.jobs.for_note(id).is_none() || self.note(id).is_some_and(|note| note.urgent)
+            }
+            _ => true,
+        });
+        kinds
+    }
     pub(super) fn automatic_kind(&self) -> Kind {
-        let kinds = self.eligible_kinds();
+        let kinds = self.presented_kinds();
         if let Some(urgent) = self
             .snapshot
             .system
@@ -262,7 +282,7 @@ impl Applet {
     }
     /// Show up to eight activity rows before the list needs to scroll.
     pub(super) fn chooser_extra(&self) -> f32 {
-        let rows = self.eligible_kinds().len()
+        let rows = self.presented_kinds().len()
             + usize::from(self.notes.len() > 1 && self.notes_shown())
             + usize::from(self.has_recent() && self.notes_shown())
             + usize::from(self.timer().is_none())
@@ -271,15 +291,43 @@ impl Applet {
             + 2; // Do Not Disturb and settings.
         (rows.min(8) as f32 * (CHOICE_HEIGHT + CHOICE_GAP) - CHOICE_GAP - LIST_ROOM).max(0.)
     }
-    pub(super) fn chooser_view(
+    pub(super) fn chooser_view<'a>(
         &self,
         palette: Palette,
         tint: Color,
         reveal: f32,
-    ) -> Element<'_, Message> {
-        let mut list = widget::column([]).spacing(CHOICE_GAP);
-        for kind in self.eligible_kinds() {
+    ) -> Element<'a, Message> {
+        // Keep each button's state with the activity when rows move during a
+        // live update. The pinned Iced column can leave a moved button stateless.
+        let mut choices = Vec::new();
+        let mut add = |key: String,
+                       icon: Element<'a, Message>,
+                       label: &str,
+                       detail: Option<String>,
+                       press| {
+            let label = self.text(label, 13., alpha(palette.ink, reveal));
+            let row = match detail {
+                Some(text) => widget::row([
+                    icon,
+                    widget::container(label).width(Length::Fill).into(),
+                    self.text(text, 12., alpha(palette.quiet, reveal)),
+                ]),
+                None => widget::row([icon, label]),
+            }
+            .spacing(10)
+            .align_y(cosmic::iced::Alignment::Center);
+            let button = widget::button::custom(row)
+                .id(cosmic::widget::Id::new(format!("activity-choice-{key}")))
+                .width(Length::Fill)
+                .height(CHOICE_HEIGHT)
+                .padding([6, 10])
+                .class(capsule_button(palette, tint, reveal, Role::Ghost))
+                .on_press(press);
+            choices.push((key, button.into()));
+        };
+        for kind in self.presented_kinds() {
             let label = match kind {
+                Kind::Transfer => "Live activities",
                 Kind::Music => self
                     .snapshot
                     .music
@@ -302,134 +350,75 @@ impl Applet {
                     .unwrap_or("Notification"),
                 _ => kind.label(),
             };
-            let id = format!("activity-choice-{}", kind.id());
-            let row = widget::row([
+            add(
+                kind.id(),
                 self.kind_icon(kind, 16),
-                self.text(label, 13., alpha(palette.ink, reveal)),
-            ])
-            .spacing(10)
-            .align_y(cosmic::iced::Alignment::Center);
-            list = list.push(
-                widget::button::custom(row)
-                    .id(id.into())
-                    .width(Length::Fill)
-                    .height(CHOICE_HEIGHT)
-                    .padding([6, 10])
-                    .class(capsule_button(palette, tint, reveal, Role::Ghost))
-                    .on_press(Message::Select(kind)),
+                label,
+                None,
+                Message::Select(kind),
             );
         }
         if self.notes.len() > 1 && self.notes_shown() {
-            list = list.push(
-                widget::button::custom(
-                    widget::row([
-                        widget::icon::from_name("edit-clear-all-symbolic")
-                            .symbolic(true)
-                            .size(16)
-                            .into(),
-                        self.text("Clear all notifications", 13., alpha(palette.ink, reveal)),
-                    ])
-                    .spacing(10)
-                    .align_y(cosmic::iced::Alignment::Center),
-                )
-                .id("activity-choice-clear".into())
-                .width(Length::Fill)
-                .height(CHOICE_HEIGHT)
-                .padding([6, 10])
-                .class(capsule_button(palette, tint, reveal, Role::Ghost))
-                .on_press(Message::NotesClear),
+            add(
+                "clear".into(),
+                Self::icon("edit-clear-all-symbolic", 16),
+                "Clear all notifications",
+                None,
+                Message::NotesClear,
             );
         }
         if self.has_recent() && self.notes_shown() {
-            list = list.push(
-                widget::button::custom(
-                    widget::row([
-                        widget::icon::from_name("document-open-recent-symbolic")
-                            .symbolic(true)
-                            .size(16)
-                            .into(),
-                        widget::container(self.text("Recent", 13., alpha(palette.ink, reveal)))
-                            .width(Length::Fill)
-                            .into(),
-                        self.text(
-                            self.recent.len().to_string(),
-                            12.,
-                            alpha(palette.quiet, reveal),
-                        ),
-                    ])
-                    .spacing(10)
-                    .align_y(cosmic::iced::Alignment::Center),
-                )
-                .id("activity-choice-recent".into())
-                .width(Length::Fill)
-                .height(CHOICE_HEIGHT)
-                .padding([6, 10])
-                .class(capsule_button(palette, tint, reveal, Role::Ghost))
-                .on_press(Message::ShowRecent),
+            add(
+                "recent".into(),
+                Self::icon("document-open-recent-symbolic", 16),
+                "Recent",
+                Some(self.recent.len().to_string()),
+                Message::ShowRecent,
             );
         }
         if self.timer().is_none() {
-            list = list.push(self.timer_choice(palette, tint, reveal));
+            add(
+                "timer".into(),
+                Self::icon("alarm-symbolic", 16),
+                "New timer",
+                None,
+                Message::Live(live::Msg::TimerPicker),
+            );
         }
         let dnd = self.snapshot.dnd;
-        list = list.push(
-            widget::button::custom(
-                widget::row([
-                    widget::icon::from_name(super::MOON)
-                        .symbolic(true)
-                        .size(16)
-                        .into(),
-                    widget::container(self.text("Do Not Disturb", 13., alpha(palette.ink, reveal)))
-                        .width(Length::Fill)
-                        .into(),
-                    self.text(
-                        if dnd { "On" } else { "Off" },
-                        12.,
-                        alpha(palette.quiet, reveal),
-                    ),
-                ])
-                .spacing(10)
-                .align_y(cosmic::iced::Alignment::Center),
-            )
-            .id("activity-choice-dnd".into())
-            .width(Length::Fill)
-            .height(CHOICE_HEIGHT)
-            .padding([6, 10])
-            .class(capsule_button(palette, tint, reveal, Role::Ghost))
-            .on_press(Message::Dnd(!dnd)),
+        add(
+            "dnd".into(),
+            Self::icon(super::MOON, 16),
+            "Do Not Disturb",
+            Some(if dnd { "On" } else { "Off" }.into()),
+            Message::Dnd(!dnd),
         );
-        let destination = |id: &'static str, name: &'static str, icon: &'static str, msg| {
-            widget::button::custom(
-                widget::row([
-                    widget::icon::from_name(icon).symbolic(true).size(16).into(),
-                    self.text(name, 13., alpha(palette.ink, reveal)),
-                ])
-                .spacing(10)
-                .align_y(cosmic::iced::Alignment::Center),
-            )
-            .id(id.into())
-            .width(Length::Fill)
-            .height(CHOICE_HEIGHT)
-            .padding([6, 10])
-            .class(capsule_button(palette, tint, reveal, Role::Ghost))
-            .on_press(msg)
-        };
         if !self.snapshot.devices.is_empty() && !self.devices_eligible() {
-            list = list.push(destination(
-                "activity-choice-devices", "Devices", "bluetooth-symbolic",
+            add(
+                "devices".into(),
+                Self::icon("bluetooth-symbolic", 16),
+                "Devices",
+                None,
                 Message::Devices(devices::Msg::Open),
-            ));
+            );
         }
         if self.shelf_enabled() {
-            list = list.push(destination(
-                "activity-choice-shelf", "File shelf", shelf::ICON, Message::Shelf(shelf::Msg::Show),
-            ));
+            add(
+                "shelf".into(),
+                Self::icon(shelf::ICON, 16),
+                "File shelf",
+                None,
+                Message::Shelf(shelf::Msg::Show),
+            );
         }
-        list = list.push(destination(
-            "activity-choice-settings", "Activity settings", "preferences-system-symbolic",
+        add(
+            "settings".into(),
+            Self::icon("preferences-system-symbolic", 16),
+            "Activity settings",
+            None,
             Message::Settings(SETTINGS_PAGE),
-        ));
-        widget::scrollable(list)
+        );
+        widget::scrollable(crate::keyed_column::keyed_column(choices, CHOICE_GAP))
             .id("activity-choices")
             .height(Length::Fill)
             .width(Length::Fill)
@@ -665,7 +654,8 @@ impl Applet {
             return Task::none();
         }
         // Mark occurrences above even when quiet/busy: never replay a backlog.
-        if self.popup.is_some()
+        if self.sharing
+            || self.popup.is_some()
             || self.hovered
             || !self.snapshot.preferences.reveals
             || !self.host_reveals
@@ -1078,7 +1068,16 @@ impl Applet {
                     return Task::none();
                 }
                 let before = self.notes.iter().position(|n| n.id == id);
-                match progress_step(before.map(|i| self.notes[i].progress), note.progress) {
+                let previous = before.map(|i| &self.notes[i]);
+                let step = if note.outcome.is_some()
+                    && previous
+                        .is_some_and(|n| n.app_key() == note.app_key() && n.outcome == note.outcome)
+                {
+                    Step::Update
+                } else {
+                    progress_step(previous.map(|n| n.progress), note.progress)
+                };
+                match step {
                     Step::Plain | Step::Start => {}
                     step @ (Step::Update | Step::Finish) => {
                         // In place: same row, same group, no new reveal.
@@ -1090,7 +1089,7 @@ impl Applet {
                             .ui
                             .jobs
                             .for_note(id)
-                            .is_some_and(|j| j.done_at.is_some());
+                            .is_some_and(|j| j.done());
                         if step == Step::Finish && !done_shown {
                             return self.reveal_note(id, now);
                         }
@@ -1117,7 +1116,7 @@ impl Applet {
     /// Reveals stand in for COSMIC's popups: off with them, or by choice.
     /// An app set to Always show is revealed either way.
     fn note_reveals(&self) -> bool {
-        self.notes_shown() && self.host_reveals
+        !self.sharing && self.notes_shown() && self.host_reveals
     }
     /// Whether this notification may be revealed on arrival, before Do Not
     /// Disturb has its say.

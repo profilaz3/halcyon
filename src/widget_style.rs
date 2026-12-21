@@ -7,7 +7,7 @@ pub mod resolver;
 pub(crate) mod transition;
 
 pub const PADDING: u16 = 18;
-pub const TITLE: f32 = 18.;
+pub const TITLE: f32 = 16.;
 pub const SECONDARY: f32 = 12.;
 pub const META: f32 = 10.;
 /// Font families chosen in Settings › Widget style, over the theme's.
@@ -19,7 +19,9 @@ struct Families {
     italic: Option<bool>,
 }
 thread_local! {
+    static SHADOW: std::cell::Cell<Option<crate::desktop_theme::Shadow>> = const { std::cell::Cell::new(None) };
     static ASSIST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static HIGHLIGHT: std::cell::Cell<Option<u16>> = const { std::cell::Cell::new(None) };
     static GLASS: std::cell::Cell<Option<crate::rain::Glass>> = const { std::cell::Cell::new(None) };
     static MOTION: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static MATERIAL: std::cell::Cell<Option<crate::materials::Finish>> = const { std::cell::Cell::new(None) };
@@ -35,6 +37,8 @@ pub struct Scope(
     bool,
     bool,
     Option<crate::rain::Glass>,
+    Option<u16>,
+    Option<crate::desktop_theme::Shadow>,
 );
 /// An immutable rendering context captured with a component's inputs. Restoring
 /// it while constructing the native tree cannot pick up another preview's style.
@@ -46,6 +50,8 @@ pub struct Context {
     motion: bool,
     assist: bool,
     glass: Option<crate::rain::Glass>,
+    highlight: Option<u16>,
+    shadow: Option<crate::desktop_theme::Shadow>,
 }
 impl Context {
     pub fn capture() -> Self {
@@ -56,6 +62,8 @@ impl Context {
             motion: MOTION.get(),
             assist: ASSIST.get(),
             glass: GLASS.get(),
+            highlight: HIGHLIGHT.get(),
+            shadow: SHADOW.get(),
         }
     }
     pub fn enter(self) -> Scope {
@@ -66,6 +74,8 @@ impl Context {
             MOTION.replace(self.motion),
             ASSIST.replace(self.assist),
             GLASS.replace(self.glass),
+            HIGHLIGHT.replace(self.highlight),
+            SHADOW.replace(self.shadow),
         )
     }
 }
@@ -77,6 +87,8 @@ impl Drop for Scope {
         MOTION.set(self.3);
         ASSIST.set(self.4);
         GLASS.set(self.5);
+        HIGHLIGHT.set(self.6);
+        SHADOW.set(self.7);
     }
 }
 #[derive(Clone, Copy)]
@@ -105,7 +117,12 @@ pub fn for_glass_preview(glass: Option<crate::rain::Glass>) -> CardScope {
     CardScope(CARD.replace(Some(CardFinish::Preview(glass))))
 }
 pub fn selected_glass(config: &crate::config::Config) -> Option<crate::rain::Glass> {
-    if let Some(glass) = transition::glass() { return glass; }
+    if config.borderless_widgets() {
+        return None;
+    }
+    if let Some(glass) = transition::glass() {
+        return glass;
+    }
     let widget = match CARD.get() {
         Some(CardFinish::Preview(glass)) => return glass,
         Some(CardFinish::Widget(widget)) => Some(widget),
@@ -137,6 +154,12 @@ pub fn scope(config: &crate::config::Config) -> Scope {
         MOTION.replace(config.material_motion),
         ASSIST.replace(config.appearance.contrast_assist),
         GLASS.replace(selected_glass(config)),
+        HIGHLIGHT.replace(
+            config
+                .pointer_highlight()
+                .then_some(config.appearance.corner_radius),
+        ),
+        SHADOW.replace(config.appearance.widget_shadow),
     )
 }
 /// One widget's own families over the widget fonts; None keeps the current.
@@ -170,7 +193,7 @@ pub fn edge(p: Palette) -> (f32, cosmic::iced::Shadow) {
     if CONTEXT.get().is_some_and(|r| r.dark_glass.is_some()) {
         return (1., cosmic::iced::Shadow::default());
     }
-    if MATERIAL.get().is_some() && p.background.a > 0. {
+    if MATERIAL.get().is_some() && SHADOW.get().is_none() && p.background.a > 0. {
         return (
             1.,
             cosmic::iced::Shadow {
@@ -186,7 +209,7 @@ pub fn edge(p: Palette) -> (f32, cosmic::iced::Shadow) {
     let kind = if p.background.a == 0. {
         Shadow::None
     } else {
-        kind
+        SHADOW.get().unwrap_or(kind)
     };
     let shadow = match kind {
         Shadow::None => cosmic::iced::Shadow::default(),
@@ -238,12 +261,15 @@ pub fn rounded_rects(
 }
 /// Room every widget surface keeps around its card for the style's shadow.
 pub fn shadow_margin(config: &crate::config::Config) -> f32 {
-    if (selected_glass(config).is_some() && !config.appearance.contrast_assist)
+    if config.borderless_widgets()
+        || (selected_glass(config).is_some() && !config.appearance.contrast_assist)
         || config.theme_roles().is_some_and(|r| r.dark_glass.is_some())
     {
         return 0.;
     }
-    if config.materials.widgets().is_some() {
+    if let Some(choice) = config.appearance.widget_shadow {
+        choice.margin()
+    } else if config.materials.widgets().is_some() {
         12.
     } else {
         config.theme_roles().map_or(0., |r| r.shadow.margin())
@@ -284,6 +310,27 @@ pub fn font() -> Font {
     );
     with_family(theme, FAMILIES.get().body)
 }
+/// A card's heading uses the same family as its labels unless the style
+/// calls for a display face. Measurement and ink stay with the widget.
+pub fn label_font(size: f32) -> Font {
+    use crate::desktop_theme::Family;
+    use cosmic::iced::font::Weight;
+    let body = font();
+    if size != TITLE || FAMILIES.get().body.is_some() {
+        return body;
+    }
+    match finish().map(|f| f.family) {
+        Some(Family::Folio) => CONTEXT.get().map_or(body, |r| r.clock),
+        Some(Family::Soda | Family::Signal) => Font {
+            weight: Weight::Bold,
+            ..body
+        },
+        _ => Font {
+            weight: Weight::Semibold,
+            ..body
+        },
+    }
+}
 pub fn clock_font() -> Font {
     let theme = CONTEXT.get().map_or_else(
         || default_font(cosmic::iced::font::Weight::Light),
@@ -312,14 +359,40 @@ pub fn presentation(
     palette: Palette,
     clock: bool,
 ) -> resolver::Style {
+    resolve(
+        config,
+        palette,
+        clock,
+        clock && config.recipes.clock.is_none(),
+    )
+}
+/// A date/time part belongs to its enclosing surface, even when the
+/// standalone clock would inherit a filled background from the style.
+pub fn clock_part(config: &crate::config::Config, palette: Palette) -> resolver::Style {
+    resolve(config, palette, true, false)
+}
+fn resolve(
+    config: &crate::config::Config,
+    palette: Palette,
+    clock: bool,
+    standalone: bool,
+) -> resolver::Style {
     use resolver::{ClockFace, ClockSurface, Constraints, Layers, Patch, Surface, Values};
     let effective = config.moment_clock();
-    let palette = if clock && effective.surface == Some(ClockSurface::Panel) {
+    let styled_clock = standalone
+        && effective.surface.is_none()
+        && !effective.depth
+        && config
+            .moment_appearance()
+            .family
+            .is_some_and(|f| f.picture().is_some())
+        && !config.transparent_widgets();
+    let palette = if styled_clock || (clock && effective.surface == Some(ClockSurface::Panel)) {
         config.palette()
     } else {
         palette
     };
-    let surface = if clock || palette.background.a == 0. {
+    let surface = if (clock && !styled_clock) || palette.background.a == 0. {
         Surface::None
     } else {
         Surface::Solid(palette.background)
@@ -335,7 +408,7 @@ pub fn presentation(
             .get()
             .and_then(|g| g.radius)
             .map_or(config.appearance.corner_radius, u16::from),
-        padding: if clock { 4 } else { PADDING },
+        padding: if clock && !styled_clock { 4 } else { PADDING },
         gap: 8,
         motion: config.material_motion,
         clock_face: ClockFace::Digital,
@@ -486,7 +559,7 @@ pub(crate) fn readable_ink(ink: Color, background: Color) -> Color {
         .find(|candidate| ratio(*candidate, background) >= 4.55)
         .unwrap_or(target)
 }
-fn worst_ratio(ink: Color, background: Color, alpha: f32) -> f32 {
+pub(crate) fn worst_ratio(ink: Color, background: Color, alpha: f32) -> f32 {
     let dark = blend(background, Color::BLACK, alpha);
     let light = blend(background, Color::WHITE, alpha);
     let l = luminance(ink);
@@ -549,6 +622,31 @@ pub fn readable(mut p: Palette) -> Palette {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn explicit_borderless_background_removes_the_veil_and_preserves_style_choices() {
+        use crate::desktop_theme::{Family, Shadow, Surface};
+        let mut config = crate::config::Config::default();
+        config.appearance.family = Some(Family::Air);
+        config.appearance.widget_shadow = Some(Shadow::Glow);
+        {
+            let _scope = scope(&config);
+            assert!(paint(config.palette()).is_some());
+        }
+        config.appearance.surface = Some(Surface::Transparent);
+        for family in Family::ALL {
+            config.appearance.family = Some(family);
+            let _scope = scope(&config);
+            assert!(config.borderless_widgets(), "{family:?}");
+            assert_eq!(config.palette().background.a, 0.);
+            assert!(paint(config.palette()).is_none(), "{family:?}");
+            assert_eq!(shadow_margin(&config), 0.);
+            assert_eq!(config.appearance.widget_shadow, Some(Shadow::Glow));
+        }
+        config.appearance.surface = Some(Surface::Panel);
+        assert!(!config.borderless_widgets());
+        assert!(shadow_margin(&config) > 0.);
+    }
+
     #[test]
     fn assisted_text_is_readable_over_bright_dark_and_colored_wallpapers() {
         for name in Palette::CHOICES.map(|(name, _)| name) {
@@ -704,6 +802,67 @@ mod font_tests {
 }
 
 /// Capture while the widget's lexical style scope is active.
+pub(crate) fn finish() -> Option<crate::desktop_theme::Finish> {
+    if GLASS.get().is_some() || MATERIAL.get().is_some() || ASSIST.get() {
+        return None;
+    }
+    CONTEXT.get()?.finish
+}
+
+fn paint(p: Palette) -> Option<crate::materials::wallpaper::Frame> {
+    let mut finish = finish()?;
+    if p.background.a == 0.
+        && (finish.family != crate::desktop_theme::Family::Air
+            || CONTEXT.get().is_some_and(|roles| roles.borderless))
+    {
+        return None;
+    }
+    finish.radius = radius(finish.radius as u16);
+    let widget = match CARD.get() {
+        Some(CardFinish::Widget(widget)) => Some(widget),
+        _ => None,
+    };
+    Some(crate::materials::wallpaper::Frame {
+        finish,
+        palette: p,
+        widget,
+        shadow: edge(p).1,
+    })
+}
+
+/// Keep the container's text, icon and interaction semantics. A decorated
+/// surface draws its fill under the content in the same native widget tree.
+pub fn card_class(p: Palette, radius: f32, outline: f32) -> cosmic::theme::Container<'static> {
+    let (width, shadow) = edge(p);
+    let decorated = paint(p).is_some();
+    let background = background(p.background);
+    let color = border(Color {
+        a: outline,
+        ..p.accent
+    });
+    cosmic::theme::Container::custom(move |theme| {
+        let mut style = cosmic::iced::widget::container::Style {
+            text_color: Some(p.foreground),
+            icon_color: Some(p.foreground),
+            ..Default::default()
+        };
+        if !decorated || theme.cosmic().is_high_contrast {
+            style.background = (p.background.a > 0.).then_some(background);
+            style.border = cosmic::iced::Border {
+                color: if p.background.a == 0. {
+                    Color::TRANSPARENT
+                } else {
+                    color
+                },
+                width,
+                radius: radius.into(),
+            };
+            style.shadow = shadow;
+        }
+        style
+    })
+}
+
 pub fn background(color: Color) -> cosmic::iced::Background {
     crate::materials::background(
         color,
@@ -762,9 +921,18 @@ fn glass_backing(p: Palette) -> f32 {
 }
 
 pub fn surface<'a, M: 'a>(content: cosmic::Element<'a, M>, p: Palette) -> cosmic::Element<'a, M> {
-    // Custom glass supplies the edge on the wallpaper layer; the native card owns its opacity.
+    let highlight = HIGHLIGHT
+        .get()
+        .filter(|_| p.background.a > 0.)
+        .map(|r| (p.accent, radius(r)));
+    // Custom glass supplies the edge on the wallpaper layer. Keep pointer
+    // light on the native card so no additional wallpaper frame is needed.
     if GLASS.get().is_some() {
-        return content;
+        return if highlight.is_some() {
+            crate::materials::sheen(content, false, highlight)
+        } else {
+            content
+        };
     }
     if !ASSIST.get()
         && p.background.a > 0.
@@ -776,15 +944,18 @@ pub fn surface<'a, M: 'a>(content: cosmic::Element<'a, M>, p: Palette) -> cosmic
             radius(glass_radius as u16),
             glass_backing(p),
             MOTION.get(),
+            highlight.is_some(),
         );
     }
-    crate::materials::sheen(
+    crate::materials::painted(
         content,
         p.background.a > 0.
             && MOTION.get()
             && MATERIAL
                 .get()
                 .is_some_and(|f| f.kind == crate::materials::Kind::Liquid),
+        highlight,
+        paint(p),
     )
 }
 

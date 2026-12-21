@@ -1,0 +1,263 @@
+//! A monitor reading or a clock tick belongs to one visible card. All
+//! other messages keep the normal repaint of every window (ADR 0039).
+use super::*;
+
+#[derive(Debug, PartialEq)]
+enum Scope {
+    All,
+    Card(Widget),
+    Quiet,
+}
+
+pub(super) enum Refresh {
+    Monitor {
+        height: f32,
+    },
+    Wake {
+        clock: chrono::DateTime<Local>,
+        calendar: Instant,
+        day: NaiveDate,
+        evening: bool,
+    },
+}
+
+impl Refresh {
+    pub(super) fn before(cards: &Cards, message: &Message) -> Option<Self> {
+        match message {
+            Message::Metrics(_) | Message::Service(_) => Some(Self::Monitor {
+                height: cards.devbox_natural_height(),
+            }),
+            // One timer drives all deadline-based work. A shared wake may
+            // also advance a focus timer, player, or weather-dependent scene.
+            Message::Woke(at, early)
+                if early.is_zero()
+                    && [cards.next_metrics, cards.next_service, cards.next_clock].contains(at)
+                    && cards.tools_wake().is_none()
+                    && !cards.config.rain.weather =>
+            {
+                Some(Self::Wake {
+                    clock: cards.clock_at,
+                    calendar: cards.next_calendar_view,
+                    day: cards.last_today,
+                    evening: cards.config.local_evening,
+                })
+            }
+            _ => None,
+        }
+    }
+
+    pub(super) fn finish(self, cards: &Cards) {
+        use cosmic::iced::platform_specific::shell::redraw_only;
+
+        match self.scope(cards) {
+            Scope::All => {}
+            Scope::Card(widget) => redraw_only(cards.refresh_window(widget)),
+            Scope::Quiet => redraw_only(None),
+        }
+    }
+
+    fn scope(self, cards: &Cards) -> Scope {
+        if !cards.output_known
+            || cards.layout_editor.active
+            || cards.paused_layout.is_some()
+            || cards.motion.active()
+            || cards.peek.is_some()
+            || cards.reading_window.is_some()
+            || cards.sidebar.needs_surface()
+            || cards.menu.is_some()
+        {
+            return Scope::All;
+        }
+        let widget = match self {
+            Self::Monitor { height } if height == cards.devbox_natural_height() => Widget::Devbox,
+            Self::Wake {
+                clock,
+                calendar,
+                day,
+                evening,
+            } if calendar == cards.next_calendar_view
+                && day == cards.last_today
+                && evening == cards.config.local_evening =>
+            {
+                if clock == cards.clock_at {
+                    // The sampler just started. Its result will repaint the
+                    // monitor when there is a new reading to display.
+                    return Scope::Quiet;
+                }
+                if cards.rain.widget_glass() {
+                    return Scope::All;
+                }
+                if cards.config.glance.enabled {
+                    Widget::Glance
+                } else {
+                    Widget::Clock
+                }
+            }
+            _ => return Scope::All,
+        };
+        if cards.sharing.enabled {
+            // Private surfaces are blank. The public bar has its own clock.
+            Scope::Quiet
+        } else {
+            Scope::Card(widget)
+        }
+    }
+}
+
+impl Cards {
+    fn refresh_window(&self, widget: Widget) -> Option<window::Id> {
+        if !self.config.widget_visible(widget) || !self.page_visible(widget) {
+            return None;
+        }
+        // The default right column shares Weather's surface. In a stack
+        // the first available member retains the window across page changes.
+        let owner = if widget == Widget::Devbox && !self.custom_layout() {
+            Widget::Weather
+        } else {
+            self.slot_owner(widget)
+        };
+        Some(self.widget_id(owner))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{config::stacks::WidgetStack, displays::test_support::isolated};
+    use cosmic::Application;
+
+    fn desktop() -> Cards {
+        let mut config = Config {
+            enabled_widgets: vec!["clock".into(), "weather".into(), "devbox".into()],
+            ..Config::default()
+        };
+        config.glance.enabled = false;
+        config.devbox.services = true;
+        let (mut cards, _) = Cards::init(Core::default(), config);
+        cards.screen_size = [1920., 1080.];
+        cards
+    }
+
+    fn stack(selected: Widget) -> WidgetStack {
+        WidgetStack {
+            members: vec![Widget::Weather, Widget::Devbox],
+            selected,
+            position: [0.4, 0.2],
+            size: [394., 320.],
+            follow_music: false,
+        }
+    }
+
+    #[test]
+    fn shared_columns_and_stacks_repaint_the_owner_only_when_visible() {
+        if isolated(
+            "app::repaint::tests::shared_columns_and_stacks_repaint_the_owner_only_when_visible",
+        ) {
+            return;
+        }
+        let mut cards = desktop();
+        let _wire = cards.test_output_ready();
+        let monitor = Widget::Devbox;
+        let column = cards.widget_id(Widget::Weather);
+        assert_eq!(cards.refresh_window(monitor), Some(column));
+        cards
+            .config
+            .widget_positions
+            .insert("devbox".into(), [0.1, 0.4]);
+        assert_eq!(
+            cards.refresh_window(monitor),
+            Some(cards.widget_id(monitor))
+        );
+        cards.config.widget_stacks = vec![stack(monitor)];
+        assert_eq!(cards.refresh_window(monitor), Some(column));
+        cards.config.widget_stacks[0].selected = Widget::Weather;
+        assert_eq!(cards.refresh_window(monitor), None);
+        cards.config.widgets_visible = false;
+        assert_eq!(cards.refresh_window(Widget::Weather), None);
+    }
+
+    #[test]
+    fn hidden_monitor_stops_until_needed_and_resumes_due_readings() {
+        if isolated(
+            "app::repaint::tests::hidden_monitor_stops_until_needed_and_resumes_due_readings",
+        ) {
+            return;
+        }
+        let mut cards = desktop();
+        let _wire = cards.test_output_ready();
+        cards.config.widget_stacks = vec![stack(Widget::Weather)];
+        cards.metrics_fetching = false;
+        cards.service_fetching = false;
+        cards.next_metrics = Instant::now();
+        cards.next_service = cards.next_metrics;
+        cards.next_clock = cards.next_metrics + Duration::from_secs(50);
+        assert!(!cards.monitor_demand().readings);
+        assert!(!cards.monitor_demand().services);
+        assert_ne!(cards.next_wake(), Some(cards.next_metrics));
+        let _ = cards.refresh_visible_data();
+        assert!(!cards.metrics_fetching && !cards.service_fetching);
+        cards.reading_window = Some((window::Id::unique(), Widget::Devbox));
+        assert!(cards.monitor_demand().readings && cards.monitor_demand().services);
+        cards.reading_window = None;
+        cards.config.devbox.history.cpu = true;
+        assert!(cards.monitor_demand().readings && !cards.monitor_demand().services);
+        cards.config.widget_stacks[0].selected = Widget::Devbox;
+        cards.sharing.enabled = true;
+        assert!(cards.monitor_demand().readings && !cards.monitor_demand().services);
+        cards.config.devbox.history.cpu = false;
+        assert!(!cards.monitor_demand().readings);
+        cards.sharing.enabled = false;
+        assert_eq!(cards.next_wake(), Some(cards.next_metrics));
+        let _ = cards.refresh_visible_data();
+        assert!(cards.metrics_fetching && cards.service_fetching);
+        let _ = cards.refresh_visible_data();
+        assert_ne!(cards.next_wake(), Some(cards.next_metrics));
+    }
+
+    #[test]
+    fn wake_targets_preserve_shared_deadlines_and_geometry_changes() {
+        if isolated(
+            "app::repaint::tests::wake_targets_preserve_shared_deadlines_and_geometry_changes",
+        ) {
+            return;
+        }
+        let mut cards = desktop();
+        let _wire = cards.test_output_ready();
+        let wake = |cards: &Cards| {
+            Refresh::before(cards, &Message::Woke(cards.next_metrics, Duration::ZERO)).unwrap()
+        };
+        let reading = |cards: &Cards| Refresh::before(cards, &Message::Service(vec![])).unwrap();
+        assert!(
+            Refresh::before(
+                &cards,
+                &Message::Woke(cards.next_clock, Duration::from_secs(60))
+            )
+            .is_none()
+        );
+        assert!(Refresh::before(&cards, &Message::Tick).is_none());
+        assert_eq!(wake(&cards).scope(&cards), Scope::Quiet);
+        assert_eq!(reading(&cards).scope(&cards), Scope::Card(Widget::Devbox));
+        let clock = wake(&cards);
+        cards.clock_at += chrono::Duration::seconds(1);
+        assert_eq!(clock.scope(&cards), Scope::Card(Widget::Clock));
+        cards.config.glance.enabled = true;
+        let glance = wake(&cards);
+        cards.clock_at += chrono::Duration::seconds(1);
+        assert_eq!(glance.scope(&cards), Scope::Card(Widget::Glance));
+        let calendar = wake(&cards);
+        cards.next_calendar_view += Duration::from_secs(60);
+        assert_eq!(calendar.scope(&cards), Scope::All);
+        let day = wake(&cards);
+        cards.last_today = cards.last_today.succ_opt().unwrap();
+        assert_eq!(day.scope(&cards), Scope::All);
+        assert_eq!(Refresh::Monitor { height: -1. }.scope(&cards), Scope::All);
+        cards.sharing.enabled = true;
+        assert_eq!(reading(&cards).scope(&cards), Scope::Quiet);
+        cards.sharing.enabled = false;
+        cards.reading_window = Some((window::Id::unique(), Widget::Devbox));
+        assert_eq!(reading(&cards).scope(&cards), Scope::All);
+        cards.reading_window = None;
+        cards.layout_editor.active = true;
+        assert_eq!(wake(&cards).scope(&cards), Scope::All);
+    }
+}

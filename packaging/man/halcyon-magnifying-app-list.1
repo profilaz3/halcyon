@@ -1,0 +1,28 @@
+.TH HALCYON-MAGNIFYING-APP-LIST 1 "2026-12-21" "Halcyon 0.9.5" "User Commands"
+.SH NAME
+halcyon-magnifying-app-list \- show favorites and running windows in the COSMIC dock
+.SH SYNOPSIS
+.B halcyon-magnifying-app-list
+.SH DESCRIPTION
+The COSMIC panel starts this applet when dock magnification is enabled
+in Halcyon Settings.
+The applet needs a panel host and is not a standalone application.
+.PP
+Move the pointer over a running application to see its windows.
+Select a window to switch to it.
+The chooser can also display previews when the desktop makes them available.
+Applications that report progress can show it on their dock icon.
+.PP
+In Halcyon screen sharing mode, the applet closes its window previews
+and stops requesting thumbnails. Click an application with several
+windows to switch between numbered entries. Window titles within the
+applications themselves remain visible.
+.SH KEYBOARD
+On the standard panel, click the keyboard hint in the chooser to focus it.
+Use the arrow keys to select a window.
+Home and End jump to the first and last windows.
+Page Up and Page Down move between pages.
+Enter activates the selected window.
+Escape closes the chooser.
+.SH SEE ALSO
+.BR halcyon (1)

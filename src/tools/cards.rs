@@ -5,14 +5,16 @@
 mod devices;
 mod folder;
 mod markets;
+mod reveal;
+pub(crate) use reveal::reveal;
+pub(crate) mod personal;
 mod tiles;
 pub use folder::{folder, folder_in};
-pub use markets::{markets, sample_for as sample_markets_for};
 #[cfg(test)]
 pub use markets::sample as sample_markets;
+pub use markets::{markets, sample_for as sample_markets_for};
 pub(crate) mod messages;
 pub(crate) mod recipe;
-pub use tiles::tiles;
 use super::{focus, music, notes};
 use crate::config::{Config, Palette};
 use crate::drawer::Widget;
@@ -25,14 +27,16 @@ use cosmic::widget::image::Handle;
 use cosmic::widget::{column, container, icon, row, text, text_editor};
 pub(crate) use devices::{SOURCES as DEVICE_SOURCES, charging_icon};
 pub use devices::{devices, sample as sample_devices};
+#[cfg(test)]
+pub(crate) use devices::{fitted as devices_fitted, grid as devices_grid};
 pub use messages::{messages, sample as sample_messages};
 #[cfg(test)]
 pub(crate) use messages::{
     rows_fitting as messages_rows, status as messages_status, when as messages_when,
 };
-#[cfg(test)]
-pub(crate) use devices::{fitted as devices_fitted, grid as devices_grid};
 use std::time::Instant;
+pub use tiles::tiles;
+pub(crate) use tiles::tiles_at;
 
 /// What a card's controls ask for.
 #[derive(Clone, Debug)]
@@ -53,6 +57,7 @@ pub enum Action {
     NoteAction(text_editor::Action),
     /// Show this page of a note split into pages.
     NotePage(usize),
+    TilePage(usize),
     /// Tick or untick the checklist item on this line.
     NoteToggle(usize),
     FocusToggle,
@@ -100,12 +105,39 @@ pub fn size(widget: Widget, config: &Config) -> [f32; 2] {
         Widget::Messages => [320., 260.],
         Widget::Folder => [344., 234.],
         Widget::Tiles => tiles::size(&config.tiles.tiles),
+        Widget::Mixer => [360., 242.],
+        Widget::Storage => [344., 204.],
+        Widget::Github => [362., 246.],
+        Widget::Network => [348., 222.],
+        Widget::Clipboard => [344., 236.],
+        Widget::Countdown => [316., 188.],
+        Widget::Habits => [320., 232.],
+        Widget::Briefing => [324., 208.],
+        Widget::QuickLaunch => [330., 216.],
+        Widget::Scratchpad => [316., 216.],
         Widget::Markets => [
             if !config.markets.show_chart && config.markets.symbols.len() == 1 { 280. } else { 360. },
             config.markets.height_limit().unwrap_or(420.),
         ],
         _ => [280., 160.],
     }
+}
+
+/// Keep symbolic controls legible when a card is light on a dark desktop
+/// or dark on a light desktop, including in disabled previews.
+pub(crate) fn ink_icon<'a, M: 'a>(
+    icon_name: &'static str,
+    size: u16,
+    tone: Color,
+) -> Element<'a, M> {
+    container(icon::from_name(icon_name).size(size).icon())
+        .class(cosmic::theme::Container::custom(move |_| {
+            cosmic::iced::widget::container::Style {
+                icon_color: Some(tone),
+                ..Default::default()
+            }
+        }))
+        .into()
 }
 
 fn font() -> Font {
@@ -115,20 +147,37 @@ fn label<'a, M: 'a>(value: impl Into<String>, size: f32, color: Color) -> Elemen
     text::body(value.into())
         .size(size.max(crate::widget_style::META))
         .line_height(1.25)
-        .font(font())
+        .font(crate::widget_style::label_font(size))
         .class(cosmic::theme::Text::Color(color))
         .into()
 }
 /// One line, cut with an ellipsis.
 fn line<'a, M: 'a>(value: impl Into<String>, size: f32, color: Color) -> Element<'a, M> {
+    single_line(value, size, color, advanced_text::Ellipsize::End)
+}
+
+/// Keep the extension and distinguishing suffix visible. The full name
+/// stays in the text and the button's accessible label.
+pub(crate) fn file_name<'a, M: 'a>(
+    value: impl Into<String>,
+    size: f32,
+    color: Color,
+) -> Element<'a, M> {
+    single_line(value, size, color, advanced_text::Ellipsize::Middle)
+}
+
+fn single_line<'a, M: 'a>(
+    value: impl Into<String>,
+    size: f32,
+    color: Color,
+    ellipsis: fn(advanced_text::EllipsizeHeightLimit) -> advanced_text::Ellipsize,
+) -> Element<'a, M> {
     text::body(value.into())
         .size(size.max(crate::widget_style::META))
         .line_height(1.25)
-        .font(font())
+        .font(crate::widget_style::label_font(size))
         .wrapping(advanced_text::Wrapping::None)
-        .ellipsize(advanced_text::Ellipsize::End(
-            advanced_text::EllipsizeHeightLimit::Lines(1),
-        ))
+        .ellipsize(ellipsis(advanced_text::EllipsizeHeightLimit::Lines(1)))
         .class(cosmic::theme::Text::Color(color))
         .into()
 }
@@ -168,22 +217,30 @@ fn frame_with_light<'a, M: 'a>(
     height: f32,
     light: Option<crate::materials::AlbumLight>,
 ) -> Element<'a, M> {
+    frame_inset(content, config, height, light, [PADDING; 2])
+}
+
+fn frame_inset<'a, M: 'a>(
+    content: Element<'a, M>,
+    config: &Config,
+    height: f32,
+    light: Option<crate::materials::AlbumLight>,
+    inset: [u16; 2],
+) -> Element<'a, M> {
     let _style = crate::widget_style::scope(config);
     let p = config.palette();
     let appearance = config.appearance;
-    let edge = crate::widget_style::edge(p);
-    let radius = crate::widget_style::radius(appearance.corner_radius);
-    let background = crate::widget_style::background(p.background);
-    let material_border = crate::widget_style::border(Color {
-        a: f32::from(appearance.border_opacity.min(50)) / 100.,
-        ..p.accent
-    });
+    let class = crate::widget_style::card_class(
+        p,
+        crate::widget_style::radius(appearance.corner_radius),
+        f32::from(appearance.border_opacity.min(50)) / 100.,
+    );
     let content = container(
         column::with_children(vec![content])
             .width(Length::Fill)
             .height(Length::Fill),
     )
-    .padding(PADDING)
+    .padding(inset)
     .width(Length::Fill)
     .height(Length::Fixed(height));
     let card = match light {
@@ -191,25 +248,7 @@ fn frame_with_light<'a, M: 'a>(
             .width(Length::Fill).height(height),
         None => content,
     };
-    let content = card.class(cosmic::theme::Container::custom(move |_| {
-        cosmic::iced::widget::container::Style {
-            text_color: Some(p.foreground),
-            icon_color: Some(p.foreground),
-            background: Some(background),
-            border: Border {
-                color: if p.background.a == 0. {
-                    Color::TRANSPARENT
-                } else {
-                    material_border
-                },
-                width: edge.0,
-                radius: radius.into(),
-            },
-            shadow: edge.1,
-            ..Default::default()
-        }
-    }))
-    .into();
+    let content = card.class(class).into();
     crate::widget_style::surface(content, p)
 }
 
@@ -235,6 +274,38 @@ fn tinted<'a, M: 'a>(
             }
         }))
         .into()
+}
+
+/// Card controls borrow the active palette instead of the shell button
+/// theme. Preserve a visible outline for keyboard navigation.
+fn quiet_button(p: Palette, radius: f32) -> cosmic::theme::Button {
+    choice_button(p, radius, false)
+}
+
+fn choice_button(p: Palette, radius: f32, selected: bool) -> cosmic::theme::Button {
+    let style = move |alpha, focus| cosmic::widget::button::Style {
+        background: Some(Background::Color(Color {
+            a: if selected { alpha + 0.12 } else { alpha },
+            ..p.accent
+        })),
+        border_radius: radius.into(),
+        border_width: if focus {
+            1.5
+        } else if selected {
+            1.
+        } else {
+            0.
+        },
+        border_color: p.accent,
+        icon_color: Some(p.foreground),
+        ..Default::default()
+    };
+    cosmic::theme::Button::Custom {
+        active: Box::new(move |focus, _| style(0., focus)),
+        hovered: Box::new(move |focus, _| style(0.10, focus)),
+        pressed: Box::new(move |focus, _| style(0.18, focus)),
+        disabled: Box::new(move |_| style(0., false)),
+    }
 }
 
 fn press<'a, M: Clone + 'a>(
@@ -507,11 +578,12 @@ pub fn music_visualized<'a, M: Clone + 'static>(
     // Reserve a stable column for the title and playback controls. When
     // more than one source is available, switching to one can show Auto.
     // Reserve it up front so the transport stays put during a switch.
-    let inset = f32::from(PADDING) * 2.;
+    let padding = if height < 160. { 14 } else { PADDING };
+    let inset = f32::from(padding) * 2.;
     let details = if players > 1 || view.manually_selected {
-        224.
+        218.
     } else {
-        198.
+        186.
     };
     let sleeve = (height - inset)
         .min(width - inset - 16. - details)
@@ -526,7 +598,7 @@ pub fn music_visualized<'a, M: Clone + 'static>(
     let live_track = matches!((view.feed, view.player), (Some(music::Feed::Players(_)), Some(_)));
     let cover = view.art.filter(|_| last.is_some() || live_track);
     // Keep the wide layout stable while a player's new cover is loading.
-    let wide = sleeve >= 84.
+    let wide = sleeve >= 76.
         && height >= 130.
         && config.music.show_artwork
         && last.is_none()
@@ -583,12 +655,10 @@ pub fn music_visualized<'a, M: Clone + 'static>(
                 press(
                     line(
                         title,
-                        if !wide {
-                            15.
-                        } else if width < 440. {
-                            18.
-                        } else {
+                        if wide && width >= 440. {
                             21.
+                        } else {
+                            crate::widget_style::TITLE
                         },
                         if player.has_track() {
                             p.foreground
@@ -609,7 +679,7 @@ pub fn music_visualized<'a, M: Clone + 'static>(
                     } else {
                         subtitle
                     },
-                    11.,
+                    if width >= 335. { 13. } else { 12. },
                     if view.problem { warning() } else { p.muted },
                 ),
             ])
@@ -621,7 +691,8 @@ pub fn music_visualized<'a, M: Clone + 'static>(
                     Some(handle) => cosmic::widget::image(handle.clone())
                         .width(side).height(side)
                         .content_fit(cosmic::iced::ContentFit::Cover)
-                        .border_radius([9.; 4]).into(),
+                        .border_radius([(side * 0.13).clamp(8., 18.); 4])
+                        .into(),
                     None => container(tinted(
                         icon::from_name(if player.site().is_some() { "video-x-generic-symbolic" }
                             else { "multimedia-audio-player-symbolic" })
@@ -767,7 +838,9 @@ pub fn music_visualized<'a, M: Clone + 'static>(
                     .into(),
                 );
             }
-            let detail = column::with_children(parts).spacing(6).width(Length::Fill);
+            let detail = column::with_children(parts)
+                .spacing(((height - inset - 93.) / 2.).clamp(5., 16.))
+                .width(Length::Fill);
             if wide {
                 row::with_children(vec![
                     sleeve_view(sleeve),
@@ -783,7 +856,7 @@ pub fn music_visualized<'a, M: Clone + 'static>(
     };
     // Idle or not, the card fills its slot, so arranging places what the
     // desktop shows and nothing moves when playback starts.
-    frame_with_light(
+    frame_inset(
         container(content)
             .height(Length::Fill)
             .align_y(Alignment::Center)
@@ -802,6 +875,7 @@ pub fn music_visualized<'a, M: Clone + 'static>(
             },
             crate::widget_style::radius(config.appearance.corner_radius),
         ),
+        [padding; 2],
     )
 }
 
@@ -891,7 +965,7 @@ fn last_played<'a, M: Clone + 'static>(
 /// which, unlike rich text, reports its words to accessibility and tests.
 fn note_paragraph<'a, M: 'a>(value: &str, size: f32, lines: usize, ink: Color) -> Element<'a, M> {
     use cosmic::iced::font::{Style, Weight};
-    let base = font();
+    let base = crate::widget_style::label_font(size);
     let spans = notes::spans(value);
     if spans.iter().all(|(emphasis, _)| *emphasis == notes::Emphasis::Plain) {
         return text::body(notes::shown(value))
@@ -944,7 +1018,7 @@ fn note_lines(value: &str, size: f32, width: f32) -> usize {
         bounds: cosmic::iced::Size::new(width, f32::INFINITY),
         size: size.into(),
         line_height: advanced_text::LineHeight::Relative(1.25),
-        font: font(),
+        font: crate::widget_style::label_font(size),
         align_x: advanced_text::Alignment::Left,
         align_y: cosmic::iced::alignment::Vertical::Top,
         shaping: advanced_text::Shaping::Advanced,
@@ -1138,18 +1212,38 @@ pub(crate) fn designed_notes<'a, M: Clone + 'a>(
             false,
         ));
     }
+    let title_cell = || -> Element<'a, M> {
+        container(card_title(title.to_string(), p))
+            .width(Length::Fill)
+            .into()
+    };
+    let completion = || -> Element<'a, M> {
+        line(
+            format!("{done} of {total} done"),
+            12.,
+            if done == total { p.accent } else { p.muted },
+        )
+    };
+    let mut summary = vec![title_cell()];
+    if total > 0 {
+        summary.push(completion());
+    }
+    if page_count > 1 {
+        summary.push(line(format!("{}/{page_count}", page + 1), 12., p.muted));
+    }
+    let resting = row::with_children(summary)
+        .spacing(8)
+        .height(28.)
+        .align_y(Alignment::Center);
     let header = row::with_children(vec![
-        card_title(title.to_string(), p),
+        title_cell(),
         if total == 0 {
-            container(cosmic::iced::widget::space()).width(0.).into()
+            cosmic::iced::widget::space().width(0.).into()
+        } else if width < 290. && page_count > 1 {
+            line(format!("{done}/{total}"), 12., p.muted)
         } else {
-            label(
-                format!("{done} of {total} done"),
-                crate::widget_style::SECONDARY,
-                p.muted,
-            )
+            completion()
         },
-        fill(),
         row::with_children(paging)
             .spacing(2)
             .align_y(Alignment::Center)
@@ -1175,9 +1269,12 @@ pub(crate) fn designed_notes<'a, M: Clone + 'a>(
             false,
         ),
     ])
-    .spacing(6)
+    .spacing(4)
+    .height(28.)
     .align_y(Alignment::Center);
+    let header = reveal(resting.into(), header.into());
     let mut body: Vec<Element<'a, M>> = Vec::new();
+    let mut body_gap = 6.;
     let mut footer = None;
     let mut overflow = false;
     match view.note {
@@ -1207,17 +1304,25 @@ pub(crate) fn designed_notes<'a, M: Clone + 'a>(
                     .sum()
             });
             let mut space = (height - 104. - extra).max(20.);
+            let rows = lines
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| on_page(*i))
+                .count();
+            if rows > 1 {
+                body_gap = ((space - rows as f32 * 19.) / (rows - 1) as f32).clamp(5., 14.);
+            }
             for (_, entry) in lines
                 .into_iter()
                 .enumerate()
                 .filter(|(index, _)| on_page(*index))
             {
                 let (value, size, inset) = match entry {
-                    notes::Line::Heading(title) => (title, 15., 0.),
-                    notes::Line::Text(value) => (value, 13., 0.),
-                    notes::Line::Bullet(value) => (value, 13., 18.),
-                    notes::Line::Numbered(_, value) => (value, 13., 22.),
-                    notes::Line::Task { text, .. } => (text, 13., 26.),
+                    notes::Line::Heading(title) => (title, crate::widget_style::TITLE, 0.),
+                    notes::Line::Text(value) => (value, 14., 0.),
+                    notes::Line::Bullet(value) => (value, 14., 18.),
+                    notes::Line::Numbered(_, value) => (value, 14., 22.),
+                    notes::Line::Task { text, .. } => (text, 14., 26.),
                     notes::Line::Blank => ("", 13., 0.),
                 };
                 let available = (space / (size * 1.25)).floor() as usize;
@@ -1262,9 +1367,9 @@ pub(crate) fn designed_notes<'a, M: Clone + 'a>(
                     ),
                 });
                 space -= if matches!(entry, notes::Line::Blank) {
-                    10.
+                    4. + body_gap
                 } else {
-                    count as f32 * size * 1.25 + 6.
+                    count as f32 * size * 1.25 + body_gap
                 };
                 if count < needed {
                     overflow = true;
@@ -1290,7 +1395,7 @@ pub(crate) fn designed_notes<'a, M: Clone + 'a>(
     }
     let mut note = vec![
         column::with_children(body)
-            .spacing(6)
+            .spacing(body_gap)
             .height(Length::Fill)
             .width(Length::Fill)
             .into(),
@@ -1327,7 +1432,7 @@ pub(crate) fn designed_notes<'a, M: Clone + 'a>(
     } else if let Some(footer) = footer {
         note.push(label(footer, crate::widget_style::SECONDARY, p.muted));
     }
-    let mut header = Some(header.into());
+    let mut header = Some(header);
     let mut note = Some(
         column::with_children(note)
             .spacing(8)
@@ -1339,10 +1444,13 @@ pub(crate) fn designed_notes<'a, M: Clone + 'a>(
         Some(r) => r
             .parts
             .iter()
-            .map(|part| match part {
-                Part::NoteHeader => header.take(),
-                Part::Note => note.take(),
-                other => Some(recipe::spare(*other, r, p)),
+            .map(|part| {
+                let child = match part {
+                    Part::NoteHeader => header.take(),
+                    Part::Note => note.take(),
+                    other => Some(recipe::spare(*other, r, p)),
+                };
+                child.map(|c| recipe::preview_part(on.is_none(), *part, c))
             })
             .collect(),
     };
@@ -1400,7 +1508,7 @@ pub fn focus<'a, M: Clone + 'static>(
         );
     }
     let prefs = &config.focus;
-    let [_, height] = dimensions.unwrap_or_else(|| size(Widget::Focus, config));
+    let [width, height] = dimensions.unwrap_or_else(|| size(Widget::Focus, config));
     let act = |action: Action| on.map(|on| on(action));
     let rounds = session.rounds_today(today);
     let every = u32::from(prefs.long_break_every);
@@ -1430,6 +1538,17 @@ pub fn focus<'a, M: Clone + 'static>(
     }
     let remaining = session.remaining(now_ms, prefs);
     let next = session.next_phase(prefs, today);
+    let progress = session.progress(now_ms, prefs);
+    let clock = focus::clock(remaining);
+    let diameter = (height - 111.).min(width - 48.).min(258.);
+    let circular = diameter >= 127. && !matches!(session.status, focus::Status::Done);
+    let type_size = if circular {
+        (diameter / (clock.chars().count() as f32 * 0.84)).min(72.)
+    } else {
+        (height - 111.)
+            .clamp(36., 68.)
+            .min((width - 44.) / (clock.chars().count() as f32 * 0.62))
+    };
     let (time, detail): (Element<'a, M>, Option<String>) = match session.status {
         focus::Status::Done => (
             light(
@@ -1447,8 +1566,8 @@ pub fn focus<'a, M: Clone + 'static>(
                 next.title().to_lowercase()
             )),
         ),
-        focus::Status::Paused { .. } => (light(focus::clock(remaining), 44., p.muted), None),
-        _ => (light(focus::clock(remaining), 44., p.foreground), None),
+        focus::Status::Paused { .. } => (light(clock, type_size, p.muted), None),
+        _ => (light(clock, type_size, p.foreground), None),
     };
     let mut middle = vec![time];
     if let Some(detail) = detail {
@@ -1519,26 +1638,56 @@ pub fn focus<'a, M: Clone + 'static>(
             false,
         ));
     }
-    frame(
-        column::with_children(vec![
-            row::with_children(header)
-                .spacing(8)
-                .align_y(Alignment::Center)
+    let mut body = vec![
+        row::with_children(header)
+            .spacing(8)
+            .align_y(Alignment::Center)
+            .into(),
+    ];
+    let middle = column::with_children(middle).spacing(2);
+    if circular {
+        let ring = devices::Ring {
+            size: diameter,
+            stroke: (diameter * 0.038).clamp(5., 9.),
+            fraction: 1. - progress,
+            color: phase_color,
+            track: mix(phase_color, p.background, 0.16),
+        };
+        let timer = cosmic::iced::widget::stack(vec![
+            ring.into(),
+            container(middle)
+                .center_x(diameter)
+                .center_y(diameter)
                 .into(),
-            container(column::with_children(middle).spacing(2))
+        ])
+        .width(diameter)
+        .height(diameter);
+        body.push(
+            container(timer)
+                .center_x(Length::Fill)
+                .center_y(Length::Fill)
+                .into(),
+        );
+    } else {
+        body.push(
+            container(middle)
                 .height(Length::Fill)
                 .align_y(Alignment::Center)
                 .into(),
-            track(session.progress(now_ms, prefs), phase_color, p),
-            row::with_children(controls)
-                .spacing(4)
-                .align_y(Alignment::Center)
-                .into(),
-        ])
-        // Tighter gaps keep the countdown clear of the title-sized header.
-        .spacing(8)
-        .height(Length::Fill)
-        .into(),
+        );
+        body.push(track(progress, phase_color, p));
+    }
+    body.push(
+        row::with_children(controls)
+            .spacing(4)
+            .align_y(Alignment::Center)
+            .into(),
+    );
+    frame(
+        column::with_children(body)
+            .spacing(if height < 176. { 6 } else { 8 })
+            .height(Length::Fill)
+            .into(),
         config,
         height,
     )
@@ -1596,13 +1745,16 @@ mod tests {
         let player = recipe::sample_player(now);
         let art = recipe::sample_art();
         for (width, players, manual, expected) in [
-            (320., 1, false, 44.),
-            (334., 1, false, 84.),
-            (342., 1, false, 92.),
+            (312., 1, false, 44.),
+            (314., 1, false, 76.),
+            (320., 1, false, 82.),
+            (334., 1, false, 96.),
+            (342., 1, false, 104.),
             (342., 2, false, 44.),
             (342., 2, true, 44.),
-            (360., 2, false, 84.),
-            (360., 2, true, 84.),
+            (346., 2, true, 76.),
+            (360., 2, false, 90.),
+            (360., 2, true, 90.),
             (408., 1, false, 136.),
             (440., 2, true, 136.),
         ] {
@@ -1630,7 +1782,10 @@ mod tests {
             for id in ["music-previous", "music-next", "music-progress"] {
                 let b = native.bounds(card(), id);
                 assert!(
-                    b.x >= 0. && b.x + b.width <= width && b.y + b.height <= 172.,
+                    b.x >= 0.
+                        && b.x + b.width <= width
+                        && b.y + b.height <= 172.
+                        && b.width >= if id == "music-progress" { 72. } else { 22. },
                     "{b:?}"
                 );
                 if expected > 44. {

@@ -8,7 +8,8 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 static NEXT: AtomicU64 = AtomicU64::new(1);
-const ROOTS: [&str; 10] = [
+const ROOTS: [&str; 11] = [
+    "widget_stacks",
     "clock",
     "moments",
     "widget_font",
@@ -179,6 +180,7 @@ impl Apply {
             actions::guarded(Some(&self.baseline), || {
                 Config::edit_layout_context_at(
                     &path,
+                    None,
                     &p.contexts,
                     &p.positions,
                     &p.saved_positions,
@@ -194,6 +196,7 @@ impl Apply {
                         columns: p.saved_columns,
                     },
                     |raw| {
+                        crate::config::stacks::patch(raw, &p.saved_stacks, &p.stacks)?;
                         for (pointer, value) in self.styles {
                             widget::put(raw, &pointer, Some(value))?;
                         }
@@ -473,6 +476,7 @@ impl Settings {
         // Validate the whole record in a temporary editor before replacing any
         // recoverable placement already held by this window.
         let mut placement = placement::PlacementEditor::new(&self.config);
+        placement.preview_target = saved.display.clone();
         placement.display = saved.display;
         placement.update_displays(&self.config, &self.displays);
         placement.restore_session(saved.layout)?;

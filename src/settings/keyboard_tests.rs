@@ -26,7 +26,6 @@ fn child(name: &str) -> bool {
             .join(crate::desktop::motion::SCHEMA),
     )
     .unwrap();
-    std::fs::write(root.join("dconf-profile"), "").unwrap();
     std::fs::write(
         root.join("config.json"),
         r#"{"setup_dismissed":true,"enabled_widgets":["clock","calendar","weather"]}"#,
@@ -41,7 +40,7 @@ fn child(name: &str) -> bool {
         .env("XDG_DATA_HOME", root.join("data"))
         .env("XDG_CACHE_HOME", root.join("cache"))
         .env("XDG_STATE_HOME", root.join("state"))
-        .env("DCONF_PROFILE", root.join("dconf-profile"))
+        .env("GSETTINGS_BACKEND", "memory")
         .output()
         .unwrap();
     std::fs::remove_dir_all(root).unwrap();
@@ -111,6 +110,59 @@ fn tab_to(app: &Settings, native: &mut Native, title: &str) -> Rectangle {
 /// Sends a key with the pointer parked in a corner: keys must work without it.
 fn key_on(app: &Settings, native: &mut Native, event: Event) -> (Vec<Message>, Status) {
     native.event(app.settings_view(), event, Point::new(1., 1.))
+}
+
+#[test]
+fn sharing_restores_the_focused_input_without_exposing_the_editor() {
+    if child("sharing_restores_the_focused_input_without_exposing_the_editor") {
+        return;
+    }
+    use cosmic::iced::mouse;
+    let (mut app, _) = Settings::init(Core::default(), Page::Countdown);
+    let size = Size::new(1280., 840.);
+    let _ = app.update(Message::Resized(size));
+    let mut native = Native::new(size);
+    app.tools.personal.title = Some("Tomorrow".into());
+    app.tools.personal.date =
+        Some((chrono::Local::now().date_naive() + chrono::Days::new(1)).to_string());
+    let at = native
+        .bounds(app.settings_view(), "countdown-title")
+        .center();
+    for event in [
+        mouse::Event::CursorMoved { position: at },
+        mouse::Event::ButtonPressed(mouse::Button::Left),
+        mouse::Event::ButtonReleased(mouse::Button::Left),
+    ] {
+        let _ = native.event(app.settings_view(), Event::Mouse(event), at);
+    }
+    assert!(
+        native
+            .focused(app.settings_view())
+            .is_some_and(|b| b.contains(at))
+    );
+    app.sharing.enabled = true;
+    assert!(
+        native
+            .try_bounds(app.settings_view(), "countdown-title")
+            .is_none()
+    );
+    assert!(native.text_all(app.settings_view(), "Tomorrow").is_empty());
+    app.sharing.enabled = false;
+    assert!(
+        native
+            .focused(app.settings_view())
+            .is_some_and(|b| b.contains(at))
+    );
+    let enter = named(key::Named::Enter, key::Code::Enter);
+    assert!(
+        key_on(&app, &mut native, enter)
+            .0
+            .iter()
+            .any(|message| matches!(
+                message,
+                Message::Tools(tools::Message::Personal(tools::personal::Edit::SaveEvent))
+            ))
+    );
 }
 
 #[test]
@@ -225,6 +277,58 @@ fn ax02_arrows_step_a_focused_slider() {
         &cosmic::Theme::dark(),
         "ax02-clock-size-focus",
     );
+}
+
+/// A named Settings row may wrap a slider with its own focus handler.
+/// The row should neither consume arrows nor add a second Tab stop.
+#[test]
+fn ax02_click_follows_the_slider_and_hover_never_steals_its_arrows() {
+    use super::view::focus::{control, slider};
+    use cosmic::iced::mouse;
+    let view = || -> cosmic::Element<'static, Message> {
+        let row = |id: &'static str, value| {
+            let level = slider(1u16..=60, value, Message::Notice);
+            cosmic::widget::container(control(Some(id.into()), None, level.into()))
+                .id(cosmic::widget::Id::new(id))
+                .into()
+        };
+        super::view::slider_completion::route_arrows(
+            cosmic::widget::column::with_children(vec![row("one", 10), row("two", 20)])
+                .spacing(10)
+                .padding(10)
+                .into(),
+            false,
+        )
+    };
+    let mut native = Native::new(Size::new(400., 140.));
+    let one = native.bounds(view(), "one").center();
+    let two = native.bounds(view(), "two").center();
+    let up = || named(key::Named::ArrowUp, key::Code::ArrowUp);
+    assert_eq!(native.focus_stops(view()).len(), 2);
+    // With no keyboard focus, Settings keeps the native hover shortcut.
+    assert!(matches!(
+        native.event(view(), up(), one).0.as_slice(),
+        [Message::Notice(11)]
+    ));
+    tab(&mut native, view);
+    assert!(matches!(
+        native.event(view(), up(), two).0.as_slice(),
+        [Message::Notice(11)]
+    ));
+    for (clicked, hover, expected) in [(two, one, 21), (one, two, 11)] {
+        for event in [
+            mouse::Event::ButtonPressed(mouse::Button::Left),
+            mouse::Event::ButtonReleased(mouse::Button::Left),
+        ] {
+            let _ = native.event(view(), Event::Mouse(event), clicked);
+        }
+        assert!(native.focused(view()).is_some_and(|r| r.contains(clicked)));
+        let messages = native.event(view(), up(), hover).0;
+        assert!(
+            matches!(messages.as_slice(), [Message::Notice(v)] if *v == expected),
+            "{messages:?}"
+        );
+    }
 }
 
 /// A slider that saves on release saves when the arrow key comes up.
@@ -433,6 +537,36 @@ fn ax10_escape_closes_one_thing_at_a_time_from_the_inside_out() {
     // An explanation left open on another page isn't on screen to close.
     app.explained = Some((Page::Clock, 1));
     assert_eq!(app.escape_closes(), None);
+}
+
+#[test]
+fn ax10_one_escape_leaves_focused_search_on_both_rails() {
+    if child("ax10_one_escape_leaves_focused_search_on_both_rails") {
+        return;
+    }
+    use crate::settings::tests::native_send;
+    for size in [SIZE, Size::new(1100., 720.)] {
+        let (mut app, _) = Settings::init(Core::default(), Page::Overview);
+        let mut native = Native::new(size);
+        native_send(&mut app, &mut native, Message::Resized(size));
+        native_send(&mut app, &mut native, Message::FocusSearch);
+        native_send(
+            &mut app,
+            &mut native,
+            Message::SearchSettings("folder".into()),
+        );
+        assert_eq!(app.escape_closes(), Some(escape::Closes::Search));
+        let event = named(key::Named::Escape, key::Code::Escape);
+        let (messages, status) = key_on(&app, &mut native, event.clone());
+        assert_eq!(status, Status::Captured);
+        assert!(messages.is_empty());
+        let id = window::Id::unique();
+        assert!(escape::captured_search_key(event.clone(), Status::Ignored, id).is_none());
+        let close = escape::captured_search_key(event, status, id).unwrap();
+        native_send(&mut app, &mut native, close);
+        assert!(app.search_query.is_empty() && !app.search_open);
+        assert_eq!(app.page, Page::Overview);
+    }
 }
 
 #[test]
@@ -839,4 +973,97 @@ fn desktop_content_switches_are_named_and_undoable_from_settings() {
             "{key} should be undoable without enabling the widget"
         );
     }
+}
+
+#[test]
+fn living_theme_switches_support_search_keyboard_clicks_and_undo() {
+    use crate::config::living::Effect;
+    use crate::settings::tests::{native_click, native_reveal, send_settings, settle_settings};
+    if child("living_theme_switches_support_search_keyboard_clicks_and_undo") {
+        return;
+    }
+    let (mut app, initial) = Settings::init(Core::default(), Page::Themes);
+    settle_settings(&mut app, initial);
+    send_settings(&mut app, Message::Page(Page::Themes));
+    send_settings(&mut app, Message::Resized(SIZE));
+    let mut ui = Native::new(SIZE);
+    assert_eq!(
+        navigation::search("Living themes")[0].target(),
+        Page::Themes
+    );
+    for (effect, anchor) in [
+        (Effect::Warmth, "living-warmth"),
+        (Effect::Pointer, "living-pointer"),
+    ] {
+        let label = effect.label();
+        let hit = navigation::search(label)[0];
+        assert_eq!((hit.target(), hit.anchor()), (Page::Themes, anchor));
+        assert!(
+            ui.a11y(app.settings_view())
+                .iter()
+                .any(|(role, title, _)| *role == Role::Switch && title.as_deref() == Some(label))
+        );
+        assert!(!effect.enabled(&Config::load()));
+        let id = format!("{anchor}-switch");
+        assert!(
+            (0..100).any(|_| {
+                tab(&mut ui, || app.settings_view());
+                let switch = ui.bounds(app.settings_view(), &id);
+                ui.focused(app.settings_view())
+                    .is_some_and(|focus| focus.intersects(&switch))
+            }),
+            "Tab must reach {label}"
+        );
+        let (messages, status) = key_on(&app, &mut ui, space());
+        assert_eq!(status, Status::Captured);
+        assert!(
+            matches!(&messages[..], [Message::LivingTheme(e,true)] if *e == effect),
+            "{messages:?}"
+        );
+        for message in messages {
+            send_settings(&mut app, message);
+        }
+        assert!(
+            effect.enabled(&Config::load()),
+            "{label} must survive reload"
+        );
+        send_settings(&mut app, Message::UndoPreferences);
+        assert!(!effect.enabled(&Config::load()), "{label} must be undoable");
+        native_click(&mut app, &mut ui, &id);
+        assert!(effect.enabled(&Config::load()));
+    }
+    assert!(Config::load().appearance.evening_warmth);
+    for (size, theme, label) in [
+        (SIZE, cosmic::Theme::dark(), "compact"),
+        (Size::new(1280., 800.), cosmic::Theme::light(), "wide"),
+        (SIZE, cosmic::Theme::light_hc(), "contrast"),
+    ] {
+        send_settings(&mut app, Message::Resized(size));
+        let mut native = Native::new(size);
+        native_reveal(&app, &mut native, "living-themes");
+        native.capture(
+            app.settings_view(),
+            &theme,
+            &format!("living-controls-{label}"),
+        );
+    }
+    // Unknown motion preferences must not be reported as an explicit request.
+    let mut ui = Native::new(SIZE);
+    app.system_animations = false;
+    app.system_reduce_motion = false;
+    let paused = "Paused while Reduce motion is on.";
+    assert!(
+        !ui.all_text(app.settings_view())
+            .iter()
+            .any(|text| text == paused)
+    );
+    app.system_reduce_motion = true;
+    assert!(
+        ui.all_text(app.settings_view())
+            .iter()
+            .any(|text| text == paused)
+    );
+    native_click(&mut app, &mut ui, "living-pointer-switch");
+    let saved = Config::load();
+    assert!(!saved.appearance.pointer_highlight && saved.appearance.evening_warmth);
 }

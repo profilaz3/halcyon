@@ -112,41 +112,7 @@ impl Settings {
         )
     }
 
-    /// Selection is independent of the desktop's global visibility. Daily overview
-    /// owns its three section toggles; standalone widgets keep their own settings.
-    pub(super) fn widgets_page(&self) -> Element<'_, Message> {
-        let group = |title: &'static str, widgets: &[Widget]| -> Element<'_, Message> {
-            super::group(Some(title), widgets.iter().map(|&widget| self.widget_list_row(widget)).collect())
-        };
-        // With Daily overview on, the trio sits indented under it as its
-        // parts; otherwise they are ordinary rows like every other widget.
-        let trio = [Widget::Clock, Widget::Weather, Widget::Calendar];
-        let daily = if self.config.glance.enabled {
-            cosmic::widget::settings::section::with_column(
-                cosmic::widget::list_column().style(super::surfaces::list()).divider_padding(14),
-            )
-                .title("Daily overview")
-                .add(self.widget_list_row(Widget::Glance))
-                .add(
-                    container(
-                        column::with_children(
-                            trio.into_iter()
-                                .map(|w| self.widget_list_row(w))
-                                .collect::<Vec<_>>(),
-                        )
-                        .spacing(8),
-                    )
-                    .padding([0, 0, 0, 24]),
-                )
-                .into()
-        } else {
-            group("Daily", &[Widget::Glance, Widget::Clock, Widget::Weather, Widget::Calendar])
-        };
-        // One column of widgets: the daily trio, then everything else.
-        let more = container(group("More widgets", &Widget::MORE))
-            .width(Length::Fill)
-            .id("widgets-more")
-            .into();
+    pub(super) fn widget_preferences(&self) -> Element<'_, Message> {
         let controls = super::group(
             None,
             vec![
@@ -183,7 +149,7 @@ impl Settings {
         .id(cosmic::widget::Id::new("widgets-behave"))
         .into();
         let gap = if self.compact_widget_list() { 12 } else { 20 };
-        container(column::with_children(vec![controls, daily, more, look, behave]).spacing(gap))
+        container(column::with_children(vec![controls, look, behave]).spacing(gap))
             .id(cosmic::widget::Id::new("desktop-widgets"))
             .into()
     }
@@ -223,58 +189,6 @@ impl Settings {
                 "widgets-look-styles".into(),
             ),
         ]
-    }
-    fn widget_list_row(&self, widget: Widget) -> Element<'_, Message> {
-        let on = self.config.widget_selected(widget);
-        let status = self.widget_status(widget);
-        let toggle = toggler(on).on_toggle(move |value| Message::Widget(widget, value));
-        // A compact sidebar leaves a narrower list. Keep room for the
-        // title and for recovery actions, with switches aligned at the end.
-        let compact = self.compact_widget_list();
-        let controls_width = if compact { 128. } else { 150. };
-        let id = cosmic::widget::Id::new(format!("widget-toggle-{}", widget.key()));
-        let controls: Element<'_, Message> = if on {
-            row::with_children(vec![
-                container(status.button(widget, self.busy))
-                    .center_x(controls_width - 56.)
-                    .into(),
-                container(focus::control(
-                    Some(format!("Show {}", widget.title())),
-                    Some(on),
-                    toggle.width(Length::Shrink).into(),
-                )).id(id).into(),
-            ]).spacing(8).align_y(Alignment::Center).into()
-        } else {
-            container(focus::control(
-                Some(format!("Show {}", widget.title())),
-                Some(on),
-                toggle.label("Show").width(controls_width).into(),
-            )).id(id).into()
-        };
-        row::with_children(vec![
-            button::custom(
-                row::with_children(vec![
-                    icon::from_name(widget.icon()).size(20).icon().into(),
-                    detail_state(widget.title(), status.text.clone()),
-                    icon::from_name("go-next-symbolic").size(16).icon().into(),
-                ])
-                .spacing(9)
-                .align_y(Alignment::Center),
-            )
-            .id(cosmic::widget::Id::new(format!(
-                "widget-open-{}",
-                widget.key()
-            )))
-            .class(nav_style(false, self.settings_accent()))
-            .padding([4, 0])
-            .width(Length::Fill)
-            .on_press(Message::Page(crate::settings::navigation::widget_page(widget)))
-            .into(),
-            container(slot(controls)).align_right(controls_width).into(),
-        ])
-        .spacing(10)
-        .align_y(Alignment::Center)
-        .into()
     }
 
     pub(super) fn calendar_page(&self) -> Element<'_, Message> {
@@ -1114,6 +1028,13 @@ impl Settings {
                             .into(),
                     ));
                 }
+                if metric == DevboxSection::Power {
+                    details.push(label(
+                        "Shows battery charge, watts and time remaining when available. If the battery is idle or absent, AMD SoC shows chip power on supported machines. Neither reading measures power at the wall.",
+                        12.,
+                        MUTED,
+                    ));
+                }
                 if metric == DevboxSection::Gpu {
                     details.push(label(
                         "Available readings depend on your GPU and driver.",
@@ -1329,6 +1250,8 @@ impl Settings {
                 row::with_children(vec![
                     container(if section == DevboxSection::Services {
                         detail(section.title(), "Apps running quietly in the background")
+                    } else if section == DevboxSection::Power {
+                        detail(section.title(), "Battery flow or AMD chip power in watts")
                     } else if section == DevboxSection::Uptime {
                         detail(section.title(), "How long since the computer started")
                     } else {
@@ -2059,9 +1982,9 @@ impl Settings {
                 "security-medium-symbolic",
                 AppSettingsPage::Privacy,
                 if self.usage_enabled {
-                    "Usage reporting on".into()
+                    "Screen sharing mode · Usage reporting on".into()
                 } else {
-                    "Usage reporting off".into()
+                    "Screen sharing mode · Usage reporting off".into()
                 },
             ))
             .add(entry(
@@ -2069,15 +1992,13 @@ impl Settings {
                 AppSettingsPage::Help,
                 "Check your setup or report a problem".into(),
             ));
-        column::with_children(vec![
-            split(
-                heading(Page::General.nav_title(), ""),
-                pill(concat!("Halcyon ", env!("CARGO_PKG_VERSION")), accent),
-            ),
-            halcyon.into(),
-        ])
-        .spacing(16)
-        .into()
+        let mut sections = vec![split(
+            heading(Page::General.nav_title(), ""),
+            pill(concat!("Halcyon ", env!("CARGO_PKG_VERSION")), accent),
+        )];
+        sections.extend(self.updated_card());
+        sections.push(halcyon.into());
+        column::with_children(sections).spacing(16).into()
     }
 
     pub(super) fn general_page(&self) -> Element<'_, Message> {

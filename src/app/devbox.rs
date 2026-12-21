@@ -3,6 +3,7 @@ use super::*;
 use crate::config::{DevboxPreferences, DevboxSection};
 use cosmic::iced::Size;
 use cosmic::iced::advanced::text::{self as advanced_text, Paragraph};
+pub(super) mod marks;
 
 // Primary readings share header and indicator slots, including optional swap.
 const HEADER_HEIGHT: f32 = 16.;
@@ -67,14 +68,28 @@ pub(super) fn view<'a>(
         }
     };
     let mut rows = Vec::new();
-    let sections = preferences.ordered_sections();
+    let mut sections = preferences.ordered_sections();
+    sections.retain(|section| section.enabled(preferences));
     let mut available = height - 36. - TITLE_HEIGHT;
     let row_height = HEADER_HEIGHT + LINE_GAP + indicator_height + SECTION_GAP;
     let mut hidden = 0;
-    for section in sections
-        .into_iter()
-        .filter(|section| section.enabled(preferences))
+    let finish = crate::widget_style::finish();
+    let mut extra = (height - natural_height(config, m.gpus.len())).max(0.);
+    if let Some(finish) = finish
+        && finish.family == crate::desktop_theme::Family::Orbit
     {
+        let capacity = ((available + 0.5) / (2. * row_height)) as usize;
+        let gauges = marks::orbit_gauges(&sections, preferences, m, capacity);
+        let pairs = gauges.len();
+        let bonus = extra.min(pairs as f32 * marks::ROW_GROWTH);
+        for (i, pair) in gauges.into_iter().enumerate() {
+            rows.push(marks::orbit_row(pair, i, finish, p, bonus / pairs as f32));
+        }
+        sections.drain(..2 * pairs);
+        available -= 2. * pairs as f32 * row_height + bonus;
+        extra -= bonus;
+    }
+    for section in sections {
         let cost = row_height
             * if section == DevboxSection::Gpu {
                 m.gpus.len().max(1) as f32
@@ -152,7 +167,7 @@ pub(super) fn view<'a>(
                 metric_section(
                     spread(
                         metric_name(section, "Disk", p),
-                        metric_text(summary, 12., p.foreground),
+                        metric_text(summary, 13., p.foreground),
                     ),
                     indicator(section, bar_indicator),
                 )
@@ -202,33 +217,19 @@ pub(super) fn view<'a>(
                         .enumerate()
                         .map(|(index, gpu)| {
                             let title = gpu_title(index, m.gpus.len());
+                            let utilization = gpu.utilization.filter(|_| !gpu.asleep);
                             let usage = if gpu.asleep {
                                 "Sleeping".into()
                             } else {
-                                gpu.utilization
+                                utilization
                                     .map(|load| format!("{load:.0}%"))
                                     .unwrap_or_else(|| "No reading".into())
                             };
-                            let memory = (!gpu.asleep)
-                                .then(|| {
-                                    gpu.memory.map(|(used, total)| {
-                                        format!(
-                                            "{:.1} / {:.0} GB",
-                                            used as f64 / 1_073_741_824.,
-                                            total as f64 / 1_073_741_824.
-                                        )
-                                    })
-                                })
-                                .flatten();
-                            let detail =
-                                [memory, gpu.temperature.map(|value| format!("{value:.0}°C"))]
-                                    .into_iter()
-                                    .flatten()
-                                    .collect::<Vec<_>>();
+                            let detail = gpu_detail(gpu);
                             let indicator = if MetricHistories::enabled(preferences, section) {
                                 histories.view(section, Some(&gpu.id), p)
                             } else {
-                                gpu.utilization
+                                utilization
                                     .map(|load| bar(&[(load / 100., p.accent)], p))
                                     .unwrap_or_else(|| neutral_rule(p))
                             };
@@ -237,7 +238,7 @@ pub(super) fn view<'a>(
                                     metric_name(section, title, p),
                                     reading(
                                         usage,
-                                        (!detail.is_empty()).then(|| detail.join(" · ")),
+                                        (!detail.is_empty()).then_some(detail),
                                         p.foreground,
                                         p,
                                     ),
@@ -248,6 +249,20 @@ pub(super) fn view<'a>(
                         .collect();
                     column::with_children(devices).spacing(SECTION_GAP).into()
                 }
+            }
+            DevboxSection::Power => {
+                let (detail, main) = match m.power {
+                    Some(power) => (power.detail(), power.summary()),
+                    None if m.measured => (None, "No power reading".into()),
+                    None => (None, MEASURING.into()),
+                };
+                metric_section(
+                    spread(
+                        metric_name(section, "Power", p),
+                        reading(main, detail, p.foreground, p),
+                    ),
+                    neutral_rule(p),
+                )
             }
             DevboxSection::Uptime => metric_section(
                 spread(
@@ -324,6 +339,18 @@ pub(super) fn view<'a>(
         .align_y(Alignment::Center)
         .into(),
     );
+    if extra > 0. && rows.len() > 1 {
+        let gap = SECTION_GAP + (extra / (rows.len() - 1) as f32).min(19.);
+        return card_frame(
+            column::with_children(rows)
+                .spacing(gap)
+                .width(Length::Fill)
+                .into(),
+            p,
+            config.appearance,
+            height.into(),
+        );
+    }
     card(rows, p, config.appearance, Widget::Devbox, height)
 }
 
@@ -341,7 +368,7 @@ fn reading<'a>(
     if let Some(detail) = detail {
         values.push(metric_text(detail, 11., p.muted));
     }
-    values.push(metric_text(main, 12., color));
+    values.push(metric_text(main, 13., color));
     row::with_children(values)
         .spacing(8)
         .align_y(Alignment::Center)
@@ -453,6 +480,43 @@ fn memory_header(
     .into()
 }
 
+fn gpu_detail(gpu: &data::GpuMetrics) -> String {
+    if gpu.asleep {
+        return String::new();
+    }
+    let memory = gpu
+        .memory
+        .filter(|&(_, total)| total > 0)
+        .map(|(used, total)| {
+            // Integrated GPUs can reserve less than a gigabyte. Keep the same
+            // units on both sides and never round a real capacity down to zero.
+            const MIB: u64 = 1 << 20;
+            const GIB: u64 = 1 << 30;
+            if total < MIB {
+                let size = super::widget_details::size_text;
+                format!("{} / {}", size(used), size(total))
+            } else if total < GIB {
+                format!(
+                    "{:.0} / {:.0} MB",
+                    used as f64 / MIB as f64,
+                    total as f64 / MIB as f64
+                )
+            } else {
+                let precision = usize::from(!total.is_multiple_of(GIB));
+                let capacity = total as f64 / GIB as f64;
+                format!(
+                    "{:.1} / {capacity:.precision$} GB",
+                    used as f64 / GIB as f64
+                )
+            }
+        });
+    [memory, gpu.temperature.map(|value| format!("{value:.0}°C"))]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+
 fn gpu_title(index: usize, count: usize) -> String {
     // The model name stays out of the card: the row is about load, not
     // hardware, and long names crowded the readings.
@@ -466,7 +530,7 @@ fn gpu_title(index: usize, count: usize) -> String {
 fn metric_text<'a>(value: impl Into<String>, size: f32, color: Color) -> Element<'a, Message> {
     text::body(value.into())
         .size(size)
-        .line_height(1.25)
+        .line_height(1.2)
         .font(crate::widget_style::font())
         .class(cosmic::theme::Text::Color(color))
         .into()
@@ -483,6 +547,7 @@ fn metric_name<'a>(
         DevboxSection::Disk => include_bytes!("../../assets/devbox/disk.svg"),
         DevboxSection::Network => include_bytes!("../../assets/devbox/network.svg"),
         DevboxSection::Gpu => include_bytes!("../../assets/devbox/gpu.svg"),
+        DevboxSection::Power => include_bytes!("../../assets/devbox/power.svg"),
         DevboxSection::Uptime => include_bytes!("../../assets/devbox/uptime.svg"),
         DevboxSection::Services => include_bytes!("../../assets/devbox/services.svg"),
     };
@@ -494,7 +559,7 @@ fn metric_name<'a>(
                 .size(16)
                 .class(cosmic::theme::Svg::custom(move |_| {
                     cosmic::iced::widget::svg::Style {
-                        color: Some(p.muted),
+                        color: Some(p.accent),
                     }
                 })),
         )
@@ -503,9 +568,9 @@ fn metric_name<'a>(
         .align_x(Alignment::Center)
         .align_y(Alignment::Center)
         .into(),
-        metric_text(title, 12., p.muted),
+        metric_text(title, 13., p.foreground),
     ])
-    .spacing(6)
+    .spacing(8)
     .align_y(Alignment::Center)
     .into()
 }
@@ -579,6 +644,59 @@ mod tests {
     fn gpu_labels_name_the_device_without_its_model() {
         assert_eq!(gpu_title(0, 1), "GPU");
         assert_eq!(gpu_title(1, 2), "GPU 2");
+    }
+
+    #[test]
+    fn gpu_memory_uses_the_capacity_unit_and_hides_stale_samples() {
+        let mut gpu = data::GpuMetrics {
+            memory: Some((384 << 20, 512 << 20)),
+            ..Default::default()
+        };
+        assert_eq!(gpu_detail(&gpu), "384 / 512 MB");
+        gpu.memory = Some((1 << 30, 4 << 30));
+        assert_eq!(gpu_detail(&gpu), "1.0 / 4 GB");
+        gpu.memory = Some((1 << 30, 3 << 29));
+        assert_eq!(gpu_detail(&gpu), "1.0 / 1.5 GB");
+        gpu.temperature = Some(47.);
+        gpu.asleep = true;
+        assert!(gpu_detail(&gpu).is_empty());
+    }
+
+    #[test]
+    fn power_shows_flow_on_the_card_and_only_samples_when_requested() {
+        let mut config = Config::default();
+        assert!(!config.devbox_sampling().power);
+        config.devbox.power = true;
+        let height = natural_height(&config, 1);
+        let mut native = crate::native_test::Native::new(Size::new(360., height));
+        let card = || crate::app::settings_devbox_preview_at(&config, height);
+        native.capture(card(), &cosmic::Theme::dark(), "power-monitor");
+        let words = native.all_text(card());
+        assert!(words.iter().any(|w| w == "Power"));
+        assert!(words.iter().any(|w| w.contains("12.6 W")));
+        assert!(words.iter().any(|w| w.contains("3h 42m left")));
+    }
+
+    #[test]
+    fn devbox_default_keeps_utilization_bars_together_even_in_a_short_card() {
+        let config = Config::default();
+        let full = natural_height(&config, 1);
+        let labels = [
+            "CPU", "Memory", "Disk", "GPU", "Network", "Uptime", "Services",
+        ];
+        let readings = |height| {
+            let mut native = crate::native_test::Native::new(Size::new(360., height));
+            let card = || crate::app::settings_devbox_preview_at(&config, height);
+            native.capture(card(), &cosmic::Theme::dark(), &format!("monitor-{height}"));
+            native
+                .all_text(card())
+                .into_iter()
+                .filter(|label| labels.contains(&label.as_str()))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(readings(full), labels[..6]);
+        let four_rows = full - 2. * (HEADER_HEIGHT + LINE_GAP + INDICATOR_HEIGHT + SECTION_GAP);
+        assert_eq!(readings(four_rows), labels[..4]);
     }
 
     #[test]

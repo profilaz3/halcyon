@@ -5,6 +5,8 @@ use crate::layout_state::Presence;
 
 pub(super) struct Status {
     pub text: String,
+    stacked: bool,
+    ready: bool,
     action: Option<(&'static str, &'static str, Message)>,
 }
 
@@ -12,12 +14,22 @@ impl Status {
     fn new(text: impl Into<String>) -> Self {
         Self {
             text: text.into(),
+            stacked: false,
+            ready: false,
             action: None,
         }
     }
     fn action(mut self, id: &'static str, label: &'static str, message: Message) -> Self {
         self.action = Some((id, label, message));
         self
+    }
+    pub(super) fn show_in_library(&self, multiple_displays: bool) -> bool {
+        match &self.action {
+            Some(("show-all-for", _, _)) => false,
+            Some(("locate" | "arrange-here", _, _)) => multiple_displays || self.stacked,
+            Some(_) => true,
+            None => !self.text.is_empty() && !self.ready,
+        }
     }
     pub fn button(&self, widget: Widget, busy: bool) -> Element<'static, Message> {
         let Some((id, verb, message)) = &self.action else {
@@ -36,16 +48,12 @@ impl Status {
 
 impl Settings {
     pub(super) fn widget_readiness(&self, widget: Widget) -> &'static str {
-        match widget {
-            Widget::Notes if self.tools.unsaved() => "Unsaved note",
-            Widget::Calendar if !self.calendar.connection.connected() => "Connect your calendar",
-            Widget::Weather if self.config.location.is_none() => "Choose a city",
-            Widget::Projects if self.config.project_roots.is_empty() => "Choose project folders",
-            Widget::Folder if self.config.folder.path.is_none() => "Choose a folder",
-            Widget::Markets if self.config.markets.symbols.is_empty() => "Add a symbol",
-            Widget::Tiles if self.config.tiles.tiles.is_empty() => "Add a data source",
-            _ => "",
+        use crate::settings::wizard::follow_up::Task;
+        if widget == Widget::Notes && self.tools.unsaved() {
+            return "Unsaved note";
         }
+        Task::missing(widget, &self.config, self.calendar.connection.connected())
+            .map_or("", Task::title)
     }
 
     pub(super) fn widget_status(&self, widget: Widget) -> Status {
@@ -95,7 +103,10 @@ impl Settings {
             // Overview already has one action for the common service.
             // Individual editors still need a way to start it directly.
             if self.page == Page::Overview {
-                return Status::new("Ready to show");
+                return Status {
+                    ready: true,
+                    ..Status::new("Ready to show")
+                };
             }
             return Status::new("Widgets stopped").action(
                 "start",
@@ -172,6 +183,9 @@ impl Settings {
             }
             _ => {}
         }
+        // The library already shows the numbered display map. Leave the
+        // full model and status on the widget page, where they have room.
+        let in_library = self.page == Page::Overview;
         let screen = output
             .map(|out| {
                 if self.displays.outputs().len() > 1 {
@@ -182,7 +196,11 @@ impl Settings {
                         .position(|o| o.handle == out.handle)
                         .unwrap_or_default()
                         + 1;
-                    format!("Display {number} · {}", out.display_name())
+                    if in_library {
+                        format!("Display {number}")
+                    } else {
+                        format!("Display {number} · {}", out.display_name())
+                    }
                 } else {
                     out.display_name()
                 }
@@ -204,17 +222,39 @@ impl Settings {
         } else {
             "Enabled"
         };
-        let text = match screen {
-            Some(name) => format!("{title} on {name}"),
-            None => title.to_owned(),
+        let group = c.widget_stacks.iter().find(|s| s.members.contains(&host))
+            .and_then(|stack| {
+                let pages = stack.pages_in(snapshot, |w| c.widget_visible(w));
+                let index = pages.iter().position(|w| *w == host)?;
+                (pages.len() >= 2).then_some((index + 1, pages.len()))
+            });
+        let title = match group {
+            Some((page, total)) if setup.is_empty() => format!("Stack · {page} of {total}"),
+            _ => title.to_owned(),
         };
-        let state = Status::new(text);
+        let text = match screen {
+            Some(name)
+                if in_library
+                    && group.is_none()
+                    && setup.is_empty()
+                    && presence == Some(Presence::Shown) =>
+            {
+                name
+            }
+            Some(name) => format!("{title} on {name}"),
+            None => title,
+        };
+        let state = Status {
+            stacked: group.is_some(),
+            ..Status::new(text)
+        };
         if presence == Some(Presence::DisplayUnavailable) || self.canvas_visible() {
             state
         } else if desktop_command_path().is_none() {
             state.action("arrange-here", "Arrange", Message::EditWidgetLayout(host))
         } else {
-            state.action("locate", "Locate", Message::LocateWidget(widget))
+            let action = if group.is_some() { "Locate stack" } else { "Locate" };
+            state.action("locate", action, Message::LocateWidget(widget))
         }
     }
 }

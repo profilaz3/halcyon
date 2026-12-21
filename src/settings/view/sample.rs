@@ -1,9 +1,11 @@
 //! Fits the actual card renderer into a compact, non-interactive sample.
 //! Live Music/Notes/Focus controls never pass through this widget.
 use super::*;
+mod parts;
 use cosmic::iced::advanced::Renderer as _;
 use cosmic::iced::advanced::{Layout, Widget, layout, renderer, widget::Tree};
 use cosmic::iced::{Rectangle, Size, Transformation, mouse};
+pub(super) use parts::builder;
 
 /// Desktop miniatures and the finish editor use the same offline sample cards.
 /// Keep examples independent of the running player, messages, folders,
@@ -32,7 +34,7 @@ pub(super) fn example_tool(
                     last: None,
                 },
                 config,
-                None,
+                Some(|_| Message::Preview),
                 size,
             )
         }
@@ -44,7 +46,14 @@ pub(super) fn example_tool(
             cards::folder(&listing, &preview, viewport, |_| None, None)
         }
         Card::Devices => cards::devices(&cards::sample_devices(), config, None, size),
-        Card::Focus => cards::focus(&Default::default(), config, 0, "", None, size),
+        Card::Focus => cards::focus(
+            &Default::default(),
+            config,
+            0,
+            "",
+            Some(|_| Message::Preview),
+            size,
+        ),
         Card::Messages => cards::messages(&crate::messages::sample(), config, None, size),
         Card::Notes => {
             static NOTE: OnceLock<crate::tools::notes::Note> = OnceLock::new();
@@ -63,7 +72,7 @@ pub(super) fn example_tool(
                     page: 0,
                 },
                 config,
-                None,
+                Some(|_| Message::Preview),
                 size,
             )
         }
@@ -76,15 +85,41 @@ pub(super) fn example_tool(
         Card::Markets => {
             static EXAMPLE: OnceLock<crate::markets::State> = OnceLock::new();
             let quotes = EXAMPLE.get_or_init(|| cards::sample_markets_for(&Default::default()));
-            cards::markets(quotes, config, None, size)
+            // The row count also determines height and spacing. Use the
+            // example watchlist for the geometry as well as its contents.
+            let mut preview = config.clone();
+            preview.markets = crate::markets::Preferences {
+                show_chart: config.markets.show_chart,
+                show_date: config.markets.show_date,
+                show_details: config.markets.show_details,
+                show_change: config.markets.show_change,
+                chart_range: config.markets.chart_range,
+                ..Default::default()
+            };
+            cards::markets(quotes, &preview, Some(|_| Message::Preview), size)
         }
-        Card::Projects => crate::app::settings_projects_preview(config).map(|_| Message::Preview),
+        Card::Mixer
+        | Card::Storage
+        | Card::Github
+        | Card::Network
+        | Card::Clipboard
+        | Card::Countdown
+        | Card::Habits
+        | Card::Briefing
+        | Card::QuickLaunch
+        | Card::Scratchpad => {
+            cards::personal::sample(widget, config, viewport).map(|_| Message::Preview)
+        }
+        Card::Projects => {
+            crate::app::settings_projects_preview_at(config, viewport).map(|_| Message::Preview)
+        }
         Card::Glance | Card::Clock | Card::Weather | Card::Calendar | Card::Devbox => return None,
     })
 }
 
 pub(super) fn fit<'a>(child: Element<'a, Message>, height: f32) -> Element<'a, Message> {
     Element::new(Sample {
+        tree: Tree::new(&child),
         child,
         height,
         source: None,
@@ -98,6 +133,7 @@ pub(super) fn fit_sized<'a>(
     height: f32,
 ) -> Element<'a, Message> {
     Element::new(Sample {
+        tree: Tree::new(&child),
         child,
         height,
         source: Some(Size::new(source[0], source[1])),
@@ -213,6 +249,7 @@ pub(super) fn thumbnail<'a>(
     target: [f32; 2],
 ) -> Element<'a, Message> {
     container(Element::new(Sample {
+        tree: Tree::new(&child),
         child,
         height: target[1],
         source: Some(Size::new(source[0], source[1])),
@@ -223,29 +260,27 @@ pub(super) fn thumbnail<'a>(
 }
 
 struct Sample<'a> {
+    // Multiple non-interactive previews can contain the same named native
+    // controls. Keep them outside Iced's window-wide transfer of named state.
+    // A thumbnail cannot own focus or share a button with a different card.
+    tree: Tree,
     child: Element<'a, Message>,
     height: f32,
     source: Option<Size>,
 }
 
 impl Widget<Message, cosmic::Theme, cosmic::Renderer> for Sample<'_> {
-    fn children(&self) -> Vec<Tree> {
-        vec![Tree::new(&self.child)]
-    }
-    fn diff(&mut self, tree: &mut Tree) {
-        tree.diff_children(std::slice::from_mut(&mut self.child));
-    }
     fn size(&self) -> Size<Length> {
         Size::new(Length::Shrink, Length::Shrink)
     }
     fn layout(
         &mut self,
-        tree: &mut Tree,
+        _: &mut Tree,
         renderer: &cosmic::Renderer,
         limits: &layout::Limits,
     ) -> layout::Node {
         let child = self.child.as_widget_mut().layout(
-            &mut tree.children[0],
+            &mut self.tree,
             renderer,
             &self.source.map_or_else(
                 || layout::Limits::new(Size::new(360., 0.), Size::new(360., 2000.)),
@@ -265,7 +300,7 @@ impl Widget<Message, cosmic::Theme, cosmic::Renderer> for Sample<'_> {
     }
     fn draw(
         &self,
-        tree: &Tree,
+        _: &Tree,
         renderer: &mut cosmic::Renderer,
         theme: &cosmic::Theme,
         style: &renderer::Style,
@@ -309,7 +344,7 @@ impl Widget<Message, cosmic::Theme, cosmic::Renderer> for Sample<'_> {
             renderer.with_layer(clip, |renderer| {
                 renderer.with_transformation(transform, |renderer| {
                     self.child.as_widget().draw(
-                        &tree.children[0],
+                        &self.tree,
                         renderer,
                         theme,
                         style,

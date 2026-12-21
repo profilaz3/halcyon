@@ -11,23 +11,25 @@
     <p>Choose a starter look in a short first-run setup, then make it your own.</p>
     <ul>
       <li>Desktop setups with wallpaper, colors, widget layout and optional Islands compositions.</li>
-      <li>Clock, date, weather, system monitor, calendar, projects, music, notes
-      and focus timer widgets with adjustable placement and sizing.</li>
-      <li>Widget styles range from soft cards and frosted glass to outlines,
-      paper and terminal, with a matching dock and panel.</li>
+      <li>See your schedule and weather in Daily Briefing, open favorites with
+      Quick Launch and collect temporary notes and pictures in Scratchpad.</li>
+      <li>Customize widgets, the dock and panel on a preview of your wallpaper.</li>
+      <li>Use screen sharing mode to hide private Halcyon content during a presentation.</li>
       <li>Review included parts before applying a setup, and undo eligible changes
       without overwriting unrelated edits.</li>
       <li>Fresh packages enable signed system updates; existing disabled or
       modified update sources are preserved.</li>
     </ul>
-    <p>No account is needed. Share usage data is on by default and can be turned
-    off in setup or App settings. While enabled, Halcyon attempts to send Google a daily
-    activity report with a random installation ID, app version and approximate
-    first country. Country.is supplies the country from the public IP; Halcyon
-    does not store the IP or send widget content. Turning reporting off stops
-    activity and country requests and sends a minimal preference-status update.
-    Failed status delivery can retry for up to seven days; identifiable opted-out
-    records are retained for at most 90 days.</p>
+    <p>No account is needed. Halcyon shares usage data by default. You can turn
+    off “Help improve Halcyon” during setup or under Privacy in App settings.</p>
+    <p>While enabled, Halcyon sends a daily report to its collector on Cloudflare.
+    Reports include a random installation ID, usage and error counts, setup progress,
+    system information and approximate country. Country.is estimates the country
+    from your public IP address. Halcyon discards the address and excludes widget
+    content from reports.</p>
+    <p>Turning sharing off stops activity reports and country lookups. Halcyon
+    sends a minimal preference update and can retry delivery for up to seven days.
+    The collector keeps identifiable opt-out records for at most 90 days.</p>
     <p>Connecting Google Calendar is optional. Weather uses Open-Meteo and sign-in
     tokens stay in your system keyring.</p>
   </description>
@@ -43,6 +45,15 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.9.5" date="2026-12-21">
+      <description><ul>
+        <li>Hide private Halcyon details while presenting. Use Ctrl+Shift+S in Settings to switch the mode on or off.</li>
+        <li>Try Daily Briefing, Quick Launch and Scratchpad on your desktop.</li>
+        <li>Drag files and folders onto the Activity Island and choose Float Shelf to drag them into another app.</li>
+        <li>Preview widget styles against your wallpaper in the visual editor.</li>
+        <li>Keep the Activity Island open as notifications expire and file transfers start.</li>
+      </ul></description>
+    </release>
     <release version="0.9.0" date="2026-12-16">
       <description><ul>
         <li>Browse 14 themes at first launch. Keep your layout or try the widgets and bars shown on the cover.</li>
@@ -196,6 +207,10 @@
   </releases>
   <screenshots>
     <screenshot type="default">
+      <caption>Browse themes or keep your desktop on first launch</caption>
+      <image>https://raw.githubusercontent.com/profilaz3/halcyon/main/docs/screenshots/095/welcome.png</image>
+    </screenshot>
+    <screenshot>
       <caption>Choose a desktop setup and review its included parts</caption>
       <image>https://raw.githubusercontent.com/profilaz3/halcyon/main/docs/screenshots/030/setups.png</image>
     </screenshot>

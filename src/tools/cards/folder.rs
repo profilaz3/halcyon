@@ -1,4 +1,4 @@
-use super::{frame, line};
+use super::{card_title, file_name, frame, ink_icon, line, quiet_button};
 use crate::{
     config::Config,
     folder::{Listing, layout},
@@ -6,7 +6,7 @@ use crate::{
 use cosmic::{
     Element,
     iced::{Alignment, Length},
-    widget::{button, column, container, icon, image, row},
+    widget::{button, column, container, image, row},
 };
 use std::path::Path;
 
@@ -61,16 +61,22 @@ pub fn folder_in<'a, M: Clone + 'static>(
         .map_or_else(|| "Folder".into(), |n| n.to_string_lossy().into_owned());
     let mut head = Vec::new();
     if let Some(back) = back {
-        head.push(
-            button::icon(icon::from_name("go-previous-symbolic"))
-                .id(cosmic::widget::Id::new("folder-back"))
-                .tooltip("Back")
-                .on_press(back)
-                .into(),
-        );
+        head.push(crate::tip::widget_tip(
+            button::custom(
+                container(ink_icon("go-previous-symbolic", 16, palette.foreground))
+                    .center_x(26.)
+                    .center_y(26.),
+            )
+            .class(quiet_button(palette, 8.))
+            .padding(0)
+            .id(cosmic::widget::Id::new("folder-back"))
+            .name("Back")
+            .on_press(back),
+            "Back",
+        ));
     }
     head.push(
-        container(line(title, 17., palette.foreground))
+        container(card_title(title, palette))
             .width(Length::Fill)
             .into(),
     );
@@ -88,23 +94,33 @@ pub fn folder_in<'a, M: Clone + 'static>(
             None => line(format!("{hidden} more"), 12., palette.muted),
         });
     }
-    head.push(
-        button::text(if can_open {
-            "Open folder"
-        } else {
-            "Choose folder"
-        })
-        .on_press_maybe(if can_open {
-            path.and_then(&open)
-        } else {
-            choose
-        })
-        .into(),
-    );
+    let (glyph, name, action) = if can_open {
+        ("folder-open-symbolic", "Open folder", path.and_then(&open))
+    } else {
+        ("folder-new-symbolic", "Choose folder", choose)
+    };
+    let control = button::custom(
+        container(ink_icon(glyph, 17, palette.accent))
+            .center_x(28.)
+            .center_y(28.),
+    )
+    .padding(0)
+    .name(name)
+    .class(quiet_button(palette, 9.))
+    .on_press_maybe(action);
+    head.push(crate::tip::widget_tip(control, name));
     let head = row::with_children(head)
         .spacing(6)
+        .height(28.)
         .align_y(Alignment::Center);
     let mut body = vec![head.into()];
+    let count = listing.entries.len().min(cols * rows).div_ceil(cols).max(1);
+    let available = (size[1] - 64.) / count as f32 - 4.;
+    let cell_h = if cols > 1 {
+        available.clamp(76., 104.)
+    } else {
+        available.clamp(30., 47.)
+    };
     let message = if path.is_none() {
         Some("Choose a folder to see its recent files.")
     } else if !current {
@@ -161,11 +177,15 @@ pub fn folder_in<'a, M: Clone + 'static>(
                         .height(48.)
                         .into()
                 } else {
-                    container(
-                        icon::from_name(glyph)
-                            .size(if cols > 1 { 32 } else { 18 })
-                            .icon(),
-                    )
+                    container(ink_icon(
+                        glyph,
+                        if cols > 1 { 36 } else { 18 },
+                        if entry.directory {
+                            palette.accent
+                        } else {
+                            palette.muted
+                        },
+                    ))
                     .center_x(if cols > 1 {
                         Length::Fill
                     } else {
@@ -175,9 +195,16 @@ pub fn folder_in<'a, M: Clone + 'static>(
                     .align_y(Alignment::Center)
                     .into()
                 };
-                let label = line(name.clone(), 13., palette.foreground);
+                let label = file_name(
+                    name.clone(),
+                    if cols > 1 { 13. } else { 14. },
+                    palette.foreground,
+                );
                 let face: Element<'a, M> = if cols > 1 {
-                    column::with_children(vec![visual, label]).spacing(4).into()
+                    column::with_children(vec![visual, label])
+                        .spacing(4)
+                        .align_x(Alignment::Center)
+                        .into()
                 } else {
                     row::with_children(vec![visual, label])
                         .spacing(8)
@@ -185,11 +212,11 @@ pub fn folder_in<'a, M: Clone + 'static>(
                         .into()
                 };
                 entries.push(
-                    button::custom(face)
+                    button::custom(container(face).center_y(Length::Fill).width(Length::Fill))
                         .class(tile_style(palette, cols > 1))
                         .name(name)
                         .width(Length::FillPortion(1))
-                        .height(if cols > 1 { 80. } else { 32. })
+                        .height(cell_h)
                         .padding([4, 8])
                         .on_press_maybe(if entry.directory {
                             into(&entry.path).or_else(|| open(&entry.path))
@@ -217,25 +244,26 @@ pub fn folder_in<'a, M: Clone + 'static>(
 }
 
 fn tile_style(p: crate::config::Palette, wide: bool) -> cosmic::theme::Button {
-    let style = move |hover: bool| button::Style {
+    let style = move |hover: bool, focused: bool| button::Style {
         background: Some(cosmic::iced::Background::Color(cosmic::iced::Color {
             a: if hover {
                 0.14
             } else if wide {
-                0.055
+                0.045
             } else {
-                0.025
+                0.
             },
             ..if hover { p.accent } else { p.foreground }
         })),
         border_radius: 9.0.into(),
-        icon_color: Some(p.muted),
+        border_color: p.accent,
+        border_width: if focused { 1.5 } else { 0. },
         ..Default::default()
     };
     cosmic::theme::Button::Custom {
-        active: Box::new(move |_, _| style(false)),
-        hovered: Box::new(move |_, _| style(true)),
-        pressed: Box::new(move |_, _| style(true)),
-        disabled: Box::new(move |_| style(false)),
+        active: Box::new(move |focus, _| style(false, focus)),
+        hovered: Box::new(move |focus, _| style(true, focus)),
+        pressed: Box::new(move |focus, _| style(true, focus)),
+        disabled: Box::new(move |_| style(false, false)),
     }
 }

@@ -955,8 +955,7 @@ fn history_f_changes_names_widgets_and_puts_back_older_changes() {
     );
 }
 
-/// The narrow rail shows each entry as an icon over one line of text, with
-/// the Changes count beside its label.
+/// The narrow rail keeps one-line labels even when a preview is waiting.
 #[test]
 fn rail_entries_keep_one_line_labels() {
     let name = "rail_entries_keep_one_line_labels";
@@ -973,10 +972,13 @@ fn rail_entries_keep_one_line_labels() {
     }
     let root = isolated_root();
     let mut app = open_isolated_editor(&root);
-    // Something changed today, so Changes shows its count.
+    // A saved change is history. Only an unfinished preview needs attention.
     let date = app.config.clock.show_date;
     send_settings(&mut app, Message::ClockDate(!date));
     send_settings(&mut app, Message::Support(support::Message::Changed));
+    assert!(app.kept_previews().is_empty());
+    app.setup_kept = true;
+    assert_eq!(app.kept_previews().len(), 1);
     let size = Size::new(820., 600.);
     send_settings(&mut app, Message::Resized(size));
     let mut native = crate::native_test::Native::new(size);
@@ -1001,17 +1003,20 @@ fn rail_entries_keep_one_line_labels() {
     for (theme, mode) in [(cosmic::Theme::light(), "light"), (cosmic::Theme::dark(), "dark")] {
         native.capture(app.settings_view(), &theme, &format!("rail-820-{mode}"));
     }
-    // The count is a badge beside the icon, above the one-line label, so
-    // it never reads as part of the name.
+    // The compact rail uses a dot beside the icon and reserves the full
+    // width of the next line for the label.
     assert!(label.width <= 80., "Changes is too wide: {label:?}");
-    let count = lines(&mut native, "1");
-    assert_eq!(count.len(), 1, "one count on Changes");
-    assert!(count[0].y + count[0].height <= label.y, "{count:?} {label:?}");
-    assert!(count[0].center_x() > changes.center_x(), "beside the icon: {count:?} {changes:?}");
-    assert!(count[0].x + count[0].width <= changes.x + changes.width);
+    assert!(changes.contains(label.center()));
+    for text in ["1", "1 waiting"] {
+        assert!(lines(&mut native, text).iter().all(|b| !changes.contains(b.center())));
+    }
     // The wide sidebar keeps the full name.
     send_settings(&mut app, Message::Resized(Size::new(1280., 800.)));
     let mut native = crate::native_test::Native::new(Size::new(1280., 800.));
+    let changes = native.bounds(app.settings_view(), "nav-changes");
+    let label = native.text_bounds(app.settings_view(), "Changes");
+    let count = native.text_bounds(app.settings_view(), "1 waiting");
+    assert!(changes.contains(count.center()) && label.x + label.width < count.x);
     let settings = native.bounds(app.settings_view(), "nav-general");
     assert!(
         native.text_all(app.settings_view(), "App settings")

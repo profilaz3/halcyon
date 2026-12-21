@@ -49,7 +49,7 @@ impl Probe {
     pub fn measured(&mut self, id: window::Id, size: cosmic::iced::Size) -> bool {
         let axis = usize::from(id == self.ids[1]);
         let length = if axis == 0 { size.width } else { size.height };
-        if !length.is_finite() || length <= 0. {
+        if !crate::layout_state::usable_dimension(length) {
             return false;
         }
         let before = self.size();

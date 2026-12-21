@@ -545,6 +545,7 @@ fn visual_choices_dock_and_panel_stay_under_the_pointer_after_saving() {
     let root = isolated_root();
     let mut app = looks_desktop(&root);
     for size in [
+        Size::new(640., 480.),
         Size::new(854., 480.),
         Size::new(820., 600.),
         Size::new(1280., 800.),

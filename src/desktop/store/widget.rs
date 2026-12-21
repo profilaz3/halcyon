@@ -39,8 +39,8 @@ impl WidgetField {
 const WIDGETS: [&str; 6] = [
     "calendar", "projects", "devbox", "weather", "clock", "glance",
 ];
-const DEVBOX_SECTIONS: [&str; 7] = [
-    "cpu", "memory", "disk", "network", "gpu", "uptime", "services",
+const DEVBOX_SECTIONS: [&str; 8] = [
+    "cpu", "memory", "disk", "network", "gpu", "uptime", "services", "power",
 ];
 /// Bound on any single stored member value, serialized.
 const MAX_VALUE_BYTES: usize = 16 * 1024;
@@ -168,7 +168,7 @@ macro_rules! fields {
 }
 
 /// Every member a profile, its Undo or its recovery may write.
-pub static FIELDS: [WidgetField; 139] = fields![
+pub static FIELDS: &[WidgetField] = &fields![
     "/recipes/music", "Music recipe", Style, |v| crate::recipes::accepts(v, crate::recipes::Kind::Music);
     "/recipes/focus", "Focus recipe", Style, |v| crate::recipes::accepts(v, crate::recipes::Kind::Focus);
     "/recipes/notes", "Notes recipe", Style, |v| crate::recipes::accepts(v, crate::recipes::Kind::Notes);
@@ -215,6 +215,8 @@ pub static FIELDS: [WidgetField; 139] = fields![
     "/appearance/border_opacity", "Card outlines", Style, card_outline;
     "/appearance/contrast_assist", "Widget readability", Style, boolean;
     "/appearance/window_tone", "Window tone", Style, crate::desktop_theme::WindowTone::accepts;
+    "/appearance/widget_tint", "Widget tint", Style, percent;
+    "/appearance/widget_shadow", "Widget shadow", Style, |v| serde_json::from_value::<Option<crate::desktop_theme::Shadow>>(v.clone()).is_ok();
     "/clock/format_24h", "Clock 24-hour time", Style, boolean;
     "/clock/show_date", "Clock date", Style, boolean;
     "/clock/alignment", "Clock alignment", Style, clock_alignment;
@@ -243,6 +245,7 @@ pub static FIELDS: [WidgetField; 139] = fields![
     "/devbox/disk", "Devbox disk", Style, boolean;
     "/devbox/network", "Devbox network", Style, boolean;
     "/devbox/gpu", "Devbox GPU", Style, boolean;
+    "/devbox/power", "Battery power", Style, boolean;
     "/devbox/uptime", "Devbox uptime", Style, boolean;
     "/devbox/services", "Devbox services", Style, boolean;
     "/devbox/order", "Devbox section order", Style, devbox_order;
@@ -267,6 +270,7 @@ pub static FIELDS: [WidgetField; 139] = fields![
     "/notes/pages", "Notes pages", Style, boolean;
     "/enabled_widgets", "Visible widgets", Layout, widget_list;
     "/widget_order", "Widget order", Layout, widget_list;
+    "/widget_stacks", "Widget stacks", Layout, crate::config::stacks::valid_value;
     "/widget_positions/calendar", "Calendar position", Layout, position;
     "/widget_positions/projects", "Projects position", Layout, position;
     "/widget_positions/devbox", "Devbox position", Layout, position;
@@ -287,6 +291,16 @@ pub static FIELDS: [WidgetField; 139] = fields![
     "/folder/enabled", "Folder", Layout, boolean;
     "/markets/enabled", "Markets", Layout, boolean;
     "/tiles/enabled", "Data tiles", Layout, boolean;
+    "/mixer/enabled", "Audio mixer", Layout, boolean;
+    "/storage/enabled", "Storage", Layout, boolean;
+    "/github/enabled", "GitHub", Layout, boolean;
+    "/network/enabled", "Network", Layout, boolean;
+    "/clipboard/enabled", "Clipboard", Layout, boolean;
+    "/countdown/enabled", "Countdown", Layout, boolean;
+    "/habits/enabled", "Habits", Layout, boolean;
+    "/briefing/enabled", "Daily Briefing", Layout, boolean;
+    "/quick_launch/enabled", "Quick Launch", Layout, boolean;
+    "/scratchpad/enabled", "Scratchpad", Layout, boolean;
     "/widget_positions/music", "Music position", Layout, position;
     "/widget_positions/notes", "Notes position", Layout, position;
     "/widget_positions/focus", "Focus position", Layout, position;
@@ -295,6 +309,16 @@ pub static FIELDS: [WidgetField; 139] = fields![
     "/widget_positions/folder", "Folder position", Layout, position;
     "/widget_positions/markets", "Markets position", Layout, position;
     "/widget_positions/tiles", "Data tiles position", Layout, position;
+    "/widget_positions/mixer", "Audio mixer position", Layout, position;
+    "/widget_positions/storage", "Storage position", Layout, position;
+    "/widget_positions/github", "GitHub position", Layout, position;
+    "/widget_positions/network", "Network position", Layout, position;
+    "/widget_positions/clipboard", "Clipboard position", Layout, position;
+    "/widget_positions/countdown", "Countdown position", Layout, position;
+    "/widget_positions/habits", "Habits position", Layout, position;
+    "/widget_positions/briefing", "Daily Briefing position", Layout, position;
+    "/widget_positions/quick_launch", "Quick Launch position", Layout, position;
+    "/widget_positions/scratchpad", "Scratchpad position", Layout, position;
     "/widget_sizes/clock", "Clock size", Layout, size;
     "/widget_sizes/weather", "Weather size", Layout, size;
     "/widget_sizes/calendar", "Calendar size", Layout, size;
@@ -309,15 +333,43 @@ pub static FIELDS: [WidgetField; 139] = fields![
     "/widget_sizes/folder", "Folder size", Layout, size;
     "/widget_sizes/markets", "Markets size", Layout, size;
     "/widget_sizes/tiles", "Data tiles size", Layout, size;
+    "/widget_sizes/mixer", "Audio mixer size", Layout, size;
+    "/widget_sizes/storage", "Storage size", Layout, size;
+    "/widget_sizes/github", "GitHub size", Layout, size;
+    "/widget_sizes/network", "Network size", Layout, size;
+    "/widget_sizes/clipboard", "Clipboard size", Layout, size;
+    "/widget_sizes/countdown", "Countdown size", Layout, size;
+    "/widget_sizes/habits", "Habits size", Layout, size;
+    "/widget_sizes/briefing", "Daily Briefing size", Layout, size;
+    "/widget_sizes/quick_launch", "Quick Launch size", Layout, size;
+    "/widget_sizes/scratchpad", "Scratchpad size", Layout, size;
 ];
 
 // Local preferences participate in transactions and Undo but are never
 // captured or exported by the profile library.
 pub static LOCAL_FIELDS: &[WidgetField] = &fields![
+    "/workspace_identities", "Workspace identities", Layout, crate::config::workspaces::valid_value;
+    "/appearance/evening_warmth", "Evening warmth", Style, boolean;
+    "/appearance/pointer_highlight", "Pointer highlight", Style, boolean;
     "/clock/click_through", "Clock click-through", Layout, boolean;
     "/devices/hide_names", "Hide device names", Style, boolean;
     "/tiles/show_updated", "Data tile update times", Style, boolean;
     "/tiles/tiles", "Data tiles", Style, crate::tiles::valid_tiles;
+    "/mixer/show_microphone", "Audio mixer · Microphone", Style, boolean;
+    "/storage/show_used", "Storage · Used space", Style, boolean;
+    "/github/show_chart", "GitHub · Activity graph", Style, boolean;
+    "/network/show_totals", "Network · Traffic totals", Style, boolean;
+    "/clipboard/capture", "Clipboard history", Style, boolean;
+    "/github/repository", "GitHub repository", Style, crate::widgets::github::valid;
+    "/countdown/event", "Countdown event", Style, crate::widgets::countdown::valid;
+    "/quick_launch/items", "Quick Launch targets", Style, crate::widgets::desk::valid;
+    "/quick_launch/show_labels", "Quick Launch labels", Style, boolean;
+    "/scratchpad/show_preview", "Scratchpad previews", Style, boolean;
+    "/briefing/show_agenda", "Daily Briefing agenda", Style, boolean;
+    "/habits/items", "Habits", Style, crate::widgets::habits::valid;
+    "/clipboard/show_preview", "Clipboard · Show previews", Style, boolean;
+    "/countdown/show_progress", "Countdown · Progress bar", Style, boolean;
+    "/habits/show_streaks", "Habits · Streaks", Style, boolean;
     "/folder/path", "Local widget folder", Style, |v| v.is_null() || v.as_str().is_some_and(|s| std::path::Path::new(s).is_absolute());
     "/devbox/watched", "Watched services", Style, crate::config::valid_watched;
     "/markets/provider", "Market data source", Style, |v| matches!(v.as_str(), Some("public" | "twelve_data"));
@@ -418,6 +470,36 @@ pub static LOCAL_FIELDS: &[WidgetField] = &fields![
     "/widget_monitors/tiles/display", "Widget display", Layout, |v| v.is_null() || v.as_str().is_some_and(crate::displays::valid_name);
     "/widget_monitors/tiles/hide_disconnected", "Disconnected widget", Layout, boolean;
     "/monitor_layouts/tiles", "Display layout", Layout, monitor_layout;
+    "/widget_monitors/mixer/display", "Widget display", Layout, |v| v.is_null() || v.as_str().is_some_and(crate::displays::valid_name);
+    "/widget_monitors/mixer/hide_disconnected", "Disconnected widget", Layout, boolean;
+    "/monitor_layouts/mixer", "Display layout", Layout, monitor_layout;
+    "/widget_monitors/storage/display", "Widget display", Layout, |v| v.is_null() || v.as_str().is_some_and(crate::displays::valid_name);
+    "/widget_monitors/storage/hide_disconnected", "Disconnected widget", Layout, boolean;
+    "/monitor_layouts/storage", "Display layout", Layout, monitor_layout;
+    "/widget_monitors/github/display", "Widget display", Layout, |v| v.is_null() || v.as_str().is_some_and(crate::displays::valid_name);
+    "/widget_monitors/github/hide_disconnected", "Disconnected widget", Layout, boolean;
+    "/monitor_layouts/github", "Display layout", Layout, monitor_layout;
+    "/widget_monitors/network/display", "Widget display", Layout, |v| v.is_null() || v.as_str().is_some_and(crate::displays::valid_name);
+    "/widget_monitors/network/hide_disconnected", "Disconnected widget", Layout, boolean;
+    "/monitor_layouts/network", "Display layout", Layout, monitor_layout;
+    "/widget_monitors/clipboard/display", "Widget display", Layout, |v| v.is_null() || v.as_str().is_some_and(crate::displays::valid_name);
+    "/widget_monitors/clipboard/hide_disconnected", "Disconnected widget", Layout, boolean;
+    "/monitor_layouts/clipboard", "Display layout", Layout, monitor_layout;
+    "/widget_monitors/countdown/display", "Widget display", Layout, |v| v.is_null() || v.as_str().is_some_and(crate::displays::valid_name);
+    "/widget_monitors/countdown/hide_disconnected", "Disconnected widget", Layout, boolean;
+    "/monitor_layouts/countdown", "Display layout", Layout, monitor_layout;
+    "/widget_monitors/habits/display", "Widget display", Layout, |v| v.is_null() || v.as_str().is_some_and(crate::displays::valid_name);
+    "/widget_monitors/briefing/display", "Widget display", Layout, |v| v.is_null() || v.as_str().is_some_and(crate::displays::valid_name);
+    "/widget_monitors/quick_launch/display", "Widget display", Layout, |v| v.is_null() || v.as_str().is_some_and(crate::displays::valid_name);
+    "/widget_monitors/scratchpad/display", "Widget display", Layout, |v| v.is_null() || v.as_str().is_some_and(crate::displays::valid_name);
+    "/widget_monitors/habits/hide_disconnected", "Disconnected widget", Layout, boolean;
+    "/widget_monitors/briefing/hide_disconnected", "Disconnected widget", Layout, boolean;
+    "/widget_monitors/quick_launch/hide_disconnected", "Disconnected widget", Layout, boolean;
+    "/widget_monitors/scratchpad/hide_disconnected", "Disconnected widget", Layout, boolean;
+    "/monitor_layouts/habits", "Display layout", Layout, monitor_layout;
+    "/monitor_layouts/briefing", "Display layout", Layout, monitor_layout;
+    "/monitor_layouts/quick_launch", "Display layout", Layout, monitor_layout;
+    "/monitor_layouts/scratchpad", "Display layout", Layout, monitor_layout;
     "/widget_display", "Widget display", Layout, |v| v.is_null() || v.as_str().is_some_and(crate::displays::valid_name);
     "/appearance/match_wallpaper", "Matching wallpaper", Style, boolean;
     "/appearance/match_cosmic_colors", "Follow COSMIC colors", Style, boolean;
@@ -456,25 +538,23 @@ pub static LOCAL_FIELDS: &[WidgetField] = &fields![
     "/messages/show_text", "Message text", Style, boolean;
 ];
 
-/// The desktop tool a member belongs to (`music`, `notes`, `focus`,
-/// `devices`, `messages`), if any. Tool members are version 4 profile members, and are captured only
-/// once that tool has been set up.
+/// Use the desktop catalog for both version checks and capture. Unconfigured
+/// tools stay absent when applying a look on a different desktop.
 pub fn tool_of(pointer: &str) -> Option<&'static str> {
     let rest = pointer
         .strip_prefix("/widget_positions/")
         .or_else(|| pointer.strip_prefix("/widget_sizes/"))
         .or_else(|| pointer.strip_prefix('/'))?;
     let name = rest.split('/').next()?;
-    [
-        "music", "notes", "focus", "devices", "messages", "markets", "folder",
-    ]
-    .into_iter()
-    .find(|tool| {
-        *tool == name
-            && (rest.contains('/')
-                || pointer.starts_with("/widget_positions/")
-                || pointer.starts_with("/widget_sizes/"))
-    })
+    crate::drawer::Widget::TOOLS
+        .into_iter()
+        .map(crate::drawer::Widget::key)
+        .find(|tool| {
+            *tool == name
+                && (rest.contains('/')
+                    || pointer.starts_with("/widget_positions/")
+                    || pointer.starts_with("/widget_sizes/"))
+        })
 }
 
 /// The allowlisted member at `pointer`.

@@ -1,6 +1,7 @@
 //! Short, interruptible disclosure motion. Redraws stop at rest; closed content
 //! cannot receive input or focus. Reduced motion changes size immediately.
 use super::Message;
+use crate::transition::easing::Segment;
 use cosmic::iced::advanced::Renderer as _;
 use cosmic::iced::advanced::widget::{Operation, Tree, tree};
 use cosmic::iced::advanced::{Clipboard, Layout, Shell, Widget, layout, overlay, renderer};
@@ -8,39 +9,32 @@ use cosmic::iced::{Event, Length, Rectangle, Size, Vector, mouse, window};
 use cosmic::{Element, Renderer, Theme};
 use std::time::{Duration, Instant};
 
-const DURATION: Duration = Duration::from_millis(160);
+const DURATION: Duration = Duration::from_millis(184);
 struct Progress {
-    from: f32,
     to: f32,
-    start: Instant,
+    change: Option<Segment>,
 }
 impl Progress {
-    fn new(open: bool, now: Instant) -> Self {
-        let to = if open { 1. } else { 0. };
+    fn new(open: bool) -> Self {
         Self {
-            from: to,
-            to,
-            start: now,
+            to: if open { 1. } else { 0. },
+            change: None,
         }
     }
     fn value(&self, now: Instant) -> f32 {
-        let t = (now.saturating_duration_since(self.start).as_secs_f32() / DURATION.as_secs_f32())
-            .min(1.);
-        self.from + (self.to - self.from) * (1. - (1. - t).powi(3))
+        self.change.map_or(self.to, |change| change.at(now))
     }
     fn active(&self, now: Instant) -> bool {
-        self.from != self.to && now.saturating_duration_since(self.start) < DURATION
+        self.change.is_some_and(|change| change.active(now))
     }
     fn set(&mut self, open: bool, animate: bool, now: Instant) {
         let to = if open { 1. } else { 0. };
         if !animate {
-            self.from = to;
-            self.to = to;
+            self.change = None;
         } else if to != self.to {
-            self.from = self.value(now);
-            self.to = to;
-            self.start = now;
+            self.change = Some(Segment::reveal(self.value(now), open, now, DURATION));
         }
+        self.to = to;
     }
 }
 struct Reveal<'a> {
@@ -64,7 +58,7 @@ impl Widget<Message, Theme, Renderer> for Reveal<'_> {
         tree::Tag::of::<Progress>()
     }
     fn state(&self) -> tree::State {
-        tree::State::new(Progress::new(self.open, Instant::now()))
+        tree::State::new(Progress::new(self.open))
     }
     fn children(&self) -> Vec<Tree> {
         vec![Tree::new(&self.child)]
@@ -138,13 +132,13 @@ impl Widget<Message, Theme, Renderer> for Reveal<'_> {
     ) {
         let progress = tree.state.downcast_mut::<Progress>();
         if matches!(event, Event::Window(window::Event::RedrawRequested(_)))
-            && progress.from != progress.to
+            && progress.change.is_some()
         {
             shell.invalidate_layout();
             if progress.active(Instant::now()) {
                 shell.request_redraw();
             } else {
-                progress.from = progress.to;
+                progress.change = None;
             }
         }
         if self.open && !progress.active(Instant::now()) {
@@ -236,7 +230,7 @@ mod tests {
     #[test]
     fn disclosure_reverses_without_jumping_and_stops_at_rest() {
         let now = Instant::now();
-        let mut p = Progress::new(false, now);
+        let mut p = Progress::new(false);
         p.set(true, true, now);
         let mid = now + Duration::from_millis(60);
         let value = p.value(mid);
@@ -249,7 +243,7 @@ mod tests {
     #[test]
     fn reduced_motion_finishes_immediately_even_during_transition() {
         let now = Instant::now();
-        let mut p = Progress::new(false, now);
+        let mut p = Progress::new(false);
         p.set(true, true, now);
         p.set(true, false, now + Duration::from_millis(20));
         assert_eq!(p.value(now), 1.);

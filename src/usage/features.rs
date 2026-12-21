@@ -11,11 +11,21 @@ use std::time::Duration;
 /// Widgets newer than the report's schema, left out of `widgets`: naming one
 /// would change what usage sharing sends, and the collector refuses keys it
 /// doesn't know.
-pub const UNREPORTED: [Widget; 4] = [
+pub const UNREPORTED: [Widget; 14] = [
     Widget::Messages,
     Widget::Markets,
     Widget::Folder,
     Widget::Tiles,
+    Widget::Mixer,
+    Widget::Storage,
+    Widget::Github,
+    Widget::Network,
+    Widget::Clipboard,
+    Widget::Countdown,
+    Widget::Habits,
+    Widget::Briefing,
+    Widget::QuickLaunch,
+    Widget::Scratchpad,
 ];
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
@@ -64,7 +74,21 @@ fn theme_style(config: &Config) -> Option<&'static str> {
         Some(Family::Pastel) => "pastel",
         Some(Family::Bauhaus) => "bauhaus",
         // The current report schema has no category for these styles.
-        Some(Family::MicaSlate | Family::TapeDeck | Family::Porcelain | Family::Blueprint) => {
+        Some(
+            Family::MicaSlate
+            | Family::TapeDeck
+            | Family::Porcelain
+            | Family::Blueprint
+            | Family::Ink
+            | Family::Mist
+            | Family::Edge
+            | Family::Orbit
+            | Family::Aurora
+            | Family::Signal
+            | Family::Folio
+            | Family::Soda
+            | Family::Air,
+        ) => {
             return None;
         }
     })
@@ -184,6 +208,20 @@ mod tests {
         let widgets = snapshot(Some(&config), None, None).widgets.unwrap();
         assert!(widgets.contains(&"devices"));
         assert!(!widgets.contains(&"messages"));
+    }
+
+    #[test]
+    fn enabled_personal_widgets_are_left_out_of_the_feature_report() {
+        let mut raw = serde_json::json!({ "widgets_visible": true });
+        for widget in Widget::PERSONAL {
+            raw[widget.key()] = serde_json::json!({ "enabled": true });
+        }
+        let config: Config = serde_json::from_value(raw).unwrap();
+        let sent = snapshot(Some(&config), None, None).widgets.unwrap();
+        for widget in Widget::PERSONAL {
+            assert!(config.widget_visible(widget), "{widget:?}");
+            assert!(!sent.contains(&widget.key()), "{widget:?}");
+        }
     }
 
     #[test]

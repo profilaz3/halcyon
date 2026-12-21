@@ -848,3 +848,79 @@ fn make_built_in_keeps_the_icon_shape_and_tint() {
         "nothing to install on Cosmic"
     );
 }
+
+#[test]
+fn visual_card_changes_save_apply_and_undo_without_capturing_personal_data() {
+    use crate::drawer::Widget;
+    use crate::rain::GlassMode;
+    use crate::settings::visual::{Change, Dial};
+
+    let desk = Desk::new("visual-look");
+    let before = desk.desktop();
+    let mut editor = desk.editor();
+    studio(&mut editor, Edit::Start(Start::Plain));
+    for change in [
+        Change::Glass(None, Some(GlassMode::SmokedGlass)),
+        Change::Glass(Some(Widget::Clock), Some(GlassMode::FrostedSilk)),
+        Change::Set(Dial::Color, 21, Some(Widget::Clock)),
+        Change::Shadow(Some(crate::desktop_theme::Shadow::Glow)),
+        Change::Set(Dial::Radius, 19, None),
+        Change::Set(Dial::Outline, 16, None),
+        Change::Font(true, Some("Noto Sans".into())),
+        Change::Match([54, 98, 207], false),
+        Change::Surface(Some(crate::desktop_theme::Surface::Transparent)),
+    ] {
+        studio(&mut editor, Edit::Paint(change));
+        assert!(
+            !matches!(editor.notice, Some(Notice::Error(_))),
+            "{:?}",
+            editor.notice
+        );
+    }
+    let painted = draft(&editor).profile.clone();
+    assert_eq!(
+        painted.domains().into_iter().collect::<Vec<_>>(),
+        vec![Domain::WidgetStyle]
+    );
+    assert!(
+        !serde_json::to_string(&painted)
+            .unwrap()
+            .contains("SENTINEL")
+    );
+    assert_eq!(
+        member(&painted, "/appearance/corner_radius"),
+        Some(json!(19))
+    );
+    assert_eq!(
+        member(&painted, "/appearance/color_policy"),
+        Some(json!("wallpaper"))
+    );
+    let prefs: crate::rain::Preferences =
+        serde_json::from_value(member(&painted, "/rain").unwrap()).unwrap();
+    assert_eq!(prefs.active_glass().unwrap().mode, GlassMode::SmokedGlass);
+    let clock = prefs.finishes.individual(Widget::Clock).unwrap();
+    assert_eq!((clock.mode, clock.tint), (GlassMode::FrostedSilk, 21));
+    studio(&mut editor, Edit::Paint(Change::Set(Dial::Blur, 33, None)));
+    assert_eq!(draft(&editor).profile, painted);
+    assert!(matches!(editor.notice, Some(Notice::Error(_))));
+    studio(&mut editor, Edit::Name("Under the stars".into()));
+    studio(&mut editor, Edit::Save);
+    let stored = saved(&editor).pop().unwrap().1;
+    assert_eq!(stored.widget_style, painted.widget_style);
+    assert_eq!(desk.desktop(), before);
+    studio(&mut editor, Edit::Review(true));
+    finish_theme(&mut editor);
+    assert!(editor.can_apply());
+    assert_eq!(editor.update(Message::Apply), Outcome::Changed);
+    let json: Json = serde_json::from_slice(&fs::read(&desk.config).unwrap()).unwrap();
+    assert_eq!(json["appearance"]["widget_shadow"], "glow");
+    assert_eq!(json["appearance"]["surface"], "transparent");
+    let active = crate::config::Config::from_saved_value(json.clone()).unwrap();
+    assert!(active.borderless_widgets());
+    assert_eq!(active.rain.finishes.individual(Widget::Clock), Some(clock));
+    assert_eq!(json["appearance"]["border_opacity"], 16);
+    assert_eq!(json["location"]["name"], "SENTINEL");
+    assert_eq!(editor.update(Message::Undo), Outcome::Changed);
+    let restored: Json = serde_json::from_slice(&fs::read(&desk.config).unwrap()).unwrap();
+    assert_eq!(restored, serde_json::from_str::<Json>(PREFERENCES).unwrap());
+}

@@ -19,6 +19,47 @@ pub(super) struct Release {
 
 pub(super) const RELEASES: &[Release] = &[
     Release {
+        version: "0.9.5",
+        notes: &[
+            Note {
+                title: "Screen sharing mode",
+                body: "Press Ctrl+Shift+S in Settings to hide or restore private Halcyon details.",
+                place: Some(navigation::SCREEN_SHARING),
+                link: None,
+            },
+            Note {
+                title: "Move files through the Activity Island",
+                body: "Drop files onto the Island. Use Float Shelf to drag them to another app.",
+                place: Some(navigation::ACTIVITY_ISLAND),
+                link: None,
+            },
+            Note {
+                title: "Your day at a glance",
+                body: "Check the weather, your next appointment and your countdown.",
+                place: Some(navigation::DAILY_BRIEFING),
+                link: None,
+            },
+            Note {
+                title: "Shortcuts on your desktop",
+                body: "Add apps, files, folders and links. Drag shortcuts to rearrange them.",
+                place: Some(navigation::QUICK_LAUNCH),
+                link: None,
+            },
+            Note {
+                title: "A temporary Scratchpad",
+                body: "Drop in text, links or pictures. Select an item to copy it.",
+                place: Some(navigation::SCRATCHPAD),
+                link: None,
+            },
+            Note {
+                title: "Style widgets on your wallpaper",
+                body: "Select a card in the visual editor to preview changes on your wallpaper.",
+                place: Some(navigation::VISUAL_EDITOR),
+                link: None,
+            },
+        ],
+    },
+    Release {
         version: "0.9.0",
         notes: &[
             Note {

@@ -57,6 +57,9 @@ pub(super) fn look(id: &str) -> Option<Handle> {
 pub(super) fn bundled(name: &str) -> Option<Handle> {
     compiled("bundled", name)
 }
+pub(super) fn comparison(name: &str) -> Option<Handle> {
+    compiled("compare", name)
+}
 
 #[cfg(test)]
 mod tests {

@@ -2189,3 +2189,314 @@ fn appearance_starts_with_widget_styles_and_keeps_whole_looks_reachable() {
             .any(|hit| hit.label == "Widget style")
     );
 }
+
+#[test]
+fn visual_editor_edits_the_picture_and_keeps_the_desktop_until_review() {
+    use crate::rain::GlassMode;
+    use profiles::studio::Edit as Studio;
+    use visual::{Action as V, Change as Paint, Dial, Tab};
+    if desktop_test_child(
+        "visual_editor_edits_the_picture_and_keeps_the_desktop_until_review",
+        DesktopEnv {
+            app_config: true,
+            fixture: true,
+            ..Default::default()
+        },
+    ) {
+        return;
+    }
+    let root = isolated_root();
+    let mut app = looks_desktop(&root);
+    let original = fixture_files(&root.join("cosmic-root"));
+    let disk = std::fs::read(Config::path().unwrap()).unwrap();
+    let size = Size::new(1280., 800.);
+    send_settings(&mut app, Message::Resized(size));
+    send_settings(&mut app, Message::Page(Page::Themes));
+    looks_drive(&mut app);
+    let backend = if std::env::var_os("HALCYON_RAIN_GPU_TEST").is_some() {
+        "wgpu"
+    } else {
+        "tiny-skia"
+    };
+    let mut native = crate::native_test::Native::with_backend(Size::new(1280., 752.), backend);
+    native_click(&mut app, &mut native, "theme-visual-editor");
+    looks_drive(&mut app);
+    assert_eq!(app.page, Page::DesktopProfiles);
+    assert!(app.visual.open);
+    let config = |app: &Settings| app.profiles.preview().unwrap().config.clone().unwrap();
+    let before = config(&app);
+    let card = Widget::ALL
+        .into_iter()
+        .find(|w| {
+            native
+                .try_bounds(app.settings_view(), &format!("visual-card-{}", w.key()))
+                .is_some()
+        })
+        .expect("clickable desktop card");
+    native_click(
+        &mut app,
+        &mut native,
+        &format!("visual-card-{}", card.key()),
+    );
+    assert_eq!(app.visual.target, Some(card));
+    assert!(
+        native
+            .try_bounds(app.settings_view(), "visual-liquid-glass")
+            .is_none()
+    );
+    native_click(&mut app, &mut native, "visual-smoked-glass");
+    looks_drive(&mut app);
+    let first = config(&app);
+    let own = |app: &Settings| config(app).rain.finishes.individual(card).unwrap();
+    assert_eq!(own(&app).mode, GlassMode::SmokedGlass);
+    let mut rest = first.rain.clone();
+    rest.finishes
+        .set_individual(card, before.rain.finishes.individual(card));
+    assert_eq!(rest, before.rain);
+    send_settings(&mut app, Message::Visual(V::Tab(Tab::Surface)));
+    native_reveal(&app, &mut native, "visual-background");
+    let borderless = Paint::Surface(Some(crate::desktop_theme::Surface::Transparent));
+    send_settings(&mut app, Message::Visual(V::Set(borderless)));
+    looks_drive(&mut app);
+    let bare = config(&app);
+    assert!(bare.borderless_widgets(), "{:?}", app.profiles.notice);
+    assert_eq!(bare.palette().background.a, 0.);
+    assert!(visual::glass(&bare, Some(card)).is_none());
+    assert_eq!(bare.rain, first.rain);
+    studio_capture(&app, &mut native, "visual-borderless", 0.);
+    native_reveal(&app, &mut native, "visual-borderless-contrast");
+    send_settings(
+        &mut app,
+        Message::Visual(V::Set(Paint::ContrastAssist(true))),
+    );
+    looks_drive(&mut app);
+    let assisted = config(&app);
+    assert!(!assisted.borderless_widgets());
+    assert!(assisted.palette().background.a > 0.);
+    assert_eq!(assisted.appearance.surface, bare.appearance.surface);
+    studio_send(&mut app, Studio::Undo);
+    assert_eq!(config(&app).appearance, bare.appearance);
+    studio_send(&mut app, Studio::Undo);
+    assert_eq!(config(&app).appearance, first.appearance);
+    assert_eq!(visual::glass(&config(&app), Some(card)), Some(own(&app)));
+    send_settings(&mut app, Message::Visual(V::Tab(Tab::Glass)));
+    for value in [5, 11, 18] {
+        send_settings(
+            &mut app,
+            Message::Visual(V::Try(Paint::Set(Dial::Blur, value, Some(card)))),
+        );
+        assert_eq!(config(&app).rain, first.rain);
+    }
+    send_settings(&mut app, Message::Visual(V::Commit));
+    looks_drive(&mut app);
+    assert_eq!(own(&app).blur, 18);
+    studio_send(&mut app, Studio::Undo);
+    assert_eq!(config(&app).rain, first.rain);
+    studio_send(&mut app, Studio::Redo);
+    assert_eq!(own(&app).blur, 18);
+    studio_capture(&app, &mut native, "visual", 0.);
+    use cosmic::iced::{Event, mouse};
+    let press = native.bounds(app.settings_view(), "visual-hold").center();
+    let point = |app: &mut Settings, native: &mut crate::native_test::Native, event| {
+        for message in native.event(app.settings_view(), Event::Mouse(event), press).0 {
+            send_settings(app, message);
+        }
+    };
+    point(&mut app, &mut native, mouse::Event::CursorMoved { position: press });
+    point(&mut app, &mut native, mouse::Event::ButtonPressed(mouse::Button::Left));
+    assert!(app.visual.compare);
+    assert!(
+        native
+            .try_bounds(app.settings_view(), "profile-scene-current")
+            .is_some()
+    );
+    point(&mut app, &mut native, mouse::Event::ButtonReleased(mouse::Button::Left));
+    assert!(!app.visual.compare);
+    send_settings(&mut app, Message::Visual(V::Compare(true)));
+    send_settings(&mut app, Message::Visual(V::CancelGesture));
+    assert!(!app.visual.compare);
+    let visits = [
+        Paint::Family(crate::desktop_theme::Family::Soda),
+        Paint::Set(Dial::Radius, 19, None),
+        Paint::Set(Dial::Opacity, 73, None),
+        Paint::Set(Dial::Outline, 31, None),
+        Paint::Set(Dial::Tint, 58, None),
+        Paint::Shadow(Some(crate::desktop_theme::Shadow::Glow)),
+        Paint::Font(false, Some("Noto Sans".to_string())),
+        Paint::Accent([144, 199, 225]),
+    ];
+    for change in visits {
+        send_settings(&mut app, Message::Visual(V::Set(change)));
+        looks_drive(&mut app);
+        assert!(
+            !matches!(app.profiles.notice, Some(desktop::Notice::Error(_))),
+            "{:?}",
+            app.profiles.notice
+        );
+    }
+    let edited = config(&app);
+    assert_eq!(edited.appearance.corner_radius, 19);
+    assert_eq!(edited.appearance.opacity, 73);
+    assert_eq!(
+        edited.appearance.widget_shadow,
+        Some(crate::desktop_theme::Shadow::Glow)
+    );
+    assert_eq!(edited.widget_font.as_deref(), Some("Noto Sans"));
+    assert_eq!(edited.appearance.accent, Some([144, 199, 225]));
+    for width in [820., 1280.] {
+        let height = if width == 820. { 600. } else { 800. };
+        let mut ui =
+            crate::native_test::Native::with_backend(Size::new(width, height - 48.), backend);
+        send_settings(&mut app, Message::Resized(Size::new(width, height)));
+        for (tab, id, tag) in [
+            (Tab::Surface, "visual-outline", "cards"),
+            (Tab::Type, "visual-tabs", "fonts"),
+            (Tab::Glass, "visual-curve", "glass"),
+        ] {
+            send_settings(&mut app, Message::Visual(V::Tab(tab)));
+            studio_capture(&app, &mut ui, &format!("visual-{tag}"), 0.);
+            native_reveal(&app, &mut ui, id);
+        }
+    }
+    assert_eq!(std::fs::read(Config::path().unwrap()).unwrap(), disk);
+    assert_eq!(fixture_files(&root.join("cosmic-root")), original);
+    studio_send(
+        &mut app,
+        Studio::Pick(
+            profiles::studio::Element::Wallpaper,
+            profiles::studio::Pick::Wallpaper("halcyon-paper"),
+        ),
+    );
+    let palette = app.profiles.visible_palette().expect("candidate wallpaper");
+    let expected =
+        crate::desktop::wallpaper::automatic::recommended_for(palette, edited.appearance.family)
+            .unwrap();
+    let light = crate::desktop::wallpaper::automatic::light(palette);
+    send_settings(&mut app, Message::Visual(V::Generate));
+    looks_drive(&mut app);
+    let matched = config(&app);
+    assert_eq!(matched.appearance.accent, Some(expected));
+    assert!(matched.appearance.wallpaper_colors);
+    assert_eq!(matched.appearance.wallpaper_light, light);
+    assert_eq!(matched.appearance.widget_tint, if light { 60 } else { 78 });
+    studio_send(&mut app, Studio::Name("Soft evening".into()));
+    studio_send(&mut app, Studio::Save);
+    assert!(app.profiles.studio.as_ref().unwrap().saved().is_some());
+    assert_eq!(own(&app).blur, 18);
+    studio_send(&mut app, Studio::Review(true));
+    assert!(app.profiles.studio.as_ref().unwrap().reviewing);
+    studio_send(&mut app, Studio::Review(false));
+    assert!(app.visual.open);
+    send_settings(&mut app, Message::Escape);
+    assert!(!app.visual.open);
+    assert_eq!(config(&app).rain, edited.rain);
+    assert_eq!(std::fs::read(Config::path().unwrap()).unwrap(), disk);
+}
+
+#[test]
+fn appearance_edits_only_touched_fields_and_keeps_its_own_draft() {
+    use profiles::studio::{Edit as Studio, Start};
+    use visual::{Action as V, Change as Paint};
+
+    if desktop_test_child(
+        "appearance_edits_only_touched_fields_and_keeps_its_own_draft",
+        DesktopEnv {
+            app_config: true,
+            fixture: true,
+            ..Default::default()
+        },
+    ) {
+        return;
+    }
+    let root = isolated_root();
+    let mut app = looks_desktop(&root);
+    studio_send(&mut app, Studio::Start(Start::Plain));
+    studio_send(&mut app, Studio::Name("A separate Look".into()));
+    let original = fixture_files(&root.join("cosmic-root"));
+    let disk = std::fs::read(Config::path().unwrap()).unwrap();
+    let size = Size::new(644., 484.);
+    send_settings(&mut app, Message::Resized(size));
+    send_settings(&mut app, Message::Page(Page::AppearanceMenu));
+    looks_drive(&mut app);
+    assert!(app.profiles.studio.is_none());
+    let mut frame = crate::native_test::Native::new(size);
+    let tab = |app: &mut Settings, frame: &mut crate::native_test::Native, tab: &str| {
+        native_click(app, frame, &format!("visual-tab-{tab}"));
+        frame.bounds(app.settings_view(), "studio-preview");
+    };
+    for name in ["wallpaper", "surface", "colors", "glass", "more", "style"] {
+        tab(&mut app, &mut frame, name);
+    }
+    assert!(app.profiles.studio.is_none(), "Browsing must be read-only");
+    native_click(&mut app, &mut frame, "visual-style-outline");
+    looks_drive(&mut app);
+    assert_eq!(
+        app.profiles
+            .preview()
+            .unwrap()
+            .config
+            .as_ref()
+            .unwrap()
+            .appearance
+            .family,
+        Some(crate::desktop_theme::Family::Outline),
+        "{:?}",
+        app.profiles.notice
+    );
+    let look = app.profiles.profile().unwrap();
+    assert_eq!(look.name, "Desktop appearance");
+    assert_eq!(look.domains().len(), 1);
+    let style = look.widget_style.as_ref().unwrap();
+    assert_eq!(style.as_object().unwrap().len(), 1);
+    assert!(style.get("appearance").is_some());
+    frame.capture(
+        app.settings_view(),
+        &cosmic::Theme::dark(),
+        "appearance-compact-draft",
+    );
+    tab(&mut app, &mut frame, "surface");
+    let material = crate::materials::Kind::Liquid;
+    send_settings(
+        &mut app,
+        Message::Visual(V::Set(Paint::Material(Some(material)))),
+    );
+    looks_drive(&mut app);
+    let config = app.profiles.preview().unwrap().config.as_ref().unwrap();
+    assert_eq!(config.materials.widgets.unwrap().kind, material);
+    assert!(
+        app.profiles
+            .profile()
+            .unwrap()
+            .widget_style
+            .as_ref()
+            .unwrap()
+            .pointer("/materials/shared")
+            .is_none()
+    );
+    tab(&mut app, &mut frame, "wallpaper");
+    native_click(&mut app, &mut frame, "visual-wallpaper-halcyon-ridge");
+    looks_drive(&mut app);
+    assert!(app.profiles.profile().unwrap().wallpaper.is_some());
+    native_click(&mut app, &mut frame, "preview-undo");
+    looks_drive(&mut app);
+    assert!(app.profiles.profile().unwrap().wallpaper.is_none());
+    let saved = app.profiles.profile().unwrap().clone();
+    send_settings(&mut app, Message::Page(Page::DesktopProfiles));
+    assert_eq!(app.profiles.profile().unwrap().name, "A separate Look");
+    send_settings(&mut app, Message::Page(Page::AppearanceMenu));
+    looks_drive(&mut app);
+    assert_eq!(app.profiles.profile(), Some(&saved));
+    native_click(&mut app, &mut frame, "studio-review");
+    assert!(app.profiles.studio.as_ref().unwrap().reviewing);
+    assert!(
+        frame
+            .try_bounds(app.settings_view(), "looks-sample-windows")
+            .is_none()
+    );
+    send_settings(&mut app, Message::Back);
+    assert!(!app.profiles.studio.as_ref().unwrap().reviewing);
+    native_click(&mut app, &mut frame, "studio-close");
+    assert!(app.profiles.studio.is_none());
+    assert_eq!(std::fs::read(Config::path().unwrap()).unwrap(), disk);
+    assert_eq!(fixture_files(&root.join("cosmic-root")), original);
+}

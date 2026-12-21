@@ -251,6 +251,61 @@ fn fit_preview_letterboxes_fills_and_stretches() {
 }
 
 #[test]
+fn exact_size_reuses_pixels_and_fit_still_composites_alpha() {
+    let source = Pixels {
+        width: 2,
+        height: 1,
+        rgba: vec![233, 77, 46, 0, 34, 56, 78, 255],
+    };
+    for mode in [ScalingMode::Zoom, ScalingMode::Stretch] {
+        let owned = source.clone();
+        let storage = owned.rgba.as_ptr();
+        let result = fit_owned(owned, &mode, 2, 1);
+        assert_eq!(result.rgba.as_ptr(), storage);
+        assert_eq!(result.rgba, source.rgba);
+    }
+    let rgba = image::RgbaImage::from_pixel(4, 2, image::Rgba([9, 12, 15, 255]));
+    let storage = rgba.as_raw().as_ptr();
+    let owned = reduced(image::DynamicImage::ImageRgba8(rgba), (8192, 8192));
+    let opaque = fit_owned(owned, &ScalingMode::Fit([0., 0., 1.]), 4, 2);
+    assert_eq!(opaque.rgba.as_ptr(), storage);
+    let fit = fit_owned(source, &ScalingMode::Fit([0., 0., 1.]), 2, 1);
+    assert_eq!(fit.rgba, [0, 0, 255, 255, 34, 56, 78, 255]);
+}
+
+#[test]
+fn gradient_rows_and_columns_match_every_linear_light_sample() {
+    let (w, h) = (37, 19);
+    let colors = [[0.09, 0.3, 0.08], [0.74, 0.5, 0.01], [0.01, 0.1, 0.89]];
+    for radius in [0., 90., 180., 270.] {
+        let picture = render_color(
+            &BgColor::Gradient(BgGradient {
+                colors: colors.to_vec(),
+                radius,
+            }),
+            w,
+            h,
+        );
+        for y in 0..h {
+            for x in 0..w {
+                let u = x as f32 / w as f32;
+                let v = y as f32 / h as f32;
+                let offset = match radius as u16 {
+                    0 => 1. - v,
+                    90 => u,
+                    180 => v,
+                    _ => 1. - u,
+                } * 2.;
+                let i = usize::from(offset >= 1.);
+                let (a, b, t) = (colors[i], colors[i + 1], offset - i as f32);
+                let expected = encoded([0, 1, 2].map(|c| a[c] + (b[c] - a[c]) * t));
+                assert_eq!(pixel(&picture, x, y), expected, "{radius}° at ({x}, {y})");
+            }
+        }
+    }
+}
+
+#[test]
 fn slideshow_state_is_read_only_from_the_fixture() {
     let fixture = Fixture::new("media-state");
     let store = fixture.store();

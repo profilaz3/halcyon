@@ -50,7 +50,7 @@ impl Bar {
         height: f32,
     ) -> Element<'a, Message> {
         scene(
-            settings.profiles.home_image().cloned(),
+            settings.home_preview().cloned(),
             height,
             [Self { shape, ..self }],
         )

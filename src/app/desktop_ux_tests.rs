@@ -61,6 +61,22 @@ fn cards() -> Cards {
     cards
 }
 
+/// Dispatch the ready focus operations exactly as the compositor would,
+/// without waiting for a reply from a surface in a headless test.
+fn run_focus<'a>(native: &mut Native, task: Task<Message>, view: impl Fn() -> Element<'a, Message>) {
+    use cosmic::iced::futures::{FutureExt, StreamExt};
+    use cosmic::iced::runtime::Action;
+    let mut stream = cosmic::iced::runtime::task::into_stream(task).expect("focus task");
+    let mut reached = false;
+    while let Some(Some(action)) = stream.next().now_or_never() {
+        if let Action::Widget(operation) = action {
+            native.operate(view(), operation);
+            reached = true;
+        }
+    }
+    assert!(reached, "expected a scoped focus operation");
+}
+
 fn rail() -> Native {
     Native::new(Size::new(
         drawer::SIDEBAR_WIDTH as f32,
@@ -222,6 +238,25 @@ fn fb04_a_failed_save_explains_itself_and_try_again_finishes_it() {
         "details start hidden"
     );
     capture_rail(&cards, "fb04-damaged");
+    cards.sidebar.focus = Some(0);
+    for (modifiers, target) in [
+        (Modifiers::empty(), "notice-repair"),
+        (Modifiers::empty(), "notice-dismiss"),
+        (Modifiers::SHIFT, "notice-repair"),
+    ] {
+        let step = cards.update(Message::KeyInput(
+            cards.ids[2],
+            Key::Named(Named::Tab),
+            modifiers,
+        ));
+        run_focus(&mut native, step, || cards.control_rail());
+        let point = native.bounds(cards.control_rail(), target).center();
+        assert!(
+            native
+                .focused(cards.control_rail())
+                .is_some_and(|r| r.contains(point))
+        );
+    }
     let _ = cards.update(Message::NoticeDetails);
     assert!(!native.text_all(cards.control_rail(), &error).is_empty());
     let _ = cards.update(Message::NoticeDismiss);
@@ -683,10 +718,9 @@ fn arrange_overlay_capture() {
     cards.layout_editor.selected = Some(Widget::Weather);
     native.capture(cards.layout_view(), &theme, "arrange-overlay-selected");
     let _ = cards.update(Message::LayoutAddMenu);
-    assert!(cards.layout_editor.adding);
+    assert_eq!(cards.layout_editor.tray, layout::ArrangeTray::Add);
     native.capture(cards.layout_view(), &theme, "arrange-overlay-add");
-    // The narrowest display the tests arrange on keeps the toolbar's text
-    // on screen, its buttons wrapping under the title.
+    // The Add list can wrap. The primary actions must stay on screen.
     cards.screen_size = [820., 600.];
     let mut narrow = Native::new(Size::new(820., 600.));
     assert_eq!(narrow.overflowing_text(cards.layout_view()), Vec::new());
@@ -1000,8 +1034,8 @@ fn default_edge_menu_matches_the_built_in_one_on_either_side() {
     capture_rail(&cards, "edge-menu-left");
 }
 
-/// The built-in menu has room for every widget, Devices included, with all
-/// three right column cards shown.
+/// The built-in menu keeps the right column and footer visible while
+/// the second group scrolls all the way to the last widget.
 #[test]
 fn built_in_edge_menu_fits_every_widget() {
     if isolated("built_in_edge_menu_fits_every_widget") {
@@ -1025,8 +1059,22 @@ fn built_in_edge_menu_fits_every_widget() {
         "{devices:?} {customize:?}"
     );
     assert!(
-        customize.y + customize.height <= drawer::SIDEBAR_HEIGHT as f32 - drawer::RAIL_PADDING,
+        customize.height >= 28.
+            && customize.y + customize.height
+                <= drawer::SIDEBAR_HEIGHT as f32 - drawer::RAIL_PADDING,
         "{customize:?}"
+    );
+    let viewport = rail.bounds(cards.control_rail(), "edge-other-widgets");
+    assert!(viewport.height >= drawer::ROW_HEIGHT);
+    rail.scroll(cards.control_rail(), "edge-other-widgets", 2000.);
+    let last = rail.text_bounds(
+        cards.control_rail(),
+        crate::config::edge_menu::ELSEWHERE.last().unwrap().title(),
+    );
+    assert!(last.y >= viewport.y && last.y + last.height <= viewport.y + viewport.height);
+    assert_eq!(
+        rail.bounds(cards.control_rail(), "edge-customize"),
+        customize
     );
     assert!(
         cards
@@ -1477,8 +1525,9 @@ fn wid03_hidden_widgets_have_a_way_back_in_the_edge_menu_and_arrange() {
     assert!(show.y + show.height < weather.y, "{show:?} {weather:?}");
     let customize = native.bounds(cards.control_rail(), "edge-customize");
     assert!(
-        customize.y + customize.height
-            <= cards.controls_height() as f32 - drawer::RAIL_PADDING + 0.5,
+        customize.height >= 28.
+            && customize.y + customize.height
+                <= cards.controls_height() as f32 - drawer::RAIL_PADDING + 0.5,
         "{customize:?}"
     );
     capture_rail_sized(&cards, "wid03-edge-menu-hidden");
@@ -1843,6 +1892,10 @@ fn keyboard_enters_focus_card_starts_timer_and_leaves_on_escape() {
         Modifiers::SHIFT,
     ));
     assert_eq!(cards.interacting_tool, Some(Widget::Focus));
+    assert!(
+        !cards.core.keyboard_nav(),
+        "only the scoped handler should move focus"
+    );
     assert!(!cards.sidebar.visible);
     let mut native = Native::new(Size::new(380., 300.));
     let mut actions = Vec::new();
@@ -1852,7 +1905,10 @@ fn keyboard_enters_focus_card_starts_timer_and_leaves_on_escape() {
     for _ in 0..=count {
         native.operate(
             cards.individual_widget(Widget::Focus),
-            Box::new(scoped("tool-controls".into(), focusable::focus_next())),
+            Box::new(scoped(
+                Cards::tool_controls(Widget::Focus),
+                focusable::focus_next(),
+            )),
         );
         let key = Key::Named(Named::Enter);
         let event = Event::Keyboard(keyboard::Event::KeyPressed {
@@ -1882,12 +1938,35 @@ fn keyboard_enters_focus_card_starts_timer_and_leaves_on_escape() {
     let _ = cards.update(start);
     assert!(cards.tools.focus.running());
     let id = cards.widget_id(Widget::Focus);
-    let _ = cards.update(Message::KeyInput(
+    let step = cards.update(Message::KeyInput(
+        id,
+        Key::Named(Named::Tab),
+        Modifiers::empty(),
+    ));
+    run_focus(&mut native, step, || cards.individual_widget(Widget::Focus));
+    assert!(
+        native
+            .focused(cards.individual_widget(Widget::Focus))
+            .is_some()
+    );
+    let escape = cards.update(Message::KeyInput(
         id,
         Key::Named(Named::Escape),
         Modifiers::empty(),
     ));
+    run_focus(&mut native, escape, || {
+        cards.individual_widget(Widget::Focus)
+    });
+    assert!(
+        native
+            .focused(cards.individual_widget(Widget::Focus))
+            .is_none()
+    );
     assert!(cards.interacting_tool.is_none());
+    assert!(
+        cards.core.keyboard_nav(),
+        "Escape releases scoped navigation"
+    );
 }
 
 #[test]
@@ -1932,9 +2011,28 @@ fn peek_reuses_data_and_closes_every_overlay() {
         ))));
         assert!(cards.music_demand() && cards.calendar_demand());
         let id = cards.peek.as_ref().unwrap().id;
-        if cycle == 0 && std::env::var_os("HALCYON_CUSTOMIZATION_EVIDENCE").is_some() {
+        if cycle == 0 {
+            use cosmic::iced::{Event, Point, mouse};
+            use iced_accessibility::accesskit::Role;
+
             let mut ui = Native::new(Size::new(1040., 640.));
-            ui.capture(cards.view_window(id), &cosmic::Theme::dark(), "widget-peek");
+            assert!(
+                ui.a11y(cards.view_window(id))
+                    .iter()
+                    .any(|(role, name, _)| {
+                        *role == Role::Button && name.as_deref() == Some("Close")
+                    })
+            );
+            let panel = ui.bounds(cards.view_window(id), "peek-controls");
+            let press = Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left));
+            let inside = Point::new(panel.x + 28., panel.y + 8.);
+            let (messages, _) = ui.event(cards.view_window(id), press.clone(), inside);
+            assert!(matches!(&messages[..], [Message::PeekInside]));
+            let (messages, _) = ui.event(cards.view_window(id), press, Point::new(4., 4.));
+            assert!(matches!(&messages[..], [Message::Peek(None)]));
+            if std::env::var_os("HALCYON_CUSTOMIZATION_EVIDENCE").is_some() {
+                ui.capture(cards.view_window(id), &cosmic::Theme::dark(), "widget-peek");
+            }
         }
         let _ = cards.update(Message::PeekEscape(window::Id::unique()));
         assert_eq!(cards.peek.as_ref().map(|p| p.id), Some(id));
@@ -1979,6 +2077,12 @@ fn music_finishes_are_scoped_shared_and_undoable_in_place() {
     };
     send(&mut app, Edit::Open);
     let mut view = Native::new(Size::new(super::finish_menu::WIDTH as f32, super::finish_menu::HEIGHT as f32));
+    assert!(view.try_bounds(app.view_window(id), "music-finish-liquid glass").is_none());
+    let smoke = view.bounds(app.view_window(id), "music-finish-smoked glass");
+    let silk = view.bounds(app.view_window(id), "music-finish-frosted silk");
+    assert_eq!(smoke.y, silk.y);
+    assert!(smoke.x + smoke.width <= silk.x && silk.x + silk.width <= view.size.width);
+    assert!(silk.y + silk.height <= view.bounds(app.view_window(id), "quick-tune").y);
     let preset = view
         .bounds(app.view_window(id), "music-finish-frosted")
         .center();

@@ -28,12 +28,11 @@ impl canvas::Program<Message, cosmic::Theme> for PinOutline {
             return None;
         }
         let fade_start = deadline - FADE;
-        let next = if *now < fade_start {
-            fade_start
+        Some(if *now < fade_start {
+            canvas::Action::request_redraw_at(fade_start)
         } else {
-            (*now + Duration::from_millis(32)).min(deadline)
-        };
-        Some(canvas::Action::request_redraw_at(next))
+            canvas::Action::request_redraw()
+        })
     }
 
     fn draw(
@@ -46,8 +45,9 @@ impl canvas::Program<Message, cosmic::Theme> for PinOutline {
     ) -> Vec<canvas::Geometry> {
         let mut frame = canvas::Frame::new(renderer, bounds.size());
         let strength = self.deadline.map_or(1., |end| {
-            (end.saturating_duration_since(Instant::now()).as_secs_f32() / FADE.as_secs_f32())
-                .min(1.)
+            crate::transition::easing::Curve::Fade.progress(
+                end.saturating_duration_since(Instant::now()), FADE,
+            )
         });
         let size =
             cosmic::iced::Size::new((bounds.width - 2.).max(0.), (bounds.height - 2.).max(0.));
@@ -174,7 +174,7 @@ impl Cards {
 
     pub(in crate::app) fn clear_pin_highlight(&mut self) -> Task<Message> {
         if let Some((widget, _)) = self.pin_highlight.take()
-            && self.interacting_tool != Some(widget)
+            && !self.stack_editing(widget)
         {
             return set_layer(self.surface_of(widget), Layer::Bottom);
         }
@@ -198,7 +198,7 @@ impl Cards {
         };
         let others: Vec<_> = Widget::ALL
             .into_iter()
-            .filter(|other| *other != widget && self.arranging_widget(*other))
+            .filter(|other| *other != widget && self.arrange_slot(*other))
             .map(|other| {
                 let [x, y] = self.position_from(other, &self.layout_editor.draft);
                 let [w, h] = self.widget_size(other);

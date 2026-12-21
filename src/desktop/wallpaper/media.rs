@@ -172,9 +172,6 @@ impl Pixels {
             rgba: [rgb[0], rgb[1], rgb[2], 255].repeat((width * height) as usize),
         }
     }
-    fn image(&self) -> Option<image::RgbaImage> {
-        image::RgbaImage::from_raw(self.width, self.height, self.rgba.clone())
-    }
     fn from_image(image: image::RgbaImage) -> Self {
         Self {
             width: image.width(),
@@ -272,10 +269,14 @@ pub fn scene_preview(path: &Path) -> Preview {
 /// from the same decode. Palette analysis still gets the original thumbnail.
 pub(crate) fn thumbnail_with_detail(path: &Path) -> (Preview, Option<Pixels>) {
     std::panic::catch_unwind(|| match read_image(path) {
-        Ok(image) => (
-            Preview::Ready(reduced(&image, THUMB)),
-            Some(reduced(&image, SETTINGS_SCENE)),
-        ),
+        Ok(image) => {
+            let small = thumbnail_if_needed(&image, THUMB)
+                .map_or_else(|| image.to_rgba8(), image::DynamicImage::into_rgba8);
+            (
+                Preview::Ready(Pixels::from_image(small)),
+                Some(reduced(image, SETTINGS_SCENE)),
+            )
+        }
         Err(reason) => (Preview::None(reason), None),
     })
     .unwrap_or((Preview::None(NO_PREVIEW), None))
@@ -283,7 +284,7 @@ pub(crate) fn thumbnail_with_detail(path: &Path) -> (Preview, Option<Pixels>) {
 
 fn read_preview(path: &Path, bounds: (u32, u32)) -> Preview {
     match read_image(path) {
-        Ok(image) => Preview::Ready(reduced(&image, bounds)),
+        Ok(image) => Preview::Ready(reduced(image, bounds)),
         Err(reason) => Preview::None(reason),
     }
 }
@@ -316,7 +317,7 @@ fn decode(bytes: &[u8]) -> Preview {
 
 fn decode_at(bytes: &[u8], bounds: (u32, u32)) -> Preview {
     match decode_image(bytes) {
-        Ok(image) => Preview::Ready(reduced(&image, bounds)),
+        Ok(image) => Preview::Ready(reduced(image, bounds)),
         Err(reason) => Preview::None(reason),
     }
 }
@@ -341,12 +342,17 @@ fn decode_image(bytes: &[u8]) -> Result<image::DynamicImage, &'static str> {
 }
 
 /// Reduced to the requested bounds, never enlarged.
-fn reduced(image: &image::DynamicImage, bounds: (u32, u32)) -> Pixels {
-    if image.width() > bounds.0 || image.height() > bounds.1 {
-        Pixels::from_image(image.thumbnail(bounds.0, bounds.1).to_rgba8())
-    } else {
-        Pixels::from_image(image.to_rgba8())
-    }
+fn thumbnail_if_needed(
+    image: &image::DynamicImage,
+    bounds: (u32, u32),
+) -> Option<image::DynamicImage> {
+    (image.width() > bounds.0 || image.height() > bounds.1)
+        .then(|| image.thumbnail(bounds.0, bounds.1))
+}
+
+fn reduced(image: image::DynamicImage, bounds: (u32, u32)) -> Pixels {
+    let image = thumbnail_if_needed(&image, bounds).unwrap_or(image);
+    Pixels::from_image(image.into_rgba8())
 }
 
 /// The compiled-in thumbnail of bundled wallpaper `name`; `None` for a
@@ -435,38 +441,53 @@ pub fn render_color(color: &BgColor, width: u32, height: u32) -> Pixels {
         let t = if last == 0 { 0. } else { scaled - index as f32 };
         [0, 1, 2].map(|channel| byte(linear_to_srgb(a[channel] + (b[channel] - a[channel]) * t)))
     };
+    let pixel = |t| {
+        let [r, g, b] = at(t);
+        [r, g, b, 255]
+    };
     let (w, h) = (width as f32, height as f32);
     let orientation = gradient.radius as u16;
-    let angle = gradient.radius.to_radians();
-    let (cos, sin) = (angle.cos(), angle.sin());
-    const SCALE: f32 = 0.015;
-    let (w_scale, h_scale) = (w / SCALE, h / SCALE);
-    let remap = |t: f32, a: f32, b: f32, c: f32, d: f32| (t - a) * ((d - c) / (b - a)) + c;
-    let mut rgba = Vec::with_capacity((width * height * 4) as usize);
-    for y in 0..height {
-        for x in 0..width {
-            let (x, y) = (x as f32, y as f32);
-            let position = match orientation {
-                0 => 1.0 - (y / h),
-                90 => x / w,
-                180 => y / h,
-                270 => 1.0 - (x / w),
-                _ => remap(
-                    (x - w_scale) * cos - (y - h_scale) * sin,
-                    -w_scale,
-                    w_scale,
-                    0.,
-                    1.,
-                ),
-            };
-            let [r, g, b] = at(position);
-            rgba.extend_from_slice(&[r, g, b, 255]);
+    // For axis-aligned gradients the same stop interpolation and linear
+    // to sRGB conversion would be repeated across a whole row or column.
+    let area = width as usize * height as usize;
+    let pixels = match orientation {
+        0 | 180 => {
+            let mut pixels = Vec::with_capacity(area);
+            for y in 0..height {
+                let t = y as f32 / h;
+                let color = pixel(if orientation == 0 { 1. - t } else { t });
+                pixels.resize(pixels.len() + width as usize, color);
+            }
+            pixels
         }
-    }
+        90 | 270 => {
+            let row: Vec<_> = (0..width)
+                .map(|x| {
+                    let t = x as f32 / w;
+                    pixel(if orientation == 90 { t } else { 1. - t })
+                })
+                .collect();
+            row.repeat(height as usize)
+        }
+        _ => {
+            let angle = gradient.radius.to_radians();
+            let (cos, sin) = (angle.cos(), angle.sin());
+            const SCALE: f32 = 0.015;
+            let (w_scale, h_scale) = (w / SCALE, h / SCALE);
+            let mut pixels = Vec::with_capacity(area);
+            for y in 0..height {
+                for x in 0..width {
+                    let v = (x as f32 - w_scale) * cos - (y as f32 - h_scale) * sin;
+                    pixels.push(pixel((v + w_scale) * (1. / (w_scale + w_scale))));
+                }
+            }
+            pixels
+        }
+    };
     Pixels {
         width,
         height,
-        rgba,
+        rgba: pixels.into_flattened(),
     }
 }
 
@@ -474,13 +495,28 @@ pub fn render_color(color: &BgColor, width: u32, height: u32) -> Pixels {
 /// it: Zoom (Fill) covers and crops the centre, Fit letterboxes with its
 /// sRGB colour, Stretch ignores the aspect ratio.
 pub fn fit_preview(source: &Pixels, mode: &ScalingMode, width: u32, height: u32) -> Pixels {
-    use image::imageops::{FilterType, crop_imm, overlay, resize};
+    fit_owned(source.clone(), mode, width, height)
+}
+
+/// Workers already own the decoded buffer. Pass it straight through for
+/// an exact match, or release it as soon as its centre has been cropped.
+pub(crate) fn fit_owned(source: Pixels, mode: &ScalingMode, width: u32, height: u32) -> Pixels {
+    use image::imageops::{FilterType, overlay};
     let (width, height) = (width.max(1), height.max(1));
-    let Some(image) = source
-        .image()
+    let Some(image) = image::RgbaImage::from_raw(source.width, source.height, source.rgba)
         .filter(|image| image.width() > 0 && image.height() > 0)
     else {
         return Pixels::filled(width, height, [0, 0, 0]);
+    };
+    // Use image's optimized RGBA resize inside the bounded worker in
+    // development builds too. Fit still needs to composite transparency.
+    let image = image::DynamicImage::ImageRgba8(image);
+    let resize = |image: image::DynamicImage, w, h| {
+        if (image.width(), image.height()) == (w, h) {
+            image.into_rgba8()
+        } else {
+            image.resize_exact(w, h, FilterType::Triangle).into_rgba8()
+        }
     };
     let (w, h) = (f64::from(image.width()), f64::from(image.height()));
     let scaled = |ratio: f64| {
@@ -490,9 +526,7 @@ pub fn fit_preview(source: &Pixels, mode: &ScalingMode, width: u32, height: u32)
         )
     };
     match mode {
-        ScalingMode::Stretch => {
-            Pixels::from_image(resize(&image, width, height, FilterType::Triangle))
-        }
+        ScalingMode::Stretch => Pixels::from_image(resize(image, width, height)),
         ScalingMode::Zoom => {
             // Crop in source coordinates first. Resizing the full source
             // to cover the target can expand a tiny 1×720 image into a
@@ -511,28 +545,27 @@ pub fn fit_preview(source: &Pixels, mode: &ScalingMode, width: u32, height: u32)
                         .clamp(1, image.height()),
                 )
             };
-            let cropped = crop_imm(
-                &image,
-                (image.width() - cw) / 2,
-                (image.height() - ch) / 2,
-                cw,
-                ch,
-            );
-            Pixels::from_image(resize(
-                &cropped.to_image(),
-                width,
-                height,
-                FilterType::Triangle,
-            ))
+            let cropped = if (cw, ch) == (image.width(), image.height()) {
+                image
+            } else {
+                let crop =
+                    image.crop_imm((image.width() - cw) / 2, (image.height() - ch) / 2, cw, ch);
+                drop(image);
+                crop
+            };
+            Pixels::from_image(resize(cropped, width, height))
         }
         ScalingMode::Fit(color) => {
             let ratio = (f64::from(width) / w).min(f64::from(height) / h);
             let (nw, nh) = scaled(ratio);
             let (nw, nh) = (nw.min(width), nh.min(height));
+            let resized = resize(image, nw, nh);
+            if (nw, nh) == (width, height) && resized.pixels().all(|p| p[3] == 255) {
+                return Pixels::from_image(resized);
+            }
             let [r, g, b] = color.map(byte);
             let mut canvas =
                 image::RgbaImage::from_pixel(width, height, image::Rgba([r, g, b, 255]));
-            let resized = resize(&image, nw, nh, FilterType::Triangle);
             overlay(
                 &mut canvas,
                 &resized,

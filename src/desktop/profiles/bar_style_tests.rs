@@ -36,6 +36,15 @@ const EXPECTED: [(Family, f32, u32, u32, u32, u16, bool, u8); Family::ALL.len()]
     (Family::TapeDeck, 0.84, 4, 4, 4, 6, true, 74),
     (Family::Porcelain, 0.98, 28, 8, 10, 16, true, 94),
     (Family::Blueprint, 0.96, 0, 6, 8, 14, false, 90),
+    (Family::Ink, 0.97, 17, 8, 6, 11, true, 90),
+    (Family::Mist, 0.97, 16, 8, 6, 12, true, 90),
+    (Family::Edge, 0.99, 12, 7, 6, 10, true, 92),
+    (Family::Orbit, 0.92, 28, 8, 8, 14, true, 86),
+    (Family::Aurora, 0.93, 22, 8, 7, 14, true, 88),
+    (Family::Signal, 0.98, 6, 6, 5, 8, true, 93),
+    (Family::Folio, 1., 6, 7, 6, 11, true, 94),
+    (Family::Soda, 1., 17, 8, 8, 13, true, 95),
+    (Family::Air, 0.72, 26, 8, 7, 15, true, 55),
 ];
 
 /// See-through by design: glass cards or cards with no surface at all.

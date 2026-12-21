@@ -2,6 +2,7 @@
 //! Choices stay in the wizard until one guarded Apply; leaving can retain or
 //! forget the draft without changing the desktop.
 pub mod follow_up;
+pub mod service;
 pub mod widgets;
 use crate::desktop::DesktopStore;
 use crate::desktop::panels::{AutoHide, MAX_RADIUS, PanelDraft, PanelKind};
@@ -21,7 +22,7 @@ pub enum Step {
     Widgets,
     /// The order view of the widgets step.
     Arrange,
-    /// Older saved progress only; the city now lives on the widgets step.
+    /// Older saved progress and the city shortcut on Review. Both open Widgets.
     Weather,
     /// Review: every choice, then Apply and finish.
     Ready,
@@ -55,7 +56,7 @@ impl Step {
     fn back(self) -> Option<Self> {
         self.index().checked_sub(1).map(|index| Self::ALL[index])
     }
-    fn key(self) -> &'static str {
+    pub(super) fn key(self) -> &'static str {
         match self {
             Self::Welcome => "welcome",
             Self::Look => "look",
@@ -344,6 +345,8 @@ pub enum Message {
     /// The identity of the page which rendered a control; survives worker queues.
     Rendered(Step, u64, Box<Message>),
     Start,
+    /// Complete first launch with the existing desktop, then choose widgets.
+    KeepDesktop,
     /// Skips setup from Welcome, before anything changed. Setup stays
     /// unfinished, so Home keeps offering it.
     Leave,
@@ -456,6 +459,7 @@ pub enum Outcome {
     Left,
     /// Skipped from Welcome: nothing chosen, and setup isn't finished.
     Skipped,
+    BrowseWidgets,
     /// Apply wrote every choice (`changed` when the desktop changed). The
     /// widgets start now, and at sign-in when `startup`, so the ending's
     /// "ready" is true even if the window closes there.
@@ -518,6 +522,8 @@ pub struct Wizard {
     /// state file too, so Cancel still works after closing and reopening.
     changes: Vec<LatestChange>,
     pub error: Option<String>,
+    /// A live request belongs to this ending, never to the saved draft.
+    pub service_change: service::Change,
     /// The technical text behind `error`, for its Details: the sentence it
     /// belongs to, then the text.
     error_details: Option<(String, String)>,
@@ -587,6 +593,7 @@ impl Wizard {
             islands_available,
             changes: Vec::new(),
             error: None,
+            service_change: service::Change::Idle,
             error_details: None,
             startup,
             startup_touched: false,
@@ -780,6 +787,12 @@ impl Wizard {
     }
     /// The technical text behind the error setup shows now.
     pub fn error_details(&self) -> Option<&str> {
+        if self.error.is_none() {
+            return self
+                .service_change
+                .failure()
+                .map(|failure| failure.details.as_str());
+        }
         self.error_details
             .as_ref()
             .filter(|(shown, _)| self.error.as_ref() == Some(shown))
@@ -869,7 +882,13 @@ impl Wizard {
         }
     }
     pub fn accepts(&self, message: &Message) -> bool {
+        if self.service_change.busy()
+            && !matches!(message.action(), Message::Finish | Message::KeepForLater)
+        {
+            return false;
+        }
         match message {
+            Message::KeepDesktop => self.step == Step::Welcome && !self.has_changes(),
             Message::Rendered(step, id, action) => {
                 *step == self.step && *id == self.view_id && self.accepts(action)
             }
@@ -902,7 +921,8 @@ impl Wizard {
         }
         let transient = matches!(
             message,
-            Message::OverWidget(_)
+            Message::KeepDesktop
+                | Message::OverWidget(_)
                 | Message::LeaveWidget(_)
                 | Message::SelectWidget(_)
                 | Message::DragWidget(_)
@@ -963,6 +983,7 @@ impl Wizard {
         match message {
             Message::Rendered(..) => unreachable!("validated before dispatch"),
             Message::Start => self.go(Step::Look),
+            Message::KeepDesktop => return Outcome::BrowseWidgets,
             Message::Leave => {
                 crate::usage::counts::setup("left");
                 return Outcome::Skipped;
@@ -983,7 +1004,11 @@ impl Wizard {
             }
             Message::Show(step) => {
                 self.returning = self.step == Step::Ready;
-                self.go(step);
+                self.go(if step == Step::Weather {
+                    Step::Widgets
+                } else {
+                    step
+                });
             }
             Message::AskLeave(on) => self.leaving = on,
             Message::KeepForLater => {
@@ -1238,6 +1263,7 @@ impl Wizard {
         self.widgets.cancel_drag();
         self.undone &= step == Step::Done;
         if self.step != step {
+            self.service_change = service::Change::Idle;
             crate::usage::counts::setup(&format!("reached.{}", step.key()));
             if self.step != Step::Done {
                 self.visited.push(self.step);
@@ -1348,6 +1374,24 @@ impl Wizard {
                     self.insets_for(&self.geometry, true),
                 ))
         })
+    }
+
+    pub(super) fn preview_snapshot(&self) -> &Snapshot {
+        &self.geometry
+    }
+
+    pub(super) fn shows_city_search(&self) -> bool {
+        matches!(self.step, Step::Widgets | Step::Weather)
+            && !self.leaving
+            && self.widgets.selected(Widget::Weather)
+    }
+
+    /// Keep the draft if someone tries another layout, but only apply
+    /// a city that still belongs to the selected widgets on Review.
+    fn selected_city(&self) -> Option<&crate::config::Location> {
+        self.city
+            .as_ref()
+            .filter(|_| self.widgets.selected(Widget::Weather))
     }
 
     pub fn widget_plan(&self, config: &crate::config::Config) -> widgets::Plan {
@@ -1725,7 +1769,7 @@ impl Wizard {
                 return Err(error);
             }
             let mut widget = self.widgets.patch(&plan, &self.displays)?;
-            if let Some(city) = &self.city {
+            if let Some(city) = self.selected_city() {
                 let raw = widgets::raw()?;
                 widget.set(
                     "/location",
@@ -1842,7 +1886,7 @@ impl Wizard {
         } else {
             format!("Widgets: {}", names.join(", "))
         });
-        if let Some(city) = &self.city {
+        if let Some(city) = self.selected_city() {
             lines.push(format!("Weather city: {}", city.name));
         }
         if self.show_edge_handle && new_edge_menu(config) {

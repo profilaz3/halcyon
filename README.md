@@ -26,6 +26,10 @@ Start with the [violet wing desktop](docs/screenshots/README.md#one-theme-two-pa
 
 Choose **Match cover** for the pictured widgets, dock and panel. **Keep my layout** changes the finish while leaving everything in place. Compare with your desktop before applying, then use **Undo** if you change your mind.
 
+Open **Appearance → Edit theme → Compare styles** to preview all 27 widget styles with **My wallpaper**, choose a suggested pairing, or pick one picture to use across styles. Try Orbit for a watch dial and monitor gauges, Signal for an LED display, or Air for open lettering over the picture.
+
+Choose **Wallpaper** under **Accent** to follow picture changes. **Tint** adjusts how much color shows through on widgets. If you have customized your cards, **Keep mine** retains their background, opacity, corners and outline. **Style defaults** uses the design's own settings. Apply once to save these choices together. **Undo** restores the previous look.
+
 [Browse the theme gallery](docs/screenshots/README.md) · [See the first launch](docs/screenshots/090/themes.png) · [See Treeline with Files open](docs/screenshots/presets/treeline-files.png)
 
 ## 2. Widget design and placement
@@ -34,6 +38,9 @@ Resize a widget and the contents adapt. Music picks up the colors of the album c
 
 [![Illustration of Music, Weather and Focus on violet glass](docs/presentation/078-readme/widgets.webp)](docs/screenshots/078/README.md#desktop-widgets)
 
+- **Daily Briefing** brings together the weather, upcoming appointments and your countdown.
+- **Quick Launch** opens your favorite apps, files, folders and links. Drag a shortcut to move it.
+- **Scratchpad** holds text, links and pictures temporarily. Select an entry to copy it.
 - **Projects** opens a checkout in an editor. Enable **Resume work** for a button that opens the editor and a terminal together.
 - **Markets** tracks stocks or currency pairs with charts and price alerts.
 - **System monitor** checks services, containers and ports. **Data tiles** turns a local file or a network feed into a dial, bar or graph.
@@ -92,7 +99,7 @@ Build a look from a wallpaper, a widget finish, bar shapes and icons. Save it, s
 
 [Download the latest release](https://github.com/profilaz3/halcyon/releases/latest) for a 64-bit Intel or AMD computer running COSMIC. The main package includes Islands.
 
-- **Pop!_OS 24.04** — Open `cosmic-ext-halcyon_<version>_amd64.deb` in **COSMIC Store** and choose **Install**. We also tested the same package on the [Pop!_OS 26.04 live desktop](docs/screenshots/README.md#one-theme-two-panels).
+- **Pop!_OS 24.04** — Open `cosmic-ext-halcyon_<version>_amd64.deb` in **COSMIC Store** and choose **Install**. See [the panel switch on Pop!_OS 26.04](docs/screenshots/README.md#one-theme-two-panels).
 - **Fedora COSMIC 43 or 44** — Choose the RPM ending in `.fc43.x86_64.rpm` or `.fc44.x86_64.rpm` to match your Fedora version. Open it with the system package installer or use DNF below.
 
 <details>
@@ -123,6 +130,12 @@ Open **Halcyon** from the application launcher. Choose **Browse themes** to prev
 - **[Floating groups](docs/screenshots/README.md#one-theme-two-panels)** — Open **Desktop → Panel**, choose **Islands** and turn it on. Sign out and back in to switch. Turning it off restores the standard panel at the next sign-in and keeps your layout. **Undo switch** cancels either pending change.
 - **Activity island only** — Open **Activity island** and choose **Add Activity island** or **Remove from panel**. Both work immediately and keep your preferences. If activities are paused, choose **Start Halcyon** on the same page.
 
+Drag files or folders onto the Activity Island to open its shelf. Choose **Float Shelf** to drag items into another app, or use **Copy** and paste them in Files.
+
+### Presenting your desktop
+
+Press **Ctrl+Shift+S** in Halcyon Settings to hide private Halcyon content before sharing your screen. The clock, timer and media controls remain available. Other apps and system notifications can still show private information. Stop broadcasting before you choose **End mode**. [Set a global shortcut](docs/WIDGETS.md#screen-sharing-mode).
+
 ### Restore your desktop
 
 Halcyon saves your desktop before its first change. **App settings → Running and startup → Stop using Halcyon** restores those settings and stops the widgets, including at sign-in. Do this before uninstalling if you want the original colors, wallpaper and panel back.
@@ -141,16 +154,17 @@ sudo dnf remove cosmic-ext-halcyon   # Fedora
 
 ## Command line and shortcuts
 
-```text
-halcyon                     Show the desktop widgets (only one copy runs at a time)
-halcyon --settings [PAGE]   Open Settings, on PAGE if given (for example clock)
-halcyon --toggle TARGET     Open or close the edge menu (drawer), or show or hide a widget
-halcyon-ctl start | stop    Show or hide the widgets, now and at sign-in
-halcyon-ctl focus toggle    Start or pause the Focus timer
-halcyon-ctl look NAME       Switch to a Look by its name
-halcyon-ctl style NAME      Apply a style from Appearance
-halcyon-ctl --help          Every command, described
-```
+| Command | Action |
+| --- | --- |
+| `halcyon` | Show the desktop widgets. Only one copy runs at a time. |
+| `halcyon --settings [PAGE]` | Open Settings. Try `briefing`, `quick_launch` or `scratchpad`. |
+| `halcyon --toggle TARGET` | Show or hide a widget, the edge menu (`drawer`) or Peek. |
+| `halcyon-ctl start` or `halcyon-ctl stop` | Show or hide the widgets now and at sign-in. |
+| `halcyon-ctl focus toggle` | Start or pause the Focus timer. |
+| `halcyon-ctl screen-sharing status` | Check whether private Halcyon content is hidden. |
+| `halcyon-ctl look NAME` | Switch to a saved Look. |
+| `halcyon-ctl style NAME` | Apply a style from Appearance. |
+| `halcyon-ctl --help` | List all commands. |
 
 <details>
 <summary>Keyboard controls and widget actions</summary>

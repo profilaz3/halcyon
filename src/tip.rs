@@ -3,20 +3,20 @@
 //! "?" says, and they hide their control from screen readers. [`tip`] shows
 //! its words above the control while the pointer is over it or it has
 //! focus, and leaves the control in the accessibility tree.
-use super::Message;
 use cosmic::iced::advanced::widget::{Operation, Tree, operation, tree};
 use cosmic::iced::advanced::{Clipboard, Layout, Shell, Widget, layout, overlay, renderer};
 use cosmic::iced::{Event, Length, Point, Rectangle, Size, Vector, mouse};
 use cosmic::widget::{container, text};
 use cosmic::{Element, Renderer, Theme};
 use iced_accessibility::A11yTree;
+use std::time::{Duration, Instant};
 
 /// The widest a tooltip grows before its text wraps.
 const MAX_WIDTH: f32 = 320.;
 /// The space between a control and its tooltip.
 const GAP: f32 = 4.;
 
-fn label<'a>(words: &str) -> Element<'a, Message> {
+fn label<'a, M: 'a>(words: &str) -> Element<'a, M> {
     container(text::body(words.to_owned()).size(12))
         .max_width(MAX_WIDTH)
         .padding(8)
@@ -25,19 +25,31 @@ fn label<'a>(words: &str) -> Element<'a, Message> {
 }
 
 /// `content` with `words` as its tooltip, on hover and on keyboard focus.
-pub(in crate::settings) fn tip<'a>(
-    content: impl Into<Element<'a, Message>>,
-    words: &str,
-) -> Element<'a, Message> {
+pub(crate) fn tip<'a, M: 'a>(content: impl Into<Element<'a, M>>, words: &str) -> Element<'a, M> {
     Element::new(Tip {
         content: content.into(),
         tip: label(words),
+        delay: Duration::ZERO,
     })
 }
 
-struct Tip<'a> {
-    content: Element<'a, Message>,
-    tip: Element<'a, Message>,
+/// Small cards have no space outside their layer for an overlay. Wait
+/// while the pointer passes through. Keyboard focus is always immediate.
+pub(crate) fn widget_tip<'a, M: 'a>(
+    content: impl Into<Element<'a, M>>,
+    words: &str,
+) -> Element<'a, M> {
+    Element::new(Tip {
+        content: content.into(),
+        tip: label(words),
+        delay: Duration::from_millis(320),
+    })
+}
+
+struct Tip<'a, M> {
+    content: Element<'a, M>,
+    tip: Element<'a, M>,
+    delay: Duration,
 }
 
 /// Whether anything inside has keyboard focus.
@@ -58,9 +70,12 @@ impl Operation for Focused {
 
 /// Whether the pointer is over the control.
 #[derive(Default)]
-struct Hovered(bool);
+struct Hovered {
+    open: bool,
+    deadline: Option<Instant>,
+}
 
-impl Widget<Message, Theme, Renderer> for Tip<'_> {
+impl<M> Widget<M, Theme, Renderer> for Tip<'_, M> {
     fn tag(&self) -> tree::Tag {
         tree::Tag::of::<Hovered>()
     }
@@ -108,15 +123,31 @@ impl Widget<Message, Theme, Renderer> for Tip<'_> {
         cursor: mouse::Cursor,
         renderer: &Renderer,
         clipboard: &mut dyn Clipboard,
-        shell: &mut Shell<'_, Message>,
+        shell: &mut Shell<'_, M>,
         viewport: &Rectangle,
     ) {
-        if let Event::Mouse(_) = event {
-            let over = cursor.is_over(layout.bounds());
+        if matches!(
+            event,
+            Event::Mouse(_) | Event::Window(cosmic::iced::window::Event::RedrawRequested(_))
+        ) {
             let hovered = tree.state.downcast_mut::<Hovered>();
-            if hovered.0 != over {
-                hovered.0 = over;
-                shell.request_redraw();
+            let over = !matches!(event, Event::Mouse(mouse::Event::CursorLeft))
+                && cursor.is_over(layout.bounds());
+            if !over {
+                hovered.deadline = None;
+                if std::mem::take(&mut hovered.open) {
+                    shell.request_redraw();
+                }
+            } else if !hovered.open {
+                let now = Instant::now();
+                let due = *hovered.deadline.get_or_insert(now + self.delay);
+                if now >= due {
+                    hovered.open = true;
+                    hovered.deadline = None;
+                    shell.request_redraw();
+                } else {
+                    shell.request_redraw_at(due);
+                }
             }
         }
         self.content.as_widget_mut().update(
@@ -189,8 +220,8 @@ impl Widget<Message, Theme, Renderer> for Tip<'_> {
         renderer: &Renderer,
         viewport: &Rectangle,
         translation: Vector,
-    ) -> Option<overlay::Element<'b, Message, Theme, Renderer>> {
-        let hovered = tree.state.downcast_ref::<Hovered>().0;
+    ) -> Option<overlay::Element<'b, M, Theme, Renderer>> {
+        let hovered = tree.state.downcast_ref::<Hovered>().open;
         let [content, tip] = &mut tree.children[..] else {
             return None;
         };
@@ -214,15 +245,9 @@ impl Widget<Message, Theme, Renderer> for Tip<'_> {
     }
 }
 
-impl<'a> From<Tip<'a>> for Element<'a, Message> {
-    fn from(tip: Tip<'a>) -> Self {
-        Element::new(tip)
-    }
-}
-
 /// The tooltip of a focused control, above it, or below it at the top edge.
-struct Shown<'b, 'a> {
-    tip: &'b mut Element<'a, Message>,
+struct Shown<'b, 'a, M> {
+    tip: &'b mut Element<'a, M>,
     tree: &'b mut Tree,
     anchor: Rectangle,
 }
@@ -238,10 +263,10 @@ fn place(anchor: Rectangle, size: Size, window: Size) -> Point {
     } else {
         anchor.y + anchor.height + GAP
     };
-    Point::new(x, y)
+    Point::new(x, y.min(window.height - size.height).max(0.))
 }
 
-impl overlay::Overlay<Message, Theme, Renderer> for Shown<'_, '_> {
+impl<M> overlay::Overlay<M, Theme, Renderer> for Shown<'_, '_, M> {
     fn layout(&mut self, renderer: &Renderer, bounds: Size) -> layout::Node {
         let widest = Size::new(MAX_WIDTH.min(bounds.width), bounds.height);
         let limits = layout::Limits::new(Size::ZERO, widest);
@@ -282,6 +307,9 @@ mod tests {
         let size = Size::new(120., 30.);
         let middle = Rectangle::new(Point::new(400., 300.), Size::new(20., 20.));
         assert_eq!(place(middle, size, window), Point::new(350., 266.));
+        let strip = Size::new(365., 66.);
+        let first = Rectangle::new(Point::new(10., 8.), Size::new(42., 50.));
+        assert_eq!(place(first, size, strip), Point::new(0., 36.));
         // At the top edge it goes below; at the right edge it moves left.
         let corner = Rectangle::new(Point::new(800., 4.), Size::new(20., 20.));
         assert_eq!(place(corner, size, window), Point::new(700., 28.));

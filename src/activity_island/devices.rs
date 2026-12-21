@@ -452,7 +452,8 @@ impl Applet {
                     .icon_size(16)
                     .padding([8, 14])
                     .width(44)
-                    .height(32)
+                    .height(36)
+                    .name("Devices")
                     .id("activity-devices".into())
                     .class(capsule_button(palette, tint, reveal, Role::Quiet))
                     .on_press(Message::Devices(Msg::Open)),

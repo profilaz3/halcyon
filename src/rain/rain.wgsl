@@ -18,17 +18,22 @@
 struct Pane {
     rect: vec4<f32>, optics: vec4<f32>, tint: vec4<f32>, shape: vec4<f32>,
     weights: vec4<f32>, // smoked, polished, crystal, prism when shape.x == 2
+    adaptive: vec2<f32>, // smoked glass and frosted silk
+    linear_light: f32,
+    light: vec4<f32>, // average local color and contrast of this region
 };
 struct Params {
     frame: vec4<f32>, // aspect, time, intensity, particle size (display scale for dry lenses)
     motion: vec4<f32>, // speed, wind, mist, refraction
-    style: vec4<f32>, // mode, opacity, trails, fade
+    style: vec4<f32>, // mode, opacity, trails, fade; snow uses yz for the physical origin
     crop: vec4<f32>, // visible UV origin/extent; scroll clipping keeps the image fixed
-    atmosphere: vec4<f32>, // rain: elapsed seconds, field texel, detail; others: opacity, height, softness
+    // Snow: opacity, two cell ranges, pixel width. Rain: elapsed seconds,
+    // field texel, detail. Fog and clouds: opacity, height, softness.
+    atmosphere: vec4<f32>,
     tint: vec4<f32>, // rgb; w: one output pixel in UV height
     behind: vec4<f32>, // where the picture behind the glass lies, in UV; none when empty
     pane: vec4<f32>, // unmasked / dark / light face, radius in output heights, pointer
-    surfaces: array<Pane, 16>, // normalized origin and extent
+    surfaces: array<Pane, 32>, // normalized origin and extent
 };
 @group(0) @binding(0) var<uniform> p: Params;
 @group(1) @binding(0) var background: texture_2d<f32>;
@@ -53,7 +58,7 @@ struct Composition {
     @location(2) @interpolate(flat) index: u32,
 }
 @vertex fn composite_vertex(@builtin(vertex_index) index:u32, @builtin(instance_index) pane:u32) -> Composition {
-    if p.pane.x == 0. || pane >= 16u {
+    if p.pane.x == 0. || pane >= 32u {
         let v = triangle(index);
         return Composition(v.position, p.crop.xy + v.uv * p.crop.zw, vec4(0.), 0u);
     }
@@ -573,11 +578,50 @@ fn tinted(uv:vec2<f32>, amount:f32) -> vec4<f32> {
 // hour their next hour fades in, and the wrap shows the same sky.
 const BLEND:f32=8.;
 fn hourly_blend() -> f32 { return smoothstep(PERIOD-BLEND,PERIOD,p.frame.y); }
-@fragment fn compose_snow(v:Composition)->@location(0) vec4<f32> {
-    var amount=snow(v.uv,p.frame.y);
+// The first instance paints the wallpaper. Use each occupied cell's
+// rectangle as a conservative mask, then evaluate the original analytic
+// coverage there. Overlapping rectangles write the same opaque color so
+// flakes keep the same combined brightness without a second texture.
+struct SnowVertex {
+    @builtin(position) position: vec4<f32>,
+    @location(0) @interpolate(flat) flakes: u32,
+};
+@vertex fn snow_vertex(@builtin(vertex_index) index:u32, @builtin(instance_index) instance:u32) -> SnowVertex {
+    if instance == 0u {
+        return SnowVertex(triangle(index).position,u32(p.atmosphere.y==0.));
+    }
+    let ends=vec2<u32>(p.atmosphere.yz);
+    let layer=u32(instance>ends.x)+u32(instance>ends.y);
+    let id=instance-1u-vec3(0u,ends.x,ends.y)[layer];
+    let depth=f32(layer);
+    let scale=snow_scale(depth);
+    let rows=u32(scale)+1u;
+    let span=vec2(p.frame.x,1.)*scale;
+    let shift=snow_shift(p.frame.y,depth,scale);
+    let origin=depth*17.3;
+    let cell=floor(vec2(origin)-shift)+vec2<f32>(f32(id/rows),f32(id%rows));
+    let place=hash3(cell+depth*61.);
+    if place.x>p.frame.z*0.8 {return SnowVertex(vec4(0.,0.,0.,1.),0u);}
+    let look=hash3(cell+vec2(83.,depth*37.));
+    let center=snow_center(place,look,p.frame.y);
+    let px=max(p.tint.w,1e-5)*scale;
+    // Cover subpixel motion and rounding near the end of a long drift.
+    let reach=max(snow_radius(look),px)+0.5*px+0.008;
+    let corners=array<vec2<f32>,6>(
+        vec2(-1.,-1.),vec2(1.,-1.),vec2(-1.,1.),vec2(-1.,1.),vec2(1.,-1.),vec2(1.,1.));
+    let uv=((cell-vec2(origin)+shift)+center+corners[index]*reach*vec2(1.,1.15))/span;
+    let ndc=(uv-p.crop.xy)/p.crop.zw*vec2(2.,-2.)+vec2(-1.,1.);
+    return SnowVertex(vec4(ndc,0.,1.),1u);
+}
+@fragment fn compose_snow(v:SnowVertex)->@location(0) vec4<f32> {
+    // Reconstruct from the pixel center. Interpolation across a tiny
+    // rectangle otherwise changes the sample near a cell boundary.
+    let uv=(v.position.xy-p.style.yz)*vec2(p.atmosphere.w,p.tint.w);
+    if v.flakes==0u {return vec4(scene_at(uv,0.),1.);}
+    var amount=snow(uv,p.frame.y);
     let blend=hourly_blend();
-    if blend>0. {amount=mix(amount,snow(v.uv,p.frame.y-PERIOD),blend);}
-    return tinted(v.uv,amount);
+    if blend>0. {amount=mix(amount,snow(uv,p.frame.y-PERIOD),blend);}
+    return tinted(uv,amount);
 }
 @fragment fn compose_atmosphere(v:Composition)->@location(0) vec4<f32> {
     return tinted(v.uv,textureSampleLevel(dynamic_field,linear_sampler,v.uv,0.).r);
@@ -619,7 +663,11 @@ fn hourly_blend() -> f32 { return smoothstep(PERIOD-BLEND,PERIOD,p.frame.y); }
                 // The single scene sample path and cached blur levels are shared.
                 let changing = linked && saved.shape.x == 2.;
                 let smoked = select(select(0., 1., optics.x == 1.), saved.weights.x, changing);
-                let polished = select(select(0., 1., optics.x == 2.), saved.weights.y, changing);
+                let smoke = saved.adaptive.x;
+                let silk = saved.adaptive.y;
+                let adaptive = min(1., smoke + silk);
+                let polished = select(select(0., 1., optics.x == 2.), saved.weights.y, changing)
+                    + 0.22 * smoke + 0.18 * silk;
                 let crystal = select(select(0., 1., optics.x == 4.), saved.weights.z, changing);
                 let prism = select(select(0., 1., optics.x == 5.), saved.weights.w, changing);
                 if polished > 0. {
@@ -718,7 +766,7 @@ fn hourly_blend() -> f32 { return smoothstep(PERIOD-BLEND,PERIOD,p.frame.y); }
                 }
                 // Sample cached mipmaps at a footprint proportional to the blur radius.
                 // Only the scenery is filtered; the widget draws its content separately.
-                let blur = optics.z * (1. - 0.82 * polish);
+                let blur = optics.z * (1. - 0.82 * polish) * (1. + 0.32 * adaptive * saved.light.a);
                 var color = clean;
                 if blur > 0. {
                     let lod = max(0., log2(max(1., blur * px * f32(textureDimensions(background).y))));
@@ -739,6 +787,7 @@ fn hourly_blend() -> f32 { return smoothstep(PERIOD-BLEND,PERIOD,p.frame.y); }
                 let luminance = dot(color, vec3(0.213, 0.715, 0.072));
                 color = mix(color, vec3(luminance * 0.6 + 0.25), optics.y);
                 color = mix(color, tint, optics.w);
+                let clear_face = color;
                 color *= 1. - 0.25 * smoked;
                 if crystal > 0. {
                     // Neutral-density glass keeps the texture of bright scenery visible
@@ -753,6 +802,40 @@ fn hourly_blend() -> f32 { return smoothstep(PERIOD-BLEND,PERIOD,p.frame.y); }
                     let light = mix(color, vec3(1.), 0.59 - 0.15 * polish);
                     let glass = select(dark, light, p.pane.x == 2.);
                     color = mix(color, glass + (1. - glass) * caustic, prism);
+                }
+                if adaptive > 0. {
+                    // Use this pane's clean wallpaper, including while the wallpaper
+                    // effect behind it is animated. Reduce local contrast as the
+                    // frost gets denser.
+                    let scene = saved.light.rgb;
+                    let density = saved.light.a;
+                    let energy = dot(scene, vec3(0.213, 0.715, 0.072));
+                    let location = (v.uv - v.rect.xy) / v.rect.zw;
+                    let band = clamp(1. - 0.78 * location.y - 0.22 * location.x, 0., 1.);
+                    let linear_rgb = saved.linear_light > 0.5;
+                    let spread = 0.24 * smoke + 0.46 * silk + 0.08 * density * adaptive;
+                    let hue = scene / (0.21 + max(max(scene.r,scene.g),scene.b));
+                    let reflected = mix(scene, hue, 0.23 + 0.22 * band);
+                    let clear = mix(clear_face, color, 0.28 + 0.72 * polish);
+                    let coated = mix(clear, reflected, spread * (1. - optics.w));
+                    // Compress highlights under light text, or lift shadows under
+                    // dark text. Leave room around the edge for the reflected arc.
+                    let brightness = dot(coated, vec3(0.213, 0.715, 0.072));
+                    let ceiling = select(0.38, 0.118, linear_rgb) * (1. - 0.1 * density - 0.1 * energy);
+                    let rolloff = ceiling / sqrt(ceiling * ceiling + brightness * brightness);
+                    let shadow = (0.97 - 0.29 * smoke - 0.065 * density) * rolloff;
+                    let wash = select(0.052, 0.013, linear_rgb) * (0.48 + 0.52 * band + 0.50 * silk);
+                    let darkFace = coated * shadow + wash * (0.22 + 0.78 * hue);
+                    let paleFace = mix(coated, vec3(1.), select(0.77, 0.59, linear_rgb) - 0.12 * energy + 0.09 * density + 0.04 * silk);
+                    let toward = dot(normal, vec2(-0.6, -0.8));
+                    let facing_light = 0.20 + 0.48 * max(toward, 0.) + 0.26 * max(-toward, 0.);
+                    let lip = exp(-max(0., depth - 0.85) * 1.15);
+                    let specular = 0.20 + 0.15 * silk;
+                    // The reflected edge sits above the tinted film. Compressing
+                    // both together loses the contour on pale backgrounds.
+                    let edge = lip * facing_light * specular * (0.48 + 0.52 * hue);
+                    let face = select(darkFace, paleFace, p.pane.x == 2.);
+                    color = mix(color, face + (1. - face) * edge, adaptive);
                 }
                 color += color * (1. - color) * reflection * polished;
                 return vec4(mix(clean, color, smoothstep(0., 1., depth)), 1.);
@@ -838,6 +921,22 @@ fn hourly_blend() -> f32 { return smoothstep(PERIOD-BLEND,PERIOD,p.frame.y); }
     return textureSampleLevel(background,linear_sampler,v.uv,0.);
 }
 
+// Layer counts also determine the draw ranges in snow_layers.
+fn snow_scale(depth:f32)->f32 { return 22.+depth*18.; }
+fn snow_shift(time:f32, depth:f32, scale:f32)->vec2<f32> {
+    let speed=p.motion.x*0.14/(1.+depth*0.55);
+    let t=time*speed;
+    let drift=sin(time*p.motion.x*0.8+depth*2.7)*0.12;
+    return vec2(t*p.motion.y*scale*0.6+drift,t*scale);
+}
+fn snow_center(place:vec3<f32>, look:vec3<f32>, time:f32)->vec2<f32> {
+    let rest=vec2(0.35+place.y*0.3,0.25+place.z*0.5);
+    let flutter=sin(time*p.motion.x*(0.6+look.y)+look.z*6.283)*0.10;
+    return rest+vec2(flutter,0.);
+}
+fn snow_radius(look:vec3<f32>)->f32 {
+    return (0.025+look.x*0.065)*(0.45+p.frame.w*1.5);
+}
 // Three analytic snow layers, evaluated per output pixel so flakes move
 // smoothly. A flake never gets smaller than about two output pixels across;
 // smaller flakes fade instead, and every edge is antialiased.
@@ -846,11 +945,8 @@ fn snow(uv:vec2<f32>, time:f32)->f32 {
     let pixel=max(p.tint.w,1e-5);
     for(var layer=0;layer<3;layer+=1) {
         let depth=f32(layer);
-        let scale=22.+depth*18.;
-        let speed=p.motion.x*0.14/(1.+depth*0.55);
-        let t=time*speed;
-        let drift=sin(time*p.motion.x*0.8+depth*2.7)*0.12;
-        let q=uv*vec2(p.frame.x,1.)*scale-vec2(t*p.motion.y*scale*0.6+drift,t*scale)+depth*17.3;
+        let scale=snow_scale(depth);
+        let q=uv*vec2(p.frame.x,1.)*scale-snow_shift(time,depth,scale)+depth*17.3;
         let cell=floor(q);let local=fract(q);
         let place=hash3(cell+depth*61.);
         if place.x>p.frame.z*0.8 {continue;}
@@ -862,9 +958,8 @@ fn snow(uv:vec2<f32>, time:f32)->f32 {
         let rest=vec2(0.35+place.y*0.3,0.25+place.z*0.5);
         if abs(local.x-rest.x)>0.1+reach || abs(local.y-rest.y)>1.15*reach {continue;}
         let look=hash3(cell+vec2(83.,depth*37.));
-        let flutter=sin(time*p.motion.x*(0.6+look.y)+look.z*6.283)*0.10;
-        let center=rest+vec2(flutter,0.);
-        let radius=(0.025+look.x*0.065)*(0.45+p.frame.w*1.5);
+        let center=snow_center(place,look,time);
+        let radius=snow_radius(look);
         // A flake too small to cover a pixel keeps its size on screen and
         // fades by area instead, so it cannot pop between pixels.
         let shown=max(radius,px);

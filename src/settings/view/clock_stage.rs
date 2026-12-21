@@ -169,24 +169,16 @@ impl Settings {
             let size = stage::stage_size([available.width, cap[1]], whole);
             let [width, height] = size;
             let scale = stage::scale(size, whole);
+            let picture = self.clock_stage_picture();
             let backdrop: Element<'_, Message> =
-                match (self.clock_stage.backdrop(), self.profiles.home_image()) {
-                    // Rendered at the screen's shape with its own fit.
-                    (Some(handle), _) => cosmic::widget::image(handle.clone())
+                match picture {
+                    Some((handle, fit)) => cosmic::widget::image(handle.clone())
                         .width(width)
                         .height(height)
-                        .content_fit(cosmic::iced::ContentFit::Fill)
+                        .content_fit(fit)
                         .border_radius(10.)
                         .into(),
-                    // The Home picture: the same fit on a 16:9 screen, and the
-                    // closest thing elsewhere until the stage has its own.
-                    (None, Some(handle)) => cosmic::widget::image(handle.clone())
-                        .width(width)
-                        .height(height)
-                        .content_fit(cosmic::iced::ContentFit::Cover)
-                        .border_radius(10.)
-                        .into(),
-                    (None, None) => container(cosmic::iced::widget::space())
+                    None => container(cosmic::iced::widget::space())
                         .width(width)
                         .height(height)
                         .class(cosmic::theme::Container::custom(|_| {
@@ -303,7 +295,7 @@ impl Settings {
                 // Keep the hotspot in the same slot as wallpaper and optics
                 // arrive. Moving the clock only moves its pane on the screen.
                 let glass = profiles::clock_layer(
-                    self.clock_stage.backdrop().or_else(|| self.profiles.home_image()),
+                    picture.map(|(image, _)| image),
                     &self.config, size, scale, at, shown,
                 );
                 layers.push(glass.unwrap_or_else(|| cosmic::widget::space().width(width).height(height).into()));
@@ -350,7 +342,7 @@ impl Settings {
                 let shown = source.map(|v| v * scale);
                 let at = stage::to_stage(screen.on_output(position), scale);
                 let glass = profiles::clock_layer(
-                    self.clock_stage.backdrop().or_else(|| self.profiles.home_image()),
+                    picture.map(|(image, _)| image),
                     &self.config, size, scale, at, shown,
                 );
                 layers.push(glass.unwrap_or_else(|| cosmic::widget::space().width(width).height(height).into()));

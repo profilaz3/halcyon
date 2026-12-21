@@ -3,6 +3,43 @@
 //! even when the active accent and the rest of the theme are very close.
 use super::*;
 
+/// The selected option's mark: a check in a filled accent circle.
+pub(super) fn picked<'a>(selected: bool) -> Element<'a, Message> {
+    if !selected {
+        return cosmic::iced::widget::space().width(18.).height(18.).into();
+    }
+    // Keep the mark visible even with an incomplete system icon theme.
+    const CHECK: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 12">
+        <path d="m2 6 3 3 5-6" fill="none" stroke="black" stroke-width="1.8"
+              stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>"#;
+    container(
+        icon::from_svg_bytes(CHECK)
+            .icon()
+            .size(12)
+            .class(cosmic::theme::Svg::custom(|theme| {
+                cosmic::iced::widget::svg::Style {
+                    color: Some(theme.cosmic().on_accent_color().into()),
+                }
+            })),
+    )
+    .width(18.)
+    .height(18.)
+    .center_x(18.)
+    .center_y(18.)
+    .class(cosmic::theme::Container::custom(|theme| {
+        cosmic::iced::widget::container::Style {
+            background: Some(Background::Color(theme.cosmic().accent.base.into())),
+            border: Border {
+                radius: 9.0.into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        }
+    }))
+    .into()
+}
+
 pub(super) fn tile<'a>(
     title: &str,
     id: &'static str,
@@ -25,7 +62,6 @@ pub(super) fn illustrated<'a>(
     width: impl Into<Length>,
     inline: bool,
 ) -> Element<'a, Message> {
-    let accent = cosmic::theme::active().cosmic().accent_text_color().into();
     let mut caption = Vec::with_capacity(2);
     if selected {
         caption.push(
@@ -61,6 +97,18 @@ pub(super) fn illustrated<'a>(
         .align_x(Alignment::Center)
         .into()
     };
+    picture_button(title, id, selected, message, body, width)
+}
+
+pub(super) fn picture_button<'a>(
+    title: &str,
+    id: &'static str,
+    selected: bool,
+    message: Option<Message>,
+    body: Element<'a, Message>,
+    width: impl Into<Length>,
+) -> Element<'a, Message> {
+    let accent = cosmic::theme::active().cosmic().accent_text_color().into();
     button::custom(body)
         .id(cosmic::widget::Id::new(id))
         // libcosmic currently draws .selected() without exposing a selected

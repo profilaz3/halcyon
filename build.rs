@@ -107,6 +107,29 @@ fn gallery(out: &std::path::Path) {
         fs::write(out.join(&filename), pixels.as_raw()).unwrap();
         writeln!(code, "({kind:?}, {id:?}) => {{ static IMAGE: OnceLock<Handle> = OnceLock::new(); Some(IMAGE.get_or_init(|| Handle::from_rgba({width}, {height}, &include_bytes!({filename:?})[..])).clone()) }},").unwrap();
     }
+    // A full-width comparison needs a sharper picture than a gallery tile.
+    // Keep the large stills compressed and let the renderer load only the
+    // selected one, without a runtime wallpaper read or a full 4K decode.
+    for id in [
+        "eclipse",
+        "halcyon-night",
+        "treeline",
+        "sunwake",
+        "b-side",
+        "lemon-coast",
+    ] {
+        let path = format!("assets/wallpapers/{id}.jpg");
+        println!("cargo:rerun-if-changed={path}");
+        let image = image::open(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
+        let pixels = image.thumbnail(1152, 648).to_rgb8();
+        let mut jpeg = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 92)
+            .encode_image(&pixels)
+            .unwrap();
+        let filename = format!("compare-{id}.jpg");
+        fs::write(out.join(&filename), jpeg).unwrap();
+        writeln!(code, "(\"compare\", {id:?}) => {{ static IMAGE: OnceLock<Handle> = OnceLock::new(); Some(IMAGE.get_or_init(|| Handle::from_bytes(&include_bytes!({filename:?})[..])).clone()) }},").unwrap();
+    }
     code.push_str("_ => None, } }");
     fs::write(out.join("gallery.rs"), code).unwrap();
 }

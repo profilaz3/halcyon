@@ -61,7 +61,7 @@ impl Settings {
             format!("Daily overview · {}", self.inherited_finish(host))
         };
         let finish = group_row_state(
-            "Glass finish",
+            "Widget finish",
             finish_name,
             button::text("Choose…")
                 .id(cosmic::widget::Id::new("choose-widget-finish"))
@@ -223,9 +223,33 @@ impl Settings {
                     ),
                 );
             }
-            if self.displays.outputs().len() > 1
-                || self.config.widget_monitors.contains_key(key)
-            {
+            if self.config.widget_visible(widget) && !self.canvas_visible() {
+                let targets = self.placement.stack_targets(widget);
+                if !targets.is_empty() {
+                    let choices = targets.iter().map(|w| w.title()).collect::<Vec<_>>();
+                    let picker = cosmic::widget::dropdown(choices, None, move |i| {
+                        Message::StackWith(widget, targets[i])
+                    })
+                    .placeholder("Choose widget…");
+                    rows.push(split(
+                        detail("Add to stack", "Choose another widget, then review the shared position before applying."),
+                        container(picker).id(format!("{key}-stack")).into(),
+                    ));
+                } else if self
+                    .config
+                    .widget_stacks
+                    .iter()
+                    .any(|stack| stack.members.contains(&widget))
+                {
+                    rows.push(self.link_row(
+                        "Edit stack",
+                        "Choose the front widget or separate the stack",
+                        Message::EditWidgetLayout(widget),
+                        format!("{key}-stack"),
+                    ));
+                }
+            }
+            if self.displays.outputs().len() > 1 || self.config.widget_monitors.contains_key(key) {
                 rows.push(self.widget_display_controls(widget));
             }
         }
@@ -249,8 +273,11 @@ impl Settings {
                 ),
             });
         }
-        if rows.is_empty() {
-            return column::with_children(Vec::new()).into();
+        if !self.canvas_visible() {
+            rows.push(self.edge_pin_row(
+                crate::config::edge_menu::Item::widget(widget),
+                format!("{key}-pin-edge"),
+            ));
         }
         group(None, rows)
     }

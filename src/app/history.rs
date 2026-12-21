@@ -222,6 +222,7 @@ impl MetricHistories {
                 .unwrap_or_default(),
             DevboxSection::Memory
             | DevboxSection::Disk
+            | DevboxSection::Power
             | DevboxSection::Uptime
             | DevboxSection::Services => (Vec::new(), None),
         };

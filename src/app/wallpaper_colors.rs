@@ -14,16 +14,17 @@ impl Cards {
             return Task::none();
         }
         let generation = self.wallpaper_color_generation.clone();
+        let cached = self.config.wallpaper_lighting;
         cosmic::task::future(async move {
             // Collapse cosmic-bg's entry/list/state write sequence before
             // decoding. Results carry a generation; older work cannot win.
             tokio::time::sleep(Duration::from_millis(200)).await;
             if generation.load(Ordering::Relaxed) != id {
-                return Message::WallpaperColorsReady(id, Ok(None));
+                return Message::WallpaperColorsReady(id, Ok(automatic::Observation::default()));
             }
-            let result = tokio::task::spawn_blocking(|| {
+            let result = tokio::task::spawn_blocking(move || {
                 let store = DesktopStore::from_env().map_err(|error| error.to_string())?;
-                automatic::prepare(&store)
+                automatic::observe(&store, cached)
             })
             .await
             .unwrap_or_else(|_| Err("Color analysis stopped unexpectedly".into()));
@@ -66,7 +67,7 @@ impl Cards {
     pub(super) fn wallpaper_colors_ready(
         &mut self,
         id: u64,
-        result: Result<Option<automatic::Prepared>, String>,
+        result: Result<automatic::Observation, String>,
     ) -> Task<Message> {
         if id != self.wallpaper_color_generation.load(Ordering::Relaxed)
             || (!self.config.appearance.wallpaper_colors && self.config.appearance.family.is_none())
@@ -74,8 +75,13 @@ impl Cards {
             return Task::none();
         }
         let prepared = match result {
-            Ok(Some(prepared)) => prepared,
-            Ok(None) => return Task::none(),
+            Ok(observation) => {
+                self.config.wallpaper_lighting = observation.lighting;
+                let Some(change) = observation.change else {
+                    return Task::none();
+                };
+                change
+            }
             Err(error) => {
                 eprintln!("Wallpaper colors: {error}");
                 return Task::none();

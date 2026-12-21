@@ -1,10 +1,52 @@
 //! Shared widget editor and wallpaper stage. The card is the desktop renderer;
 //! the cached wallpaper is decoded by the existing background worker.
 use super::*;
+use cosmic::widget::image::Handle;
+use std::sync::OnceLock;
 
 pub(super) const CARD_PAD: u16 = 14;
 
 impl Settings {
+    /// Keep sample artwork in the view. Wallpaper choices, color analysis and
+    /// the desktop itself continue to use the original COSMIC source.
+    pub(in crate::settings) fn sample_wallpaper(&self) -> &'static Handle {
+        static DARK: OnceLock<Handle> = OnceLock::new();
+        static LIGHT: OnceLock<Handle> = OnceLock::new();
+        let (image, name) = if self.config.appearance.wallpaper_light {
+            (&LIGHT, "paper")
+        } else {
+            (&DARK, "focus")
+        };
+        image.get_or_init(|| profiles::look_image(name).expect("compiled preview landscape"))
+    }
+
+    /// Feed the same pixels to the background, glass, and small cropped views.
+    pub(in crate::settings) fn home_preview(&self) -> Option<&Handle> {
+        if self.profiles.use_sample_wallpaper(true) {
+            Some(self.sample_wallpaper())
+        } else {
+            self.profiles.home_image()
+        }
+    }
+
+    pub(in crate::settings) fn plan_preview(&self) -> Option<&Handle> {
+        if self.profiles.use_sample_wallpaper(false) {
+            Some(self.sample_wallpaper())
+        } else {
+            self.profiles.backdrop_image()
+        }
+    }
+
+    pub(in crate::settings) fn effect_picture(&self, screen: [f32; 2]) -> Option<Handle> {
+        if self.wallpaper.shown().use_sample {
+            // The effects shader and the image both fill the same frame.
+            // Crop once to avoid stretching the landscape on tall displays.
+            super::clock_gallery::tile_backdrop(self.sample_wallpaper(), screen)
+        } else {
+            self.wallpaper.picture(screen)
+        }
+    }
+
     pub(super) fn widget_preview_stage<'a>(
         &'a self,
         widget: Widget,
@@ -38,7 +80,7 @@ impl Settings {
                 },
             ),
         };
-        let glass = self.profiles.home_image().and_then(|handle| {
+        let glass = self.home_preview().and_then(|handle| {
             profiles::card_layer(handle, &self.config, widget, strip, CARD_PAD as f32)
         });
         // Keep the card in one stable slot when a finish is turned on or
@@ -63,7 +105,8 @@ impl Settings {
         card: Element<'a, Message>,
         padding: u16,
     ) -> Element<'a, Message> {
-        let background: Element<'a, Message> = match self.profiles.home_image() {
+        let light = self.config.appearance.wallpaper_light;
+        let background: Element<'a, Message> = match self.home_preview() {
             Some(handle) => cosmic::widget::image(handle.clone())
                 .width(Length::Fill)
                 .height(Length::Fill)
@@ -73,17 +116,15 @@ impl Settings {
             None => container(cosmic::iced::widget::space())
                 .width(Length::Fill)
                 .height(Length::Fill)
-                // Without a picture, a dusk sky: glass and tints need
-                // something colorful behind them to look like anything.
-                .class(cosmic::theme::Container::custom(|_| {
+                // Keep text legible while the selected wallpaper is loading.
+                .class(cosmic::theme::Container::custom(move |_| {
+                    let neutral = if light {
+                        Color::from_rgb8(226, 224, 218)
+                    } else {
+                        Color::from_rgb8(35, 39, 44)
+                    };
                     cosmic::iced::widget::container::Style {
-                        background: Some(Background::Gradient(
-                            cosmic::iced::gradient::Linear::new(2.4)
-                                .add_stop(0., Color::from_rgb(0.16, 0.24, 0.50))
-                                .add_stop(0.55, Color::from_rgb(0.50, 0.32, 0.60))
-                                .add_stop(1., Color::from_rgb(0.93, 0.55, 0.40))
-                                .into(),
-                        )),
+                        background: Some(Background::Color(neutral)),
                         border: Border {
                             radius: 10.into(),
                             ..Default::default()

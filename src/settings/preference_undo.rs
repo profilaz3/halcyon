@@ -126,6 +126,7 @@ fn message_scope(config: &Config, message: &Message) -> Vec<String> {
         }
         Message::WidgetColorSource(_) => add(&["appearance", "color_source"]),
         Message::ContrastAssist(_) => add(&["appearance", "contrast_assist"]),
+        Message::LivingTheme(effect, _) => add(&["appearance", effect.key()]),
         Message::WidgetSurface(_) => add(&["appearance", "surface"]),
         Message::AppearancePreset(..) => {
             for key in ["opacity", "corner_radius", "border_opacity"] {
@@ -140,6 +141,7 @@ fn message_scope(config: &Config, message: &Message) -> Vec<String> {
             add(&["project_roots"]);
         }
         Message::SidebarSlide(_) => add(&["sidebar_slide"]),
+        Message::Identity(_) => add(&["workspace_identities"]),
         Message::ActivityProfile(profile) => {
             for (key, was, to) in profile.fields(&config.activity_island) {
                 if was != to {
@@ -206,6 +208,7 @@ impl Settings {
         let flushes = match message {
             Message::SaveNotice
             | Message::ContrastAssist(_)
+            | Message::LivingTheme(..)
             | Message::WidgetSurface(_)
             | Message::SaveAppearance
             | Message::FlushEdits
@@ -227,6 +230,7 @@ impl Settings {
                     "appearance",
                     match control {
                         AppearanceControl::Opacity => "opacity",
+                        AppearanceControl::Tint => "widget_tint",
                         AppearanceControl::Corners => "corner_radius",
                         AppearanceControl::Border => "border_opacity",
                     },

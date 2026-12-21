@@ -270,7 +270,9 @@ fn system_recipe_editor_keeps_one_reading_and_respects_part_limit() {
     editor.update(Message::New(Kind::System));
     editor.update(Message::Remove(0));
     assert_eq!(editor.draft.primary(), Part::Memory);
-    editor.update(Message::Remove(1));
+    for _ in 1..editor.draft.parts.len() {
+        editor.update(Message::Remove(1));
+    }
     editor.update(Message::Remove(0));
     assert_eq!(editor.draft.parts, vec![Part::Memory]);
     for part in Kind::System.parts() {
@@ -541,4 +543,53 @@ fn ux_builder_history_is_bounded_and_typed_name_coalesces() {
         editor.update(Message::Remove(2));
     }
     assert!(editor.steps.len() <= 32);
+}
+
+#[test]
+fn builder_drag_uses_the_scaled_part_frames_and_one_undo_step() {
+    if crate::displays::test_support::isolated(
+        "settings::recipes::tests::builder_drag_uses_the_scaled_part_frames_and_one_undo_step",
+    ) {
+        return;
+    }
+    use crate::settings::tests::send_settings;
+    use cosmic::iced::{Event, Size, mouse};
+    std::fs::write(
+        Config::path().unwrap(),
+        br#"{"onboarded":true,"settings_animations":false}"#,
+    )
+    .unwrap();
+    let (mut app, _) = Settings::init(Core::default(), Page::Builder);
+    for size in [Size::new(644., 484.), Size::new(1080., 720.)] {
+        let mut native = crate::native_test::Native::new(size);
+        send_settings(&mut app, super::super::Message::Resized(size));
+        let name = native.bounds(app.settings_view(), "recipe-name");
+        assert!(
+            name.y >= 0. && name.y + name.height <= size.height - 62.,
+            "{name:?}"
+        );
+        let start = native
+            .bounds(app.settings_view(), "builder-part-Date")
+            .center();
+        let end = native
+            .bounds(app.settings_view(), "builder-part-Face")
+            .center();
+        assert!(start.y > end.y);
+        let before = app.recipe_editor.draft.clone();
+        for (event, at) in [
+            (mouse::Event::CursorMoved { position: start }, start),
+            (mouse::Event::ButtonPressed(mouse::Button::Left), start),
+            (mouse::Event::CursorMoved { position: end }, end),
+            (mouse::Event::ButtonReleased(mouse::Button::Left), end),
+        ] {
+            for action in native.event(app.settings_view(), Event::Mouse(event), at).0 {
+                send_settings(&mut app, action);
+            }
+        }
+        assert_eq!(app.recipe_editor.draft.parts, [Part::Date, Part::Face]);
+        assert_eq!(app.recipe_editor.selection, Some(Part::Date));
+        assert!(app.recipe_editor.undo_step());
+        assert_eq!(app.recipe_editor.draft, before);
+        assert!(Config::load().recipes.clock.is_none());
+    }
 }

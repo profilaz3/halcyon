@@ -1,9 +1,11 @@
 //! Shared timing for one-shot desktop and Settings edits.
 //! No clocks live here. A caller owns the frame subscription only while active.
+pub(crate) mod easing;
 use crate::drawer::Widget;
+use easing::Curve;
 use std::time::{Duration, Instant};
 
-const ARRANGE: Duration = Duration::from_millis(145);
+const ARRANGE: Duration = Duration::from_millis(184);
 
 pub(crate) struct Transition<T> {
     pub(crate) start: Instant,
@@ -41,6 +43,7 @@ impl<T: Copy + PartialEq> Transition<T> {
     pub(crate) fn advance(
         track: &mut Option<Box<Self>>,
         now: Instant,
+        curve: Curve,
         sample: impl FnOnce(&T, &T, f32) -> T,
     ) {
         let Some(edit) = track else { return };
@@ -48,8 +51,8 @@ impl<T: Copy + PartialEq> Transition<T> {
         if elapsed >= edit.duration {
             *track = None;
         } else {
-            let fraction = elapsed.as_secs_f32() / edit.duration.as_secs_f32();
-            edit.shown = sample(&edit.from, &edit.to, 1. - (1. - fraction).powi(3));
+            let t = curve.progress(elapsed, edit.duration);
+            edit.shown = sample(&edit.from, &edit.to, t);
         }
     }
 }
@@ -85,7 +88,7 @@ impl Movement {
     }
 
     pub(crate) fn advance(&mut self, now: Instant) {
-        Transition::advance(&mut self.track, now, between);
+        Transition::advance(&mut self.track, now, Curve::Reflow, between);
     }
 
     #[cfg(test)]

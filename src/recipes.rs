@@ -1,6 +1,7 @@
 //! Bounded native presentation recipes. No provider bindings or executable parts.
 use crate::drawer::Widget;
 use serde::{Deserialize, Serialize};
+pub mod assistant;
 pub mod library;
 #[cfg(test)]
 mod tests;
@@ -104,9 +105,10 @@ impl Kind {
                 Part::Cpu,
                 Part::Memory,
                 Part::Disk,
-                Part::Network,
                 Part::Gpu,
+                Part::Network,
                 Part::Uptime,
+                Part::Power,
                 Part::Caption,
                 Part::Divider,
                 Part::Space,
@@ -181,6 +183,7 @@ pub enum Part {
     Network,
     Gpu,
     Uptime,
+    Power,
     Face,
     Agenda,
     Date,
@@ -201,7 +204,7 @@ impl Part {
     pub fn is_metric(self) -> bool {
         matches!(
             self,
-            Self::Cpu | Self::Memory | Self::Disk | Self::Network | Self::Gpu | Self::Uptime
+            Self::Cpu | Self::Memory | Self::Disk | Self::Network | Self::Gpu | Self::Uptime | Self::Power
         )
     }
     pub fn title(self) -> &'static str {
@@ -213,12 +216,13 @@ impl Part {
             Self::Timer => "Time left",
             Self::TimerControls => "Timer controls",
             Self::SessionDots => "Sessions today",
-            Self::Cpu => "Processor",
+            Self::Cpu => "CPU",
             Self::Memory => "Memory",
             Self::Disk => "Disk",
             Self::Network => "Network",
-            Self::Gpu => "Graphics",
+            Self::Gpu => "GPU",
             Self::Uptime => "Uptime",
+            Self::Power => "Power",
             Self::Face => "Clock face",
             Self::Agenda => "Agenda",
             Self::Date => "Date",
@@ -323,7 +327,12 @@ impl Recipe {
                     Part::TimerControls,
                     Part::SessionDots,
                 ],
-                Kind::System => vec![Part::Cpu, Part::Memory, Part::Network],
+                Kind::System => kind
+                    .parts()
+                    .iter()
+                    .copied()
+                    .filter(|p| p.is_metric() && *p != Part::Power)
+                    .collect(),
                 Kind::Calendar => vec![Part::Date, Part::Agenda, Part::Settings],
                 Kind::Clock => vec![Part::Face, Part::Date],
                 Kind::Weather => vec![Part::City, Part::Reading, Part::Conditions],

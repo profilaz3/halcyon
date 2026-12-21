@@ -1,7 +1,7 @@
 //! One non-recursive directory watcher shared by every view of the Folder widget.
+use crate::watch::dir::DirWatch;
 use cosmic::iced::{Subscription, futures::SinkExt};
 use cosmic::widget::image::Handle;
-use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use serde::{Deserialize, Serialize};
 use std::{
     cmp::Reverse,
@@ -228,99 +228,192 @@ impl Drop for Lease {
 pub fn subscription(path: PathBuf, hidden: bool, size: [f32; 2]) -> Subscription<Listing> {
     let (cols, rows) = layout(size);
     Subscription::run_with((path, hidden, cols, rows), |(path, hidden, cols, rows)| {
-        let path = path.clone();
-        let hidden = *hidden;
-        let wide = *cols > 1;
-        let limit = cols * rows;
-        cosmic::iced::stream::channel(1, async move |mut output| {
-            let lease = Lease::default();
-            let (tx, mut rx) = tokio::sync::mpsc::channel(1);
-            let filter = path.clone();
-            let watcher: Result<RecommendedWatcher, _> =
-                notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
-                    let changed = event.map_or(true, |e| {
-                        !matches!(e.kind, notify::EventKind::Access(_))
-                            && (e.need_rescan()
-                                || e.paths
-                                    .iter()
-                                    .any(|p| p == &filter || p.parent() == Some(filter.as_path())))
-                    });
-                    if changed {
-                        let _ = tx.try_send(());
-                    }
-                });
-            let mut watcher = watcher.ok();
-            let parent_watched = path.parent().is_some_and(|p| {
-                watcher
-                    .as_mut()
-                    .is_some_and(|w| w.watch(p, RecursiveMode::NonRecursive).is_ok())
-            });
-            let mut watched = false;
-            let mut cache = Cache::new();
-            loop {
-                if !watched {
-                    watched = watcher
-                        .as_mut()
-                        .is_some_and(|w| w.watch(&path, RecursiveMode::NonRecursive).is_ok());
-                }
-                let target = path.clone();
+        listings(path.clone(), *hidden, *cols, *rows)
+    })
+}
+
+// Listen before scanning. A replaced or moved directory can come back at the
+// same name while the old inode still exists. Re-arm both paths on each pass.
+// The kernel ignores reads, including our own thumbnail decodes and opens in
+// the parent (often the entire home folder).
+struct Changes {
+    events: DirWatch,
+    watching_folder: bool,
+}
+
+impl Changes {
+    fn new(path: &Path) -> Option<Self> {
+        let mut events = DirWatch::new().ok()?;
+        let parent = path.parent().is_some_and(|p| events.watch(p).is_ok());
+        let watching_folder = events.watch(path).is_ok();
+        (parent || watching_folder).then_some(Self {
+            events,
+            watching_folder,
+        })
+    }
+
+    async fn wait(this: Option<Self>, path: &Path, hidden: bool) {
+        let retry = Duration::from_secs(30);
+        let Some(mut this) = this else {
+            tokio::time::sleep(retry).await;
+            return;
+        };
+        let changed = this.events.changed(|entry| {
+            entry == path
+                || (entry.parent() == Some(path)
+                    && (hidden
+                        || entry
+                            .file_name()
+                            .is_some_and(|n| !n.as_encoded_bytes().starts_with(b"."))))
+        });
+        // A parent alone can report re-creation but cannot see changes inside
+        // an inaccessible child. Try to attach to the child again later.
+        let result = if this.watching_folder {
+            changed.await
+        } else {
+            let Ok(result) = tokio::time::timeout(retry, changed).await else {
+                return;
+            };
+            result
+        };
+        drop(this);
+        // Fold bursts into one scan. A failed watch must not spin.
+        tokio::time::sleep(if result.is_ok() {
+            Duration::from_millis(160)
+        } else {
+            retry
+        })
+        .await;
+    }
+}
+
+fn listings(
+    path: PathBuf,
+    hidden: bool,
+    cols: usize,
+    rows: usize,
+) -> impl cosmic::iced::futures::Stream<Item = Listing> {
+    cosmic::iced::stream::channel(1, async move |mut output| {
+        let lease = Lease::default();
+        let mut cache = Cache::new();
+        loop {
+            let changes = Changes::new(&path);
+            let target = path.clone();
+            let cancelled = lease.0.clone();
+            let Ok(mut listing) =
+                tokio::task::spawn_blocking(move || scan(&target, hidden, cols * rows, &cancelled))
+                    .await
+            else {
+                break;
+            };
+            for entry in &mut listing.entries {
+                entry.thumbnail = cache
+                    .get(&(entry.path.clone(), entry.modified, entry.bytes))
+                    .cloned();
+            }
+            let cached = listing
+                .entries
+                .iter()
+                .filter(|e| e.thumbnail.is_some())
+                .count();
+            if output.send(listing.clone()).await.is_err() {
+                break;
+            }
+            if cols > 1 && !listing.entries.is_empty() {
                 let cancelled = lease.0.clone();
-                let Ok(mut listing) =
-                    tokio::task::spawn_blocking(move || scan(&target, hidden, limit, &cancelled))
-                        .await
+                let Ok((updated, next)) = tokio::task::spawn_blocking(move || {
+                    thumbnails(&mut listing, &mut cache, &cancelled);
+                    (listing, cache)
+                })
+                .await
                 else {
                     break;
                 };
-                if listing.problem.is_some() {
-                    watched = false;
-                }
-                for entry in &mut listing.entries {
-                    entry.thumbnail = cache
-                        .get(&(entry.path.clone(), entry.modified, entry.bytes))
-                        .cloned();
-                }
-                if output.send(listing.clone()).await.is_err() {
+                cache = next;
+                if cache.len() > cached && output.send(updated).await.is_err() {
                     break;
                 }
-                if wide && !listing.entries.is_empty() {
-                    let cancelled = lease.0.clone();
-                    let Ok((updated, next)) = tokio::task::spawn_blocking(move || {
-                        thumbnails(&mut listing, &mut cache, &cancelled);
-                        (listing, cache)
-                    })
-                    .await
-                    else {
-                        break;
-                    };
-                    cache = next;
-                    if updated.entries.iter().any(|e| e.thumbnail.is_some())
-                        && output.send(updated).await.is_err()
-                    {
-                        break;
-                    }
-                }
-                if watched || parent_watched {
-                    if rx.recv().await.is_none() {
-                        break;
-                    }
-                    tokio::time::sleep(Duration::from_millis(160)).await;
-                    while rx.try_recv().is_ok() {}
-                    // A directory may have been replaced at the same name.
-                    if let Some(w) = &mut watcher {
-                        let _ = w.unwatch(&path);
-                    }
-                    watched = false;
-                } else {
-                    tokio::time::sleep(Duration::from_secs(30)).await;
-                }
+            } else {
+                cache.clear();
             }
-        })
+            Changes::wait(changes, &path, hidden).await;
+        }
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use cosmic::iced::futures::StreamExt;
+
+    async fn next_listing(
+        s: &mut (impl cosmic::iced::futures::Stream<Item = Listing> + Unpin),
+    ) -> Listing {
+        tokio::time::timeout(Duration::from_secs(3), s.next())
+            .await
+            .expect("expected a directory change")
+            .expect("watch ended early")
+    }
+
+    #[tokio::test]
+    async fn reads_and_hidden_writes_are_quiet_but_moving_and_reconnecting_recovers() {
+        let root =
+            std::env::temp_dir().join(format!("halcyon-folder-watch-{}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        let path = root.join("Documents");
+        let sibling = root.join("Not in Documents");
+        std::fs::create_dir(&path).unwrap();
+        std::fs::write(&sibling, b"hello").unwrap();
+        std::fs::write(path.join("One"), b"1").unwrap();
+        let mut stream = std::pin::pin!(listings(path.clone(), false, 1, 5));
+        let quiet = Duration::from_millis(350);
+        assert_eq!(next_listing(&mut stream).await.count, 1);
+        for _ in 0..12 {
+            std::fs::read(&sibling).unwrap();
+            std::fs::read(path.join("One")).unwrap();
+            std::fs::write(path.join(".work"), b"23").unwrap();
+        }
+        assert!(tokio::time::timeout(quiet, stream.next()).await.is_err());
+        std::fs::rename(path.join(".work"), path.join("Two")).unwrap();
+        assert_eq!(next_listing(&mut stream).await.count, 2);
+        std::fs::rename(&path, root.join("Old")).unwrap();
+        assert!(next_listing(&mut stream).await.problem.is_some());
+        std::fs::create_dir(&path).unwrap();
+        std::fs::write(path.join("New"), b"1").unwrap();
+        let listing = next_listing(&mut stream).await;
+        assert_eq!(listing.entries[0].path, path.join("New"));
+        std::fs::write(root.join("Old/One"), b"no longer watched").unwrap();
+        assert!(tokio::time::timeout(quiet, stream.next()).await.is_err());
+        std::fs::write(path.join("New"), b"changed").unwrap();
+        assert_eq!(next_listing(&mut stream).await.entries[0].bytes, 7);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn shown_dotfiles_still_update_and_cached_thumbnails_publish_once() {
+        let path =
+            std::env::temp_dir().join(format!("halcyon-folder-shown-{}", std::process::id()));
+        std::fs::create_dir(&path).unwrap();
+        let mut stream = std::pin::pin!(listings(path.clone(), true, 3, 2));
+        assert_eq!(next_listing(&mut stream).await.count, 0);
+        image::RgbaImage::new(2, 2)
+            .save(path.join(".art.png"))
+            .unwrap();
+        let initial = next_listing(&mut stream).await;
+        assert!(initial.entries[0].thumbnail.is_none());
+        let loaded = next_listing(&mut stream).await;
+        assert!(loaded.entries[0].thumbnail.is_some());
+        std::fs::write(path.join("file.txt"), b"another").unwrap();
+        let updated = next_listing(&mut stream).await;
+        assert_eq!(updated.count, 2);
+        assert!(updated.entries.iter().any(|e| e.thumbnail.is_some()));
+        assert!(
+            tokio::time::timeout(Duration::from_millis(350), stream.next())
+                .await
+                .is_err()
+        );
+        std::fs::remove_dir_all(path).unwrap();
+    }
 
     #[test]
     fn folder_keeps_recent_visible_files_and_releases_removed_sources() {

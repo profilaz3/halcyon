@@ -86,7 +86,7 @@ impl Settings {
             .into()
     }
 
-    /// After an update, Home names what is new since the notes last seen,
+    /// After an update, App settings names what is new since the notes last seen,
     /// across every release in between. None on a first run: setup records
     /// the running version instead.
     pub(super) fn updated_card(&self) -> Option<Element<'_, Message>> {
@@ -106,7 +106,7 @@ impl Settings {
         // window; See what’s new has the whole list.
         let summary = match notes.len() - 1 {
             0 => notes[0].title.to_string(),
-            more => format!("{}, and {more} more", notes[0].title),
+            more => format!("{} · {more} more", notes[0].title),
         };
         let lines = vec![
             label(format!("Halcyon was updated to {running}"), BODY, FG),

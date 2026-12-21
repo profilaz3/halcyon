@@ -1,3 +1,4 @@
+use crate::transition::easing::Segment;
 use cosmic::iced::Point;
 use std::time::{Duration, Instant};
 
@@ -23,9 +24,19 @@ pub enum Widget {
     Folder,
     /// Values from JSON files the person chooses (ADR 0015).
     Tiles,
+    Mixer,
+    Storage,
+    Github,
+    Network,
+    Clipboard,
+    Countdown,
+    Habits,
+    Briefing,
+    QuickLaunch,
+    Scratchpad,
 }
 impl Widget {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 24] = [
         Self::Calendar,
         Self::Projects,
         Self::Devbox,
@@ -40,6 +51,16 @@ impl Widget {
         Self::Markets,
         Self::Folder,
         Self::Tiles,
+        Self::Mixer,
+        Self::Storage,
+        Self::Github,
+        Self::Network,
+        Self::Clipboard,
+        Self::Countdown,
+        Self::Habits,
+        Self::Briefing,
+        Self::QuickLaunch,
+        Self::Scratchpad,
     ];
     /// The widgets that existed before desktop tools; their surfaces share
     /// one geometry and are recreated together.
@@ -54,7 +75,7 @@ impl Widget {
     pub const CARDS: [Self; 4] = [Self::Calendar, Self::Projects, Self::Devbox, Self::Weather];
     /// Tools keep their visibility in their own config section (like Glance)
     /// and have a surface of their own while shown, placed freely.
-    pub const TOOLS: [Self; 8] = [
+    pub const TOOLS: [Self; 18] = [
         Self::Music,
         Self::Notes,
         Self::Focus,
@@ -63,10 +84,20 @@ impl Widget {
         Self::Markets,
         Self::Folder,
         Self::Tiles,
+        Self::Mixer,
+        Self::Storage,
+        Self::Github,
+        Self::Network,
+        Self::Clipboard,
+        Self::Countdown,
+        Self::Habits,
+        Self::Briefing,
+        Self::QuickLaunch,
+        Self::Scratchpad,
     ];
     /// Every widget past the daily ones, as Settings lists them under More
     /// widgets: on the Widgets page and in setup.
-    pub const MORE: [Self; 10] = [
+    pub const MORE: [Self; 20] = [
         Self::Devbox,
         Self::Projects,
         Self::Music,
@@ -77,6 +108,28 @@ impl Widget {
         Self::Markets,
         Self::Folder,
         Self::Tiles,
+        Self::Mixer,
+        Self::Storage,
+        Self::Github,
+        Self::Network,
+        Self::Clipboard,
+        Self::Countdown,
+        Self::Habits,
+        Self::Briefing,
+        Self::QuickLaunch,
+        Self::Scratchpad,
+    ];
+    pub const PERSONAL: [Self; 10] = [
+        Self::Mixer,
+        Self::Storage,
+        Self::Github,
+        Self::Network,
+        Self::Clipboard,
+        Self::Countdown,
+        Self::Habits,
+        Self::Briefing,
+        Self::QuickLaunch,
+        Self::Scratchpad,
     ];
     pub fn is_tool(self) -> bool {
         Self::TOOLS.contains(&self)
@@ -102,6 +155,16 @@ impl Widget {
             Self::Markets => "markets",
             Self::Folder => "folder",
             Self::Tiles => "tiles",
+            Self::Mixer => "mixer",
+            Self::Storage => "storage",
+            Self::Github => "github",
+            Self::Network => "network",
+            Self::Clipboard => "clipboard",
+            Self::Countdown => "countdown",
+            Self::Habits => "habits",
+            Self::Briefing => "briefing",
+            Self::QuickLaunch => "quick_launch",
+            Self::Scratchpad => "scratchpad",
         }
     }
     pub fn title(self) -> &'static str {
@@ -120,6 +183,16 @@ impl Widget {
             Self::Markets => "Markets",
             Self::Folder => "Folder",
             Self::Tiles => "Data tiles",
+            Self::Mixer => "Audio mixer",
+            Self::Storage => "Storage",
+            Self::Github => "GitHub",
+            Self::Network => "Network",
+            Self::Clipboard => "Clipboard",
+            Self::Countdown => "Countdown",
+            Self::Habits => "Habits",
+            Self::Briefing => "Daily Briefing",
+            Self::QuickLaunch => "Quick Launch",
+            Self::Scratchpad => "Scratchpad",
         }
     }
     pub fn icon(self) -> &'static str {
@@ -138,6 +211,16 @@ impl Widget {
             Self::Markets => "utilities-system-monitor-symbolic",
             Self::Folder => "folder-symbolic",
             Self::Tiles => "x-office-spreadsheet-symbolic",
+            Self::Mixer => "audio-volume-high-symbolic",
+            Self::Storage => "drive-harddisk-symbolic",
+            Self::Github => "utilities-terminal-symbolic",
+            Self::Network => "network-wireless-symbolic",
+            Self::Clipboard => "edit-paste-symbolic",
+            Self::Countdown => "alarm-symbolic",
+            Self::Habits => "emblem-ok-symbolic",
+            Self::Briefing => "view-calendar-day-symbolic",
+            Self::QuickLaunch => "view-app-grid-symbolic",
+            Self::Scratchpad => "edit-paste-symbolic",
         }
     }
     pub fn parse(key: &str) -> Option<Self> {
@@ -146,8 +229,7 @@ impl Widget {
 }
 
 pub const SIDEBAR_WIDTH: u32 = 212;
-/// Room for the built-in menu: three right column rows and the eight other
-/// widgets, Devices and Messages included.
+/// The built-in menu keeps its controls visible while Other widgets scrolls.
 pub const SIDEBAR_HEIGHT: u32 = 702;
 /// The rail's layout, top down; `FIRST_ROW` is where the draggable rows
 /// start, so a pointer position maps to a row.
@@ -163,8 +245,6 @@ pub const CARD_GAP: f32 = 14.;
 pub const EDGE_DWELL: Duration = Duration::from_secs(1);
 /// How far past the edge a hidden menu waits, beyond its own width.
 const HIDDEN_PAST: i32 = 8;
-/// The slide's easing rate, as it always was.
-pub const SLIDE_RATE: f32 = 22.;
 
 pub struct Sidebar {
     pub visible: bool,
@@ -181,11 +261,10 @@ pub struct Sidebar {
     pub dwell: Option<Duration>,
     /// The menu surface's width, which it slides out of sight by.
     pub width: u32,
-    /// The slide's easing rate (`SLIDE_RATE` as it always was).
-    pub rate: f32,
+    pub duration: Duration,
     dismiss_at: Option<Instant>,
     reveal_at: Option<Instant>,
-    last_frame: Instant,
+    slide: Option<Segment>,
 }
 impl Sidebar {
     pub fn new() -> Self {
@@ -199,17 +278,22 @@ impl Sidebar {
             focus: None,
             dwell: Some(EDGE_DWELL),
             width: SIDEBAR_WIDTH,
-            rate: SLIDE_RATE,
+            duration: crate::config::edge_menu::Speed::default().duration(),
             dismiss_at: None,
             reveal_at: None,
-            last_frame: Instant::now(),
+            slide: None,
+        }
+    }
+    fn slide_to(&mut self, visible: bool, now: Instant) {
+        if self.visible != visible {
+            self.visible = visible;
+            self.slide = Some(Segment::reveal(self.progress, visible, now, self.duration));
         }
     }
     pub fn show(&mut self, now: Instant) {
-        self.visible = true;
+        self.slide_to(true, now);
         self.dismiss_at = None;
         self.reveal_at = None;
-        self.last_frame = now;
     }
     /// Shows the menu for `time`, then lets it slide away unless the
     /// pointer is on it.
@@ -218,11 +302,10 @@ impl Sidebar {
         self.dismiss_at = Some(now + time);
     }
     pub fn hide(&mut self) {
-        self.visible = false;
+        self.slide_to(false, Instant::now());
         self.focus = None;
         self.dismiss_at = None;
         self.reveal_at = None;
-        self.last_frame = Instant::now();
     }
     pub fn hover(&mut self, edge: bool, entered: bool, now: Instant) {
         if edge {
@@ -233,7 +316,6 @@ impl Sidebar {
             } else if !self.visible {
                 if !was_hovered && let Some(dwell) = self.dwell {
                     self.reveal_at = Some(now + dwell);
-                    self.last_frame = now;
                 }
                 self.dismiss_at = None;
                 return;
@@ -267,7 +349,7 @@ impl Sidebar {
         self.visible || self.progress > 0. || self.drag.is_some()
     }
     pub fn animating(&self) -> bool {
-        (self.progress - if self.visible { 1. } else { 0. }).abs() > 0.001
+        self.progress != if self.visible { 1. } else { 0. }
     }
     pub fn next_transition(&self) -> Option<Instant> {
         self.dismiss_at.into_iter().chain(self.reveal_at).min()
@@ -284,23 +366,17 @@ impl Sidebar {
         if self.dismiss_at.is_some_and(|at| now >= at) {
             self.dismiss_at = None;
             if !self.hovered && !self.edge_hovered && self.drag.is_none() {
-                self.visible = false;
+                self.slide_to(false, now);
                 self.focus = None;
             }
         }
-        let dt = now
-            .saturating_duration_since(self.last_frame)
-            .as_secs_f32()
-            .min(0.05);
-        self.last_frame = now;
         let target = if self.visible { 1. } else { 0. };
-        if !slide {
-            self.progress = target;
-            return;
+        if !slide || self.progress == target {
+            self.slide = None;
         }
-        self.progress += (target - self.progress) * (1. - (-self.rate * dt).exp());
-        if (target - self.progress).abs() < 0.005 {
-            self.progress = target;
+        self.progress = self.slide.map_or(target, |s| s.at(now));
+        if self.progress == target {
+            self.slide = None;
         }
     }
     pub fn margin(&self) -> i32 {
@@ -518,6 +594,33 @@ pub fn card_layout(widgets: &[Widget], available: f32) -> Vec<(Widget, f32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn slide_reverses_in_place_and_repeated_entry_does_not_extend_it() {
+        let now = Instant::now();
+        for speed in crate::config::edge_menu::Speed::ALL {
+            let mut sidebar = Sidebar::new();
+            sidebar.duration = speed.duration();
+            sidebar.show(now);
+            let mid = now + sidebar.duration / 3;
+            sidebar.tick(mid, true);
+            let seen = sidebar.progress;
+            assert!(seen > 0. && seen < 1.);
+            sidebar.slide_to(false, mid);
+            sidebar.tick(mid, true);
+            assert_eq!(sidebar.progress, seen);
+            sidebar.tick(mid + sidebar.duration / 6, true);
+            assert!(sidebar.progress < seen);
+            sidebar.show(mid + sidebar.duration / 6);
+            sidebar.show(mid + sidebar.duration);
+            sidebar.tick(mid + sidebar.duration * 7 / 6, true);
+            assert_eq!(sidebar.progress, 1.);
+            assert!(!sidebar.animating());
+            sidebar.hide();
+            sidebar.tick(now + Duration::from_secs(5), true);
+            assert_eq!(sidebar.progress, 0.);
+            assert!(!sidebar.needs_surface());
+        }
+    }
     #[test]
     fn edge_dwell_and_dismissal_wait_without_animation_frames() {
         let now = Instant::now();

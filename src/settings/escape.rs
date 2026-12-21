@@ -4,7 +4,21 @@
 //! they are active, so this steps aside for them.
 use super::{Message, Settings, color_well};
 use cosmic::app::Task;
+use cosmic::iced::{Event, event::Status, keyboard, window};
 use cosmic::widget::color_picker::ColorPickerUpdate;
+
+/// The search field consumes Escape while dropping focus. Close its
+/// results on that same press. Other text fields keep their normal Escape.
+pub(super) fn captured_search_key(event: Event, status: Status, _: window::Id) -> Option<Message> {
+    match event {
+        Event::Keyboard(keyboard::Event::KeyPressed {
+            key: keyboard::Key::Named(keyboard::key::Named::Escape),
+            repeat: false,
+            ..
+        }) if status == Status::Captured => Some(Message::Escape),
+        _ => None,
+    }
+}
 
 /// What one Escape press closes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -17,6 +31,8 @@ pub(super) enum Closes {
     ProjectCommand,
     ProjectApps,
     HomeEdit,
+    StyleTrial,
+    VisualEditor,
 }
 
 impl Settings {
@@ -46,6 +62,11 @@ impl Settings {
             Some(Closes::HomeEdit)
         } else if self.sidebar_menu.is_some() {
             Some(Closes::Sidebar)
+        } else if self.style_trial.is_some() {
+            Some(Closes::StyleTrial)
+        } else if self.page == super::Page::DesktopProfiles && self.visual.open
+            && self.profiles.studio.as_ref().is_some_and(|d| !d.reviewing && d.picking.is_none()) {
+            Some(Closes::VisualEditor)
         } else if self.page == super::Page::Projects && self.project_command_input.is_some() {
             Some(Closes::ProjectCommand)
         } else if self.page == super::Page::Projects && self.project_apps.is_some() {
@@ -71,6 +92,8 @@ impl Settings {
             }
             Some(Closes::HomeEdit) => self.update_home(super::home_edit::Input::Close),
             Some(Closes::Sidebar) => self.handle(Message::CloseSidebarMenu),
+            Some(Closes::VisualEditor) => self.update_visual(super::visual::Action::Close),
+            Some(Closes::StyleTrial) => self.handle(Message::CompareStyle(None)),
             Some(Closes::ProjectCommand) => self.handle(Message::CancelProjectCommand),
             Some(Closes::ProjectApps) => self.handle(Message::ProjectAppsBack),
             None => Task::none(),

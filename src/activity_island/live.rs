@@ -3,6 +3,9 @@
 //! colour comes from the island's `Palette`; only the accents (timer orange,
 //! job blue, done green, the artwork's tint) are the activity's own, made
 //! readable on whichever surface the island has.
+mod jobs;
+pub(super) mod meeting;
+mod player;
 use super::*;
 use cosmic::iced::advanced::{Layout, Renderer as _, Widget, layout, renderer, widget::Tree};
 use cosmic::iced::{Border, Rectangle, Size, mouse};
@@ -27,6 +30,10 @@ pub(super) enum View {
     Picker,
     /// The Music card's list of outputs.
     Outputs,
+    /// Every task, including short-lived results.
+    Jobs,
+    Meeting,
+    Player,
 }
 /// Where the scrubber was put, until the player reports it.
 #[derive(Clone, Debug, PartialEq)]
@@ -38,27 +45,40 @@ pub(super) struct Hold {
 }
 pub(super) struct Ui {
     pub view: View,
+    pub meeting: meeting::Session,
+    pub player: player::Details,
     /// The picker's custom length, in minutes.
     pub minutes: i64,
     pub sinks: Vec<outputs::Sink>,
     pub sinks_loading: bool,
+    /// Returning from sound settings restores expansion only for this song.
+    output_player: Option<(String, bool)>,
     pub seek: Option<Hold>,
     pub jobs: transfers::Tracker,
+    /// The task first shown on this visit owns its controls until navigation.
+    pub job: Option<transfers::Target>,
 }
 impl Default for Ui {
     fn default() -> Self {
         Self {
             view: View::Card,
+            meeting: meeting::Session::default(),
+            player: player::Details::default(),
             minutes: 15,
             sinks: Vec::new(),
             sinks_loading: false,
+            output_player: None,
             seek: None,
             jobs: transfers::Tracker::default(),
+            job: None,
         }
     }
 }
 #[derive(Debug, Clone)]
 pub enum Msg {
+    Meeting(meeting::Action),
+    Player(String),
+    Lyrics(String),
     TimerPicker,
     /// Start a timer of this many minutes.
     TimerStart(i64),
@@ -77,16 +97,21 @@ pub enum Msg {
     SeekRelease,
     SeekBy(i64),
     Transfer(transfers::Update),
-    TransferOpen,
-    /// A finished download, selected in the file manager.
-    TransferOpenFolder,
-    TransferDismiss,
+    TransferList,
+    TransferShow(transfers::Target),
+    TransferOpen(transfers::Target),
+    TransferOpenFolder(transfers::Target),
+    TransferShelf(transfers::Target, bool),
+    CopyImage(transfers::Target),
+    CopiedImage(transfers::Target, Result<shelf::Picture, String>),
+    TransferDismiss(transfers::Target),
+    TransferDetails(transfers::Target),
     /// From the picker or the outputs back to the card.
     Back,
 }
 
 /// `m:ss`, or `h:mm:ss` from an hour.
-pub(super) fn timer_clock(ms: i64) -> String {
+pub(crate) fn timer_clock(ms: i64) -> String {
     let s = (ms.max(0) + 999) / 1000;
     if s >= 3600 {
         format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
@@ -425,6 +450,9 @@ impl Applet {
         match self.ui.view {
             View::Picker => Some("New timer".into()),
             View::Outputs => Some("Output".into()),
+            View::Jobs => Some("Live activities".into()),
+            View::Meeting => Some("Meeting".into()),
+            View::Player => Some("Now playing".into()),
             View::Card if self.kind == Kind::Messages => Some(self.messages_heading(self.frame().attached)),
             View::Card if self.kind == Kind::Devices && self.devices.card => Some("Devices".into()),
             // The ring holds the time, so the title says what it is.
@@ -437,34 +465,11 @@ impl Applet {
     }
     /// Position and duration of the Music scrubber currently on screen.
     pub(super) fn scrub_position(&self) -> Option<(i64, i64)> {
-        if self.kind == Kind::Music && self.showing_activity_card() && self.snapshot.music_seek {
+        if self.kind == Kind::Music && (self.showing_activity_card() || self.in_player()) && self.snapshot.music_seek {
             self.music_progress()
         } else {
             None
         }
-    }
-    /// The chooser's way to a new timer.
-    pub(super) fn timer_choice<'a>(
-        &self,
-        palette: Palette,
-        tint: Color,
-        reveal: f32,
-    ) -> Element<'a, Message> {
-        widget::button::custom(
-            widget::row([
-                Self::icon("alarm-symbolic", 16),
-                self.text("New timer", 13., alpha(palette.ink, reveal)),
-            ])
-            .spacing(10)
-            .align_y(cosmic::iced::Alignment::Center),
-        )
-        .id("activity-choice-timer".into())
-        .width(Length::Fill)
-        .height(super::reactive::CHOICE_HEIGHT)
-        .padding([6, 10])
-        .class(capsule_button(palette, tint, reveal, Role::Ghost))
-        .on_press(Message::Live(Msg::TimerPicker))
-        .into()
     }
     /// Height the live view needs beyond the card.
     pub(super) fn live_extra(&self) -> f32 {
@@ -473,6 +478,9 @@ impl Applet {
             View::Card if self.kind == Kind::Devices && self.devices.card => self.devices_extra(),
             View::Card => 0.,
             View::Picker => PICKER_EXTRA,
+            View::Jobs => self.jobs_extra(),
+            View::Meeting => meeting::EXTRA,
+            View::Player => self.player_extra(),
             View::Outputs => {
                 // Room for a few while the list loads, so it seldom regrows.
                 let rows = self.ui.sinks.len().max(3) as f32;
@@ -495,15 +503,10 @@ impl Applet {
                 .as_ref()
                 .and_then(|c| c.color)
                 .map(|[r, g, b]| palette.readable(Color::from_rgb8(r, g, b))),
-            Kind::Transfer
-                if self
-                    .ui
-                    .jobs
-                    .lead(Instant::now())
-                    .is_some_and(|j| j.done_at.is_some()) =>
-            {
-                Some(palette.readable(DONE))
-            }
+            Kind::Transfer if self.ui.view != View::Jobs => self
+                .transfer_job()
+                .filter(|job| job.done())
+                .map(|job| palette.readable(if job.failed() { accent::URGENT } else { DONE })),
             _ => None,
         }
     }
@@ -544,20 +547,17 @@ impl Applet {
                     .into(),
                 )
             }
-            Kind::Transfer
-                if self
-                    .ui
-                    .jobs
-                    .lead(Instant::now())
-                    .is_some_and(|j| j.done_at.is_some()) =>
-            {
-                Some(
-                    widget::icon::from_name("object-select-symbolic")
-                        .symbolic(true)
-                        .size(16)
-                        .into(),
-                )
+            Kind::Transfer if self.ui.view == View::Jobs => {
+                Some(Self::tinted("view-list-symbolic", 16, accent))
             }
+            Kind::Transfer => self.transfer_job().filter(|job| job.done()).map(|job| {
+                let icon = if job.failed() {
+                    "dialog-warning-symbolic"
+                } else {
+                    "object-select-symbolic"
+                };
+                Self::tinted(icon, 16, accent)
+            }),
             _ => None,
         }
     }
@@ -584,6 +584,22 @@ impl Applet {
             )
         })
     }
+    /// The compact row includes an eight-pixel gap before its indicator.
+    pub(super) fn transfer_trailing_room(&self) -> f32 {
+        if self.kind != Kind::Transfer || self.chooser || self.ui.view == View::Jobs {
+            return 0.;
+        }
+        let Some(job) = self.transfer_job().filter(|job| !job.done()) else {
+            return 0.;
+        };
+        let count = self.ui.jobs.running() > 1;
+        match (job.indeterminate(), count) {
+            (true, false) => 0.,
+            (true, true) => 16.,
+            (false, false) => 22.,
+            (false, true) => 34.,
+        }
+    }
     /// What follows the title: a running job's ring, with how many run.
     pub(super) fn live_trailing<'a>(
         &self,
@@ -593,14 +609,10 @@ impl Applet {
         if self.kind == Kind::Devices && !self.chooser {
             return self.devices_trailing(palette, accent);
         }
-        if self.kind != Kind::Transfer || self.chooser {
+        if self.kind != Kind::Transfer || self.chooser || self.ui.view == View::Jobs {
             return None;
         }
-        let job = self
-            .ui
-            .jobs
-            .lead(Instant::now())
-            .filter(|j| j.done_at.is_none())?;
+        let job = self.transfer_job().filter(|j| !j.done())?;
         let running = self.ui.jobs.running();
         if job.indeterminate() {
             // No total, so no ring: the title's glyph says it all.
@@ -630,12 +642,12 @@ impl Applet {
     ) -> Element<'a, Message> {
         match kind {
             Kind::Transfer => match self.ui.jobs.lead(Instant::now()) {
-                Some(job) if job.done_at.is_none() && job.indeterminate() => Self::tinted(
+                Some(job) if !job.done() && job.indeterminate() => Self::tinted(
                     "folder-download-symbolic",
                     size,
                     palette.accent(Kind::Transfer),
                 ),
-                Some(job) if job.done_at.is_none() => Ring {
+                Some(job) if !job.done() => Ring {
                     size: f32::from(size),
                     stroke: 2.,
                     fraction: job.fraction as f32,
@@ -684,152 +696,6 @@ impl Applet {
             },
         }
     }
-    pub(super) fn transfer_content(&self) -> Content {
-        let now = Instant::now();
-        let Some(job) = self.ui.jobs.lead(now) else {
-            return Content {
-                title: "Transfers".into(),
-                meta: "Nothing in progress".into(),
-                ..Default::default()
-            };
-        };
-        let more = self.ui.jobs.running().saturating_sub(1);
-        let with_more = |text: String| {
-            if more > 0 {
-                format!("{text} · {more} more")
-            } else {
-                text
-            }
-        };
-        if let Some(file) = &job.file {
-            if job.done_at.is_some() {
-                return Content {
-                    title: "Done".into(),
-                    meta: format!("{} · {}", file.name, downloads::bytes_text(file.bytes)),
-                    progress: Some(1.),
-                    ..Default::default()
-                };
-            }
-            // No total is known, so no percentage and no estimate: the
-            // size so far, the rate and a moving segment.
-            let mut meta = downloads::bytes_text(file.bytes);
-            if let Some(rate) = file.rate.filter(|_| !file.paused) {
-                meta = format!("{meta} · {}/s", downloads::bytes_text(rate as u64));
-            }
-            return Content {
-                title: format!("Downloading {}", file.name),
-                cue: if file.paused {
-                    "Paused".into()
-                } else {
-                    String::new()
-                },
-                meta: with_more(meta),
-                progress: Some(transfers::SWEEP),
-                bar_start: job.sweep(),
-            };
-        }
-        if job.done_at.is_some() {
-            return Content {
-                title: "Done".into(),
-                meta: job.app.clone(),
-                progress: Some(1.),
-                ..Default::default()
-            };
-        }
-        let eta = job
-            .remaining(now)
-            .map(transfers::eta_text)
-            .unwrap_or_else(|| "In progress".into());
-        Content {
-            title: job.app.clone(),
-            cue: format!("{}%", (job.fraction * 100.).floor() as i64),
-            meta: with_more(eta),
-            progress: Some(job.fraction as f32),
-            bar_start: 0.,
-        }
-    }
-    fn transfer_openable(&self, job: &transfers::Job) -> bool {
-        if job.file.is_some() {
-            return job.done_at.is_some();
-        }
-        job.note
-            .is_some_and(|id| self.note(id).is_some_and(|n| n.default))
-            || job.desktop.is_some()
-    }
-    pub(super) fn transfer_actions<'a>(
-        &self,
-        palette: Palette,
-        tint: Color,
-        reveal: f32,
-    ) -> Element<'a, Message> {
-        let mut row = widget::row([])
-            .spacing(4)
-            .align_y(cosmic::iced::Alignment::Center);
-        let Some(job) = self.ui.jobs.lead(Instant::now()) else {
-            return row.into();
-        };
-        let done = job.done_at.is_some();
-        if !done && job.file.is_some() {
-            return row
-                .push(self.label_button(
-                    palette,
-                    "activity-transfer-folder",
-                    "Open folder",
-                    tint,
-                    reveal,
-                    Role::Quiet,
-                    Some(Message::Live(Msg::TransferOpenFolder)),
-                ))
-                .into();
-        }
-        if done && job.file.is_some() {
-            // A finished download: its folder, with the file selected, or
-            // the file itself.
-            return row
-                .push(self.label_button(
-                    palette,
-                    "activity-transfer-folder",
-                    "Open folder",
-                    tint,
-                    reveal,
-                    Role::Quiet,
-                    Some(Message::Live(Msg::TransferOpenFolder)),
-                ))
-                .push(self.label_button(
-                    palette,
-                    "activity-transfer-open",
-                    "Open",
-                    tint,
-                    reveal,
-                    Role::Primary,
-                    Some(Message::Live(Msg::TransferOpen)),
-                ))
-                .into();
-        }
-        if done {
-            row = row.push(self.label_button(
-                palette,
-                "activity-transfer-dismiss",
-                "Dismiss",
-                tint,
-                reveal,
-                Role::Quiet,
-                Some(Message::Live(Msg::TransferDismiss)),
-            ));
-        }
-        if self.transfer_openable(job) {
-            row = row.push(self.label_button(
-                palette,
-                "activity-transfer-open",
-                "Open",
-                tint,
-                reveal,
-                if done { Role::Primary } else { Role::Quiet },
-                Some(Message::Live(Msg::TransferOpen)),
-            ));
-        }
-        row.into()
-    }
     pub(super) fn timer_actions<'a>(
         &self,
         palette: Palette,
@@ -871,27 +737,6 @@ impl Applet {
             Some(Message::Live(Msg::TimerPicker)),
         ))
         .into()
-    }
-    /// The Idle card's way to a timer.
-    pub(super) fn timer_button<'a>(
-        &self,
-        palette: Palette,
-        tint: Color,
-        reveal: f32,
-    ) -> Element<'a, Message> {
-        self.tip(
-            palette,
-            widget::button::icon(widget::icon::from_name("alarm-symbolic").symbolic(true))
-                .icon_size(16)
-                .padding([8, 14])
-                .width(44)
-                .height(32)
-                .id("activity-timer".into())
-                .class(capsule_button(palette, tint, reveal, Role::Quiet))
-                .on_press(Message::Live(Msg::TimerPicker)),
-            "Timer",
-            widget::tooltip::Position::Top,
-        )
     }
     /// The Music card's way to its outputs.
     pub(super) fn outputs_button<'a>(
@@ -956,13 +801,16 @@ impl Applet {
         match self.ui.view {
             View::Picker => self.picker_view(palette, accent, reveal),
             View::Outputs => self.outputs_view(palette, accent, reveal),
+            View::Jobs => self.jobs_view(palette, reveal),
+            View::Meeting => self.meeting_view(palette, accent, reveal),
+            View::Player => self.player_view(palette, accent, reveal),
             View::Card if self.kind == Kind::Messages => self.messages_view(palette, accent, reveal),
             View::Card if self.kind == Kind::Devices => self.devices_view(palette, accent, reveal),
             View::Card if self.kind == Kind::Focus => self.focus_view(palette, accent, reveal),
             View::Card => self.timer_view(palette, accent, reveal),
         }
     }
-    fn icon<'a>(name: &'static str, size: u16) -> Element<'a, Message> {
+    pub(super) fn icon<'a>(name: &'static str, size: u16) -> Element<'a, Message> {
         widget::icon::from_name(name)
             .symbolic(true)
             .size(size)
@@ -1356,7 +1204,11 @@ impl Applet {
                     ),
             );
         }
-        list.width(Length::Fill).into()
+        let list = list.width(Length::Fill);
+        if self.live_extra() > self.popup_extra {
+            return widget::scrollable(list).height(Length::Fill).into();
+        }
+        list.into()
     }
     /// The Music card's scrubber: elapsed, the line, and what is left.
     pub(super) fn scrubber<'a>(
@@ -1463,6 +1315,9 @@ impl Applet {
     pub(super) fn live_update(&mut self, msg: Msg, now: Instant) -> Task<Message> {
         let now_ms = chrono::Utc::now().timestamp_millis();
         match msg {
+            Msg::Meeting(action) => self.meeting_update(action, now),
+            Msg::Player(key) => self.open_player(key, now),
+            Msg::Lyrics(key) => self.toggle_lyrics(key),
             Msg::TimerPicker => {
                 self.ui.view = View::Picker;
                 self.regrow(now)
@@ -1510,9 +1365,9 @@ impl Applet {
             }
             Msg::Outputs => {
                 if self.ui.view == View::Outputs {
-                    self.ui.view = View::Card;
-                    return Task::none();
+                    return self.live_update(Msg::Back, now);
                 }
+                self.remember_player();
                 self.ui.view = View::Outputs;
                 self.ui.sinks_loading = true;
                 let grow = self.regrow(now);
@@ -1533,11 +1388,15 @@ impl Applet {
                 Task::none()
             }
             Msg::OutputPick(sink) => {
+                if self.ui.view != View::Outputs || !self.ui.sinks.contains(&sink) {
+                    return Task::none();
+                }
                 for s in &mut self.ui.sinks {
                     s.default = s.name == sink.name;
                 }
-                // Back to the card: the choice is made.
-                self.ui.view = View::Card;
+                if !self.restore_player() {
+                    self.ui.view = View::Card;
+                }
                 cosmic::task::future(async move {
                     Message::Live(Msg::OutputsLoaded(outputs::select(sink).await))
                 })
@@ -1585,177 +1444,42 @@ impl Applet {
                 });
                 self.send(Command::Seek { key, position_ms })
             }
-            Msg::Transfer(update) => self.transfer_update(update, now),
-            Msg::TransferOpenFolder => {
-                // Running, it selects the temporary file.
-                let Some(path) = self
-                    .ui
-                    .jobs
-                    .lead(now)
-                    .and_then(|j| j.file.as_ref())
-                    .map(|f| f.path.clone())
-                else {
-                    return Task::none();
-                };
-                self.ui.jobs.dismiss_done();
-                let close = self.update(Message::Close);
-                let show = cosmic::task::future(async move {
-                    Message::SettingsOpened(downloads::show_in_folder(path).await)
-                });
-                Task::batch([close, show])
+            Msg::Transfer(update) => self.transfer_update(update, now, true),
+            Msg::TransferList if !self.ui.jobs.is_empty() => {
+                self.ui.view = View::Jobs;
+                self.regrow(now)
             }
-            Msg::TransferOpen => {
-                let Some(job) = self.ui.jobs.lead(now).cloned() else {
+            Msg::TransferShow(target) if self.ui.jobs.get(target).is_some() => {
+                self.ui.view = View::Card;
+                self.ui.job = Some(target);
+                self.regrow(now)
+            }
+            Msg::TransferList | Msg::TransferShow(_) => Task::none(),
+            Msg::TransferOpenFolder(target) => self.transfer_open(target, true),
+            Msg::TransferShelf(target, annotate) => self.transfer_to_shelf(target, annotate),
+            Msg::CopyImage(target) => self.copy_screenshot(target),
+            Msg::CopiedImage(target, result) => {
+                if !self.screenshots_enabled() || self.ui.jobs.get(target).is_none() {
                     return Task::none();
-                };
-                self.ui.jobs.dismiss_done();
-                if let Some(path) = job.file.filter(|_| job.done_at.is_some()).map(|f| f.path) {
-                    let close = self.update(Message::Close);
-                    let open = cosmic::task::future(async move {
-                        Message::SettingsOpened(downloads::open_path(path).await)
-                    });
-                    return Task::batch([close, open]);
                 }
-                if let Some(id) = job
-                    .note
-                    .filter(|id| self.note(*id).is_some_and(|n| n.default))
-                {
-                    return self.update(Message::NoteAction(id, "default".into()));
+                match result {
+                    Ok(data) => Task::batch([
+                        cosmic::iced::clipboard::write_data(data),
+                        self.transfer_dismiss(target),
+                    ]),
+                    Err(error) => { self.problem = Some(error); Task::none() }
                 }
-                let Some(desktop) = job.desktop else {
-                    return Task::none();
-                };
-                let close = self.update(Message::Close);
-                let launch = cosmic::task::future(async move {
-                    let id = desktop
-                        .strip_suffix(".desktop")
-                        .unwrap_or(&desktop)
-                        .to_owned();
-                    let launched = super::renderer::command("gtk-launch")
-                        .arg(id)
-                        .stdin(std::process::Stdio::null())
-                        .stdout(std::process::Stdio::null())
-                        .stderr(std::process::Stdio::null())
-                        .spawn()
-                        .is_ok();
-                    Message::SettingsOpened(if launched {
-                        Ok(())
-                    } else {
-                        Err("Could not open the app".into())
-                    })
-                });
-                Task::batch([close, launch])
             }
-            Msg::TransferDismiss => {
-                self.ui.jobs.dismiss_done();
-                self.update(Message::Close)
-            }
+            Msg::TransferOpen(target) => self.transfer_open(target, false),
+            Msg::TransferDismiss(target) => self.transfer_dismiss(target),
+            Msg::TransferDetails(target) => self.transfer_details(target),
             Msg::Back => {
+                if self.restore_player() {
+                    return self.resize_popup();
+                }
                 self.ui.view = View::Card;
                 self.back_from_detail()
             }
-        }
-    }
-    /// A job's progress from an app's launcher entry or a notification.
-    pub(super) fn transfer_update(
-        &mut self,
-        update: transfers::Update,
-        now: Instant,
-    ) -> Task<Message> {
-        let rule = self.owners_rule(&update.owners);
-        if rule == Some(preferences::AppRule::Mute) {
-            // A muted app's jobs are not shown at all.
-            let key = update.key;
-            if self.ui.jobs.forget(|j| j.key == key) {
-                return self.after_transfer(false, None, now);
-            }
-            return Task::none();
-        }
-        let finished = self.ui.jobs.update(update, now);
-        self.after_transfer(finished, rule, now)
-    }
-    /// The first of an app's names that has a rule decides for its jobs.
-    pub(super) fn owners_rule(&self, owners: &[(String, String)]) -> Option<preferences::AppRule> {
-        let prefs = &self.snapshot.preferences;
-        owners
-            .iter()
-            .find_map(|(app, entry)| prefs.rule_for(app, entry))
-    }
-    pub(super) fn after_transfer(
-        &mut self,
-        finished: bool,
-        rule: Option<preferences::AppRule>,
-        now: Instant,
-    ) -> Task<Message> {
-        if self.popup.is_none() {
-            self.kind = self.automatic_kind();
-        }
-        if finished {
-            return self.reveal_done(rule, now);
-        }
-        Task::none()
-    }
-    /// Done is shown once, as a notification's arrival would be: never for
-    /// an app set to List only, always for one set to Always show, and
-    /// otherwise when reveals are on. A job's progress never reveals.
-    fn reveal_done(&mut self, rule: Option<preferences::AppRule>, now: Instant) -> Task<Message> {
-        let allowed = match rule {
-            Some(preferences::AppRule::Always) => true,
-            Some(_) => false,
-            None => self.snapshot.preferences.reveals,
-        };
-        if !allowed
-            || !self.eligible_kinds().contains(&Kind::Transfer)
-            || self.popup.is_some()
-            || self.hovered
-            || !self.host_reveals
-            || self.snapshot.quiet != Some(false)
-            || self.snapshot.dnd
-            || !self.live()
-            || self
-                .snapshot
-                .system
-                .iter()
-                .any(|a| a.urgent && self.system_activity(a.source).is_some())
-        {
-            return Task::none();
-        }
-        self.kind = Kind::Transfer;
-        self.last_reveal = Some(now);
-        self.reveal_deadline = Some(now + Duration::from_secs(3));
-        self.revealed = true;
-        self.open_popup()
-    }
-    fn note_job_closed(&mut self, id: u32, now: Instant) -> Task<Message> {
-        let rule = self
-            .ui
-            .jobs
-            .for_note(id)
-            .map(|j| j.owners.clone())
-            .and_then(|o| self.owners_rule(&o));
-        let finished = self.ui.jobs.closed(id, now);
-        self.after_transfer(finished, rule, now)
-    }
-    /// Notifications that carry a percentage are jobs too.
-    pub(super) fn note_transfer(
-        &mut self,
-        event: &notifications::Event,
-        now: Instant,
-    ) -> Task<Message> {
-        match event {
-            notifications::Event::Notify(note) => {
-                if self.live() && !self.snapshot.preferences.notifications {
-                    return Task::none();
-                }
-                let Some(progress) = note.progress else {
-                    // The value dropped from a followed job: it ended.
-                    return self.note_job_closed(note.id, now);
-                };
-                let update = transfers::note_update(note, progress);
-                self.transfer_update(update, now)
-            }
-            notifications::Event::Closed(id) => self.note_job_closed(*id, now),
-            _ => Task::none(),
         }
     }
 }

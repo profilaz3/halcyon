@@ -159,8 +159,7 @@ impl Settings {
     /// The draft's planned wallpaper, as the preview shows it.
     fn studio_backdrop(&self) -> Option<Handle> {
         let editor = &self.profiles;
-        editor
-            .backdrop_image()
+        self.plan_preview()
             .cloned()
             .or_else(|| {
                 editor
@@ -168,14 +167,14 @@ impl Settings {
                     .and_then(bundled_name)
                     .and_then(bundled_handle)
             })
-            .or_else(|| editor.home_image().cloned())
+            .or_else(|| self.home_preview().cloned())
     }
 
     /// The wallpaper a choice shows: its own picture, or the desktop's.
     fn choice_wallpaper(&self, pick: &Pick, profile: &Profile) -> Option<Handle> {
         let editor = &self.profiles;
         match pick {
-            Pick::Desktop | Pick::Leave => editor.home_image().cloned(),
+            Pick::Desktop | Pick::Leave => self.home_preview().cloned(),
             Pick::Wallpaper(name) => bundled_handle(name),
             Pick::Look(Selection::Preset(id)) => bundled_name(profile)
                 .and_then(bundled_handle)
@@ -185,7 +184,7 @@ impl Settings {
                     .studio
                     .as_ref()
                     .filter(|draft| Part::Wallpaper.same(draft.desktop(), profile))
-                    .and_then(|_| editor.home_image().cloned())
+                    .and_then(|_| self.home_preview().cloned())
             }),
         }
     }
@@ -644,25 +643,59 @@ impl Settings {
         let save_label = if draft.saved().is_some() {
             "Save"
         } else {
-            "Save to my looks"
+            "Save to Looks"
         };
         let has_parts = !draft.profile.domains().is_empty();
         let can_save = writable && has_parts && (draft.dirty() || draft.saved().is_none());
+        let arranging = self.page == Page::AppearanceMenu && !draft.reviewing;
+        let naming = arranging && !draft.menu && draft.saved().is_none();
         let actions = row::with_children(vec![
-            label(state, 12., MUTED),
-            if draft.dirty() || draft.saved().is_none() {
+            if arranging {
+                self.look_library_link()
+            } else {
+                label(state, 13., MUTED)
+            },
+            if naming {
+                button::standard("Save as…")
+            } else if (draft.dirty() || draft.saved().is_none()) && !arranging {
                 button::suggested(save_label)
             } else {
                 button::standard(save_label)
             }
             .id(cosmic::widget::Id::new("studio-save"))
-            .on_press_maybe(can_save.then(|| studio(Studio::Save)))
+            .on_press_maybe(can_save.then(|| {
+                studio(if naming {
+                    Studio::Menu(true)
+                } else {
+                    Studio::Save
+                })
+            }))
             .into(),
-            button::icon(icon::from_name("view-more-symbolic").size(18))
+            if naming {
+                cosmic::widget::space().width(0).into()
+            } else {
+                button::icon(
+                    icon::from_name(if arranging && draft.menu {
+                        "window-close-symbolic"
+                    } else {
+                        "view-more-symbolic"
+                    })
+                    .size(18),
+                )
                 .id(cosmic::widget::Id::new("studio-more"))
                 .selected(draft.menu)
                 .on_press(studio(Studio::Menu(!draft.menu)))
-                .apply(|control| super::super::tip::tip(control, "More")),
+                .apply(|control| {
+                    super::super::tip::tip(
+                        control,
+                        if arranging && draft.menu {
+                            "Close"
+                        } else {
+                            "More"
+                        },
+                    )
+                })
+            },
         ])
         .spacing(6)
         .align_y(Alignment::Center);
@@ -671,6 +704,8 @@ impl Settings {
                 "Review your look",
                 "Choose what to apply. Undo restores your previous desktop.",
             )
+        } else if self.painting() {
+            self.visual_heading()
         } else if !has_parts {
             heading(
                 "Look studio",
@@ -683,7 +718,16 @@ impl Settings {
             )
         };
         items.push(split(title, actions.into()));
-        if draft.menu {
+        if arranging && draft.menu {
+            items.push(
+                text_input("Name this look", &draft.profile.name)
+                    .id("studio-name".into())
+                    .size(16)
+                    .on_input(|text| studio(Studio::Name(text)))
+                    .into(),
+            );
+        }
+        if draft.menu && (!arranging || draft.saved().is_some()) {
             items.push(self.studio_menu(writable));
         }
         if draft.confirm_delete {
@@ -763,6 +807,8 @@ impl Settings {
         } else if let Some(part) = draft.picking {
             let height = self.preview_cap().clamp(124., 156.);
             items.push(self.studio_picker(part, picture(height)));
+        } else if self.painting() {
+            items.push(self.visual_editor(Some(name.into()), available));
         } else {
             // The identity fields take up the space under the preview. The
             // first four parts stay in view even at 820 × 600.
@@ -772,7 +818,10 @@ impl Settings {
             let width = ((right - (cols - 1.) * 12.) / cols).floor();
             let thumb_height = ((width - 16.) * 0.49).clamp(72., 148.);
             let height = (2. * thumb_height + 38.).min(preview_width * 0.72);
-            let identity = column::with_children(vec![picture(height), name.into(), description.into()])
+            let visual = button::standard("Visual editor")
+                .id("studio-visual".into())
+                .on_press_maybe(writable.then_some(Message::Visual(crate::settings::visual::Action::Open)));
+            let identity = column::with_children(vec![picture(height), name.into(), description.into(), visual.into()])
                 .spacing(8).width(preview_width);
             let choices = self.studio_tiles(primary, width, thumb_height);
             if side_by_side {

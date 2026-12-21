@@ -325,6 +325,7 @@ pub enum Pick {
     /// The look leaves this part as it is.
     Leave,
     Wallpaper(&'static str),
+    Picture(PathBuf),
     Weather(&'static str),
     /// None is the original clear lens, independent of disabling effects.
     Glass(Option<crate::rain::GlassMode>),
@@ -382,6 +383,8 @@ pub enum Start {
     Selected,
     /// From a plain default look.
     Plain,
+    /// The sparse draft made on the Appearance page.
+    Appearance,
     /// Editing a saved look.
     Saved(ProfileId),
 }
@@ -392,6 +395,7 @@ pub enum Edit {
     /// Opens a part's picker, or closes it with `None`.
     Open(Option<Element>),
     Pick(Element, Pick),
+    Paint(crate::settings::visual::Change),
     /// Copy the widget tint and opacity to the existing bars in one edit.
     MatchBars,
     /// Use the installed panel's grouping without changing its applets.
@@ -570,6 +574,24 @@ impl ProfilesEditor {
                 self.studio_cache();
             }
             Edit::Pick(element, pick) => self.studio_pick(element, pick),
+            Edit::Paint(change) => {
+                let mut profile = self.studio.as_ref().unwrap().profile.clone();
+                let Some(mut config) = self.preview().and_then(|p| p.config.clone()) else {
+                    self.notice = Some(Notice::Error("The current card settings could not be read.".into()));
+                    return Outcome::None;
+                };
+                let result = change.project(&mut config).and_then(|fields| {
+                    let style = profile.widget_style.get_or_insert_with(|| json!({}));
+                    for (pointer, value) in fields {
+                        widget::put(style, pointer, Some(value))?;
+                    }
+                    Ok(())
+                });
+                match result {
+                    Ok(()) => self.studio_commit(profile),
+                    Err(error) => self.notice = Some(Notice::Error(error)),
+                }
+            }
             Edit::MatchBars => self.studio_match_bars(),
             Edit::PanelIslands(on) => self.studio_group_panel(on),
             Edit::Name(name) => {
@@ -696,7 +718,14 @@ impl ProfilesEditor {
             },
             // A new look leaves every domain alone until it is selected.
             // The Clean desktop preset intentionally hides widgets.
-            Start::Plain => (Profile::new("New look").expect("a valid name"), None),
+            Start::Plain | Start::Appearance => {
+                let name = if start == Start::Appearance {
+                    "Desktop appearance"
+                } else {
+                    "New look"
+                };
+                (Profile::new(name).expect("valid built-in look name"), None)
+            }
             Start::Saved(id) => match ProfileLibrary::new(store).load(&id) {
                 Ok(profile) => (profile, Some(id.as_str().to_string())),
                 Err(error) => {
@@ -820,6 +849,19 @@ impl ProfilesEditor {
                 }))
                 .ok()?;
                 profile.wallpaper = Some(look);
+            }
+            Pick::Picture(path) => {
+                if element != Element::Wallpaper || !path.is_absolute() || !path.is_file() {
+                    return None;
+                }
+                profile.wallpaper = Some(profiles::WallpaperLook {
+                    background: Some(profiles::BackgroundLook {
+                        source: Some(profiles::SourceLook::Image(path.clone())),
+                        fit: Some(profiles::FitName::Fill),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                });
             }
             Pick::Weather(_) | Pick::Glass(_) => {
                 if element != Element::Weather {
@@ -991,10 +1033,17 @@ impl ProfilesEditor {
                 |(name, title)| (Pick::Wallpaper(name), (*title).into(), "Halcyon wallpaper"),
             )),
             Element::Weather => {
-                // Lead with Prism and Frosted so a compact view shows
-                // visually distinct options before scrolling.
-                picks.extend(crate::rain::GlassMode::ALL.into_iter().rev().map(|mode| {
-                    (Pick::Glass(Some(mode)), mode.title().into(), "Widget glass")
+                // Keep Prism in the first row at the smallest window size.
+                // Adaptive glass then sits together in the same order as the editor.
+                let mut modes = crate::rain::GlassMode::ALL;
+                modes.sort_by_key(|mode| match mode {
+                    crate::rain::GlassMode::Prism => 0,
+                    _ if mode.follows_picture() => 1,
+                    _ => 2,
+                });
+                picks.extend(modes.into_iter().map(|mode| {
+                    let caption = if mode.follows_picture() { "Adaptive glass" } else { "Widget glass" };
+                    (Pick::Glass(Some(mode)), mode.title().into(), caption)
                 }));
                 picks.push((Pick::Glass(None), "Classic".into(), "Widget glass"));
                 picks.extend(WEATHER.iter().map(|(id, title)| {

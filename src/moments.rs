@@ -140,7 +140,7 @@ impl Config {
         if let Some(family) = self.moments.selected().and_then(|look| look.family) {
             appearance.family = Some(family);
         }
-        appearance
+        self.workspace_appearance(appearance)
     }
     pub fn moment_clock(&self) -> ClockPreferences {
         let mut clock = self.clock;

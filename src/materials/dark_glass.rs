@@ -150,9 +150,9 @@ impl AlbumState {
 
     fn color(&self, now: Instant) -> [f32; 4] {
         let t = self.start.map_or(1., |start| {
-            (now.saturating_duration_since(start).as_secs_f32() / FADE.as_secs_f32()).min(1.)
+            crate::transition::easing::Curve::Fade
+                .progress(now.saturating_duration_since(start), FADE)
         });
-        let t = t * t * (3. - 2. * t);
         std::array::from_fn(|i| self.from[i] + (self.target[i] - self.from[i]) * t)
     }
 }

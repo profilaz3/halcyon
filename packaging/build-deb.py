@@ -170,12 +170,33 @@ def stage_application(root, binary, wallpapers, google_client, package, magnifyi
     with (docs / "changelog.gz").open("wb") as stream:
         with gzip.GzipFile(filename="", mode="wb", fileobj=stream, mtime=0) as compressed:
             compressed.write((REPO / "packaging/debian/changelog").read_bytes())
-    for name in ("halcyon.1", "halcyon-ctl.1"):
+    manuals = ["halcyon.1", "halcyon-ctl.1"]
+    if magnifying_dock:
+        manuals.append("halcyon-magnifying-app-list.1")
+    for name in manuals:
         destination = usr / "share/man/man1" / (name + ".gz")
         destination.parent.mkdir(parents=True, exist_ok=True)
         with destination.open("wb") as stream:
             with gzip.GzipFile(filename="", mode="wb", fileobj=stream, mtime=0) as compressed:
                 compressed.write((REPO / "packaging/man" / name).read_bytes())
+
+
+def compact_release(root: Path, output: Path, env: dict[str, str]) -> None:
+    """Keep dpkg's exact tar streams and compress the bundled amd64 payload once."""
+    # Some scenes ship both in the executable and as desktop backgrounds. An
+    # ordinary 64 MiB dictionary forgets the first copy before it sees the next.
+    env = {k: v for k, v in env.items() if k not in {"XZ_DEFAULTS", "XZ_OPT"}}
+    with tempfile.TemporaryDirectory(dir=output.parent, prefix=".halcyon-deb-") as work:
+        def run(*args):
+            subprocess.run(args, cwd=work, env=env, check=True)
+
+        run("dpkg-deb", "--build", "--root-owner-group", "--no-uniform-compression",
+            "-Znone", root.resolve(), "staged.deb")
+        run("ar", "x", "staged.deb")
+        run("xz", "--threads=1", "--no-adjust", "--x86",
+            "--lzma2=preset=7,dict=192MiB", "data.tar")
+        run("ar", "rcD", "release.deb", "debian-binary", "control.tar.gz", "data.tar.xz")
+        (Path(work) / "release.deb").replace(output)
 
 
 def build(args):
@@ -265,10 +286,13 @@ def build(args):
             path.chmod(0o755 if path.is_dir() or path.stat().st_mode & 0o111 else 0o644)
         env = os.environ.copy()
         env.setdefault("SOURCE_DATE_EPOCH", "1792627200")  # 2026-10-22 00:00:00 UTC
-        subprocess.run(
-            ["dpkg-deb", "--build", "--root-owner-group", str(root), str(output)],
-            check=True, env=env,
-        )
+        if bundled_islands:
+            compact_release(root, output, env)
+        else:
+            subprocess.run(
+                ["dpkg-deb", "--build", "--root-owner-group", str(root), str(output)],
+                check=True, env=env,
+            )
     checksum = output.with_suffix(output.suffix + ".sha256")
     checksum.write_text(f"{hashlib.sha256(output.read_bytes()).hexdigest()}  {output.name}\n")
     output.chmod(0o644)

@@ -1,4 +1,8 @@
 //! Bounded, owner-only session transport. The desktop remains the provider owner.
+pub(crate) mod lyrics;
+pub(super) mod media;
+#[cfg(test)]
+mod playback_tests;
 use cosmic::iced::{Subscription, futures::SinkExt};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -29,6 +33,9 @@ pub struct Snapshot {
     pub music: Option<Music>,
     pub focus: Focus,
     pub calendar: Option<Calendar>,
+    /// Keep an ongoing call reachable when the next event becomes the card.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ongoing: Option<Calendar>,
     pub calendar_problem: bool,
     /// Why the calendar couldn't refresh, when only the person can fix it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -57,6 +64,15 @@ pub struct Snapshot {
     /// A small square of the artwork, `tint::THUMB` pixels a side, RGB in base64.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub music_art: Option<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub music_album: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub music_levels: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub music_local: bool,
+    /// Used by the owner's per-client reader only. Never on the wire.
+    #[serde(skip)]
+    pub(crate) local_track: Option<lyrics::LocalTrack>,
     /// Connected devices with their battery, at most `DEVICES`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub devices: Vec<crate::devices::Device>,
@@ -115,6 +131,8 @@ pub struct Calendar {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, tag = "action", rename_all = "snake_case")]
 pub enum Command {
+    /// Only this panel wants detail. No path or URL supplied by the panel.
+    InspectTrack { key: Option<String>, lyrics_at: Option<i64> },
     Play { key: String },
     Pause { key: String },
     Next { key: String },
@@ -151,6 +169,10 @@ pub enum Command {
     /// Try the calendar again now.
     RefreshCalendar,
     OpenMessages,
+    /// Open the shared session Shelf directly on the panel's display.
+    OpenShelf { output: String },
+    /// Resolve an item from the shared Shelf. Paths never cross this socket.
+    ShelfTools { output: String, item: u64, annotate: bool },
     PinMusic,
     PinMessages,
     PinFocus,
@@ -161,6 +183,8 @@ pub enum Command {
 pub enum Event {
     RefreshCalendar,
     Clients(usize),
+    /// Start or stop listening when an expanded player gains or loses bars.
+    PlayerVisibility,
     System(Vec<super::system::Activity>),
     Quiet(super::quiet::Quiet),
     Command(Command),
@@ -211,12 +235,14 @@ fn stat_field(pid: u32, index: usize) -> Option<String> {
 pub enum ClientEvent {
     Connected(mpsc::Sender<Command>),
     Snapshot(Snapshot),
+    Player(media::Reply),
     Offline,
 }
 
 struct ServerData {
     path: Option<PathBuf>,
     sender: watch::Sender<Snapshot>,
+    levels: watch::Sender<media::Levels>,
     identity: u64,
 }
 impl std::hash::Hash for ServerData {
@@ -240,6 +266,7 @@ pub struct Owner {
     /// many as the art cache.
     pub tints: Vec<(String, Option<[u8; 3]>, Option<String>)>,
     sender: watch::Sender<Snapshot>,
+    levels: watch::Sender<media::Levels>,
     identity: u64,
 }
 impl Default for Owner {
@@ -257,6 +284,7 @@ impl Default for Owner {
                 timer: None,
                 tints: Vec::new(),
                 sender: watch::channel(Snapshot::default()).0,
+                levels: watch::channel([0; media::BARS]).0,
                 identity: NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             }
         }
@@ -268,6 +296,18 @@ impl Owner {
         self.sender.borrow().clone()
     }
 
+    pub fn player_visible(&self) -> bool {
+        self.levels.receiver_count() > 0
+    }
+    pub fn audio(&self, bins: &[f32; crate::tools::visualizer::BINS]) {
+        if !self.player_visible() { return; }
+        let next = media::compress(bins);
+        self.levels.send_if_modified(|old| {
+            if *old == next { return false; }
+            *old = next;
+            true
+        });
+    }
     pub fn publish(&self, next: Snapshot) {
         self.sender.send_if_modified(|old| {
             if *old == next {
@@ -282,11 +322,13 @@ impl Owner {
         let server = Subscription::run_with(
             ServerData {
                 sender: self.sender.clone(),
+                levels: self.levels.clone(),
                 path: socket_path(),
                 identity: self.identity,
             },
             |data| {
                 let sender = data.sender.clone();
+                let levels = data.levels.clone();
                 let path = data.path.clone();
                 cosmic::iced::stream::channel(32, async move |mut out| {
                     if let Some(path) = path {
@@ -299,7 +341,7 @@ impl Owner {
                                         accepted=listener.accept()=>if let Ok((stream,_))=accepted {
                                             if clients.len()<8 && same_user(&stream) {
                                                 let host = stream.peer_cred().ok().and_then(|c| c.pid()).and_then(|pid| Host::parent_of(pid as u32));
-                                                let serving = serve(stream,sender.subscribe(),events.clone());
+                                                let serving = serve(stream,sender.subscribe(),levels.clone(),events.clone());
                                                 clients.spawn(async move { let _ = serving.await; host });
                                                 if out.send(Event::Clients(clients.len())).await.is_err(){break}
                                             }
@@ -308,7 +350,7 @@ impl Owner {
                                             if out.send(Event::Left(left.and_then(Result::ok).flatten())).await.is_err(){break}
                                             if out.send(Event::Clients(clients.len())).await.is_err(){break}
                                         },
-                                        command=incoming.recv()=>if let Some(command)=command {if out.send(Event::Command(command)).await.is_err(){break}},
+                                        event=incoming.recv()=>if let Some(event)=event {if out.send(event).await.is_err(){break}},
                                     }
                                 }
                             }
@@ -407,10 +449,10 @@ pub fn socket_path() -> Option<PathBuf> {
         let path = crate::config::Config::path()?;
         let digest = Sha256::digest(path.as_os_str().as_encoded_bytes());
         let key: String = digest[..8].iter().map(|b| format!("{b:02x}")).collect();
-        format!("preview-{key}-v6.sock")
+        format!("preview-{key}-v8.sock")
     } else {
-        // v6 adds pin commands and visibility to the strict wire format.
-        "session-v6.sock".into()
+        // v8 adds file tools and expanded activity controls.
+        "session-v8.sock".into()
     };
     Some(directory.join(name))
 }
@@ -523,19 +565,46 @@ async fn write<W: tokio::io::AsyncWrite + Unpin, T: Serialize>(
 async fn serve(
     stream: UnixStream,
     mut snapshots: watch::Receiver<Snapshot>,
-    events: mpsc::Sender<Command>,
+    levels: watch::Sender<media::Levels>,
+    events: mpsc::Sender<Event>,
 ) -> std::io::Result<()> {
     let (read, mut writer) = stream.into_split();
     let mut reader = BufReader::new(read);
     let mut buffer = Vec::new();
     let first = snapshots.borrow_and_update().clone();
     write(&mut writer, &first).await?;
+    let mut visit = media::Visit::default();
+    let mut listening = false;
     loop {
+        if listening != visit.listening() {
+            listening = visit.listening();
+            events.send(Event::PlayerVisibility).await.map_err(|_| std::io::ErrorKind::BrokenPipe)?;
+        }
         tokio::select! {
-            changed=snapshots.changed()=>{if changed.is_err(){return Ok(())}let snapshot=snapshots.borrow_and_update().clone();write(&mut writer,&snapshot).await?},
-            complete=line(&mut reader,&mut buffer)=>{
-                complete?;let command=serde_json::from_slice::<Command>(&std::mem::take(&mut buffer))?;
-                events.send(command).await.map_err(|_|std::io::ErrorKind::BrokenPipe)?;
+            changed = snapshots.changed() => {
+                if changed.is_err() { return Ok(()); }
+                let snapshot = snapshots.borrow_and_update().clone();
+                visit.sync(&snapshot, &levels);
+                write(&mut writer, &snapshot).await?;
+            },
+            frame = visit.frame() => {
+                if !snapshots.has_changed().unwrap_or(true) {
+                    write(&mut writer, &frame).await?;
+                }
+            },
+            complete = line(&mut reader, &mut buffer) => {
+                complete?;
+                let command = serde_json::from_slice::<Command>(&std::mem::take(&mut buffer))?;
+                if let Command::InspectTrack { key, lyrics_at } = command {
+                    let snapshot = snapshots.borrow().clone();
+                    if let Some(reply) = visit.request(&snapshot, &levels, key, lyrics_at).await
+                        && snapshot.active_track() == snapshots.borrow().active_track()
+                    {
+                        write(&mut writer, &reply).await?;
+                    }
+                } else {
+                    events.send(Event::Command(command)).await.map_err(|_|std::io::ErrorKind::BrokenPipe)?;
+                }
                 // Bound command traffic even from a same-user client.
                 tokio::time::sleep(std::time::Duration::from_millis(80)).await;
             },
@@ -561,6 +630,18 @@ fn retry_pause() -> std::time::Duration {
         < HURRY_UNTIL.load(std::sync::atomic::Ordering::Relaxed);
     std::time::Duration::from_millis(if hurried { 250 } else { 3000 })
 }
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Incoming {
+    Player(media::Reply),
+    Snapshot(Snapshot),
+}
+fn incoming(line: &[u8]) -> Option<ClientEvent> {
+    match serde_json::from_slice::<Incoming>(line).ok()? {
+        Incoming::Player(reply) => Some(ClientEvent::Player(reply)),
+        Incoming::Snapshot(snapshot) => Some(ClientEvent::Snapshot(snapshot)),
+    }
+}
 pub fn client() -> Subscription<ClientEvent> {
     Subscription::run_with(socket_path(), |path| {
         let path = path.clone();
@@ -579,8 +660,8 @@ pub fn client() -> Subscription<ClientEvent> {
                         }
                         loop {
                             tokio::select! {
-                                complete=line(&mut reader,&mut buffer)=>match complete.ok().and_then(|_|serde_json::from_slice::<Snapshot>(&std::mem::take(&mut buffer)).ok()) {
-                                    Some(snapshot)=>{if out.send(ClientEvent::Snapshot(snapshot)).await.is_err(){break}},None=>break,
+                                complete=line(&mut reader,&mut buffer)=>match complete.ok().and_then(|_|incoming(&std::mem::take(&mut buffer))) {
+                                    Some(event)=>{if out.send(event).await.is_err(){break}},None=>break,
                                 },
                                 command=commands.recv()=>match command {Some(c)=>{if write(&mut writer,&c).await.is_err(){break}},None=>break},
                             }

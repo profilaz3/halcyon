@@ -3,6 +3,7 @@ mod app;
 mod automation;
 mod calendar;
 mod config;
+mod control_focus;
 mod data;
 mod depth;
 mod design;
@@ -14,6 +15,7 @@ mod drawer;
 mod folder;
 mod installation;
 mod instance;
+mod keyed_column;
 mod layout;
 mod layout_state;
 mod materials;
@@ -28,12 +30,14 @@ mod providers;
 mod rain;
 mod recipes;
 mod schedule;
+mod screen_sharing;
 mod settings;
 mod settings_lifecycle;
 mod system_theme;
 #[cfg(test)]
 mod test_env;
 mod tiles;
+mod tip;
 mod tools;
 mod transition;
 mod upgrade;
@@ -41,6 +45,8 @@ mod usage;
 mod watch;
 mod widget_presentation;
 mod widget_style;
+mod widgets;
+mod workspace_feed;
 
 fn main() -> cosmic::iced::Result {
     // Help, version and shortcut commands never start a window.
@@ -282,17 +288,9 @@ fn run_settings(page: &str) -> cosmic::iced::Result {
         settings_lifecycle::prepare(&config, &request)
     })();
     match launch {
-        Ok(Some(owner)) => {
-            let result = settings::run(page);
-            if settings::restart_requested() {
-                // Let the new window take ownership, then run what's installed now.
-                drop(owner);
-                let error = settings_lifecycle::restart(page);
-                eprintln!("Could not restart Settings: {error}");
-                std::process::exit(1);
-            }
-            result
-        }
+        // Keep the lock for the lifetime of this window. A successful
+        // Settings restart releases its close-on-exec descriptor atomically.
+        Ok(Some(_owner)) => settings::run(page),
         Ok(None) => return Ok(()),
         Err(error) => {
             eprintln!("Could not open Settings: {error}");

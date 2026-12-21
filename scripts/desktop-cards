@@ -44,7 +44,7 @@ BUNDLED = {name: name + '.jpg' for name in (
 BUNDLED['halcyon-ridge'] = 'halcyon-ridge.png'
 SERVICE = 'halcyon.service'
 WIDGETS = {'calendar': 'Calendar — today and meeting links', 'projects': 'Projects — branches and servers',
-           'devbox': 'System monitor — CPU, memory, disk, network and GPU', 'weather': 'Weather — current conditions and forecast',
+           'devbox': 'System monitor — CPU, memory, disk, GPU, network and uptime', 'weather': 'Weather — current conditions and forecast',
            'clock': 'Clock — time and date above the wallpaper',
            'glance': 'Daily overview — clock, weather and agenda together',
            'music': 'Music — now playing and playback controls',
@@ -54,9 +54,19 @@ WIDGETS = {'calendar': 'Calendar — today and meeting links', 'projects': 'Proj
            'messages': 'Messages — conversations from your phone',
            'markets': 'Markets — watchlist and price charts',
            'folder': 'Folder — recent local files',
-           'tiles': 'Data tiles — numbers and words from your own data'}
+           'tiles': 'Data tiles — numbers and words from your own data',
+           'mixer': 'Audio mixer — Volumes, microphone and sound output',
+           'storage': 'Storage — Free space and large folders',
+           'github': 'GitHub — Repository activity, pull requests and checks',
+           'network': 'Network — Live upload and download history',
+           'clipboard': 'Clipboard — Recent copies, only with your permission',
+           'countdown': 'Countdown — Time until a date you choose',
+           'habits': 'Habits — Daily checkmarks and streaks',
+           'briefing': 'Daily Briefing — Weather, appointments and your countdown',
+           'quick_launch': 'Quick Launch — Favorite apps, files, folders and links',
+           'scratchpad': 'Scratchpad — Temporary notes, links and pictures'}
 FOCUS_ACTIONS = ('start', 'pause', 'toggle', 'reset', 'skip')
-# Everything `halcyon --toggle` takes besides the widgets, by the name it takes.
+# Targets sent to the desktop. Screen sharing also works when widgets are stopped.
 TOGGLE_OTHERS = {'peek': 'peek', 'drawer': 'drawer', 'menu': 'drawer',
                  'system-monitor': 'devbox', 'daily-overview': 'glance'}
 NOT_RUNNING = 'Halcyon isn\u2019t running. Start it with: halcyon-ctl start'
@@ -150,6 +160,7 @@ def helper(*args, failure):
                             text=True, capture_output=True)
     if result.returncode:
         raise RuntimeError(result.stderr.strip() or failure)
+    return result.stdout
 
 def apply_palette_links(name, *, wallpaper, colors):
     """One store change: the shared background and/or the COSMIC accents."""
@@ -294,7 +305,10 @@ def open_panel(widget='open', *, toggle=False):
     desktop_command({'action': 'toggle' if toggle else widget if widget in ('close', 'rail') else 'open', 'widget': widget})
 
 def toggle(target):
-    """Show or hide a widget, or open Peek or the edge menu, as `halcyon --toggle` does."""
+    """Use the same targets as `halcyon --toggle`."""
+    if target == 'screen-sharing':
+        print(helper('--toggle', target, failure='Could not toggle screen sharing mode.'), end='')
+        return
     target = TOGGLE_OTHERS.get(target, target)
     if target in ('peek', 'drawer'):
         desktop_command({'action': target})
@@ -395,8 +409,8 @@ def restore(desktop=False):
 
 # Every page the native Settings window accepts (`Page::key` in src/settings.rs), plus the old
 # `layout` alias for Widgets.
-SETTINGS_PAGES = ('home', 'adaptive', 'builder', 'moments', 'overview', 'pending', 'themes', 'presets', 'schedules', 'widget-style', 'system-monitor', 'daily-overview', 'focus-timer', 'app-settings', 'appearance', 'widgets', 'layout', 'glance', 'calendar', 'weather', 'devbox', 'clock',
-                  'projects', 'music', 'notes', 'focus', 'devices', 'messages', 'markets', 'folder', 'tiles', 'general', 'appearance-menu', 'desktop-controls', 'desktop', 'desktop-panel', 'desktop-dock', 'activity-island',
+SETTINGS_PAGES = ('home', 'adaptive', 'builder', 'moments', 'overview', 'pending', 'themes', 'presets', 'schedules', 'widget-style', 'system-monitor', 'daily-overview', 'focus-timer', 'app-settings', 'appearance', 'widgets', 'layout', *WIDGETS,
+                  'general', 'appearance-menu', 'desktop-controls', 'desktop', 'desktop-panel', 'desktop-dock', 'activity-island',
                   'panel', 'dock', 'island', 'effects', 'looks',
                   'desktop-appearance', 'desktop-wallpaper', 'weather-effects', 'desktop-icons', 'desktop-profiles',
                   'desktop-windows', 'desktop-workspaces', 'desktop-motion', 'desktop-window-rules',
@@ -422,9 +436,11 @@ def main():
     command('panel', 'Open the edge menu, or open it on one widget').add_argument(
         'widget', choices=[*WIDGETS, 'open', 'close', 'rail'], nargs='?', default='open',
         help='A widget, or open, close or rail')
-    command('toggle', 'Show or hide one widget, or open Peek or the edge menu').add_argument(
-        'widget', choices=[*WIDGETS, *TOGGLE_OTHERS], metavar='TARGET',
-        help='A widget, or peek, drawer, system-monitor or daily-overview')
+    command('toggle', 'Toggle a widget, Peek, the edge menu or screen sharing mode').add_argument(
+        'widget', choices=[*WIDGETS, *TOGGLE_OTHERS, 'screen-sharing'], metavar='TARGET',
+        help='A widget, peek, drawer, system-monitor, daily-overview or screen-sharing')
+    command('screen-sharing', 'Hide or restore private Halcyon details, or check the mode').add_argument(
+        'state', choices=['on', 'off', 'status'])
     command('looks', 'List the Looks you can switch to')
     command('look', 'Switch to a Look, by its name or id').add_argument(
         'name', help='For example: Night (see: halcyon-ctl looks)')
@@ -471,6 +487,8 @@ def main():
         open_panel(args.widget)
     elif args.command == 'toggle':
         toggle(args.widget)
+    elif args.command == 'screen-sharing':
+        print(helper('--screen-sharing', args.state, failure='Could not access screen sharing mode.'), end='')
     elif args.command == 'looks':
         looks()
     elif args.command == 'look':

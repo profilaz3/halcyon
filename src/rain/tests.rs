@@ -471,11 +471,24 @@ fn atmosphere_gpu_render_controls_motion_and_zero_effect() {
             Effect::Clouds => still.clouds.speed = 0,
             _ => unreachable!(),
         }
+        let stopped = native.render(view(still.clone(), 0.), &theme);
         assert_eq!(
-            native.render(view(still.clone(), 0.), &theme),
-            native.render(view(still, 60.), &theme),
+            stopped,
+            native.render(view(still.clone(), 60.), &theme),
             "{effect:?}: zero speed must be still"
         );
+        if effect == Effect::Snow {
+            // A stationary scene must be identical when the hourly blend
+            // switches from cell rectangles to the full analytic pass.
+            for size in [0, 30, 100] {
+                still.snow.size = size;
+                still.snow.density = 100;
+                let cells = native.render(view(still.clone(), 0.), &theme);
+                let full = native.render(view(still.clone(), gpu::PERIOD - 8.), &theme);
+                let changed = cells.iter().zip(&full).filter(|(a, b)| a != b).count();
+                assert_eq!(changed, 0, "snow size {size} changed the image at the wrap");
+            }
+        }
         let mut variants = Vec::new();
         match effect {
             Effect::Snow => {
@@ -1412,6 +1425,13 @@ fn prism_keeps_music_and_focus_aligned_on_light_and_dark_wallpaper() {
     paired_widget_glass(GlassMode::Prism);
 }
 
+#[test]
+fn adaptive_finishes_keep_type_clear_on_light_dark_and_sunset_images() {
+    for mode in GlassMode::ALL.into_iter().filter(|mode| mode.follows_picture()) {
+        paired_widget_glass(mode);
+    }
+}
+
 fn paired_widget_glass(mode: GlassMode) {
     if std::env::var_os("HALCYON_RAIN_GPU_TEST").is_none() {
         return;
@@ -1455,8 +1475,11 @@ fn paired_widget_glass(mode: GlassMode) {
                 cosmic::iced::Point::ORIGIN,
             );
         }
-        let title = if mode == GlassMode::Crystal { "music-with-artwork" } else { "music-with-prism" };
-        single.capture(music([520., 164.]), &theme, title);
+        let title = match mode {
+            GlassMode::Crystal => "music-with-artwork".to_string(),
+            _ => format!("music-with-{}", mode.title().to_lowercase()),
+        };
+        single.capture(music([520., 164.]), &theme, &title);
     }
     for (name, file) in [
         ("dark", "halcyon-workbench.jpg"),
@@ -1986,6 +2009,15 @@ fn widget_glass_refracts_only_inside_rounded_panes() {
         assert!(changed > 1000, "{variant:?}: only {changed} changed pixels");
         assert_eq!(&adjusted[..4], &dry[..4]);
     }
+    // With identical geometry, tint and blur, switching just the adaptive
+    // mode still changes the face. Both passes share the same scene.
+    let mode_only = |mode| custom(super::Glass { mode, ..polished }, false);
+    let silk = ui.render(mode_only(GlassMode::FrostedSilk), &theme);
+    let smoke = ui.render(mode_only(GlassMode::SmokedGlass), &theme);
+    assert_ne!(&silk[center..center+3], &smoke[center..center+3]);
+    assert_eq!(&silk[..4], &dry[..4]);
+    assert_eq!(&smoke[..4], &dry[..4]);
+    assert!(silk == ui.render(mode_only(GlassMode::FrostedSilk), &theme));
     for mode in super::GlassMode::ALL {
         ui.capture(
             custom(polished.preset(mode), true),
@@ -2227,7 +2259,7 @@ fn capture_glass_stills() {
         let pixels = ui.render(view.into(), &cosmic::Theme::dark());
         let frame = image::RgbaImage::from_raw(w as u32, h as u32, pixels).unwrap();
         assert!(frame.pixels().all(|pixel| pixel[3] == 255));
-        let name = mode.map_or("Classic", GlassMode::title).to_lowercase();
+        let name = mode.map_or("Classic", GlassMode::title).to_lowercase().replace(' ', "-");
         let file = std::fs::File::create(root.join(format!("glass-{name}.jpg"))).unwrap();
         image::codecs::jpeg::JpegEncoder::new_with_quality(file, 94)
             .encode_image(&image::DynamicImage::ImageRgba8(frame).into_rgb8())

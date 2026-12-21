@@ -496,10 +496,37 @@ impl Settings {
             };
             return group(None, vec![detail_state("Off", next)]);
         }
+        let next = crate::automation::decide::next_instant(
+            settings,
+            &editor.state,
+            &Local,
+            now,
+            &editor.solar,
+        )
+        .and_then(|(_, index)| settings.rules.get(index));
         let text = if settings.enabled {
-            let mut lines = vec![label(status.headline.trim_end_matches('.').to_string(), 14., FG)];
+            let mut lines = vec![label(
+                status.headline.trim_end_matches('.').to_string(),
+                15.,
+                FG,
+            )];
+            if let Some(rule) = next
+                && settings.paused_at(now.timestamp()).is_none()
+                && settings.skipping_at(now.timestamp()).is_none()
+                && editor.state.pending.is_none()
+            {
+                let trigger = match &rule.when {
+                    Trigger::Schedule { days, .. } => days.label().to_string(),
+                    trigger => trigger.summary(self.h24()),
+                };
+                lines.push(
+                    container(label(trigger, 13., accent))
+                        .id("automation-next-trigger")
+                        .into(),
+                );
+            }
             if let Some(more) = status.detail {
-                lines.push(label(more, 12., tone));
+                lines.push(label(more, 13., tone));
             }
             column::with_children(lines).spacing(2).into()
         } else {
@@ -516,31 +543,6 @@ impl Settings {
                 .into(),
         );
         let mut rows = vec![head];
-        if editor.undoable
-            && editor
-                .state
-                .last()
-                .is_some_and(|last| matches!(last.effect, Effect::Applied { .. }))
-        {
-            rows.push(
-                row::with_children(vec![
-                    container(label(
-                        "The last automatic switch can be undone in Looks.",
-                        12.,
-                        MUTED,
-                    ))
-                    .width(Length::Fill)
-                    .into(),
-                    button::text("Undo in Looks")
-                        .leading_icon(icon::from_name("edit-undo-symbolic").size(14))
-                        .on_press(Message::Page(Page::DesktopProfiles))
-                        .into(),
-                ])
-                .spacing(12)
-                .align_y(Alignment::Center)
-                .into(),
-            );
-        }
         let now_unix = now.timestamp();
         if settings.running() && editor.writable() {
             if settings.skipping_at(now_unix).is_some() {
@@ -582,17 +584,9 @@ impl Settings {
                     .into(),
                 );
             } else {
-                let next = crate::automation::decide::next_instant(
-                    settings,
-                    &editor.state,
-                    &Local,
-                    now,
-                    &editor.solar,
-                )
-                .is_some();
-                let mut choices = vec![label("Pause for", 12., MUTED)];
+                let mut choices = vec![label("Pause", 13., MUTED)];
                 let mut options = Vec::new();
-                if next {
+                if next.is_some() {
                     options.push(("Skip next", PauseFor::Next));
                 }
                 options.extend([
@@ -602,8 +596,9 @@ impl Settings {
                 ]);
                 for (title, choice) in options {
                     choices.push(
-                        button::custom(label(title, 12., FG))
+                        button::custom(label(title, 13., FG))
                             .class(chip_style(false, accent))
+                            .name(title)
                             .padding([5, 11])
                             .on_press(edit(Edit::Pause(choice)))
                             .into(),
@@ -617,6 +612,31 @@ impl Settings {
                         .into(),
                 );
             }
+        }
+        if editor.undoable
+            && editor
+                .state
+                .last()
+                .is_some_and(|last| matches!(last.effect, Effect::Applied { .. }))
+        {
+            rows.push(
+                row::with_children(vec![
+                    container(label(
+                        "The last automatic switch can be undone in Looks.",
+                        12.,
+                        MUTED,
+                    ))
+                    .width(Length::Fill)
+                    .into(),
+                    button::text("Undo in Looks")
+                        .leading_icon(icon::from_name("edit-undo-symbolic").size(14))
+                        .on_press(Message::Page(Page::DesktopProfiles))
+                        .into(),
+                ])
+                .spacing(12)
+                .align_y(Alignment::Center)
+                .into(),
+            );
         }
         group(None, rows)
     }

@@ -34,7 +34,7 @@ pub enum Message {
 }
 
 /// The form for a new tile, as typed.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Draft {
     pub label: String,
     /// A file path or a web address.

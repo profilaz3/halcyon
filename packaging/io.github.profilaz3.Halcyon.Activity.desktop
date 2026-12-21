@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=Activity island (beta)
+Name=Activity Island (beta)
 Comment=Notifications, music, meetings and system activity in one expandable panel capsule
-Exec=halcyon --activity-island
+Exec=/usr/bin/halcyon --activity-island
 Icon=io.github.profilaz3.Halcyon
 Terminal=false
 NoDisplay=true

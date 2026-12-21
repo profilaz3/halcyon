@@ -30,6 +30,9 @@ pub enum CompatibilityStatus {
     Standard,
     #[serde(rename = "Compatibility update needed")]
     UpdateNeeded,
+    /// Derived from the helper's failure marker, never a wire status.
+    #[serde(skip)]
+    PreviousFailure,
     #[serde(rename = "Checking compatibility")]
     Checking,
     #[serde(rename = "Islands disabled")]
@@ -42,6 +45,7 @@ impl CompatibilityStatus {
             Self::LogoutRequired => "Log out to activate",
             Self::Standard => "Using standard panel",
             Self::UpdateNeeded => "Compatibility update needed",
+            Self::PreviousFailure => "Using standard panel",
             Self::Checking => "Checking compatibility",
             Self::Disabled => "Islands disabled",
         }
@@ -279,7 +283,15 @@ impl Installation {
                 provenance,
                 enabled: status.enabled,
                 compatible: status.compatible,
-                status: status.status,
+                // The helper groups a recorded crash with compatibility issues.
+                // Preserve its original report in diagnostics, but distinguish
+                // the two in Settings even after the user disables Islands.
+                status: match (status.status, reason.map(String::as_str)) {
+                    (Some(CompatibilityStatus::UpdateNeeded), Some("previous_failure")) => {
+                        Some(CompatibilityStatus::PreviousFailure)
+                    }
+                    (other, _) => other,
+                },
                 diagnostics,
             },
             _ => Self::Pending,
@@ -454,6 +466,32 @@ pub(crate) fn fixture_installed(root: &std::path::Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn previous_failure_preserves_the_report_without_claiming_an_update_is_needed() {
+        for enabled in [true, false] {
+            let mut report = serde_json::json!({
+                "format": "halcyon-islands-installation", "version": 1,
+                "installation": "installed", "provenance": "package", "enabled": enabled,
+                "compatible": enabled.then_some(true), "status_version": 2,
+                "status": "Compatibility update needed", "reason": "previous_failure",
+            });
+            let parse =
+                |report: &serde_json::Value| Installation::parse(report.to_string().as_bytes());
+            let failed = parse(&report);
+            assert!(!failed.running());
+            assert!(!failed.needs_recheck());
+            assert_eq!(failed.status_label(), "Using standard panel");
+            let diagnostics: serde_json::Value =
+                serde_json::from_str(failed.diagnostics().unwrap()).unwrap();
+            assert_eq!(diagnostics["status"], report["status"]);
+            assert_eq!(diagnostics["reason"], "previous_failure");
+
+            report["reason"] = "unsupported_cosmic_family".into();
+            assert_eq!(parse(&report).status_label(), "Compatibility update needed");
+            report["status"] = "PreviousFailure".into();
+            assert_eq!(parse(&report), Installation::Pending);
+        }
+    }
     #[test]
     fn runtime_boundary_progress_timeout_retains_installed_without_ready_claim() {
         let f = crate::desktop::store::tests::Fixture::new("runtime-boundary-timeout");

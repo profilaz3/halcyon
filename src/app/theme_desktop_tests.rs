@@ -384,3 +384,80 @@ fn shared_colors_on_real_wallpapers_stay_lively_and_readable() {
         }
     }
 }
+
+#[test]
+fn living_cards_share_wallpaper_accent_and_keep_native_colors() {
+    if crate::displays::test_support::isolated(
+        "app::theme_desktop_tests::living_cards_share_wallpaper_accent_and_keep_native_colors",
+    ) {
+        return;
+    }
+    let mut cards = sample_cards();
+    let height = crate::layout_state::devbox_height(&cards.config, 1);
+    let size = Size::new(820., height.max(220.) + 70.);
+    let mut ui = Native::new(size);
+    for (name, path) in wallpapers().into_iter().take(2) {
+        let media::Preview::Ready(pixels) = media::thumbnail(&path) else {
+            panic!("{name} decodes");
+        };
+        let suggestion = palette::from_pixels(&pixels);
+        let image =
+            cosmic::widget::image::Handle::from_rgba(pixels.width, pixels.height, pixels.rgba);
+        for (family, theme) in [
+            (Family::Paper, cosmic::Theme::light()),
+            (Family::Midnight, cosmic::Theme::dark()),
+        ] {
+            let accent = automatic::recommended_for(&suggestion, Some(family));
+            let cfg = &mut cards.config;
+            cfg.appearance.family = Some(family);
+            cfg.appearance.accent = accent;
+            cfg.appearance.wallpaper_colors = true;
+            cfg.appearance.wallpaper_light = automatic::light(&suggestion);
+            cfg.appearance.evening_warmth = true;
+            cfg.appearance.pointer_highlight = true;
+            cfg.local_evening = false;
+            let daylight = cfg.theme_roles().unwrap();
+            cfg.local_evening = true;
+            let evening = cfg.theme_roles().unwrap();
+            assert_eq!(evening.surface, daylight.surface);
+            assert_eq!(evening.wallpaper, daylight.wallpaper);
+            assert_eq!(evening.card.accent, daylight.card.accent);
+            assert_eq!(cfg.appearance.accent, accent);
+            if std::env::var_os("DESKTOP_CARDS_LAYOUT_EVIDENCE").is_none() {
+                continue;
+            }
+            let compose = || -> Element<'_, Message> {
+                let background = cosmic::widget::image(image.clone())
+                    .width(size.width)
+                    .height(size.height)
+                    .content_fit(cosmic::iced::ContentFit::Cover);
+                let weather = container(cards.weather_card()).width(360).height(220);
+                let monitor = container(settings_devbox_preview(&cards.config))
+                    .width(360)
+                    .height(height);
+                stack(vec![
+                    background.into(),
+                    place(weather.into(), [34., (size.height - 220.) / 2.]),
+                    place(monitor.into(), [426., 35.]),
+                ])
+                .width(size.width)
+                .height(size.height)
+                .clip(true)
+                .into()
+            };
+            let pointer = Point::new(511., 40.);
+            let plain = ui.render(compose(), &theme);
+            let hover = ui.render_hover(compose(), &theme, pointer);
+            assert!(
+                plain != hover,
+                "{name} {family:?} should highlight the monitor"
+            );
+            ui.capture_hover(
+                compose(),
+                &theme,
+                pointer,
+                &format!("living-{name}-{}", family.id()),
+            );
+        }
+    }
+}

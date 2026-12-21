@@ -28,7 +28,7 @@ pub(super) struct Plan {
 }
 fn minimum(part: Part) -> f32 {
     match part {
-        Part::Cpu | Part::Memory | Part::Disk | Part::Network | Part::Gpu | Part::Uptime => 42.,
+        Part::Cpu | Part::Memory | Part::Disk | Part::Network | Part::Gpu | Part::Uptime | Part::Power => 42.,
         Part::Face => 56.,
         Part::Agenda => 42.,
         Part::Reading => 36.,
@@ -77,6 +77,26 @@ pub(super) fn plan(recipe: &Recipe, size: [f32; 2], status: bool) -> Plan {
         }
     };
     let compacted = required(&parts, split) > height;
+    // A list of readings can put each value beside its label before giving
+    // up all but the primary reading. In a split layout the first is separate.
+    if compacted && !parts.is_empty() && parts.iter().all(|p| p.is_metric()) {
+        let count = parts.len() - usize::from(split);
+        let slot = (height + 4.) / count as f32 - 4.;
+        if slot >= system::INLINE_HEIGHT {
+            let mut heights = vec![slot; parts.len()];
+            if split {
+                heights[0] = height;
+            }
+            return Plan {
+                parts,
+                split,
+                heights,
+                width,
+                height,
+                compacted: false,
+            };
+        }
+    }
     if compacted {
         parts = vec![recipe.primary()];
         split = false;
@@ -232,7 +252,7 @@ pub(super) fn view(
                 false,
             ),
             Part::Agenda => calendar::part(&reading, w, h, p, font, context),
-            Part::Cpu | Part::Memory | Part::Disk | Part::Network | Part::Gpu | Part::Uptime => {
+            Part::Cpu | Part::Memory | Part::Disk | Part::Network | Part::Gpu | Part::Uptime | Part::Power => {
                 system::part(&reading, part, w, h, p, font)
             }
             Part::City => label(reading.city.clone(), h, w, false),
@@ -293,11 +313,15 @@ pub(super) fn view(
                 *p,
                 // A part given extra room sits in the middle of it, so a
                 // short widget never looks pulled apart.
-                container(make(*p, *h))
-                    .width(part_width(*p))
-                    .height(*h)
-                    .align_y(Alignment::Center)
-                    .into(),
+                crate::tools::cards::recipe::preview_part(
+                    context != Context::Live,
+                    *p,
+                    container(make(*p, *h))
+                        .width(part_width(*p))
+                        .height(*h)
+                        .align_y(Alignment::Center)
+                        .into(),
+                ),
             )
         })
         .collect::<Vec<(Part, Element<'static, Message>)>>();

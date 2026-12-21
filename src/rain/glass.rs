@@ -9,11 +9,28 @@ pub enum GlassMode {
     Frosted,
     Crystal,
     Prism,
+    // Preserve old shared, linked and individual settings without the curved rim.
+    #[serde(alias = "liquid_glass")]
+    SmokedGlass,
+    FrostedSilk,
 }
 impl GlassMode {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 7] = [
         Self::Smoked, Self::Polished, Self::Crystal, Self::Frosted, Self::Prism,
+        Self::SmokedGlass, Self::FrostedSilk,
     ];
+
+    pub(crate) fn adaptive(self) -> [f32; 2] {
+        match self {
+            Self::SmokedGlass => [1., 0.],
+            Self::FrostedSilk => [0., 1.],
+            _ => [0.; 2],
+        }
+    }
+
+    pub fn follows_picture(self) -> bool {
+        matches!(self, Self::SmokedGlass | Self::FrostedSilk)
+    }
 
     pub fn title(self) -> &'static str {
         match self {
@@ -22,6 +39,8 @@ impl GlassMode {
             Self::Frosted => "Frosted",
             Self::Crystal => "Crystal",
             Self::Prism => "Prism",
+            Self::SmokedGlass => "Smoked Glass",
+            Self::FrostedSilk => "Frosted Silk",
         }
     }
 }
@@ -54,7 +73,23 @@ impl Default for Glass {
     }
 }
 impl Glass {
+    pub(crate) fn description(finish: Option<Self>) -> String {
+        match finish.map(|g| g.mode) {
+            Some(mode) if mode.follows_picture() => mode.title().into(),
+            Some(mode) => format!("{} glass", mode.title()),
+            None => "Classic glass".into(),
+        }
+    }
+
     pub fn preset(self, mode: GlassMode) -> Self {
+        if mode.follows_picture() {
+            let (frost, blur, tint, opacity) = match mode {
+                GlassMode::SmokedGlass => (3, 10, 13, 42),
+                GlassMode::FrostedSilk => (22, 22, 9, 29),
+                _ => unreachable!(),
+            };
+            return Self { mode, frost, blur, tint, opacity, ..self };
+        }
         if mode == GlassMode::Prism {
             // Keep a custom tint and corner choice when changing the optics.
             return Self { mode, frost: 1, blur: 3, tint: 5, opacity: 32, ..self };
@@ -154,7 +189,7 @@ pub struct FinishLibrary {
     /// Independent quick finishes. The shared finish and named links survive an override.
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub local: std::collections::BTreeMap<crate::drawer::Widget, GlassMode>,
-    /// Only non-preset edits live here. Older local mode names still round-trip.
+    /// Only non-preset edits live here.
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub tuning: std::collections::BTreeMap<crate::drawer::Widget, Glass>,
     pub entries: std::collections::BTreeMap<u32, NamedFinish>,
@@ -281,6 +316,56 @@ mod library_tests {
         drawer::Widget,
         rain::{Effect, Preferences},
     };
+
+    #[test]
+    fn retired_liquid_finish_keeps_custom_values_and_links_in_saved_looks() {
+        use crate::desktop::profiles;
+        use serde_json::json;
+
+        let old = json!({
+            "enabled": true, "effect": "lens",
+            "glass": {"mode": "liquid_glass", "blur": 3, "tint": 7, "opacity": 24},
+            "finishes": {
+                "local": {
+                    "quick_launch": "liquid_glass", "scratchpad": "liquid_glass",
+                    "briefing": "frosted_silk"
+                },
+                "tuning": {
+                    "scratchpad": {"mode": "liquid_glass", "frost": 6, "radius": 17}
+                },
+                "entries": {
+                    "1": {"name": "Dusk", "glass": {"mode": "liquid_glass", "color": [17, 30, 71]}, "refraction": 30}
+                },
+                "links": {"music": 1, "weather": 1}
+            }
+        });
+        let mut profile = profiles::Profile::new("Sunset").unwrap();
+        profile.widget_style = Some(json!({"rain": old}));
+        let bytes = profiles::export(&profile).unwrap().bytes;
+        let saved = profiles::import(&bytes).unwrap().widget_style.unwrap();
+        let p: Preferences = serde_json::from_value(saved["rain"].clone()).unwrap();
+        p.validate().unwrap();
+        let shared = p.active_glass().unwrap();
+        assert_eq!(shared.mode, GlassMode::SmokedGlass);
+        assert_eq!((shared.blur, shared.tint, shared.opacity), (3, 7, 24));
+        let f = &p.finishes;
+        assert_eq!(
+            f.individual(Widget::QuickLaunch),
+            Some(Glass::default().preset(GlassMode::SmokedGlass))
+        );
+        let pad = f.individual(Widget::Scratchpad).unwrap();
+        assert_eq!((pad.mode, pad.frost, pad.radius), (GlassMode::SmokedGlass, 6, Some(17)));
+        assert_eq!(f.individual(Widget::Briefing).unwrap().mode, GlassMode::FrostedSilk);
+        let linked = f.linked(Widget::Music).unwrap();
+        assert_eq!(Some(linked), f.linked(Widget::Weather));
+        assert_eq!(linked.name, "Dusk");
+        assert_eq!(linked.glass.unwrap().mode, GlassMode::SmokedGlass);
+        assert_eq!(linked.glass.unwrap().color, Some([17, 30, 71]));
+        let written = serde_json::to_string(&p).unwrap();
+        assert!(!written.contains("liquid_glass"));
+        assert_eq!(serde_json::from_str::<Preferences>(&written).unwrap(), p);
+    }
+
     #[test]
     fn linked_optics_round_trip_edit_copy_rename_and_remove() {
         let mut p = Preferences {

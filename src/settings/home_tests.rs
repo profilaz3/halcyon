@@ -145,6 +145,8 @@ fn home_picture_picks_parts_and_opens_their_pages() {
     app.config.rain.enabled = true;
     send_settings(&mut app, Message::Page(Page::Home));
     assert_eq!(app.page, Page::Home);
+    assert!(!app.sample_windows);
+    send_settings(&mut app, Message::ToggleSampleWindows);
     for size in HOME_SIZES {
         send_settings(&mut app, Message::Service(Ok(ServiceState::default())));
         send_settings(&mut app, Message::Resized(size));
@@ -171,7 +173,7 @@ fn home_picture_picks_parts_and_opens_their_pages() {
         assert!(native.try_bounds(app.settings_view(), "home-panel-blend").is_none());
         assert!(native.try_bounds(app.settings_view(), "home-detail").is_none());
         for id in crate::desktop::profiles::STARTER_THEMES {
-            let b = native.bounds(app.settings_view(), &format!("appearance-look-{id}"));
+            let b = native_reveal(&app, &mut native, &format!("appearance-look-{id}"));
             assert!(
                 b.width >= 96.
                     && b.height >= 44.
@@ -181,10 +183,13 @@ fn home_picture_picks_parts_and_opens_their_pages() {
             );
         }
         for id in ["home-style", "home-material", "home-accent"] {
-            let b = native.bounds(app.settings_view(), id);
-            assert!(b.height >= 44. && b.x + b.width <= size.width && b.y + b.height <= size.height,
-                "{tag} {id} must be usable without scrolling: {b:?}");
+            let b = native_reveal(&app, &mut native, id);
+            assert!(
+                b.height >= 44. && b.x + b.width <= size.width && b.y + b.height <= size.height,
+                "{tag} {id} must be reachable: {b:?}"
+            );
         }
+        native.scroll(app.settings_view(), "settings-content", 0.);
         for (theme_name, theme) in home_themes() {
             native.capture(
                 app.settings_view(),
@@ -268,6 +273,9 @@ fn home_picture_picks_parts_and_opens_their_pages() {
             (Page::DesktopMenu, Page::DesktopDock),
         ] {
             send_settings(&mut app, Message::Page(root));
+            if root == Page::AppearanceMenu {
+                native_click(&mut app, &mut native, "visual-tab-more");
+            }
             native_click(&mut app, &mut native, page.key());
             assert_eq!(app.page, page, "{size:?}");
             send_settings(&mut app, Message::Back);
@@ -380,31 +388,22 @@ fn sweep_picture(
     Vec<Message>,
     cosmic::iced::mouse::Interaction,
 )> {
-    use cosmic::iced::{Event, Point, mouse};
+    use cosmic::iced::Point;
     let area = native.bounds(app.settings_view(), id);
     let top = area.y.max(0.);
     let bottom = (area.y + area.height).min(native.size.height);
     assert!(bottom - top > 40., "{id} is on screen: {area:?}");
-    let mut found = Vec::new();
+    let mut points = Vec::new();
     let mut y = top + step / 2.;
     while y < bottom {
         let mut x = area.x + step / 2.;
         while x < area.x + area.width {
-            let at = Point::new(x, y);
-            let pointer = native.pointer(app.settings_view(), at);
-            let mut sent = Vec::new();
-            for event in [
-                mouse::Event::ButtonPressed(mouse::Button::Left),
-                mouse::Event::ButtonReleased(mouse::Button::Left),
-            ] {
-                sent.extend(native.event(app.settings_view(), Event::Mouse(event), at).0);
-            }
-            found.push((at, sent, pointer));
+            points.push(Point::new(x, y));
             x += step;
         }
         y += step;
     }
-    found
+    native.sweep_clicks(app.settings_view(), points)
 }
 
 /// Keyboard focus stops that sit inside the picture `id`.
@@ -432,6 +431,8 @@ fn assert_picture_stays(
     use cosmic::iced::mouse::Interaction;
     send_settings(app, Message::Page(page));
     assert_eq!(app.page, page);
+    // The widget library places the layout preview after the card grid.
+    native_reveal(app, native, id);
     let mut own = Vec::new();
     for (at, sent, pointer) in sweep_picture(app, native, id, 14.) {
         for message in &sent {
@@ -477,6 +478,8 @@ fn previews_only_act_on_their_own_page() {
     }
     let root = isolated_root();
     seed_island(&root);
+    // A configured, running desktop offers the window toggle in Home's header.
+    Config::save_changes(serde_json::json!({"onboarded": true})).unwrap();
     let mut app = open_isolated_editor(&root);
     send_settings(&mut app, Message::DesktopEditor(desktop::Message::Refresh));
     app.config.rain.enabled = true;
@@ -529,6 +532,22 @@ fn previews_only_act_on_their_own_page() {
             &format!("preview-scope-{}-hover-space", page.key()),
         );
     }
+
+    // Sample windows are opt-in. Check the default has no invisible hit
+    // target, then enable the window in both the scene and the Home map.
+    send_settings(&mut app, Message::Page(Page::Home));
+    send_settings(
+        &mut app,
+        Message::Service(Ok(ServiceState {
+            running: true,
+            ..Default::default()
+        })),
+    );
+    let window_id = super::view::home_picture::part_id(Page::DesktopWindows);
+    assert!(!app.sample_windows);
+    assert!(native.try_bounds(app.settings_view(), &window_id).is_none());
+    native_click(&mut app, &mut native, "theme-sample-windows");
+    assert!(app.sample_windows);
 
     // Appearance: the sample window belongs to Fonts and icons, a root of
     // its own, so like the wallpaper, bars and widgets it is drawn only.
@@ -693,7 +712,7 @@ fn signature_layout_is_a_reversible_opt_in_and_resets_on_discard() {
         send_settings(&mut app, Message::Resized(size));
         send_settings(&mut app, Message::Page(Page::AppearanceMenu));
         let mut frame = crate::native_test::Native::new(size);
-        native_click(&mut app, &mut frame, "appearance-look-halcyon-wing");
+        send_settings(&mut app, Message::TryPreset(SIGNATURE));
         assert_eq!(
             app.profiles.selection(),
             &profiles::Selection::Preset(SIGNATURE)
@@ -741,7 +760,10 @@ fn signature_layout_is_a_reversible_opt_in_and_resets_on_discard() {
             assert!(entry.contains(pending.center()) && title.x + title.width < pending.x);
             assert!(!shows_count, "two numbers crowd the Changes label");
         } else {
-            assert!(shows_count, "the compact rail pairs the count with a dot");
+            assert!(
+                !shows_count,
+                "only the waiting indicator belongs on the compact rail"
+            );
         }
         frame.capture(
             app.settings_view(),
@@ -765,7 +787,7 @@ fn signature_layout_is_a_reversible_opt_in_and_resets_on_discard() {
         // Back keeps an unfinished draft. The same switch must still work
         // when the draft is resumed, even after refreshing the profile list.
         app.profiles.refresh();
-        native_click(&mut app, &mut frame, "appearance-look-halcyon-wing");
+        send_settings(&mut app, Message::TryPreset(SIGNATURE));
         assert!(
             app.profiles
                 .selected_domains()
@@ -823,7 +845,7 @@ fn optional_layouts_can_be_previewed_and_removed_without_changing_the_desktop() 
         send_settings(&mut app, Message::Resized(size));
         for id in ["sunwake", "folio", "b-side", "treeline", "eclipse"] {
             send_settings(&mut app, Message::Page(Page::AppearanceMenu));
-            native_click(&mut app, &mut frame, &format!("appearance-look-{id}"));
+            send_settings(&mut app, Message::TryPreset(id));
             let arrangement = profiles::signature::Arrangement::for_theme(id).unwrap();
             assert_eq!(app.profiles.arrangement(), Some(arrangement));
             assert!(!app.profiles.signature_selected());
@@ -919,23 +941,23 @@ fn appearance_previews_a_desktop_theme_without_applying_or_losing_the_way_back()
                 &format!("appearance-themes-{}-{label}", size_name(size)),
             );
         }
-        for id in crate::desktop::profiles::STARTER_THEMES.into_iter().take(6) {
-            let target = format!("appearance-look-{id}");
-            let b = frame.bounds(app.settings_view(), &target);
+        for id in [
+            "visual-tab-wallpaper",
+            "studio-preview",
+            "visual-style-soft",
+            "appearance-looks",
+        ] {
+            let b = frame.bounds(app.settings_view(), id);
             assert!(
-                b.y + b.height <= size.height
-                    && b.x + b.width <= size.width
-                    && b.width >= 125.
-                    && b.height >= 64.,
+                b.y + b.height <= size.height && b.x + b.width <= size.width,
                 "{id} {b:?} at {size:?}"
             );
         }
-        let b = frame.bounds(app.settings_view(), "desktop-wallpaper");
-        assert!(b.y + b.height <= size.height, "{b:?} at {size:?}");
     }
     let mut frame = crate::native_test::Native::new(HOME_SIZES[0]);
     send_settings(&mut app, Message::Resized(HOME_SIZES[0]));
-    native_click(&mut app, &mut frame, "appearance-look-sunwake");
+    native_click(&mut app, &mut frame, "appearance-looks");
+    native_click(&mut app, &mut frame, "preset-sunwake");
     assert_eq!(app.page, Page::DesktopProfiles);
     assert_eq!(
         app.profiles.selection(),
@@ -1006,20 +1028,16 @@ fn fonts_and_icons_opens_from_appearance_and_search() {
     for size in HOME_SIZES {
         send_settings(&mut app, Message::Resized(size));
         let mut frame = crate::native_test::Native::new(size);
-        let banner = frame.bounds(app.settings_view(), Page::Themes.key());
+        native_click(&mut app, &mut frame, "visual-tab-more");
+        let tabs = frame.bounds(app.settings_view(), "visual-tabs");
         let first = frame.bounds(app.settings_view(), Page::Appearance.key());
         let wallpaper = frame.bounds(app.settings_view(), Page::DesktopWallpaper.key());
-        assert!(first.y > banner.y + banner.height && wallpaper.y > first.y);
-        // The gap under the banner must stay clear even where a cover photo is cropped.
-        let y = ((banner.y + banner.height + first.y) / 2.) as usize;
-        let pixels = frame.render(app.settings_view(), &theme);
-        let pixel = |fraction: f32| {
-            let x = (banner.x + fraction * banner.width) as usize;
-            let i = (y * size.width as usize + x) * 4;
-            &pixels[i..i + 4]
+        assert!(first.y > tabs.y + tabs.height && wallpaper.y > first.y);
+        let name = if app.rail() {
+            "appearance-directory-compact"
+        } else {
+            "appearance-directory"
         };
-        assert_eq!(pixel(0.25), pixel(0.8), "Banner art overflow at {size:?}");
-        let name = if app.rail() { "appearance-directory-compact" } else { "appearance-directory" };
         frame.capture(app.settings_view(), &theme, name);
     }
     native_click(&mut app, &mut native, "desktop-appearance");
@@ -1037,7 +1055,8 @@ fn fonts_and_icons_opens_from_appearance_and_search() {
     send_settings(&mut app, Message::Back);
     assert_eq!(app.page, Page::AppearanceMenu);
 
-    // Both the directory and submenu lead to the shared material editor.
+    // Both the editor and submenu lead to the shared material settings.
+    native_click(&mut app, &mut native, "visual-tab-more");
     native_click(&mut app, &mut native, Page::Appearance.key());
     assert_eq!(app.page, Page::Appearance);
     let original = app.config.clone();
@@ -1536,8 +1555,15 @@ fn home_drag_and_hold_to_compare_use_the_actual_arrangement() {
     let clock = native.bounds(app.settings_view(), "home-part-widget-clock");
     let screen = native.bounds(app.settings_view(), "home-part-desktop-wallpaper");
     let start = clock.center();
+    assert!(
+        native
+            .try_bounds(app.settings_view(), "home-part-desktop-windows")
+            .is_none()
+    );
+    send_settings(&mut app, Message::ToggleSampleWindows);
     let example = native.bounds(app.settings_view(), "home-part-desktop-windows");
     assert!(!example.contains(start));
+    send_settings(&mut app, Message::ToggleSampleWindows);
     let end = Point::new(
         screen.x + 0.64 * screen.width,
         screen.y + 0.68 * screen.height,
@@ -1901,6 +1927,18 @@ fn island_playground_uses_local_actions_and_scoped_profiles() {
         &cosmic::Theme::dark(),
         "island-preview-compact",
     );
+    native_click(&mut app, &mut native, "island-sample-Shelf");
+    native_click(&mut app, &mut native, "activity-shelf-row-1");
+    native.text_bounds(app.settings_view(), "Copy folder");
+    native_click(&mut app, &mut native, "activity-shelf-more");
+    native.bounds(app.settings_view(), "activity-shelf-tools");
+    native.capture(
+        app.settings_view(),
+        &cosmic::Theme::dark(),
+        "island-preview-shelf",
+    );
+    assert_eq!(std::fs::read(Config::path().unwrap()).unwrap(), saved);
+    native_click(&mut app, &mut native, "island-sample-Music");
     native_click(&mut app, &mut native, "activity-pause");
     native.bounds(app.settings_view(), "activity-play");
     native_click(&mut app, &mut native, "activity-next");
@@ -1956,6 +1994,7 @@ fn island_playground_uses_local_actions_and_scoped_profiles() {
                 "island-preview-music",
             ),
             Sample::Transfer => assert!(text.concat().contains("64%"), "{text:?}"),
+            Sample::Shelf => assert!(text.concat().contains("Design notes"), "{text:?}"),
         }
     }
     assert_eq!(std::fs::read(Config::path().unwrap()).unwrap(), saved);
@@ -2003,4 +2042,179 @@ fn island_playground_uses_local_actions_and_scoped_profiles() {
     );
     send_settings(&mut app, Message::Page(Page::Home));
     assert!(app.activity_demo.is_none());
+}
+
+#[test]
+fn expanded_preview_returns_to_the_same_home_or_appearance_choice() {
+    if desktop_test_child(
+        "expanded_preview_returns_to_the_same_home_or_appearance_choice",
+        DesktopEnv {
+            app_config: true,
+            fixture: true,
+            ..Default::default()
+        },
+    ) {
+        return;
+    }
+    let (mut app, task) = Settings::init(Core::default(), Page::Home);
+    settle_settings(&mut app, task);
+    let original = std::fs::read(Config::path().unwrap()).unwrap();
+    for size in HOME_SIZES {
+        send_settings(&mut app, Message::Resized(size));
+        send_settings(&mut app, Message::Page(Page::Home));
+        let mut native = crate::native_test::Native::new(Size::new(size.width, size.height - 48.));
+        native_click(&mut app, &mut native, "appearance-look-racing-orange");
+        for page in [Page::Home, Page::DesktopProfiles] {
+            assert_eq!(app.page, page);
+            let selection = app.profiles.selection().clone();
+            let domains = app.profiles.selected_domains();
+            let revision = crate::desktop::store::revision();
+            native_click(&mut app, &mut native, "inspect-desktop");
+            assert!(app.inspection_active());
+            for id in [
+                "home-review",
+                "profiles-confirm",
+                "profiles-discard",
+                "settings-search",
+            ] {
+                assert!(native.try_bounds(app.settings_view(), id).is_none(), "{id}");
+            }
+            for id in ["inspect-current", "inspect-compare", "inspect-preview"] {
+                let b = native.bounds(app.settings_view(), id);
+                assert!(b.x + b.width <= size.width, "{id} {b:?}");
+                home_click_at(&mut app, &mut native, b.center());
+                assert!(native.duplicate_ids(app.settings_view()).is_empty());
+                assert!(native.overflowing_text(app.settings_view()).is_empty());
+                if id == "inspect-compare" {
+                    // The two sides share named buttons inside the offline
+                    // sample cards. A second draw used to lose their state.
+                    for (_, theme) in home_themes() {
+                        native.render(app.settings_view(), &theme);
+                    }
+                    send_settings(&mut app, Message::ToggleSampleWindows);
+                    native.render(app.settings_view(), &cosmic::Theme::dark());
+                    send_settings(&mut app, Message::ToggleSampleWindows);
+                }
+            }
+            for input in [
+                Message::KeyboardUndo(false),
+                Message::KeyboardUndo(true),
+                Message::FocusSearch,
+            ] {
+                native_send(&mut app, &mut native, input);
+                assert!(app.inspection_active() && !app.search_open);
+            }
+            native_send(
+                &mut app,
+                &mut native,
+                if page == Page::Home {
+                    Message::Escape
+                } else {
+                    Message::Back
+                },
+            );
+            assert!(!app.inspection_active());
+            assert_eq!(app.page, page);
+            let button = native.bounds(app.settings_view(), "inspect-desktop");
+            assert!(
+                native
+                    .focused(app.settings_view())
+                    .is_some_and(|r| button.contains(r.center()))
+            );
+            assert_eq!(app.profiles.selection(), &selection);
+            assert_eq!(app.profiles.selected_domains(), domains);
+            assert_eq!(crate::desktop::store::revision(), revision);
+            assert_eq!(std::fs::read(Config::path().unwrap()).unwrap(), original);
+            if page == Page::Home {
+                assert_eq!(app.home_edit.shown().unwrap().id, "racing-orange");
+                native_click(&mut app, &mut native, "home-review");
+            }
+        }
+        native_click(&mut app, &mut native, "profiles-discard");
+    }
+}
+
+#[test]
+fn sharing_preserves_an_editor_draft_and_reuses_the_global_binding() {
+    if desktop_test_child(
+        "sharing_preserves_an_editor_draft_and_reuses_the_global_binding",
+        DesktopEnv {
+            app_config: true,
+            fixture: true,
+            ..Default::default()
+        },
+    ) {
+        return;
+    }
+    use crate::screen_sharing::{self, Action};
+    use shortcuts::{Action as Shortcut, Message as Keys};
+    let mut app = open_isolated_editor(&isolated_root());
+    let size = Size::new(820., 600.);
+    send_settings(&mut app, Message::Resized(size));
+    send_settings(&mut app, Message::Page(Page::General));
+    send_settings(&mut app, Message::AppSettingsPage(AppSettingsPage::Privacy));
+    let mut native = crate::native_test::Native::new(size);
+    native.text_bounds(app.settings_view(), "Screen sharing mode");
+    native.capture(
+        app.settings_view(),
+        &cosmic::Theme::dark(),
+        "sharing-options",
+    );
+    let action = Shortcut::ScreenSharing;
+    send_settings(&mut app, Message::ActionShortcut(action));
+    assert_eq!(app.page, Page::DesktopShortcuts);
+    assert_eq!(
+        app.shortcuts.form.as_ref().unwrap().command,
+        screen_sharing::COMMAND
+    );
+    send_settings(
+        &mut app,
+        Message::Shortcuts(Keys::Combo("Super+Alt+S".into())),
+    );
+    send_settings(&mut app, Message::Shortcuts(Keys::Save));
+    send_settings(&mut app, Message::Shortcuts(Keys::Apply));
+    let label = app
+        .shortcuts
+        .binding_label(action)
+        .expect("existing binding");
+    assert!(
+        label.contains("Super") && !label.contains("Draft"),
+        "{label}"
+    );
+    send_settings(&mut app, Message::Page(Page::General));
+    send_settings(&mut app, Message::AppSettingsPage(AppSettingsPage::Privacy));
+    native.text_bounds(app.settings_view(), &format!("{label}  ·  Edit…"));
+    send_settings(&mut app, Message::ActionShortcut(action));
+    assert!(app.shortcuts.form.as_ref().unwrap().editing.is_some());
+    send_settings(
+        &mut app,
+        Message::Shortcuts(Keys::Name("Private launch command".into())),
+    );
+    send_settings(&mut app, Message::Shortcuts(Keys::Record));
+    assert!(app.shortcuts.recording());
+    let saved = std::fs::read(Config::path().unwrap()).unwrap();
+    app.native_busy = true;
+    send_settings(&mut app, Message::Sharing(Action::Toggle));
+    assert!(app.sharing.enabled && screen_sharing::active());
+    assert!(!app.shortcuts.recording() && !app.shortcuts_inhibit);
+    app.native_busy = false;
+    native.text_bounds(app.settings_view(), "Screen sharing mode is on");
+    assert!(
+        !native
+            .all_text(app.settings_view())
+            .join(" ")
+            .contains("Private")
+    );
+    let display = window::Id::unique();
+    app.identified_displays
+        .push((display, "Private screen".into()));
+    assert!(native.all_text(app.view_window(display)).is_empty());
+    native_click_text(&mut app, &mut native, "End screen sharing mode");
+    assert!(!app.sharing.enabled && !screen_sharing::active());
+    assert_eq!(app.page, Page::DesktopShortcuts);
+    assert_eq!(
+        app.shortcuts.form.as_ref().unwrap().name,
+        "Private launch command"
+    );
+    assert_eq!(std::fs::read(Config::path().unwrap()).unwrap(), saved);
 }

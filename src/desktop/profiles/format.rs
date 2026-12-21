@@ -58,8 +58,10 @@ pub const FORMAT: &str = "desktop-cards-profile";
 /// Rain confined to widget glass requires version 24. Editable glass finishes use version 25.
 /// Following the current theme for glass tint requires version 26.
 /// Workspace apps require version 28; a Notes design requires version 29;
-/// a Devices design requires version 30.
-pub const VERSION: u32 = 30;
+/// a Devices design requires version 30. Widget stacks and V1 card
+/// visibility and geometry need version 31.
+pub const VERSION: u32 = 31;
+pub const VERSION_30: u32 = 30;
 pub const VERSION_29: u32 = 29;
 pub const VERSION_28: u32 = 28;
 pub const VERSION_27: u32 = 27;
@@ -1086,6 +1088,18 @@ impl Profile {
             .find(|(pointer, _)| widget::tool_of(pointer).is_some())
             .map(|(pointer, _)| widget::field(pointer).map_or(pointer, |field| field.label))
     }
+    fn has_v1_layout(&self) -> bool {
+        self.widget_layout.as_ref().is_some_and(|layout| {
+            layout.get("widget_stacks").is_some()
+                || crate::drawer::Widget::PERSONAL.into_iter().any(|widget| {
+                    let key = widget.key();
+                    layout.get(key).is_some()
+                        || ["widget_positions", "widget_sizes"].iter().any(|group| {
+                            layout.get(*group).and_then(|members| members.get(key)).is_some()
+                        })
+                })
+        })
+    }
     fn has_folder_widget(&self) -> bool {
         self.widget_style
             .iter()
@@ -1132,8 +1146,11 @@ impl Profile {
     }
     /// The version this record is written as.
     pub fn written_version(&self) -> u32 {
-        if self.has_recipe("devices") {
+        if self.has_v1_layout() {
             return VERSION;
+        }
+        if self.has_recipe("devices") {
+            return VERSION_30;
         }
         if self.has_recipe("notes") {
             return VERSION_29;
@@ -1447,7 +1464,12 @@ impl Profile {
         {
             return Err(ProfileError::Invalid("Workspace apps need look format version 28 and up to 12 distinct desktop-entry IDs.".into()));
         }
-        if self.has_recipe("devices") && self.version < VERSION {
+        if self.has_v1_layout() && self.version < VERSION {
+            return Err(ProfileError::Invalid(
+                "Widget stacks and new desktop cards need look format version 31.".into(),
+            ));
+        }
+        if self.has_recipe("devices") && self.version < VERSION_30 {
             return Err(ProfileError::Invalid(
                 "A Devices design needs look format version 30.".into(),
             ));

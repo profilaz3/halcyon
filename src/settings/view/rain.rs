@@ -505,6 +505,10 @@ impl Settings {
                 column::with_children(adjustments).spacing(14).into(),
             ));
         }
+        rows.push(self.edge_pin_row(
+            crate::config::edge_menu::Item::action(crate::config::edge_menu::Action::WeatherEffect),
+            "effects-pin-edge".into(),
+        ));
         container(column::with_children(vec![choices.into(), group(None, rows)]).spacing(12))
             .id(cosmic::widget::Id::new("rain-controls"))
             .into()

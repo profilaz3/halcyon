@@ -13,10 +13,7 @@ impl Settings {
         let recipe = &editor.draft;
         let busy = self.native_busy;
         let accent = self.settings_accent();
-        let mut content = vec![heading(
-            "Widget builder",
-            "Make your own version of a widget from parts.",
-        )];
+        let mut content = vec![split(heading("Widget builder", ""), self.assisted_toggle())];
         if let Some(notice) = &editor.notice {
             content.push(label(
                 notice,
@@ -52,23 +49,28 @@ impl Settings {
             crate::app::settings_recipe_preview(&self.config, recipe, false, sample_size)
                 .map(|_| Message::Preview)
         };
-        // Tall widgets (a sleeve with artwork, a ring timer) get a taller
-        // stage so their text stays readable.
-        let stage_height = if sample_size[1] > 240. {
-            (sample_size[1] * 0.85 + 28.).min(300.)
+        let compact = self.window.height < 590.;
+        let height = if compact {
+            108.
         } else {
-            self.stage_height().min(260.).max(180.)
+            sample_size[1].clamp(144., 255.)
         };
-        content.push(
-            container(self.preview_stage(super::sample::thumbnail(
-                sample,
-                sample_size,
-                [(self.content_width() - 60.).max(180.), stage_height - 28.],
-            )))
-            .id(cosmic::widget::Id::new("recipe-stage"))
-            .width(Length::Fill)
-            .into(),
+        let part_preview =
+            sample::builder(sample, sample_size, height, recipe, editor.selection, !busy);
+        let stage =
+            container(self.preview_stage_padded(part_preview, if compact { 8 } else { 14 }))
+                .id("recipe-stage")
+                .width(Length::Fill);
+        let selection = editor.selection.filter(|part| recipe.parts.contains(part));
+        let instructions = selection.map_or_else(
+            || "Select a part or drag to reorder".into(),
+            |part| format!("{} selected · Drag to reorder", part.title()),
         );
+        let stage = column::with_children(vec![stage.into(), label(instructions, CAPTION, MUTED)])
+            .spacing(6);
+        if self.assisted.open {
+            content.push(self.assisted_view());
+        }
         let mut widget_rows = vec![group_row(
             "Type",
             "",
@@ -103,19 +105,23 @@ impl Settings {
                 .into(),
             ));
         }
-        widget_rows.push(group_row(
-            "Name",
-            "",
-            container(
-                text_input("My widget", &recipe.name)
-                    .id(cosmic::widget::Id::new("recipe-name"))
-                    .on_input(|value| edit(Edit::Name(value)))
-                    // Enter saves, like Save below.
-                    .on_submit_maybe((!busy).then_some(|_| edit(Edit::Save))),
-            )
-            .width(240)
-            .into(),
-        ));
+        // Keep a real editing field above the footer in compact windows.
+        widget_rows.insert(
+            0,
+            group_row(
+                "Name",
+                "",
+                container(
+                    text_input("My widget", &recipe.name)
+                        .id(cosmic::widget::Id::new("recipe-name"))
+                        .on_input(|value| edit(Edit::Name(value)))
+                        // Enter saves, like Save below.
+                        .on_submit_maybe((!busy).then_some(|_| edit(Edit::Save))),
+                )
+                .width(240)
+                .into(),
+            ),
+        );
         widget_rows.push(group_row(
             "Size",
             "",
@@ -163,7 +169,12 @@ impl Settings {
                     .into(),
             ));
         }
-        content.push(group(Some("Basics"), widget_rows));
+        content.push(adaptive::page(
+            stage.into(),
+            group(None, widget_rows),
+            [302., 336.],
+            adaptive::Pattern::Scene,
+        ));
         if recipe.tool() {
             let mut look = vec![group_row(
                 "Start from",
@@ -281,7 +292,12 @@ impl Settings {
         };
         for (i, part) in recipe.parts.iter().enumerate() {
             parts.push(split(
-                label(part.title(), 14., FG),
+                button::custom(label(part.title(), BODY, FG))
+                    .padding([6, 10])
+                    .id(cosmic::widget::Id::new(format!("recipe-pick-{part:?}")))
+                    .class(chip_style(selection == Some(*part), accent))
+                    .on_press_maybe((!busy).then(|| edit(Edit::Pick(*part))))
+                    .into(),
                 row::with_children(vec![
                     tool(
                         "go-up-symbolic",

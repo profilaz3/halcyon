@@ -33,9 +33,11 @@ pub struct Panes {
     pub owners: Vec<(crate::drawer::Widget, f32)>,
     pub transition: Option<Box<crate::widget_style::transition::Look>>,
 }
-const MAX_PANES: usize = 16;
-// rect, optics, tint, shape, mode contributions (see Pane in rain.wgsl).
-const PANE_FLOATS: usize = 5 * 4;
+// One bit per pane in local_mask. Keep in sync with Params in rain.wgsl.
+const MAX_PANES: usize = 32;
+const _: () = assert!(crate::drawer::Widget::ALL.len() <= MAX_PANES);
+// rect, optics, tint, shape, mode contributions, adaptive mix and local light.
+const PANE_FLOATS: usize = 7 * 4;
 pub struct Scene {
     pub pixels: Pixels,
     resources: Mutex<Option<Resources>>,
@@ -426,7 +428,11 @@ struct Resources {
     _background: wgpu::Texture,
     uniform: wgpu::Buffer,
     panes: Option<Panes>,
+    // The scene owns immutable wallpaper pixels. Pointer-only updates reuse
+    // the previous sample even while the card is animating.
+    light: [Option<([f32; 4], super::adaptive::Light)>; MAX_PANES],
     pane_scale: f32,
+    shared_adaptive: [f32; 2],
     params: wgpu::BindGroup,
     instances: wgpu::Buffer,
     fields: Fields,
@@ -446,6 +452,7 @@ struct Resources {
     /// step and the final frame, the steps' drops and their counts.
     warmup: Option<Warmup>,
     warm_time: Option<f32>,
+    snow_cells: u32,
     size: [u32; 2],
     bounds: Rectangle,
     static_key: [u8; 2],
@@ -716,21 +723,21 @@ impl shader::Pipeline for Pipeline {
         );
         // Composition is opaque, so it replaces the target rather than blending
         // over it: the pass never reads what lies underneath.
-        let compose = |fragment| {
+        let compose = |vertex, fragment| {
             render_pipeline(
                 device,
                 &shader,
                 &[&params, &textures],
-                "composite_vertex",
+                vertex,
                 fragment,
                 format,
                 false,
                 None,
             )
         };
-        let composite = compose("composite");
-        let compose_snow = compose("compose_snow");
-        let compose_atmosphere = compose("compose_atmosphere");
+        let composite = compose("composite_vertex", "composite");
+        let compose_snow = compose("snow_vertex", "compose_snow");
+        let compose_atmosphere = compose("composite_vertex", "compose_atmosphere");
         let background_format = if format.is_srgb() {
             wgpu::TextureFormat::Rgba8UnormSrgb
         } else {
@@ -872,7 +879,9 @@ impl Resources {
             _background: background,
             uniform,
             panes: None,
+            light: [None; MAX_PANES],
             pane_scale: 0.,
+            shared_adaptive: [0.; 2],
             params,
             instances,
             fields,
@@ -887,6 +896,7 @@ impl Resources {
             last_time: None,
             warmup: None,
             warm_time: None,
+            snow_cells: 0,
             size,
             bounds: Rectangle::default(),
             static_key: [255, 255],
@@ -1308,6 +1318,17 @@ impl shader::Primitive for Primitive {
         // So does a fade: only composition reads it.
         values[11] = self.fade.clamp(0., 1.);
         values[12..16].copy_from_slice(&crop);
+        if p.effect == Effect::Snow {
+            let [near, middle, total] = snow_layers(values[0], visible, self.time);
+            r.snow_cells = total;
+            // Physical origin and pixel size keep flakes aligned to the
+            // wallpaper even in clipped or fractionally scaled previews.
+            values[9] = full.x;
+            values[10] = full.y;
+            values[17] = near as f32;
+            values[18] = middle as f32;
+            values[19] = 1. / full.width.max(1.);
+        }
         if r.rain {
             // Seconds of condensation since the last frame. A jump back (a
             // new scene, a restarted clock) or a long pause adds little.
@@ -1320,7 +1341,14 @@ impl shader::Primitive for Primitive {
         if p.confined_to_widgets() || local_glass {
             let panes = self.scene.panes.lock().unwrap();
             let count = panes.rects.len().min(MAX_PANES);
-            if r.panes.as_ref() != Some(&*panes) || r.pane_scale != scale {
+            // Shared optics live on Preferences, outside the pane geometry.
+            // A mode-only change must still refresh the per-pane light data.
+            let shared_adaptive = p.active_glass().map_or([0.; 2], |g| g.mode.adaptive());
+            if r.panes.as_ref() != Some(&*panes)
+                || r.pane_scale != scale
+                || r.shared_adaptive != shared_adaptive
+            {
+                r.shared_adaptive = shared_adaptive;
                 r.pane_scale = scale;
                 r.panes = Some(panes.clone());
                 let [x, y] = panes.pointer.unwrap_or([-1.; 2]);
@@ -1337,6 +1365,9 @@ impl shader::Primitive for Primitive {
                     // for blended optics. Reuse the existing uniform block.
                     let mut source = 1.;
                     let mut weights = [0.; 4];
+                    let mut adaptive = finish.map_or(shared_adaptive, |f| {
+                        f.0.map_or([0.; 2], |g| g.mode.adaptive())
+                    });
                     if let Some(frame) = &panes.transition
                         && let Some(&(widget, height)) = panes.owners.get(i)
                     {
@@ -1345,6 +1376,7 @@ impl shader::Primitive for Primitive {
                             let radius = glass.radius.map_or(frame.radius, f32::from) / height;
                             finish = Some((Some(glass), pane.bend, radius));
                             weights = pane.weights;
+                            adaptive = pane.adaptive;
                             source = 2.;
                         }
                     }
@@ -1363,6 +1395,23 @@ impl shader::Primitive for Primitive {
                         data.extend([0.; 12]);
                     }
                     data.extend(weights);
+                    data.extend(adaptive);
+                    // Linear light flag and padding to align the next vec4.
+                    data.extend([f32::from(u8::from(pipeline.background_format.is_srgb())), 0.]);
+                    let illumination = if adaptive == [0.; 2] {
+                        [0.; 4]
+                    } else {
+                        let light = match r.light[i] {
+                            Some((old, light)) if old == *rect => light,
+                            _ => {
+                                let sample = super::adaptive::Light::measure(&self.scene.pixels, *rect);
+                                r.light[i] = Some((*rect, sample));
+                                sample
+                            }
+                        };
+                        light.uniform(pipeline.background_format.is_srgb())
+                    };
+                    data.extend(illumination);
                 }
                 let bytes = floats(data.into_iter());
                 queue.write_buffer(&r.uniform, UNIFORM as u64, &bytes);
@@ -1411,12 +1460,14 @@ impl shader::Primitive for Primitive {
                 + 1;
             if n == 1 || n % 30 == 0 {
                 eprintln!(
-                    "Rain frame: scene={:p} mode={:?} effect={:?} frames={n} bounds={:?} time={}",
+                    "Rain frame: scene={:p} mode={:?} effect={:?} frames={n} bounds={:?} time={} wallpaper={}x{}",
                     Arc::as_ptr(&self.scene),
                     self.preferences.mode,
                     self.preferences.effect,
                     r.bounds,
-                    self.time
+                    self.time,
+                    self.scene.pixels.width,
+                    self.scene.pixels.height
                 );
             }
         }
@@ -1494,19 +1545,40 @@ impl shader::Primitive for Primitive {
             &r.fields.composite[r.fields.current.min(r.fields.composite.len() - 1)],
             &[],
         );
-        match &r.panes {
-            Some(panes) => {
-                if !self.preferences.confined_to_widgets() {
-                    // The fullscreen triangle and the widget quads share one wallpaper texture.
-                    draw.draw(0..3, MAX_PANES as u32..MAX_PANES as u32 + 1);
-                    draw.set_pipeline(&pipeline.composite);
-                }
-                draw.draw(0..6, 0..panes.rects.len().min(MAX_PANES) as u32);
+        if self.preferences.effect == Effect::Snow {
+            draw.draw(0..3, 0..1);
+            if r.snow_cells != 0 {
+                draw.draw(0..6, 1..r.snow_cells + 1);
             }
-            None => draw.draw(0..3, 0..1),
+        } else if r.panes.is_none() {
+            draw.draw(0..3, 0..1);
+        } else if !self.preferences.confined_to_widgets() {
+            // The fullscreen triangle and the widget quads share one wallpaper texture.
+            draw.draw(0..3, MAX_PANES as u32..MAX_PANES as u32 + 1);
+        }
+        if let Some(panes) = &r.panes {
+            draw.set_pipeline(&pipeline.composite);
+            draw.draw(0..6, 0..panes.rects.len().min(MAX_PANES) as u32);
         }
     }
 }
+/// Cumulative cell counts for the three layers in snow_vertex. Include
+/// partial cells on both edges as the grid drifts. The number of vertices
+/// grows with aspect ratio, while the analytic pass scales with visible
+/// pixels. A small preview costs less to shade directly. The last eight
+/// seconds blend two grids (BLEND in rain.wgsl) and use that pass too.
+fn snow_layers(aspect: f32, visible: Rectangle, time: f32) -> [u32; 3] {
+    if time >= PERIOD - 8. || aspect > 6. || visible.width * visible.height < aspect * 400. * 400. {
+        return [0; 3];
+    }
+    let mut end = 0;
+    [22, 40, 58].map(|rows| {
+        let columns = (aspect * rows as f32).ceil() as u32;
+        end += (rows + 1) * (columns + 1);
+        end
+    })
+}
+
 /// Seconds of condensation between two frames' times. Live time wraps every
 /// `PERIOD`, so a step across the wrap still counts.
 fn condensation_step(last: Option<f32>, time: f32) -> f32 {
@@ -1537,6 +1609,8 @@ fn glass_optics(
             super::GlassMode::Frosted => 3.,
             super::GlassMode::Crystal => 4.,
             super::GlassMode::Prism => 5.,
+            super::GlassMode::SmokedGlass => 6.,
+            super::GlassMode::FrostedSilk => 7.,
         };
         let [r, g, b] = glass.color.unwrap_or_else(|| accent);
         let color = cosmic::iced::Color::from_rgb8(r, g, b);
@@ -1810,6 +1884,31 @@ impl Scene {
 }
 #[cfg(test)]
 mod optimization_tests {
+    #[test]
+    fn snow_draws_cover_partial_cells_and_keep_small_previews_analytic() {
+        use super::{PERIOD, snow_layers};
+        let view = |w, h| cosmic::iced::Rectangle {
+            width: w,
+            height: h,
+            ..Default::default()
+        };
+        for (w, h) in [(2560., 1600.), (1080., 1920.), (3840., 2160.)] {
+            let aspect = w / h;
+            let size = view(w, h);
+            let [near, middle, end] = snow_layers(aspect, size, PERIOD - 9.);
+            for (rows, cells) in [(22, near), (40, middle - near), (58, end - middle)] {
+                assert_eq!(
+                    cells,
+                    (rows + 1) * ((aspect * rows as f32).ceil() as u32 + 1)
+                );
+            }
+            assert_eq!(snow_layers(aspect, size, PERIOD - 8.), [0; 3]);
+            assert_eq!(snow_layers(aspect, view(12., h), 0.), [0; 3]);
+        }
+        assert_eq!(snow_layers(16. / 9., view(480., 270.), 0.), [0; 3]);
+        assert_ne!(snow_layers(16. / 9., view(720., 405.), 0.), [0; 3]);
+    }
+
     #[test]
     fn rain_procedural_draws_cover_the_glass_and_skip_unused_slots() {
         use super::{CELLS, LANES, procedural_draws};

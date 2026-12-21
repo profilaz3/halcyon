@@ -3,6 +3,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location('install', Path(__file__).with_name('install.py'))
@@ -39,6 +40,27 @@ class InstallTests(unittest.TestCase):
     def install(self, **options):
         return installer.install(self.binary, self.home, run=self.runner, **options)
 
+    def test_installed_catalog_starts_with_the_welcome_screen(self):
+        self.install()
+        path = self.home / '.local/share/metainfo' / f'{APP_ID}.metainfo.xml'
+        catalog = ET.parse(path)
+        shots = catalog.findall('./screenshots/screenshot')
+        self.assertEqual([i for i, shot in enumerate(shots) if shot.get('type') == 'default'], [0])
+        self.assertTrue(shots[0].findtext('image').endswith('/welcome.png'))
+        # appstreamcli --no-net cannot tell if a referenced screenshot is missing.
+        prefix = 'https://raw.githubusercontent.com/profilaz3/halcyon/main/'
+        for shot in shots:
+            source = shot.findtext('image')
+            self.assertTrue(source.startswith(prefix), source)
+            self.assertTrue((installer.SOURCE / source.removeprefix(prefix)).is_file(), source)
+
+    def test_catalog_identifies_the_usage_switch_and_current_collector(self):
+        self.install()
+        path = self.home / '.local/share/metainfo' / f'{APP_ID}.metainfo.xml'
+        description = ' '.join(ET.parse(path).find('description').itertext())
+        self.assertIn('Help improve Halcyon', description)
+        self.assertIn('Cloudflare', description)
+
     def test_noop_install_does_not_restart_an_active_service(self):
         self.install()
         self.ok = {('is-active', 'halcyon.service')}
@@ -57,6 +79,18 @@ class InstallTests(unittest.TestCase):
         self.calls.clear()
         self.assertTrue(self.install()['changed'])
         self.assertIn(['systemctl', '--user', 'try-restart', 'halcyon.service'], self.calls)
+
+    def test_launchers_use_their_installation_even_with_another_build_on_path(self):
+        local = self.home / '.local'
+        for suffix, command in (
+            ('', 'halcyon --settings'),
+            ('.Activity', 'halcyon --activity-island'),
+            ('.MagnifyingDock', 'halcyon-magnifying-app-list'),
+        ):
+            with self.subTest(launcher=suffix):
+                package = installer.SOURCE / 'packaging' / f'{APP_ID}{suffix}.desktop'
+                self.assertIn(f'Exec=/usr/bin/{command}', package.read_text().splitlines())
+                self.assertIn(f'Exec={local}/bin/{command}', installer.launcher(local, suffix).splitlines())
 
     def test_first_install_places_the_package_layout_under_local(self):
         result = self.install()
@@ -88,6 +122,7 @@ class InstallTests(unittest.TestCase):
         self.assertIn(f'ExecStart={local}/bin/halcyon', unit)
         # An upgrade restart (exit 75) starts the widgets again.
         self.assertIn('\nRestart=on-failure\n', unit)
+        self.assertIn('\nSuccessExitStatus=75\n', unit)
         self.assertIn('\nRestartForceExitStatus=75\n', unit)
         self.assertTrue((local / 'share/cosmic-ext-halcyon/google-calendar-setup.html').is_file())
         # Nothing is enabled or started on a fresh install.
@@ -141,6 +176,19 @@ class InstallTests(unittest.TestCase):
         self.assertFalse(result['first'])
         self.assertEqual((result['backup'] / 'halcyon').read_bytes(), b'release one')
         self.assertEqual((self.home / '.local/bin/halcyon').read_bytes(), b'release two')
+
+    def test_an_upgrade_keeps_the_previous_dock_with_the_widgets(self):
+        dock = self.binary.with_name('halcyon-magnifying-app-list')
+        dock.write_bytes(b'dock one')
+        dock.chmod(0o755)
+        self.install()
+        self.build(b'release two')
+        dock.write_bytes(b'dock two')
+        backup = self.install()['backup']
+        self.assertEqual((backup / dock.name).read_bytes(), b'dock one')
+        self.assertEqual((backup / self.binary.name).read_bytes(), b'release one')
+        self.assertEqual((self.home / '.local/bin' / dock.name).read_bytes(), b'dock two')
+        self.assertIsNone(self.install()['backup'])
 
     def test_only_the_newest_two_backups_are_kept(self):
         backups = self.home / '.local/share/halcyon/backups'

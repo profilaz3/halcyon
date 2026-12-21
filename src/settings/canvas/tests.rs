@@ -394,3 +394,171 @@ fn fb15_canvas_recovery_rejects_other_moment_or_unscoped_clock_pointer() {
     }
     assert_eq!(raw(), initial);
 }
+
+#[test]
+fn widget_stack_canvas_drag_switch_move_reopen_and_separate() {
+    if isolated("settings::canvas::tests::widget_stack_canvas_drag_switch_move_reopen_and_separate")
+    {
+        return;
+    }
+    use crate::drawer::Widget;
+    use crate::native_test::Native;
+    use cosmic::iced::{Point, Size};
+    use placement::Message as Edit;
+    use placement::stacks::Action;
+    let mut app = fixture();
+    Config::save_changes(json!({
+        "enabled_widgets":["weather","calendar"],"music":{"enabled":true},
+        "glance":{"initialized":true,"enabled":false},
+        "placement":{"snap":false}, "settings_animations":false,
+        "widget_positions":{"calendar":[0.96,0.18],"weather":[0.05,0.16],"music":[0.44,0.88]},
+        "widget_sizes":{"calendar":[330,300],"weather":[320,225],"music":[305,204]}
+    }))
+    .unwrap();
+    let before = raw();
+    let size = Size::new(1180., 720.);
+    send_settings(&mut app, AppMessage::Resized(size));
+    send(&mut app, Message::Start);
+    let mut ui = Native::new(size);
+    let theme = crate::settings::controls_theme(&app.config);
+    let point = |app: &Settings, key| {
+        let at = app.placement.widget_position(key).unwrap();
+        let size = app.placement.display_size(key).unwrap();
+        Point::new(at[0] + size[0] * 0.5, at[1] + size[1] * 0.5)
+    };
+    let start = point(&app, "weather");
+    let end = point(&app, "calendar");
+    place(&mut app, Edit::Pointer(start, 1.));
+    place(&mut app, Edit::Press("weather".into()));
+    place(&mut app, Edit::Pointer(end, 1.));
+    ui.capture(app.settings_view(), &theme, "canvas-drop");
+    assert!(
+        ui.try_bounds(app.settings_view(), "canvas-stack-drop")
+            .is_some()
+    );
+    place(&mut app, Edit::Release);
+    assert_eq!(app.placement.stack_front(Widget::Calendar), Widget::Weather);
+    assert_eq!(raw(), before);
+    assert!(
+        ui.try_bounds(app.settings_view(), "placement-card-calendar")
+            .is_none()
+    );
+    assert!(
+        ui.try_bounds(app.settings_view(), "placement-card-weather")
+            .is_some()
+    );
+    ui.capture(app.settings_view(), &theme, "canvas-stacked");
+    place(&mut app, Edit::Select("music".into()));
+    place(&mut app, Edit::Stack(Action::Join(Widget::Weather)));
+    place(&mut app, Edit::Stack(Action::FollowMusic(true)));
+    assert_eq!(app.placement.stack_front(Widget::Music), Widget::Music);
+    place(&mut app, Edit::Stack(Action::Show(Widget::Weather)));
+    assert_eq!(app.placement.stack_front(Widget::Calendar), Widget::Weather);
+    place(&mut app, Edit::Stack(Action::Show(Widget::Clock)));
+    assert_eq!(app.placement.stack_front(Widget::Calendar), Widget::Weather);
+    place(&mut app, Edit::Stack(Action::Show(Widget::Music)));
+    place(&mut app, Edit::Stack(Action::Step(1)));
+    assert_eq!(app.placement.stack_front(Widget::Weather), Widget::Calendar);
+    place(&mut app, Edit::Nudge([-1, 0], true));
+    place(&mut app, Edit::Resize([0, 1], false));
+    let stepped = app.placement.state();
+    place(&mut app, Edit::Stack(Action::Separate));
+    assert_eq!(app.placement.stack_front(Widget::Weather), Widget::Weather);
+    send(&mut app, Message::Undo);
+    assert_eq!(app.placement.state(), stepped);
+    ui.capture(app.settings_view(), &theme, "canvas-three");
+    for size in [Size::new(820., 600.), Size::new(1440., 900.)] {
+        send_settings(&mut app, AppMessage::Resized(size));
+        let mut native = Native::new(size);
+        native.capture(
+            app.settings_view(),
+            &theme,
+            &format!("canvas-stack-{}", size.width),
+        );
+        assert!(native.duplicate_ids(app.settings_view()).is_empty());
+    }
+    app.checkpoint_session_drafts();
+    let (mut app, initial) = Settings::init(Core::default(), Page::Overview);
+    crate::settings::tests::settle_settings(&mut app, initial);
+    assert!(app.canvas_dirty());
+    assert_eq!(app.placement.state(), stepped);
+    assert_eq!(raw(), before);
+    apply(&mut app);
+    assert!(!app.error, "{}", app.status);
+    let saved = raw();
+    assert_eq!(
+        saved["widget_stacks"][0]["members"],
+        json!(["calendar", "weather", "music"])
+    );
+    assert_eq!(saved["widget_stacks"][0]["selected"], "calendar");
+    assert_eq!(saved["widget_stacks"][0]["follow_music"], true);
+    assert_eq!(saved["widget_stacks"][0]["size"], json!([330.0, 308.0]));
+    for key in [
+        "widget_positions",
+        "widget_sizes",
+        "notes",
+        "future_preference",
+    ] {
+        assert_eq!(saved[key], before[key]);
+    }
+    send(&mut app, Message::Start);
+    place(&mut app, Edit::Select("weather".into()));
+    place(&mut app, Edit::Stack(Action::Separate));
+    apply(&mut app);
+    assert!(!app.error, "{}", app.status);
+    assert_eq!(raw(), before);
+}
+
+#[test]
+fn widget_stack_canvas_rejects_concurrent_change_without_losing_the_draft() {
+    if isolated(
+        "settings::canvas::tests::widget_stack_canvas_rejects_concurrent_change_without_losing_the_draft",
+    ) {
+        return;
+    }
+    use crate::drawer::Widget;
+    use placement::Message as Edit;
+    use placement::stacks::Action;
+    let mut app = fixture();
+    Config::save_changes(json!({"glance":{"enabled":false,"initialized":true}})).unwrap();
+    send(&mut app, Message::Start);
+    place(&mut app, Edit::Select("weather".into()));
+    place(&mut app, Edit::Stack(Action::Join(Widget::Clock)));
+    assert!(app.canvas_dirty());
+    Config::save_changes(json!({"widget_stacks":[{"members":["clock","weather"],"selected":"clock","position":[0.3,0.3],"size":[360,310]}]})).unwrap();
+    let outside = raw();
+    apply(&mut app);
+    assert!(app.error && app.canvas_dirty());
+    assert_eq!(raw(), outside);
+    send(&mut app, Message::Cancel);
+    assert_eq!(raw(), outside);
+}
+
+#[test]
+fn stack_from_widget_opens_a_local_draft_and_respects_cancel() {
+    if isolated(
+        "settings::canvas::tests::stack_from_widget_opens_a_local_draft_and_respects_cancel",
+    ) {
+        return;
+    }
+    use crate::drawer::Widget;
+    let mut app = fixture();
+    send_settings(&mut app, AppMessage::Page(Page::Weather));
+    let before = raw();
+    assert!(
+        app.placement
+            .stack_targets(Widget::Weather)
+            .contains(&Widget::Clock)
+    );
+    send_settings(
+        &mut app,
+        AppMessage::StackWith(Widget::Weather, Widget::Clock),
+    );
+    assert!(app.canvas_visible());
+    assert!(app.placement.dirty());
+    assert_eq!(app.placement.stack_front(Widget::Clock), Widget::Weather);
+    assert_eq!(before, raw());
+    send(&mut app, Message::Cancel);
+    assert_eq!(before, raw());
+    assert!(app.config.widget_stacks.is_empty());
+}

@@ -310,6 +310,7 @@ fn look_renders() {
         );
         merge(&mut value, &look["config"]);
         let mut config: Config = serde_json::from_value(value).unwrap();
+        config.wallpaper_lighting = Some(suggestion.lighting(0));
         if let Some(family) = config.appearance.family {
             let (o, r, b) = family.geometry();
             if look["config"].pointer("/appearance/opacity").is_none() {

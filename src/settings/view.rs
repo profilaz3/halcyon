@@ -1,5 +1,6 @@
 mod activate;
 mod adaptive;
+mod assisted;
 mod automation;
 mod calendar;
 mod calendar_system;
@@ -23,18 +24,23 @@ mod gallery;
 pub(super) mod home;
 pub(super) mod home_picture;
 mod icon_packs;
+mod identities;
+pub(super) mod inspect;
 mod island;
 mod layered;
+mod library;
 mod materials;
 mod moments;
 mod motion;
 mod navigation;
 mod pages;
+mod personal;
 mod preview;
-mod project_apps;
 mod privacy;
+mod project_apps;
 #[cfg(test)]
 pub(super) use privacy::{USAGE_CHOICE, USAGE_SHARED};
+mod page_motion;
 pub(super) mod profiles;
 mod rain;
 mod recipes;
@@ -52,10 +58,12 @@ mod surfaces;
 mod system_appearance;
 mod themes;
 mod tiles;
-mod tip;
+use crate::tip;
 mod tools;
 mod updates;
 mod wallpaper;
+#[cfg(test)]
+mod widget_gallery;
 mod widget_glass;
 mod widget_page;
 mod widget_status;
@@ -83,14 +91,36 @@ const SURFACE: Color = Color::from_rgb(0.13, 0.13, 0.16);
 const BASE: Color = Color::from_rgb(0.09, 0.09, 0.115);
 const LINE: Color = Color::from_rgb(0.22, 0.22, 0.27);
 /// The smallest size for text that means something: hints, counts and
-/// badges. Secondary text goes through this and `BODY`, never below 12 px,
+/// badges. Secondary text goes through this and `BODY`, never below 13 px,
 /// so one place can scale them later.
-pub(crate) const CAPTION: f32 = 12.;
+pub(crate) const CAPTION: f32 = 13.;
 /// Ordinary row and body text.
 pub(crate) const BODY: f32 = 14.;
 
 /// Ink for an option that can't be picked right now.
 pub(super) const DIMMED: Color = Color { a: 0.35, ..MUTED };
+
+/// One button owns both halves of a hold. An inner mouse area could take the
+/// press, leaving the containing button with no release to dispatch.
+fn hold_compare(
+    held: bool,
+    id: &'static str,
+    target: &'static str,
+    value: impl Fn(bool) -> Message,
+) -> Element<'static, Message> {
+    let label = if held { "Current desktop" } else { "Hold to compare" };
+    let button = button::custom(
+        container(text::body(label).size(14)).id(target).center_x(144.).center_y(32.),
+    )
+    .padding(0)
+    .name("Compare with current desktop")
+    .id(id.into())
+    .class(cosmic::theme::Button::Standard)
+    .on_press_down(value(true))
+    // Keyboard and accessible activations have no press-down, so toggle.
+    .on_press(value(!held));
+    mouse_area(button).on_exit(value(false)).into()
+}
 
 pub(super) fn text_style(color: Color) -> cosmic::theme::Text {
     if color == FG {
@@ -109,7 +139,7 @@ pub(super) fn text_style(color: Color) -> cosmic::theme::Text {
                 a: if theme.theme_type.is_high_contrast() {
                     1.
                 } else {
-                    0.75
+                    0.81
                 },
                 ..theme.cosmic().on_bg_color().into()
             }),
@@ -204,7 +234,7 @@ fn frame<'a>(
 fn detail<'a>(title: impl Into<String>, description: impl Into<String>) -> Element<'a, Message> {
     let title = title.into();
     let heading = label(title.clone(), 14., FG);
-    explain::titled(heading, &title, description.into(), 12., 3)
+    explain::titled(heading, &title, description.into(), CAPTION, 3)
 }
 /// A title with a line under it that is always shown: current state,
 /// values, warnings and the next step.
@@ -701,6 +731,19 @@ impl Settings {
         cosmic::theme::active().cosmic().accent_text_color().into()
     }
     pub(super) fn settings_view(&self) -> Element<'_, Message> {
+        let page = if self.sharing.enabled {
+            self.sharing_view()
+        } else {
+            column::with_children(vec![self.settings_content()])
+                .push_maybe(self.restart_strip())
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .into()
+        };
+        slider_completion::route_arrows(page, self.sharing.enabled)
+    }
+
+    fn settings_content(&self) -> Element<'_, Message> {
         // Setup and recovery explain every step in full.
         explain::begin(explain::Frame {
             show: self.config.show_explanations
@@ -710,6 +753,9 @@ impl Settings {
                 .explained
                 .and_then(|(page, key)| (page == self.page).then_some(key)),
         });
+        if let Some(viewer) = self.inspection_view() {
+            return viewer;
+        }
         if let Some(wizard) = &self.wizard
             && self.config.design_problem.is_none()
         {
@@ -741,12 +787,28 @@ impl Settings {
             Page::Folder => self.folder_page(),
             Page::Markets => self.markets_page(),
             Page::Tiles => self.tiles_page(),
+            Page::Mixer => self.personal_page(Widget::Mixer),
+            Page::Storage => self.personal_page(Widget::Storage),
+            Page::Github => self.personal_page(Widget::Github),
+            Page::Network => self.personal_page(Widget::Network),
+            Page::Clipboard => self.personal_page(Widget::Clipboard),
+            Page::Countdown => self.personal_page(Widget::Countdown),
+            Page::Habits => self.personal_page(Widget::Habits),
+            Page::Briefing => self.personal_page(Widget::Briefing),
+            Page::QuickLaunch => self.personal_page(Widget::QuickLaunch),
+            Page::Scratchpad => self.personal_page(Widget::Scratchpad),
             Page::General => self.general_page(),
             Page::Home => self.home_page(),
-            Page::AppearanceMenu | Page::DesktopMenu => self.settings_directory(),
+            Page::AppearanceMenu => self.appearance_editor(),
+            Page::DesktopMenu => self.settings_directory(),
             Page::DesktopDock | Page::DesktopPanel => {
-                column::with_children(vec![self.desktop_dock_header(), self.dock_workspace()])
-                    .spacing(20)
+                let (header, gap) = if self.inline_bar_title() {
+                    (cosmic::iced::widget::space().height(0).into(), 6)
+                } else {
+                    (self.desktop_dock_header(), 20)
+                };
+                column::with_children(vec![header, self.dock_workspace()])
+                    .spacing(gap)
                     .into()
             }
             Page::ActivityIsland => self.activity_island_page(),
@@ -837,7 +899,7 @@ impl Settings {
         if !searching
             && matches!(
                 self.page,
-                Page::Themes | Page::DesktopProfiles | Page::AdaptiveLooks
+                Page::AppearanceMenu | Page::Themes | Page::DesktopProfiles | Page::AdaptiveLooks
             )
             && !self.profiles.conflicts().is_empty()
         {
@@ -876,20 +938,16 @@ impl Settings {
             .id(cosmic::widget::Id::new("settings-viewport"))
             .width(Length::Fill)
             .height(Length::Fill);
-        // Dock & Panel keeps its miniature and selector pinned above the
-        // scrolling controls, so the preview stays in view while editing.
+        // Keep the appearance preview in view while editing.
         // Fixed parts are drawn over the scroll area (see `layered`).
         let content: Element<'_, Message> = if pinned {
             layered::layered(
                 vec![
                     layered::opaque(column::with_children(vec![
-                        container(match self.page {
-                            Page::DesktopDock | Page::DesktopPanel => self.desktop_dock_header(),
-                            _ => self.system_appearance_header(),
-                        })
-                        .width(Length::Fill)
-                        .padding([14, 22, 12, 22])
-                        .into(),
+                        container(self.system_appearance_header())
+                            .width(Length::Fill)
+                            .padding([14, 22, 12, 22])
+                            .into(),
                         separator(),
                     ])),
                     scrolling.into(),
@@ -917,7 +975,10 @@ impl Settings {
             self.recipe_actions()
         } else if self.page.edits_wallpaper() {
             self.wallpaper_actions()
-        } else if matches!(self.page, Page::DesktopProfiles | Page::Themes) {
+        } else if matches!(
+            self.page,
+            Page::AppearanceMenu | Page::DesktopProfiles | Page::Themes
+        ) {
             self.profiles_actions()
         } else {
             self.simple_status()
@@ -933,7 +994,7 @@ impl Settings {
                     layered::opaque(column::with_children(vec![self.navigation_header()])),
                     layered::layered(
                         vec![
-                            content,
+                            self.moving_page(content, searching),
                             layered::opaque(column::with_children(vec![separator(), status])),
                         ],
                         0,

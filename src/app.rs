@@ -24,11 +24,14 @@ mod devbox;
 mod display_tests;
 mod edge;
 mod edge_compact;
+mod events;
 pub(crate) use edge_compact::handle as edge_menu_handle;
+mod floating_shelf;
 mod glance;
 mod monitors;
 mod motion;
 mod recipe;
+mod repaint;
 mod restart;
 #[cfg(test)]
 mod surface_lifecycle_tests;
@@ -153,7 +156,9 @@ mod panel;
 mod peek;
 mod projects;
 mod providers;
+mod personal;
 mod settings_preview;
+mod sharing;
 pub(crate) use edge::{
     availability as edge_availability, item_icon as edge_item_icon, item_title as edge_item_title,
 };
@@ -161,8 +166,8 @@ pub(crate) use edge::{
 pub(crate) use settings_preview::settings_weather_preview;
 pub(crate) use settings_preview::{
     SettingsSamples, settings_calendar_preview_at, settings_devbox_preview,
-    settings_devbox_preview_at, settings_projects_preview, settings_weather_preview_at,
-    settings_weather_preview_sized, settings_weather_reading_sized,
+    settings_devbox_preview_at, settings_projects_preview, settings_projects_preview_at,
+    settings_weather_preview_at, settings_weather_preview_sized, settings_weather_reading_sized,
 };
 #[cfg(test)]
 mod calendar_display_tests;
@@ -182,6 +187,7 @@ mod widget_reach_tests;
 mod visualizer;
 mod wallpaper_colors;
 mod weather;
+mod workspaces;
 use chrono::{Datelike, Duration as Days, Local, NaiveDate};
 use cosmic::Application as _;
 use cosmic::Element;
@@ -198,8 +204,14 @@ use std::time::{Duration, Instant, SystemTime};
 
 #[derive(Debug, Clone)]
 pub enum Message {
+    Sharing(crate::screen_sharing::Action),
+    SharingControl(sharing::Control),
+    SharingPlayback(window::Id, sharing::Playback),
+    SharingClock,
     Preview,
     Activity(crate::activity_island::bridge::Event),
+    FloatingShelf(window::Id, crate::activity_island::floating::Action),
+    WorkspaceFrame(crate::workspace_feed::Frame),
     Tick,
     /// The wake for this deadline fired, this much earlier than the
     /// monotonic clock reached it (time lost in suspend).
@@ -242,7 +254,7 @@ pub enum Message {
     DepthAnalysed(String, Result<(), crate::depth::analyse::Failure>),
     WallpaperColorsReady(
         u64,
-        Result<Option<crate::desktop::wallpaper::automatic::Prepared>, String>,
+        Result<crate::desktop::wallpaper::automatic::Observation, String>,
     ),
     WallpaperColorsApplied(Result<(), String>),
     Metrics(Result<(Sampler, Metrics), String>),
@@ -254,6 +266,8 @@ pub enum Message {
     Arrange,
     ResetLayout,
     LayoutPress(Widget),
+    Stack(Widget, layout::StackAction),
+    StackWheel(window::Id, cosmic::iced::mouse::ScrollDelta),
     LocateWidget(Widget),
     PinHighlightExpired(Instant),
     LayoutResizePress(Widget),
@@ -266,6 +280,7 @@ pub enum Message {
     LayoutShow(Widget, bool),
     /// Arrange: open or close the Add widget list.
     LayoutAddMenu,
+    LayoutTips,
     /// Arrange: back in front after a widget's Settings.
     LayoutFront,
     LayoutFinish(bool),
@@ -276,6 +291,7 @@ pub enum Message {
     LayoutKeepSaved,
     ArrangeSurface(u64),
     ArrangeDisplay(String),
+    ArrangeIdentity(crate::config::workspaces::Scope),
     /// Arrange with this widget picked, as a widget page's Move or resize
     /// asks; on the named display when there is one.
     ArrangePick(Option<String>, Widget),
@@ -334,6 +350,7 @@ pub enum Message {
     Messages(crate::messages::State),
     Markets(crate::markets::State),
     Tiles(crate::tiles::State),
+    Personal((crate::widgets::runtime::Session, crate::widgets::runtime::Event)),
     Folder(crate::folder::Listing),
     /// Show this subfolder of the chosen folder in the Folder card, or the
     /// chosen folder again with `None`.
@@ -460,10 +477,15 @@ pub struct Notice {
 static POINTER: std::sync::Mutex<Option<(window::Id, cosmic::iced::Point)>> =
     std::sync::Mutex::new(None);
 pub struct Cards {
+    sharing: crate::screen_sharing::Mode,
+    sharing_bar: Option<(window::Id, u64)>,
+    sharing_playback: sharing::Playback,
     activity: crate::activity_island::bridge::Owner,
     core: Core,
-    ids: [window::Id; 18],
+    ids: [window::Id; Widget::ALL.len() + 4],
     layout_editor: layout::LayoutEditor,
+    stack_playback: layout::StackPlayback,
+    workspace_frame: crate::workspace_feed::Frame,
     surface_geometry: Option<layout::SurfaceGeometry>,
     displays: crate::displays::Registry,
     selected_output: Option<crate::displays::Output>,
@@ -478,6 +500,9 @@ pub struct Cards {
     extra_probes: Vec<monitors::Probe>,
     display_positions: std::collections::BTreeMap<String, [f32; 2]>,
     display_sizes: std::collections::BTreeMap<String, [f32; 2]>,
+    // Only the visible projection can shrink. Saved per-output layouts
+    // remain the source of truth when the screen changes again.
+    fitted_cards: std::collections::BTreeMap<Widget, crate::layout::fit::Card>,
     paused_layout: Option<layout::LayoutEditor>,
     /// Display changes seen; only the latest one rebuilds the surfaces.
     display_generation: u64,
@@ -509,6 +534,7 @@ pub struct Cards {
     projects_reserved: Option<projects::Reserved>,
     next_projects: Instant,
     peek: Option<peek::Peek>,
+    floating_shelf: Option<floating_shelf::FloatingShelf>,
     reading_window: Option<(window::Id, Widget)>,
     resume_picker: Option<projects::ResumePicker>,
     project_disclosures: std::collections::BTreeMap<String, bool>,
@@ -612,7 +638,7 @@ impl cosmic::Application for Cards {
         let ids = std::array::from_fn(|_| window::Id::unique());
         let mut sidebar = Sidebar::new();
         sidebar.dwell = config.edge_menu.dwell();
-        sidebar.rate = config.edge_menu.speed.rate();
+        sidebar.duration = config.edge_menu.speed.duration();
         let mut tasks = Vec::new();
         let today = Local::now().date_naive();
         let month = today.with_day(1).unwrap();
@@ -620,11 +646,16 @@ impl cosmic::Application for Cards {
         let weather = config.location.as_ref().and_then(WeatherSnapshot::cached);
         let calendar_refresh = config.refresh_intervals.duration(Widget::Calendar);
         let mut app = Self {
+            sharing: crate::screen_sharing::Mode::current(),
+            sharing_bar: None,
+            sharing_playback: sharing::Playback::Idle,
             activity: Default::default(),
             system_animations: true,
             core,
             ids,
             layout_editor: layout::LayoutEditor::default(),
+            stack_playback: layout::StackPlayback::default(),
+            workspace_frame: Default::default(),
             surface_geometry: None,
             displays: Default::default(),
             selected_output: None,
@@ -638,6 +669,7 @@ impl cosmic::Application for Cards {
             extra_probes: Vec::new(),
             display_positions: Default::default(),
             display_sizes: Default::default(),
+            fitted_cards: Default::default(),
             paused_layout: None,
             display_generation: 0,
             surface_inputs: None,
@@ -658,6 +690,7 @@ impl cosmic::Application for Cards {
             projects_reserved: projects::Reserved::load(),
             next_projects: Instant::now(),
             peek: None,
+            floating_shelf: None,
             reading_window: None,
             resume_picker: None,
             project_disclosures: Default::default(),
@@ -738,18 +771,36 @@ impl cosmic::Application for Cards {
     }
     fn subscription(&self) -> Subscription<Message> {
         let mut subscriptions = vec![
+            crate::screen_sharing::subscription()
+                .map(|_| Message::Sharing(crate::screen_sharing::Action::Refresh)),
             self.activity
                 .subscription(self.config.activity_island.clone())
                 .map(Message::Activity),
             self.restart_subscription(),
+            self.tools
+                .personal
+                .subscriptions(&self.config, self.sharing.enabled)
+                .map(Message::Personal),
         ];
+        if self.sharing.enabled && self.sharing_bar.is_some() {
+            subscriptions.push(self.sharing_clock());
+        }
+        if self.config.workspace_identities.enabled {
+            subscriptions.push(crate::workspace_feed::watch().map(Message::WorkspaceFrame));
+        }
         // What covers each display: the weather effect holds still under a
         // maximized window, and a click on the invisible edge strip over
         // one doesn't open the menu.
         if self.config.rain.wanted() || self.edge_click_guard() {
             subscriptions.push(crate::rain::desk::watch().map(Message::RainDesk));
         }
-        if self.config.rain.wanted() || self.peek.is_some() {
+        if !self.sharing.enabled
+            && let Some(shelf) = &self.floating_shelf
+        {
+            let id = shelf.id;
+            subscriptions.push(shelf.list.watch().with(id).map(|(id, action)| Message::FloatingShelf(id, action)));
+        }
+        if self.needs_session_lifecycle() {
             subscriptions.push(crate::rain::lifecycle::watch().map(Message::RainLifecycle));
         }
         if self.motion.active() || self.peek.as_ref().is_some_and(|p| p.entering) {
@@ -870,142 +921,7 @@ impl cosmic::Application for Cards {
                 crate::watch::read_only_files(vec![path]).map(|_| Message::WallpaperColorsChanged),
             );
         }
-        subscriptions.push(
-            cosmic::iced::event::listen_with(|event, status, id| match event {
-                cosmic::iced::Event::Mouse(event) => {
-                    match event {
-                        cosmic::iced::mouse::Event::CursorMoved { position } => {
-                            if let Ok(mut pointer) = POINTER.lock() {
-                                *pointer = Some((id, position));
-                            }
-                            if let Ok(mut moved) = restart::POINTER_MOVED.lock() {
-                                *moved = Some(Instant::now());
-                            }
-                        }
-                        cosmic::iced::mouse::Event::CursorLeft => {
-                            return Some(Message::PointerLeft(id));
-                        }
-                        _ => {}
-                    }
-                    Some(Message::Pointer(id, event))
-                }
-                cosmic::iced::Event::Keyboard(cosmic::iced::keyboard::Event::KeyPressed {
-                    key,
-                    modifiers,
-                    ..
-                }) if status == cosmic::iced::event::Status::Ignored => {
-                    Some(Message::KeyInput(id, key, modifiers))
-                }
-                cosmic::iced::Event::Keyboard(cosmic::iced::keyboard::Event::KeyPressed {
-                    key: cosmic::iced::keyboard::Key::Named(cosmic::iced::keyboard::key::Named::Escape),
-                    ..
-                }) => Some(Message::PeekEscape(id)),
-                cosmic::iced::Event::Window(window::Event::Unfocused) => {
-                    Some(Message::Unfocused(id))
-                }
-                cosmic::iced::Event::Window(window::Event::Closed) => {
-                    Some(Message::SurfaceClosed(id))
-                }
-                cosmic::iced::Event::Window(window::Event::Opened { size, .. })
-                | cosmic::iced::Event::Window(window::Event::Resized(size)) => {
-                    Some(Message::SurfaceResized(id, size))
-                }
-                cosmic::iced::Event::PlatformSpecific(
-                    cosmic::iced::event::PlatformSpecific::Wayland(
-                        cosmic::iced::event::wayland::Event::Output(event, output),
-                    ),
-                ) => Some(Message::OutputChanged(event, output)),
-                _ => None,
-            })
-            .with((
-                self.ids,
-                self.sidebar.drag.is_some(),
-                self.layout_editor.active,
-                self.sidebar.focus.is_some(),
-                self.menu.map(|(id, _)| id),
-                self.note_typing_surface(),
-                self.interacting_tool.map(|widget| self.widget_id(widget)),
-                self.reading_window.map(|(id, _)| id),
-                self.peek.as_ref().map(|p| p.id),
-            ))
-            .filter_map(
-                |(
-                    (ids, dragging, arranging, drawer_keys, menu, note, interacting, reading, peek),
-                    message,
-                )| {
-                    match &message {
-                        Message::PeekEscape(id) => (Some(*id) == peek).then_some(message),
-                        Message::KeyInput(id, key, modifiers) => {
-                            if Some(*id) == reading || Some(*id) == peek {
-                                return Some(message);
-                            }
-                            if arranging {
-                                Some(Message::SurfaceInput(
-                                    *id,
-                                    Box::new(Message::LayoutKey(key.clone(), modifiers.shift())),
-                                ))
-                            } else {
-                                ((drawer_keys && *id == ids[2]) || Some(*id) == menu || Some(*id) == interacting)
-                                    .then_some(message)
-                            }
-                        }
-                        Message::Unfocused(id) => {
-                            if Some(*id) == peek {
-                                return Some(message);
-                            }
-                            if arranging {
-                                Some(Message::SurfaceInput(
-                                    *id,
-                                    Box::new(Message::LayoutCancelDrag),
-                                ))
-                            } else {
-                                (Some(*id) == note || Some(*id) == interacting).then_some(message)
-                            }
-                        }
-                        Message::PointerLeft(id) => {
-                            if Some(*id) == note {
-                                Some(message)
-                            } else {
-                                // Treated as before: plain pointer motion.
-                                let event = cosmic::iced::mouse::Event::CursorLeft;
-                                ((arranging && *id == ids[5]) || *id == ids[2] || *id == ids[3])
-                                    .then_some(Message::Pointer(*id, event))
-                            }
-                        }
-                        Message::SurfaceClosed(id) => {
-                            (Some(*id) == menu || Some(*id) == reading || Some(*id) == peek)
-                                .then_some(message)
-                        }
-                        Message::Pointer(id, event) => {
-                            // Motion over Calendar/Weather must not rebuild all five surfaces.
-                            // Outside releases still cancel an active sidebar drag.
-                            ((arranging
-                                && (*id == ids[5]
-                                    || matches!(
-                                        event,
-                                        cosmic::iced::mouse::Event::ButtonReleased(
-                                            cosmic::iced::mouse::Button::Left
-                                        )
-                                    )))
-                                || *id == ids[2]
-                                || *id == ids[3]
-                                || (dragging
-                                    && matches!(
-                                        event,
-                                        cosmic::iced::mouse::Event::ButtonReleased(
-                                            cosmic::iced::mouse::Button::Left
-                                        )
-                                    )))
-                            .then_some(message)
-                        }
-                        Message::LayoutKey(..) | Message::LayoutCancelDrag => {
-                            arranging.then_some(message)
-                        }
-                        _ => Some(message),
-                    }
-                },
-            ),
-        );
+        subscriptions.push(self.window_events());
         if self.sidebar.animating() {
             subscriptions.push(
                 cosmic::iced::time::every(Duration::from_millis(16)).map(|_| Message::Animate),
@@ -1020,7 +936,20 @@ impl cosmic::Application for Cards {
         text::body("").into()
     }
     fn view_window(&self, id: window::Id) -> Element<'_, Message> {
+        // Check before every normal view, including retiring surfaces and
+        // snapshots still in flight from the last display generation.
+        if self.sharing.enabled {
+            return if self.sharing_bar.is_some_and(|(bar, _)| bar == id) {
+                self.sharing_controls()
+            } else {
+                empty_surface()
+            };
+        }
         let _frame = self.transition_scope();
+        if let Some(shelf) = self.floating_shelf.as_ref().filter(|s| s.id == id) {
+            return shelf.list.view(id, self.config.activity_island.style)
+                .map(move |action| Message::FloatingShelf(id, action));
+        }
         if let Some(peek) = &self.peek
             && peek.id == id
         {
@@ -1048,6 +977,15 @@ impl cosmic::Application for Cards {
     }
 
     fn update(&mut self, msg: Message) -> Task<Message> {
+        if matches!(msg, Message::SharingClock) {
+            // Only the public bar displays the clock while sharing. Starting
+            // and ending sharing still repaint all windows.
+            cosmic::iced::platform_specific::shell::redraw_only(self.sharing_bar.map(|(id, _)| id));
+            return Task::none();
+        }
+        if self.sharing.enabled && sharing::blocked(&msg) {
+            return Task::none();
+        }
         // Presentation frames cannot perform IO, rebuild a surface, or
         // wake providers. The short frame subscription ends at the target.
         if matches!(msg, Message::TransitionFrame) {
@@ -1090,6 +1028,14 @@ impl cosmic::Application for Cards {
         let previous_pins = pinned(&self.config);
         let outer = !self.updating;
         let input = restart::input(&msg);
+        let workspace_changed = matches!(
+            &msg,
+            Message::WorkspaceFrame(_) | Message::OutputChanged(..) | Message::DisplayIdentities(..)
+        ) || self.layout_editor.active
+            || self.paused_layout.is_some();
+        let refresh = outer
+            .then(|| repaint::Refresh::before(self, &msg))
+            .flatten();
         let placement = outer.then(|| self.before_layout_change(&msg)).flatten();
         self.updating = true;
         // Include watcher/timer/command dispatches: any synchronous writer
@@ -1102,7 +1048,28 @@ impl cosmic::Application for Cards {
         if !outer {
             return task;
         }
+        // Output changes and a deferred workspace switch after Done share
+        // the same surface reconciliation as a normal settings update.
+        let task = if workspace_changed
+            && (self.config.workspace_identities.enabled || self.config.workspace_scope().is_some())
+        {
+            Task::batch([task, self.reconcile_workspace()])
+        } else {
+            task
+        };
         self.updating = false;
+        // Our surfaces scope Tab to the active controls. The framework's
+        // global Tab handler would advance a second time or focus a hidden
+        // card. Leave it available for an independently opened note editor.
+        self.core.set_keyboard_nav(
+            self.interacting_tool.is_none()
+                && self.sidebar.focus.is_none()
+                && !self.layout_editor.active
+                && self.peek.is_none()
+                && self.floating_shelf.is_none()
+                && self.reading_window.is_none()
+                && self.menu.is_none(),
+        );
         self.after_layout_change(placement);
         if input {
             self.restart.at = None;
@@ -1119,6 +1086,7 @@ impl cosmic::Application for Cards {
             };
             Task::batch([cards, self.sync_controls_surface()])
         };
+        let sharing = self.sync_sharing_bar();
         let backdrop = self.clock_backdrop_sync();
         let depth = self.depth_sync();
         let spectrum = self.sync_spectrum();
@@ -1126,6 +1094,18 @@ impl cosmic::Application for Cards {
         self.rain
             .watch_sync(self.display_generation, Instant::now());
         let glass = self.glass_sync();
+        let editing_pad = self.tools.personal.pad.draft.is_some();
+        self.sync_personal();
+        // Losing visibility or preview permission discards a draft. Release
+        // the exclusive keyboard along with it, just as Cancel would.
+        let release = if editing_pad
+            && self.tools.personal.pad.draft.is_none()
+            && self.interacting_tool == Some(Widget::Scratchpad)
+        {
+            self.leave_tool()
+        } else {
+            Task::none()
+        };
         if !self.provider_visible(Widget::Folder) && !self.tools.folder.entries.is_empty() {
             self.tools.folder = Default::default();
         }
@@ -1144,7 +1124,12 @@ impl cosmic::Application for Cards {
         if std::mem::take(&mut self.activity_dirty) || pinned(&self.config) != previous_pins {
             self.publish_activity();
         }
-        Task::batch([task, surfaces, backdrop, depth, spectrum, rain, glass])
+        if !pending && let Some(refresh) = refresh {
+            refresh.finish(self);
+        }
+        Task::batch([
+            task, surfaces, sharing, backdrop, depth, spectrum, rain, glass, release,
+        ])
     }
     fn style(&self) -> Option<cosmic::iced::theme::Style> {
         Some(cosmic::iced::theme::Style {
@@ -1261,7 +1246,7 @@ impl Cards {
         if !self.output_known || self.selected_output.is_none() {
             return Task::none();
         }
-        let needed = self.sidebar.needs_surface();
+        let needed = !self.sharing.enabled && self.sidebar.needs_surface();
         if needed == self.controls_open {
             // A notice in the Icons or Grid menu needs the List's room.
             if needed && self.edge.surface != Some([self.controls_width(), self.controls_height()])
@@ -1405,6 +1390,7 @@ impl Cards {
         self.rebuild_pending = false;
         self.controls_open = false;
         self.work_area = [None; 2];
+        self.fitted_cards.clear();
         self.forget_tool_surfaces();
         self.edge.kind = None;
         let old_strip = self
@@ -1464,11 +1450,25 @@ impl Cards {
                 | Message::Woke(..)
         );
         match msg {
+            Message::Sharing(action) => self.change_sharing(action),
+            Message::SharingControl(control) => self.sharing_control(control),
+            Message::SharingPlayback(id, state) => {
+                if self.sharing_bar.is_some_and(|(bar, _)| bar == id) {
+                    self.sharing_playback = state;
+                }
+                Task::none()
+            }
+            Message::SharingClock => Task::none(),
             Message::Activity(event) => self.activity_message(event),
+            Message::WorkspaceFrame(frame) => {
+                self.workspace_frame = frame;
+                Task::none()
+            }
+            Message::FloatingShelf(id, action) => self.floating_shelf_action(id, action),
             Message::RainLifecycle(state) => {
                 self.rain.lifecycle = state;
                 if state.locked || state.sleeping {
-                    self.close_peek()
+                    Task::batch([self.close_peek(), self.close_floating_shelf()])
                 } else {
                     Task::none()
                 }
@@ -1676,7 +1676,10 @@ impl Cards {
                     peek.size = [size.width, size.height];
                     return Task::none();
                 }
-                if self.rain.owns(id) {
+                if self.rain.owns(id)
+                    || self.floating_shelf.as_ref().is_some_and(|s| s.id == id)
+                    || self.sharing_bar.is_some_and(|(bar, _)| bar == id)
+                {
                     return Task::none();
                 }
                 // Another display's strips: widgets there wait for both its
@@ -1713,12 +1716,15 @@ impl Cards {
                     && size.width > 0.
                     && size.height > 0.
                 {
-                    if id == self.ids[5] {
+                    // At 150% a one-pixel strip can report 1.33 logical
+                    // pixels. Its role, not its thickness, tells us which
+                    // dimensions the compositor actually measured.
+                    if id == self.ids[5] && crate::layout_state::usable_dimension(size.width) {
                         self.work_area[0] = Some(size.width);
                     }
-                    // The strip along the top is a pixel tall; the full-size
-                    // Arrange overlay reports the height as well.
-                    if id == self.ids[3] || size.height > layout::PROBE_THICKNESS as f32 {
+                    if (id == self.ids[3] || self.layout_editor.active)
+                        && crate::layout_state::usable_dimension(size.height)
+                    {
                         self.work_area[1] = Some(size.height);
                     }
                     let [Some(width), Some(height)] = self.work_area else {
@@ -1779,6 +1785,17 @@ impl Cards {
                 self.arrange_pick = None;
                 self.arrange()
             }
+            Message::ArrangeIdentity(scope) => {
+                if self.config.workspace_scope() != Some(scope)
+                    || self.layout_editor.active
+                    || self.paused_layout.is_some()
+                {
+                    return Task::none();
+                }
+                self.pending_pin = None;
+                self.arrange_pick = None;
+                self.arrange()
+            }
             Message::ArrangeDisplay(display) => {
                 self.pending_pin = None;
                 self.arrange_pick = None;
@@ -1806,18 +1823,21 @@ impl Cards {
                 }
                 Task::none()
             }
+            Message::Stack(widget, action) => self.stack_action(widget, action),
+            Message::StackWheel(id, delta) => self.stack_wheel(id, delta),
             Message::LayoutPress(widget) => {
-                self.layout_editor.adding = false;
+                self.layout_editor.tray = layout::ArrangeTray::Closed;
                 self.layout_press(widget);
                 Task::none()
             }
             Message::LayoutResizePress(widget) => {
+                self.layout_editor.tray = layout::ArrangeTray::Closed;
                 self.layout_resize_press(widget);
                 Task::none()
             }
             Message::LayoutSelect(widget) => {
-                self.layout_editor.adding = false;
-                self.layout_editor.selected = Some(widget);
+                self.layout_editor.tray = layout::ArrangeTray::Closed;
+                self.layout_editor.selected = Some(self.slot_owner(widget));
                 Task::none()
             }
             Message::LayoutResize(direction) => {
@@ -1840,8 +1860,11 @@ impl Cards {
             }
             Message::LayoutShow(widget, visible) => self.layout_show(widget, visible),
             Message::LayoutAddMenu => {
-                self.layout_editor.adding =
-                    !self.layout_editor.adding && !self.addable_widgets().is_empty();
+                self.toggle_arrange_tray(layout::ArrangeTray::Add);
+                Task::none()
+            }
+            Message::LayoutTips => {
+                self.toggle_arrange_tray(layout::ArrangeTray::Tips);
                 Task::none()
             }
             Message::LayoutFront => self.layout_front(),
@@ -1908,7 +1931,9 @@ impl Cards {
             }
             Message::PeekInside => Task::none(),
             Message::PeekEscape(id) => {
-                if self.peek.as_ref().is_some_and(|peek| peek.id == id) {
+                if self.floating_shelf.as_ref().is_some_and(|s| s.id == id) {
+                    self.escape_floating_shelf()
+                } else if self.peek.as_ref().is_some_and(|peek| peek.id == id) {
                     self.close_peek()
                 } else {
                     Task::none()
@@ -1984,6 +2009,16 @@ impl Cards {
                 vec!["settings".into(), "--page".into(), page.into()],
             ),
             Message::KeyInput(id, key, modifiers) => {
+                if self.floating_shelf.as_ref().is_some_and(|s| s.id == id) {
+                    use cosmic::iced::keyboard::{Key, key::Named};
+                    return match key {
+                        Key::Named(Named::Escape) => self.escape_floating_shelf(),
+                        Key::Named(Named::Tab) => {
+                            Self::step_controls("float-shelf".into(), modifiers.shift())
+                        }
+                        _ => Task::none(),
+                    };
+                }
                 if self.peek.as_ref().is_some_and(|peek| peek.id == id) {
                     use cosmic::iced::keyboard::{Key, key::Named};
                     // A focused note keeps its arrow keys: only keys no
@@ -2006,30 +2041,30 @@ impl Cards {
                             Some(at) => self.update(Message::PeekPage(at)),
                             None => Task::none(),
                         },
-                        Key::Named(Named::Tab) => {
-                            use cosmic::iced::advanced::widget::operation::{focusable, scoped};
-                            if modifiers.shift() {
-                                cosmic::iced::runtime::task::widget(scoped("peek-controls".into(), focusable::focus_previous()))
-                            } else {
-                                cosmic::iced::runtime::task::widget(scoped("peek-controls".into(), focusable::focus_next()))
-                            }
-                        }
+                        Key::Named(Named::Tab) => Self::step_controls("peek-controls".into(), modifiers.shift()),
                         _ => Task::none(),
                     };
                 }
                 if self.reading_window.is_some_and(|(reading, _)| reading == id) {
                     return self.reading_key(key, modifiers.shift());
                 }
-                if self.interacting_tool.is_some_and(|widget| self.widget_id(widget) == id) {
+                if modifiers.is_empty()
+                    && let Some(action) = layout::stack_key(&key)
+                    && let Some(owner) = Widget::ALL.into_iter().find(|&w| self.widget_id(w) == id)
+                    && self.stack_for(owner).is_some()
+                    && self.slot_owner(owner) == owner
+                {
+                    return self.stack_action(self.stack_page(owner), action);
+                }
+                if let Some(widget) = self.interacting_tool.filter(|&w| self.surface_of(w) == id) {
                     use cosmic::iced::keyboard::{Key, key::Named};
                     return match key {
                         Key::Named(Named::Escape) => self.leave_tool(),
-                        Key::Named(Named::Tab) => Self::move_tool_focus(modifiers.shift()),
+                        Key::Named(Named::Tab) => Self::step_controls(Self::tool_controls(widget), modifiers.shift()),
                         _ => Task::none(),
                     };
                 }
                 if self.menu.is_some_and(|(menu, _)| menu == id) {
-                    use cosmic::iced::advanced::widget::operation::{focusable, scoped};
                     use cosmic::iced::keyboard::{Key, key::Named};
                     let back = match key {
                         Key::Named(Named::Escape) => return self.close_widget_menu(),
@@ -2038,12 +2073,7 @@ impl Cards {
                         Key::Named(Named::ArrowDown) if !self.finish_menu.open => false,
                         _ => return Task::none(),
                     };
-                    let scope = finish_menu::SCOPE.into();
-                    return if back {
-                        cosmic::iced::runtime::task::widget(scoped(scope, focusable::focus_previous()))
-                    } else {
-                        cosmic::iced::runtime::task::widget(scoped(scope, focusable::focus_next()))
-                    };
+                    return Self::step_controls(finish_menu::SCOPE.into(), back);
                 }
                 match drawer::DrawerKey::from_key(&key, modifiers) {
                     Some(key) if id == self.ids[2] => self.drawer_key(key),
@@ -2056,7 +2086,7 @@ impl Cards {
             Message::Unfocused(id)
                 if self
                     .interacting_tool
-                    .is_some_and(|widget| self.widget_id(widget) == id) =>
+                    .is_some_and(|widget| self.surface_of(widget) == id) =>
             {
                 self.leave_tool()
             }
@@ -2084,6 +2114,9 @@ impl Cards {
                 self.reading_window.take().map_or_else(Task::none, |(id, _)| window::close(id))
             }
             Message::SurfaceClosed(id) => {
+                if self.floating_shelf.as_ref().is_some_and(|s| s.id == id) {
+                    self.floating_shelf = None;
+                }
                 if self.peek.as_ref().is_some_and(|p| p.id == id) {
                     self.peek = None;
                 }
@@ -2442,9 +2475,13 @@ impl Cards {
                 } else {
                     [0.; crate::tools::visualizer::BINS]
                 };
+                self.activity.audio(&self.tools.audio_bins);
                 Task::none()
             }
             Message::MusicFeed(feed) => {
+                if self.sharing.enabled && self.sharing_playback != sharing::Playback::Pending {
+                    self.sharing_playback = sharing::Playback::Idle;
+                }
                 let task = self.music_feed(feed);
                 Task::batch([task, self.capture_if_changed()])
             }
@@ -2500,6 +2537,7 @@ impl Cards {
                 }
                 return Task::none();
             }
+            Message::Personal(delivery) => self.personal_event(delivery),
             Message::Tiles(state) => {
                 // A round read for tiles since edited is dropped.
                 if self.provider_visible(Widget::Tiles) && state.tiles == self.config.tiles.tiles {
@@ -2529,6 +2567,13 @@ impl Cards {
                 }
             }
             Message::OutputChanged(event, output) => {
+                let close_shelf = if matches!(&event, crate::displays::OutputEvent::Removed)
+                    && self.floating_shelf.as_ref().is_some_and(|s| s.output.as_ref() == Some(&output))
+                {
+                    self.close_floating_shelf()
+                } else {
+                    Task::none()
+                };
                 let close_peek = if matches!(&event, crate::displays::OutputEvent::Removed)
                     && self
                         .peek
@@ -2541,8 +2586,12 @@ impl Cards {
                 };
                 // The move buttons use compact row indices. Retire the menu
                 // if a monitor change would give an index a different meaning.
-                let targets = self.menu.map(|(_, widget)| (widget, self.menu_displays(widget)));
-                self.displays.update(event, output);
+                let targets = self
+                    .menu
+                    .map(|(_, widget)| (widget, self.menu_displays(widget)));
+                if !self.displays.update(event, output) {
+                    return Task::batch([close_peek, close_shelf]);
+                }
                 let close_menu = if targets.is_some_and(|(w, old)| old != self.menu_displays(w)) {
                     self.close_widget_menu()
                 } else {
@@ -2555,6 +2604,7 @@ impl Cards {
                     migration,
                     close_menu,
                     close_peek,
+                    close_shelf,
                     self.automation_displays(),
                     self.identity_scan(),
                     self.refresh_wallpaper_watch(),
@@ -2580,7 +2630,13 @@ impl Cards {
                 let recent = self.tools.recent.clone();
                 cosmic::task::future(async move {
                     Message::EdgeMediaDone(
-                        crate::tools::music::press(next, pinned, preferred, recent).await,
+                        crate::tools::music::press(
+                            next,
+                            pinned.as_deref(),
+                            preferred.as_deref(),
+                            &recent,
+                        )
+                        .await,
                     )
                 })
             }
@@ -2661,7 +2717,7 @@ fn label<'a>(value: impl Into<String>, size: f32, color: Color) -> Element<'a, M
     text::body(value.into())
         .size(size.max(crate::widget_style::META))
         .line_height(1.25)
-        .font(crate::widget_style::font())
+        .font(crate::widget_style::label_font(size))
         .class(cosmic::theme::Text::Color(color))
         .into()
 }
@@ -2937,13 +2993,11 @@ fn padded_card_frame<'a>(
     // The pinned keyed column diffs card roots directly. Keep their root types
     // identical so switching between an agenda and a scroller reconciles state
     // through Tree::diff instead of reusing a different widget's state.
-    let edge = crate::widget_style::edge(p);
-    let radius = crate::widget_style::radius(appearance.corner_radius);
-    let background = crate::widget_style::background(p.background);
-    let material_border = crate::widget_style::border(Color {
-        a: f32::from(appearance.border_opacity.min(50)) / 100.,
-        ..p.accent
-    });
+    let class = crate::widget_style::card_class(
+        p,
+        crate::widget_style::radius(appearance.corner_radius),
+        f32::from(appearance.border_opacity.min(50)) / 100.,
+    );
     let content = container(
         column::with_children(vec![content])
             .width(Length::Fill)
@@ -2956,24 +3010,7 @@ fn padded_card_frame<'a>(
     .height(height)
     .padding(padding)
     .width(width)
-    .class(cosmic::theme::Container::custom(move |_| {
-        cosmic::iced::widget::container::Style {
-            text_color: Some(p.foreground),
-            icon_color: Some(p.foreground),
-            background: Some(background),
-            border: Border {
-                color: if p.background.a == 0. {
-                    Color::TRANSPARENT
-                } else {
-                    material_border
-                },
-                width: edge.0,
-                radius: radius.into(),
-            },
-            shadow: edge.1,
-            ..Default::default()
-        }
-    }))
+    .class(class)
     .into();
     crate::widget_style::surface(content, p)
 }
@@ -3041,6 +3078,9 @@ fn week_label(day: NaiveDate) -> String {
     }
 }
 fn bar<'a>(segments: &[(f32, Color)], p: Palette) -> Element<'a, Message> {
+    if let Some(finish) = crate::widget_style::finish() {
+        return devbox::marks::meter(segments, p, finish);
+    }
     let mut used = 0u16;
     let mut cells = vec![];
     for (fraction, color) in segments {
@@ -3379,7 +3419,7 @@ impl Cards {
             .into()
     }
     /// The same toggle, sized to sit beside a day heading.
-    fn earlier_inline(&self, count: usize, p: Palette) -> Element<'_, Message> {
+    fn earlier_inline(&self, count: usize, p: Palette) -> Element<'static, Message> {
         container(
             mouse_area(label(
                 if self.show_earlier {
@@ -3493,11 +3533,21 @@ impl Cards {
             selected_day.format("%A").to_string()
         };
         let mut rows = vec![spread(
-            label(heading, 23., p.foreground),
-            label(display_day.format("%a, %b %-d").to_string(), 11., p.muted),
+            label(heading, crate::widget_style::TITLE, p.foreground),
+            label(display_day.format("%a, %b %-d").to_string(), 12., p.muted),
         )];
+        let week = |step, name: &'static str, icon: &'static str| {
+            let arrow = cosmic::widget::icon::from_name(icon).size(16).icon();
+            let button =
+                cosmic::widget::button::custom(container(arrow).center_x(26.).center_y(24.))
+                    .padding(0)
+                    .name(name)
+                    .on_press(Message::Week(step))
+                    .class(cosmic::theme::Button::Text);
+            crate::tip::widget_tip(button, name)
+        };
         rows.push(spread(
-            label(week_label(display_day), 11., p.muted),
+            label(week_label(display_day), 12., p.muted),
             row::with_children(vec![
                 action(
                     if config.calendar_show_today
@@ -3511,8 +3561,8 @@ impl Cards {
                     Message::Today,
                     p.accent,
                 ),
-                action("↑", Message::Week(-1), p.accent),
-                action("↓", Message::Week(1), p.accent),
+                week(-1, "Previous week", "go-previous-symbolic"),
+                week(1, "Next week", "go-next-symbolic"),
             ])
             .spacing(6)
             .into(),
@@ -3526,7 +3576,10 @@ impl Cards {
                 } else {
                     day == selected_day
                 };
-                let color = if selected {
+                let featured = selected && (day == today || !home || days.len() == 1);
+                let color = if featured {
+                    crate::widget_style::on_accent(p)
+                } else if selected {
                     p.foreground
                 } else if day == today {
                     p.accent
@@ -3535,28 +3588,32 @@ impl Cards {
                 };
                 let cell = container(
                     column::with_children(vec![
-                        label(day.format("%a").to_string(), 9., color),
-                        label(day.day().to_string(), 13., color),
+                        label(day.format("%a").to_string(), 11., color),
+                        label(day.day().to_string(), 14., color),
                     ])
                     .spacing(2)
                     .align_x(Alignment::Center),
                 )
                 .width(Length::Fill)
-                .height(Length::Fixed(36.))
+                .height(Length::Fixed(40.))
                 .align_x(Alignment::Center)
                 .align_y(Alignment::Center)
                 .class(cosmic::theme::Container::custom(move |_| {
                     cosmic::iced::widget::container::Style {
-                        background: selected.then_some(Background::Color(mix(
-                            p.muted,
-                            p.background,
-                            0.16,
-                        ))),
+                        background: selected.then_some(Background::Color(if featured {
+                            p.accent
+                        } else {
+                            Color {
+                                a: 0.12,
+                                ..p.accent
+                            }
+                        })),
                         border: Border {
-                            color: if day == today {
-                                mix(p.muted, p.background, 0.48)
-                            } else if selected {
-                                mix(p.muted, p.background, 0.24)
+                            color: if day == today && !selected {
+                                Color {
+                                    a: 0.68,
+                                    ..p.accent
+                                }
                             } else {
                                 Color::TRANSPARENT
                             },
@@ -3566,9 +3623,12 @@ impl Cards {
                         ..Default::default()
                     }
                 }));
-                mouse_area(cell)
+                cosmic::widget::button::custom(cell)
+                    .width(Length::Fill)
+                    .padding(0)
+                    .name(day.format("%A, %B %-d").to_string())
+                    .class(cosmic::theme::Button::Text)
                     .on_press(Message::Day(day))
-                    .interaction(cosmic::iced::mouse::Interaction::Pointer)
                     .into()
             }))
             .spacing(3)
@@ -3898,10 +3958,9 @@ mod tests {
         use cosmic::Application;
         let (mut cards, _) = Cards::init(Core::default(), Config::default());
         let _output = cards.test_output_ready();
-        let _ = cards.update(Message::SurfaceResized(
-            cards.ids[5],
-            cosmic::iced::Size::new(1920., 1080.),
-        ));
+        for probe in cards.test_work_area([1920., 1080.]) {
+            let _ = cards.update(probe);
+        }
         for id in [cards.ids[1], cards.ids[4], cards.ids[6], cards.ids[7]] {
             let _ = cards.update(Message::SurfaceResized(
                 id,
@@ -3910,10 +3969,9 @@ mod tests {
         }
         assert_eq!(cards.desktop_height, 984.);
         assert_eq!(cards.calendar_height, 984.);
-        let _ = cards.update(Message::SurfaceResized(
-            cards.ids[5],
-            cosmic::iced::Size::new(1280., 720.),
-        ));
+        for probe in cards.test_work_area([1280., 720.]) {
+            let _ = cards.update(probe);
+        }
         assert_eq!(cards.screen_size, [1280., 720.]);
         assert_eq!(cards.desktop_height, 624.);
         assert_eq!(cards.calendar_height, 624.);

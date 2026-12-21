@@ -14,7 +14,6 @@ fn child(name: &str, config: &str) -> bool {
     for dir in ["config", "data", "cache", "state", "desktop"] {
         std::fs::create_dir_all(root.join(dir)).unwrap();
     }
-    std::fs::write(root.join("dconf-profile"), "").unwrap();
     std::fs::write(root.join("config.json"), config).unwrap();
     let result = std::process::Command::new(std::env::current_exe().unwrap())
         .args(["--exact", &format!("settings::theme_journey_tests::{name}")])
@@ -25,7 +24,7 @@ fn child(name: &str, config: &str) -> bool {
         .env("XDG_DATA_HOME", root.join("data"))
         .env("XDG_CACHE_HOME", root.join("cache"))
         .env("XDG_STATE_HOME", root.join("state"))
-        .env("DCONF_PROFILE", root.join("dconf-profile"))
+        .env("GSETTINGS_BACKEND", "memory")
         .output()
         .unwrap();
     std::fs::remove_dir_all(root).unwrap();
@@ -203,6 +202,200 @@ fn journey_first_run_setup_and_themes() {
 }
 
 #[test]
+fn compare_wallpaper_styles_without_changing_the_desktop() {
+    use crate::desktop_theme::Family;
+    use profiles::trial::{Picture, Trial};
+    if child(
+        "compare_wallpaper_styles_without_changing_the_desktop",
+        REPORTED,
+    ) {
+        return;
+    }
+    wallpaper(&amber());
+    reported_cosmic_state(true);
+    let (mut app, _) = Settings::init(Core::default(), Page::Themes);
+    goto(&mut app, Page::Themes);
+    let path = Config::path().unwrap();
+    let before = std::fs::read(&path).unwrap();
+    let dark = cosmic::Theme::dark();
+    for size in [
+        Size::new(1180., 965.),
+        Size::new(810., 590.),
+        Size::new(640., 540.),
+    ] {
+        let mut native = Native::new(size);
+        let _ = app.update(Message::Resized(size));
+        click(&mut app, &mut native, "compare-styles");
+        for family in Family::FEATURED {
+            click(&mut app, &mut native, &format!("compare-{}", family.id()));
+            let trial = app.style_trial.unwrap();
+            assert_eq!(trial.family, family);
+            assert_eq!(trial.photo(), family.picture());
+            assert!(
+                native
+                    .try_bounds(app.settings_view(), "compare-apply")
+                    .is_some()
+            );
+            if size.width > 1000. {
+                native.capture(
+                    app.settings_view(),
+                    &dark,
+                    &format!("style-{}", family.id()),
+                );
+            }
+        }
+        click(&mut app, &mut native, "compare-current");
+        click(&mut app, &mut native, "compare-ink");
+        assert_eq!(app.style_trial.unwrap().picture, Picture::Current);
+        assert_eq!(app.style_trial.unwrap().photo(), None);
+        click(&mut app, &mut native, "compare-paired");
+        assert_eq!(app.style_trial.unwrap().photo(), Family::Ink.picture());
+        click(&mut app, &mut native, "compare-picture-treeline");
+        click(&mut app, &mut native, "compare-aurora");
+        assert_eq!(
+            app.style_trial.unwrap().picture,
+            Picture::Bundled("treeline")
+        );
+        let trial = Trial {
+            tint: 30,
+            ..app.style_trial.unwrap()
+        };
+        let _ = app.update(Message::CompareStyle(Some(trial)));
+        assert_eq!(app.style_trial, Some(trial));
+        assert!(!app.theme_instant);
+        native.capture(
+            app.settings_view(),
+            &cosmic::Theme::light(),
+            &format!("style-small-{}", size.width),
+        );
+        let _ = app.escape();
+        assert!(app.style_trial.is_none());
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+    }
+}
+
+#[test]
+fn compare_applies_the_selected_cards_and_preserves_tint_on_a_quick_change() {
+    use super::tests::{native_click, send_settings};
+    use crate::desktop::wallpaper::{WallpaperDraft, automatic, bundled_dir, bundled_path};
+    use crate::desktop_theme::Family;
+    let config = r#"{
+        "setup_dismissed":true,"enabled_widgets":["clock","weather","devbox"],
+        "appearance":{"family":"dark_glass","surface":"panel","opacity":37,"corner_radius":28,
+            "border_opacity":10,"accent":[137,223,255],"overrides":271,"widget_tint":41},
+        "clock":{"show_date":true,"format_24h":false},"future":{"untouched":true}
+    }"#;
+    if child(
+        "compare_applies_the_selected_cards_and_preserves_tint_on_a_quick_change",
+        config,
+    ) {
+        return;
+    }
+    wallpaper(&amber());
+    reported_cosmic_state(true);
+    let store = crate::desktop::DesktopStore::from_env().unwrap();
+    let picture = bundled_path(&bundled_dir(&store), "sunwake");
+    std::fs::create_dir_all(picture.parent().unwrap()).unwrap();
+    std::fs::copy(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/wallpapers/sunwake.jpg"),
+        &picture,
+    )
+    .unwrap();
+    let size = Size::new(1060., 760.);
+    let (mut app, _) = Settings::init(Core::default(), Page::Themes);
+    let _ = app.update(Message::Resized(size));
+    goto(&mut app, Page::Themes);
+    let mut native = Native::new(size);
+    let _ = native.render(app.settings_view(), &cosmic::Theme::dark());
+    for id in ["compare-styles", "compare-air"] {
+        native_click(&mut app, &mut native, id);
+    }
+    let trial = app.style_trial.unwrap();
+    assert!(!trial.reset_cards);
+    assert_eq!(trial.tint, 41);
+    native.capture(app.settings_view(), &cosmic::Theme::dark(), "style-custom");
+    let short = Size::new(960., 592.);
+    send_settings(&mut app, Message::Resized(short));
+    let mut compact = Native::new(short);
+    compact.capture(app.settings_view(), &cosmic::Theme::dark(), "style-compact");
+    for id in [
+        "compare-apply",
+        "compare-picture-current",
+        "compare-picture-lemon-coast",
+    ] {
+        let bounds = compact.bounds(app.settings_view(), id);
+        assert!(
+            bounds.x >= 0. && bounds.x + bounds.width <= short.width,
+            "{id} {bounds:?}"
+        );
+        assert!(
+            bounds.y >= 0. && bounds.y + bounds.height <= short.height,
+            "{id} {bounds:?}"
+        );
+    }
+    send_settings(&mut app, Message::Resized(size));
+    native_click(&mut app, &mut native, "compare-card-defaults");
+    assert!(app.style_trial.unwrap().reset_cards);
+    let choice = profiles::trial::Trial {
+        tint: 72,
+        ..app.style_trial.unwrap()
+    };
+    send_settings(&mut app, Message::CompareStyle(Some(choice)));
+    assert_eq!(Config::load().appearance.opacity, 37);
+    native_click(&mut app, &mut native, "compare-apply");
+    assert!(app.style_trial.is_none());
+    let (raw, config) = automatic::read_config(&store).unwrap();
+    let a = config.appearance;
+    assert_eq!(
+        a.family,
+        Some(Family::Air),
+        "{:?} {:?}",
+        app.profiles.notice,
+        app.status
+    );
+    assert_eq!(a.surface, None);
+    assert_eq!(a.widget_tint, 72);
+    assert_eq!(a.overrides, 256);
+    assert_eq!(
+        (a.opacity, a.corner_radius, a.border_opacity),
+        Family::Air.geometry()
+    );
+    assert_eq!(app.appearance_draft.widget_tint, 72);
+    assert_eq!(raw["future"]["untouched"], true);
+    assert!(!config.clock.format_24h);
+    let source = || automatic::source(&store, &WallpaperDraft::load(&store).unwrap());
+    assert_eq!(source().picture(), Some(picture.as_path()));
+    // A late mouse-up from the closed comparison cannot apply it again.
+    send_settings(
+        &mut app,
+        Message::Profiles(profiles::Message::UseTrial(trial)),
+    );
+    assert_eq!(Config::load().appearance.widget_tint, 72);
+    send_settings(
+        &mut app,
+        Message::Profiles(profiles::Message::Select(profiles::Selection::Preset(
+            Family::Ink.preset(),
+        ))),
+    );
+    let a = Config::load().appearance;
+    assert_eq!(a.family, Some(Family::Ink));
+    assert_eq!(a.widget_tint, 72);
+    assert_eq!(source().picture(), Some(picture.as_path()));
+    send_settings(
+        &mut app,
+        Message::AppearanceValue(AppearanceControl::Tint, 0),
+    );
+    send_settings(&mut app, Message::SaveAppearance);
+    assert_eq!(Config::load().appearance.widget_tint, 0);
+    send_settings(
+        &mut app,
+        Message::AppearanceValue(AppearanceControl::Tint, 65),
+    );
+    send_settings(&mut app, Message::SaveAppearance);
+    assert_eq!(Config::load().appearance.widget_tint, 65);
+}
+
+#[test]
 fn journey_reported_wallpaper_colors_and_outline() {
     if child("journey_reported_wallpaper_colors_and_outline", REPORTED) {
         return;
@@ -283,6 +476,75 @@ fn journey_reported_wallpaper_colors_and_outline() {
 fn system_wallpaper(file: &str) -> Option<std::path::PathBuf> {
     let path = std::path::Path::new("/usr/share/backgrounds/cosmic").join(file);
     path.is_file().then_some(path)
+}
+
+#[test]
+fn preview_backgrounds_keep_the_picker_and_the_real_desktop_independent() {
+    use crate::desktop::wallpaper::{BgEntry, BgSource};
+    use wallpaper::{Message as Edit, Pick, Tab};
+    if child(
+        "preview_backgrounds_keep_the_picker_and_the_real_desktop_independent",
+        REPORTED,
+    ) {
+        return;
+    }
+    let stock = desktop_root().join("backgrounds/cosmic/landscape.jpg");
+    let own = desktop_root().join("Pictures/cosmic/landscape.jpg");
+    for path in [&stock, &own] {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::copy(amber(), path).unwrap();
+    }
+    let (mut app, _) = Settings::init(Core::default(), Page::Home);
+    goto(&mut app, Page::Home);
+    assert_eq!(app.profiles.home_entry(), Some(&BgEntry::fallback()));
+    assert_eq!(app.home_preview(), Some(app.sample_wallpaper()));
+
+    wallpaper(&own);
+    goto(&mut app, Page::DesktopWallpaper);
+    assert!(app.profiles.home_image().is_some());
+    assert_eq!(app.home_preview(), app.profiles.home_image());
+    assert_eq!(app.wallpaper.tab, Tab::Bundled);
+    app.wallpaper.update(Edit::Tab(Tab::Cosmic));
+    drive(&mut app);
+    let pick = Pick::Image(stock.clone());
+    assert!(app.wallpaper.tiles().iter().any(|tile| tile.pick == pick));
+    app.wallpaper.update(Edit::Select(pick));
+    drive(&mut app);
+    let size = [640., 360.];
+    let draft = app.wallpaper.picture(size).expect("System picture");
+    assert_eq!(app.effect_picture(size).as_ref(), Some(&draft));
+    assert_eq!(app.wallpaper.current(), Some(&BgSource::Path(own.clone())));
+    assert!(app.wallpaper.can_apply());
+    app.wallpaper.update(Edit::Apply);
+    drive(&mut app);
+    goto(&mut app, Page::DesktopWallpaper);
+    let source = BgSource::Path(stock);
+    assert_eq!(app.wallpaper.current(), Some(&source));
+    assert_eq!(&app.profiles.home_entry().unwrap().source, &source);
+    let picked = app.wallpaper.picture(size).unwrap();
+    let dark = app.sample_wallpaper();
+    assert_ne!(&picked, dark);
+    assert_eq!(app.home_preview(), Some(dark));
+    assert_eq!(app.effect_picture(size).as_ref(), Some(dark));
+    let portrait = app.effect_picture([360., 640.]).expect("portrait sample");
+    assert!(matches!(
+        &portrait,
+        cosmic::widget::image::Handle::Rgba { width, height, .. } if width < height
+    ));
+    assert_eq!(app.effect_picture([360., 640.]), Some(portrait));
+    assert_eq!(app.profiles.depth_background(true), None);
+    app.config.clock.depth = false;
+    assert_eq!(app.clock_stage_picture().unwrap().0, dark);
+    app.config.clock.depth = true;
+    assert_eq!(
+        app.clock_stage_picture().unwrap().0,
+        app.profiles.home_image().unwrap()
+    );
+    app.config.appearance.wallpaper_light = !app.config.appearance.wallpaper_light;
+    assert_ne!(app.home_preview(), Some(dark));
+    assert_eq!(app.wallpaper.picture(size), Some(picked));
+    assert!(!app.wallpaper.dirty());
+    assert_eq!(app.wallpaper.current(), Some(&source));
 }
 
 #[test]
