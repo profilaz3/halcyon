@@ -13,8 +13,8 @@ passed local checks and are installed on this system. The
 their local installation and the physical checks still open. The
 [optimization review](#optimization-review-20-december) records the local
 installation, desktop costs and interaction timings on this workstation.
-The [0.9.5 release checks](releases/0.9.5-acceptance.md) cover the local
-candidate and list the remaining distribution tests. Check the
+The [0.9.5 release checks](releases/0.9.5-acceptance.md) cover the final
+packages, two clean Pop!_OS logins and the update tests. Check the
 [release decision](#release-decision) before scheduling V1.
 
 ## Working agreement
@@ -52,7 +52,7 @@ The [V1 widget guide](WIDGETS.md) covers first use, shortcuts and local data.
 | 11 | **Habits**. Check off today's small list, see a readable streak and undo a mistaken tap. Keep history local and handle midnight and missed days. | Reviewed |
 | 12 | **Living themes**. Compare 27 styles on the current or suggested wallpaper. Tune tint independently of opacity, keep custom card settings or use style defaults, and undo one combined change. Preserve contrast, manual choices, optional evening warmth and a quiet idle desktop. | Reviewed |
 | 13 | **Workspace identities**. Associate a layout and look with a workspace. Switch without overwriting the previous setup, recover on reconnect and provide a simple off switch. Test Work, Personal and a widget-free Gaming space. | Reviewed |
-| 14 | **Release check**. Repeat setup, recovery and upgrade checks below. Verify hidden widgets stop work, accessibility, performance, compatibility and package builds. Record outstanding issues before recommending release. | Local checks passed. Physical and distribution checks pending |
+| 14 | **Release check**. Repeat setup, recovery and upgrade checks below. Verify hidden widgets stop work, accessibility, performance, compatibility and package builds. Record outstanding issues before recommending release. | 0.9.5 package checks passed. V1 hardware and user checks remain open |
 
 World Clock and Photo Frame are out of scope. Do not replace saved Projects
 widgets or require anyone to install a Halcyon integration for progress.
@@ -88,12 +88,12 @@ widgets or require anyone to install a Halcyon integration for progress.
 Only screen sharing is approved from the new feature proposals. Keep other
 ideas outside this pass. Follow the space and verification checks above.
 
-## 0.9.5 release review, 20 December
+## 0.9.5 release review, 21 December
 
-**Item 14 remains open.** The [release checks](releases/0.9.5-acceptance.md)
-record the local package hashes, how to repeat the failures and the
-[checks still needed](releases/0.9.5-acceptance.md#before-publication).
-Use the [release notes](releases/0.9.5.md) as a draft until those pass.
+**0.9.5 passed the [package checks](releases/0.9.5-acceptance.md).**
+The release fixes a blocked Activity popup, missing first widget frames
+and an Islands sign-in failure. Two clean Pop!_OS guests switched in both
+directions. See the [release notes](releases/0.9.5.md) for user-facing changes.
 
 **Welcome and privacy follow-up**
 
@@ -1013,16 +1013,14 @@ The tests under `expanded_preview_`, `settings::view::inspect`,
 
 ## Release decision
 
-**Hold public release.** Complete the
-[0.9.5 checklist](releases/0.9.5-acceptance.md#before-publication)
-on the final artifacts. Check real trackpad and GPU behavior, a private
-GitHub account with permission and audible screen reader output. Observe
-first-time users going through setup. Keep the real panel switch and
-sign-in checks open.
+**Keep V1 in review.** The [0.9.5 checks](releases/0.9.5-acceptance.md#before-publication)
+cover the packages and virtual desktops. For V1, check trackpad input,
+suspend and resume, physical mixed-scale displays and GPU behavior.
+Test with an authorized private GitHub account and listen to screen reader
+output. Observe first-time users going through setup.
 
-Repeat the [0.9.0 package matrix](releases/0.9.0-acceptance.md) from a clean
-install and an existing personalized desktop. Include upgrades from 0.8.5
-and 0.9.0, real sign-out and sign-in, physical mixed-scale outputs and a
-failed apply followed by recovery. Attach screenshots, test logs and known
-limits to the candidate. Block release on lost settings, inaccessible
+Repeat the [package matrix](releases/0.9.5-acceptance.md#installation-and-upgrades)
+on the V1 candidate. Include upgrades from 0.9.5, switching panels on a
+physical desktop and recovery after a failed apply. Attach screenshots,
+test logs and known limits. Block release on lost settings, inaccessible
 controls, unrecoverable panel switches or a reproducible crash in these flows.
