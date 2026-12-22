@@ -66,6 +66,33 @@ class LauncherWakeups(unittest.TestCase):
         self.assertEqual(signal.getsignal(signal.SIGTERM), signal.SIG_DFL)
         self.assertEqual(signal.set_wakeup_fd(-1), -1)
 
+    def test_the_end_of_the_session_wins_over_a_panel_switch(self):
+        term, switch = signal.SIGTERM, panel_launcher.RESTART_SIGNAL
+        for signals, wanted in [((switch,), switch), ((switch, term), term), ((term, switch), term)]:
+            with self.subTest(signals=signals), tempfile.TemporaryDirectory() as root:
+                script = Path(root) / 'host'
+                # Ignores SIGTERM, so both signals arrive while it stops.
+                script.write_text('#!/bin/sh\ntrap "" TERM\nsleep 30 & wait; wait\n')
+                script.chmod(0o755)
+                def send():
+                    while signal.getsignal(term) == signal.SIG_DFL: time.sleep(.005)
+                    for number in signals: os.kill(os.getpid(), number)
+                sender = threading.Thread(target=send)
+                sender.start()
+                _, stopping, _ = panel_launcher.run_host(script)
+                sender.join()
+                self.assertEqual(stopping, wanted)
+        with patch.object(panel_launcher, 'compositor_gone', return_value=False):
+            self.assertEqual((panel_launcher.stopped(switch), panel_launcher.stopped(term)), (panel_launcher.RESTART, 0))
+        with patch.object(panel_launcher, 'compositor_gone', return_value=True):
+            self.assertEqual(panel_launcher.stopped(switch), 0)
+
+    def test_a_switch_asked_for_before_the_host_or_between_restarts_is_kept(self):
+        with tempfile.TemporaryDirectory() as root, patch.object(panel_launcher, 'restart_asked', True):
+            _, stopping, _ = panel_launcher.run_host(host(root, 30))
+            self.assertEqual(stopping, panel_launcher.RESTART_SIGNAL)
+            self.assertEqual(panel_launcher.pause(30), panel_launcher.RESTART_SIGNAL)
+
     def test_an_event_set_by_another_thread_wakes_the_wait(self):
         with tempfile.TemporaryDirectory() as root:
             child = panel_launcher.OwnedHost(host(root, 30), (), None)

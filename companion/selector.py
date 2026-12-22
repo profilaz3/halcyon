@@ -23,6 +23,11 @@ sys.dont_write_bytecode = True
 GROUP_TERM_SECONDS = .3
 GROUP_CLEANUP_SECONDS = 1.5
 
+# The launcher's switch request, for the standard panel that fallback() runs.
+# cosmic-session starts the panel again only after a failure.
+RESTART_SIGNAL = signal.SIGUSR1
+RESTART = 75
+
 
 class Wakeup:
     """Blocks until the host's leader exits, a signal arrives or wake() runs.
@@ -261,6 +266,14 @@ def fallback():
             fcntl.flock(fd, fcntl.LOCK_EX|fcntl.LOCK_NB)
         except BlockingIOError:
             return 0
+        stopping = 0
+        def stop(signum, _):
+            nonlocal stopping
+            # The end of the session wins over a switch, in either order.
+            if stopping in (0, RESTART_SIGNAL): stopping = signum
+        signal.signal(RESTART_SIGNAL, stop)
+        os.ftruncate(fd, 0)
+        os.pwrite(fd, json.dumps(dict(version=1, pid=os.getpid(), restart_signal=int(RESTART_SIGNAL))).encode(), 0)
         inherited=[]
         for name in ('PANEL_NOTIFICATIONS_FD','WAYLAND_SOCKET'):
             try:
@@ -269,10 +282,6 @@ def fallback():
                 pass
         child = OwnedHost('/usr/bin/cosmic-panel', inherited, None)
         wakeup = Wakeup(child.pid)
-        stopping = False
-        def stop(signum, _):
-            nonlocal stopping
-            stopping = True
         previous = {sig: signal.signal(sig, stop)
                     for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)}
         try:
@@ -288,7 +297,7 @@ def fallback():
                 wakeup.close()
                 for sig, handler in previous.items():
                     signal.signal(sig, handler)
-        return code
+        return RESTART if stopping == RESTART_SIGNAL else code
     finally:
         os.close(fd)
 

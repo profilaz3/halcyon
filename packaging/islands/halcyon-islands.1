@@ -6,22 +6,24 @@ halcyon-islands \- activate the optional Islands panel for one user
 .RI "{status|enable|disable}"
 .SH DESCRIPTION
 The Islands panel splits the COSMIC panel into floating islands. Turning it on
-is optional and takes effect the next time you sign in. Run this command as
-your desktop user.
+is optional. The running panel restarts to use the change and open windows stay
+open. A session that cannot switch uses it the next time you sign in. Run this
+command as your desktop user.
 .SH COMMANDS
 .TP
 .B status
 Report installation, selector compatibility and per-user activation state.
 .TP
 .B enable
-Install the packaged companion into your home and turn it on for the next sign-in.
+Install the packaged companion into your home and switch to it. The result says
+whether the panel is running or waits for the next sign-in, and why.
 Unsupported or unreadable COSMIC package versions and a recorded Islands failure
 refuse activation without replacing the per-user companion. Version mismatches
 report installed and supported builds. A later COSMIC update that does not match
 selects the normal panel automatically.
 .TP
 .B disable
-Restore this command's installations. Sign out and back in to use the standard panel.
+Restore this command's installations and switch to the standard panel.
 .TP
 .B \-\-help
 Show command help.

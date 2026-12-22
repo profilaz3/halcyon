@@ -224,13 +224,13 @@ impl Settings {
             Host::Running => {
                 "The Islands panel is running. Your floating groups can appear in this session."
             }
-            Host::SignIn => "Sign out and back in to start floating panel groups.",
+            Host::SignIn => "Your floating panel groups appear once Islands starts.",
             Host::Restoring => "The standard panel returns at your next sign-in.",
             Host::Switch => {
-                "Enable floating panel groups in the last step, then sign out and back in."
+                "Turn on floating panel groups in the last step."
             }
             Host::Checking => "Checking whether the Islands panel is ready…",
-            Host::Switching => "Changing the panel for your next sign-in…",
+            Host::Switching => "Switching the panel…",
             Host::Failed(_) | Host::Unavailable(_) => {
                 "Check the Islands panel in Halcyon’s Updates page."
             }
@@ -996,7 +996,7 @@ impl Settings {
                     group_row(
                         "Shape",
                         if islands_ready && self.panel_host() != Host::Running {
-                            "Floating groups require signing out and back in"
+                            "Floating groups need the Islands panel"
                         } else {
                             ""
                         },

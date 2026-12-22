@@ -326,6 +326,31 @@ REPEATS_SHOWN = 20
 RESTART_DELAYS = (1, 2, 5, 10, 30, 60)
 HEALTHY_SECONDS = 300
 READY_SECONDS = 15
+# halcyon-islands asks for a panel switch with this signal. cosmic-session
+# starts the panel again, by name and with fresh streams, only when its process
+# fails: a switch ends with RESTART, the end of the session with 0.
+RESTART_SIGNAL = signal.SIGUSR1
+RESTART = 75
+STOP_SIGNALS = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP, RESTART_SIGNAL)
+restart_asked = False
+
+
+def accept_restarts(lock):
+    """Take RESTART_SIGNAL from here on, then say so in the held panel lock.
+
+    Earlier launchers leave the lock empty. The signal would end them and leave
+    their host running, so nothing may send it without reading this first."""
+    def ask(signum, frame):
+        global restart_asked
+        restart_asked = True
+    signal.signal(RESTART_SIGNAL, ask)
+    os.ftruncate(lock, 0)
+    os.pwrite(lock, json.dumps(dict(version=1, pid=os.getpid(), restart_signal=int(RESTART_SIGNAL))).encode(), 0)
+
+
+def stopped(signum):
+    """The exit code after a signal asked us to stop, or the session ended."""
+    return RESTART if signum == RESTART_SIGNAL and not compositor_gone() else 0
 
 
 # Cleanup is separate from the unchanged startup/readiness deadlines.
@@ -654,10 +679,10 @@ def wait_ready(child, done, wedged, admission=None):
 def run_host(binary, pass_fds=(), env=None, readiness=False, admission=None):
     """Keep supervision descriptors in this process, outside native applets.
 
-    Returns the exit code, whether a signal asked us to stop, and whether the
-    host was stopped because it wedged."""
+    Returns the exit code, the signal that asked us to stop (or 0), and
+    whether the host was stopped because it wedged."""
     child = OwnedHost(binary, pass_fds, env)
-    stopping = False
+    stopping = 0
     wedged = threading.Event()
     wakeup = Wakeup(child.pid)
     done = WakingEvent(wakeup)
@@ -682,15 +707,17 @@ def run_host(binary, pass_fds=(), env=None, readiness=False, admission=None):
 
     def terminate(signum, frame):
         nonlocal stopping
-        stopping = True
+        # The end of the session wins over a switch, in either order.
+        if stopping in (0, RESTART_SIGNAL): stopping = signum
         try:
-            child.signal_group(signum)
+            child.signal_group(signal.SIGTERM if signum == RESTART_SIGNAL else signum)
         except ProcessLookupError:
             pass
 
-    previous = {s: signal.signal(s, terminate) for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)}
+    previous = {s: signal.signal(s, terminate) for s in STOP_SIGNALS}
     try:
         wakeup.arm()
+        if restart_asked: terminate(RESTART_SIGNAL, None)
         while not done.is_set() and child.poll() is None and not stopping:
             wakeup.wait(lambda: done.wait(.02))
     finally:
@@ -712,15 +739,20 @@ def run_host(binary, pass_fds=(), env=None, readiness=False, admission=None):
 
 
 def pause(seconds):
-    """Sleep between restarts; True when a signal asked us to stop instead."""
+    """Sleep between restarts; the signal when one asked us to stop instead."""
     stop = threading.Event()
-    previous = {s: signal.signal(s, lambda signum, frame: stop.set()) for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)}
+    received = []
+    def note(signum, frame):
+        received.append(signum)
+        stop.set()
+    previous = {s: signal.signal(s, note) for s in STOP_SIGNALS}
     try:
+        if restart_asked: note(RESTART_SIGNAL, None)
         stop.wait(seconds)
     finally:
         for sig, handler in previous.items():
             signal.signal(sig, handler)
-    return stop.is_set()
+    return next((s for s in received if s != RESTART_SIGNAL), received[0] if received else 0)
 
 
 def retire_session_streams(pass_fds, env=None):
@@ -756,7 +788,7 @@ def stock_host(binary, pass_fds=(), limit=None, env=None, keep_running=False):
         code, stopping, wedged = run_host(binary, pass_fds, env)
         runs += 1
         if stopping or compositor_gone():
-            return 0
+            return stopped(stopping)
         if code == 0 and not wedged and not keep_running:
             return 0
         if limit is not None and runs >= limit:
@@ -768,8 +800,9 @@ def stock_host(binary, pass_fds=(), limit=None, env=None, keep_running=False):
         sys.stderr.write('cosmic-panel exited (%s); restarting in %ds\n' % ('wedged' if wedged else code, delay))
         sys.stderr.flush()
         pass_fds, env = retire_session_streams(pass_fds, env)
-        if pause(delay):
-            return 0
+        stopping = pause(delay)
+        if stopping:
+            return stopped(stopping)
 
 
 def supervise(binary, fallback, pass_fds=(), failed=None, session_socket=False, admission=None):
@@ -778,9 +811,9 @@ def supervise(binary, fallback, pass_fds=(), failed=None, session_socket=False, 
     try:
         _, stopping, _ = run_host(binary, pass_fds, readiness=True, admission=admission)
     except OSError:
-        started, stopping = False, False
+        started, stopping = False, 0
     if stopping or (started and compositor_gone()):
-        return 0
+        return stopped(stopping)
     persisted = False
     if failed:
         try:
@@ -793,7 +826,7 @@ def supervise(binary, fallback, pass_fds=(), failed=None, session_socket=False, 
         # its supervised process exits. Reusing an authenticated stream in
         # a new panel would break notifications. The marker selects stock
         # on that restart, which receives the fresh socket from the session.
-        return 75
+        return RESTART
     env = None
     if started:
         pass_fds, env = retire_session_streams(pass_fds)
@@ -824,6 +857,7 @@ def main(bundle=None, pointer=None, deadline=None):
     fd=os.open(lockpath,os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600)
     try:fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
     except BlockingIOError:return 0
+    accept_restarts(fd)
     # The supervisor owns the lock. Passing it into a host also lets native
     # applets inherit it, which can block the next host after a shutdown.
     inherited=[]

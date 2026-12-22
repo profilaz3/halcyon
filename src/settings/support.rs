@@ -431,7 +431,7 @@ impl Settings {
                 "COSMIC starts at your next sign-in. Your layout stays saved",
                 Attention,
             ),
-            Host::SignIn => ("Ready. Sign out and back in to start it", Attention),
+            Host::SignIn => ("Ready. Open Panel to switch to it", Attention),
             Host::Failed(reason) => (reason, Attention),
             Host::Unavailable(reason) => (
                 reason,

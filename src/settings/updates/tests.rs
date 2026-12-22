@@ -534,7 +534,8 @@ pub(super) fn isolated_ui(name: &str) -> bool {
     if std::env::var("HALCYON_UPDATES_UI_TEST").as_deref() == Ok("1") {
         return false;
     }
-    let root = std::env::temp_dir().join(format!("halcyon-updates-ui-{}-{test}", std::process::id()));
+    let root =
+        std::env::temp_dir().join(format!("halcyon-updates-ui-{}-{test}", std::process::id()));
     for dir in ["config", "data", "cache", "state", "desktop"] {
         std::fs::create_dir_all(root.join(dir)).unwrap();
     }
@@ -721,7 +722,7 @@ fn penumbra_setup_actions(app: &mut Settings, native: &mut crate::native_test::N
             .try_bounds(app.settings_view(), "enable-islands")
             .is_none()
     );
-    native.text_bounds(app.settings_view(), "Getting the Islands panel ready…");
+    native.text_bounds(app.settings_view(), "Switching to the Islands panel…");
     app.updates.islands.phase = islands::Phase::Failed(Failure::IslandsRefused("Nope."));
     native.text_bounds(app.settings_view(), "Nope.");
     assert!(clicked(
@@ -753,9 +754,30 @@ fn penumbra_setup_actions(app: &mut Settings, native: &mut crate::native_test::N
         diagnostics: String::new(),
     };
     app.updates.islands.phase = islands::Phase::Failed(Failure::IslandsRefused("Earlier failure."));
+    // Prepared for the next sign-in: offer to switch this session first.
     native.text_bounds(
         app.settings_view(),
-        "COSMIC is still running. Sign out and back in to start Islands.",
+        "Islands is ready. The panel restarts; your windows stay open.",
+    );
+    assert!(
+        native
+            .try_bounds(app.settings_view(), "sign-out-islands")
+            .is_none()
+    );
+    assert!(clicked(
+        ui_click(app, native, "switch-islands"),
+        &|m| matches!(
+            m,
+            SettingsMessage::Updates(Message::Islands(islands::Message::Enable))
+        )
+    ));
+    // The helper answered that this session can't. Say why, and sign out.
+    app.updates.islands.waiting = Some("This panel started before the update.");
+    native.text_bounds(app.settings_view(), "This panel started before the update.");
+    assert!(
+        native
+            .try_bounds(app.settings_view(), "switch-islands")
+            .is_none()
     );
     assert!(clicked(
         ui_click(app, native, "sign-out-islands"),
@@ -776,12 +798,16 @@ fn penumbra_setup_actions(app: &mut Settings, native: &mut crate::native_test::N
     );
 
     app.updates.islands.phase = islands::Phase::Disabling;
-    native.text_bounds(app.settings_view(), "Restoring the COSMIC panel for your next sign-in…");
-    app.updates.islands.phase = islands::Phase::DisableFailed(Failure::IslandsRefused("Could not undo."));
+    native.text_bounds(app.settings_view(), "Switching back to the COSMIC panel…");
+    app.updates.islands.phase =
+        islands::Phase::DisableFailed(Failure::IslandsRefused("Could not undo."));
     native.text_bounds(app.settings_view(), "Could not undo.");
     assert!(clicked(
         ui_click(app, native, "retry-islands"),
-        &|m| matches!(m, SettingsMessage::Updates(Message::Islands(islands::Message::Disable)))
+        &|m| matches!(
+            m,
+            SettingsMessage::Updates(Message::Islands(islands::Message::Disable))
+        )
     ));
     app.updates.islands.phase = islands::Phase::Idle;
 
@@ -1011,7 +1037,7 @@ fn islands_switch_works_both_ways_from_either_bar_and_activity() {
 
             app.desktop.islands.installation = package(CompatibilityStatus::LogoutRequired);
             assert_eq!(app.panel_host(), Host::SignIn);
-            visible(&app, &mut native, "sign-out-islands");
+            visible(&app, &mut native, "switch-islands");
             visible(&app, &mut native, "disable-islands");
             app.desktop.islands.installation = package(CompatibilityStatus::Disabled);
         }
@@ -1195,7 +1221,11 @@ fn native_updates_clicks_renders_failure_unknown_and_absence() {
             );
             if page == Page::Home {
                 let clicks = ui_click(&app, &mut native, "keep-standard-panel");
-                assert!(clicks.iter().any(|m| matches!(m, SettingsMessage::KeepStandardPanel)));
+                assert!(
+                    clicks
+                        .iter()
+                        .any(|m| matches!(m, SettingsMessage::KeepStandardPanel))
+                );
                 for message in clicks {
                     crate::settings::tests::send_settings(&mut app, message);
                 }
@@ -1214,7 +1244,7 @@ fn native_updates_clicks_renders_failure_unknown_and_absence() {
                 *enabled = true;
                 *status = Some(crate::desktop::islands::CompatibilityStatus::LogoutRequired);
             }
-            native.bounds(app.settings_view(), "sign-out-islands");
+            native.bounds(app.settings_view(), "switch-islands");
             native.bounds(app.settings_view(), "disable-islands");
             native.capture(
                 app.settings_view(),
@@ -1223,7 +1253,11 @@ fn native_updates_clicks_renders_failure_unknown_and_absence() {
             );
             app.desktop.islands.compatible = true;
             if page == Page::Home {
-                assert!(native.try_bounds(app.settings_view(), "islands-activation").is_none());
+                assert!(
+                    native
+                        .try_bounds(app.settings_view(), "islands-activation")
+                        .is_none()
+                );
             } else {
                 native.text_bounds(app.settings_view(), "Active");
             }
@@ -1610,7 +1644,7 @@ fn setup_finishes_with_verified_islands_activation() {
         *enabled = true;
         *status = Some(crate::desktop::islands::CompatibilityStatus::LogoutRequired);
     }
-    native.bounds(app.settings_view(), "sign-out-islands");
+    native.bounds(app.settings_view(), "switch-islands");
     native.bounds(app.settings_view(), "disable-islands");
     app.desktop.islands.compatible = true;
     native.text_bounds(app.settings_view(), "Active");
@@ -1627,5 +1661,5 @@ fn setup_finishes_with_verified_islands_activation() {
     assert!(app.wizard.is_none());
     assert_eq!(app.page, Page::Home);
     assert!(app.updates.islands.busy());
-    native.text_bounds(app.settings_view(), "Preparing");
+    native.text_bounds(app.settings_view(), "Switching");
 }

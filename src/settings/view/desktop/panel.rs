@@ -72,7 +72,13 @@ impl Settings {
                 return label("Islands split the bar into floating groups.", 12., MUTED);
             }
             (_, Host::Switching) => return label("Preparing the panel…", 12., MUTED),
-            (_, Host::SignIn) => return label("Sign out and back in to see Islands.", 12., MUTED),
+            (_, Host::SignIn) => {
+                return label(
+                    "Islands is ready. Switch to it above to see this.",
+                    12.,
+                    MUTED,
+                );
+            }
             (_, Host::Restoring) => {
                 return label("Your Islands layout will stay saved.", 12., MUTED);
             }

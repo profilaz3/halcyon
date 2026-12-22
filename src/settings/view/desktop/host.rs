@@ -14,11 +14,11 @@ pub(in crate::settings) enum Host {
     Running,
     /// Installation or package checks haven't finished.
     Checking,
-    /// The helper is preparing it for the next sign-in.
+    /// The helper is changing the panel.
     Switching,
-    /// One click away: switch at the next sign-in.
+    /// One click away.
     Switch,
-    /// Prepared; it starts after signing out and back in.
+    /// Prepared, but this session still runs the other panel.
     SignIn,
     /// The Islands process still serves this session, but COSMIC starts next.
     Restoring,
@@ -145,7 +145,7 @@ impl Settings {
                 status: Some(CompatibilityStatus::UpdateNeeded),
                 ..
             } => {
-                "The Islands panel doesn’t support this version of COSMIC yet. Update Halcyon, then sign out and back in."
+                "The Islands panel doesn’t support this version of COSMIC yet. Update Halcyon, then check again."
             }
             Installation::Installed { enabled: true, .. } => {
                 "The Islands panel didn’t start, so the COSMIC panel is in use."
@@ -165,15 +165,25 @@ impl Settings {
             .into()
     }
 
+    /// Whether the prepared Islands panel can start in this session, as far as
+    /// anyone knows before trying.
+    fn can_switch_panel(&self) -> bool {
+        self.panel_verified()
+            && !self.installation_busy
+            && self.updates.islands.waiting.is_none()
+            && islands::can_switch(&self.desktop.islands.installation)
+    }
+
     pub(in crate::settings) fn islands_panel_switch(&self) -> Element<'_, Message> {
         let host = self.panel_host();
         let (status, tint) = match &host {
             Host::Running => ("Active", READY),
             Host::Switch => ("Off", MUTED),
+            Host::SignIn if self.can_switch_panel() => ("Ready to switch", self.settings_accent()),
             Host::SignIn => ("On at next sign-in", self.settings_accent()),
             Host::Restoring => ("Off at next sign-in", self.settings_accent()),
             Host::Checking => ("Checking", MUTED),
-            Host::Switching => ("Preparing", MUTED),
+            Host::Switching => ("Switching", MUTED),
             Host::Unavailable(_) if self.opened_islands_setup() => {
                 if matches!(self.desktop.islands.installation, Installation::Absent) {
                     ("Not installed", WARN)
@@ -295,7 +305,7 @@ impl Settings {
         match host {
             Host::Running => {
                 let caption = label(
-                    "Turn off to use COSMIC at next sign-in. Your layout stays saved.",
+                    "Turn off to use COSMIC’s panel. Your layout stays saved.",
                     12.,
                     MUTED,
                 );
@@ -315,16 +325,16 @@ impl Settings {
             Host::Checking => label("Checking the Islands panel…", 12., MUTED),
             Host::Switching => label(
                 if self.updates.islands.phase == Phase::Disabling {
-                    "Restoring the COSMIC panel for your next sign-in…"
+                    "Switching back to the COSMIC panel…"
                 } else {
-                    "Getting the Islands panel ready…"
+                    "Switching to the Islands panel…"
                 },
                 12.,
                 MUTED,
             ),
             Host::Switch => {
                 let hint = if activity_page {
-                    "Optional. Sign out and back in to separate the panel into groups. Activity Island works on either panel."
+                    "Optional. Separates the panel into groups. Activity Island works on either panel."
                 } else if self.page.bar().is_some()
                     && self
                         .desktop
@@ -332,19 +342,15 @@ impl Settings {
                         .and_then(|d| d.islands().known().map(|s| !s.enabled))
                         == Some(true)
                 {
-                    "Choose Islands under Shape, then sign out and back in."
+                    "Turn it on, then choose Islands under Shape."
                 } else {
-                    "Sign out and back in to use floating groups and wallpaper blending."
+                    "Adds floating groups and wallpaper blending. The panel restarts; your windows stay open."
                 };
                 let mut buttons = vec![
                     (if self.wizard.is_some() {
-                        button::suggested("Finish and switch at next sign-in")
+                        button::suggested("Finish and turn on")
                     } else {
-                        button::standard(if activity_page {
-                            "Enable at next sign-in"
-                        } else {
-                            "Turn on"
-                        })
+                        button::standard("Turn on")
                     })
                     .id("enable-islands".into())
                     .on_press(update(Panel::Enable))
@@ -378,12 +384,18 @@ impl Settings {
                             .into(),
                     );
                 }
-                buttons.push(
+                let switch = !restoring && self.can_switch_panel();
+                buttons.push(if switch {
+                    button::standard("Switch now")
+                        .id("switch-islands".into())
+                        .on_press(update(Panel::Enable))
+                        .into()
+                } else {
                     button::standard("Sign out…")
                         .id("sign-out-islands".into())
                         .on_press(Message::SignOut)
-                        .into(),
-                );
+                        .into()
+                });
                 // The adjacent status already says which panel will start
                 // at sign-in. Keep both actions together at minimum width.
                 if self.compact_bar_choices() {
@@ -392,7 +404,11 @@ impl Settings {
                         .align_x(Alignment::End)
                         .into();
                 }
-                let hint = if restoring {
+                let hint = if switch {
+                    "Islands is ready. The panel restarts; your windows stay open."
+                } else if let Some(reason) = self.updates.islands.waiting {
+                    reason
+                } else if restoring {
                     "Islands is still running. COSMIC returns at your next sign-in."
                 } else {
                     "COSMIC is still running. Sign out and back in to start Islands."
@@ -427,7 +443,7 @@ impl Settings {
             }
             Host::Unavailable(_) if self.optional_islands_panel() => split(
                 label(
-                    "Optional layout. Requires signing out and back in. Activity Island works on the standard panel.",
+                    "Optional layout. Activity Island works on the standard panel.",
                     13.,
                     MUTED,
                 ),
