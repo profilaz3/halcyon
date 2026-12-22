@@ -3,8 +3,8 @@ use super::*;
 use cosmic::iced::{ContentFit, Gradient, Radians, gradient};
 
 pub(super) fn progress(step: Screen) -> Element<'static, Message> {
-    let index = step.index().min(4);
-    let bars = (0..4).map(|i| {
+    let index = step.index().min(Screen::COUNT);
+    let bars = (0..Screen::COUNT).map(|i| {
         container(cosmic::widget::space())
             .width(32.)
             .height(4.)

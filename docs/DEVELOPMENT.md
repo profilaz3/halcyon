@@ -17,9 +17,9 @@ Each widget has its own refresh interval in Settings. Defaults are three seconds
 
 ## Getting started
 
-Open **Halcyon** from the launcher or run `halcyon --settings` from a development build. First launch offers **Browse themes** and **Set up later**. The four steps cover the theme, dock and panel, widgets and a final review. The usage sharing switch takes effect immediately. Review the rest of the setup before you apply it. If you choose **Set up later**, Home keeps a reminder. **Hide reminder** removes it. You can always reopen guided setup from Widgets.
+Open **Halcyon** from the launcher or run `halcyon --settings` from a development build. First launch offers **Browse themes** and **Set up later**. The three steps cover the theme, widgets and review. Open **Dock and panel** from the widget picker or review. The usage sharing switch takes effect immediately. Review the rest of the setup before you apply it. If you choose **Set up later**, Home keeps a reminder. **Hide reminder** removes it. You can always reopen guided setup from Widgets.
 
-**Choose a theme** opens with **My desktop** and fourteen themes. Each has a wallpaper, colors, a widget finish and a suggested arrangement. Choose **Keep my layout** to preserve the existing arrangement or **Match cover** to start with the pictured widgets and bars. The following steps let you change either choice before applying. Older setups are below the themes. See [the original nine](screenshots/studio/README.md), [five more examples](screenshots/presets/README.md) and the [placement guide](DESKTOP-COMPOSITION.md).
+**Choose a theme** opens with **My desktop** and fourteen themes. Each has a wallpaper, colors, a widget finish and a suggested arrangement. Choose **Keep my layout** to preserve the existing arrangement or **Use full theme** to start with the pictured widgets and bars. You can edit either before applying. From a Home preview, **Choose widgets** carries the theme into setup. See [widget choices and sets](ONBOARDING-WIDGETS.md). Older setups are below the themes. See [the original nine](screenshots/studio/README.md), [five more examples](screenshots/presets/README.md) and the [placement guide](DESKTOP-COMPOSITION.md).
 
 To try one later, open **Looks** and pick a theme. **Keep my layout** is the default. **Match cover** previews the theme’s widgets and floating bars. Select **Widgets** and **Bar shapes** separately to use just one. Leaving **Panel** or **Dock** unchecked keeps that bar’s settings. **Apply with widgets** replaces the layout across saved displays. **Undo** restores the previous desktop.
 
@@ -29,7 +29,7 @@ On COSMIC 1.12, open **Looks** and select a desktop theme. Under **Colors and wa
 
 The same themes are available in the Edge menu and Time of day. When the widgets are running, try `halcyon --look "B Side"` to change the look and keep your widgets in place. The original `halcyon` ID still selects Everyday. Use `halcyon --look halcyon-wing` for the violet wing.
 
-During setup, pick **Halcyon** for the violet wing, lilac controls and dark glass from the GitHub artwork. On **Dock and panel**, **Keep mine** leaves your bar settings alone. **Match theme colors** starts with matching colors and opacity. You can refine bar settings there and choose widgets in step three. With Halcyon selected, **Your widgets → Halcyon layout** previews Music, System and Notes. Music appears when a player has a track loaded. Leave the switch off to keep your choices. For a full desktop setup the corresponding bar option is **Use look and edit**. **Auto-hide** reveals the dock at the edge. **Hide if covered** keeps it visible until a window covers it. A matching COSMIC color scheme may also affect apps and bars that follow system colors.
+During setup, pick **Halcyon** for the violet wing, lilac controls and dark glass from the GitHub artwork. On **Dock and panel**, **Keep mine** leaves your bar settings alone. **Match theme colors** starts with matching colors and opacity. Return to **Your widgets** to refine your selection. With Halcyon selected, **Theme widgets** previews Music, System monitor and Notes. Music appears when a player has a track loaded. Leave the switch off to keep your choices. For a full desktop setup the corresponding bar option is **Use look and edit**. **Auto-hide** reveals the dock at the edge. **Hide if covered** keeps it visible until a window covers it. A matching COSMIC color scheme may also affect apps and bars that follow system colors.
 
 Have two screens? On **Your widgets**, choose a **Preview display** to see what would appear there. To move the selected widgets, choose **Move selected widgets here**, then review the layout before applying it.
 
@@ -316,9 +316,10 @@ For setup changes, exercise the actual accessibility bus with
 The fixture needs Sway, COSMIC, bubblewrap, D-Bus, AT-SPI 2 with Python GI
 bindings and software Vulkan. It runs a private Wayland session and a fresh
 setup draft at 1024 × 700 and 1280 × 800. It checks focus after a refresh,
-scrolling to the last widget, the space warning, Compare and three cycles
-of closing and resuming an unapplied draft. For changes to screen reader
-speech, also listen with Orca.
+the optional bar editor, applying and undoing a widget set, scrolling a
+focused tile into view, the space warning, Compare and three cycles of
+closing and resuming an unapplied draft. For changes to screen reader speech,
+also listen with Orca.
 
 Additional acceptance is documented in [compatibility](COMPATIBILITY.md),
 [APT operations](APT-OPERATIONS.md), [usage reporting](../scripts/usage/README.md)

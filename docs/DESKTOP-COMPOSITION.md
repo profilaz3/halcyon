@@ -40,7 +40,7 @@ Scheduled changes use the original theme and keep the existing arrangement. An e
 
 ### First-run layout choice
 
-First-run setup previously offered widget arrangements separately from bar styling. A saved widget choice alone cannot establish consent to change a panel. The optional `keep_before_cover` field in the setup draft remembers the prior bar choice when **Match cover** is selected. Keeping it separate from the widget selection lets people change either part on the next steps. **Keep my layout** restores the previous bar choice. Existing drafts without the field keep their original behavior.
+First-run setup previously offered widget arrangements separately from bar styling. A saved widget choice alone cannot establish consent to change a panel. The optional `keep_before_cover` field in the setup draft remembers the prior bar choice when **Use full theme** is selected. **Theme widgets** changes the widget arrangement independently. Editing that arrangement [keeps its remaining widget positions](adr/0040-editable-setup-layouts.md). **Keep my layout** restores the previous bar choice. Existing drafts without the field keep their original behavior.
 
 ## Fitting the work area
 

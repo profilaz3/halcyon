@@ -40,6 +40,93 @@ fn home_click_at(app: &mut Settings, native: &mut crate::native_test::Native, at
 }
 
 #[test]
+fn home_preview_continues_to_widgets_and_protects_saved_setup() {
+    if desktop_test_child(
+        "home_preview_continues_to_widgets_and_protects_saved_setup",
+        DesktopEnv {
+            app_config: true,
+            fixture: true,
+            ..Default::default()
+        },
+    ) {
+        return;
+    }
+    let store = crate::desktop::DesktopStore::from_env().unwrap();
+    install_starter_pictures(&crate::desktop::wallpaper::bundled_dir(&store));
+    Config::save_changes(serde_json::json!({
+        "onboarded": true, "enabled_widgets": ["clock"], "glance": {"enabled": false}
+    }))
+    .unwrap();
+    let (mut app, initial) = Settings::init(Core::default(), Page::Home);
+    settle_settings(&mut app, initial);
+    let before = wizard::widgets::raw().unwrap();
+    let mut native = crate::native_test::Native::new(Size::new(820., 552.));
+    send_settings(&mut app, Message::Resized(HOME_SIZES[0]));
+    send_settings(
+        &mut app,
+        Message::HomeEdit(home_edit::Input::Theme("sunwake")),
+    );
+    send_settings(
+        &mut app,
+        Message::HomeEdit(home_edit::Input::ChooseWidgets("folio")),
+    );
+    assert!(
+        app.wizard.is_none(),
+        "ignore a click from a different preview"
+    );
+    for size in HOME_SIZES {
+        native.size = Size::new(size.width, size.height - 48.);
+        send_settings(&mut app, Message::Resized(size));
+        for key in [
+            "home-choose-widgets",
+            "home-review",
+            "home-compare",
+            "home-cancel",
+        ] {
+            let b = native.bounds(app.settings_view(), key);
+            assert!(
+                b.y >= 0. && b.y + b.height <= native.size.height,
+                "{key} {b:?}"
+            );
+        }
+        native.capture(
+            app.settings_view(),
+            &cosmic::Theme::dark(),
+            &format!("home-setup-{}", size.width),
+        );
+    }
+    native_click(&mut app, &mut native, "home-choose-widgets");
+    let setup = app.wizard.as_ref().unwrap();
+    assert_eq!(setup.look, Some("sunwake"));
+    assert_eq!(setup.step, wizard::Step::Widgets);
+    assert!(setup.keep_bars && !setup.widgets.signature);
+    assert_eq!(setup.widgets.active(), [Widget::Clock]);
+    assert_eq!(before, wizard::widgets::raw().unwrap());
+    let setup_click = |app: &mut Settings, native: &mut crate::native_test::Native, key| {
+        let point = native.bounds(app.settings_view(), key).center();
+        assert!(cosmic::iced::Rectangle::with_size(native.size).contains(point));
+        home_click_at(app, native, point);
+    };
+    setup_click(&mut app, &mut native, "wizard-back");
+    assert_eq!(app.wizard.as_ref().unwrap().step, wizard::Step::Look);
+    setup_click(&mut app, &mut native, "wizard-layout-match");
+    setup_click(&mut app, &mut native, "wizard-next");
+    setup_click(&mut app, &mut native, "wizard-leave-ask");
+    setup_click(&mut app, &mut native, "wizard-keep");
+    assert!(app.setup_kept && app.wizard.is_none());
+    send_settings(
+        &mut app,
+        Message::HomeEdit(home_edit::Input::Theme("folio")),
+    );
+    native.text_bounds(app.settings_view(), "Resume setup");
+    native_click(&mut app, &mut native, "home-choose-widgets");
+    let saved = app.wizard.as_ref().unwrap();
+    assert_eq!(saved.step, wizard::Step::Widgets);
+    assert_eq!(saved.look, Some("sunwake"));
+    assert!(saved.widgets.signature && saved.uses_cover_bars());
+}
+
+#[test]
 fn search_previews_the_named_look_and_back_restores_the_previous_choice() {
     if desktop_test_child(
         "search_previews_the_named_look_and_back_restores_the_previous_choice",

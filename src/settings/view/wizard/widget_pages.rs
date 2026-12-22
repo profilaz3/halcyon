@@ -3,36 +3,140 @@ use crate::drawer::Widget;
 use cosmic::iced::widget::{pin, stack};
 use cosmic::widget::{dropdown, responsive};
 
-/// The Weather city row, its title in line with the widget titles above
-/// and its field on the line below, at the title's indent, so neither the
-/// title nor the field is squeezed in a narrow window.
-fn split_row<'a>(
-    title: &'static str,
-    description: &'static str,
-    control: Element<'a, Message>,
-) -> Element<'a, Message> {
-    column::with_children(vec![
-        row::with_children(vec![
-            icon::from_name("mark-location-symbolic").size(16).into(),
-            container(detail(title, description))
-                .width(Length::Fill)
-                .into(),
-        ])
-        .spacing(12)
-        .align_y(Alignment::Center)
-        .into(),
-        container(control)
-            .padding([0, 0, 0, 28])
-            .max_width(360.)
-            .into(),
-    ])
-    .spacing(8)
-    .into()
+use crate::settings::view::library::description;
+use crate::settings::wizard::widgets::Set;
+
+/// The standard text button uses its visible label for accessibility, even
+/// with a name override. Keep the action's object in the spoken name.
+fn widget_action<'a>(label: &'static str, name: &'static str) -> button::Button<'a, Message> {
+    button::custom(text::body(label).size(14.))
+        .name(name)
+        .class(cosmic::theme::Button::Text)
+        .padding([7, 12])
 }
 
-use crate::settings::view::library::description;
+/// One hit target per widget. The same tile works for a blank desktop,
+/// a matched theme and a personalized arrangement.
+fn widget_tile<'a>(wizard: &Wizard, widget: Widget, daily: bool) -> Element<'a, Message> {
+    let on = wizard.widgets.selected(widget);
+    let icon = icon::from_name(widget.icon())
+        .size(if daily { 20 } else { 17 })
+        .icon();
+    let title = words(widget.title(), 13., INK);
+    let body: Element<'a, Message> = if daily {
+        let mark = container(choices::picked(on))
+            .width(Length::Fill)
+            .align_x(Alignment::End);
+        let symbol = container(icon).center_x(Length::Fill);
+        column::with_children(vec![
+            stack(vec![symbol.into(), mark.into()])
+                .width(Length::Fill)
+                .into(),
+            title,
+        ])
+        .spacing(4)
+        .align_x(Alignment::Center)
+        .into()
+    } else {
+        row::with_children(vec![
+            icon.into(),
+            container(title).width(Length::Fill).into(),
+            choices::picked(on),
+        ])
+        .spacing(6)
+        .align_y(Alignment::Center)
+        .into()
+    };
+    button::custom(body)
+        .width(Length::Fill)
+        .padding([10, 9])
+        .class(tactile_button(move |theme, focused| {
+            let component = &theme.current_container().component;
+            let accent: Color = theme.cosmic().accent.base.into();
+            cosmic::widget::button::Style {
+                background: Some(if on {
+                    surfaces::selected(theme)
+                } else {
+                    Background::Color(component.base.into())
+                }),
+                border_color: if on { accent } else { component.divider.into() },
+                border_width: if on || theme.theme_type.is_high_contrast() {
+                    1.
+                } else {
+                    0.
+                },
+                border_radius: theme.cosmic().corner_radii.radius_s.into(),
+                outline_width: if focused { 2. } else { 0. },
+                outline_color: accent,
+                ..Default::default()
+            }
+        }))
+        .id(format!("wizard-widget-{}", widget.key()).into())
+        .name(format!(
+            "{} {}",
+            if on { "Remove" } else { "Add" },
+            widget.title()
+        ))
+        .description(description(widget))
+        .selected(on)
+        .on_press(go(Step::Widget(widget)))
+        .into()
+}
+
+fn widget_group<'a>(
+    wizard: &Wizard,
+    label: &'static str,
+    widgets: &[Widget],
+) -> Element<'a, Message> {
+    let mut rows = vec![heading(label, 14.)];
+    for pair in widgets.chunks(2) {
+        let mut tiles: Vec<_> = pair
+            .iter()
+            .map(|&w| widget_tile(wizard, w, false))
+            .collect();
+        if tiles.len() == 1 {
+            tiles.push(cosmic::widget::space().width(Length::Fill).into());
+        }
+        rows.push(row::with_children(tiles).spacing(8).into());
+    }
+    column::with_children(rows).spacing(8).into()
+}
 
 impl Settings {
+    fn wizard_widget_sets<'a>(&self, wizard: &Wizard) -> Element<'a, Message> {
+        let mut buttons = vec![words("Widget sets", 13., SOFT)];
+        for set in Set::ALL {
+            let selected = wizard.widgets.matches_set(set);
+            let title = set.title();
+            let description = if set == Set::Today {
+                "Clock, weather and calendar in one card".into()
+            } else {
+                set.widgets().map(Widget::title).join(" · ")
+            };
+            let action = button::custom(words(title, 13., INK))
+                .id(format!("wizard-set-{}", title.to_ascii_lowercase()).into())
+                .name(format!("Use the {title} widget set"))
+                .description(description.clone())
+                .selected(selected)
+                .class(if selected {
+                    nav_style(true, self.settings_accent())
+                } else {
+                    cosmic::theme::Button::Standard
+                })
+                .padding([6, 10])
+                .on_press(go(Step::WidgetSet(set)));
+            buttons.push(tip::tip(action, &description));
+        }
+        container(
+            row::with_children(buttons)
+                .align_y(Alignment::Center)
+                .spacing(8)
+                .wrap(),
+        )
+        .center_x(Length::Fill)
+        .into()
+    }
+
     /// Personalize the forecast without leaving a matched theme layout.
     fn wizard_city_fields<'a>(&'a self, wizard: &'a Wizard) -> Vec<Element<'a, Message>> {
         let chosen = wizard.city.as_ref().or(self.config.location.as_ref());
@@ -48,26 +152,27 @@ impl Settings {
                     .into(),
             )];
         }
-        let mut fields = vec![split_row(
-            "Weather city",
-            "Used for your forecast",
-            container(
-                text_input("City name", &self.city_search.query)
+        let mut fields = vec![
+            row::with_children(vec![
+                words("Weather city", 13., INK),
+                text_input("City name (optional)", &self.city_search.query)
                     .id(cosmic::widget::Id::new("wizard-city"))
+                    .width(Length::Fill)
                     .on_input(Message::CityInput)
-                    .on_submit(|_| Message::SearchCity),
-            )
-            .width(Length::Fill)
+                    .on_submit(|_| Message::SearchCity)
+                    .into(),
+            ])
+            .spacing(10)
+            .align_y(Alignment::Center)
             .into(),
-        )];
+        ];
         fields.extend(self.wizard_city_results());
         if let Some(city) = chosen {
             fields.push(group_row(
                 "Current choice",
                 city.name.clone(),
-                button::text("Cancel")
+                widget_action("Cancel", "Cancel city change")
                     .id("wizard-cancel-city".into())
-                    .name("Cancel city change")
                     .on_press(Message::EditCity(false))
                     .into(),
             ));
@@ -79,77 +184,36 @@ impl Settings {
         &'a self,
         wizard: &'a Wizard,
         arrange: bool,
+        plan: Plan,
     ) -> Element<'a, Message> {
-        let plan = wizard.widget_plan(&self.config);
         let compact = self.wizard_inner_width() < 900.;
-        let available = (self.window.height - 330.).clamp(200., 400.);
-        let mut controls = Vec::new();
-        let matching = wizard.widgets.signature;
-        if (!arrange || matching)
-            && wizard.offers_signature_layout()
-            && let Some(layout) = wizard.arrangement()
-            && let Some(preset) = wizard.look.and_then(crate::desktop::profiles::preset)
-        {
-            let summary = match (matching, wizard.layout_includes_islands()) {
-                (true, true) => "Centers the panel Islands and replaces your widget layout.".into(),
-                (true, false) => "Replaces your widget layout when you apply setup.".into(),
-                (false, true) => format!(
-                    "Replace your layout with {} and center the panel Islands.",
-                    layout.names(" and ")
-                ),
-                (false, false) => format!("Replace your layout with {}.", layout.names(" and ")),
-            };
-            controls.push(group(
-                None,
-                vec![
-                    row::with_children(vec![
-                        container(detail_state(
-                            format!("{} layout", preset.profile.name),
-                            summary,
-                        ))
-                        .width(Length::Fill)
-                        .into(),
-                        container(
-                            toggler(matching)
-                                .name(format!("{} layout", preset.profile.name))
-                                .on_toggle(|on| go(Step::SignatureLayout(on))),
-                        )
-                        .id(cosmic::widget::Id::new("wizard-signature-layout"))
-                        .into(),
-                    ])
-                    .spacing(12)
-                    .align_y(Alignment::Center)
+        let mut controls = vec![
+            row::with_children(vec![
+                container(self.wizard_widget_tabs(wizard.step))
+                    .width(Length::Fill)
                     .into(),
-                ],
-            ));
-        }
-        if !matching {
-            controls.push(self.wizard_widget_tabs(wizard.step));
-        }
-        if matching {
-            controls.push(group(
-                Some("Included widgets"),
-                wizard
-                    .widgets
-                    .active()
-                    .into_iter()
-                    .map(|widget| {
-                        row::with_children(vec![
-                            icon::from_name(widget.icon()).size(18).into(),
-                            container(detail(widget.title(), description(widget)))
-                                .width(Length::Fill)
-                                .into(),
-                        ])
-                        .spacing(12)
-                        .align_y(Alignment::Center)
-                        .into()
-                    })
-                    .collect(),
-            ));
-            if wizard.shows_city_search() {
-                controls.push(group(None, self.wizard_city_fields(wizard)));
-            }
-        } else if arrange {
+                widget_action("Undo", "Undo widget change")
+                    .id("wizard-widget-undo".into())
+                    .on_press_maybe(
+                        wizard
+                            .widgets
+                            .can_undo()
+                            .then_some(go(Step::UndoWidgetChange)),
+                    )
+                    .into(),
+                widget_action("Clear", "Clear all widgets")
+                    .id("wizard-widget-clear".into())
+                    .on_press_maybe(
+                        (!plan.visible.is_empty() || !plan.elsewhere.is_empty())
+                            .then_some(go(Step::ClearWidgets)),
+                    )
+                    .into(),
+            ])
+            .align_y(Alignment::Center)
+            .spacing(4)
+            .into(),
+        ];
+        if arrange {
             let mut list = Vec::new();
             for (index, widget) in plan.visible.iter().copied().enumerate() {
                 let key = widget.key();
@@ -267,7 +331,6 @@ impl Settings {
                     SOFT,
                 ));
             }
-            let _ = available;
             controls.push(
                 container(group(None, list))
                     .id(cosmic::widget::Id::new("wizard-widget-list"))
@@ -280,7 +343,10 @@ impl Settings {
                             .width(Length::Fill)
                             .into(),
                         button::text("Reset order")
-                            .on_press(go(Step::SetupWidgetOrder))
+                            .id("wizard-reset-order".into())
+                            .on_press_maybe(
+                                (!wizard.widgets.signature).then_some(go(Step::SetupWidgetOrder)),
+                            )
                             .into(),
                     ])
                     .align_y(Alignment::Center)
@@ -288,84 +354,118 @@ impl Settings {
                 );
             }
         } else {
-            // The same rows as Settings: icon, name and a switch.
-            let pick = |widget: Widget| -> Element<'a, Message> {
-                let on = wizard.widgets.selected(widget);
+            use Widget::*;
+            controls.push(
+                row::with_children(
+                    [Clock, Weather, Calendar]
+                        .into_iter()
+                        .map(|w| widget_tile(wizard, w, true)),
+                )
+                .spacing(8)
+                .into(),
+            );
+            controls.push(
                 row::with_children(vec![
-                    icon::from_name(widget.icon()).size(16).into(),
-                    container(detail(widget.title(), description(widget)))
+                    container(words("Combine into a Daily overview", 13., INK))
                         .width(Length::Fill)
                         .into(),
                     container(
-                        toggler(on)
-                            .name(widget.title())
-                            .on_toggle(move |_| go(Step::Widget(widget))),
-                    )
-                    .id(cosmic::widget::Id::new(format!(
-                        "wizard-widget-{}",
-                        widget.key()
-                    )))
-                    .into(),
-                ])
-                .spacing(12)
-                .align_y(Alignment::Center)
-                .into()
-            };
-            let mut main = vec![pick(Widget::Clock), pick(Widget::Weather)];
-            // The city sits under Weather, only while it matters.
-            if wizard.shows_city_search() {
-                main.extend(self.wizard_city_fields(wizard));
-            }
-            main.push(pick(Widget::Calendar));
-            main.push(
-                row::with_children(vec![
-                    icon::from_name(Widget::Glance.icon()).size(16).into(),
-                    container(detail(
-                        "Combine into a Daily overview card",
-                        "Clock, weather and calendar together in one card",
-                    ))
-                    .width(Length::Fill)
-                    .into(),
-                    container(
-                        toggler(wizard.widgets.grouped)
-                            .name("Combine into a Daily overview card")
+                        toggler(wizard.widgets.grouped())
+                            .name("Combine clock, weather and calendar")
                             .on_toggle(|on| go(Step::GroupWidgets(on))),
                     )
-                    .id(cosmic::widget::Id::new("wizard-widget-group"))
+                    .id("wizard-widget-group")
                     .into(),
                 ])
-                .spacing(12)
                 .align_y(Alignment::Center)
+                .spacing(8)
                 .into(),
             );
-            // Named as on the Widgets page.
-            controls.push(group(Some("Daily"), main));
-            controls.push(group(
-                Some("More widgets"),
-                Widget::MORE.into_iter().map(pick).collect(),
-            ));
+            if wizard.shows_city_search() {
+                controls.push(group(None, self.wizard_city_fields(wizard)));
+            }
+            controls.extend([
+                widget_group(
+                    wizard,
+                    "Essentials",
+                    &[Music, Devbox, Notes, QuickLaunch, Scratchpad, Briefing],
+                ),
+                widget_group(
+                    wizard,
+                    "Productivity",
+                    &[Focus, Countdown, Habits, Clipboard, Folder, Messages],
+                ),
+                widget_group(wizard, "System", &[Devices, Storage, Mixer, Network]),
+                widget_group(
+                    wizard,
+                    "Projects and data",
+                    &[Github, Projects, Tiles, Markets],
+                ),
+            ]);
         }
-        if !matching && !arrange && wizard.widgets.customized && wizard.look.is_some() {
-            controls.push(
-                button::text("Use setup widgets")
-                    .on_press(go(Step::UseSetupWidgets))
-                    .into(),
-            );
-        }
-        let mut preview = vec![
-            self.wizard_widget_preview(
-                wizard,
-                if compact {
-                    self.wizard_preview_height().min(228.)
-                } else {
-                    self.wizard_preview_height()
-                },
-            ),
-            container(words(CAPTION, 12., SOFT))
-                .width(Length::Fill)
-                .center_x(Length::Fill)
+
+        let count = plan.visible.len() + plan.elsewhere.len();
+        let selection = match count {
+            0 => "No widgets".to_owned(),
+            1 => "1 widget".to_owned(),
+            _ => format!("{count} widgets"),
+        };
+        let preset = wizard
+            .look
+            .and_then(|id| self.profiles.presets().iter().find(|p| p.id == id));
+        let name = preset.map_or("My desktop", |p| p.profile.name.as_str());
+        let height = self.wizard_preview_height(plan.snapshot.screen);
+        let mut caption = vec![
+            container(words(format!("{name} · {selection}"), 13., SOFT))
+                .padding([3, 0])
+                .id("wizard-widget-count")
                 .into(),
         ];
+        if wizard.widgets.customized && !wizard.widgets.signature {
+            caption.push(tip::tip(
+                widget_action("Reset", "Reset to starting widgets")
+                    .id("wizard-restore-widgets".into())
+                    .padding([3, 8])
+                    .on_press(go(Step::UseSetupWidgets)),
+                "Restore starting widgets",
+            ));
+        }
+        let mut preview = vec![
+            container(
+                row::with_children(caption)
+                    .align_y(Alignment::Center)
+                    .spacing(6),
+            )
+            .center_x(Length::Fill)
+            .into(),
+        ];
+        if wizard.offers_signature_layout()
+            && let Some(layout) = wizard.arrangement()
+        {
+            preview.push(group(
+                None,
+                vec![
+                    row::with_children(vec![
+                        container(detail_state("Theme widgets", layout.names(" and ")))
+                            .width(Length::Fill)
+                            .into(),
+                        container(
+                            toggler(wizard.widgets.signature)
+                                .name(format!("Use the {name} widget layout"))
+                                .on_toggle(|on| go(Step::SignatureLayout(on))),
+                        )
+                        .id("wizard-signature-layout")
+                        .into(),
+                    ])
+                    .align_y(Alignment::Center)
+                    .spacing(10)
+                    .into(),
+                ],
+            ));
+        }
+        if !arrange {
+            preview.push(self.wizard_widget_sets(wizard));
+        }
         if self.displays.outputs().len() > 1 || !plan.elsewhere.is_empty() {
             preview.push(words("Preview display", 12., INK));
             let choices = self.displays.choices(wizard.widgets.display.as_deref());
@@ -397,8 +497,16 @@ impl Settings {
                 );
             }
         }
+        preview.insert(
+            0,
+            self.wizard_planned_preview(
+                wizard,
+                plan,
+                if compact { height.min(228.) } else { height },
+            ),
+        );
         super::super::adaptive::columns(
-            container(column::with_children(preview).spacing(10))
+            container(column::with_children(preview).spacing(8))
                 .width(Length::Fill)
                 .into(),
             container(column::with_children(controls).spacing(12))
@@ -413,12 +521,24 @@ impl Settings {
         wizard: &Wizard,
         height: f32,
     ) -> Element<'a, Message> {
-        let mut config = self.wizard_preview_config(wizard);
-        if wizard.show_edge_handle && crate::settings::wizard::new_edge_menu(&self.config) {
-            config.edge_menu.handle = true;
-            config.edge_menu.length = crate::config::edge_menu::NEW_INSTALL_LENGTH;
+        self.wizard_planned_preview(wizard, wizard.widget_plan(&self.config), height)
+    }
+
+    pub(super) fn wizard_planned_preview<'a>(
+        &'a self,
+        wizard: &Wizard,
+        mut plan: Plan,
+        height: f32,
+    ) -> Element<'a, Message> {
+        // Theme styling affects the samples only. Preserve the placement and
+        // visibility used to validate the draft, including per-display overrides.
+        if wizard.look.is_some() {
+            plan.config = wizard.widgets.config(&self.wizard_preview_config(wizard));
         }
-        let mut plan = wizard.widget_plan(&config);
+        if wizard.show_edge_handle && crate::settings::wizard::new_edge_menu(&self.config) {
+            plan.config.edge_menu.handle = true;
+            plan.config.edge_menu.length = crate::config::edge_menu::NEW_INSTALL_LENGTH;
+        }
         super::super::inspect::on_display(&mut plan.snapshot, &plan.config);
         let wallpaper = self.wizard_wallpaper(wizard);
         let expanded = self.inspection_active();

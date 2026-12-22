@@ -482,6 +482,7 @@ fn home_and_setup_use_the_pages_words() {
         wizard::Message::Start,
         wizard::Message::Look("calm"),
         wizard::Message::Next,
+        wizard::Message::Show(wizard::Step::Bars),
     ] {
         send_settings(&mut app, Message::Wizard(step));
     }
@@ -505,6 +506,9 @@ fn home_and_setup_use_the_pages_words() {
     send_settings(&mut app, Message::Wizard(wizard::Message::Next));
     assert_eq!(app.wizard.as_ref().unwrap().step, wizard::Step::Widgets);
     let text = native.all_text(app.settings_view());
-    assert!(text.iter().any(|t| t == "Daily"), "{text:?}");
+    assert!(
+        text.iter().any(|t| t == "Combine into a Daily overview"),
+        "{text:?}"
+    );
     assert!(!text.iter().any(|t| t == "Everyday"), "{text:?}");
 }

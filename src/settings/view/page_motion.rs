@@ -1,6 +1,7 @@
 //! A navigation change keeps one live, interactive page. Never cache old
 //! pixels or retain the previous page's controls, focus or accessibility tree.
 use super::{Message, Page, Settings};
+use crate::settings::wizard::Step;
 use crate::transition::easing::{Curve, Segment};
 use cosmic::iced::advanced::Renderer as _;
 use cosmic::iced::advanced::widget::{Operation, Tree, tree};
@@ -16,6 +17,7 @@ struct Route {
     page: Page,
     depth: usize,
     searching: bool,
+    setup: Option<Step>,
 }
 #[derive(Clone, Copy, Debug)]
 struct Motion {
@@ -59,7 +61,9 @@ impl Motion {
             self.origin = None;
             return;
         }
-        if (previous.page, previous.searching) == (next.page, next.searching) {
+        if (previous.page, previous.searching, previous.setup)
+            == (next.page, next.searching, next.setup)
+        {
             return;
         }
         self.advance(now);
@@ -77,7 +81,9 @@ impl Motion {
             self.shown = 1.;
             let back = next.depth < previous.depth || previous.searching;
             self.center = (opening || closing).then_some(self.origin).flatten();
-            (self.scale, self.offset) = if opening {
+            (self.scale, self.offset) = if next.setup.is_some() {
+                (0., Vector::new(if back { -8. } else { 8. }, 0.))
+            } else if opening {
                 (-0.054, Vector::ZERO)
             } else if closing {
                 (0.032, Vector::ZERO)
@@ -129,6 +135,28 @@ impl Settings {
                 page: self.page,
                 depth: self.history.len(),
                 searching,
+                setup: None,
+            },
+            animate: self.config.settings_animations
+                && self.system_animations
+                && !self.system_reduce_motion,
+        })
+    }
+
+    /// Keep navigation and the primary action stationary. A change to a
+    /// widget, its preview or the window size stays within the same step.
+    pub(super) fn moving_setup<'a>(
+        &self,
+        child: Element<'a, Message>,
+        step: Step,
+    ) -> Element<'a, Message> {
+        Element::new(PageContent {
+            child,
+            route: Route {
+                page: self.page,
+                depth: step.index() * 2 + usize::from(matches!(step, Step::Bars | Step::Arrange)),
+                searching: false,
+                setup: Some(step),
             },
             animate: self.config.settings_animations
                 && self.system_animations
@@ -169,10 +197,15 @@ impl Widget<Message, Theme, Renderer> for PageContent<'_> {
         vec![Tree::new(&self.child)]
     }
     fn diff(&mut self, tree: &mut Tree) {
-        tree.state
-            .downcast_mut::<Motion>()
-            .change(self.route, self.animate, Instant::now());
-        tree.children[0].diff(&mut self.child);
+        let motion = tree.state.downcast_mut::<Motion>();
+        let changed_step = motion.route.setup != self.route.setup;
+        motion.change(self.route, self.animate, Instant::now());
+        if changed_step {
+            // A long widget list must not leave Review scrolled halfway down.
+            tree.children[0] = Tree::new(&self.child);
+        } else {
+            tree.children[0].diff(&mut self.child);
+        }
     }
     fn size(&self) -> Size<Length> {
         self.child.as_widget().size()
@@ -338,7 +371,34 @@ mod tests {
             page,
             depth,
             searching: false,
+            setup: None,
         }
+    }
+
+    #[test]
+    fn setup_moves_between_steps_only_and_stops_for_reduced_motion() {
+        let setup = |step: Step| Route {
+            setup: Some(step),
+            ..route(Page::Overview, step.index())
+        };
+        let now = Instant::now();
+        let mut m = Motion::new(setup(Step::Look));
+        m.change(setup(Step::Widgets), true, now);
+        assert!(m.offset.x > 0. && m.scale == 0.);
+        let mut last = 1.;
+        for ms in [18, 50, 90, 120, 160] {
+            let t = now + Duration::from_millis(ms);
+            m.change(setup(Step::Widgets), true, t);
+            m.advance(t);
+            assert!((0.0..last).contains(&m.shown));
+            last = m.shown;
+        }
+        assert!(m.fade.is_none());
+        let later = now + Duration::from_millis(200);
+        m.change(setup(Step::Look), true, later);
+        assert!(m.offset.x < 0.);
+        m.change(setup(Step::Look), false, later);
+        assert!(m.fade.is_none() && m.shown == 0.);
     }
 
     #[test]

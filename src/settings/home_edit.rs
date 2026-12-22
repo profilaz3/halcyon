@@ -1,5 +1,5 @@
 //! Pointer edits in Home's scaled desktop. Only a drop creates a layout action.
-//! Starter themes are disposable visual projections until Review opens Looks.
+//! A theme preview can open Looks or continue into guided setup.
 use super::{Message, Page, Settings, placement, view::profiles};
 use crate::{config::Config, desktop::panels::PanelDraft, drawer::Widget};
 use cosmic::app::Task;
@@ -15,6 +15,7 @@ pub enum Input {
     Release(Option<Point>),
     Cancel,
     Theme(&'static str),
+    ChooseWidgets(&'static str),
     Hold(bool),
     Close,
 }
@@ -271,6 +272,23 @@ impl Settings {
                         y: Some(0.),
                     },
                 );
+            }
+            Input::ChooseWidgets(id) => {
+                // Ignore a delayed click from an older preview. A saved setup
+                // takes priority, including one created in another window.
+                if self.wizard.is_some() || self.home_edit.shown().map(|look| look.id) != Some(id) {
+                    return Task::none();
+                }
+                let pending = self.setup_kept
+                    || crate::desktop::DesktopStore::from_env()
+                        .is_ok_and(|store| super::wizard::Wizard::pending(&store));
+                self.preview_home_look(None);
+                let open = self.handle(Message::OpenWizard);
+                if pending {
+                    return open;
+                }
+                let choose = self.update_wizard(super::wizard::Message::StartWithTheme(id));
+                return Task::batch([open, choose]);
             }
             Input::Hold(on) => self.home_edit.comparing = on && self.home_edit.look.is_some(),
             Input::Close => self.preview_home_look(None),

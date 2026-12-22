@@ -426,7 +426,7 @@ impl Settings {
                 (
                     look.name.as_str(),
                     format!(
-                        "Preview only · Choose the {} layout in Review.",
+                        "Preview only · Suggested widgets include {}.",
                         layout.names(" & ")
                     ),
                 )
@@ -501,7 +501,7 @@ impl Settings {
         };
         let mut preview = column::with_children(vec![picture.into()]).spacing(8);
         if let Some(look) = candidate {
-            preview = preview.push(self.home_compare(look.id));
+            preview = preview.push(self.home_compare(look.id, column_width));
         }
         let mut parts = vec![header];
         // Keep an offered or unfinished setup reachable after a reinstall. Routine
@@ -1301,16 +1301,40 @@ impl Settings {
         .into()
     }
 
-    fn home_compare(&self, id: &'static str) -> Element<'_, Message> {
+    fn home_compare(&self, id: &'static str, width: f32) -> Element<'_, Message> {
+        let compact = width < 520.;
         let before = self.home_edit.comparing;
         let compare = hold_compare(before, "home-compare", "home-compare-target", |on| {
             Message::HomeEdit(Input::Hold(on))
         });
         let controls = row::with_children(vec![
-            button::text("Cancel").id("home-cancel".into()).on_press(Message::HomeEdit(Input::Close)).into(),
+            button::text("Cancel")
+                .padding([6, 8])
+                .id("home-cancel".into())
+                .on_press(Message::HomeEdit(Input::Close))
+                .into(),
             compare,
-            button::suggested("Review changes").id("home-review".into()).on_press(Message::TryPreset(id)).into(),
-        ]).spacing(8).align_y(Alignment::Center).wrap().vertical_spacing(6);
+            button::standard(if self.setup_kept {
+                "Resume setup"
+            } else {
+                "Choose widgets"
+            })
+            .padding([6, 10])
+            .id("home-choose-widgets".into())
+            .on_press_maybe(
+                (!before && !self.native_busy)
+                    .then_some(Message::HomeEdit(Input::ChooseWidgets(id))),
+            )
+            .into(),
+            button::suggested(if compact { "Review" } else { "Review changes" })
+                .id("home-review".into())
+                .on_press(Message::TryPreset(id))
+                .into(),
+        ])
+        .spacing(if compact { 5 } else { 8 })
+        .align_y(Alignment::Center)
+        .wrap()
+        .vertical_spacing(6);
         container(controls).center_x(Length::Fill).into()
     }
 

@@ -6,6 +6,7 @@ mod widget_pages;
 use crate::desktop::panels::{AutoHide, PanelDraft, PanelKind};
 use crate::desktop::profiles::Preset;
 use crate::settings::wizard::service::Change;
+use crate::settings::wizard::widgets::Plan;
 use crate::settings::wizard::{Bars, Message as Step, Shape, Step as Screen, Wizard};
 use cosmic::widget::image::Handle;
 
@@ -285,15 +286,13 @@ impl Settings {
 
     /// Keep the preview at the display aspect ratio as the sheet grows.
     /// The inspector shares its widths with the Scene layout.
-    fn wizard_preview_height(&self) -> f32 {
+    fn wizard_preview_height(&self, screen: [f32; 2]) -> f32 {
         let inner = self.wizard_inner_width();
-        let left = inner - (inner * 0.40).clamp(340., 420.) - 16.;
-        let screen = self
-            .wizard
-            .as_ref()
-            .map_or(self.placement.preview_snapshot().screen, |w| {
-                w.widget_plan(&self.config).snapshot.screen
-            });
+        let left = if inner < 300. + 340. + 16. {
+            inner
+        } else {
+            inner - (inner * 0.40).clamp(340., 420.) - 16.
+        };
         (left * screen[1] / screen[0].max(1.))
             .min((self.window.height - 300.).clamp(150., 420.))
             .floor()
@@ -376,19 +375,24 @@ impl Settings {
                 || !crate::drawer::Widget::ALL
                     .into_iter()
                     .any(|w| self.config.widget_visible(w)));
-        let placement_error = matches!(step, Screen::Widgets | Screen::Arrange | Screen::Ready)
-            .then(|| wizard.widget_plan(&self.config).error)
-            .flatten();
+        let mut placement_error = None;
         let compact_review = step == Screen::Ready && self.wizard_inner_height() < 536.;
         let body = match step {
             Screen::Look => self.wizard_looks(wizard),
             Screen::Bars => self.wizard_bars(wizard),
-            Screen::Widgets | Screen::Weather => self.wizard_widgets(wizard, false),
-            Screen::Arrange => self.wizard_widgets(wizard, true),
-            Screen::Ready => self.wizard_ready(wizard, compact_review),
+            Screen::Widgets | Screen::Weather | Screen::Arrange | Screen::Ready => {
+                // Geometry, fit warnings and the picture all use the same plan as Apply.
+                let plan = wizard.widget_plan(&self.config);
+                placement_error = plan.error.clone();
+                if step == Screen::Ready {
+                    self.wizard_ready(wizard, compact_review, plan)
+                } else {
+                    self.wizard_widgets(wizard, step == Screen::Arrange, plan)
+                }
+            }
             Screen::Done if wizard.undone => column::with_children(vec![
                 self.home_scene(
-                    self.wizard_preview_height()
+                    self.wizard_preview_height(self.placement.preview_snapshot().screen)
                         .min((self.window.height - 320.).max(152.)),
                     None,
                     super::home_picture::Picks::Current,
@@ -404,8 +408,9 @@ impl Settings {
         };
         // COSMIC can tile a 1280 × 800 desktop into an 852 × 532 window.
         // Keep the disclosure and setup hints above the fixed footer.
-        let compact_heading =
-            compact_review || (step == Screen::Look && self.compact_theme_picker());
+        let compact_heading = compact_review
+            || (step == Screen::Look && self.compact_theme_picker())
+            || (step.index() == Screen::Widgets.index() && self.wizard_inner_height() < 520.);
         let title = heading(
             match step {
                 Screen::Look => "Choose a theme",
@@ -425,11 +430,11 @@ impl Settings {
             if step == Screen::Done && wizard.undone {
                 "Undo setup".to_string()
             } else if step == Screen::Done && !ready {
-                "Step 4 of 4".to_string()
+                "Setup saved".to_string()
             } else if step == Screen::Done {
                 "Setup finished".to_string()
             } else {
-                format!("Step {} of 4", step.index().min(4))
+                format!("Step {} of {}", step.index(), Screen::COUNT)
             },
             13.,
             LAVENDER,
@@ -480,22 +485,17 @@ impl Settings {
                             "This screen fits the colors and wallpaper. Choose your own widgets next."
                         }
                         Screen::Look if wizard.arrangement().is_some() => {
-                            "Match cover includes the pictured widgets, dock and panel. Adjust them in the next steps."
+                            "Keep your layout or start with the pictured widgets, dock and panel. You can edit them next."
                         }
                         Screen::Look => {
-                            "Pick colors and a wallpaper. You can also use the layout in the picture."
+                            "Choose colors and a wallpaper. You'll pick your widgets next."
                         }
                         Screen::Bars => {
                             "Changes to the dock and panel take effect when you finish setup."
                         }
-                        Screen::Widgets | Screen::Arrange | Screen::Weather
-                            if wizard.widgets.signature =>
-                        {
-                            "Turn off the theme layout to choose your own widgets."
-                        }
                         Screen::Arrange => "Drag widgets or use the arrows to change their order.",
                         Screen::Widgets | Screen::Weather => {
-                            "Choose widgets, then use Order to rearrange them."
+                            "Select a widget to add or remove it. Your desktop stays as it is until you apply."
                         }
                         Screen::Ready => "You can undo this setup after applying it.",
                         Screen::Done if wizard.undone => {
@@ -524,19 +524,22 @@ impl Settings {
         };
         parts.extend([
             cosmic::iced::widget::space().height(6.).into(),
-            scrollable(container(body).width(Length::Fill).padding([
-                0,
-                18,
-                if matches!(step, Screen::Ready | Screen::Bars | Screen::Done) {
-                    0
-                } else {
-                    12
-                },
-                0,
-            ]))
-            .id(cosmic::widget::Id::new("wizard-body"))
-            .height(Length::Fill)
-            .into(),
+            self.moving_setup(
+                scrollable(container(body).width(Length::Fill).padding([
+                    0,
+                    18,
+                    if matches!(step, Screen::Ready | Screen::Bars | Screen::Done) {
+                        0
+                    } else {
+                        12
+                    },
+                    0,
+                ]))
+                .id(cosmic::widget::Id::new("wizard-body"))
+                .height(Length::Fill)
+                .into(),
+                step,
+            ),
         ]);
         // The reason a step cannot apply stays beside its action, outside the
         // scrollable preview. Give the person a way to correct it, keeping the draft.
@@ -545,10 +548,8 @@ impl Settings {
         let crowded = step == Screen::Widgets && placement_error.is_some();
         let placement_note = placement_error.as_ref().map(|error| {
             let fix = match step {
-                _ if wizard.widgets.signature => {
-                    "Turn off the theme layout in Your widgets or choose a larger display."
-                }
-                Screen::Widgets if wizard.widgets.grouped => "Remove a widget to continue.",
+                _ if wizard.widgets.signature => "Remove a widget or choose a larger display.",
+                Screen::Widgets if wizard.widgets.grouped() => "Remove a widget to continue.",
                 Screen::Widgets => "Remove a widget or turn on Combine to continue.",
                 _ => "Choose fewer widgets or another display.",
             };
@@ -681,14 +682,26 @@ impl Settings {
                 ),
             ),
             _ => (
-                vec![
-                    secondary("Back", "wizard-back", go(Step::Back)),
-                    quiet("Set up later", "wizard-leave-ask", go(Step::AskLeave(true))),
-                ],
-                button::suggested(if placement_error.is_some() && !crowded {
-                    "Choose widgets"
-                } else {
-                    "Next"
+                {
+                    let mut actions = Vec::new();
+                    if !wizard.bars_from_widgets()
+                        && (!wizard.returning || placement_error.is_some())
+                    {
+                        actions.push(secondary("Back", "wizard-back", go(Step::Back)));
+                    }
+                    actions.push(quiet(
+                        "Set up later",
+                        "wizard-leave-ask",
+                        go(Step::AskLeave(true)),
+                    ));
+                    actions
+                },
+                button::suggested(match step {
+                    _ if placement_error.is_some() && !crowded => "Choose widgets",
+                    _ if wizard.bars_from_widgets() => "Back to widgets",
+                    _ if wizard.returning => "Back to review",
+                    Screen::Look | Screen::Bars => "Choose widgets",
+                    _ => "Review setup",
                 })
                 .id(cosmic::widget::Id::new("wizard-next"))
                 .description(placement_note.clone().unwrap_or_default())
@@ -702,6 +715,19 @@ impl Settings {
                 .into(),
             ),
         };
+        // Retain a stable slot for each footer region. Inserting a second
+        // button next to the primary action must not transfer its focus or ID.
+        let options = match step {
+            Screen::Look => self.wizard_theme_options(wizard),
+            Screen::Widgets | Screen::Arrange | Screen::Weather => container(secondary(
+                "Dock and panel",
+                "wizard-customize-bars",
+                go(Step::Show(Screen::Bars)),
+            ))
+            .padding([0, 10])
+            .into(),
+            _ => cosmic::widget::space().width(0).into(),
+        };
         parts.push(cosmic::iced::widget::space().height(6.).into());
         parts.push(
             row::with_children(vec![
@@ -710,14 +736,14 @@ impl Settings {
                         .spacing(8)
                         .align_y(Alignment::Center),
                 )
+                .id("wizard-back-actions")
                 .width(Length::FillPortion(2))
                 .into(),
-                if step == Screen::Look {
-                    self.wizard_theme_options(wizard)
-                } else {
-                    cosmic::widget::space().width(0).into()
-                },
-                container(right).align_x(Alignment::End).into(),
+                container(options).id("wizard-options").into(),
+                container(right)
+                    .id("wizard-primary")
+                    .align_x(Alignment::End)
+                    .into(),
             ])
             // In line with the content, which leaves room for its scrollbar.
             .padding([0, 18, 0, 0])
@@ -757,7 +783,7 @@ impl Settings {
                         "wizard-layout-keep".into(),
                     ),
                     (
-                        "Match cover",
+                        "Use full theme",
                         matching,
                         Some(go(Step::MatchTheme(true))),
                         "wizard-layout-match".into(),
@@ -1135,9 +1161,7 @@ impl Settings {
         if crate::desktop::profiles::STARTER_THEMES.contains(&preset.id) {
             crate::desktop::profiles::fit_starter_glass(&mut preset, &self.config);
         }
-        if wizard.widgets.signature
-            && let Some(layout) = wizard.arrangement()
-        {
+        if let Some(layout) = wizard.clock_layout() {
             layout.align_clock(&mut preset.profile, true);
         }
         let mut config = super::profiles::preset_config(&self.config, &preset);
@@ -1263,7 +1287,7 @@ impl Settings {
             self.wizard_bar_drafts(wizard),
             style,
             self.wizard_wallpaper(wizard),
-            self.wizard_preview_height(),
+            self.wizard_preview_height(wizard.preview_snapshot().screen),
         );
         container(fill_box(picture, Color::TRANSPARENT, EDGE, 12.).clip(true))
             .id(cosmic::widget::Id::new("wizard-bars-preview"))
@@ -1367,12 +1391,12 @@ impl Settings {
         if applied.is_some() && wizard.bars.islands && !wizard.undone {
             parts.push(self.islands_activation_card());
         }
+        let plan = wizard.widget_plan(&self.config);
+        let height = self
+            .wizard_preview_height(plan.snapshot.screen)
+            .min((self.window.height - 366.).max(152.));
         let mut preview = vec![
-            self.wizard_widget_preview(
-                wizard,
-                self.wizard_preview_height()
-                    .min((self.window.height - 366.).max(152.)),
-            ),
+            self.wizard_planned_preview(wizard, plan, height),
             words("Layout preview · Sample content", 12., SOFT),
         ];
         if applied.is_some_and(|applied| applied.changed) {
@@ -1447,7 +1471,12 @@ impl Settings {
         )
     }
 
-    fn wizard_ready<'a>(&'a self, wizard: &'a Wizard, compact: bool) -> Element<'a, Message> {
+    fn wizard_ready<'a>(
+        &'a self,
+        wizard: &'a Wizard,
+        compact: bool,
+        plan: Plan,
+    ) -> Element<'a, Message> {
         let bars = wizard.bars;
         let look = wizard
             .look
@@ -1492,15 +1521,6 @@ impl Settings {
         let mut choices = vec![
             summary(wizard.look_label(), look, Screen::Look),
             summary(
-                "Dock and panel",
-                if wizard.keep_bars && !wizard.has_bar_choices() {
-                    "Keep as they are".into()
-                } else {
-                    panel
-                },
-                Screen::Bars,
-            ),
-            summary(
                 "Widgets",
                 if wizard.widgets.active().is_empty() {
                     "None".into()
@@ -1521,6 +1541,15 @@ impl Settings {
                 Screen::Weather,
             ));
         }
+        choices.push(summary(
+            "Dock and panel",
+            if wizard.keep_bars && !wizard.has_bar_choices() {
+                "Keep as they are".into()
+            } else {
+                panel
+            },
+            Screen::Bars,
+        ));
         if crate::settings::wizard::new_edge_menu(&self.config) {
             choices.push(group_row(
                 "Show edge menu handle",
@@ -1572,13 +1601,12 @@ impl Settings {
         // The privacy switch used to sit below the fixed Apply button
         // on a small laptop. Give it a permanent home beneath the preview.
         let privacy = group(Some("Sign-in and privacy"), running);
-        let projected = wizard.widgets.config(&self.config);
         let pending = crate::settings::wizard::follow_up::Task::ALL
             .into_iter()
             // The editable city row already explains missing weather.
             .filter(|task| {
                 *task != crate::settings::wizard::follow_up::Task::Weather
-                    && task.needed(&projected, self.calendar.connection.connected())
+                    && task.needed(&plan.config, self.calendar.connection.connected())
             })
             .map(|task| task.title())
             .collect::<Vec<_>>();
@@ -1597,7 +1625,7 @@ impl Settings {
         // miniature. The header can still open the full desktop preview.
         let chrome = if compact { 90. } else { 142. };
         let height = self
-            .wizard_preview_height()
+            .wizard_preview_height(plan.snapshot.screen)
             .min(self.wizard_inner_height() - chrome - 144.)
             .max(174.);
         let preview = if self.usage_details_open() {
@@ -1614,7 +1642,7 @@ impl Settings {
             .width(Length::Fill)
             .into()
         } else {
-            self.wizard_widget_preview(wizard, height)
+            self.wizard_planned_preview(wizard, plan, height)
         };
         super::adaptive::columns(
             column::with_children(vec![preview, privacy])

@@ -23,7 +23,7 @@ impl Settings {
             (true, true) => "Setup saved for later · Widgets stopped",
             (true, false) => "Your setup is saved for later.",
             (false, true) => "Widgets are stopped. Start with your current layout or open setup.",
-            (false, false) => "Preview a look, dock, panel and widgets.",
+            (false, false) => "Pick a theme, choose widgets and review your desktop.",
         };
         split(heading("Home", status), self.setup_actions(stopped))
     }
@@ -41,7 +41,7 @@ impl Settings {
         } else if self.setup_kept {
             "Your choices haven’t been applied."
         } else {
-            "Preview a look, dock, panel and widgets."
+            "Pick a theme, choose widgets and review your desktop."
         };
         let header = split(detail_state(title, hint), self.setup_actions(stopped));
         frame(header, SURFACE, LINE, 12)

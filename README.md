@@ -11,7 +11,7 @@
 
 <!-- Stable product overview. See .github/README-MAINTENANCE.md. -->
 
-Start with the [violet wing desktop](docs/screenshots/README.md#one-theme-two-panels) from the banner. On first launch, choose **Browse themes** and select **Halcyon**. Preview the whole layout or keep the widgets and bars you already use.
+Start with the [violet wing desktop](docs/screenshots/README.md#one-theme-two-panels) from the banner. On first launch, choose **Browse themes** and select **Halcyon**. Choose **Use full theme** or keep your layout, then [pick widgets](docs/ONBOARDING-WIDGETS.md) and review the desktop.
 
 ## 1. Desktop appearance
 
@@ -24,7 +24,7 @@ Start with the [violet wing desktop](docs/screenshots/README.md#one-theme-two-pa
 
 *Sunwake, Treeline, B Side and Folio.* Open a theme preview to see a real COSMIC desktop.
 
-Choose **Match cover** for the pictured widgets, dock and panel. **Keep my layout** changes the finish while leaving everything in place. Compare with your desktop before applying, then use **Undo** if you change your mind.
+In **Looks**, choose **Match cover** for the pictured widgets, dock and panel. **Keep my layout** changes the finish while leaving everything in place. Compare with your desktop before applying, then use **Undo** if you change your mind.
 
 Open **Appearance → Edit theme → Compare styles** to preview all 27 widget styles with **My wallpaper**, choose a suggested pairing, or pick one picture to use across styles. Try Orbit for a watch dial and monitor gauges, Signal for an LED display, or Air for open lettering over the picture.
 

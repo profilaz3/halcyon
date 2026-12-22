@@ -2386,7 +2386,12 @@ fn previews_wizard_bars_step_shows_each_choice_close_up() {
     app.desktop.islands.installation = crate::desktop::islands::Installation::discover(&store);
     assert!(app.desktop.islands.installation.installed());
     app.wizard.as_mut().unwrap().islands_available = true;
-    for step in [Step::Start, Step::Look("calm"), Step::Next] {
+    for step in [
+        Step::Start,
+        Step::Look("calm"),
+        Step::Next,
+        Step::Show(Screen::Bars),
+    ] {
         send_settings(&mut app, Message::Wizard(step));
     }
     assert_eq!(app.wizard.as_ref().unwrap().step, Screen::Bars);

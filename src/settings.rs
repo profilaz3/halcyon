@@ -2740,6 +2740,20 @@ impl cosmic::Application for Settings {
             return self.update_updates(message);
         }
         if let Message::KeyboardUndo(redo) = message {
+            // A setup sheet owns its edits. Never let Ctrl+Z undo a change
+            // on the Settings page behind it, even with empty local history.
+            if let Some(setup) = self.wizard.as_ref() {
+                return if !redo
+                    && matches!(setup.step, wizard::Step::Widgets | wizard::Step::Arrange)
+                    && setup.widgets.can_undo()
+                {
+                    self.update(Message::Wizard(
+                        setup.rendered(wizard::Message::UndoWidgetChange),
+                    ))
+                } else {
+                    Task::none()
+                };
+            }
             return match (self.undo_target(), redo) {
                 (navigation::UndoTarget::Note, true) => self.update_tools(tools::Message::NoteRedo),
                 (navigation::UndoTarget::Note, false) => {
@@ -2755,13 +2769,7 @@ impl cosmic::Application for Settings {
                 // Like the footer's Undo: only the page that made the latest
                 // change undoes it. Elsewhere it stays, for Changes to undo.
                 // It says where that change was, with a way to undo it.
-                (navigation::UndoTarget::Desktop(..), false)
-                    if !self.owns_latest_change()
-                        && !self
-                            .wizard
-                            .as_ref()
-                            .is_some_and(|w| w.step == wizard::Step::Arrange) =>
-                {
+                (navigation::UndoTarget::Desktop(..), false) if !self.owns_latest_change() => {
                     self.undo_elsewhere = self
                         .last_desktop_change
                         .as_ref()
@@ -2794,7 +2802,7 @@ impl cosmic::Application for Settings {
                     .as_ref()
                     .is_some_and(|w| w.step == wizard::Step::Arrange) =>
             {
-                Message::Wizard(wizard::Message::UndoWidgetMove)
+                Message::Wizard(wizard::Message::UndoWidgetChange)
             }
             Message::DesktopEditor(desktop::Message::Islands(desktop::islands::Edit::Check)) => {
                 Message::RecheckInstallation
@@ -4210,8 +4218,15 @@ impl Settings {
                                         "start" => Some(Message::Wizard(wizard::Message::Start)),
                                         "next" => Some(Message::Wizard(wizard::Message::Next)),
                                         "back" => Some(Message::Wizard(wizard::Message::Back)),
-                "change" => Some(Message::Wizard(wizard::Message::KeepBars(false))),
-                "order" => Some(Message::Wizard(wizard::Message::Show(wizard::Step::Arrange))),
+                                        "bars" => Some(Message::Wizard(wizard::Message::Show(
+                                            wizard::Step::Bars,
+                                        ))),
+                                        "change" => {
+                                            Some(Message::Wizard(wizard::Message::KeepBars(false)))
+                                        }
+                                        "order" => Some(Message::Wizard(wizard::Message::Show(
+                                            wizard::Step::Arrange,
+                                        ))),
                                         _ => None,
                                     };
                                     if let Some(message) = message {
@@ -6712,7 +6727,7 @@ impl Settings {
         let focus_after = matches!(
             message,
             wizard::Message::MoveWidget(..)
-                | wizard::Message::UndoWidgetMove
+                | wizard::Message::UndoWidgetChange
                 | wizard::Message::DropWidget
         );
         let Some(wizard) = self.wizard.as_mut() else {
@@ -6728,7 +6743,7 @@ impl Settings {
             self.help_open = None;
         }
         let show_city = wizard.shows_city_search();
-        let focus = focus_after
+        let focus = (focus_after && wizard.step == wizard::Step::Arrange)
             .then(|| wizard.widgets.focused.clone())
             .flatten();
         let outcome = self.wizard_outcome(outcome);

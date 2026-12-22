@@ -2062,7 +2062,7 @@ impl Settings {
                 None,
                 vec![group_row_state(
                     "Set up again",
-                    "Preview a look, dock, panel and widgets before applying.",
+                    "Pick a theme, choose widgets and review your desktop.",
                     button::standard("Open setup")
                         .on_press_maybe((!self.busy).then_some(Message::OpenWizard))
                         .into(),
