@@ -154,6 +154,7 @@ mod layout;
 mod finish_menu;
 mod panel;
 mod peek;
+mod look_switcher;
 mod projects;
 mod providers;
 mod personal;
@@ -392,6 +393,10 @@ pub enum Message {
     DrawerToggle,
     Peek(Option<(String, Vec<Widget>)>),
     PeekPage(usize),
+    /// Open or close the Look switcher.
+    LookSwitcher,
+    LookSwitcherSaved(window::Id, Vec<look_switcher::Choice>),
+    LookSwitcherPress(i32),
     PeekInside,
     PeekEscape(window::Id),
     TransitionFrame,
@@ -534,6 +539,7 @@ pub struct Cards {
     projects_reserved: Option<projects::Reserved>,
     next_projects: Instant,
     peek: Option<peek::Peek>,
+    look_switcher: Option<look_switcher::Switcher>,
     floating_shelf: Option<floating_shelf::FloatingShelf>,
     reading_window: Option<(window::Id, Widget)>,
     resume_picker: Option<projects::ResumePicker>,
@@ -690,6 +696,7 @@ impl cosmic::Application for Cards {
             projects_reserved: projects::Reserved::load(),
             next_projects: Instant::now(),
             peek: None,
+            look_switcher: None,
             floating_shelf: None,
             reading_window: None,
             resume_picker: None,
@@ -803,7 +810,10 @@ impl cosmic::Application for Cards {
         if self.needs_session_lifecycle() {
             subscriptions.push(crate::rain::lifecycle::watch().map(Message::RainLifecycle));
         }
-        if self.motion.active() || self.peek.as_ref().is_some_and(|p| p.entering) {
+        if self.motion.active()
+            || self.peek.as_ref().is_some_and(|p| p.entering)
+            || self.look_switcher.as_ref().is_some_and(|s| s.active())
+        {
             subscriptions.push(
                 cosmic::iced::time::every(Duration::from_millis(16)).map(|_| Message::TransitionFrame),
             );
@@ -955,6 +965,9 @@ impl cosmic::Application for Cards {
         {
             return self.peek_view(peek);
         }
+        if let Some(s) = self.look_switcher.as_ref().filter(|s| s.id == id) {
+            return self.look_switcher_view(s, Instant::now());
+        }
         if let Some((reading, widget)) = self.reading_window
             && reading == id
         {
@@ -1066,6 +1079,7 @@ impl cosmic::Application for Cards {
                 && self.sidebar.focus.is_none()
                 && !self.layout_editor.active
                 && self.peek.is_none()
+                && self.look_switcher.is_none()
                 && self.floating_shelf.is_none()
                 && self.reading_window.is_none()
                 && self.menu.is_none(),
@@ -1468,7 +1482,11 @@ impl Cards {
             Message::RainLifecycle(state) => {
                 self.rain.lifecycle = state;
                 if state.locked || state.sleeping {
-                    Task::batch([self.close_peek(), self.close_floating_shelf()])
+                    Task::batch([
+                        self.close_peek(),
+                        self.close_look_switcher(),
+                        self.close_floating_shelf(),
+                    ])
                 } else {
                     Task::none()
                 }
@@ -1674,6 +1692,10 @@ impl Cards {
             Message::SurfaceResized(id, size) => {
                 if let Some(peek) = self.peek.as_mut().filter(|p| p.id == id) {
                     peek.size = [size.width, size.height];
+                    return Task::none();
+                }
+                if let Some(s) = self.look_switcher.as_mut().filter(|s| s.id == id) {
+                    s.size = [size.width, size.height];
                     return Task::none();
                 }
                 if self.rain.owns(id)
@@ -1917,7 +1939,16 @@ impl Cards {
             Message::SetWidgetVisible(widget, visible) => self.set_widget_visible(widget, visible),
             Message::SaveOrder(order) => self.save_widget_order(order),
             Message::ConfigSaved(saved) => self.config_saved(*saved),
-            Message::Peek(choice) => self.toggle_peek(choice),
+            Message::Peek(choice) => {
+                let close = self.close_look_switcher();
+                Task::batch([close, self.toggle_peek(choice)])
+            }
+            Message::LookSwitcher => self.toggle_look_switcher(),
+            Message::LookSwitcherSaved(id, saved) => {
+                self.look_switcher_saved(id, saved);
+                Task::none()
+            }
+            Message::LookSwitcherPress(at) => self.look_switcher_press(at),
             Message::PeekPage(at) => {
                 let save = if self.peek_note_surface().is_some() {
                     self.note_focus_lost()
@@ -1935,6 +1966,8 @@ impl Cards {
                     self.escape_floating_shelf()
                 } else if self.peek.as_ref().is_some_and(|peek| peek.id == id) {
                     self.close_peek()
+                } else if self.look_switcher.as_ref().is_some_and(|s| s.id == id) {
+                    self.close_look_switcher()
                 } else {
                     Task::none()
                 }
@@ -2019,6 +2052,9 @@ impl Cards {
                         _ => Task::none(),
                     };
                 }
+                if self.look_switcher.as_ref().is_some_and(|s| s.id == id) {
+                    return self.look_switcher_key(key, modifiers.shift());
+                }
                 if self.peek.as_ref().is_some_and(|peek| peek.id == id) {
                     use cosmic::iced::keyboard::{Key, key::Named};
                     // A focused note keeps its arrow keys: only keys no
@@ -2083,6 +2119,9 @@ impl Cards {
             Message::Unfocused(id) if self.peek.as_ref().is_some_and(|peek| peek.id == id) => {
                 self.close_peek()
             }
+            Message::Unfocused(id) if self.look_switcher.as_ref().is_some_and(|s| s.id == id) => {
+                self.close_look_switcher()
+            }
             Message::Unfocused(id)
                 if self
                     .interacting_tool
@@ -2119,6 +2158,9 @@ impl Cards {
                 }
                 if self.peek.as_ref().is_some_and(|p| p.id == id) {
                     self.peek = None;
+                }
+                if self.look_switcher.as_ref().is_some_and(|s| s.id == id) {
+                    self.look_switcher = None;
                 }
                 if self
                     .reading_window
@@ -2584,13 +2626,23 @@ impl Cards {
                 } else {
                     Task::none()
                 };
+                let close_looks = if matches!(&event, crate::displays::OutputEvent::Removed)
+                    && self
+                        .look_switcher
+                        .as_ref()
+                        .is_some_and(|s| s.output.as_ref() == Some(&output))
+                {
+                    self.close_look_switcher()
+                } else {
+                    Task::none()
+                };
                 // The move buttons use compact row indices. Retire the menu
                 // if a monitor change would give an index a different meaning.
                 let targets = self
                     .menu
                     .map(|(_, widget)| (widget, self.menu_displays(widget)));
                 if !self.displays.update(event, output) {
-                    return Task::batch([close_peek, close_shelf]);
+                    return Task::batch([close_peek, close_looks, close_shelf]);
                 }
                 let close_menu = if targets.is_some_and(|(w, old)| old != self.menu_displays(w)) {
                     self.close_widget_menu()
@@ -2604,6 +2656,7 @@ impl Cards {
                     migration,
                     close_menu,
                     close_peek,
+                    close_looks,
                     close_shelf,
                     self.automation_displays(),
                     self.identity_scan(),

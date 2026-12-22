@@ -363,6 +363,7 @@ impl SettingsSamples {
             projects_reserved: None,
             next_projects: Instant::now(),
             peek: None,
+            look_switcher: None,
             floating_shelf: None,
             reading_window: None,
             interacting_tool: None,

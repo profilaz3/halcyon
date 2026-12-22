@@ -57,6 +57,9 @@ pub(super) fn blocked(message: &Message) -> bool {
                 | Peek(_)
                 | PeekPage(_)
                 | PeekInside
+                | LookSwitcher
+                | LookSwitcherSaved(..)
+                | LookSwitcherPress(_)
                 | DrawerToggle
                 | WidgetMenu(_)
                 | CheckoutMenu(_)
@@ -129,6 +132,7 @@ impl Cards {
             if let Some(peek) = self.peek.take() {
                 tasks.push(edge::destroy(peek.id));
             }
+            tasks.push(self.close_look_switcher());
             // Disconnect the history listener. Its replacement skips the
             // current selection, and queued copies carry an obsolete ticket.
             let personal = &mut self.tools.personal;

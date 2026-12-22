@@ -62,6 +62,7 @@ impl Refresh {
             || cards.paused_layout.is_some()
             || cards.motion.active()
             || cards.peek.is_some()
+            || cards.look_switcher.is_some()
             || cards.reading_window.is_some()
             || cards.sidebar.needs_surface()
             || cards.menu.is_some()

@@ -158,7 +158,7 @@ sudo dnf remove cosmic-ext-halcyon   # Fedora
 | --- | --- |
 | `halcyon` | Show the desktop widgets. Only one copy runs at a time. |
 | `halcyon --settings [PAGE]` | Open Settings. Try `briefing`, `quick_launch` or `scratchpad`. |
-| `halcyon --toggle TARGET` | Show or hide a widget, the edge menu (`drawer`) or Peek. |
+| `halcyon --toggle TARGET` | Show or hide a widget, the edge menu (`drawer`), Peek or the Look switcher (`looks`). |
 | `halcyon-ctl start` or `halcyon-ctl stop` | Show or hide the widgets now and at sign-in. |
 | `halcyon-ctl focus toggle` | Start or pause the Focus timer. |
 | `halcyon-ctl screen-sharing status` | Check whether private Halcyon content is hidden. |
