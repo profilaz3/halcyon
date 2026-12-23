@@ -661,6 +661,7 @@ impl Page {
     /// arrive, so the footer stays quiet.
     pub(super) fn undo_on_top(self) -> bool {
         matches!(self, Self::Home | Self::Overview | Self::Bars)
+            || self.edits_wallpaper()
             || navigation::widget_of(self).is_some()
     }
     fn icon(self) -> &'static str {
@@ -9201,6 +9202,7 @@ mod tests {
     include!("settings/bars_page_tests.rs");
     include!("settings/live_pictures_tests.rs");
     include!("settings/widgets_page_tests.rs");
+    include!("settings/wallpaper_page_tests.rs");
     include!("settings/widget_recovery_tests.rs");
     include!("settings/finish_scope_tests.rs");
     include!("settings/wallpaper_accent_tests.rs");
@@ -15064,15 +15066,14 @@ mod tests {
             let preview = native.bounds(app.settings_view(), "wallpaper-preview");
             let choose = native.bounds(app.settings_view(), "wallpaper-choose-picture");
             assert!(
-                choose.x > preview.x + preview.width || choose.y > preview.y + preview.height,
-                "the picture chooser sits beside or below the preview: {preview:?} {choose:?}"
+                choose.y + choose.height <= preview.y,
+                "the picture chooser sits beside the title: {preview:?} {choose:?}"
             );
             assert!(
                 (preview.width / preview.height - 16. / 9.).abs() < 0.05,
                 "{preview:?}"
             );
-            // The redesign keeps the preview compact (40% of the content,
-            // at least 220 px) so the gallery stays in view.
+            // Compact, with the gallery beside it.
             assert!(
                 preview.width >= 220.,
                 "readable wallpaper preview at {size:?}"
@@ -15203,6 +15204,7 @@ mod tests {
             || matches!(
                 id,
                 "settings-search"
+                    | "wallpaper-choose-picture"
                     | "settings-back"
                     | "settings-undo"
                     | "undo-not-now"

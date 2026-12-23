@@ -122,6 +122,8 @@ impl Settings {
             Page::Home => Some(self.looks_title()),
             Page::Overview if !self.canvas_visible() => Some(self.widgets_title()),
             Page::Bars => Some(self.title_row("Dock and panel", Vec::new())),
+            Page::DesktopWallpaper => Some(self.wallpaper_title()),
+            Page::WeatherEffects => Some(self.weather_effects_title()),
             page if !self.canvas_visible() => crate::settings::navigation::widget_of(page)
                 .map(|widget| self.title_row(widget.title(), Vec::new())),
             _ => None,

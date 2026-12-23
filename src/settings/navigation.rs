@@ -1639,7 +1639,7 @@ const ROWS: &[SearchHit] = &[
     hit(Page::Notes, "Card size", "", false),
     NOTE_PAGES,
     hit(Page::Notes, "Your note", "", false),
-    hit(Page::Overview, "Guided setup", "set up your desktop open first run onboarding wizard", false).at("guided-setup"),
+    hit(Page::Overview, "Guided setup", "open your desktop", false).at("guided-setup"),
     hit(Page::Overview, "Show widgets", "find my widget locate missing hidden lost stopped", false).at("widgets-show-all"),
     hit(Page::PendingChanges, "Unfinished changes", "", false).names_page(),
     RESUME_WORK,

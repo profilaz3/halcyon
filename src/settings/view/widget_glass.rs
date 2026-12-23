@@ -24,7 +24,7 @@ impl Settings {
         // Undo or another window may remove the finish being edited. Do
         // not retarget the next tint or slider change to shared glass.
         if id.is_some_and(|id| !base.finishes.entries.contains_key(&id)) {
-            let (label, back) = self.rain.finish_widget.map_or_else(
+            let (action, back) = self.rain.finish_widget.map_or_else(
                 || ("Edit shared finish".to_owned(), FinishTarget::Shared),
                 |w| {
                     (
@@ -34,8 +34,8 @@ impl Settings {
                 },
             );
             return column::with_children(vec![
-                heading("Widget glass", "This saved finish is no longer available."),
-                button::standard(label)
+                label("This saved finish is no longer available.", 13., MUTED),
+                button::standard(action)
                     .id(cosmic::widget::Id::new("glass-missing-back"))
                     .on_press(Message::Rain(Edit::SelectFinish(back)))
                     .into(),
@@ -61,7 +61,7 @@ impl Settings {
             None if id.is_some() => "Changes apply to widgets using this saved finish.".into(),
             None => "Changes apply to widgets that follow the shared finish.".into(),
         };
-        let mut rows = vec![heading("Widget glass", &scope)];
+        let mut rows = vec![label(scope, 13., MUTED)];
         if let Some(error) = self.wallpaper.unavailable() {
             rows.push(desktop::banner(error.to_owned(), desktop::WARN, vec![]));
             return column::with_children(rows).spacing(12).into();

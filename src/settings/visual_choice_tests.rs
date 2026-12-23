@@ -233,7 +233,7 @@ fn visual_choices_weather_and_wallpaper_keep_the_picker_in_place() {
                 gutter.iter().max().unwrap() - gutter.iter().min().unwrap() < 32,
                 "Fill bled into the gutter at {scale}×: {gutter:?}"
             );
-            for x in [fit.x + 12., fit.x + fit.width - 12.] {
+            for x in [fit.x + 8., fit.x + fit.width - 8.] {
                 let side = sample(x, y);
                 assert!(
                     side.iter().all(|v| *v < 8),

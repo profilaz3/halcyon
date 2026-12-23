@@ -51,6 +51,16 @@ pub(super) fn columns<'a>(
         },
     )
 }
+/// The least room for settings beside a pane.
+const SETTINGS: f32 = 300.;
+/// Between the two sides, at the usual text size.
+const BETWEEN: f32 = 16.;
+/// The width [`beside`] leaves for the settings: all of it when the pane goes
+/// above them.
+pub(super) fn rest(width: f32, pane: f32) -> f32 {
+    let rest = width - pane - BETWEEN;
+    if rest < SETTINGS { width } else { rest }
+}
 /// Settings with a pane of a given width at their right. The pane stays in
 /// view while they scroll, and moves above them when both don't fit.
 pub(super) fn beside<'a>(
@@ -58,7 +68,7 @@ pub(super) fn beside<'a>(
     settings: Element<'a, Message>,
     width: f32,
 ) -> Element<'a, Message> {
-    page(pane, settings, [width, 300.], Pattern::Pane)
+    page(pane, settings, [width, SETTINGS], Pattern::Pane)
 }
 pub(super) fn field<'a>(
     left: Element<'a, Message>,
@@ -131,7 +141,7 @@ impl Widget<Message, Theme, Renderer> for Columns<'_> {
         use cosmic::iced::advanced::text::Renderer as _;
         let scale = (renderer.default_size().0 / 14.).max(1.);
         let width = limits.max().width;
-        let gap = if self.field { 8. } else { 16. } * scale;
+        let gap = if self.field { 8. } else { BETWEEN } * scale;
         let right = if self.field {
             self.children[1]
                 .as_widget_mut()

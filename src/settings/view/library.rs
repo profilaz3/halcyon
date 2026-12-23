@@ -135,13 +135,14 @@ fn pane_switch<'a>(
     .into()
 }
 
+/// Each line has a slot: a choice can add a line above the named links.
 pub(super) fn pane_rows(rows: Vec<Element<'_, Message>>) -> Element<'_, Message> {
     let mut body = Vec::new();
     for (index, line) in rows.into_iter().enumerate() {
         if index > 0 {
             body.push(separator());
         }
-        body.push(line);
+        body.push(slot(line));
     }
     frame(column::with_children(body).into(), SURFACE, LINE, 0)
 }
