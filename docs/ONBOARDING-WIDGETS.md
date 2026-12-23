@@ -18,7 +18,7 @@ guided setup from **Widgets**.
    the desktop changes together. **Undo setup** restores the previous layout.
    The [usage data preference](PRIVACY.md) takes effect immediately.
 
-Already using Halcyon? Preview a theme on **Home** and select **Choose widgets**
+Already using Halcyon? Preview a theme on **Looks** and select **Choose widgets**
 to continue with that theme and your current layout. If you saved an unfinished
 setup, **Resume setup** takes you back to your saved choices.
 

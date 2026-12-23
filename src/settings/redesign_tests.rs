@@ -1561,7 +1561,7 @@ fn whats_new_opens_from_updates_and_each_note_leads_to_its_setting() {
             continue;
         };
         click(&mut app, &mut native, &id);
-        assert_eq!(app.page, place.page, "{}", note.title);
+        assert_eq!(app.page.canonical(), place.page.canonical(), "{}", note.title);
         if place.page == Page::General {
             assert_eq!(app.app_settings_page, place.app_destination());
         }

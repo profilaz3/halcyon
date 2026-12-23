@@ -360,7 +360,7 @@ source file and line, and how often it happened. The crash message isn't kept
 there, because it can hold names or paths. The file holds the last eight crashes,
 and you can delete it at any time.
 
-Halcyon shows one notification for a new crash, and a card on Home and Help.
+Halcyon shows one notification for a new crash, and a card on Looks and Help.
 Nothing is sent unless you press **Send report**. **What’s in it?** shows every value
 first:
 

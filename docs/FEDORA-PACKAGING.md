@@ -10,8 +10,10 @@ Atomic variants and other RPM distributions are not covered.
 
 `cosmic-ext-halcyon` contains Halcyon, Islands and Penumbra. The user enables the
 panel component in Settings; installation alone does not activate it. Existing
-enabled/disabled choices and layouts survive updates. Activation or replacement
-of an enabled panel takes effect at the next login, without ending the session.
+enabled/disabled choices and layouts survive updates. Turning the panel on or off
+restarts it in the running session
+([ADR 0043](adr/0043-islands-live-switch.md)). An update replaces an enabled panel
+at the next login.
 
 The package enrolls in the signed update source once, using included files.
 Later updates preserve disabled, deleted, renamed and administrator-edited
@@ -161,8 +163,8 @@ driver and monitors with the results.
 4. **Full login.**
    - After first run, `systemctl --user is-enabled halcyon.service` and
      `is-active` both succeed, and widgets come back after logging out and in.
-   - Turning Islands and Penumbra on and off in Settings takes effect at the next
-     login and keeps panel layouts.
+   - Turning Islands and Penumbra on and off in Settings restarts the panel, keeps
+     open windows and panel layouts.
    - Upgrading with Islands enabled keeps it enabled after the next login.
    - `journalctl --user -b` shows no Halcyon or panel errors.
 5. **GPU and display.**

@@ -19,6 +19,47 @@ pub(super) struct Release {
 
 pub(super) const RELEASES: &[Release] = &[
     Release {
+        version: "0.9.7",
+        notes: &[
+            Note {
+                title: "Settings, redrawn",
+                body: "Point at a look to see it on your desktop picture. Choose it to apply it.",
+                place: Some(navigation::HOME),
+                link: None,
+            },
+            Note {
+                title: "Every widget on one page",
+                body: "Turn widgets on or off and change them beside their picture.",
+                place: Some(navigation::WIDGETS),
+                link: None,
+            },
+            Note {
+                title: "Dock and panel together",
+                body: "Set both on one page and see how they look side by side.",
+                place: Some(navigation::DOCK),
+                link: None,
+            },
+            Note {
+                title: "Islands without signing out",
+                body: "The panel restarts for a moment and your windows stay open.",
+                place: Some(navigation::ISLANDS_PANEL),
+                link: None,
+            },
+            Note {
+                title: "What’s next in the Activity Island",
+                body: "Open it to see your next event today, with quick actions beside it.",
+                place: Some(navigation::ACTIVITY_ISLAND),
+                link: None,
+            },
+            Note {
+                title: "Report a crash",
+                body: "If Halcyon stops, read a short report first. It’s only sent if you choose to.",
+                place: None,
+                link: None,
+            },
+        ],
+    },
+    Release {
         version: "0.9.5",
         notes: &[
             Note {

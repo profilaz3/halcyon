@@ -127,7 +127,7 @@ Open **Halcyon** from the application launcher. Choose **Browse themes** to prev
 
 ### Floating panels and the Activity island
 
-- **[Floating groups](docs/screenshots/README.md#one-theme-two-panels)** — Open **Desktop → Panel**, choose **Islands** and turn it on. The panel restarts for a moment and your windows stay open. Turning it off brings the standard panel back the same way and keeps your layout. If this session can’t switch, Halcyon says why and switches at the next sign-in.
+- **[Floating groups](docs/screenshots/README.md#one-theme-two-panels)** — Open **Dock and panel**, choose the **Islands** shape and turn it on. The panel restarts for a moment and your windows stay open. Turning it off brings the standard panel back the same way and keeps your layout. If this session can’t switch, Halcyon says why and switches at the next sign-in.
 - **Activity island only** — Open **Activity island** and choose **Add Activity island** or **Remove from panel**. Both work immediately and keep your preferences. If activities are paused, choose **Start Halcyon** on the same page.
 
 Drag files or folders onto the Activity Island to open its shelf. Choose **Float Shelf** to drag items into another app, or use **Copy** and paste them in Files.

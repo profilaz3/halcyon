@@ -16,6 +16,6 @@ On Fedora, run the following command with the matching RPM in the folder.
 sudo dnf install ./cosmic-ext-halcyon-${VERSION}-1.fc*.x86_64.rpm
 ```
 
-Existing installations update through COSMIC Store, APT or DNF. For floating groups, choose **Islands** in **Panel** or **Dock** and turn it on. Sign out and back in to complete the switch. The Activity island also works on the standard panel.
+Existing installations update through COSMIC Store, APT or DNF. For floating groups, choose the **Islands** shape in **Dock and panel**. The panel restarts for a moment and your windows stay open. The Activity island also works on the standard panel.
 
 [Installation guide](https://github.com/${REPOSITORY}/blob/${TAG}/docs/DISTRIBUTION.md) · [Calendar setup](https://github.com/${REPOSITORY}/blob/${TAG}/docs/CALENDAR.md)
