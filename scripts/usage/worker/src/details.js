@@ -23,11 +23,11 @@ const FAILURES = {
   missing_packagekit: 'update service missing', offline: 'offline', timeout: 'timed out',
   authorization: 'permission not given', untrusted: 'sources not verified', invalid_response: 'incomplete answer',
   failed: 'system could not finish', installation_changed: 'Halcyon changed meanwhile',
-  activation: 'activation failed', islands_mismatch: 'package mismatch', islands_refused: 'refused by helper',
+  activation: 'activation failed', islands_mismatch: 'package mismatch', islands_refused: 'could not be turned on',
 };
 export const PROBLEMS = {
-  panic: 'Internal error (panic)',
-  render_timeout: 'Image render timed out',
+  panic: 'Internal error',
+  render_timeout: 'A picture took too long',
   ...Object.fromEntries(Object.entries(FAILURES).map(([k, v]) => [`update.${k}`, `Update check: ${v}`])),
   ...Object.fromEntries(Object.entries(FAILURES).map(([k, v]) => [`islands.${k}`, `Islands: ${v}`])),
 };

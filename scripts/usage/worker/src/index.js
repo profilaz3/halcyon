@@ -66,7 +66,8 @@ async function summary(env) {
   return new Response(row.value, {
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
-      'Cache-Control': 'public, max-age=300',
+      // The page and these numbers change together, so neither may be an old copy.
+      'Cache-Control': 'no-cache',
       'Access-Control-Allow-Origin': '*',
       ...SECURITY_HEADERS,
     },

@@ -4,134 +4,114 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Halcyon in numbers</title>
-<meta name="description" content="Halcyon for COSMIC. Explore active installations, release adoption and GitHub installer downloads.">
+<meta name="description" content="How many computers run Halcyon, what people put on their desktops, and how fast updates reach them.">
+<meta property="og:title" content="Halcyon in numbers">
+<meta property="og:description" content="How many computers run Halcyon, what people put on their desktops, and how fast updates reach them.">
+<meta property="og:image" content="https://halcyon-reports.profilaz3.workers.dev/icon.png">
+<meta name="theme-color" content="#17154a">
+<link rel="preload" href="/outfit.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/style.css">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='2' y='8' width='3' height='6' rx='1' fill='%232a78d6'/%3E%3Crect x='6.5' y='5' width='3' height='9' rx='1' fill='%232a78d6'/%3E%3Crect x='11' y='2' width='3' height='12' rx='1' fill='%232a78d6'/%3E%3C/svg%3E">
+<link rel="icon" href="/icon.png">
 <script src="/app.js" type="module"></script>
 </head>
 <body>
-<div class="wrap">
-  <header>
+<header class="hero">
+  <nav class="wide">
+    <a class="brand" href="https://github.com/profilaz3/halcyon"><img src="/icon.png" alt="" width="36" height="36">Halcyon</a>
+    <a class="get" href="https://github.com/profilaz3/halcyon#install">Get Halcyon</a>
+  </nav>
+  <div class="wide sky">
+    <h1><span id="number">&nbsp;</span> <span id="line">Loading the numbers…</span></h1>
+    <p class="today" id="today" hidden><b id="today-number"></b> so far today</p>
+    <p id="detail"></p>
+    <fieldset class="from" id="from" hidden><legend>Daily numbers from</legend></fieldset>
+  </div>
+  <div class="sea" id="sea"></div>
+</header>
+<svg class="defs" aria-hidden="true" width="0" height="0">
+  <defs>
+    <linearGradient id="water" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8a7af3"/><stop offset="1" stop-color="#3a2ba6"/></linearGradient>
+    <linearGradient id="wing" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#c9beff"/><stop offset="1" stop-color="#8f7ff5"/></linearGradient>
+    <symbol id="bird" viewBox="160 170 750 500">
+      <path fill="#a99cfb" d="M233 622c-6-10 2-20 14-25l140-60c60 16 140 6 208-21-12-15-20-28-25-43 28-28 60-42 100-42 52 0 86 20 86 58 0 20-10 32-28 35-42 8-50 40-92 62-60 30-150 10-218 46-70-16-120-10-170 2-8 1-12-5-15-12z"/>
+      <path fill="#ffc48c" d="M418 632c60-42 140-34 202-54 44-16 58-46 108-54-34 28-52 74-88 106-46 38-150 36-222 2zM756 466l141 45c3 1 3 3 0 3l-169 10c22-12 32-32 28-58z"/>
+      <path fill="#6a56e6" d="M172 312c-2-14 12-20 26-15l84 30c18 34 68 74 118 90 80 28 140 74 195 99-65 29-155 39-210 29-95-45-190-150-213-233z"/>
+      <path fill="url(#wing)" d="M262 215c-3-24 14-34 30-27l188 137c40 30 52 76 90 145l25 46c-55-24-115-71-195-101-60-20-114-80-118-90-16-35-22-75-20-110z"/>
+    </symbol>
+  </defs>
+</svg>
+<main id="content" hidden>
+  <div class="wide axis"><span id="first-day"></span><span id="hint">Slide across the water to see any day</span><span id="last-day"></span></div>
+  <p class="wide intro">Halcyon brings widgets, looks and floating panels to the COSMIC desktop. Only computers that share usage data are counted here, so the real numbers are higher.</p>
+  <p class="wide status" id="status" role="status" hidden></p>
+
+  <section class="wide" id="desktop">
+    <h2></h2>
+    <div class="columns">
+      <div class="main-list"><h3>Widgets</h3><ul class="bars" id="widgets"></ul></div>
+      <div><h3>Widget style</h3><ul class="bars" id="styles"></ul></div>
+      <div><h3>Extras turned on</h3><ul class="bars" id="extras"></ul></div>
+    </div>
+  </section>
+
+  <section class="wide split" id="updates">
     <div>
-      <h1>Halcyon in numbers</h1>
-      <div class="sub" id="sub">Installations that share usage data</div>
+      <h2></h2>
+      <p id="adoption"></p>
+      <p id="downloads"></p>
+      <p><a id="notes">What’s new in it</a></p>
     </div>
-    <button class="ghost" id="theme" type="button">Dark mode</button>
-  </header>
-  <div class="filters" role="group" aria-label="Filters">
-    <div class="seg" id="range" role="group" aria-label="Date range">
-      <button type="button" data-v="7">7 days</button>
-      <button type="button" data-v="30" aria-pressed="true">30 days</button>
-      <button type="button" data-v="90">90 days</button>
+    <div>
+      <h3>Which version people ran each day</h3>
+      <div class="key" id="versions-key"></div>
+      <div id="versions"></div>
+      <h3>Time until half of everyone had it</h3>
+      <ol class="releases" id="releases"></ol>
     </div>
-    <select id="segment" aria-label="Install method"></select>
-    <span class="hint" id="history"></span>
+  </section>
+
+  <div class="wide pair">
+    <section id="staying">
+      <h2></h2>
+      <p>Computers still running Halcyon, by weeks since they were first seen.</p>
+      <div class="weeks" id="weeks"></div>
+    </section>
+    <section id="places">
+      <h2></h2>
+      <p>Where each computer was first seen, over the last four weeks.</p>
+      <ul class="bars" id="countries"></ul>
+      <p id="one-each"></p>
+    </section>
   </div>
-  <p class="status" id="status" role="status">Loading…</p>
-  <div id="content" hidden>
-  <article class="card journal" id="c-active">
-    <div class="card-head"><h2>Activity journal</h2><div class="journal-actions">
-      <label for="journal-date">Day</label><select id="journal-date"></select>
-      <button class="tbl-toggle" type="button">Table</button>
-    </div></div>
-    <div class="body"></div>
-  </article>
-  <article class="card latest" id="c-latest" aria-labelledby="release-title" hidden>
-    <div class="release-header">
-      <h2 id="release-title"><a id="release-link"></a></h2>
-      <span id="release-date"></span>
+
+  <section class="wide" id="computers">
+    <h2></h2>
+    <div class="columns four" id="systems"></div>
+  </section>
+
+  <section class="wide split" id="problems">
+    <div>
+      <h2></h2>
+      <p>We publish what goes wrong too. When Halcyon crashes, people can choose to send us where it happened.</p>
     </div>
-    <div class="release-grid">
-      <section>
-        <div class="release-label"><h3>Release adoption</h3><span id="adoption-window"></span></div>
-        <div id="adoption"></div>
-      </section>
-      <section>
-        <div class="release-label"><h3>GitHub downloads</h3><span>All packages since release</span></div>
-        <div id="downloads"></div>
-      </section>
+    <div>
+      <h3>Computers that hit each problem</h3>
+      <ul class="bars" id="problem-list"></ul>
+      <h3>Crashes people reported</h3>
+      <div id="crashes"></div>
     </div>
-    <details>
-      <summary>Downloads by package</summary>
-      <div class="release-grid">
-        <div>
-          <div id="package-table"></div>
-          <p>APT serves packages separately. Fedora updates can count as GitHub downloads.</p>
-        </div>
-        <div>
-          <p><b>Downloads.</b> GitHub counts requests for the main DEB and RPM files. We subtract verified release checks. Remaining requests may include retries or automation.</p>
-          <p><b>Adoption.</b> Each installation counts once, using its latest report. An upgrade needs an earlier report on an older version. A first report can come from a new installation or someone who just enabled sharing.</p>
-        </div>
-      </div>
-    </details>
-  </article>
-  <section class="kpis" id="kpis" aria-label="Headline numbers"></section>
-  <div class="grid main">
-    <article class="card span-7" id="c-versions">
-      <div class="card-head"><div><h2>Which version people run</h2><div class="note">Share of active installations on each completed UTC day.</div></div><button class="tbl-toggle" type="button">Table</button></div>
-      <div class="body"></div>
-    </article>
-    <article class="card span-5" id="c-speed">
-      <div class="card-head"><div><h2>Release replay</h2><div class="note">Compare the two newest releases at the same age. Shares count installations reporting a known version on each day.</div></div><button class="tbl-toggle" type="button">Table</button></div>
-      <div class="body"></div>
-    </article>
-    <div class="span-6 stack">
-      <article class="card" id="c-platforms">
-        <div class="card-head"><div><h2>How it's installed</h2><div class="note">Active installations, last 28 days.</div></div><button class="tbl-toggle" type="button">Table</button></div>
-        <div class="body"></div>
-      </article>
-      <article class="card" id="c-usage">
-        <div class="card-head"><div><h2>How often it's used</h2><div class="note">Days each installation was active in the last 28 days.</div></div><button class="tbl-toggle" type="button">Table</button></div>
-        <div class="body"></div>
-      </article>
-    </div>
-    <article class="card span-6" id="c-countries">
-      <div class="card-head"><div><h2>Countries</h2><div class="note">First reported country, last 28 days.</div></div><button class="tbl-toggle" type="button">Table</button></div>
-      <div class="body"></div>
-    </article>
-    <article class="card span-6" id="c-features">
-      <div class="card-head"><div><h2>What people turn on</h2><div class="note">Share of installations with each feature on, from their latest settings in the last 28 days. All install methods.</div></div><button class="tbl-toggle" type="button">Table</button></div>
-      <div class="body"></div>
-    </article>
-    <article class="card span-6" id="c-widgets">
-      <div class="card-head"><div><h2>Widgets on the desktop</h2><div class="note">Share of installations showing each widget, same period.</div></div><button class="tbl-toggle" type="button">Table</button></div>
-      <div class="body"></div>
-    </article>
-    <article class="card span-12" id="c-looks">
-      <div class="card-head"><div><h2>Looks</h2><div class="note">Theme style and wallpaper effect in use, same period.</div></div><button class="tbl-toggle" type="button">Table</button></div>
-      <div class="body"></div>
-    </article>
-    <article class="card span-6" id="c-pages">
-      <div class="card-head"><div><h2>Settings pages used</h2><div class="note">Installations that opened each page in the last 28 days, with the total times opened.</div></div><button class="tbl-toggle" type="button">Table</button></div>
-      <div class="body"></div>
-    </article>
-    <article class="card span-6" id="c-problems">
-      <div class="card-head"><div><h2>Problems</h2><div class="note">Installations that hit each problem in the last 28 days, with the total count.</div></div><button class="tbl-toggle" type="button">Table</button></div>
-      <div class="body"></div>
-    </article>
-    <article class="card span-12" id="c-crashes">
-      <div class="card-head"><div><h2>Crash reports</h2><div class="note">Crashes people chose to report in the last 28 days, by where in the source they happened.</div></div></div>
-      <div class="body"></div>
-    </article>
-    <article class="card span-6" id="c-setup">
-      <div class="card-head"><div><h2>First-run setup</h2><div class="note">Installations that reached each setup step in the last 28 days, and how setup ended.</div></div><button class="tbl-toggle" type="button">Table</button></div>
-      <div class="body"></div>
-    </article>
-    <article class="card span-6" id="c-system">
-      <div class="card-head"><div><h2>Systems</h2><div class="note">Distribution, COSMIC version, graphics, displays and running hours per report, latest report of each installation in the last 28 days.</div></div><button class="tbl-toggle" type="button">Table</button></div>
-      <div class="body"></div>
-    </article>
-    <article class="card span-12" id="c-retention">
-      <div class="card-head"><div><h2>Do people keep using it?</h2><div class="note">Share of each week's new installations still reporting in later weeks. All install methods.</div></div><button class="tbl-toggle" type="button">Table</button></div>
-      <div class="body"></div>
-    </article>
-  </div>
-  </div>
-  <footer>
-    <p>Installation counts include Halcyon 0.6.1 and newer with usage sharing enabled. GitHub downloads come from public release counters. No installation identifiers are published.</p>
-    <p>One person can have several installations. <a href="https://github.com/profilaz3/halcyon/blob/main/docs/PRIVACY.md">What is collected</a> · <a href="/api/summary.json">Data as JSON</a> · <a href="https://github.com/profilaz3/halcyon/tree/main/scripts/usage/worker">Source</a></p>
-  </footer>
-</div>
-<div class="tip" id="tip" role="status" aria-live="polite"></div>
+  </section>
+
+  <section class="wide" id="numbers">
+    <div class="picker"><h2><label for="table">Every number</label></h2><select id="table"></select></div>
+    <p id="table-note"></p>
+    <div class="table" id="table-body" tabindex="0" role="region" aria-label="Selected numbers"></div>
+  </section>
+</main>
+<footer class="wide">
+  <p id="updated"></p>
+  <p>One person can have several computers. We leave out our own country, so our tests don’t count unless you switch them on above. Nothing here identifies anyone. <a href="https://github.com/profilaz3/halcyon/blob/main/docs/PRIVACY.md">What is collected</a> <a href="/api/summary.json">Data as JSON</a> <a href="https://github.com/profilaz3/halcyon/tree/main/scripts/usage/worker">Source</a></p>
+</footer>
+<div class="tip" id="tip" hidden></div>
 </body>
 </html>
