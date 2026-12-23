@@ -4,6 +4,7 @@ mod automation;
 mod calendar;
 mod config;
 mod control_focus;
+mod crash;
 mod data;
 mod depth;
 mod design;
@@ -54,7 +55,12 @@ fn main() -> cosmic::iced::Result {
     if let Some(code) = instance::early_command(early.next().as_deref(), early.next().as_deref()) {
         std::process::exit(code);
     }
+    if std::env::args().nth(1).as_deref() == Some(crash::NOTICE) {
+        crash::notice_main(std::env::args().nth(2).as_deref());
+    }
     if std::env::args().nth(1).as_deref() == Some("--activity-island") {
+        usage::counts::install_panic_hook();
+        crash::running(crash::Part::Activity);
         activity_island::choose_renderer();
         return cosmic::applet::run::<activity_island::Applet>(());
     }
@@ -264,6 +270,7 @@ fn main() -> cosmic::iced::Result {
             None
         }
     };
+    crash::running(crash::Part::Widgets);
     usage::start(paths::state_dir().map(|dir| dir.join("usage.json")));
     let settings = cosmic::app::Settings::default()
         .no_main_window(true)
@@ -290,7 +297,10 @@ fn run_settings(page: &str) -> cosmic::iced::Result {
     match launch {
         // Keep the lock for the lifetime of this window. A successful
         // Settings restart releases its close-on-exec descriptor atomically.
-        Ok(Some(_owner)) => settings::run(page),
+        Ok(Some(_owner)) => {
+            crash::running(crash::Part::Settings);
+            settings::run(page)
+        }
         Ok(None) => return Ok(()),
         Err(error) => {
             eprintln!("Could not open Settings: {error}");

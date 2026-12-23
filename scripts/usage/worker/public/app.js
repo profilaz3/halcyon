@@ -653,6 +653,13 @@ const renderers = {
     if (tableMode['c-problems']) return body.appendChild(table(['Problem', 'Installations', 'Times'], rows.map(countCells)));
     hbars(body, rows, 'Installations that hit each problem', countText);
   },
+  'c-crashes'(body) {
+    const rows = data.crashes || [];
+    if (!rows.length) return empty(body, 'No crash was reported in this period.');
+    const parts = {widgets: 'Widgets', settings: 'Settings', activity: 'Activity Island'};
+    body.appendChild(table(['Where', 'Part', 'Version', 'Reports', 'Times', 'Last reported'],
+      rows.map(c => [c.place || 'Not known', parts[c.part], c.version, fmt(c.reports), fmt(c.times), c.last])));
+  },
   'c-setup'(body) {
     const d = data.details;
     if (!d || !d.setup) return detailsEmpty(body);

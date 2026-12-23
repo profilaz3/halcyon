@@ -236,6 +236,7 @@ pub fn install_panic_hook() {
             return;
         }
         problem("panic");
+        crate::crash::stopped(info.location());
         previous(info);
     }));
 }

@@ -284,8 +284,11 @@ class UnitTests(unittest.TestCase):
         self.assertEqual(service["Restart"], "on-failure")
         self.assertEqual(service["SuccessExitStatus"], "75")
         self.assertEqual(service["RestartForceExitStatus"], "75")
-        # Fewer than systemd's default five starts in ten seconds.
-        self.assertGreaterEqual(int(service["RestartSec"]), 3)
+        # Systemd gives up for good after five starts in ten seconds. Its delays
+        # grow evenly in ratio from RestartSec to RestartMaxDelaySec.
+        first, steps, longest = (int(service[k]) for k in ("RestartSec", "RestartSteps", "RestartMaxDelaySec"))
+        delays = [first * (longest / first) ** (n / steps) for n in range(steps)]
+        self.assertGreater(sum(delays), 10)
 
 
 if __name__ == "__main__":
