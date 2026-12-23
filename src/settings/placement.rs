@@ -1479,8 +1479,7 @@ impl Settings {
     }
 
     fn preview_moves(&self) -> bool {
-        self.placement_active() && self.config.settings_animations
-            && self.system_animations && !self.system_reduce_motion
+        self.placement_active() && self.moves()
     }
 
     fn placement_boxes(&self) -> crate::transition::Positions {

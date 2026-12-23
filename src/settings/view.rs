@@ -11,6 +11,7 @@ mod clock_gallery;
 mod clock_stage;
 mod color_well;
 mod colors;
+mod crossfade;
 mod design;
 mod desktop;
 pub(super) use desktop::host::Host;
@@ -42,6 +43,7 @@ mod project_apps;
 #[cfg(test)]
 pub(super) use privacy::{USAGE_CHOICE, USAGE_SHARED};
 mod page_motion;
+mod paced;
 pub(super) mod profiles;
 mod rain;
 mod recipes;
@@ -643,7 +645,7 @@ impl Settings {
                 reveal::reveal(
                     container(content).padding([10, 0, 0, 0]).into(),
                     open,
-                    self.config.settings_animations && self.system_animations,
+                    self.moves(),
                 ),
             ])
             .into(),

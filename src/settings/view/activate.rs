@@ -3,9 +3,9 @@
 //! [`activate`]: Space presses the focused part or tile. COSMIC buttons
 //! answer Enter only, so a space press reaches them as Enter. [`quiet`]: a
 //! decorative copy drawn over the picture to light the chosen part. It takes
-//! no events, has no focus or accessible node, and is invisible to
+//! no input, has no focus or accessible node, and is invisible to
 //! operations, so the real part below it keeps the clicks and screen readers
-//! name each part once. [`interactive`]: the picture's parts under the
+//! name each part once. Frames do reach it, or a picture in it could not fade. [`interactive`]: the picture's parts under the
 //! pointer. [`pointed`]: a tile that says when the pointer comes and goes,
 //! also when it goes straight out of the page, where a scroll area hides the
 //! pointer from its content and iced's own mouse area stays silent.
@@ -13,7 +13,7 @@ use super::Message;
 use crate::settings::home_edit::{Input, Map};
 use cosmic::iced::advanced::widget::Tree;
 use cosmic::iced::advanced::{Clipboard, Layout, Shell, Widget, layout, overlay, renderer};
-use cosmic::iced::{Event, Length, Rectangle, Size, Vector, keyboard, mouse};
+use cosmic::iced::{Event, Length, Rectangle, Size, Vector, keyboard, mouse, window};
 use cosmic::{Element, Renderer, Theme};
 
 pub(super) fn activate<'a>(content: Element<'a, Message>) -> Element<'a, Message> {
@@ -33,8 +33,9 @@ pub(super) fn quiet<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a,
     })
 }
 
-pub(super) fn interactive<'a>(content: Element<'a, Message>, scene: Map) -> Element<'a, Message> {
-    Element::new(Keys { content, quiet: false, pointer: Some(Pointer::Scene(scene)) })
+/// Without a `scene` its parts can't be picked now.
+pub(super) fn interactive<'a>(content: Element<'a, Message>, scene: Option<Map>) -> Element<'a, Message> {
+    Element::new(Keys { content, quiet: false, pointer: scene.map(Pointer::Scene) })
 }
 
 /// `shown` says whether the page already shows this tile as pointed at.
@@ -132,9 +133,11 @@ impl Widget<Message, Theme, Renderer> for Keys<'_> {
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
-        if self.quiet {
-            return;
-        }
+        let cursor = match (self.quiet, event) {
+            (false, _) => cursor,
+            (true, Event::Window(window::Event::RedrawRequested(_))) => mouse::Cursor::Unavailable,
+            (true, _) => return,
+        };
         if let Some(pointer) = &self.pointer
             && let Some((event, captured)) = pointer.event(event, cursor, layout.bounds(), *viewport)
         {

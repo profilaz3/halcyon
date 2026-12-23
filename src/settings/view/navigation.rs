@@ -83,7 +83,7 @@ impl Settings {
                 .padding([10, 0, 0, 0])
                 .into(),
             open,
-            self.config.settings_animations && self.system_animations,
+            self.moves(),
         ));
         self.search_target(
             "settings-advanced",

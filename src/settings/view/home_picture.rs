@@ -504,15 +504,19 @@ impl Settings {
                     .into(),
             ];
             // Wallpaper: the whole picture; on Home, empty space picks it.
-            let backdrop = candidate_image.map(|image| {
-                cosmic::widget::image(image.clone()).width(screen[0]).height(screen[1])
-                    .content_fit(cosmic::iced::ContentFit::Cover).border_radius(10.).into()
-            }).or_else(|| self.home_backdrop(screen).into_iter().next());
+            let backdrop = candidate_image
+                .map(|image| {
+                    super::crossfade::crossfade(image.clone(), screen, 10., self.moves())
+                })
+                .or_else(|| self.home_backdrop(screen).into_iter().next());
             if let Some(backdrop) = backdrop {
-                layers.push(if picks != Picks::Select {
-                    quiet(backdrop)
+                // The picture keeps its layer whether or not it can be
+                // clicked, so it fades from one look to the next.
+                layers.push(quiet(backdrop));
+                layers.push(slot(if picks != Picks::Select {
+                    cosmic::widget::space().into()
                 } else {
-                    button::custom(backdrop)
+                    button::custom(cosmic::widget::space())
                         .class(super::home::hotspot(accent, 10.))
                         .padding(0)
                         .width(screen[0])
@@ -522,7 +526,7 @@ impl Settings {
                         .selected(lit == Some(Page::DesktopWallpaper))
                         .on_press(Message::HomePart(Page::DesktopWallpaper))
                         .into()
-                });
+                }));
             }
             let weather = |strength: f32| -> Option<Element<'static, Message>> {
                 effect.map(|effect| {
@@ -931,11 +935,11 @@ impl Settings {
                 _ => {}
             }
             let scene = stack(layers).width(screen[0]).height(screen[1]).clip(true).into();
-            let scene = if picks == Picks::Select {
-                super::activate::interactive(scene, Map { regions, scale, hover: self.home_part,
-                    grabbed: self.home_edit.grab.is_some() })
-            } else { scene };
-            container(scene)
+            // The same wrapper in every picture: one that comes and goes
+            // would drop the fade from one look to the next.
+            let parts = (picks == Picks::Select).then(|| Map { regions, scale, hover: self.home_part,
+                grabbed: self.home_edit.grab.is_some() });
+            container(super::activate::interactive(scene, parts))
                 .width(Length::Fill)
                 .height(Length::Fill)
                 .align_x(Alignment::Center)

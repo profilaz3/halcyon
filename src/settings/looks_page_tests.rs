@@ -206,3 +206,61 @@ fn window_style_changes_only_color_and_corners_and_can_be_undone() {
         );
     }
 }
+
+/// Pointing at one look after another fades the picture's wallpaper, and the
+/// desktop's own comes back the same way. Reduced motion shows it at once.
+#[test]
+fn the_picture_fades_from_one_look_to_the_next() {
+    if desktop_test_child(
+        "the_picture_fades_from_one_look_to_the_next",
+        DesktopEnv {
+            app_config: true,
+            fixture: true,
+            icons: Icons::Shown,
+            ..Default::default()
+        },
+    ) {
+        return;
+    }
+    use cosmic::iced::Point;
+    let size = LOOKS_SIZES[1];
+    let mut app = looks_page();
+    send_settings(&mut app, Message::Resized(size));
+    let mut native = crate::native_test::Native::new(Size::new(size.width, size.height - 48.));
+    let theme = cosmic::Theme::dark();
+    app.system_animations = true;
+    let place = native.bounds(app.settings_view(), "home-part-desktop-wallpaper");
+    // A patch of wallpaper that no widget, bar or clock covers.
+    let at = Point::new(place.x + place.width * 0.5, place.y + place.height * 0.35);
+    // One frame as the window draws it: its redraw event, then the picture.
+    let mut color = |app: &Settings| {
+        use cosmic::iced::{Event, window};
+        let redraw = window::Event::RedrawRequested(std::time::Instant::now());
+        native.event(app.settings_view(), Event::Window(redraw), Point::ORIGIN);
+        let frame = native.render(app.settings_view(), &theme);
+        let pixel = (at.y as usize * size.width as usize + at.x as usize) * 4;
+        [frame[pixel], frame[pixel + 1], frame[pixel + 2]].map(i32::from)
+    };
+    let far = |a: [i32; 3], b: [i32; 3]| (0..3).map(|i| (a[i] - b[i]).abs()).max().unwrap();
+    let settled = |app: &Settings, color: &mut dyn FnMut(&Settings) -> [i32; 3]| {
+        color(app);
+        std::thread::sleep(std::time::Duration::from_millis(220));
+        color(app)
+    };
+    let mut before = color(&app);
+    for look in [Some("sunwake"), Some("eclipse"), None] {
+        app.point_at_look(look);
+        let first = color(&app);
+        let after = settled(&app, &mut color);
+        assert!(far(before, after) > 24, "{look:?}: {before:?} {after:?}");
+        assert!(
+            far(before, first) < far(before, after) / 2,
+            "{look:?} jumped: {before:?} {first:?} {after:?}"
+        );
+        before = after;
+    }
+    app.system_reduce_motion = true;
+    app.point_at_look(Some("sunwake"));
+    let first = color(&app);
+    assert_eq!(first, settled(&app, &mut color));
+}

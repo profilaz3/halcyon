@@ -75,12 +75,9 @@ impl Settings {
                 .add_stop(1., bottom),
         ));
         let background: Element<'_, Message> = match self.home_preview() {
-            Some(handle) => super::gallery::cover(
-                handle.clone(),
-                Length::Fixed(size[0]),
-                size[1],
-                10.,
-            ),
+            Some(handle) => {
+                super::crossfade::crossfade(handle.clone(), size, 10., self.moves())
+            }
             None => container(text::body(""))
                 .width(size[0])
                 .height(size[1])

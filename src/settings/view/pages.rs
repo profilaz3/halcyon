@@ -845,7 +845,7 @@ impl Settings {
                             .padding([2, 6, 10, 30])
                             .into(),
                         open,
-                        self.config.settings_animations && self.system_animations,
+                        self.moves(),
                     ));
                 }
             }

@@ -245,12 +245,12 @@ impl Settings {
             editor.picture(screen)
         };
         let picture: Element<'_, Message> = match &handle {
-            Some(handle) => cosmic::widget::image(handle.clone())
-                .width(Length::Fill)
-                .height(height)
-                .content_fit(cosmic::iced::ContentFit::Fill)
-                .border_radius(12.)
-                .into(),
+            Some(handle) => super::crossfade::crossfade(
+                handle.clone(),
+                [width, height],
+                12.,
+                self.moves(),
+            ),
             // No picture: the soft wash every desktop preview falls back to,
             // with the reason quietly on it.
             None => container(label(
