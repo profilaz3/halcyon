@@ -11,6 +11,7 @@ use crate::settings::desktop::Message as Edit;
 use cosmic::iced::advanced::text as advanced_text;
 
 mod applets;
+mod bars;
 #[cfg(test)]
 pub(in crate::settings) use applets::{GESTURES, POPUPS_NOTE};
 pub(super) mod host;
@@ -246,82 +247,89 @@ impl Settings {
         split(title, super::windows::store_pill(editor.store(), accent))
     }
 
-    pub(super) fn dock_workspace(&self) -> Element<'_, Message> {
-        let editor = &self.desktop;
-        let mut parts = Vec::new();
-        if editor.current().is_some_and(|draft| draft.installed()) {
-            parts.push(self.scene_frame(self.bar_closeup(), ""));
-        }
-        parts.push(self.desktop_dock_page());
-        column::with_children(parts)
-            .spacing(if self.window.height < 560. { 10 } else { 20 })
-            .into()
+    /// The dock and panel as they look together. It stays put while the
+    /// settings below it scroll.
+    pub(super) fn bars_picture(&self) -> Option<Element<'_, Message>> {
+        PanelKind::ALL
+            .into_iter()
+            .filter_map(|kind| self.desktop.draft(kind))
+            .any(|draft| draft.installed())
+            .then(|| {
+                container(self.bar_closeup())
+                    .id(cosmic::widget::Id::new("desktop-scene"))
+                    .into()
+            })
     }
-    /// Scrolling part of the Dock & Panel page: states, then the controls.
-    pub(super) fn desktop_dock_page(&self) -> Element<'_, Message> {
-        let editor = &self.desktop;
-        let mut items: Vec<Element<'_, Message>> = Vec::new();
-        // Each state says what it is and offers a way on; why it happened
-        // is in the footer, with the technical text under Details.
-        let retry = || {
-            button::text("Try again")
-                .id(cosmic::widget::Id::new("desktop-retry"))
-                .on_press(edit(Edit::Retry))
-                .into()
-        };
-        let cosmic_settings = || {
-            button::text("Open COSMIC Settings ↗")
-                .on_press(Message::OpenDesktop(editor.selected.system_page()))
-                .into()
-        };
-        if editor.unavailable().is_some() {
-            items.push(unreadable_banner("desktop-retry", edit(Edit::Retry)));
-            return column::with_children(items).spacing(16).into();
+
+    /// What shows until the bars can be read at all.
+    fn bars_unready(&self) -> Option<Element<'_, Message>> {
+        if self.desktop.unavailable().is_some() {
+            Some(unreadable_banner("desktop-retry", edit(Edit::Retry)))
+        } else if !self.desktop.opened() {
+            Some(label("Reading desktop settings…", 12., MUTED))
+        } else {
+            None
         }
-        if !editor.opened() {
-            items.push(label("Reading desktop settings…", 12., MUTED));
-            return column::with_children(items).spacing(16).into();
-        }
-        items.extend(super::windows::recovery_banner(
-            editor.recovery(),
-            editor.writable(),
+    }
+
+    fn bars_recovery(&self) -> Vec<Element<'_, Message>> {
+        super::windows::recovery_banner(
+            self.desktop.recovery(),
+            self.desktop.writable(),
             edit(Edit::Recover),
             edit(Edit::KeepRecovery),
-        ));
-        let Some(draft) = editor.current() else {
-            items.push(banner(
-                format!(
-                    "Halcyon couldn’t read the {} settings.",
-                    editor.selected.title()
-                ),
+        )
+        .into_iter()
+        .collect()
+    }
+
+    /// Each state says what it is and offers a way on; why it happened is in
+    /// the footer, with the technical text under Details.
+    fn bar_notices(&self, kind: PanelKind) -> Vec<Element<'_, Message>> {
+        let cosmic_settings = || {
+            button::text("Open COSMIC Settings ↗")
+                .on_press(Message::OpenDesktop(kind.system_page()))
+                .into()
+        };
+        let actions = || {
+            let id = match kind {
+                PanelKind::Dock => "desktop-retry",
+                PanelKind::Panel => "desktop-retry-panel",
+            };
+            vec![
+                button::text("Try again")
+                    .id(cosmic::widget::Id::new(id))
+                    .on_press(edit(Edit::Retry))
+                    .into(),
+                cosmic_settings(),
+            ]
+        };
+        let Some(draft) = self.desktop.draft(kind) else {
+            return vec![banner(
+                format!("Halcyon couldn’t read the {} settings.", kind.title()),
                 ERROR,
-                vec![retry(), cosmic_settings()],
-            ));
-            return column::with_children(items).spacing(16).into();
+                actions(),
+            )];
         };
         if !draft.installed() {
-            items.push(banner(
+            return vec![banner(
                 format!(
                     "No {} settings were found on this computer. COSMIC’s panel (cosmic-panel) may not be installed.",
-                    editor.selected.title()
+                    kind.title()
                 ),
                 WARN,
-                vec![retry(), cosmic_settings()],
-            ));
-            return column::with_children(items).spacing(16).into();
+                actions(),
+            )];
         }
+        let mut items = Vec::new();
         if !draft.listed() {
             items.push(banner(
                 format!(
                     "The {} is turned off. Changes apply when it is on again.",
-                    editor.selected.title()
+                    kind.title()
                 ),
                 WARN,
-                vec![
-                    button::text("Open COSMIC Settings ↗")
-                        .on_press(Message::OpenDesktop(editor.selected.system_page()))
-                        .into(),
-                ],
+                vec![cosmic_settings()],
             ));
         }
         if !draft.conflicts().is_empty() {
@@ -338,6 +346,20 @@ impl Settings {
                 edit(Edit::KeepMine),
             ));
         }
+        items
+    }
+
+    /// The scrolling part of a bar's own page: states, then the controls.
+    pub(super) fn desktop_dock_page(&self) -> Element<'_, Message> {
+        if let Some(wait) = self.bars_unready() {
+            return wait;
+        }
+        let editor = &self.desktop;
+        let mut items = self.bars_recovery();
+        items.extend(self.bar_notices(editor.selected));
+        let Some(draft) = editor.current().filter(|draft| draft.installed()) else {
+            return column::with_children(items).spacing(16).into();
+        };
         // One page, no tabs: its shape, how it looks, where it sits, what it
         // holds. A missing or unhealthy host must not hide a saved Islands
         // shape or the way back to the bar.

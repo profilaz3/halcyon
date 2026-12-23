@@ -107,13 +107,17 @@ impl Settings {
             .into()
     }
 
+    /// Undo beside the title; its tip names the change.
+    pub(super) fn title_undo(&self) -> Option<Element<'_, Message>> {
+        let (id, name) = self.page_undo()?;
+        let undo = title_action("Undo", "settings-undo")
+            .on_press_maybe((!self.native_busy).then_some(Message::UndoDesktopShown(Some(id))));
+        Some(super::tip::tip(undo, &format!("Undo {name}")))
+    }
+
     fn looks_header(&self) -> Element<'_, Message> {
         let mut actions: Vec<Element<'_, Message>> = Vec::new();
-        if let Some((id, name)) = self.page_undo() {
-            let undo = title_action("Undo", "settings-undo")
-                .on_press_maybe((!self.native_busy).then_some(Message::UndoDesktopShown(Some(id))));
-            actions.push(super::tip::tip(undo, &format!("Undo {name}")));
-        }
+        actions.extend(self.title_undo());
         actions.push(
             title_action("Change by time of day", "looks-schedule")
                 .on_press(Message::Page(Page::DesktopAutomation))

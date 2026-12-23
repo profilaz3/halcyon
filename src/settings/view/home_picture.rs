@@ -351,7 +351,7 @@ pub(super) fn surface<'a>(selected: bool, accent: Color) -> cosmic::theme::Butto
             background: Some(Background::Color(if hovered || selected {
                 container.component.hover.into()
             } else {
-                container.component.base.into()
+                crate::settings::window_style::card(theme)
             })),
             border_color: if selected || focused {
                 accent

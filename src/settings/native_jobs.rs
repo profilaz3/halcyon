@@ -315,12 +315,7 @@ impl Settings {
             return None;
         }
         match message {
-            Message::DesktopEditor(edit)
-                if matches!(
-                    self.page,
-                    Page::DesktopDock | Page::DesktopPanel | Page::ActivityIsland
-                ) =>
-            {
+            Message::DesktopEditor(edit) if self.page.edits_bars() => {
                 let display = self.desktop.display_snapshot();
                 let mut editor = std::mem::replace(&mut self.desktop, display);
                 let edit = edit.clone();
@@ -707,22 +702,18 @@ pub(super) fn window_action(control: WindowControl) -> Task<Message> {
 /// and completion messages deliberately do not participate.
 fn same_slider(a: &Message, b: &Message) -> bool {
     use desktop::Message as Edit;
-    matches!(
-        (a, b),
-        (
-            Message::DesktopEditor(Edit::Opacity(_)),
-            Message::DesktopEditor(Edit::Opacity(_))
-        ) | (
-            Message::DesktopEditor(Edit::Radius(_)),
-            Message::DesktopEditor(Edit::Radius(_))
-        ) | (
-            Message::DesktopEditor(Edit::Padding(_)),
-            Message::DesktopEditor(Edit::Padding(_))
-        ) | (
-            Message::DesktopEditor(Edit::Spacing(_)),
-            Message::DesktopEditor(Edit::Spacing(_))
+    let (Message::DesktopEditor(a), Message::DesktopEditor(b)) = (a, b) else {
+        return false;
+    };
+    a.bar() == b.bar()
+        && matches!(
+            (a.plain(), b.plain()),
+            (Edit::Opacity(_), Edit::Opacity(_))
+                | (Edit::Radius(_), Edit::Radius(_))
+                | (Edit::Padding(_), Edit::Padding(_))
+                | (Edit::Spacing(_), Edit::Spacing(_))
+                | (Edit::Resize(_), Edit::Resize(_))
         )
-    )
 }
 
 #[cfg(test)]

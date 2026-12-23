@@ -825,16 +825,8 @@ impl Settings {
             Page::Home => self.home_page(),
             Page::AppearanceMenu => self.appearance_editor(),
             Page::DesktopMenu => self.settings_directory(),
-            Page::DesktopDock | Page::DesktopPanel => {
-                let (header, gap) = if self.inline_bar_title() {
-                    (cosmic::iced::widget::space().height(0).into(), 6)
-                } else {
-                    (self.desktop_dock_header(), 20)
-                };
-                column::with_children(vec![header, self.dock_workspace()])
-                    .spacing(gap)
-                    .into()
-            }
+            Page::Bars => self.bars_page(),
+            Page::DesktopDock | Page::DesktopPanel => self.desktop_dock_page(),
             Page::ActivityIsland => self.activity_island_page(),
             // On a short viewport the sample window scrolls with the controls
             // so the basic controls stay visible.
@@ -890,11 +882,39 @@ impl Settings {
         } else {
             page
         };
-        let pinned = !searching && self.page == Page::DesktopAppearance && self.appearance_pinned();
+        // What stays in view while its settings scroll.
+        let pinned: Option<Element<'_, Message>> = if searching {
+            None
+        } else if self.page == Page::DesktopAppearance && self.appearance_pinned() {
+            Some(
+                column::with_children(vec![
+                    container(self.system_appearance_header())
+                        .width(Length::Fill)
+                        .padding([14, 22, 12, 22])
+                        .into(),
+                    separator(),
+                ])
+                .into(),
+            )
+        } else if self.page.pins_bars() {
+            let mut parts = Vec::new();
+            if self.page.bar().is_some() && !self.inline_bar_title() {
+                parts.push(self.desktop_dock_header());
+            }
+            parts.extend(self.bars_picture());
+            Some(
+                container(column::with_children(parts.into_iter().map(slot)).spacing(10))
+                    .width(Length::Fill)
+                    .padding([6, 20, 8, 20])
+                    .into(),
+            )
+        } else {
+            None
+        };
         // Text fields in the pinned libcosmic can paint beyond the top of
         // the scrolling layer. Back and tabs already contribute an opaque
         // header, so only reserve the full guard on pages without either.
-        let strip = !searching && !pinned;
+        let strip = !searching && pinned.is_none();
         let guard = if self.up_link().is_some() || !self.page.destinations().is_empty() {
             6
         } else if matches!(self.page, Page::Home | Page::AppearanceMenu | Page::DesktopMenu) {
@@ -951,7 +971,9 @@ impl Settings {
         } else {
             column::with_children(page_parts).spacing(12).into()
         };
-        let scrolling = scrollable(container(page).width(Length::Fill).padding(if pinned {
+        let scrolling = scrollable(container(page).width(Length::Fill).padding(if self.page.pins_bars() && pinned.is_some() {
+            [2, 20, 8, 20]
+        } else if pinned.is_some() {
             [16, 22, 24, 22]
         } else if strip {
             [0, 20, 20, 20]
@@ -966,18 +988,11 @@ impl Settings {
             .id(cosmic::widget::Id::new("settings-viewport"))
             .width(Length::Fill)
             .height(Length::Fill);
-        // Keep the appearance preview in view while editing.
         // Fixed parts are drawn over the scroll area (see `layered`).
-        let content: Element<'_, Message> = if pinned {
+        let content: Element<'_, Message> = if let Some(pinned) = pinned {
             layered::layered(
                 vec![
-                    layered::opaque(column::with_children(vec![
-                        container(self.system_appearance_header())
-                            .width(Length::Fill)
-                            .padding([14, 22, 12, 22])
-                            .into(),
-                        separator(),
-                    ])),
+                    layered::opaque(column::with_children(vec![pinned])),
                     scrolling.into(),
                 ],
                 1,
@@ -1061,7 +1076,8 @@ impl Settings {
             self.profiles.conflicts().len(),
             self.profiles.mix.as_ref().is_some_and(|mix| mix.choosing),
             self.profiles.saved_collection,
-            self.desktop.selected,
+            // Both bars share one screen there, so an edit keeps its tree.
+            (self.page != Page::Bars).then_some(self.desktop.selected),
         )
     }
     fn status_key(&self) -> String {

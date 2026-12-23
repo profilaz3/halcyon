@@ -117,7 +117,10 @@ pub enum Page {
     Scratchpad,
     General,
     Desktop,
-    /// The dock's editor. The panel's is the same page on the other bar.
+    /// Dock and panel side by side: one picture and one table for both.
+    Bars,
+    /// Everything about the dock. The panel's page is the same one on the
+    /// other bar.
     DesktopDock,
     /// The top panel's editor: the dock's page, showing the panel.
     DesktopPanel,
@@ -174,7 +177,7 @@ impl Page {
     ];
     /// Pinned below the roots, at the bottom of the sidebar.
     const PINNED: Self = Self::Changes;
-    const ALL: [Self; 54] = [
+    const ALL: [Self; 55] = [
         Self::Home,
         Self::AppearanceMenu,
         Self::DesktopMenu,
@@ -209,6 +212,7 @@ impl Page {
         Self::Scratchpad,
         Self::General,
         Self::Desktop,
+        Self::Bars,
         Self::DesktopDock,
         Self::DesktopPanel,
         Self::ActivityIsland,
@@ -280,6 +284,7 @@ impl Page {
             Self::DesktopWallpaper | Self::DesktopIcons => Self::DesktopWallpaper,
             Self::WeatherEffects => Self::WeatherEffects,
             Self::DesktopAppearance => Self::DesktopAppearance,
+            Self::Bars => Self::Bars,
             Self::DesktopDock => Self::DesktopDock,
             Self::DesktopPanel => Self::DesktopPanel,
             Self::ActivityIsland => Self::ActivityIsland,
@@ -306,7 +311,9 @@ impl Page {
             Self::DesktopProfiles | Self::DesktopAutomation | Self::AdaptiveLooks => {
                 Self::DesktopProfiles
             }
-            Self::DesktopDock | Self::DesktopPanel | Self::ActivityIsland => Self::DesktopDock,
+            Self::Bars | Self::DesktopDock | Self::DesktopPanel | Self::ActivityIsland => {
+                Self::DesktopDock
+            }
             // Fonts, icons, density and colors are one system appearance
             // draft, recorded under Appearance.
             Self::DesktopAppearance => Self::Themes,
@@ -370,6 +377,7 @@ impl Page {
             Self::DesktopWallpaper => "preferences-desktop-wallpaper-symbolic",
             Self::WeatherEffects => "weather-showers-symbolic",
             Self::Themes => "preferences-color-symbolic",
+            Self::Bars => "preferences-dock-symbolic",
             Self::DesktopDock => "view-app-grid-symbolic",
             Self::DesktopPanel => "view-continuous-symbolic",
             Self::ActivityIsland => "notification-symbolic",
@@ -445,6 +453,7 @@ impl Page {
             Self::Scratchpad => "scratchpad",
             Self::General => "general",
             Self::Desktop => "desktop",
+            Self::Bars => "dock-and-panel",
             Self::DesktopDock => "desktop-dock",
             Self::DesktopPanel => "desktop-panel",
             Self::ActivityIsland => "activity-island",
@@ -503,6 +512,7 @@ impl Page {
             Self::Scratchpad => "Scratchpad",
             Self::General => "App settings",
             Self::Desktop => "Desktop",
+            Self::Bars => "Dock and panel",
             Self::DesktopDock => "Dock",
             Self::DesktopPanel => "Panel",
             Self::ActivityIsland => "Activity Island",
@@ -581,7 +591,7 @@ impl Page {
         match self {
             Self::WeatherEffects => Self::DesktopWallpaper.key(),
             Self::Home => Self::Desktop.key(),
-            Self::DesktopPanel | Self::ActivityIsland => Self::DesktopDock.key(),
+            Self::Bars | Self::DesktopPanel | Self::ActivityIsland => Self::DesktopDock.key(),
             // Preserve the historical usage key for the edge menu.
             Self::EdgeMenu => Self::Widgets.key(),
             page => page.key(),
@@ -614,8 +624,18 @@ impl Page {
     pub(super) fn edits_bars(self) -> bool {
         matches!(
             self,
-            Self::DesktopDock | Self::DesktopPanel | Self::ActivityIsland
+            Self::Bars | Self::DesktopDock | Self::DesktopPanel | Self::ActivityIsland
         )
+    }
+    /// Pages whose picture of the dock and panel stays put while the
+    /// settings scroll.
+    pub(super) fn pins_bars(self) -> bool {
+        self == Self::Bars || self.bar().is_some()
+    }
+    /// Pages with Undo beside the title. Their picture shows a change
+    /// arrive, so the footer stays quiet.
+    pub(super) fn undo_on_top(self) -> bool {
+        matches!(self, Self::Home | Self::Bars)
     }
     fn icon(self) -> &'static str {
         match self {
@@ -657,6 +677,7 @@ impl Page {
             Self::WeatherEffects => "weather-showers-symbolic",
             Self::EdgeMenu => "view-list-symbolic",
             Self::Desktop
+            | Self::Bars
             | Self::DesktopDock
             | Self::DesktopPanel
             | Self::ActivityIsland
@@ -7083,6 +7104,7 @@ impl Settings {
                     | Page::Themes
                     | Page::AdaptiveLooks
                     | Page::Appearance
+                    | Page::Bars
                     | Page::DesktopDock
                     | Page::DesktopPanel
                     | Page::ActivityIsland
@@ -7147,6 +7169,7 @@ impl Settings {
                     self.wallpaper.open();
                 }
             }
+            Page::Bars => self.desktop.open(),
             // Its small picture of the desktop needs the wallpaper and bars.
             Page::DesktopWindows => {
                 self.windows.open();
@@ -9098,6 +9121,7 @@ mod tests {
     include!("settings/redesign_tests.rs");
     include!("settings/home_tests.rs");
     include!("settings/looks_page_tests.rs");
+    include!("settings/bars_page_tests.rs");
     include!("settings/widget_recovery_tests.rs");
     include!("settings/finish_scope_tests.rs");
     include!("settings/wallpaper_accent_tests.rs");
@@ -15080,6 +15104,11 @@ mod tests {
     ) -> cosmic::iced::Rectangle {
         let sidebar_entry = id.starts_with("nav-");
         let fixed = sidebar_entry
+            // The dock and panel pages pin their picture.
+            || (app.page.pins_bars()
+                && (id == "desktop-scene"
+                    || id.starts_with("bar-applet-")
+                    || id.starts_with("bar-shift-")))
             || id.starts_with("rail-")
             || id.starts_with("canvas-")
             || matches!(

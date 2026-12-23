@@ -240,7 +240,7 @@ fn home_picture_picks_parts_and_opens_their_pages() {
             (Page::DesktopMenu, Page::EdgeMenu),
             (Page::AppearanceMenu, Page::DesktopAppearance),
             (Page::AppearanceMenu, Page::Appearance),
-            (Page::DesktopMenu, Page::DesktopDock),
+            (Page::DesktopMenu, Page::Bars),
         ] {
             send_settings(&mut app, Message::Page(root));
             if root == Page::AppearanceMenu {
@@ -578,8 +578,8 @@ fn previews_only_act_on_their_own_page() {
     native_click(&mut app, &mut native, "scene-widget-clock");
     assert_eq!(app.page, Page::Clock);
 
-    // Panel: with the dock on the same edge the close-up shows it faintly;
-    // it is the Dock page's, so here it is drawn only.
+    // Panel: the close-up shows the dock on the same edge too; it has its
+    // own page, so here it is drawn only.
     for kind in [PanelKind::Dock, PanelKind::Panel] {
         send_settings(&mut app, Message::OpenBar(kind));
         send_settings(

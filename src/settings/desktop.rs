@@ -16,8 +16,13 @@ use std::path::PathBuf;
 pub enum Message {
     Islands(islands::Edit),
     Select(PanelKind),
+    /// An edit of this bar, whichever one is selected: where both bars show
+    /// side by side, and while the edit waits for another save.
+    On(PanelKind, Box<Message>),
     Anchor(Anchor),
     Size(PanelSize),
+    /// The size while its slider moves; the release saves it.
+    Resize(PanelSize),
     AutoHide(AutoHide),
     Timing(Timing, u32),
     Floating(bool),
@@ -89,11 +94,31 @@ pub enum PanelStyle {
 }
 
 impl Message {
+    pub fn on(self, kind: PanelKind) -> Self {
+        Self::On(kind, Box::new(self))
+    }
+
+    /// The edit itself, without the bar it names.
+    pub fn plain(&self) -> &Self {
+        match self {
+            Self::On(_, edit) => edit.plain(),
+            edit => edit,
+        }
+    }
+
+    /// The bar the edit names, if it names one.
+    pub fn bar(&self) -> Option<PanelKind> {
+        match self {
+            Self::On(kind, _) => Some(*kind),
+            _ => None,
+        }
+    }
+
     /// Messages that write desktop settings or the change journal. Capture
     /// commands may send these only to an explicit fixture root.
     pub fn writes(&self) -> bool {
         matches!(
-            self,
+            self.plain(),
             Self::Apply | Self::Undo | Self::Recover | Self::KeepRecovery
         )
     }
@@ -869,6 +894,12 @@ impl DesktopEditor {
         }
         match message {
             Message::Islands(edit) => self.island_edit(edit),
+            Message::On(kind, edit) => {
+                if self.selected != kind {
+                    self.update(Message::Select(kind));
+                }
+                return self.update(*edit);
+            }
             Message::Select(kind) => {
                 if self.arranging() {
                     self.island_edit(islands::Edit::Cancel);
@@ -884,7 +915,7 @@ impl DesktopEditor {
                 self.starter_open = false;
             }
             Message::Anchor(anchor) => self.edit(|draft| draft.set_anchor(anchor)),
-            Message::Size(size) => self.edit(|draft| draft.set_size(size)),
+            Message::Size(size) | Message::Resize(size) => self.edit(|draft| draft.set_size(size)),
             Message::AutoHide(mode) => self.edit(|draft| draft.set_autohide(mode)),
             Message::Timing(timing, value) => self.edit(|draft| draft.set_timing(timing, value)),
             Message::Floating(value) => self.edit(|draft| {

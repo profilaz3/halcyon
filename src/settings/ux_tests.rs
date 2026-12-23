@@ -585,7 +585,9 @@ fn native_task_navigation_and_widget_switches_keep_layout_drafts() {
             "the root returns to the stable Widgets landing"
         );
         click(&mut app, &mut native, "nav-desktop-controls");
-        click(&mut app, &mut native, "desktop-dock");
+        click(&mut app, &mut native, "dock-and-panel");
+        assert_eq!(app.page, Page::Bars);
+        click(&mut app, &mut native, "bars-desktop-dock");
         assert_eq!(app.page, Page::DesktopDock);
         // Looks opens from Appearance, which stays lit in the sidebar.
         click(&mut app, &mut native, "nav-appearance-menu");
@@ -2465,6 +2467,7 @@ fn ux_native_five_roots_and_every_old_route_resolves() {
         (Page::DesktopWallpaper, Page::DesktopWallpaper),
         (Page::DesktopIcons, Page::DesktopWallpaper),
         (Page::WeatherEffects, Page::WeatherEffects),
+        (Page::Bars, Page::Bars),
         (Page::DesktopDock, Page::DesktopDock),
         (Page::DesktopPanel, Page::DesktopPanel),
         (Page::ActivityIsland, Page::ActivityIsland),

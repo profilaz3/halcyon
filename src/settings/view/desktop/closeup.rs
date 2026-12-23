@@ -1,11 +1,11 @@
-//! The Dock and panel page's picture: a close-up of the selected bar on the
-//! band of wallpaper where it really sits. Bars draw near their real size so
+//! The Dock and panel page's picture: a close-up of both bars, each on its
+//! own edge of a band of wallpaper. Bars draw near their real size so
 //! applets read; whole-desktop miniatures stay in `preview`. The setup
 //! wizard draws every bar this way, each with its name.
 use super::*;
 use crate::activity_island::{APPLET_ID as ACTIVITY, COMPACT_WIDTH};
 use super::paint::{self, Bars, Paint};
-use cosmic::iced::Point;
+use cosmic::iced::{Point, Rectangle};
 use cosmic::iced::widget::{pin, stack};
 use cosmic::widget::responsive;
 use dock_islands_core::{Section, Span};
@@ -127,12 +127,10 @@ fn caption(draft: &PanelDraft) -> Option<&'static str> {
     }
 }
 
-/// How faint a bar draws: hidden and turned-off bars are see-through.
-/// A bar that is turned off is only a faint shape, like the other bar. A
-/// hidden bar is drawn whole: its note says when it shows.
-fn presence(draft: &PanelDraft, subject: bool) -> f32 {
-    let base = if subject { 1. } else { 0.4 };
-    if draft.listed() { base } else { base * 0.35 }
+/// A bar that is turned off is only a faint shape. A hidden bar is drawn
+/// whole: its note says when it shows.
+fn presence(draft: &PanelDraft) -> f32 {
+    if draft.listed() { 1. } else { 0.35 }
 }
 
 fn applet_icons(draft: &PanelDraft, catalog: &AppletCatalog, region: Region) -> Vec<String> {
@@ -571,12 +569,10 @@ fn islands<'a>(
     layers
 }
 
-/// The part of the wallpaper behind `frame`: a band along `anchor`, zoomed
-/// past the screen's width so the bar and the desktop share one scale.
-/// Without an anchor, the middle of the screen.
+/// The part of the wallpaper behind `frame`: a band across the middle of the
+/// screen, zoomed past its width so the bars and the desktop share one scale.
 fn wallpaper_band(
     handle: &cosmic::widget::image::Handle,
-    anchor: Option<Anchor>,
     screen: [f32; 2],
     frame: [f32; 2],
 ) -> Option<cosmic::iced::Rectangle<u32>> {
@@ -596,13 +592,7 @@ fn wallpaper_band(
     if seen[0] > sw {
         seen = [sw, sw * frame[1] / frame[0]];
     }
-    let corner = match anchor {
-        Some(Anchor::Top) => [(sw - seen[0]) / 2., 0.],
-        Some(Anchor::Bottom) => [(sw - seen[0]) / 2., sh - seen[1]],
-        Some(Anchor::Left) => [0., (sh - seen[1]) / 2.],
-        Some(Anchor::Right) => [sw - seen[0], (sh - seen[1]) / 2.],
-        None => [(sw - seen[0]) / 2., (sh - seen[1]) / 2.],
-    };
+    let corner = [(sw - seen[0]) / 2., (sh - seen[1]) / 2.];
     // The desktop covers the screen with the wallpaper, centred.
     let cover = (sw / image[0]).max(sh / image[1]);
     let shift = [(image[0] * cover - sw) / 2., (image[1] * cover - sh) / 2.];
@@ -628,19 +618,11 @@ impl Settings {
         .draft(draft)
     }
 
-    /// Keep the edge buttons under the pointer when the bar turns. Allow
-    /// for both bars even before they share an edge, so moving one to the
-    /// other never shifts the controls behind the Undo bar.
+    /// The same for every shape, size and edge, so a change never moves the
+    /// control that made it.
     fn bar_closeup_height(&self) -> f32 {
-        let depth: f32 = PanelKind::ALL
-            .into_iter()
-            .filter_map(|kind| self.desktop.draft(kind))
-            .filter(|bar| bar.listed())
-            .map(|bar| Look::of(bar).depth())
-            .sum();
-        (self.window.height * 0.21)
-            .clamp(112., 192.)
-            .max((depth + 10.).min(168.))
+        (self.window.height * 0.24)
+            .clamp(128., 192.)
             .min(self.preview_cap())
     }
 
@@ -651,10 +633,8 @@ impl Settings {
         let height = self.bar_closeup_height();
         responsive(move |available| {
             let frame = [available.width.max(1.), height];
-            let Some(subject) = editor.current() else {
-                return cosmic::widget::space().into();
-            };
-            let look = Look::of(subject);
+            // The bar this page is about; the page of both has none.
+            let subject = editor.current().filter(|_| self.page.bar().is_some());
             let mut layers: Vec<Element<'_, Message>> = vec![
                 cosmic::widget::space()
                     .width(frame[0])
@@ -662,12 +642,9 @@ impl Settings {
                     .into(),
             ];
             // The already decoded wallpaper: no image work starts here.
-            let band = self.home_preview().and_then(|handle| {
-                Some((
-                    handle,
-                    wallpaper_band(handle, Some(look.anchor), screen, frame)?,
-                ))
-            });
+            let band = self
+                .home_preview()
+                .and_then(|handle| Some((handle, wallpaper_band(handle, screen, frame)?)));
             match band {
                 Some((handle, crop)) => layers.push(
                     cosmic::widget::image(handle.clone())
@@ -681,14 +658,16 @@ impl Settings {
                 None => layers.extend(self.home_backdrop(frame)),
             }
             // On a shared edge the bar nearer the screen edge has priority,
-            // like cosmic-panel. The other bar only shows when it is there.
-            let applets = subject.applets();
+            // like cosmic-panel.
+            let applets = subject
+                .filter(|draft| draft.listed())
+                .map(|draft| draft.applets());
             let editing = applets
-                .known()
+                .as_ref()
+                .and_then(|applets| applets.known())
                 .filter(|_| {
                     !self.native_busy
                         && !editor.arranging()
-                        && subject.listed()
                         && editor.writable()
                         && editor.recovery().is_none()
                 })
@@ -700,28 +679,42 @@ impl Settings {
             let mut bars: Vec<&PanelDraft> = PanelKind::ALL
                 .into_iter()
                 .filter_map(|kind| editor.draft(kind))
-                .filter(|draft| {
-                    draft.kind() == editor.selected
-                        || (draft.listed() && Look::of(draft).anchor == look.anchor)
-                })
+                .filter(|draft| draft.installed())
                 .collect();
             bars.sort_by_key(|draft| std::cmp::Reverse(super::preview::bar_priority(draft)));
-            let mut inset = 0.;
+            let mut insets: Vec<(Anchor, f32)> = Vec::new();
             let mut drawn: Vec<Element<'_, Message>> = Vec::new();
             for draft in bars {
-                let subject = draft.kind() == editor.selected;
-                let alpha = presence(draft, subject);
+                let subject = subject.is_some_and(|subject| subject.kind() == draft.kind());
+                let alpha = presence(draft);
+                let other = Look::of(draft);
+                let inset: f32 = insets
+                    .iter()
+                    .filter(|(edge, _)| *edge == other.anchor)
+                    .map(|(_, depth)| depth)
+                    .sum();
                 let islands_on = editor.islands.installation.installed()
                     && draft.islands().known().is_some_and(|s| s.enabled);
-                // The other bar has its own page: here it is drawn only,
-                // never a way there.
-                let on_press = (!subject && self.page.owns(Page::of_bar(draft.kind())))
-                    .then(|| edit(Edit::Select(draft.kind())));
+                // Where both show side by side each opens its own page. On a
+                // bar's page the other one is drawn only, never a way there.
+                let on_press = (self.page == Page::Bars)
+                    .then(|| Message::Page(Page::of_bar(draft.kind())));
+                // A bar on another edge with priority shortens this one.
+                let across: Vec<_> = insets
+                    .iter()
+                    .copied()
+                    .filter(|(edge, _)| {
+                        matches!(edge, Anchor::Top | Anchor::Bottom) != other.horizontal()
+                    })
+                    .collect();
+                let area = free(frame, &across);
+                let room = [area.width, area.height];
+                let mut bar: Vec<Element<'_, Message>> = Vec::new();
                 if islands_on {
-                    drawn.extend(islands(
+                    bar.extend(islands(
                         draft,
                         &editor.catalog,
-                        frame,
+                        room,
                         inset,
                         alpha,
                         self.bar_paint(draft),
@@ -736,10 +729,10 @@ impl Settings {
                         editing.filter(|_| subject),
                     ));
                 } else {
-                    drawn.push(whole_bar(
+                    bar.push(whole_bar(
                         draft,
                         &editor.catalog,
-                        frame,
+                        room,
                         inset,
                         alpha,
                         self.bar_paint(draft),
@@ -748,23 +741,34 @@ impl Settings {
                         editing.filter(|_| subject),
                     ));
                 }
-                let other = Look::of(draft);
+                drawn.push(
+                    pin(stack(bar).width(room[0]).height(room[1]))
+                        .position(area.position())
+                        .into(),
+                );
                 if draft.listed() {
-                    inset += other.depth();
+                    insets.push((other.anchor, other.depth()));
                 }
             }
-            // The subject draws above the faint bar it shares an edge with.
+            // Where two edges meet, the bar with priority is on top.
             drawn.reverse();
             layers.extend(drawn);
-            let hint = caption(subject).or_else(|| {
-                subject.applets().known()
-                    .is_some_and(|regions| editor.catalog.unpinned_list(regions))
-                    .then_some("Open and pinned apps appear here")
-            });
-            if let Some(editor) = editing {
-                layers.push(editor.controls(&look, frame, hint));
-            } else if let Some(words) = hint {
-                layers.push(note(words, &look, frame));
+            // The page of both says this in its table instead.
+            if let Some(subject) = subject {
+                let look = Look::of(subject);
+                let free = free(frame, &insets);
+                let hint = caption(subject).or_else(|| {
+                    subject
+                        .applets()
+                        .known()
+                        .is_some_and(|regions| editor.catalog.unpinned_list(regions))
+                        .then_some("Open and pinned apps appear here")
+                });
+                if let Some(editor) = editing {
+                    layers.push(editor.controls(&look, free, hint));
+                } else if let Some(words) = hint {
+                    layers.push(note(words, &look, free));
+                }
             }
             container(stack(layers).width(frame[0]).height(frame[1]).clip(true))
                 .width(Length::Fill)
@@ -802,14 +806,28 @@ fn chip<'a>(words: impl Into<String>) -> cosmic::widget::Container<'a, Message, 
         }))
 }
 
+/// The part of the picture no bar covers.
+fn free(frame: [f32; 2], insets: &[(Anchor, f32)]) -> Rectangle {
+    let mut free = Rectangle::with_size(cosmic::iced::Size::new(frame[0], frame[1]));
+    for &(edge, depth) in insets {
+        match edge {
+            Anchor::Top => free.y += depth,
+            Anchor::Left => free.x += depth,
+            Anchor::Bottom | Anchor::Right => {}
+        }
+        if matches!(edge, Anchor::Top | Anchor::Bottom) {
+            free.height = (free.height - depth).max(0.);
+        } else {
+            free.width = (free.width - depth).max(0.);
+        }
+    }
+    free
+}
+
 /// A small chip on the far side from the bar.
-fn note<'a>(words: &'static str, look: &Look, frame: [f32; 2]) -> Element<'a, Message> {
+fn note<'a>(words: &'static str, look: &Look, free: Rectangle) -> Element<'a, Message> {
     let chip = chip(words);
-    let at = match look.anchor {
-        Anchor::Top => Point::new(12., frame[1] - 36.),
-        Anchor::Bottom | Anchor::Left => Point::new(frame[0] - 12. - 260., 12.),
-        Anchor::Right => Point::new(12., 12.),
-    };
+    let at = editing::opposite(look.anchor, free, 260., CHIP_HEIGHT);
     pin(container(chip).width(260.).align_x(match look.anchor {
         Anchor::Bottom | Anchor::Left => Alignment::End,
         _ => Alignment::Start,
@@ -866,7 +884,7 @@ impl Settings {
             ];
             let band = wallpaper
                 .as_ref()
-                .and_then(|handle| Some((handle, wallpaper_band(handle, None, screen, frame)?)));
+                .and_then(|handle| Some((handle, wallpaper_band(handle, screen, frame)?)));
             match band {
                 Some((handle, crop)) => layers.push(
                     cosmic::widget::image(handle.clone())
@@ -889,7 +907,7 @@ impl Settings {
                 let look = Look::of(draft);
                 let at = insets.iter().position(|(edge, _, _)| *edge == look.anchor);
                 let (inset, shared) = at.map_or((0., 0), |i| (insets[i].1, insets[i].2));
-                let alpha = presence(draft, true);
+                let alpha = presence(draft);
                 let islands_on = installed && draft.islands().known().is_some_and(|s| s.enabled);
                 if islands_on {
                     layers.extend(islands(

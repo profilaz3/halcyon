@@ -427,6 +427,26 @@ impl Diagram {
                     canvas::Stroke::default().with_width(1.2).with_color(white),
                 );
             }
+            Page::Bars => {
+                rect(10., 9., 78., 44., 5., glass);
+                rect(10., 9., 78., 9., 4., ink);
+                rect(15., 12., 12., 2., 1., white);
+                for x in [65., 72., 79.] {
+                    rect(x, 11.5, 4., 4., 2., white);
+                }
+                rect(27., 39., 44., 12., 5., ink);
+                for (i, c) in [
+                    Color::from_rgb8(116, 192, 224),
+                    Color::from_rgb8(228, 169, 130),
+                    Color::from_rgb8(168, 158, 232),
+                    Color::from_rgb8(123, 194, 164),
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    rect(31. + 10. * i as f32, 42., 6., 6., 2., c);
+                }
+            }
             Page::DesktopPanel => {
                 rect(10., 12., 78., 40., 5., glass);
                 rect(10., 12., 78., 10., 4., ink);

@@ -59,8 +59,8 @@ impl Detail {
         format!(
             "{}: {} → {}{unit}",
             setting_title(&self.setting),
-            self.before,
-            self.after
+            setting_value(&self.setting, &self.before),
+            setting_value(&self.setting, &self.after)
         )
     }
 }
@@ -71,7 +71,18 @@ fn setting_title(setting: &str) -> &str {
         "Bar spacing" => "Between items",
         "Bar padding" => "Inner padding",
         "Bar margin" => "Edge gap",
+        "Bar opacity" => "See-through",
         other => other,
+    }
+}
+/// A recorded value as its control shows it: a bar's opacity is set, and
+/// read, as how see-through it is.
+fn setting_value(setting: &str, value: &str) -> String {
+    match value.parse::<f32>() {
+        Ok(opacity) if setting == "Bar opacity" => {
+            format!("{}%", 100 - (opacity * 100.).round().clamp(0., 100.) as u8)
+        }
+        _ => value.to_owned(),
     }
 }
 /// Which kind of saved choice a profile change applied.
@@ -614,6 +625,7 @@ fn conflict_line(
         _ => "",
     };
     let shown = |value: String| {
+        let value = setting_value(setting.unwrap_or_default(), &value);
         if matches!(value.as_str(), "Default" | "On" | "Off") {
             value
         } else {

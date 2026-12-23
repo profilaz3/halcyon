@@ -1378,7 +1378,7 @@ fn dock_and_panel_edit_items_with_one_editor() {
             native_reveal(&app, &mut native, "applets-add-start");
             // The same heading, regions, Add buttons and empty text on both bars.
             native.bounds(app.settings_view(), anchor);
-            native.text_bounds(app.settings_view(), "Items");
+            native.text_bounds(app.settings_view(), "Applets");
             for gone in [
                 "Contents",
                 "Add items",

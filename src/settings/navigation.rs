@@ -397,8 +397,7 @@ pub(super) const DESKTOP_GROUPS: &[(&str, &[(Page, &str)])] = &[
     (
         "Bars and menus",
         &[
-            (Page::DesktopDock, "Position and icon magnification"),
-            (Page::DesktopPanel, "Applets and panel layout"),
+            (Page::Bars, "Edge, size, hiding and applets"),
             (Page::ActivityIsland, "Music, timers and devices"),
             (Page::EdgeMenu, "App and folder shortcuts"),
         ],
@@ -417,6 +416,15 @@ pub(super) const fn bar_shape(bar: PanelKind) -> SearchHit {
     let page = Page::of_bar(bar);
     hit(page, "Shape", "floating groups islands split bar segments", false)
         .at("bar-shape")
+        .bar(bar)
+}
+
+pub(super) const fn bar_applets(bar: PanelKind) -> SearchHit {
+    hit(Page::of_bar(bar), "Applets", "", false)
+        .at(match bar {
+            PanelKind::Dock => "dock-items",
+            PanelKind::Panel => "panel-items",
+        })
         .bar(bar)
 }
 
@@ -734,7 +742,7 @@ const SEARCH: &[SearchHit] = &[
     hit(Page::Themes, "Create a look…", "look studio start design your own theme make custom looks resume", false)
         .at("theme-create-look"),
     hit(Page::Home, "Finish", "frosted clear smoked liquid glass material surface widgets", false).at("looks-finish"),
-    hit(Page::Home, "See-through", "transparent opacity widgets looks", false).at("looks-see-through"),
+    hit(Page::Home, "See-through", "opacity widgets looks", false).at("looks-see-through"),
     hit(Page::Home, "Tint", "color amount widgets looks", false).at("looks-tint"),
     hit(Page::Home, "Halcyon", "starter theme look wallpaper halcyon wing feather violet midnight lilac glass crystal dark signature indigo github readme", false).at("appearance-look-halcyon-wing").open(SearchOpen::StarterLook("halcyon-wing")),
     hit(Page::Home, "Sunwake", "starter theme look wallpaper morning planning sunrise sailboat peach coral glass light calendar clock", false).at("appearance-look-sunwake").open(SearchOpen::StarterLook("sunwake")),
@@ -1451,6 +1459,12 @@ const ROWS: &[SearchHit] = &[
     DAY_AND_NIGHT_STYLES,
     hit(Page::DesktopAutomation, "What changes", "", false),
     hit(Page::DesktopAutomation, "Where you are", "", false),
+    hit(Page::Bars, "Applets", "dock panel items add remove order", false),
+    hit(Page::Bars, "Islands", "dock panel split separate groups", false),
+    hit(Page::Bars, "Screen edge", "", false),
+    hit(Page::Bars, "See-through", "", false),
+    hit(Page::Bars, "Size", "", false),
+    hit(Page::Bars, "Visibility", "", false),
     hit(Page::DesktopDock, "Between items", "", true)
         .at("dock-advanced")
         .bar(PanelKind::Dock)
@@ -1746,6 +1760,14 @@ pub(super) fn probe(
 /// Row titles that are not settings, and why search leaves them out.
 #[cfg(test)]
 pub(super) const NOT_INDEXED: &[(&str, &str)] = &[
+    (
+        "Dock options",
+        "opens the Dock page, which search finds by name",
+    ),
+    (
+        "Panel options",
+        "opens the Panel page, which search finds by name",
+    ),
     (
         "Add to stack",
         "a shortcut shown only for an eligible widget. Search finds Edit layout for stack actions",
@@ -2307,8 +2329,8 @@ impl Page {
             | Self::DesktopWallpaper
             | Self::WeatherEffects
             | Self::DesktopAppearance => Some(Self::AppearanceMenu),
-            Self::DesktopPanel
-            | Self::DesktopDock
+            Self::DesktopPanel | Self::DesktopDock => Some(Self::Bars),
+            Self::Bars
             | Self::ActivityIsland
             | Self::DesktopWindows
             | Self::DesktopMotion
@@ -2669,7 +2691,8 @@ mod tests {
         assert_eq!(Page::parse("settings"), Page::General);
         assert_eq!(Page::parse("adaptive"), Page::DesktopAutomation);
         assert_eq!(Page::Calendar.parent(), Some(Page::Overview));
-        assert_eq!(Page::DesktopDock.parent(), Some(Page::DesktopMenu));
+        assert_eq!(Page::DesktopDock.parent(), Some(Page::Bars));
+        assert_eq!(Page::Bars.parent(), Some(Page::DesktopMenu));
         assert_eq!(Page::DesktopWorkspaces.sidebar(), Page::DesktopWindows);
         // Looks and Time of day left the sidebar; Appearance leads to them.
         assert_eq!(Page::Moments.sidebar(), Page::Themes);

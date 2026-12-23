@@ -178,6 +178,9 @@ impl Settings {
         if !searching && self.inline_bar_title() {
             top.push(self.desktop_dock_header());
         }
+        if !searching && self.page == Page::Bars {
+            top.push(self.bars_title());
+        }
         if !top.is_empty() {
             items.push(
                 row::with_children(top)
@@ -583,8 +586,8 @@ impl Settings {
             .width(Length::Fill)
             .into();
         }
-        // On Looks the picture itself shows a change arrive.
-        let quiet = self.page == Page::Home;
+        // There the picture itself shows a change arrive.
+        let quiet = self.page.undo_on_top();
         if self.native_busy && !quiet {
             // The rendered target stays visible while a write finishes; it is
             // admitted in order and refuses if that write makes it stale.
@@ -814,8 +817,7 @@ impl Settings {
     /// The same target Ctrl+Z uses, on the page that owns it; local scopes
     /// draw their own Undo.
     pub(in crate::settings) fn page_undo_button(&self) -> Option<Element<'_, Message>> {
-        // Looks has its Undo at the top, beside the title.
-        let (id, name) = self.page_undo().filter(|_| self.page != Page::Home)?;
+        let (id, name) = self.page_undo().filter(|_| !self.page.undo_on_top())?;
         Some(
             button::text(format!("Undo {name}"))
                 .id(cosmic::widget::Id::new("settings-undo"))
@@ -826,7 +828,7 @@ impl Settings {
     }
 
     /// The change this page's Undo takes back, and its name.
-    pub(super) fn page_undo(&self) -> Option<(String, String)> {
+    pub(in crate::settings) fn page_undo(&self) -> Option<(String, String)> {
         let crate::settings::navigation::UndoTarget::Desktop(id, _) = self.undo_target() else {
             return None;
         };
@@ -912,7 +914,7 @@ impl Settings {
         let notices = match self.page {
             // The bars save together: Panel's Islands gap and the island's
             // Add Activity island report here as the Dock's edits do.
-            Page::DesktopDock | Page::DesktopPanel | Page::ActivityIsland => {
+            Page::Bars | Page::DesktopDock | Page::DesktopPanel | Page::ActivityIsland => {
                 [self.desktop.notice.as_ref(), None, None]
             }
             Page::DesktopAppearance => [self.system_appearance.notice.as_ref(), None, None],
