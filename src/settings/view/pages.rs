@@ -1,34 +1,35 @@
 use super::*;
 use cosmic::Apply;
 
-/// Transient App settings navigation, independent of saved configuration.
+/// Where Settings is, transient, independent of saved configuration.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum AppSettingsPage {
     /// The stable Settings landing.
     #[default]
     Home,
-    Operation,
     Interface,
     Privacy,
     Updates,
     /// This version's release notes, opened from Updates.
     WhatsNew,
     Help,
+    /// The way out: the earlier desktop back, widgets stopped, uninstalling.
+    Leave,
 }
 
 impl AppSettingsPage {
     pub const ALL: [Self; 5] = [
-        Self::Operation,
         Self::Interface,
         Self::Privacy,
         Self::Updates,
         Self::Help,
+        Self::Leave,
     ];
 
     pub fn title(self) -> &'static str {
         match self {
-            Self::Home => "App settings",
-            Self::Operation => "Running and startup",
+            Self::Home => "Settings",
+            Self::Leave => "Stop using Halcyon",
             Self::Interface => "Interface",
             Self::Privacy => "Privacy",
             Self::Updates => "Updates",
@@ -37,18 +38,10 @@ impl AppSettingsPage {
         }
     }
 
-    pub fn tab_title(self) -> &'static str {
-        match self {
-            Self::Updates => "Updates",
-            Self::Help => "Help",
-            page => page.title(),
-        }
-    }
-
     pub fn key(self) -> &'static str {
         match self {
             Self::Home => "home",
-            Self::Operation => "operation",
+            Self::Leave => "leave",
             Self::Interface => "interface",
             Self::Privacy => "privacy",
             Self::Updates => "updates",
@@ -1695,177 +1688,16 @@ impl Settings {
         )
     }
 
-    /// Show current choices without opening each page. These captions are
-    /// state, so the preference for explanatory text cannot hide them.
-    fn settings_home(&self) -> Element<'_, Message> {
-        let accent = self.settings_accent();
-        let entry = |symbol: &'static str, page: AppSettingsPage, description: String| {
-            let mark = container(icon::from_name(symbol).size(19).icon())
-                .center(34.)
-                .class(cosmic::theme::Container::custom(move |theme| {
-                    let ink = surface_color(theme, accent);
-                    cosmic::iced::widget::container::Style {
-                        background: Some(Background::Color(Color { a: 0.12, ..ink })),
-                        icon_color: Some(ink),
-                        border: Border {
-                            radius: 10.into(),
-                            ..Default::default()
-                        },
-                        ..Default::default()
-                    }
-                }));
-            button::custom(
-                row::with_children(vec![
-                    mark.into(),
-                    detail_state(page.tab_title(), description),
-                    icon::from_name("go-next-symbolic").size(16).icon().into(),
-                ])
-                .spacing(14)
-                .align_y(Alignment::Center),
-            )
-            .id(cosmic::widget::Id::new(format!(
-                "app-settings-{}",
-                page.key()
-            )))
-            .name(page.title())
-            .class(nav_style(false, accent))
-            .padding([6, 4])
-            .width(Length::Fill)
-            .on_press(Message::AppSettingsPage(page))
-        };
-        let operation = if self.service_known && self.service.standalone {
-            "Running · Started manually"
-        } else if preview() {
-            "Startup and guided setup"
-        } else if !self.service_known {
-            "Checking…"
-        } else if self.widgets_stopped() {
-            "Stopped"
-        } else if self.service.startup {
-            "Running · Starts at sign-in"
-        } else {
-            "Running · Starts manually"
-        };
-        let motion = if self.config.settings_animations && self.system_animations {
-            "Animations on"
-        } else {
-            "Animations off"
-        };
-        let explanations = if self.config.show_explanations {
-            "Explanations shown"
-        } else {
-            "Explanations on request"
-        };
-        let halcyon = cosmic::widget::settings::section()
-            .add(entry(
-                "system-log-out-symbolic",
-                AppSettingsPage::Operation,
-                operation.into(),
-            ))
-            .add(entry(
-                "view-dual-symbolic",
-                AppSettingsPage::Interface,
-                format!("{motion} · {explanations}"),
-            ))
-            .add(entry(
-                "software-update-available-symbolic",
-                AppSettingsPage::Updates,
-                self.updates_summary_line(),
-            ))
-            .add(entry(
-                "security-medium-symbolic",
-                AppSettingsPage::Privacy,
-                if self.usage_enabled {
-                    "Screen sharing mode · Usage reporting on".into()
-                } else {
-                    "Screen sharing mode · Usage reporting off".into()
-                },
-            ))
-            .add(entry(
-                "help-browser-symbolic",
-                AppSettingsPage::Help,
-                "Check your setup or report a problem".into(),
-            ));
-        let mut sections = vec![split(
-            heading(Page::General.nav_title(), ""),
-            pill(concat!("Halcyon ", env!("CARGO_PKG_VERSION")), accent),
-        )];
-        sections.extend(self.updated_card());
-        sections.push(halcyon.into());
-        column::with_children(sections).spacing(16).into()
-    }
-
     pub(super) fn general_page(&self) -> Element<'_, Message> {
-        let selected = self.app_settings_page;
-        let content = match selected {
-            AppSettingsPage::Home => return self.settings_home(),
-            AppSettingsPage::Operation => self.app_operation_page(),
+        match self.app_settings_page {
+            AppSettingsPage::Home => self.settings_home(),
             AppSettingsPage::Interface => self.app_interface_page(),
             AppSettingsPage::Privacy => self.privacy_section(),
             AppSettingsPage::Updates => self.updates_section(),
             AppSettingsPage::WhatsNew => self.whats_new_page(),
             AppSettingsPage::Help => self.help_page(),
-        };
-        let title = if selected == AppSettingsPage::Help && self.support.report.is_some() {
-            "Support report"
-        } else {
-            selected.title()
-        };
-        column::with_children(vec![heading(title, ""), content])
-            .spacing(20)
-            .into()
-    }
-
-    fn app_operation_page(&self) -> Element<'_, Message> {
-        let mut startup = toggler(self.service.startup);
-        let ready = self.service_known && !self.busy && !preview();
-        if ready {
-            startup = startup.on_toggle(Message::Startup);
+            AppSettingsPage::Leave => group(None, self.stop_using_rows()),
         }
-        // The first row says whether Halcyon is on, with the way to change it.
-        let running = self.service.running;
-        let action = button::standard(if running { "Stop" } else { "Start" })
-            .id(cosmic::widget::Id::new("service-running"))
-            .on_press_maybe(ready.then_some(Message::Background(!running)))
-            .into();
-        let (status, control) = if self.service_known && self.service.standalone {
-            (
-                "Started manually. Close Halcyon where you launched it.",
-                cosmic::widget::space().width(0.).height(0.).into(),
-            )
-        } else if preview() {
-            ("Not available in this preview", action)
-        } else if !self.service_known {
-            ("Checking…", action)
-        } else if running {
-            ("Running · Manages widgets, colors and schedules", action)
-        } else {
-            ("Stopped · Start it to run widgets and schedules", action)
-        };
-        let state = group_row_state("Background service", status, control);
-        column::with_children(vec![
-            group(
-                None,
-                vec![
-                    // Show widgets lives on the Widgets page only.
-                    state,
-                    group_row("Start when you sign in", "", startup.into()),
-                ],
-            ),
-            group(
-                None,
-                vec![group_row_state(
-                    "Set up again",
-                    "Pick a theme, choose widgets and review your desktop.",
-                    button::standard("Open setup")
-                        .on_press_maybe((!self.busy).then_some(Message::OpenWizard))
-                        .into(),
-                )],
-            ),
-            self.search_target("stop-using", group(None, self.stop_using_rows())),
-        ])
-        .spacing(16)
-        .into()
     }
 
     /// One way out: the desktop from before Halcyon, the widgets stopped

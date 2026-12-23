@@ -5,67 +5,6 @@ use cosmic::Apply;
 const SEARCH_TINT: f32 = 0.1;
 
 impl Settings {
-    pub(super) fn sidebar_links(
-        &self,
-        root: Page,
-    ) -> Vec<(&'static str, &'static str, bool, Message)> {
-        if root == Page::General {
-            return AppSettingsPage::ALL
-                .into_iter()
-                .map(|section| {
-                    (
-                        section.key(),
-                        section.title(),
-                        self.page == root && self.app_settings_page == section,
-                        Message::SidebarSection(section),
-                    )
-                })
-                .collect();
-        }
-        let pages: Vec<_> = if root == Page::DesktopMenu {
-            crate::settings::navigation::DESKTOP_GROUPS
-                .iter()
-                .flat_map(|(_, pages)| pages.iter())
-                .map(|&(page, _)| page)
-                .collect()
-        } else if root == Page::AppearanceMenu {
-            std::iter::once(Page::Themes)
-                .chain(
-                    crate::settings::navigation::APPEARANCE_PAGES
-                        .iter()
-                        .map(|&(page, _)| page),
-                )
-                .collect()
-        } else {
-            let mut pages: Vec<_> = Page::ALL
-                .into_iter()
-                .filter(|page| *page != root && page.canonical() == *page && page.menu() == root)
-                .collect();
-            pages.sort_by_key(|page| page.nav_title());
-            pages
-        };
-        // A nested editor highlights the nearest destination the submenu offers.
-        let mut active = self
-            .page
-            .canonical()
-            .navigation_owner(self.rain.glass_editor);
-        while !pages.contains(&active) {
-            let Some(parent) = active.parent() else { break };
-            active = parent;
-        }
-        pages
-            .into_iter()
-            .map(|page| {
-                (
-                    page.key(),
-                    page.nav_title(),
-                    active == page,
-                    Message::SidebarPage(page),
-                )
-            })
-            .collect()
-    }
-
     pub(super) fn search_target<'a>(
         &'a self,
         id: &str,
@@ -189,9 +128,6 @@ impl Settings {
                     .into(),
             );
         }
-        if !searching && !self.page.destinations().is_empty() {
-            items.push(self.destination_switcher());
-        }
         if let Some(problem) = &self.session_drafts.error {
             items.push(label(
                 format!(
@@ -208,146 +144,11 @@ impl Settings {
             .into()
     }
 
-    /// Browse, Saved, Mix and Schedules: flat tabs of one root.
-    fn setups_tabs(&self) -> Element<'_, Message> {
-        use crate::settings::profiles::Message as Edit;
-        let accent = self.settings_accent();
-        let editor = &self.profiles;
-        let on_list = self.page == Page::DesktopProfiles;
-        let mix = on_list && editor.mix.is_some();
-        let kept = self.kept_previews();
-        let tab = |title: &'static str,
-                   id: &'static str,
-                   selected: bool,
-                   waiting: bool,
-                   message: Message|
-         -> Element<'_, Message> {
-            let mut parts = vec![label(title, 14., if selected { FG } else { MUTED })];
-            if waiting {
-                parts.push(dot(accent, 6.));
-            }
-            button::custom(
-                row::with_children(parts)
-                    .spacing(6)
-                    .align_y(Alignment::Center),
-            )
-            .id(cosmic::widget::Id::new(id))
-            .class(nav_style(selected, accent))
-            .selected(selected)
-            .padding([7, 10])
-            .on_press(message)
-            .into()
-        };
-        let waiting = |target: &dyn Fn(&crate::settings::navigation::KeptTarget) -> bool| {
-            kept.iter().any(|item| target(&item.target))
-        };
-        row::with_children(vec![
-            tab(
-                "Browse",
-                "setups-explore",
-                on_list && !mix && !editor.saved_collection,
-                waiting(&|t| matches!(t, crate::settings::navigation::KeptTarget::Setup(_))),
-                Message::SetupsTab(false),
-            ),
-            tab(
-                "Saved",
-                "setups-saved",
-                on_list && !mix && editor.saved_collection,
-                false,
-                Message::SetupsTab(true),
-            ),
-            tab(
-                "Mix",
-                "mix-start",
-                mix,
-                false,
-                Message::Profiles(Edit::MixStart),
-            ),
-            tab(
-                Page::DesktopAutomation.title(),
-                "destination-desktop-automation",
-                !on_list,
-                waiting(&|t| {
-                    matches!(
-                        t,
-                        crate::settings::navigation::KeptTarget::Adaptive
-                            | crate::settings::navigation::KeptTarget::Page(
-                                Page::DesktopAutomation
-                            )
-                    )
-                }),
-                Message::FlatPage(Page::DesktopAutomation),
-            ),
-        ])
-        .spacing(4)
-        .wrap()
-        .into()
-    }
-
-    fn destination_switcher(&self) -> Element<'_, Message> {
-        if self.page.sidebar() == Page::DesktopProfiles {
-            return self.setups_tabs();
-        }
-        let current = if self.page.destinations().contains(&self.page) {
-            self.page
-        } else {
-            self.page.nav()
-        };
-        row::with_children(
-            self.page
-                .destinations()
-                .iter()
-                .map(|&page| {
-                    let selected = current == page;
-                    let mut parts = vec![label(
-                        page.nav_title(),
-                        14.,
-                        if selected { FG } else { MUTED },
-                    )];
-                    if self.kept_previews().iter().any(|item| {
-                        matches!(
-                            (&item.target, page),
-                            (
-                                crate::settings::navigation::KeptTarget::Colors,
-                                Page::Themes
-                            ) | (
-                                crate::settings::navigation::KeptTarget::Setup(_),
-                                Page::DesktopProfiles
-                            ) | (
-                                crate::settings::navigation::KeptTarget::Adaptive,
-                                Page::DesktopAutomation
-                            )
-                        ) || item.target == crate::settings::navigation::KeptTarget::Page(page)
-                    }) {
-                        parts.push(dot(self.settings_accent(), 6.));
-                    }
-                    button::custom(
-                        row::with_children(parts)
-                            .spacing(6)
-                            .align_y(Alignment::Center),
-                    )
-                    .id(cosmic::widget::Id::new(format!(
-                        "destination-{}",
-                        page.key()
-                    )))
-                    .class(nav_style(selected, self.settings_accent()))
-                    .selected(selected)
-                    .padding([7, 10])
-                    .on_press(Message::FlatPage(page))
-                    .into()
-                })
-                .collect::<Vec<_>>(),
-        )
-        .spacing(4)
-        .wrap()
-        .into()
-    }
-
     pub(super) fn search_results_page(&self) -> Element<'_, Message> {
         let super::super::navigation::Matches { hits: matches, partial } =
             super::super::navigation::find(&self.search_query);
         let mut rows = vec![heading("Find a setting", "")];
-        if self.collapsed_rail() {
+        if self.rail() {
             let mut search =
                 cosmic::widget::text_input::search_input("Search settings", &self.search_query)
                     .id(super::super::navigation::search_id())

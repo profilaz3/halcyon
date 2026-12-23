@@ -226,7 +226,7 @@ fn home_picture_picks_parts_and_opens_their_pages() {
         ),
     );
     assert_eq!(app.page, Page::DesktopWallpaper);
-    // Specialized settings live in their respective directories.
+    // Specialized settings open from the page they belong to.
     for size in HOME_SIZES {
         send_settings(&mut app, Message::Resized(size));
         let mut native = crate::native_test::Native::new(size);
@@ -236,17 +236,19 @@ fn home_picture_picks_parts_and_opens_their_pages() {
         send_settings(&mut app, Message::Back);
         assert_eq!(app.page, Page::AppearanceMenu);
         for (root, page) in [
-            (Page::DesktopMenu, Page::DesktopMotion),
-            (Page::DesktopMenu, Page::EdgeMenu),
+            (Page::General, Page::DesktopMotion),
+            (Page::General, Page::DesktopWindows),
             (Page::AppearanceMenu, Page::DesktopAppearance),
             (Page::AppearanceMenu, Page::Appearance),
-            (Page::DesktopMenu, Page::Bars),
         ] {
             send_settings(&mut app, Message::Page(root));
-            if root == Page::AppearanceMenu {
+            let id = if root == Page::AppearanceMenu {
                 native_click(&mut app, &mut native, "visual-tab-more");
-            }
-            native_click(&mut app, &mut native, page.key());
+                page.key().to_owned()
+            } else {
+                format!("app-settings-{}", page.key())
+            };
+            native_click(&mut app, &mut native, &id);
             assert_eq!(app.page, page, "{size:?}");
             send_settings(&mut app, Message::Back);
             assert_eq!(app.page, root);
@@ -292,13 +294,6 @@ fn panel_dock_and_island_pages_open_from_the_sidebar() {
                 // Its options moved here from the panel's contents.
                 native_reveal(&app, &mut native, "activity-preference-style");
                 native.bounds(app.settings_view(), "home-glance-activity-island");
-            } else {
-                // One bar per page: no switcher between them.
-                let text = native.all_text(app.settings_view());
-                assert!(
-                    !text.iter().any(|t| t == "Dock and panel"),
-                    "{page:?}: {text:?}"
-                );
             }
             for (theme_name, theme) in home_themes() {
                 native.capture(
@@ -309,13 +304,13 @@ fn panel_dock_and_island_pages_open_from_the_sidebar() {
             }
         }
     }
-    // The narrow rail names every entry in short.
+    // The narrow rail names every entry.
     send_settings(&mut app, Message::Resized(Size::new(820., 600.)));
     send_settings(&mut app, Message::Page(Page::Home));
     assert!(app.rail());
     let mut native = crate::native_test::Native::new(Size::new(820., 600.));
     let text = native.all_text(app.settings_view());
-    for title in ["Looks", "Widgets", "Appearance", "Desktop", "Settings"] {
+    for title in Page::SIDEBAR.map(Page::nav_title) {
         assert!(text.iter().any(|t| t == title), "{title}: {text:?}");
     }
     for (theme_name, theme) in home_themes() {
@@ -719,21 +714,11 @@ fn signature_layout_is_a_reversible_opt_in_and_resets_on_discard() {
         assert!(preview.music.enabled && preview.notes.enabled && !preview.glance.enabled);
         assert_eq!(preview.enabled_widgets, ["devbox"]);
         assert!(preview.widget_positions.contains_key("notes"));
-        let entry = frame.bounds(app.settings_view(), "nav-changes");
-        let shows_count = frame
-            .text_all(app.settings_view(), "1")
-            .iter()
-            .any(|rect| entry.contains(rect.center()));
+        // What waits is listed in the menu, or counted in the narrow rail.
         if size.width >= 960. {
-            let pending = frame.text_bounds(app.settings_view(), "1 waiting");
-            let title = frame.text_bounds(app.settings_view(), "Changes");
-            assert!(entry.contains(pending.center()) && title.x + title.width < pending.x);
-            assert!(!shows_count, "two numbers crowd the Changes label");
+            frame.text_bounds(app.settings_view(), "NOT APPLIED");
         } else {
-            assert!(
-                !shows_count,
-                "only the waiting indicator belongs on the compact rail"
-            );
+            frame.bounds(app.settings_view(), "rail-not-applied");
         }
         frame.capture(
             app.settings_view(),
@@ -973,12 +958,6 @@ fn fonts_and_icons_opens_from_appearance_and_search() {
     ) {
         return;
     }
-    let roots: Vec<Page> = Page::SIDEBAR
-        .iter()
-        .flat_map(|(_, pages)| pages.iter().copied())
-        .collect();
-    assert!(!roots.contains(&Page::DesktopAppearance));
-    assert!(roots.contains(&Page::AppearanceMenu));
     assert_eq!(Page::DesktopAppearance.parent(), Some(Page::AppearanceMenu));
     // One record still covers the system appearance draft.
     assert_eq!(
@@ -994,15 +973,15 @@ fn fonts_and_icons_opens_from_appearance_and_search() {
     let mut native = crate::native_test::Native::new(size);
     let theme = cosmic::Theme::dark();
 
-    native_click(&mut app, &mut native, "nav-appearance-menu");
+    native_click(&mut app, &mut native, "looks-appearance");
     for size in HOME_SIZES {
         send_settings(&mut app, Message::Resized(size));
         let mut frame = crate::native_test::Native::new(size);
         native_click(&mut app, &mut frame, "visual-tab-more");
         let tabs = frame.bounds(app.settings_view(), "visual-tabs");
         let first = frame.bounds(app.settings_view(), Page::Appearance.key());
-        let wallpaper = frame.bounds(app.settings_view(), Page::DesktopWallpaper.key());
-        assert!(first.y > tabs.y + tabs.height && wallpaper.y > first.y);
+        let colors = frame.bounds(app.settings_view(), Page::DesktopAppearance.key());
+        assert!(first.y > tabs.y + tabs.height && colors.y > first.y);
         let name = if app.rail() {
             "appearance-directory-compact"
         } else {
@@ -1020,12 +999,12 @@ fn fonts_and_icons_opens_from_appearance_and_search() {
     assert_eq!(app.page, Page::DesktopAppearance);
     assert_eq!(
         app.nav_model.active_data::<Page>(),
-        Some(&Page::AppearanceMenu)
+        Some(&Page::Home)
     );
     send_settings(&mut app, Message::Back);
     assert_eq!(app.page, Page::AppearanceMenu);
 
-    // Both the editor and submenu lead to the shared material settings.
+    // The editor leads to the shared material settings.
     native_click(&mut app, &mut native, "visual-tab-more");
     native_click(&mut app, &mut native, Page::Appearance.key());
     assert_eq!(app.page, Page::Appearance);
@@ -1041,21 +1020,14 @@ fn fonts_and_icons_opens_from_appearance_and_search() {
         && description.contains("Weather") && description.contains("Calendar"), "{description}");
     native.capture(app.settings_view(), &theme, "appearance-inheritance");
     app.config = original;
-    send_settings(&mut app, Message::Page(Page::DesktopProfiles));
-    send_settings(&mut app, Message::ExpandSidebarMenu(Page::AppearanceMenu));
-    assert!(native.try_bounds(app.settings_view(), "submenu-desktop-profiles").is_none());
-    native_click(&mut app, &mut native, "submenu-appearance");
-    assert_eq!(app.page, Page::Appearance);
-    send_settings(&mut app, Message::Back);
-    assert_eq!(app.page, Page::DesktopProfiles);
 
     // Search for icons or fonts lands on it, with its entry lit.
     for query in ["icons", "font", "fonts"] {
         let hit = super::navigation::search(query)[0];
         assert_eq!(hit.page, Page::DesktopAppearance, "{query}: {hit:?}");
-        // The breadcrumb names its location in the sidebar.
+        // The breadcrumb names its entry in the menu.
         assert!(
-            hit.crumb().contains("Appearance"),
+            hit.crumb().starts_with("Looks"),
             "{query}: {}",
             hit.crumb()
         );
@@ -1064,7 +1036,7 @@ fn fonts_and_icons_opens_from_appearance_and_search() {
         assert_eq!(app.page, Page::DesktopAppearance, "{query}");
         assert_eq!(
             app.nav_model.active_data::<Page>(),
-            Some(&Page::AppearanceMenu),
+            Some(&Page::Home),
             "{query}"
         );
     }
@@ -1407,8 +1379,8 @@ fn per_project_apps_keep_independent_choices_and_reset_to_the_current_default() 
 }
 
 #[test]
-fn sidebar_submenus_open_real_destinations_and_fit_compact_settings() {
-    let name = "sidebar_submenus_open_real_destinations_and_fit_compact_settings";
+fn menu_entries_open_their_pages_and_keep_the_focus() {
+    let name = "menu_entries_open_their_pages_and_keep_the_focus";
     if desktop_test_child(
         name,
         DesktopEnv {
@@ -1441,51 +1413,25 @@ fn sidebar_submenus_open_real_destinations_and_fit_compact_settings() {
     for size in HOME_SIZES {
         let (mut app, _) = Settings::init(Core::default(), Page::Home);
         send_settings(&mut app, Message::Resized(size));
-        let compact = app.rail();
         let mut native = crate::native_test::Native::new(size);
-        pick(&mut app, &mut native, "nav-overview");
-        assert_eq!(app.sidebar_menu, Some(Page::Overview));
-        pick(&mut app, &mut native, "nav-overview");
-        assert!(app.sidebar_menu.is_none());
-        assert_eq!(app.page, Page::Overview);
-        assert!(native.try_bounds(app.settings_view(), "submenu-projects").is_none());
-        pick(&mut app, &mut native, "nav-overview");
-        pick(&mut app, &mut native, "submenu-projects");
-        assert_eq!(app.page, Page::Projects);
-        assert_eq!(app.sidebar_menu, (!compact).then_some(Page::Overview));
-        let selected = if compact {
-            "nav-overview"
-        } else {
-            "submenu-projects"
-        };
-        let button = native.bounds(app.settings_view(), selected);
-        assert!(
-            native
-                .focused(app.settings_view())
-                .is_some_and(|r| r.intersects(&button))
-        );
-        pick(
-            &mut app,
-            &mut native,
-            &format!("nav-{}", Page::DesktopMenu.key()),
-        );
-        assert!(
-            native
-                .try_bounds(app.settings_view(), "submenu-projects")
-                .is_none()
-        );
-        assert!(native.duplicate_ids(app.settings_view()).is_empty());
-        let desktop = native.bounds(app.settings_view(), &format!("nav-{}", Page::DesktopMenu.key()));
-        assert!(native.focused(app.settings_view()).is_some_and(|focus| focus.intersects(&desktop)));
-        native.capture(
-            app.settings_view(),
-            &cosmic::Theme::dark(),
-            &format!("sidebar-desktop-{}", size.width),
-        );
-        pick(&mut app, &mut native, "submenu-activity-island");
-        assert_eq!(app.page, Page::ActivityIsland);
-        pick(&mut app, &mut native, "nav-general");
-        pick(&mut app, &mut native, "submenu-privacy");
+        for (entry, page) in [
+            ("nav-overview", Page::Overview),
+            ("nav-dock-and-panel", Page::Bars),
+            ("nav-desktop-wallpaper", Page::DesktopWallpaper),
+            ("nav-general", Page::General),
+        ] {
+            pick(&mut app, &mut native, entry);
+            assert_eq!(app.page, page);
+            let button = native.bounds(app.settings_view(), entry);
+            assert!(
+                native
+                    .focused(app.settings_view())
+                    .is_some_and(|focus| focus.intersects(&button)),
+                "{entry} keeps the focus"
+            );
+            assert!(native.duplicate_ids(app.settings_view()).is_empty());
+        }
+        pick(&mut app, &mut native, "app-settings-privacy");
         assert_eq!(app.app_settings_page, AppSettingsPage::Privacy);
         native_send(&mut app, &mut native, Message::Back);
         assert_eq!(app.app_settings_page, AppSettingsPage::Home);

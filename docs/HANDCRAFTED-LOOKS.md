@@ -11,9 +11,9 @@ the screen sizes to check. A theme file alone keeps the user's layout.
 
 ## 1. Make a look in Look studio
 
-1. Open **Appearance → Edit theme → Create a look…** to start from your desktop.
+1. Open **Looks → Appearance → Edit theme → Create a look…** to start from your desktop.
    **Resume look** takes you back to unfinished work. For a blank canvas,
-   open **Appearance → Browse & save looks → Create a look… → A blank look**.
+   open **Looks → All looks → Create a look… → A blank look**.
    To adapt a built-in desktop setup, open it and choose
    **Make a look from this…**.
 2. Choose a wallpaper, colors and a widget style. Open **Glass & weather**
@@ -161,11 +161,11 @@ copy the new file over the old one in `resources/looks/`.
 A theme holds the appearance part of a look. It includes a widget style,
 its colors, dock and panel settings and the COSMIC light and dark palettes.
 Built-in themes ship as data files in `resources/themes/` and appear under
-**Appearance → Edit theme → Color palettes**. Choosing one applies the saved
+**Looks → Appearance → Edit theme → Color palettes**. Choosing one applies the saved
 colors and bar settings.
 
 1. Choose the style, colors, mode, dock and panel settings you want.
-   Go to **Appearance → Edit theme** and select **Save current style…** under
+   Go to **Looks → Appearance → Edit theme** and select **Save current style…** under
    **Your saved styles**. Saved themes are files in
    `$XDG_DATA_HOME/halcyon/profiles/`.
 2. Copy it to `resources/themes/<id>.json`. The file name is the theme's

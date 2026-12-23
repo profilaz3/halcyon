@@ -138,12 +138,6 @@ fn monitor_pinning_native_selector_and_ambiguous_names() {
             &theme,
             &format!("monitor-settings-{}", width as u32),
         );
-        app.sidebar_menu = Some(Page::Overview);
-        full.capture(
-            app.settings_view(),
-            &theme,
-            &format!("monitor-submenu-{}", width as u32),
-        );
         let automatic = full.bounds(app.settings_view(), "widget-display-auto");
         let numbered = full.bounds(app.settings_view(), "widget-display-DP-2");
         assert!(
@@ -173,7 +167,6 @@ fn monitor_pinning_native_selector_and_ambiguous_names() {
                 "{id}: {b:?} must stay above the Undo bar in {width}x{height}"
             );
         }
-        app.sidebar_menu = None;
     }
     let _ = app.update(Message::WidgetDisplay(Some("DP-2".into())));
     let _ = app.update(Message::DisplayOutput(OutputEvent::Removed, b.clone()));
@@ -418,7 +411,11 @@ fn home_switches_displays_without_changing_widget_assignments() {
         assert!(!app.placement.on_preview(Widget::Calendar));
         assert!(app.placement.on_preview(Widget::Weather));
         let _ = app.update(Message::DisplayOutput(OutputEvent::Removed, b.clone()));
-        assert!(app.preview_missing());
+        let note = format!(
+            "Display disconnected. Previewing on {}.",
+            app.current_preview().unwrap().1.display_name()
+        );
+        native.text_bounds(app.settings_view(), &note);
         assert!(app.placement.on_preview(Widget::Calendar));
         assert!(!app.placement.on_preview(Widget::Weather));
         let _ = app.update(Message::DisplayOutput(
@@ -428,7 +425,7 @@ fn home_switches_displays_without_changing_widget_assignments() {
         assert_eq!(app.current_preview().unwrap().0, 2);
         assert!(app.placement.on_preview(Widget::Weather));
         let _ = app.update(Message::MonitorPreview("eDP-1".into()));
-        assert!(!app.preview_missing());
+        assert!(native.text_all(app.settings_view(), &note).is_empty());
     }
     let after = Config::load();
     assert_eq!(after.widget_display, saved.widget_display);

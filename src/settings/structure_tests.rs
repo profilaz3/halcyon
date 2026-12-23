@@ -216,16 +216,6 @@ fn ia13_pictures_not_installed_wait_behind_one_button() {
         let dimmed = native.text_all(app.settings_view(), "Not installed").len();
         assert!(dimmed <= 1, "{dimmed}");
         assert_eq!(hidden + dimmed, missing);
-        let icons = native_reveal(&app, &mut native, "desktop-open-desktop-icons");
-        let more = native.bounds(app.settings_view(), "wallpaper-get-more");
-        assert!(more.y < icons.y, "Icons sits below the pictures");
-        assert!(
-            native
-                .text_all(app.settings_view(), "Desktop")
-                .iter()
-                .any(|heading| more.y < heading.y && heading.y < icons.y),
-            "a Desktop heading between the pictures and Icons"
-        );
         native_reveal(&app, &mut native, "wallpaper-get-more");
         structure_captures(&app, &mut native, &format!("ia13-wallpaper-{width}"));
     }

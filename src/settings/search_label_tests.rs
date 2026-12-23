@@ -65,7 +65,7 @@ fn search_result_paths_never_repeat_a_step() {
         }
         assert!(!steps.contains(&hit.label), "{} · {crumb}", hit.label);
     }
-    assert_eq!(navigation::WIDGET_GLASS.crumb(), "Appearance › Materials");
+    assert_eq!(navigation::WIDGET_GLASS.crumb(), "Looks › Materials");
     let crumb = |query: &str, label: &str| {
         navigation::search(query)
             .into_iter()
@@ -73,14 +73,14 @@ fn search_result_paths_never_repeat_a_step() {
             .unwrap_or_else(|| panic!("{query} finds no {label}"))
             .crumb()
     };
-    assert_eq!(crumb("dark", "Mode"), "Appearance › Themes");
+    assert_eq!(crumb("dark", "Mode"), "Looks › Themes");
     assert_eq!(
         crumb("dock spacing", "Spacing"),
-        "Desktop › Dock › Corners, spacing and timing"
+        "Dock and panel › Dock › Corners, spacing and timing"
     );
     assert_eq!(
         crumb("window corners", "Window corners"),
-        "Desktop › Windows › Corners, outline color and shadows"
+        "Settings › Windows › Corners, outline color and shadows"
     );
 }
 
@@ -93,7 +93,7 @@ fn every_screen() -> Vec<(navigation::SearchHit, navigation::ObjectTab)> {
         let destinations: &[AppSettingsPage] = if page == Page::General {
             &[
                 AppSettingsPage::Home,
-                AppSettingsPage::Operation,
+                AppSettingsPage::Leave,
                 AppSettingsPage::Interface,
                 AppSettingsPage::Privacy,
                 AppSettingsPage::Updates,
@@ -101,7 +101,7 @@ fn every_screen() -> Vec<(navigation::SearchHit, navigation::ObjectTab)> {
                 AppSettingsPage::Help,
             ]
         } else {
-            &[AppSettingsPage::Operation]
+            &[AppSettingsPage::Home]
         };
         // Each bar has its own page; the island sits on the panel.
         let bars: &[Option<PanelKind>] = match page {

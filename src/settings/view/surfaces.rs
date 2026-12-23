@@ -160,7 +160,7 @@ pub(super) fn sidebar_title() -> Element<'static, Message> {
     container(
         row::with_children(vec![
             brand_mark(34.),
-            text::title3("Settings").size(21).into(),
+            text::title3("Halcyon").size(21).into(),
         ])
         .spacing(9)
         .align_y(Alignment::Center),

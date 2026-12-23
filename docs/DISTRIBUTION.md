@@ -232,12 +232,12 @@ panel on the next sign-in, keeping the bar layouts. Until that sign-in,
 
 If the panel is missing, select **Islands…** under **Shape**. Reinstall
 the main Halcyon package from the original source and select **Check again**.
-**App settings → Updates** includes diagnostics.
+**Settings → Updates** includes diagnostics.
 
 ### Separate companion in earlier releases
 
 Earlier releases, starting with 0.4.0, offered the companion as a separate
-verified download from **App settings → Updates → Get Islands…**. That page and
+verified download from **Settings → Updates → Get Islands…**. That page and
 button are gone in current releases; the notes below describe those releases only.
 
 This path works from a verified system package with the same version as the

@@ -21,7 +21,7 @@
       modified update sources are preserved.</li>
     </ul>
     <p>No account is needed. Halcyon shares usage data by default. You can turn
-    off “Help improve Halcyon” during setup or under Privacy in App settings.</p>
+    off “Help improve Halcyon” during setup or under Privacy in Settings.</p>
     <p>While enabled, Halcyon sends a daily report to its collector on Cloudflare.
     Reports include a random installation ID, usage and error counts, setup progress,
     system information and approximate country. Country.is estimates the country

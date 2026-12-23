@@ -1,0 +1,93 @@
+/// Every section is in view at once, and each row opens its own page.
+#[test]
+fn settings_shows_every_section_without_scrolling() {
+    if desktop_test_child(
+        "settings_shows_every_section_without_scrolling",
+        DesktopEnv {
+            app_config: true,
+            fixture: true,
+            icons: Icons::Shown,
+            ..Default::default()
+        },
+    ) {
+        return;
+    }
+    let mut app = looks_page();
+    app.service_known = true;
+    app.service.running = true;
+    let pages = [
+        Page::DesktopWindows,
+        Page::DesktopShortcuts,
+        Page::DesktopMotion,
+        Page::Changes,
+    ];
+    let row = |key: &str| format!("app-settings-{key}");
+    // The note an update leaves takes no room from the sections either.
+    let updated = LOOKS_SIZES.map(|size| (size, None));
+    let current = LOOKS_SIZES.map(|size| (size, Some(env!("CARGO_PKG_VERSION"))));
+    for (size, seen) in updated.into_iter().chain(current) {
+        app.notes_recorded = seen.map(Into::into);
+        send_settings(&mut app, Message::Resized(size));
+        send_settings(&mut app, Message::OpenRoot(Page::General));
+        let mut native = crate::native_test::Native::new(Size::new(size.width, size.height - 48.));
+        DRAW_REAL_SERVICE.with(|real| real.set(true));
+        for (style, theme) in both_styles() {
+            native.capture(
+                app.settings_view(),
+                &theme,
+                &format!(
+                    "settings-page-{style}-{}{}",
+                    size_name(size),
+                    if seen.is_none() { "-updated" } else { "" }
+                ),
+            );
+        }
+        let _ = native.render(app.settings_view(), &cosmic::Theme::dark());
+        let view = || app.settings_view();
+        native.text_bounds(view(), "Running");
+        assert_eq!(
+            native.try_bounds(view(), "updated-whats-new").is_some(),
+            seen.is_none()
+        );
+        let room = native.bounds(view(), "settings-viewport");
+        let ids = AppSettingsPage::ALL
+            .map(|section| row(section.key()))
+            .into_iter()
+            .chain(pages.map(|page| row(page.key())))
+            .chain([row("before"), row("setup")])
+            .chain(["service-startup".into(), "service-running".into()]);
+        for id in ids {
+            let at = native.bounds(view(), &id);
+            assert!(
+                at.y >= room.y && at.y + at.height <= room.y + room.height,
+                "{id} {size:?}: {at:?} in {room:?}"
+            );
+        }
+        assert!(native.duplicate_ids(view()).is_empty());
+        let cut = native.overflowing_text(view());
+        assert!(cut.is_empty(), "{size:?}: {cut:?}");
+        DRAW_REAL_SERVICE.with(|real| real.set(false));
+
+        for section in AppSettingsPage::ALL {
+            native_click(&mut app, &mut native, &row(section.key()));
+            assert_eq!(app.app_settings_page, section);
+            assert!(
+                !native
+                    .text_all(app.settings_view(), section.title())
+                    .is_empty()
+            );
+            native_click(&mut app, &mut native, "settings-back");
+            assert_eq!(app.app_settings_page, AppSettingsPage::Home);
+        }
+        for page in pages {
+            native_click(&mut app, &mut native, &row(page.key()));
+            assert_eq!(app.page, page);
+            assert!(app.nav_model.active_data::<Page>() == Some(&Page::General));
+            native_click(&mut app, &mut native, "settings-back");
+            assert_eq!(app.page, Page::General);
+        }
+        native_click(&mut app, &mut native, &row("before"));
+        assert_eq!(app.page, Page::Changes);
+        native.bounds(app.settings_view(), "restore-desktop");
+    }
+}

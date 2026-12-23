@@ -49,6 +49,7 @@ mod recovery;
 mod reveal;
 mod sample;
 mod scene;
+mod settings_home;
 mod setup;
 pub(super) mod sharing;
 mod shortcuts;
@@ -652,14 +653,9 @@ impl Settings {
     pub(super) fn rail(&self) -> bool {
         self.window.width < 960.
     }
-    /// Opening a submenu brings the full sidebar back even at compact widths.
-    /// Only the collapsed rail needs a search field in the content pane.
-    pub(super) fn collapsed_rail(&self) -> bool {
-        self.rail() && self.sidebar_menu.is_none()
-    }
     pub(in crate::settings) fn sidebar_width(&self) -> f32 {
         if self.rail() {
-            if self.sidebar_menu.is_some() { 196. } else { 84. }
+            84.
         } else {
             (self.window.width * 0.2).clamp(176., 196.)
         }
@@ -824,7 +820,6 @@ impl Settings {
             Page::General => self.general_page(),
             Page::Home => self.home_page(),
             Page::AppearanceMenu => self.appearance_editor(),
-            Page::DesktopMenu => self.settings_directory(),
             Page::Bars => self.bars_page(),
             Page::DesktopDock | Page::DesktopPanel => self.desktop_dock_page(),
             Page::ActivityIsland => self.activity_island_page(),
@@ -877,7 +872,7 @@ impl Settings {
         // An unreadable widget design pauses only the pages that could
         // write it; navigation and COSMIC-only pages keep working.
         let design_problem = self.config.design_problem.is_some();
-        let page = if design_problem && !Self::design_safe(self.page) {
+        let page = if design_problem && !self.design_safe(self.page) {
             self.design_recovery_view()
         } else {
             page
@@ -918,15 +913,13 @@ impl Settings {
         let strip = !searching && pinned.is_none();
         let guard = if self.page.undo_on_top() && !self.canvas_visible() {
             12
-        } else if self.up_link().is_some() || !self.page.destinations().is_empty() {
+        } else if self.up_link().is_some() {
             6
-        } else if matches!(self.page, Page::AppearanceMenu | Page::DesktopMenu) {
-            14
         } else {
             36
         };
         let mut page_parts = Vec::new();
-        if design_problem && Self::design_safe(self.page) {
+        if design_problem && self.design_safe(self.page) {
             page_parts.push(self.design_banner());
         }
         if let Some(hit) = self.search_selected {
@@ -1095,23 +1088,22 @@ impl Settings {
         )
     }
 
-    /// Four stable roots. Everything else stays within its owning root.
-    /// Entries come from the shared nav model so selection, search and Back
+    /// Five entries; every other page is linked from the one it belongs to.
+    /// They come from the shared nav model so selection, search and Back
     /// keep one source of truth.
     fn sidebar(&self, _accent: Color) -> Element<'_, Message> {
         // Keep the icon and label together in the compact navigation.
         const RAIL_LINE: f32 = 14.;
-        let rail = self.collapsed_rail();
+        let rail = self.rail();
         let kept = self.kept_previews();
         let entry = |id: cosmic::widget::segmented_button::Entity| -> Element<'_, Message> {
-            // The Changes entry has no place in the model.
-            let active = self.nav_model.is_active(id) && self.page.sidebar() != Page::PINNED;
+            let active = self.nav_model.is_active(id);
             let page = self.nav_model.data::<Page>(id).copied();
-            let waiting = page.is_some_and(|page| kept.iter().any(|item| item.root.menu() == page));
-            let name = match page {
-                Some(page) if rail => page.rail_title(),
-                _ => self.nav_model.text(id).unwrap_or_default(),
-            };
+            let waiting = page.is_some_and(|page| {
+                kept.iter().any(|item| item.root.menu() == page)
+                    || page == Page::General && !self.recovery_sheet.rows.is_empty()
+            });
+            let name = self.nav_model.text(id).unwrap_or_default();
             let title = text::body(name.to_owned())
                 .size(if rail { 12 } else { 15 })
                 .line_height(cosmic::iced::widget::text::LineHeight::Absolute(
@@ -1125,6 +1117,12 @@ impl Settings {
                 } else {
                     cosmic::theme::Text::Default
                 });
+            // A name of two words takes two lines in the rail.
+            let title = if rail {
+                title.width(Length::Fill).align_x(Alignment::Center)
+            } else {
+                title
+            };
             let mark: Element<'_, Message> = if waiting {
                 dot(self.settings_accent(), 7.)
             } else {
@@ -1156,13 +1154,8 @@ impl Settings {
                 .align_y(Alignment::Center)
                 .into()
             };
-            let entry = button::custom(content).name(name);
-            let entry = if page.is_some_and(Page::has_submenu) {
-                entry.description(if self.sidebar_menu == page { "Collapse submenu" } else { "Open submenu" })
-            } else {
-                entry
-            };
-            entry
+            button::custom(content)
+                .name(name)
                 .id(cosmic::widget::Id::new(format!(
                     "nav-{}",
                     page.map(Page::key).unwrap_or_default()
@@ -1215,50 +1208,11 @@ impl Settings {
                 container(search).padding([0, 2, 12, 2]).into(),
             ]
         };
-        let mut submenu_ids = Vec::new();
-        for (_, pages) in Page::SIDEBAR {
-            let items: Vec<Element<'_, Message>> = pages
-                .iter()
-                .filter_map(|page| {
-                    self.nav_model
-                        .iter()
-                        .find(|&id| self.nav_model.data::<Page>(id) == Some(page))
-                        .map(|id| {
-                            let mut rows = vec![entry(id)];
-                            if self.sidebar_menu == Some(*page) {
-                                let mut children = Vec::new();
-                                for (key, title, selected, message) in self.sidebar_links(*page) {
-                                    let id = cosmic::widget::Id::new(format!("submenu-{key}"));
-                                    submenu_ids.push(id.clone());
-                                    children.push(
-                                        button::custom(text::body(title).size(14))
-                                            .id(id)
-                                            .name(title)
-                                            .selected(selected)
-                                            .class(nav_style(selected, self.settings_accent()))
-                                            .width(Length::Fill)
-                                            .padding([6, 9])
-                                            .on_press(message)
-                                            .into(),
-                                    );
-                                }
-                                rows.push(
-                                    container(column::with_children(children).spacing(2))
-                                        .padding([2, 0, 6, 32])
-                                        .width(Length::Fill)
-                                        .into(),
-                                );
-                            }
-                            column::with_children(rows).into()
-                        })
-                })
-                .collect();
-            groups.push(
-                column::with_children(items)
-                    .spacing(if rail { 0 } else { 4 })
-                    .into(),
-            );
-        }
+        groups.push(
+            column::with_children(self.nav_model.iter().map(entry).collect::<Vec<_>>())
+                .spacing(4)
+                .into(),
+        );
         if !kept.is_empty() {
             groups.push(if rail {
                 button::custom(
@@ -1310,16 +1264,7 @@ impl Settings {
                 column::with_children(rows).spacing(2).into()
             });
         }
-        // Changes comes last in the same list, so at large scaling it
-        // scrolls with the rest instead of covering the selected entry. The
-        // rail keeps every root and Changes inside an 820×600 window.
-        let list = column::with_children(vec![
-            column::with_children(groups)
-                .spacing(if rail { 4 } else { 14 })
-                .into(),
-            self.changes_entry(rail),
-        ])
-        .spacing(if rail { 4 } else { 14 });
+        let list = column::with_children(groups).spacing(if rail { 4 } else { 14 });
         let content = container(
             scrollable(
                 container(list)
@@ -1333,7 +1278,7 @@ impl Settings {
         .height(Length::Fill)
         .class(surfaces::sidebar())
         .into();
-        let mut entries: Vec<_> = self
+        let entries = self
             .nav_model
             .iter()
             .filter_map(|entity| {
@@ -1345,12 +1290,7 @@ impl Settings {
                 })
             })
             .collect();
-        // Arrows continue from the last group into Changes.
-        entries.push((
-            cosmic::widget::Id::new("nav-changes"),
-            Message::OpenRoot(Page::PINNED),
-        ));
-        sidebar::navigation(content, entries, submenu_ids, self.sidebar_menu)
+        sidebar::navigation(content, entries)
     }
 
     /// The System appearance header stays pinned only while it leaves room

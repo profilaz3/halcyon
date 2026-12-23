@@ -66,7 +66,6 @@ pub const UNCOUNTED_PAGES: &[&str] = &[
     "quick_launch",
     "scratchpad",
     "appearance-menu",
-    "desktop-controls",
 ];
 /// Update and Islands failures share one list of kinds.
 pub const FAILURES: &[&str] = &[

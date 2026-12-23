@@ -124,6 +124,7 @@ impl Settings {
             Page::Bars => Some(self.title_row("Dock and panel", Vec::new())),
             Page::DesktopWallpaper => Some(self.wallpaper_title()),
             Page::WeatherEffects => Some(self.weather_effects_title()),
+            Page::General => Some(self.settings_title()),
             page if !self.canvas_visible() => crate::settings::navigation::widget_of(page)
                 .map(|widget| self.title_row(widget.title(), Vec::new())),
             _ => None,
@@ -151,6 +152,9 @@ impl Settings {
         self.title_row(
             "Pick a look",
             vec![
+                title_action(Page::AppearanceMenu.title(), "looks-appearance")
+                    .on_press(Message::Page(Page::AppearanceMenu))
+                    .into(),
                 title_action("Change by time of day", "looks-schedule")
                     .on_press(Message::Page(Page::DesktopAutomation))
                     .into(),
@@ -181,6 +185,14 @@ impl Settings {
         }
         if self.displays.outputs().len() > 1 {
             notes.push(container(self.preview_switcher()).center_y(NOTE).into());
+        } else if self.preview_missing()
+            && let Some((_, output)) = self.current_preview()
+        {
+            let note = format!(
+                "Display disconnected. Previewing on {}.",
+                output.display_name()
+            );
+            notes.push(container(label(note, BODY, MUTED)).center_y(NOTE).into());
         }
         notes.extend(self.ignored_settings_banner());
         notes

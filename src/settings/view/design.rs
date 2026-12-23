@@ -76,16 +76,16 @@ impl Settings {
     }
     /// Whether `page` stays usable while the widget design can't be read:
     /// its edits change only COSMIC's own settings, never Halcyon's.
-    pub(super) fn design_safe(page: Page) -> bool {
+    /// Settings then only leads to such pages.
+    pub(super) fn design_safe(&self, page: Page) -> bool {
         matches!(
             page,
             Page::AppearanceMenu
-                | Page::DesktopMenu
                 | Page::DesktopWindows
                 | Page::DesktopWorkspaces
                 | Page::DesktopWindowRules
                 | Page::DesktopShortcuts
-        )
+        ) || page == Page::General && self.app_settings_page == AppSettingsPage::Home
     }
     /// A line above a page that stays usable, while widget editing waits.
     pub(super) fn design_banner(&self) -> Element<'_, Message> {

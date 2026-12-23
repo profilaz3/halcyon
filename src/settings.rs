@@ -83,7 +83,6 @@ pub enum Page {
     /// starter looks and direct access to visible parts.
     Home,
     AppearanceMenu,
-    DesktopMenu,
     Overview,
     WidgetLayout,
     PendingChanges,
@@ -156,31 +155,24 @@ pub enum Page {
     Moments,
     AdaptiveLooks,
     Builder,
-    /// Every recorded change, pinned at the bottom of the sidebar.
+    /// Every recorded change, under Settings.
     Changes,
     /// The edge menu's strip and items, also reachable from Widgets.
     EdgeMenu,
 }
 impl Page {
-    /// Settings destinations shown in both the sidebar and compact rail.
-    const SIDEBAR: [(Option<&'static str>, &'static [Self]); 2] = [
-        (None, &[Self::Home]),
-        (
-            None,
-            &[
-                Self::Overview,
-                Self::AppearanceMenu,
-                Self::DesktopMenu,
-                Self::General,
-            ],
-        ),
+    /// The menu, in the sidebar and in the narrow rail (ADR 0054). Every
+    /// other page belongs to one of these and is linked from it.
+    const SIDEBAR: [Self; 5] = [
+        Self::Home,
+        Self::Overview,
+        Self::Bars,
+        Self::DesktopWallpaper,
+        Self::General,
     ];
-    /// Pinned below the roots, at the bottom of the sidebar.
-    const PINNED: Self = Self::Changes;
-    const ALL: [Self; 55] = [
+    const ALL: [Self; 54] = [
         Self::Home,
         Self::AppearanceMenu,
-        Self::DesktopMenu,
         Self::Overview,
         Self::WidgetLayout,
         Self::PendingChanges,
@@ -272,7 +264,7 @@ impl Page {
     /// of the desktop even when several parts share a menu.
     fn sidebar(self) -> Self {
         match self.canonical() {
-            Self::AppearanceMenu | Self::DesktopMenu => self,
+            Self::AppearanceMenu => self,
             Self::Home => Self::Home,
             // Looks left the sidebar. Their pages stay, under Appearance,
             // which links to Time of day.
@@ -320,21 +312,6 @@ impl Page {
             _ => self.sidebar(),
         }
     }
-    fn root_title(self) -> &'static str {
-        self.sidebar().nav_title()
-    }
-    /// Flat tabs at the top of a root. A switch here adds no Back history.
-    fn destinations(self) -> &'static [Self] {
-        match self.sidebar() {
-            // One Appearance page; its detail editors are subpages, not tabs.
-            Self::Themes => &[],
-            _ => &[],
-        }
-    }
-    fn has_submenu(self) -> bool {
-        matches!(self, Self::Overview | Self::AppearanceMenu | Self::DesktopMenu | Self::General)
-    }
-
     /// The short sidebar name.
     fn nav_title(self) -> &'static str {
         match self {
@@ -351,25 +328,13 @@ impl Page {
             Self::DesktopWindows => "Windows",
             Self::DesktopIcons => "Desktop icons",
             Self::DesktopMotion => "Accessibility",
-            Self::General => "App settings",
             page => page.title(),
-        }
-    }
-    /// The name in the narrow rail, short enough for one line.
-    fn rail_title(self) -> &'static str {
-        match self.sidebar() {
-            Self::General => "Settings",
-            Self::ActivityIsland => "Island",
-            Self::DesktopAppearance => "Colors",
-            Self::WeatherEffects => "Effects",
-            page => page.nav_title(),
         }
     }
     fn nav_icon(self) -> &'static str {
         match self {
-            Self::Home => "go-home-symbolic",
+            Self::Home => "preferences-color-symbolic",
             Self::AppearanceMenu => "preferences-color-symbolic",
-            Self::DesktopMenu => "preferences-desktop-display-symbolic",
             Self::Overview => "view-grid-symbolic",
             Self::Widgets => "view-grid-symbolic",
             Self::Appearance => "applications-graphics-symbolic",
@@ -421,7 +386,6 @@ impl Page {
         match self {
             Self::Home => "home",
             Self::AppearanceMenu => "appearance-menu",
-            Self::DesktopMenu => "desktop-controls",
             Self::Overview => "overview",
             Self::WidgetLayout => "layout",
             Self::PendingChanges => "pending",
@@ -480,7 +444,6 @@ impl Page {
         match self {
             Self::Home => "Looks",
             Self::AppearanceMenu => "Appearance",
-            Self::DesktopMenu => "Desktop",
             Self::Overview => "Widgets",
             Self::WidgetLayout => "Arrange widgets",
             Self::PendingChanges => "Recover unfinished work",
@@ -510,7 +473,7 @@ impl Page {
             Self::Briefing => "Daily Briefing",
             Self::QuickLaunch => "Quick Launch",
             Self::Scratchpad => "Scratchpad",
-            Self::General => "App settings",
+            Self::General => "Settings",
             Self::Desktop => "Desktop",
             Self::Bars => "Dock and panel",
             Self::DesktopDock => "Dock",
@@ -526,7 +489,7 @@ impl Page {
             Self::DesktopWorkspaces => "Workspaces",
             Self::DesktopMotion => "Accessibility",
             Self::DesktopWindowRules => "Apps that don’t tile",
-            Self::DesktopShortcuts => "Shortcuts",
+            Self::DesktopShortcuts => "Keyboard shortcuts",
             Self::DesktopAutomation => "Time of day",
             Self::Moments => "Time of day",
             Self::AdaptiveLooks => "Adaptive looks",
@@ -660,15 +623,14 @@ impl Page {
     /// Pages with Undo beside the title. Their picture shows a change
     /// arrive, so the footer stays quiet.
     pub(super) fn undo_on_top(self) -> bool {
-        matches!(self, Self::Home | Self::Overview | Self::Bars)
+        matches!(self, Self::Home | Self::Overview | Self::Bars | Self::General)
             || self.edits_wallpaper()
             || navigation::widget_of(self).is_some()
     }
     fn icon(self) -> &'static str {
         match self {
-            Self::Home => "go-home-symbolic",
+            Self::Home => "preferences-color-symbolic",
             Self::AppearanceMenu => "preferences-color-symbolic",
-            Self::DesktopMenu => "preferences-desktop-display-symbolic",
             Self::Overview => "preferences-desktop-display-symbolic",
             Self::WidgetLayout => "object-move-symbolic",
             Self::PendingChanges => "document-save-symbolic",
@@ -875,7 +837,7 @@ pub enum Message {
     DisplayIdentities(u64, std::collections::BTreeMap<String, String>),
     DisplayOutput(crate::displays::OutputEvent, crate::displays::WlOutput),
     Wizard(wizard::Message),
-    /// Starts first-run setup again (App settings).
+    /// Starts first-run setup again (Settings).
     OpenWizard,
     /// The shared color control: suggestions and COSMIC's color picker.
     ColorWell(color_well::Message),
@@ -893,10 +855,6 @@ pub enum Message {
     Tick,
     RefreshService,
     Page(Page),
-    /// A flat tab: same place, no Back history.
-    FlatPage(Page),
-    /// Browse or Saved of the Setups root; both are one list.
-    SetupsTab(bool),
     /// Leaves a setup review for its library without discarding the preview.
     BrowseSetups,
     /// Content, Design or Position of the object on screen.
@@ -914,11 +872,6 @@ pub enum Message {
     NavSelected(cosmic::widget::nav_bar::Id),
     /// Open a root landing without expanding its submenu.
     OpenRoot(Page),
-    ExpandSidebarMenu(Page),
-    CloseSidebarMenu,
-    FocusSidebarItem(cosmic::widget::Id),
-    SidebarPage(Page),
-    SidebarSection(AppSettingsPage),
     SearchSettings(String),
     SearchFirst,
     SearchResult(navigation::SearchHit),
@@ -1318,7 +1271,6 @@ pub struct Settings {
     explained: Option<(Page, u64)>,
     advanced_pages: Vec<Page>,
     help_open: Option<&'static str>,
-    sidebar_menu: Option<Page>,
     open_sections: std::collections::BTreeSet<&'static str>,
     last_desktop_change: Option<(crate::desktop::Owner, String, String)>,
     /// `last_desktop_change` as Changes lists it: its page and its words.
@@ -1452,7 +1404,7 @@ pub struct Settings {
     status: String,
     error: bool,
     restore_confirm: bool,
-    /// Halcyon › Running and startup › Stop using Halcyon, step by step.
+    /// Settings › Stop using Halcyon, step by step.
     stop_using: StopUsing,
     capture_key: String,
     nav_model: cosmic::widget::nav_bar::Model,
@@ -1685,7 +1637,6 @@ impl cosmic::Application for Settings {
             explained: None,
             advanced_pages: Vec::new(),
             help_open: None,
-            sidebar_menu: None,
             // `--settings styles` opens Appearance with every style shown.
             open_sections: if page == Page::Themes
                 && OPEN_STYLES.swap(false, std::sync::atomic::Ordering::Relaxed)
@@ -2767,12 +2718,6 @@ impl cosmic::Application for Settings {
                 // Getting around, and the pages that only change COSMIC's
                 // own settings, keep working.
                 | Message::Page(_)
-                | Message::FlatPage(_)
-                | Message::CloseSidebarMenu
-                | Message::FocusSidebarItem(_)
-                | Message::SidebarPage(_)
-                | Message::SidebarSection(_)
-                | Message::ExpandSidebarMenu(_)
                 | Message::OpenRoot(_)
                 | Message::NavSelected(_)
                 | Message::Back
@@ -3502,6 +3447,7 @@ impl Settings {
                 }
                 if hit.page == Page::WeatherEffects {
                     self.rain.glass_editor = hit.open == navigation::SearchOpen::WidgetGlass;
+                    self.light_menu_entry();
                     if self.rain.glass_editor {
                         self.rain.current_finish = rain::FinishTarget::Shared;
                         self.rain.finish_widget = None;
@@ -3617,38 +3563,15 @@ impl Settings {
             }
             Message::Escape => return self.escape(),
             Message::FocusSearch => {
-                self.search_open = self.collapsed_rail();
+                self.search_open = self.rail();
                 return cosmic::widget::text_input::focus(navigation::search_id());
             }
             Message::NavSelected(id) => {
                 if let Some(page) = self.nav_model.data::<Page>(id).copied() {
-                    if self.sidebar_menu == Some(page) {
-                        return self.handle(Message::CloseSidebarMenu);
-                    }
-                    let task = self.open_root(page);
-                    self.sidebar_menu = page.has_submenu().then_some(page);
-                    return task.chain(Self::focus_button(format!("nav-{}", page.key())));
+                    return self
+                        .open_root(page)
+                        .chain(Self::focus_button(format!("nav-{}", page.key())));
                 }
-            }
-            Message::ExpandSidebarMenu(page) => {
-                if page.has_submenu() {
-                    self.sidebar_menu = Some(page);
-                    self.search_open = false;
-                }
-            }
-            Message::CloseSidebarMenu => {
-                if let Some(page) = self.sidebar_menu.take() {
-                    self.search_open =
-                        self.collapsed_rail() && !self.search_query.trim().is_empty();
-                    return Self::focus_button(format!("nav-{}", page.key()));
-                }
-            }
-            Message::FocusSidebarItem(id) => return Self::focus_button(id),
-            Message::SidebarPage(page) => {
-                return self.open_sidebar_item(Message::Page(page), page.key());
-            }
-            Message::SidebarSection(section) => {
-                return self.open_sidebar_item(Message::AppSettingsPage(section), section.key());
             }
             Message::OpenRoot(page) => return self.open_root(page),
             Message::Back => {
@@ -3852,21 +3775,6 @@ impl Settings {
                 let navigation = self.handle(Message::Page(navigation::widget_page(widget)));
                 let editor = self.open_position(selected);
                 return Task::batch([navigation, editor]);
-            }
-            Message::FlatPage(page) => {
-                self.quiet_navigation = true;
-                let task = self.handle(Message::Page(page));
-                self.quiet_navigation = false;
-                return task;
-            }
-            Message::SetupsTab(saved) => {
-                self.quiet_navigation = true;
-                let task = self.handle(Message::Page(Page::DesktopProfiles));
-                self.quiet_navigation = false;
-                // A review or mix on screen waits for the list.
-                let leave = self.leave_review_to_browse();
-                self.profiles.update(profiles::Message::Collection(saved));
-                return Task::batch([task, leave]);
             }
             Message::BrowseSetups => return self.leave_review_to_browse(),
             Message::ObjectTab(tab) => return self.select_object_tab(tab),
@@ -4176,7 +4084,6 @@ impl Settings {
             }
             Message::Automation(message) => return self.update_automation(message),
             Message::AppSettingsPage(page) => {
-                if self.rail() { self.sidebar_menu = None; }
                 if self.app_settings_page != page {
                     self.explained = None;
                 }
@@ -4245,9 +4152,9 @@ impl Settings {
             }
             Message::Resized(size) => {
                 self.cancel_home_grab();
-                let was_rail = self.collapsed_rail();
+                let was_rail = self.rail();
                 self.window = size;
-                let rail = self.collapsed_rail();
+                let rail = self.rail();
                 let has_query = !self.search_query.trim().is_empty();
                 self.search_open = rail && (self.search_open || has_query);
                 if rail != was_rail && has_query {
@@ -4741,9 +4648,6 @@ impl Settings {
                 }
                 let legacy_layout = page == Page::WidgetLayout;
                 let page = page.canonical();
-                if self.sidebar_menu != Some(page.menu()) || self.rail() {
-                    self.sidebar_menu = None;
-                }
                 let from = self.page;
                 // Held Dock or Panel item edits apply before the page goes.
                 let held = if self.page != page {
@@ -4802,7 +4706,7 @@ impl Settings {
                 }
                 self.search_open = false;
                 remember_settings_page(page);
-                navigation::select(&mut self.nav_model, page);
+                self.light_menu_entry();
                 self.search_query.clear();
                 self.search_selected = None;
                 self.refresh_latest_change();
@@ -9202,6 +9106,7 @@ mod tests {
     include!("settings/bars_page_tests.rs");
     include!("settings/live_pictures_tests.rs");
     include!("settings/widgets_page_tests.rs");
+    include!("settings/settings_page_tests.rs");
     include!("settings/wallpaper_page_tests.rs");
     include!("settings/widget_recovery_tests.rs");
     include!("settings/finish_scope_tests.rs");
@@ -13421,7 +13326,7 @@ mod tests {
             assert_eq!(app.page, Page::WeatherEffects);
             assert_eq!(
                 app.nav_model.active_data::<Page>(),
-                Some(&Page::AppearanceMenu)
+                Some(&Page::DesktopWallpaper)
             );
             native_reveal(&app, &mut native, "rain-controls");
             native.capture(
@@ -15205,6 +15110,9 @@ mod tests {
                 id,
                 "settings-search"
                     | "wallpaper-choose-picture"
+                    | "looks-appearance"
+                    | "updated-dismiss"
+                    | "updated-whats-new"
                     | "settings-back"
                     | "settings-undo"
                     | "undo-not-now"
@@ -15231,7 +15139,6 @@ mod tests {
                     | "setups-saved"
                     | "setups-explore"
                     | "mix-start"
-                    | "destination-desktop-automation"
             );
         let viewport = if fixed {
             cosmic::iced::Rectangle::with_size(native.size)

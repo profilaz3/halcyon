@@ -19,7 +19,7 @@ Open **Panel** or **Dock**. Choose **Islands** under **Shape**, select
 **Turn on**, then sign out and back in when convenient. **Turn off** restores
 the standard COSMIC panel at the next sign-in and keeps your saved bar styles
 and layouts. **Undo switch** cancels a pending change before you sign out.
-The same controls appear on **Activity island** and in **App settings → Updates**.
+The same controls appear on **Activity island** and in **Settings → Updates**.
 Activity island itself works on the standard top panel. On **Activity island**,
 use **Add Activity island** or **Remove from panel** to change the applet alone.
 

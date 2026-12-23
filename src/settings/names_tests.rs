@@ -38,10 +38,10 @@ fn back_goes_where_alt_left_goes_and_links_open_their_setting() {
     assert_eq!(app.page, Page::Overview);
 
     // From the sidebar: no Back link on the sidebar page itself.
-    send_settings(&mut app, Message::OpenRoot(Page::DesktopMenu));
+    send_settings(&mut app, Message::OpenRoot(Page::General));
     assert_eq!(back_link(&app), None);
     send_settings(&mut app, Message::Page(Page::DesktopMotion));
-    assert_eq!(back_link(&app).as_deref(), Some("Desktop"));
+    assert_eq!(back_link(&app).as_deref(), Some("Settings"));
     // A subpage opened from there names Accessibility, not its parent,
     // and Back and Alt+← both return there.
     send_settings(&mut app, Message::Page(Page::Appearance));

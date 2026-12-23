@@ -3,7 +3,7 @@
 [Penumbra Panel](https://github.com/motixo/penumbra-panel) gives COSMIC bars a
 theme-aware background that fades into the wallpaper. In Halcyon it is an
 independent optional mod, with its own **Penumbra** control on
-**Desktop → Panel or Dock → Design**. Switch **Penumbra** on or off. Each bar
+**Dock and panel → Panel or Dock**. Switch **Penumbra** on or off. Each bar
 has a separate preference. The switch follows the editor's normal action and
 persistent Undo path; another program's newer edits are protected.
 

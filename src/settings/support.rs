@@ -705,7 +705,7 @@ impl Settings {
                         AppMessage::AppSettingsPage(AppSettingsPage::Updates)
                     }
                     Destination::Background => {
-                        AppMessage::AppSettingsPage(AppSettingsPage::Operation)
+                        AppMessage::AppSettingsPage(AppSettingsPage::Home)
                     }
                     Destination::Recovery => AppMessage::Page(Page::Changes),
                     Destination::Calendar => AppMessage::Page(super::Page::Calendar),

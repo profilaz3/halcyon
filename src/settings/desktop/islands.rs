@@ -718,7 +718,7 @@ impl State {
                 compatible: Some(false),
                 ..
             } => Some(
-                "The Islands panel is installed but unavailable on this desktop. See App settings › Updates.",
+                "The Islands panel is installed but unavailable on this desktop. See Settings › Updates.",
             ),
             Installation::Installed { enabled: false, .. } if self.compatible => {
                 Some("Islands is running now. The standard panel returns at your next sign-in.")

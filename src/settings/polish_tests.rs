@@ -580,24 +580,13 @@ fn changes_pinned_in_sidebar_filters_and_opens_where_made() {
     send_settings(&mut app, Message::Page(Page::Overview));
     send_settings(&mut app, Message::Support(support::Message::Changed));
     assert_eq!(app.changes_today(), 2);
-    assert!(app.latest_change_line().is_some_and(|line| line.starts_with("Latest: ")));
 
     for size in [Size::new(820., 600.), Size::new(1280., 800.)] {
         send_settings(&mut app, Message::Resized(size));
-        send_settings(&mut app, Message::Page(Page::Overview));
         let mut native = crate::native_test::Native::new(size);
-        let entry = native.bounds(app.settings_view(), "nav-changes");
-        assert!(
-            entry.y + entry.height <= size.height,
-            "pinned inside the window: {entry:?}"
-        );
-        native.capture_hover(
-            app.settings_view(),
-            &cosmic::Theme::dark(),
-            entry.center(),
-            &format!("changes-sidebar-hover-{}", size.width),
-        );
-        native_click(&mut app, &mut native, "nav-changes");
+        native_click(&mut app, &mut native, "nav-general");
+        native.text_bounds(app.settings_view(), "2 today");
+        native_click(&mut app, &mut native, "app-settings-changes");
         assert_eq!(app.page, Page::Changes);
         assert!(native.duplicate_ids(app.settings_view()).is_empty());
         native_reveal(&app, &mut native, "history-review-undo");
@@ -955,10 +944,11 @@ fn history_f_changes_names_widgets_and_puts_back_older_changes() {
     );
 }
 
-/// The narrow rail keeps one-line labels even when a preview is waiting.
+/// Names in the narrow rail are short and centered, also while a preview is
+/// waiting. Only "Dock and panel" takes two lines.
 #[test]
-fn rail_entries_keep_one_line_labels() {
-    let name = "rail_entries_keep_one_line_labels";
+fn rail_entries_have_short_centered_names() {
+    let name = "rail_entries_have_short_centered_names";
     if desktop_test_child(
         name,
         DesktopEnv {
@@ -983,46 +973,24 @@ fn rail_entries_keep_one_line_labels() {
     send_settings(&mut app, Message::Resized(size));
     let mut native = crate::native_test::Native::new(size);
     assert!(native.duplicate_ids(app.settings_view()).is_empty());
-    let changes = native.bounds(app.settings_view(), "nav-changes");
-    let label = native.text_bounds(app.settings_view(), "Changes");
-    let lines = |native: &mut crate::native_test::Native, text: &str| {
-        native
-            .text_all(app.settings_view(), text)
+    let line = native.text_bounds(app.settings_view(), "Looks").height;
+    for page in Page::SIDEBAR {
+        let entry = native.bounds(app.settings_view(), &format!("nav-{}", page.key()));
+        let name = native
+            .text_all(app.settings_view(), page.nav_title())
             .into_iter()
-            .filter(|bounds| bounds.x < 84.)
-            .collect::<Vec<_>>()
-    };
-    let one = label.height;
-    for text in ["Looks", "Widgets", "Appearance", "Desktop", "Settings"] {
-        let found = lines(&mut native, text);
-        assert_eq!(found.len(), 1, "{text} shows once in the rail");
-        assert!(found[0].height <= one + 1., "{text} wraps: {:?}", found[0]);
-        assert!(found[0].width <= 80., "{text} is too wide: {:?}", found[0]);
+            .find(|bounds| entry.contains(bounds.center()))
+            .unwrap_or_else(|| panic!("{page:?} is named in the rail"));
+        let lines = if page == Page::Bars { 2. } else { 1. };
+        assert!(name.height <= line * lines + 1., "{page:?} wraps: {name:?}");
+        assert!(
+            (name.center_x() - entry.center_x()).abs() < 1.,
+            "{page:?} is centered: {name:?} in {entry:?}"
+        );
     }
-    assert!(lines(&mut native, "Dock and panel").is_empty());
     for (theme, mode) in [(cosmic::Theme::light(), "light"), (cosmic::Theme::dark(), "dark")] {
         native.capture(app.settings_view(), &theme, &format!("rail-820-{mode}"));
     }
-    // The compact rail uses a dot beside the icon and reserves the full
-    // width of the next line for the label.
-    assert!(label.width <= 80., "Changes is too wide: {label:?}");
-    assert!(changes.contains(label.center()));
-    for text in ["1", "1 waiting"] {
-        assert!(lines(&mut native, text).iter().all(|b| !changes.contains(b.center())));
-    }
-    // The wide sidebar keeps the full name.
-    send_settings(&mut app, Message::Resized(Size::new(1280., 800.)));
-    let mut native = crate::native_test::Native::new(Size::new(1280., 800.));
-    let changes = native.bounds(app.settings_view(), "nav-changes");
-    let label = native.text_bounds(app.settings_view(), "Changes");
-    let count = native.text_bounds(app.settings_view(), "1 waiting");
-    assert!(changes.contains(count.center()) && label.x + label.width < count.x);
-    let settings = native.bounds(app.settings_view(), "nav-general");
-    assert!(
-        native.text_all(app.settings_view(), "App settings")
-            .iter()
-            .any(|label| settings.contains(label.center()))
-    );
 }
 
 /// Every sidebar root and the main subpages in the narrow layout, light and

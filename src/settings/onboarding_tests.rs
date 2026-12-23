@@ -77,14 +77,14 @@ fn opening_setup_preserves_its_calling_page_and_section() {
     for page in [Page::Home, Page::General] {
         let _ = app.update(Message::Page(page));
         if page == Page::General {
-            let _ = app.update(Message::AppSettingsPage(AppSettingsPage::Operation));
+            let _ = app.update(Message::AppSettingsPage(AppSettingsPage::Updates));
         }
         let _ = app.update(Message::OpenWizard);
         let _ = app.update(Message::Wizard(wizard::Message::Leave));
         assert!(app.wizard.is_none());
         assert_eq!(app.page, page);
         if page == Page::General {
-            assert_eq!(app.app_settings_page, AppSettingsPage::Operation);
+            assert_eq!(app.app_settings_page, AppSettingsPage::Updates);
         }
     }
     let _ = app.update(Message::OpenWizard);
@@ -92,7 +92,7 @@ fn opening_setup_preserves_its_calling_page_and_section() {
     let _ = app.update(Message::Wizard(wizard::Message::KeepForLater));
     assert!(app.wizard.is_none() && app.setup_kept);
     assert_eq!(app.page, Page::General);
-    assert_eq!(app.app_settings_page, AppSettingsPage::Operation);
+    assert_eq!(app.app_settings_page, AppSettingsPage::Updates);
 }
 
 #[test]
@@ -578,16 +578,7 @@ fn upgrade_home_names_whats_new_since_the_last_version_seen() {
             card.y >= 0. && card.y + card.height <= size.height,
             "{card:?}"
         );
-        native.text_bounds(
-            app.settings_view(),
-            &format!("Halcyon was updated to {running}"),
-        );
-        let notes = crate::settings::release_notes::current().unwrap().notes;
-        let summary = match notes.len() - 1 {
-            0 => notes[0].title.to_string(),
-            more => format!("{} · {more} more", notes[0].title),
-        };
-        native.text_bounds(app.settings_view(), &summary);
+        native.text_bounds(app.settings_view(), &format!("Updated to {running}"));
         for (theme, name) in [
             (cosmic::Theme::light(), "light"),
             (cosmic::Theme::dark(), "dark"),
@@ -595,7 +586,7 @@ fn upgrade_home_names_whats_new_since_the_last_version_seen() {
             native.capture(
                 app.settings_view(),
                 &theme,
-                &format!("on05-updated-card-{}-{name}", size.width),
+                &format!("on05-updated-{}-{name}", size.width),
             );
         }
         click(&mut app, &mut native, "updated-whats-new");
@@ -619,12 +610,7 @@ fn upgrade_home_names_whats_new_since_the_last_version_seen() {
     let _ = app.update(Message::AppSettingsPage(AppSettingsPage::Home));
     let all = crate::settings::release_notes::since(Some("0.5.0"));
     assert!(all.len() >= 2);
-    let count: usize = all.iter().map(|release| release.notes.len()).sum();
-    native.text_bounds(
-        app.settings_view(),
-        &format!("{} · {} more", all[0].notes[0].title, count - 1),
-    );
-    let _ = app.update(Message::AppSettingsPage(AppSettingsPage::WhatsNew));
+    click(&mut app, &mut native, "updated-whats-new");
     let mut tops = Vec::new();
     for release in &all {
         let heading = format!("Halcyon {}", release.version);
@@ -667,7 +653,7 @@ fn upgrade_home_names_whats_new_since_the_last_version_seen() {
             .try_bounds(app.settings_view(), "updated-whats-new")
             .is_none()
     );
-    // Already seen: no news in App settings.
+    // Already seen: no news in Settings.
     let mut app = open(Some(running), size);
     let _ = app.update(Message::AppSettingsPage(AppSettingsPage::Home));
     let mut native = Native::new(size);

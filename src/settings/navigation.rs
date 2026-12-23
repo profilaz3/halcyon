@@ -117,7 +117,7 @@ impl SearchHit {
     pub(super) fn crumb(self) -> String {
         let owner = self.page.navigation_owner(self.open == SearchOpen::WidgetGlass);
         let page = if self.page == Page::General {
-            self.destination.tab_title()
+            self.destination.title()
         } else if let Some(bar) = self.bar.filter(|_| self.page.bar().is_some()) {
             bar.title()
         } else {
@@ -125,7 +125,7 @@ impl SearchHit {
         };
         let section = self.section.filter(|_| self.advanced);
         let mut steps: Vec<&str> = Vec::new();
-        for step in [Some(self.page.menu().nav_title()), Some(page), section]
+        for step in [Some(owner.menu().nav_title()), Some(page), section]
             .into_iter()
             .flatten()
         {
@@ -178,14 +178,8 @@ pub(super) const SIDEBAR: &str = "settings-sidebar";
 /// Scrolls the sidebar until the entry for `page` is in view.
 pub(super) fn reveal_in_sidebar(page: Page) -> Task<Message> {
     use cosmic::iced::runtime::{Action, task};
-    let root = page.menu();
-    let id = if root == Page::PINNED {
-        "nav-changes".to_owned()
-    } else {
-        format!("nav-{}", root.key())
-    };
     task::effect(Action::widget(Reveal {
-        target: Some(cosmic::widget::Id::new(id)),
+        target: Some(cosmic::widget::Id::new(format!("nav-{}", page.menu().key()))),
         ..Default::default()
     }))
 }
@@ -374,38 +368,22 @@ pub(super) const LOOKS: SearchHit = hit(
 .names_page();
 pub(super) const STARTUP: SearchHit = hit(
     Page::General,
-    "Running and startup",
-    // Uninstall and remove find Stop using Halcyon, the row on this page.
-    "general halcyon app settings startup login sign in background service running stopped stop start on off setup again",
+    "Start when you sign in",
+    "general halcyon app settings startup autostart login sign in automatic start on off",
+    false,
+);
+/// The desktop as it was before Halcyon's first change.
+pub(super) const BEFORE_HALCYON: SearchHit = hit(
+    Page::Changes,
+    "Desktop from before Halcyon",
+    "recovery restore reset original previous desktop wallpaper hide widgets earlier setups before halcyon",
     false,
 )
-.names_page();
-/// The featured style gallery leads these same destinations in the Appearance directory.
+.at("changes-earlier");
+/// The editors that Appearance leads to under More.
 pub(super) const APPEARANCE_PAGES: &[(Page, &str)] = &[
     (Page::Appearance, "Glass, tint and corners"),
     (Page::DesktopAppearance, "Accent, fonts and icons"),
-    (Page::DesktopWallpaper, "Picture, color or slideshow"),
-    (Page::WeatherEffects, "Rain, snow, fog and clouds"),
-];
-
-/// The Desktop submenu follows the same order as its directory.
-pub(super) const DESKTOP_GROUPS: &[(&str, &[(Page, &str)])] = &[
-    (
-        "Bars and menus",
-        &[
-            (Page::Bars, "Edge, size, hiding and applets"),
-            (Page::ActivityIsland, "Music, timers and devices"),
-            (Page::EdgeMenu, "App and folder shortcuts"),
-        ],
-    ),
-    (
-        "Workspace",
-        &[
-            (Page::DesktopWindows, "Workspaces, tiling and shortcuts"),
-            (Page::DesktopIcons, "Files, folders and drives"),
-            (Page::DesktopMotion, "Motion and readability"),
-        ],
-    ),
 ];
 
 pub(super) const fn bar_shape(bar: PanelKind) -> SearchHit {
@@ -1325,12 +1303,13 @@ const SEARCH: &[SearchHit] = &[
     .names_page()
     .destination(AppSettingsPage::WhatsNew),
     hit(
-        Page::Changes,
-        "Desktop from before Halcyon",
-        "recovery restore reset previous desktop wallpaper hide widgets earlier setups before halcyon",
+        Page::General,
+        "Stop using Halcyon",
+        "uninstall remove removal stop quit leave delete get rid go back stock cosmic",
         false,
     )
-    .at("changes-earlier"),
+    .destination(AppSettingsPage::Leave),
+    BEFORE_HALCYON,
 ];
 
 /// Row titles and section headings the pages draw that no result above
@@ -1597,20 +1576,11 @@ const ROWS: &[SearchHit] = &[
     hit(Page::Focus, "Send a notification", "", false),
     hit(Page::Focus, "Start the break automatically", "", false),
     hit(Page::Focus, "When time is up", "", false),
-    hit(Page::General, "How things are running", "", false).destination(AppSettingsPage::Help),
+    hit(Page::General, "How things are running", "check for problems diagnostics health", false).destination(AppSettingsPage::Help),
     hit(Page::General, "Report a problem", "", false).destination(AppSettingsPage::Help),
     hit(Page::General, "Running in the background", "", false).destination(AppSettingsPage::Help),
     hit(Page::General, "This window", "", false).destination(AppSettingsPage::Interface),
-    hit(Page::General, "Background service", "start stop widgets schedules running", false).destination(AppSettingsPage::Operation),
-    hit(
-        Page::General,
-        "Stop using Halcyon",
-        "uninstall remove removal stop quit leave delete get rid go back stock cosmic",
-        false,
-    )
-    .at("stop-using")
-    .destination(AppSettingsPage::Operation),
-    hit(Page::General, "Start when you sign in", "", false).destination(AppSettingsPage::Operation),
+    hit(Page::General, "Background service", "start stop stopped halcyon widgets schedules running", false),
     SCREEN_SHARING,
     hit(Page::General, "Privacy policy", "", false).destination(AppSettingsPage::Privacy),
     hit(Page::General, "Connected services", "widget contents and accounts calendar notes projects markets stocks weather privacy local data stays on computer outside usage reports", false).destination(AppSettingsPage::Privacy),
@@ -1708,7 +1678,8 @@ const ROWS: &[SearchHit] = &[
     hit(Page::EdgeMenu, "Menu items", "", false).at("edge-menu-items"),
 ];
 
-/// Shared vocabulary for Settings search and the widget library.
+/// Everything search can find.
+#[cfg(test)]
 pub(super) fn all_search_hits() -> &'static [SearchHit] {
     index()
 }
@@ -1913,6 +1884,14 @@ pub(super) const NOT_INDEXED: &[(&str, &str)] = &[
     ("Update your widgets?", "a question that opens from Apply design in the widget builder"),
     ("Displays", "a status row on Help that opens the setting it’s about"),
     ("Islands panel", "a status row on Help that opens the setting it’s about; Updates has the group"),
+    (
+        "Desktop from before Halcyon",
+        "Settings links to it in Changes, where search opens it",
+    ),
+    (
+        "Stop using Halcyon",
+        "Settings links to its section, which search opens",
+    ),
     ("Set up your desktop", "a card shown until setup is finished; Home has it in search"),
     ("Status", "a status row that opens the setting it’s about"),
     ("Check again", "a button"),
@@ -1974,7 +1953,7 @@ const fn hit(page: Page, label: &'static str, terms: &'static str, advanced: boo
         } else {
             "page-start"
         },
-        destination: AppSettingsPage::Operation,
+        destination: AppSettingsPage::Home,
         open: SearchOpen::None,
         bar: None,
         section: None,
@@ -2002,14 +1981,18 @@ fn index() -> &'static [SearchHit] {
             } else {
                 hit.page.title()
             };
-            hit.names_page |= hit.label == title && hit.bar.is_none() && !hit.advanced;
+            // “Stop using Halcyon” is no answer to “halcyon”.
+            hit.names_page |= hit.label == title
+                && hit.bar.is_none()
+                && !hit.advanced
+                && hit.destination != AppSettingsPage::Leave;
         }
         // Every page is found by its title, ahead of the rows on it.
         let pages = Page::ALL
             .into_iter()
             .filter(|page| *page == page.canonical() && *page != Page::General)
-            // Headed “Unfinished changes” and “Keyboard shortcuts”, which find them.
-            .filter(|page| !matches!(page, Page::PendingChanges | Page::DesktopShortcuts))
+            // Headed “Unfinished changes”, which finds it.
+            .filter(|page| *page != Page::PendingChanges)
             .map(|page| hit(page, page.title(), "", false).names_page())
             .chain(
                 [AppSettingsPage::Home]
@@ -2324,29 +2307,26 @@ impl Page {
         match self.canonical() {
             Self::Home
             | Self::Overview
-            | Self::AppearanceMenu
-            | Self::DesktopMenu
-            | Self::General
-            | Self::Changes => None,
-            Self::Themes
-            | Self::Appearance
+            | Self::Bars
             | Self::DesktopWallpaper
-            | Self::WeatherEffects
-            | Self::DesktopAppearance => Some(Self::AppearanceMenu),
-            Self::DesktopPanel | Self::DesktopDock => Some(Self::Bars),
-            Self::Bars
-            | Self::ActivityIsland
-            | Self::DesktopWindows
-            | Self::DesktopMotion
-            | Self::DesktopIcons
-            | Self::EdgeMenu => Some(Self::DesktopMenu),
-            // The style gallery links to these editors.
-            Self::DesktopProfiles | Self::DesktopAutomation => {
-                Some(Self::Themes)
+            | Self::General => None,
+            Self::AppearanceMenu | Self::DesktopProfiles | Self::DesktopAutomation => {
+                Some(Self::Home)
+            }
+            Self::Themes | Self::Appearance | Self::DesktopAppearance => {
+                Some(Self::AppearanceMenu)
             }
             Self::AdaptiveLooks => Some(Self::DesktopAutomation),
+            Self::DesktopPanel | Self::DesktopDock | Self::ActivityIsland | Self::EdgeMenu => {
+                Some(Self::Bars)
+            }
+            Self::WeatherEffects | Self::DesktopIcons => Some(Self::DesktopWallpaper),
+            Self::DesktopWindows
+            | Self::DesktopShortcuts
+            | Self::DesktopMotion
+            | Self::Changes => Some(Self::General),
+            Self::DesktopWindowRules => Some(Self::DesktopWindows),
             Self::PendingChanges => Some(Self::Changes),
-            Self::DesktopWindowRules | Self::DesktopShortcuts => Some(Self::DesktopWindows),
             _ => Some(Self::Overview),
         }
     }
@@ -2597,12 +2577,10 @@ mod tests {
         // Wallpaper itself stays where it was.
         assert_eq!(search("wallpaper")[0].page, Page::DesktopWallpaper);
         // A root of its own, counted where effects always were.
-        assert_eq!(Page::WeatherEffects.parent(), Some(Page::AppearanceMenu));
+        assert_eq!(Page::WeatherEffects.parent(), Some(Page::DesktopWallpaper));
         assert_eq!(Page::WeatherEffects.sidebar(), Page::WeatherEffects);
         assert_eq!(Page::WeatherEffects.usage_key(), "desktop-wallpaper");
         assert_eq!(Page::WeatherEffects.nav_title(), "Weather effects");
-        // The narrow rail keeps it to one short word.
-        assert_eq!(Page::WeatherEffects.rail_title(), "Effects");
     }
 
     #[test]
@@ -2650,16 +2628,9 @@ mod tests {
 
     #[test]
     fn every_route_has_one_main_home_and_old_links_still_work() {
-        let entries: Vec<Page> = Page::SIDEBAR
-            .iter()
-            .flat_map(|(_, pages)| pages.iter().copied())
-            .collect();
         for page in Page::ALL {
             // Every page lights exactly one menu entry.
-            assert!(
-                entries.contains(&page.menu()) || page.menu() == Page::PINNED,
-                "{page:?}"
-            );
+            assert!(Page::SIDEBAR.contains(&page.menu()), "{page:?}");
             let destination = match page {
                 Page::WidgetLayout | Page::Widgets | Page::Desktop => Page::Overview,
                 Page::DesktopWorkspaces => Page::DesktopWindows,
@@ -2692,33 +2663,41 @@ mod tests {
         assert_eq!(Page::parse("adaptive"), Page::DesktopAutomation);
         assert_eq!(Page::Calendar.parent(), Some(Page::Overview));
         assert_eq!(Page::DesktopDock.parent(), Some(Page::Bars));
-        assert_eq!(Page::Bars.parent(), Some(Page::DesktopMenu));
         assert_eq!(Page::DesktopWorkspaces.sidebar(), Page::DesktopWindows);
-        // Looks and Time of day left the sidebar; Appearance leads to them.
+        // Style, schedules and saved looks undo together.
         assert_eq!(Page::Moments.sidebar(), Page::Themes);
         assert_eq!(Page::DesktopProfiles.sidebar(), Page::Themes);
         assert_eq!(Page::DesktopAutomation.sidebar(), Page::Themes);
-        assert_eq!(Page::DesktopProfiles.parent(), Some(Page::Themes));
-        assert_eq!(Page::DesktopAutomation.parent(), Some(Page::Themes));
         assert_eq!(
-            entries,
+            Page::SIDEBAR,
             [
                 Page::Home,
                 Page::Overview,
-                Page::AppearanceMenu,
-                Page::DesktopMenu,
+                Page::Bars,
+                Page::DesktopWallpaper,
                 Page::General
             ]
         );
-        // Every root is its own destination and has no parent.
-        for page in entries {
-            assert_eq!(page.sidebar(), page, "{page:?}");
+        for page in Page::SIDEBAR {
             assert_eq!(page.parent(), None, "{page:?}");
         }
-        // Roots have no parent; detailed editors go Back to their root.
-        assert_eq!(Page::DesktopAppearance.parent(), Some(Page::AppearanceMenu));
-        assert_eq!(Page::Moments.parent(), Some(Page::Themes));
-        assert_eq!(Page::DesktopMotion.parent(), Some(Page::DesktopMenu));
+        // Everything else goes Back to the entry it belongs to.
+        for (page, parent) in [
+            (Page::AppearanceMenu, Page::Home),
+            (Page::DesktopProfiles, Page::Home),
+            (Page::Moments, Page::Home),
+            (Page::DesktopAppearance, Page::AppearanceMenu),
+            (Page::ActivityIsland, Page::Bars),
+            (Page::EdgeMenu, Page::Bars),
+            (Page::WeatherEffects, Page::DesktopWallpaper),
+            (Page::DesktopIcons, Page::DesktopWallpaper),
+            (Page::DesktopWindows, Page::General),
+            (Page::DesktopShortcuts, Page::General),
+            (Page::DesktopMotion, Page::General),
+            (Page::Changes, Page::General),
+        ] {
+            assert_eq!(page.parent(), Some(parent), "{page:?}");
+        }
         assert_eq!(
             Page::DesktopWindowRules.parent(),
             Some(Page::DesktopWindows)
@@ -2885,7 +2864,7 @@ mod tests {
             );
             assert!(!hit.advanced);
         }
-        assert_eq!(search("autostart")[0].label, "Running and startup");
+        assert_eq!(search("autostart")[0].label, "Start when you sign in");
         assert_eq!(search("hotkeys")[0].page, Page::DesktopShortcuts);
         assert_eq!(search("uptime")[0].label, "Uptime");
         assert_eq!(search("time since start")[0].label, "Uptime");
@@ -2928,16 +2907,16 @@ mod tests {
             ("bigger text", Page::DesktopAppearance, None),
             ("Show the date", Page::Clock, None),
             ("Picture size", Page::DesktopWallpaper, None),
-            ("Start when you sign in", Page::General, Some(AppSettingsPage::Operation)),
-            ("Set up again", Page::General, Some(AppSettingsPage::Operation)),
-            ("setup wizard", Page::General, Some(AppSettingsPage::Operation)),
-            ("onboarding", Page::General, Some(AppSettingsPage::Operation)),
-            ("start over", Page::General, Some(AppSettingsPage::Operation)),
-            ("first run", Page::General, Some(AppSettingsPage::Operation)),
+            ("Start when you sign in", Page::General, Some(AppSettingsPage::Home)),
+            ("Set up again", Page::General, Some(AppSettingsPage::Home)),
+            ("setup wizard", Page::General, Some(AppSettingsPage::Home)),
+            ("onboarding", Page::General, Some(AppSettingsPage::Home)),
+            ("start over", Page::General, Some(AppSettingsPage::Home)),
+            ("first run", Page::General, Some(AppSettingsPage::Home)),
             (
                 "Background service",
                 Page::General,
-                Some(AppSettingsPage::Operation),
+                Some(AppSettingsPage::Home),
             ),
             (
                 "Connected services",
@@ -3074,14 +3053,10 @@ mod tests {
 /// The same navigation component used by COSMIC Settings.
 pub(super) fn model(page: Page) -> cosmic::widget::nav_bar::Model {
     let mut model = cosmic::widget::nav_bar::Model::default();
-    for destination in Page::SIDEBAR
-        .iter()
-        .flat_map(|(_, pages)| pages.iter())
-        .copied()
-    {
+    for destination in Page::SIDEBAR {
         model
             .insert()
-            .text(destination.root_title())
+            .text(destination.nav_title())
             .icon(cosmic::widget::icon::from_name(destination.nav_icon()).size(18))
             .data(destination);
     }
@@ -3149,15 +3124,9 @@ pub enum ObjectTab {
     Design,
     Position,
 }
+#[cfg(test)]
 impl ObjectTab {
     pub(super) const ALL: [Self; 3] = [Self::Content, Self::Design, Self::Position];
-    pub(super) fn title(self) -> &'static str {
-        match self {
-            Self::Content => "Content",
-            Self::Design => "Design",
-            Self::Position => "Position",
-        }
-    }
 }
 
 /// One place Back can return to, with what made it that place.
@@ -3354,10 +3323,10 @@ impl Settings {
         let up: Option<String> = match self.page {
             // Release notes belong to Updates, where they are opened.
             Page::General if self.app_settings_page == AppSettingsPage::WhatsNew => {
-                Some(AppSettingsPage::Updates.tab_title().into())
+                Some(AppSettingsPage::Updates.title().into())
             }
             Page::General if self.support.report.is_some() => {
-                Some(AppSettingsPage::Help.tab_title().into())
+                Some(AppSettingsPage::Help.title().into())
             }
             Page::General if self.app_settings_page != AppSettingsPage::Home => {
                 Some(Page::General.nav_title().into())
@@ -3398,7 +3367,7 @@ impl Settings {
         match route.page {
             Page::WeatherEffects if route.glass_editor => "Widget glass".into(),
             Page::General if route.report.is_some() => "Support report".into(),
-            Page::General => route.app.tab_title().into(),
+            Page::General => route.app.title().into(),
             Page::DesktopDock => match route.bar {
                 crate::desktop::panels::PanelKind::Dock => "Dock".into(),
                 crate::desktop::panels::PanelKind::Panel => "Panel".into(),
@@ -3442,6 +3411,7 @@ impl Settings {
         let task = self.handle(Message::Page(route.page));
         self.quiet_navigation = false;
         self.rain.glass_editor = route.glass_editor;
+        self.light_menu_entry();
         self.app_settings_page = route.app;
         self.object_tab = route.tab;
         self.from_sidebar = route.from_sidebar;
@@ -3471,7 +3441,7 @@ impl Settings {
         }
         self.search_query = route.query;
         self.search_open =
-            self.collapsed_rail() && (route.search_open || !self.search_query.trim().is_empty());
+            self.rail() && (route.search_open || !self.search_query.trim().is_empty());
         self.profiles.saved_collection = route.saved_collection;
         self.page_scroll
             .insert(route.page.key().into(), route.scroll);
@@ -3490,16 +3460,6 @@ impl Settings {
         cosmic::widget::button::focus(id.into()).chain(cosmic::iced::runtime::task::effect(
             cosmic::iced::runtime::Action::widget(FocusReveal::default()),
         ))
-    }
-
-    pub(super) fn open_sidebar_item(&mut self, message: Message, key: &str) -> Task<Message> {
-        let parent = self.sidebar_menu;
-        let task = self.handle(message);
-        let id = match parent {
-            Some(root) if self.rail() => format!("nav-{}", root.key()),
-            _ => format!("submenu-{key}"),
-        };
-        task.chain(Self::focus_button(id))
     }
 
     /// A root click always opens that root's stable landing, from the top.
@@ -3540,6 +3500,13 @@ impl Settings {
                 },
             ),
         ])
+    }
+    /// Lights the menu entry the open page belongs to.
+    pub(super) fn light_menu_entry(&mut self) {
+        select(
+            &mut self.nav_model,
+            self.page.navigation_owner(self.rain.glass_editor),
+        );
     }
     /// Says what leaving keeps, and parks the shared review engine.
     pub(super) fn note_leaving(&mut self, next: Page) {
@@ -3634,7 +3601,7 @@ impl Settings {
         if self.wallpaper.dirty() {
             push(
                 "Wallpaper",
-                Page::Overview,
+                Page::DesktopWallpaper,
                 self.wallpaper.effect_conflict(),
                 KeptTarget::Wallpaper,
             );

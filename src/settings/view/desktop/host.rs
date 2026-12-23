@@ -1,6 +1,6 @@
 //! Islands and Blend into wallpaper both need the Islands panel. This is the
 //! single place that says whether it is running and, if not, the one next step.
-//! Full diagnostics live in App settings › Updates.
+//! Full diagnostics live in Settings › Updates.
 use super::*;
 use crate::desktop::islands::{CompatibilityStatus, Installation, Provenance};
 use crate::settings::updates::Message as Update;

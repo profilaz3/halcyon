@@ -66,53 +66,16 @@ impl Settings {
             .into()
     }
 
-    /// After an update, App settings names what is new since the notes last seen,
-    /// across every release in between. None on a first run: setup records
-    /// the running version instead.
-    pub(super) fn updated_card(&self) -> Option<Element<'_, Message>> {
-        let running = env!("CARGO_PKG_VERSION");
+    /// Whether an update brought something to read since the notes last seen,
+    /// across every release in between. Not on a first run: setup records the
+    /// running version instead.
+    pub(super) fn has_unread_notes(&self) -> bool {
         let seen = self.notes_recorded.as_deref();
-        if self.needs_setup() || seen == Some(running) {
-            return None;
-        }
-        let notes: Vec<_> = crate::settings::release_notes::since(seen)
-            .into_iter()
-            .flat_map(|release| release.notes)
-            .collect();
-        if notes.is_empty() {
-            return None;
-        }
-        // One line, so the card never pushes the widgets below a small
-        // window; See what’s new has the whole list.
-        let summary = match notes.len() - 1 {
-            0 => notes[0].title.to_string(),
-            more => format!("{} · {more} more", notes[0].title),
-        };
-        let lines = vec![
-            label(format!("Halcyon was updated to {running}"), BODY, FG),
-            label(summary, CAPTION, MUTED),
-        ];
-        Some(frame(
-            split(
-                column::with_children(lines).spacing(4).into(),
-                row::with_children(vec![
-                    button::text("Dismiss")
-                        .id(cosmic::widget::Id::new("updated-dismiss"))
-                        .on_press(Message::NotesSeen)
-                        .into(),
-                    button::suggested("See what’s new")
-                        .id(cosmic::widget::Id::new("updated-whats-new"))
-                        .on_press(Message::AppSettingsPage(AppSettingsPage::WhatsNew))
-                        .into(),
-                ])
-                .spacing(6)
-                .align_y(Alignment::Center)
-                .into(),
-            ),
-            SURFACE,
-            LINE,
-            12,
-        ))
+        !self.needs_setup()
+            && seen != Some(env!("CARGO_PKG_VERSION"))
+            && crate::settings::release_notes::since(seen)
+                .iter()
+                .any(|release| !release.notes.is_empty())
     }
 
     /// Whether the widgets service is known to be stopped.

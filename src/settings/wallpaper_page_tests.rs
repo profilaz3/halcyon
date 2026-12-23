@@ -104,7 +104,12 @@ fn a_wallpaper_applies_from_its_page_and_undo_is_beside_the_title() {
     drive_wallpaper(&mut app);
     assert_ne!(app.wallpaper.current().cloned(), before);
     let undo = native.bounds(app.settings_view(), "settings-undo");
-    let title = native.text_bounds(app.settings_view(), "Wallpaper");
+    // The menu names the page too.
+    let title = native
+        .text_all(app.settings_view(), "Wallpaper")
+        .into_iter()
+        .find(|bounds| bounds.x > app.sidebar_width())
+        .expect("the page has a title");
     assert!(
         (undo.center_y() - title.center_y()).abs() < 4.,
         "{undo:?} beside {title:?}"
