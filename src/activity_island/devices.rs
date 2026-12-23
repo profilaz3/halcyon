@@ -902,6 +902,7 @@ mod tests {
                 app.snapshot.devices = (0..count)
                     .map(|i| device(&format!("bt:{i}"), 80, false))
                     .collect();
+                app.snapshot.preferences.shelf = false;
                 app.devices.card = true;
                 app.kind = Kind::Devices;
                 app.popup = Some(window::Id::unique());
@@ -1041,6 +1042,7 @@ mod tests {
         assert!(!app.eligible_kinds().contains(&Kind::Devices));
         // The Idle card offers the list only while something is connected.
         app.kind = Kind::Idle;
+        app.snapshot.preferences.shelf = false;
         app.popup = Some(window::Id::unique());
         app.motion.retarget(1., false, Instant::now());
         assert!(
@@ -1150,6 +1152,7 @@ mod tests {
                 &["activity-devices", "activity-preferences"],
                 |app, list| {
                     app.snapshot.devices = list;
+                    app.snapshot.preferences.shelf = false;
                     app.kind = Kind::Idle;
                 },
             ),

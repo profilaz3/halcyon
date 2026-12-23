@@ -3656,6 +3656,7 @@ fn recent_keeps_twenty_in_memory_and_opens_what_it_can() {
         app.frame().popup_height(),
     ));
     app.popup = Some(window::Id::unique());
+    app.snapshot.preferences.shelf = false;
     app.motion.retarget(1., false, Instant::now());
     let shown = ui.bounds(app.capsule(true), "activity-recent-show");
     assert!(shown.width > 0.);
@@ -4972,8 +4973,14 @@ fn island_styles_render_for_review() {
             app.kind = Kind::Idle;
             app.snapshot.dnd = true;
         }),
-        ("idle-full", 1., &["activity-recent-show", "activity-devices"], |app| {
+        ("idle-full", 1., &["activity-recent-show", "activity-dnd"], |app| {
             quick_actions::tests::full(app);
+            app.snapshot.preferences.shelf = false;
+        }),
+        ("idle-free", 1., &["activity-timer", "activity-dnd"], |app| {
+            app.snapshot.preferences.shelf = true;
+            quick_actions::tests::free(app);
+            app.snapshot.weather = Some("4° Overcast".into());
         }),
         ("idle-event", 1., &["activity-next-event", "activity-timer", "activity-dnd"], |app| {
             app.snapshot.preferences.shelf = true;

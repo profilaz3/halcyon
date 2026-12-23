@@ -1975,8 +1975,8 @@ impl Applet {
             Kind::Calendar
                 if self.snapshot.calendar.as_ref().is_some_and(|c| c.ends_at_ms > self.now_ms) => 60,
             _ if secondary.contains(&Kind::Calendar) => 60,
-            // How soon the next event is, and whether there still is one.
-            Kind::Idle if self.next_today().is_some() => 60,
+            // The day, how soon its next event is and whether there still is one.
+            Kind::Idle if self.popup.is_some() => 60,
             _ => return None,
         };
         Some(Duration::from_secs(seconds))

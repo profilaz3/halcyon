@@ -36,8 +36,8 @@ pub struct Snapshot {
     /// Keep an ongoing call reachable when the next event becomes the card.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ongoing: Option<Calendar>,
-    /// The weather now, as "4° Overcast", for the line above the next event.
-    /// Only sent with one, and only while the reading is current.
+    /// The weather now, as "4° Overcast", for the open island's day. Only
+    /// sent while the reading is current.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub weather: Option<String>,
     pub calendar_problem: bool,

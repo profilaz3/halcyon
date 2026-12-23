@@ -202,7 +202,7 @@ impl Cards {
                 done: matches!(focus.status, focus::Status::Done),
                 ready: matches!(focus.status, focus::Status::Ready),
             },
-            weather: calendar.as_ref().and_then(|_| self.weather_now()),
+            weather: self.weather_now(),
             ongoing: ongoing.filter(|c| calendar.as_ref().is_none_or(|e| e.key != c.key)),
             calendar,
             calendar_problem: self.calendar_today_error,
@@ -664,11 +664,11 @@ mod tests {
         assert!(!cards.music_demand());
         assert!(!cards.calendar_demand());
     }
-    /// The open island shows today's event with the day's weather above it.
+    /// The open island shows the day, its weather and today's event.
     #[test]
-    fn the_island_gets_todays_event_first_and_only_current_weather_with_it() {
+    fn the_island_gets_todays_event_first_and_only_current_weather() {
         if crate::displays::test_support::isolated(
-            "app::activity::tests::the_island_gets_todays_event_first_and_only_current_weather_with_it",
+            "app::activity::tests::the_island_gets_todays_event_first_and_only_current_weather",
         ) {
             return;
         }
@@ -715,7 +715,7 @@ mod tests {
         cards.weather_at = Some(now.to_rfc3339());
         cards.calendar_today = calendar(Vec::new());
         let sent = cards.activity_snapshot();
-        assert!(sent.calendar.is_none() && sent.weather.is_none());
+        assert!(sent.calendar.is_none() && sent.weather.is_some());
     }
     /// A panel restart takes the island away for a moment. COSMIC's popups
     /// stay off unless no island is back within the grace; before, they

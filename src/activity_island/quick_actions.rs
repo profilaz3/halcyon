@@ -1,25 +1,15 @@
-//! Open with nothing in front, the island offers one row of round buttons.
-//! With something still to come in today's calendar it opens with that, and
-//! the buttons sit beside it. Without, they have the card and their names.
+//! Open with nothing in front, the island is the day at a glance: today, or
+//! what is still to come in its calendar, with a row of round buttons beside
+//! it. The buttons keep their place either way.
 use super::*;
 
-/// A button above its name, or the next event's two lines.
 pub(super) const HEIGHT: f32 = 68.;
 const DISC: f32 = 46.;
 const GLYPH: u16 = 22;
 const GAP: f32 = 8.;
-/// What the longest name, Do Not Disturb, needs. In a crowded row it takes
-/// this much and the others share the rest.
-const LONGEST: f32 = 92.;
-/// The least the other names need. On a very narrow display the buttons
-/// go without, with the name in the tooltip.
-const NAMED: f32 = 50.;
-/// The least a name with its count needs. In a tighter row the count, which
-/// the list itself shows, is left out.
-const COUNTED: f32 = 64.;
-/// What the next event needs to say when it is. The buttons that All
-/// activities also lists give way to it.
-const EVENT: f32 = 184.;
+/// What the day with its weather, or the next event with its times, needs.
+/// The buttons that All activities also lists give way to it.
+const GLANCE: f32 = 196.;
 
 struct Quick {
     id: &'static str,
@@ -190,46 +180,56 @@ impl Applet {
         room: f32,
     ) -> Element<'a, Message> {
         let mut quick = self.quick(palette);
-        let row = widget::row([]).width(Length::Fill).align_y(cosmic::iced::Alignment::Center);
-        if let Some(event) = self.next_today() {
-            let left = |count: usize| room - (DISC + GAP) * count as f32;
-            while left(quick.len()) < EVENT
-                && let Some(last) = quick.iter().rposition(|quick| quick.extra)
-            {
-                quick.remove(last);
-            }
-            let event = self.event(palette, reveal, event, left(quick.len()) >= EVENT);
-            return quick
-                .into_iter()
-                .fold(row.push(event), |row, quick| {
-                    row.push(self.disc(palette, reveal, quick))
-                })
-                .spacing(GAP)
-                .into();
+        let left = |count: usize| room - (DISC + GAP) * count as f32;
+        while left(quick.len()) < GLANCE
+            && let Some(last) = quick.iter().rposition(|quick| quick.extra)
+        {
+            quick.remove(last);
         }
-        let others = (quick.len() - 1) as f32;
-        let longest = (room / (others + 1.)).max(LONGEST);
-        let share = (room - longest) / others;
-        let named = share >= NAMED;
+        let whole = left(quick.len()) >= GLANCE;
+        let glance = match self.next_today() {
+            Some(event) => self.event(palette, reveal, event, whole),
+            None => self.today(palette, reveal, whole),
+        };
+        let row = widget::row([glance])
+            .width(Length::Fill)
+            .height(HEIGHT)
+            .align_y(cosmic::iced::Alignment::Center);
         quick
             .into_iter()
-            .fold(row, |row, mut quick| {
-                if named && share < COUNTED {
-                    quick.count = 0;
-                }
-                let width = if quick.id == "activity-dnd" {
-                    Length::Fixed(longest)
-                } else {
-                    Length::Fill
-                };
-                row.push(if named {
-                    self.named(palette, reveal, quick, width)
-                } else {
-                    widget::container(self.disc(palette, reveal, quick))
-                        .center_x(Length::Fill)
-                        .into()
-                })
-            })
+            .fold(row, |row, quick| row.push(self.disc(palette, reveal, quick)))
+            .spacing(GAP)
+            .into()
+    }
+    /// The glance's two lines.
+    fn two_lines<'a>(
+        &self,
+        palette: Palette,
+        reveal: f32,
+        first: String,
+        second: String,
+    ) -> widget::Column<'a, Message, cosmic::Theme> {
+        widget::column([
+            self.text(first, 17., alpha(palette.ink, reveal)),
+            self.text(second, 12., alpha(palette.quiet, reveal)),
+        ])
+        .spacing(3)
+        .width(Length::Fill)
+    }
+    /// A day with nothing to come: its name, date and weather, where the
+    /// event would be. It leads nowhere, so it is no button.
+    fn today<'a>(&self, palette: Palette, reveal: f32, whole: bool) -> Element<'a, Message> {
+        let (name, date) = local_day(self.now_ms)
+            .map(|at| (at.format("%A").to_string(), at.format("%b %-d").to_string()))
+            .unwrap_or_default();
+        let date = match &self.snapshot.weather {
+            Some(weather) if whole => format!("{date} · {weather}"),
+            _ => date,
+        };
+        // Its text starts where the event's does, under the title's.
+        widget::container(self.two_lines(palette, reveal, name, date))
+            .padding(cosmic::iced::Padding { left: 24., ..Default::default() })
+            .width(Length::Fill)
             .into()
     }
     /// The next event, with its calendar's colour beside it. It leads to the
@@ -239,7 +239,7 @@ impl Applet {
         palette: Palette,
         reveal: f32,
         event: &bridge::Calendar,
-        times: bool,
+        whole: bool,
     ) -> Element<'a, Message> {
         let content = self.calendar_content(self.now_ms);
         let title = if self.snapshot.quiet == Some(false) {
@@ -247,7 +247,7 @@ impl Applet {
         } else {
             "Meeting".into()
         };
-        let when = if times {
+        let when = if whole {
             format!("{} · {}", content.cue, content.meta)
         } else {
             content.cue
@@ -262,12 +262,7 @@ impl Applet {
                 ..Default::default()
             }),
         );
-        let lines = widget::column([
-            self.text(title.clone(), 17., alpha(palette.ink, reveal)),
-            self.text(when.clone(), 12., alpha(palette.quiet, reveal)),
-        ])
-        .spacing(3)
-        .width(Length::Fill);
+        let lines = self.two_lines(palette, reveal, title.clone(), when.clone());
         widget::button::custom(
             widget::row([mark.into(), lines.into()])
                 .spacing(10)
@@ -284,7 +279,7 @@ impl Applet {
         .on_press(Message::Select(Kind::Calendar))
         .into()
     }
-    /// A round button on its own; its name is in the tooltip.
+    /// A round button. Its name is in the tooltip.
     fn disc<'a>(&self, palette: Palette, reveal: f32, quick: Quick) -> Element<'a, Message> {
         let (role, ink) = if quick.on {
             (Role::Primary, palette.on_accent(quick.accent))
@@ -311,58 +306,6 @@ impl Applet {
             // Above, it would cover the title line's buttons.
             widget::tooltip::Position::Bottom,
         )
-    }
-    /// The same button with its name under it; both are one target.
-    fn named<'a>(
-        &self,
-        palette: Palette,
-        reveal: f32,
-        quick: Quick,
-        width: Length,
-    ) -> Element<'a, Message> {
-        let (fill, ink) = if quick.on {
-            (alpha(quick.accent, reveal), palette.on_accent(quick.accent))
-        } else {
-            (alpha(quick.accent, 0.2 * reveal), quick.accent)
-        };
-        let label = quick.label();
-        let disc = widget::container((quick.glyph)(GLYPH, alpha(ink, reveal)))
-            .center_x(DISC)
-            .center_y(DISC)
-            .class(cosmic::theme::Container::custom(move |_| {
-                cosmic::widget::container::Style {
-                    background: Some(fill.into()),
-                    border: cosmic::iced::Border {
-                        radius: (DISC / 2.).into(),
-                        ..Default::default()
-                    },
-                    ..Default::default()
-                }
-            }));
-        let content = widget::column([
-            disc.into(),
-            self.text(label.clone(), 12., alpha(palette.ink, reveal)),
-        ])
-        .spacing(4)
-        .align_x(cosmic::iced::Alignment::Center);
-        let button = widget::button::custom(
-            widget::container(content)
-                .center_x(Length::Fill)
-                .center_y(Length::Fill),
-        )
-        .id(quick.id.into())
-        .name(label)
-        .description(quick.does)
-        .padding(0)
-        .width(width)
-        .height(HEIGHT)
-        .class(capsule_button(palette, quick.accent, reveal, Role::Ghost))
-        .on_press(quick.press);
-        // The other names say it all, and a tooltip covers the title line.
-        if quick.id != "activity-shelf" {
-            return button.into();
-        }
-        self.tip(palette, button, quick.does, widget::tooltip::Position::Top)
     }
 }
 
@@ -400,6 +343,12 @@ pub(super) mod tests {
         app.snapshot.quiet = Some(false);
         app.snapshot.weather = Some("4° Overcast".into());
     }
+    /// The same day with nothing to come, in the longest weather there is.
+    pub(in crate::activity_island) fn free(app: &mut Applet) {
+        day(app);
+        app.snapshot.calendar = None;
+        app.snapshot.weather = Some("-14° Freezing drizzle".into());
+    }
     /// The island a click holds open, set up as `setup` says.
     fn open(setup: fn(&mut Applet)) -> Applet {
         let mut a = app();
@@ -433,102 +382,86 @@ pub(super) mod tests {
             "{place} {text}: {shown:?} in {area:?}"
         );
     }
-    /// One row between the card's margins, under the title and above the end.
-    fn one_row(a: &Applet, bounds: &[Rectangle], place: &str) {
-        let first = bounds[0];
-        let last = bounds[bounds.len() - 1];
-        let left = first.x - (a.popup_width() - a.card_width()) / 2.;
-        let right = (a.popup_width() + a.card_width()) / 2. - last.x - last.width;
-        assert!((left - right).abs() < 0.6 && left >= 12., "{place} {left} {right}");
-        for pair in bounds.windows(2) {
-            assert!(pair[0].x + pair[0].width <= pair[1].x + 0.6, "{place} {pair:?}");
-            assert!((pair[0].center_y() - pair[1].center_y()).abs() < 0.6, "{place} {pair:?}");
-        }
-        let bottom = a.outline_bottom() - a.popup_extra;
-        assert!(first.y + first.height + 12. <= bottom + 0.6, "{place} {bottom}");
-    }
-
-    const DISPLAYS: [i32; 4] = [360, 1097, 1280, 2560];
-
     #[test]
-    fn without_an_event_the_buttons_have_the_card_and_whole_names() {
+    fn the_day_and_the_event_have_the_room_they_need_beside_the_same_buttons() {
+        type Setup = fn(&mut Applet);
+        let setups: [(bool, Setup, Setup); 2] = [
+            (false, day, free),
+            (
+                true,
+                |a| {
+                    full(a);
+                    day(a)
+                },
+                |a| {
+                    full(a);
+                    free(a)
+                },
+            ),
+        ];
         for attached in [false, true] {
-            for width in DISPLAYS {
-                for crowded in [false, true] {
-                    let mut a = open(if crowded { full } else { |_| () });
-                    a.panel_frame.attached = attached;
-                    a.display = Some((width, 900));
-                    let place = format!("{width} attached={attached} crowded={crowded}");
-                    let mut ui = native(&a);
-                    let quick = a.quick(a.palette());
-                    let bounds: Vec<Rectangle> =
-                        quick.iter().map(|q| ui.bounds(a.capsule(true), q.id)).collect();
-                    assert!(ui.try_bounds(a.capsule(true), "activity-next-event").is_none());
-                    assert_eq!(a.quick_title(), "Quick actions");
-                    let named = bounds[0].height == HEIGHT;
-                    assert_eq!(named, width > 360 || !crowded, "{place}");
-                    if named {
-                        one_row(&a, &bounds, &place);
-                    }
-                    for (quick, area) in quick.iter().zip(&bounds) {
-                        if named {
-                            let counted = !crowded || width > 1097;
-                            let label = if counted { quick.label() } else { quick.name.into() };
-                            whole(&mut ui, &a, &label, 12., *area, &place);
-                        } else {
-                            let texts = ui.text_all(a.capsule(true), &quick.label());
-                            assert!(texts.is_empty(), "{place}");
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn the_next_event_has_the_room_it_needs_beside_the_buttons() {
-        for attached in [false, true] {
-            for width in DISPLAYS {
-                for crowded in [false, true] {
-                    let mut a = open(if crowded {
-                        |a| {
-                            full(a);
-                            day(a)
-                        }
-                    } else {
-                        day
-                    });
-                    a.panel_frame.attached = attached;
-                    a.display = Some((width, 900));
-                    let place = format!("{width} attached={attached} crowded={crowded}");
-                    let mut ui = native(&a);
-                    let event = ui.bounds(a.capsule(true), "activity-next-event");
-                    let mut bounds = vec![event];
-                    for quick in a.quick(a.palette()) {
-                        match ui.try_bounds(a.capsule(true), quick.id) {
-                            Some(at) => {
-                                assert_eq!((at.width, at.height), (DISC, DISC), "{place}");
-                                bounds.push(at);
+            for width in [360, 1097, 1280, 2560] {
+                for (crowded, day, free) in setups {
+                    let mut places = Vec::new();
+                    for (setup, event) in [(day, true), (free, false)] {
+                        let mut a = open(setup);
+                        a.panel_frame.attached = attached;
+                        a.display = Some((width, 900));
+                        let place = format!("{width} {attached} {crowded} event={event}");
+                        let mut ui = native(&a);
+                        let mut bounds = Vec::new();
+                        for quick in a.quick(a.palette()) {
+                            match ui.try_bounds(a.capsule(true), quick.id) {
+                                Some(at) => {
+                                    assert_eq!((at.width, at.height), (DISC, DISC), "{place}");
+                                    bounds.push(at);
+                                }
+                                // It gave way, and is one press further on.
+                                None => {
+                                    assert!(quick.extra, "{place} {}", quick.id);
+                                    let mut list = open(setup);
+                                    list.chooser = true;
+                                    let name = quick.name;
+                                    let texts = native(&list).all_text(list.capsule(true));
+                                    assert!(texts.iter().any(|t| t == name), "{texts:?}");
+                                }
                             }
-                            // It gave way, and is one press further on.
-                            None => assert!(quick.extra && width < 2560, "{place} {}", quick.id),
                         }
+                        // Close together, up to the card's margin.
+                        for pair in bounds.windows(2) {
+                            let gap = pair[1].x - pair[0].x - pair[0].width;
+                            assert!((gap - GAP).abs() < 0.6, "{place} {gap}");
+                            assert_eq!(pair[0].y, pair[1].y, "{place}");
+                        }
+                        let edge = (a.popup_width() - a.card_width()) / 2.;
+                        let last = bounds[bounds.len() - 1];
+                        let margin = edge + a.card_width() - last.x - last.width;
+                        assert!((12. ..=20.).contains(&margin), "{place} {margin}");
+                        let bottom = a.outline_bottom() - a.popup_extra;
+                        assert!(last.y + last.height + 12. <= bottom + 0.6, "{place} {bottom}");
+                        let shown = ui.try_bounds(a.capsule(true), "activity-next-event");
+                        assert_eq!(shown.is_some(), event, "{place}");
+                        let glance = Rectangle {
+                            x: edge + margin,
+                            width: bounds[0].x - GAP - edge - margin,
+                            ..bounds[0]
+                        };
+                        places.push(bounds);
+                        if width == 360 {
+                            continue;
+                        }
+                        let whole_line = glance.width >= GLANCE - 0.6;
+                        assert!(whole_line || width < 1280, "{place} {glance:?}");
+                        let (first, second) = match (event, whole_line) {
+                            (true, true) => ("Design review", "In 35 min · 12:35–1:05 PM"),
+                            (true, false) => ("Design review", "In 35 min"),
+                            (false, true) => ("Wednesday", "Dec 23 · -14° Freezing drizzle"),
+                            (false, false) => ("Wednesday", "Dec 23"),
+                        };
+                        whole(&mut ui, &a, first, 17., glance, &place);
+                        whole(&mut ui, &a, second, 12., glance, &place);
                     }
-                    one_row(&a, &bounds, &place);
-                    if width == 360 {
-                        continue;
-                    }
-                    let when = if event.width >= EVENT {
-                        "In 35 min · 12:35–1:05 PM"
-                    } else {
-                        assert!(width < 1280, "{place} {event:?}");
-                        "In 35 min"
-                    };
-                    whole(&mut ui, &a, when, 12., event, &place);
-                    if width >= 1280 {
-                        whole(&mut ui, &a, "Design review", 17., event, &place);
-                    }
-                    assert_eq!(a.quick_title(), "Wed, Dec 23 · 4° Overcast");
+                    assert_eq!(places[0], places[1], "{width}: the buttons stay in place");
                 }
             }
         }
@@ -641,9 +574,18 @@ pub(super) mod tests {
     fn buttons_and_the_event_come_and_go_in_an_open_island() {
         use cosmic::iced::{Event, mouse};
         type Setup = fn(&mut Applet);
-        let states: [(&str, Setup); 8] = [
+        let states: [(&str, Setup); 10] = [
             ("activity-dnd", |_| ()),
-            ("activity-devices", full),
+            ("activity-focus", free),
+            ("activity-devices", |a| {
+                full(a);
+                a.recent.clear();
+                a.snapshot.preferences.shelf = false;
+            }),
+            ("activity-recent-show", |a| {
+                full(a);
+                a.snapshot.preferences.shelf = false;
+            }),
             ("activity-next-event", day),
             ("activity-timer", |a| {
                 full(a);
