@@ -165,7 +165,6 @@ impl Settings {
             )
             && !self.search_open
             && self.search_query.is_empty()
-            && self.library_query.is_empty()
             && !self.arranging
             && self.canvas.is_none()
             && self.history.is_empty()

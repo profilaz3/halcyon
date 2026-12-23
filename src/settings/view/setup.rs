@@ -15,7 +15,7 @@ impl Settings {
         self.needs_setup() || self.setup_kept
     }
 
-    /// One line on Looks, so the offer never pushes a choice out of view.
+    /// One line on Looks and Widgets, so the offer never pushes a choice out of view.
     pub(super) fn setup_note(&self) -> Element<'_, Message> {
         let stopped = self.widgets_stopped();
         let status = match (self.setup_kept, stopped) {
@@ -25,25 +25,6 @@ impl Settings {
             (false, false) => "New here? Setup takes you through a look and widgets.",
         };
         split(label(status, BODY, MUTED), self.setup_actions(stopped))
-    }
-
-    /// Widgets has its own heading and arrangement controls above this card.
-    pub(super) fn setup_card(&self) -> Element<'_, Message> {
-        let stopped = self.widgets_stopped();
-        let title = if self.setup_kept {
-            "Unfinished setup"
-        } else {
-            "Set up your desktop"
-        };
-        let hint = if stopped {
-            "Start widgets with your current layout or continue setup."
-        } else if self.setup_kept {
-            "Your choices haven’t been applied."
-        } else {
-            "Pick a theme, choose widgets and review your desktop."
-        };
-        let header = split(detail_state(title, hint), self.setup_actions(stopped));
-        frame(header, SURFACE, LINE, 12)
     }
 
     fn setup_actions(&self, stopped: bool) -> Element<'_, Message> {

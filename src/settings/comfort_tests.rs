@@ -589,7 +589,7 @@ fn restored_studio_reviews_the_new_finish_before_it_can_apply() {
     );
     let owner = app.profiles.owner();
     let parked = ron::to_string(&app.profiles.saved_previews()).unwrap();
-    app.profiles = profiles::ProfilesEditor::default();
+    app.profiles = Box::default();
     app.profiles.open();
     app.profiles
         .restore_previews(ron::from_str(&parked).unwrap())

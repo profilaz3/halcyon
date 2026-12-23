@@ -12,14 +12,14 @@ use crate::desktop_theme::Family;
 use crate::settings::home_edit::{Input, Tab};
 use crate::settings::profiles::{Message as Edit, Selection};
 
-/// Title bar, page header and the paddings around the page.
-const AROUND: f32 = 92.;
+/// Title bar and the paddings around the page and its title.
+pub(super) const AROUND: f32 = 92.;
 const GAP: f32 = 12.;
 const TILE_GAP: f32 = 8.;
-const TITLE: f32 = 36.;
+pub(super) const TITLE: f32 = 36.;
 const TABS: f32 = 38.;
 /// A row that only some desktops show above the picture.
-const NOTE: f32 = 40.;
+pub(super) const NOTE: f32 = 40.;
 
 /// The fewest columns, so the largest tiles, that fit without scrolling.
 fn columns(count: usize, width: f32, room: f32, aspect: f32) -> usize {
@@ -67,8 +67,8 @@ impl Settings {
     pub(super) fn home_page(&self) -> Element<'_, Message> {
         let width = self.content_width();
         let mut room = self.window.height - AROUND;
-        let mut parts = vec![self.looks_header()];
-        room -= TITLE + GAP;
+        room -= TITLE;
+        let mut parts = Vec::new();
         for note in self.looks_notes() {
             parts.push(note);
             room -= NOTE + GAP;
@@ -115,25 +115,26 @@ impl Settings {
         Some(super::tip::tip(undo, &format!("Undo {name}")))
     }
 
-    fn looks_header(&self) -> Element<'_, Message> {
-        let mut actions: Vec<Element<'_, Message>> = Vec::new();
-        actions.extend(self.title_undo());
-        actions.push(
-            title_action("Change by time of day", "looks-schedule")
-                .on_press(Message::Page(Page::DesktopAutomation))
-                .into(),
-        );
-        actions.push(
-            title_action("Save this look", "looks-save")
-                .on_press_maybe(
-                    (self.profiles.writable() && !self.native_busy)
-                        .then_some(Message::HomeEdit(Input::Save)),
-                )
-                .into(),
-        );
+    /// The title of a page that shows it beside Back, where it stays while
+    /// the page scrolls.
+    pub(super) fn page_title(&self) -> Option<Element<'_, Message>> {
+        match self.page {
+            Page::Home => Some(self.looks_title()),
+            Page::Overview if !self.canvas_visible() => Some(self.widgets_title()),
+            Page::Bars => Some(self.title_row("Dock and panel", Vec::new())),
+            _ => None,
+        }
+    }
+
+    /// A page's title, its actions at the right and Undo before them.
+    pub(super) fn title_row<'a>(
+        &'a self,
+        title: &'static str,
+        actions: Vec<Element<'a, Message>>,
+    ) -> Element<'a, Message> {
         container(split(
-            text::title3("Pick a look").into(),
-            row::with_children(actions.into_iter().map(slot))
+            text::title3(title).into(),
+            row::with_children(self.title_undo().into_iter().chain(actions).map(slot))
                 .spacing(6)
                 .align_y(Alignment::Center)
                 .into(),
@@ -142,24 +143,30 @@ impl Settings {
         .into()
     }
 
+    fn looks_title(&self) -> Element<'_, Message> {
+        self.title_row(
+            "Pick a look",
+            vec![
+                title_action("Change by time of day", "looks-schedule")
+                    .on_press(Message::Page(Page::DesktopAutomation))
+                    .into(),
+                title_action("Save this look", "looks-save")
+                    .on_press_maybe(
+                        (self.profiles.writable() && !self.native_busy)
+                            .then_some(Message::HomeEdit(Input::Save)),
+                    )
+                    .into(),
+            ],
+        )
+    }
+
     /// What needs attention before a look can show on the desktop.
     fn looks_notes(&self) -> Vec<Element<'_, Message>> {
         let mut notes = Vec::new();
         if self.offers_setup() {
             notes.push(container(self.setup_note()).center_y(NOTE).into());
         } else if self.widgets_stopped() {
-            notes.push(
-                container(split(
-                    label(
-                        "Widgets are stopped, so changes show only here.",
-                        BODY,
-                        MUTED,
-                    ),
-                    self.start_widgets_button(),
-                ))
-                .center_y(NOTE)
-                .into(),
-            );
+            notes.push(self.stopped_note());
         }
         // Setup asks about the panel too.
         if !self.offers_setup() {
@@ -173,6 +180,19 @@ impl Settings {
         }
         notes.extend(self.ignored_settings_banner());
         notes
+    }
+
+    pub(super) fn stopped_note(&self) -> Element<'_, Message> {
+        container(split(
+            label(
+                "Widgets are stopped, so changes show only here.",
+                BODY,
+                MUTED,
+            ),
+            self.start_widgets_button(),
+        ))
+        .center_y(NOTE)
+        .into()
     }
 
     /// The four settings that change every look, in the picture's height.

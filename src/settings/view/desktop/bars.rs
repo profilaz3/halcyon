@@ -85,13 +85,6 @@ fn slide<'a>(
 }
 
 impl Settings {
-    pub(in crate::settings::view) fn bars_title(&self) -> Element<'_, Message> {
-        split(
-            text::title3("Dock and panel").into(),
-            row::with_children(self.title_undo().into_iter().map(slot).collect::<Vec<_>>()).into(),
-        )
-    }
-
     pub(in crate::settings::view) fn bars_page(&self) -> Element<'_, Message> {
         if let Some(wait) = self.bars_unready() {
             return wait;

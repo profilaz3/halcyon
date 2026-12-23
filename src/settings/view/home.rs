@@ -75,12 +75,12 @@ impl Settings {
                 .add_stop(1., bottom),
         ));
         let background: Element<'_, Message> = match self.home_preview() {
-            Some(handle) => cosmic::widget::image(handle.clone())
-                .width(size[0])
-                .height(size[1])
-                .content_fit(cosmic::iced::ContentFit::Cover)
-                .border_radius(10.)
-                .into(),
+            Some(handle) => super::gallery::cover(
+                handle.clone(),
+                Length::Fixed(size[0]),
+                size[1],
+                10.,
+            ),
             None => container(text::body(""))
                 .width(size[0])
                 .height(size[1])

@@ -629,7 +629,7 @@ impl Settings {
     /// control that made it.
     fn bar_closeup_height(&self) -> f32 {
         (self.window.height * 0.24)
-            .clamp(128., 192.)
+            .clamp(120., 192.)
             .min(self.preview_cap())
     }
 

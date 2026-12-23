@@ -222,13 +222,14 @@ fn every_widget_page_has_a_row_on_the_widgets_page() {
     for glance in [false, true] {
         app.config.glance.enabled = glance;
         for widget in &widgets {
-            let id = format!("widget-open-{}", widget.key());
+            let id = format!("widget-pick-{}", widget.key());
             assert!(
                 native.try_bounds(app.settings_view(), &id).is_some(),
-                "{widget:?} has a row, Daily overview {glance}"
+                "{widget:?} has a tile, Daily overview {glance}"
             );
         }
     }
+    native_click(&mut app, &mut native, "widget-pick-devices");
     native_click(&mut app, &mut native, "widget-open-devices");
     assert_eq!(app.page, Page::Devices);
 }

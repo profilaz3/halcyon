@@ -4973,7 +4973,7 @@ fn keep_desktop_opens_widgets_without_applying_any_setup_choices() {
     click(&mut app, &mut native, "wizard-keep-desktop");
     assert!(app.wizard.is_none() && app.config.onboarded && !open_setup_at_launch());
     assert_eq!(app.page, Page::Overview);
-    native.bounds(app.settings_view(), "library-search");
+    native.bounds(app.settings_view(), "widget-library");
     let after = Config::load();
     assert_eq!(before.enabled_widgets, after.enabled_widgets);
     assert_eq!(before.widget_positions, after.widget_positions);

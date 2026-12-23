@@ -17,7 +17,7 @@ impl std::fmt::Debug for Delivery {
 }
 pub enum Done {
     Desktop(desktop::DesktopEditor, Option<cosmic::widget::Id>, bool),
-    Profiles(profiles::ProfilesEditor, profiles::Outcome),
+    Profiles(Box<profiles::ProfilesEditor>, profiles::Outcome),
     Wizard(wizard::Wizard, wizard::Outcome),
     Undo(
         Result<Option<String>, String>,

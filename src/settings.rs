@@ -660,7 +660,7 @@ impl Page {
     /// Pages with Undo beside the title. Their picture shows a change
     /// arrive, so the footer stays quiet.
     pub(super) fn undo_on_top(self) -> bool {
-        matches!(self, Self::Home | Self::Bars)
+        matches!(self, Self::Home | Self::Overview | Self::Bars)
     }
     fn icon(self) -> &'static str {
         match self {
@@ -1008,8 +1008,8 @@ pub enum Message {
     AdaptiveSource(crate::automation::solar::Source),
     Resized(Size),
     Widget(Widget, bool),
-    LibrarySearch(String),
-    LibraryOnDesktop(bool),
+    /// Show a widget beside the grid on Widgets, or what all of them share.
+    PickWidget(Option<Widget>),
     RefreshInterval(Widget, u64),
     Move(Widget, i32),
     DragStart(Widget),
@@ -1300,9 +1300,7 @@ pub struct Settings {
     scene_objects_open: bool,
     /// Session-only, shared by Home and the desktop theme review.
     sample_windows: bool,
-    library_order: Vec<Widget>,
-    library_query: String,
-    library_on_desktop: bool,
+    picked_widget: Option<Widget>,
     /// The part chosen on Home, if any.
     home_part: Option<Page>,
     home_edit: home_edit::State,
@@ -1365,7 +1363,7 @@ pub struct Settings {
     native_deferred: std::collections::VecDeque<Message>,
     native_tasks: Vec<Task<Message>>,
     config: Config,
-    samples: crate::app::SettingsSamples,
+    samples: Box<crate::app::SettingsSamples>,
     /// The desktop's latest weather for the chosen city, which the Weather
     /// and Daily overview previews show in place of their sample.
     weather_reading: WeatherReading,
@@ -1418,7 +1416,7 @@ pub struct Settings {
     desktop: desktop::DesktopEditor,
     system_appearance: system_appearance::AppearanceEditor,
     icon_packs: icon_packs::IconPacks,
-    profiles: profiles::ProfilesEditor,
+    profiles: Box<profiles::ProfilesEditor>,
     workspace_launch: workspace_launch::State,
     windows: windows::WindowsEditor,
     workspaces: workspaces::WorkspacesEditor,
@@ -1758,9 +1756,7 @@ impl cosmic::Application for Settings {
             gallery_revision: 0,
             scene_objects_open: false,
             sample_windows: false,
-            library_order: Vec::new(),
-            library_query: String::new(),
-            library_on_desktop: false,
+            picked_widget: None,
             home_part: None,
             home_edit: home_edit::State::default(),
             activity_demo: None,
@@ -1783,7 +1779,7 @@ impl cosmic::Application for Settings {
             desktop: desktop::DesktopEditor::default(),
             system_appearance: system_appearance::AppearanceEditor::default(),
             icon_packs: icon_packs::IconPacks::default(),
-            profiles: profiles::ProfilesEditor::default(),
+            profiles: Box::default(),
             workspace_launch: Default::default(),
             windows: windows::WindowsEditor::default(),
             workspaces: workspaces::WorkspacesEditor::default(),
@@ -1800,7 +1796,7 @@ impl cosmic::Application for Settings {
             desktop_icons: desktop_icons::DesktopIconsEditor::default(),
             tools: tools::ToolsEditor::default(),
             automation: automation::AutomationEditor::default(),
-            samples: crate::app::SettingsSamples::new(&config),
+            samples: Box::new(crate::app::SettingsSamples::new(&config)),
             weather_reading: WeatherReading::default(),
             calendar_reading: None,
             monitor: (!crate::tools::preview()).then(Default::default),
@@ -1911,7 +1907,6 @@ impl cosmic::Application for Settings {
         if let Some(kind) = navigation::preview_kind(page) {
             let _ = app.profiles.enter(kind);
         }
-        app.order_library();
         app.arranging = app.canvas.is_some() && page == Page::Overview;
         let page_editor = app.open_page_editor(page);
         app.sync_activity_demo();
@@ -4954,12 +4949,7 @@ impl Settings {
                     return service_task();
                 }
             }
-            Message::LibrarySearch(query) => {
-                self.library_query = query;
-            }
-            Message::LibraryOnDesktop(selected) => {
-                self.library_on_desktop = selected;
-            }
+            Message::PickWidget(widget) => self.picked_widget = widget,
             Message::Widget(widget, visible) => {
                 let mut config = Config::load();
                 match config.save_widget(widget, visible) {
@@ -6963,9 +6953,7 @@ impl Settings {
                 // Only acknowledge setup. Do not plan or apply a Look, switch
                 // bar hosts, change startup, or turn on widgets implicitly.
                 self.end_setup();
-                self.library_on_desktop = false;
-                self.library_query.clear();
-                self.order_library();
+                self.picked_widget = None;
                 self.handle(Message::Page(Page::Overview))
             }
             wizard::Outcome::Skipped => {
@@ -9214,6 +9202,7 @@ mod tests {
     include!("settings/looks_page_tests.rs");
     include!("settings/bars_page_tests.rs");
     include!("settings/live_pictures_tests.rs");
+    include!("settings/widgets_page_tests.rs");
     include!("settings/widget_recovery_tests.rs");
     include!("settings/finish_scope_tests.rs");
     include!("settings/wallpaper_accent_tests.rs");

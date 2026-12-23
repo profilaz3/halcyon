@@ -190,7 +190,7 @@ fn fresh_user_home_offers_setup_once_and_says_when_widgets_are_stopped() {
         let setup = native.bounds(app.settings_view(), "setup-open");
         let canvas = native.bounds(app.settings_view(), "desktop-scene");
         assert!(setup.y >= 0. && setup.y + setup.height <= first.y);
-        assert!(first.y + 120. <= size.height && first.y < canvas.y);
+        assert!(first.y + first.height <= size.height && first.x + first.width <= canvas.x);
         assert!(!app.placement_active());
 
         // The setup card offers both actions together when widgets are stopped.
@@ -311,7 +311,7 @@ fn fresh_user_home_offers_setup_once_and_says_when_widgets_are_stopped() {
         // starts their widgets and wants to go through setup after all.
         let _ = app.update(Message::Page(Page::Overview));
         assert!(!app.widgets_stopped());
-        native.text_bounds(app.settings_view(), "Open guided setup");
+        native.text_bounds(app.settings_view(), "Guided setup");
         native.bounds(app.settings_view(), "guided-setup");
         click(&mut app, &mut native, "widgets-setup");
         assert!(app.wizard.is_some());

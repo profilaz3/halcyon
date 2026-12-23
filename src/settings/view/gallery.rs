@@ -15,44 +15,6 @@ fn gradient(left: Color, right: Color) -> Background {
     ))
 }
 
-pub(super) const PREVIEW_INSET: f32 = 10.;
-
-pub(super) fn preview_mount(
-    content: Element<'_, Message>,
-    accent: Color,
-    screen: [f32; 2],
-    height: f32,
-) -> Element<'_, Message> {
-    let width = height * screen[0].max(1.) / screen[1].max(1.);
-    let mount = container(content)
-        .width(Length::Fill)
-        .max_width(width + 2. * PREVIEW_INSET)
-        .padding(PREVIEW_INSET)
-        .class(cosmic::theme::Container::custom(move |theme| {
-            let base: Color = theme.current_container().component.base.into();
-            let tinted = Color {
-                r: base.r * 0.90 + accent.r * 0.10,
-                g: base.g * 0.90 + accent.g * 0.10,
-                b: base.b * 0.90 + accent.b * 0.10,
-                ..base
-            };
-            cosmic::iced::widget::container::Style {
-                background: Some(Background::Gradient(cosmic::iced::Gradient::Linear(
-                    cosmic::iced::gradient::Linear::new(cosmic::iced::Radians(0.65))
-                        .add_stop(0., tinted)
-                        .add_stop(1., base),
-                ))),
-                border: Border {
-                    radius: 14.into(),
-                    color: Color { a: 0.20, ..accent },
-                    width: 1.,
-                },
-                ..Default::default()
-            }
-        }));
-    container(mount).center_x(Length::Fill).into()
-}
-
 fn photo(page: Page) -> Option<Handle> {
     static LOOK: OnceLock<Handle> = OnceLock::new();
     static WALL: OnceLock<Handle> = OnceLock::new();

@@ -913,11 +913,14 @@ impl Settings {
         };
         // Text fields in the pinned libcosmic can paint beyond the top of
         // the scrolling layer. Back and tabs already contribute an opaque
-        // header, so only reserve the full guard on pages without either.
+        // header, as the title does on pages with Undo beside it, so only
+        // reserve the full guard on pages without any.
         let strip = !searching && pinned.is_none();
-        let guard = if self.up_link().is_some() || !self.page.destinations().is_empty() {
+        let guard = if self.page.undo_on_top() && !self.canvas_visible() {
+            12
+        } else if self.up_link().is_some() || !self.page.destinations().is_empty() {
             6
-        } else if matches!(self.page, Page::Home | Page::AppearanceMenu | Page::DesktopMenu) {
+        } else if matches!(self.page, Page::AppearanceMenu | Page::DesktopMenu) {
             14
         } else {
             36

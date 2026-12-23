@@ -178,8 +178,8 @@ impl Settings {
         if !searching && self.inline_bar_title() {
             top.push(self.desktop_dock_header());
         }
-        if !searching && self.page == Page::Bars {
-            top.push(self.bars_title());
+        if !searching {
+            top.extend(self.page_title());
         }
         if !top.is_empty() {
             items.push(
@@ -653,14 +653,15 @@ impl Settings {
                     .into(),
             );
         } else {
+            // A kept unfinished layout says so rather than "Saved", on a
+            // quiet page too: nobody just made that change.
+            let kept = self.layout_kept.is_some()
+                && self.last_desktop_change.as_ref().map(|(_, _, id)| id)
+                    == self.layout_kept.as_ref();
             let fresh = self
                 .latest_change_name()
-                .filter(|_| self.latest_change_fresh() && !quiet)
+                .filter(|_| self.latest_change_fresh() && (kept || !quiet))
                 .map(|name| {
-                    // A kept unfinished layout says so rather than "Saved".
-                    let kept = self.layout_kept.is_some()
-                        && self.last_desktop_change.as_ref().map(|(_, _, id)| id)
-                            == self.layout_kept.as_ref();
                     if kept {
                         crate::settings::placement::KEPT_LAYOUT.to_string()
                     } else {

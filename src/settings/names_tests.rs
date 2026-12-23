@@ -379,7 +379,7 @@ fn previews_leave_the_first_controls_in_view() {
     send_settings(&mut app, Message::Resized(size));
     assert_eq!(app.preview_cap(), 200.);
     for (page, picture, first) in [
-        (Page::Overview, "desktop-scene", "widget-open-clock"),
+        (Page::Overview, "desktop-scene", "widget-pick-clock"),
         (
             Page::DesktopWindows,
             "desktop-scene",

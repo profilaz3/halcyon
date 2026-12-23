@@ -46,7 +46,7 @@ fn looks_desktop(root: &std::path::Path) -> Settings {
     app.desktop = Default::default();
     app.desktop.islands.installation = crate::desktop::islands::Installation::discover(&store);
     assert!(app.desktop.islands.installation.installed());
-    app.profiles = profiles::ProfilesEditor::default();
+    app.profiles = Box::default();
     app.profiles.open();
     app.profiles.open_home();
     send_settings(&mut app, Message::Page(Page::DesktopProfiles));

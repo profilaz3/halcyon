@@ -21,7 +21,7 @@ Start with a visible Clock. If it is missing, use the action beside it in **Widg
 2. **Check who shares a finish.** Open **Appearance → Materials**. Check which widgets follow the shared finish. Open Weather’s own glass controls to see the difference in scope.
 3. **Try a theme.** On **Home**, drag Clock and undo the move. Select **Racing Orange**, use **Hold to compare**, then cancel. Neither preview should change your saved theme.
 4. **Try the island.** In **Activity island**, pause the sample song or join the sample meeting. Both are local. Choosing a different preset saves it immediately. Use **Undo** to restore your sources.
-5. **Find a widget.** In **Widgets**, choose **Locate** next to Clock. The clock should appear briefly over Settings, then return to its original layer. If Weather needs a city, choose **Set up** and start typing.
+5. **Find a widget.** In **Widgets**, click Clock and choose **Locate**. The clock should appear briefly over Settings, then return to its original layer. If Weather needs a city, click it, choose **Set up** and start typing.
 6. **Check motion and colors.** On a widget, open **Edit widget… → Size & move**, try a size and undo it in Arrange. With reduced motion the size should change immediately. In **Colors & typography**, open **Accent color** to follow the wallpaper or keep one of its colors.
 
 The captures use Halcyon’s own renderer with sample data. The COSMIC captures use an isolated desktop and temporary preferences. The app windows, widgets and controls in those images are running instances.

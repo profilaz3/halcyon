@@ -119,11 +119,11 @@ fn monitor_pinning_native_selector_and_ambiguous_names() {
         app.config.setup_dismissed = true;
         let _ = app.update(Message::Resized(cosmic::iced::Size::new(width, height)));
         let mut full = crate::native_test::Native::new(cosmic::iced::Size::new(width, height));
-        let first = full.bounds(app.settings_view(), "monitor-preview-DP-1");
-        let second = full.bounds(app.settings_view(), "monitor-preview-DP-2");
+        let first = full.bounds(app.settings_view(), "home-display-1");
+        let second = full.bounds(app.settings_view(), "home-display-2");
         assert!(!first.intersects(&second), "{first:?} {second:?}");
         for target in [first, second] {
-            assert!(target.width > 40. && target.height >= 36. && target.x + target.width <= width);
+            assert!(target.width >= 30. && target.height >= 28. && target.x + target.width <= width);
         }
         let button = full.bounds(app.settings_view(), "widget-display-DP-2");
         assert!(
@@ -153,28 +153,25 @@ fn monitor_pinning_native_selector_and_ambiguous_names() {
         let scene = full.bounds(app.settings_view(), "desktop-scene");
         let controls = full.bounds(app.settings_view(), "widgets-show-all");
         assert!(
-            scene.x + scene.width <= controls.x,
+            scene.y + scene.height <= controls.y,
             "{scene:?} {controls:?}"
         );
-        // The gallery comes first. Display selection and the first widget
-        // must both fit without scrolling, while global controls at the foot
-        // of the gallery have to scroll clear of Undo.
+        // Display selection, every widget and the shared controls all fit
+        // without scrolling.
         for id in [
-            "monitor-preview-DP-1",
-            "monitor-preview-DP-2",
+            "home-display-1",
+            "home-display-2",
             "widget-display-DP-2",
             "widget-toggle-weather",
+            "widget-pick-scratchpad",
+            "widgets-show-all",
+            "widgets-setup",
         ] {
             let b = full.bounds(app.settings_view(), id);
             assert!(
                 b.x >= 0. && b.x + b.width <= width && b.y >= 0. && b.y + b.height <= height - 48.,
                 "{id}: {b:?} must stay above the Undo bar in {width}x{height}"
             );
-        }
-        for id in ["widgets-show-all", "widgets-setup"] {
-            super::tests::native_reveal(&app, &mut full, id);
-            let b = full.bounds(app.settings_view(), id);
-            assert!(b.y >= 0. && b.y + b.height <= height - 48., "{id}: {b:?}");
         }
         app.sidebar_menu = None;
     }

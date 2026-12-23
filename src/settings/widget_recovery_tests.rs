@@ -62,7 +62,7 @@ fn widget_recovery_tracks_runtime_and_recovers_on_a_second_display() {
     running(&mut app, true);
     send_settings(&mut app, Message::Resized(Size::new(820., 600.)));
     let mut native = crate::native_test::Native::new(Size::new(820., 552.));
-    native_reveal(&app, &mut native, "widget-toggle-notes");
+    send_settings(&mut app, Message::PickWidget(Some(Widget::Clock)));
     native.capture(
         app.settings_view(),
         &cosmic::Theme::dark(),
@@ -81,26 +81,18 @@ fn widget_recovery_tracks_runtime_and_recovers_on_a_second_display() {
     // Entering Overview checks the service again. Restore the simulated
     // running service after that isolated check, as on initial entry.
     running(&mut app, true);
-    native_reveal(&app, &mut native, "widget-toggle-notes");
+    // Each widget says beside the grid what keeps it from showing.
+    native_click(&mut app, &mut native, "widget-pick-music");
     native.text_bounds(app.settings_view(), "Waiting for a track");
-    native.bounds(app.settings_view(), "widget-make-room-notes");
-    native.bounds(app.settings_view(), "widget-setup-weather");
-    native.bounds(app.settings_view(), "widget-setup-messages");
-    let cols = [
-        "widget-open-clock",
-        "widget-open-weather",
-        "widget-open-projects",
-        "widget-open-music",
-    ]
-    .map(|id| native.bounds(app.settings_view(), id));
-    assert!(
-        cols.iter().all(|r| (r.width - cols[0].width).abs() < 1.
-            && r.width >= 150.
-            && r.x >= 0.
-            && r.x + r.width <= native.size.width)
-            && cols.iter().any(|r| r.x != cols[0].x),
-        "{cols:?}"
-    );
+    for (pick, help) in [
+        ("widget-pick-notes", "widget-make-room-notes"),
+        ("widget-pick-weather", "widget-setup-weather"),
+        ("widget-pick-messages", "widget-setup-messages"),
+    ] {
+        native_click(&mut app, &mut native, pick);
+        native.bounds(app.settings_view(), help);
+    }
+    native_click(&mut app, &mut native, "widget-pick-clock");
     // A process launched by hand also accepts Locate, even when the
     // systemd unit is off. Its stale lock file cannot keep it "running".
     let lock = crate::instance::acquire();
@@ -124,7 +116,6 @@ fn widget_recovery_tracks_runtime_and_recovers_on_a_second_display() {
     assert_eq!(std::fs::read(Config::path().unwrap()).unwrap(), before);
     running(&mut app, true);
     let _ = app.update(Message::DisplayOutput(OutputEvent::Removed, external));
-    native_reveal(&app, &mut native, "widget-fallback-clock");
     native.capture(
         app.settings_view(),
         &cosmic::Theme::light(),
@@ -157,6 +148,7 @@ fn widget_recovery_tracks_runtime_and_recovers_on_a_second_display() {
     native.bounds(app.settings_view(), "widget-start-devbox");
     send_settings(&mut app, Message::Page(Page::Overview));
     running(&mut app, false);
+    send_settings(&mut app, Message::PickWidget(Some(Widget::Weather)));
     send_settings(&mut app, Message::Desktop(false));
     native_click(&mut app, &mut native, "library-show-all");
     assert!(Config::load().widgets_visible);
@@ -170,7 +162,11 @@ fn widget_recovery_tracks_runtime_and_recovers_on_a_second_display() {
     running(&mut app, true);
     send_settings(&mut app, Message::Resized(Size::new(1280., 800.)));
     let mut wide = crate::native_test::Native::new(Size::new(1280., 800.));
-    native_reveal(&app, &mut wide, "widget-toggle-projects");
+    let help = wide
+        .text_bounds(app.settings_view(), "Choose a city")
+        .height;
+    assert!(help < 25., "{help}");
+    native_click(&mut app, &mut wide, "widget-pick-clock");
     wide.capture(
         app.settings_view(),
         &cosmic::Theme::dark(),
@@ -178,11 +174,6 @@ fn widget_recovery_tracks_runtime_and_recovers_on_a_second_display() {
     );
     assert_eq!(app.config.widget_host(Widget::Clock), Widget::Glance);
     wide.bounds(app.settings_view(), "widget-locate-clock");
-    assert!(
-        wide.text_bounds(app.settings_view(), "Choose a city")
-            .height
-            < 25.
-    );
     native_click(&mut app, &mut wide, "widget-open-clock");
     running(&mut app, true);
     wide.bounds(app.settings_view(), "widget-locate-clock");

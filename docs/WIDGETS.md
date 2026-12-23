@@ -5,17 +5,18 @@ with your wallpaper, bars and layout intact. **Home** shows your current
 arrangement. Select a widget in the picture to open its controls. Use
 **Show windows** to see how a window would fit.
 
-In **Widgets**, search by name or purpose. **On desktop** shows what's
-enabled and **All widgets** includes every widget. Gallery examples use
-sample data. The ten widgets in the table below start disabled.
+**Widgets** shows every widget at once. Click one to see it larger, with
+its switch and settings beside the grid, or use the badge on its picture to
+add or remove it. Pictures use sample data. The ten widgets in the table
+below start disabled.
 
 ## Work across displays
 
 On **Home**, select a number beside **Preview** to inspect that display.
 Switching the preview leaves your widgets in place. Open **Widgets** and
 choose **Identify** to match the numbers to the displays on your desk.
-The library shows each running widget's display number. Open the widget
-to see the full display name.
+Click a running widget to see its display number, and open its settings to
+see the full display name.
 
 If you unplug the display you were previewing, Home shows an available
 display. Reconnect the original display to return to its preview. Each

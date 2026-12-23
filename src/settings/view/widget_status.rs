@@ -5,8 +5,6 @@ use crate::layout_state::Presence;
 
 pub(super) struct Status {
     pub text: String,
-    stacked: bool,
-    ready: bool,
     action: Option<(&'static str, &'static str, Message)>,
 }
 
@@ -14,8 +12,6 @@ impl Status {
     fn new(text: impl Into<String>) -> Self {
         Self {
             text: text.into(),
-            stacked: false,
-            ready: false,
             action: None,
         }
     }
@@ -23,13 +19,11 @@ impl Status {
         self.action = Some((id, label, message));
         self
     }
-    pub(super) fn show_in_library(&self, multiple_displays: bool) -> bool {
-        match &self.action {
-            Some(("show-all-for", _, _)) => false,
-            Some(("locate" | "arrange-here", _, _)) => multiple_displays || self.stacked,
-            Some(_) => true,
-            None => !self.text.is_empty() && !self.ready,
-        }
+    /// Whether something about this one widget keeps it from showing.
+    pub(super) fn needs_help(&self) -> bool {
+        self.action
+            .as_ref()
+            .is_some_and(|(id, _, _)| !matches!(*id, "show-all-for" | "locate" | "arrange-here"))
     }
     pub fn button(&self, widget: Widget, busy: bool) -> Element<'static, Message> {
         let Some((id, verb, message)) = &self.action else {
@@ -64,15 +58,7 @@ impl Settings {
         // Group membership is already explicit in the nested list and
         // on the page switch. Keep this line for the actual state.
         if !c.widget_selected(widget) {
-            return Status::new(if widget == Widget::Glance {
-                if self.compact_widget_list() {
-                    "Clock, weather and calendar"
-                } else {
-                    "Combine Clock, Weather and Calendar"
-                }
-            } else {
-                "Hidden"
-            });
+            return Status::new("Hidden");
         }
         if !c.widgets_visible {
             return Status::new("All widgets are hidden").action(
@@ -103,10 +89,7 @@ impl Settings {
             // Overview already has one action for the common service.
             // Individual editors still need a way to start it directly.
             if self.page == Page::Overview {
-                return Status {
-                    ready: true,
-                    ..Status::new("Ready to show")
-                };
+                return Status::new("Ready to show");
             }
             return Status::new("Widgets stopped").action(
                 "start",
@@ -183,8 +166,8 @@ impl Settings {
             }
             _ => {}
         }
-        // The library already shows the numbered display map. Leave the
-        // full model and status on the widget page, where they have room.
+        // The library already numbers the displays. Leave the full model and
+        // status on the widget page, where they have room.
         let in_library = self.page == Page::Overview;
         let screen = output
             .map(|out| {
@@ -233,6 +216,8 @@ impl Settings {
             _ => title.to_owned(),
         };
         let text = match screen {
+            // With one display its name says nothing.
+            Some(_) if in_library && self.displays.outputs().len() < 2 => title,
             Some(name)
                 if in_library
                     && group.is_none()
@@ -244,10 +229,7 @@ impl Settings {
             Some(name) => format!("{title} on {name}"),
             None => title,
         };
-        let state = Status {
-            stacked: group.is_some(),
-            ..Status::new(text)
-        };
+        let state = Status::new(text);
         if presence == Some(Presence::DisplayUnavailable) || self.canvas_visible() {
             state
         } else if desktop_command_path().is_none() {

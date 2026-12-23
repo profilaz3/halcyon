@@ -14,9 +14,6 @@ pub(super) enum SearchOpen {
     StarterLook(&'static str),
     WidgetGlass,
     WidgetThemes,
-    Library {
-        on_desktop: bool,
-    },
     #[default]
     None,
     City,
@@ -142,6 +139,9 @@ impl SearchHit {
 
 impl Settings {
     pub(super) fn prepare_search_control(&mut self, hit: SearchHit) {
+        if hit.page.canonical() == Page::Overview {
+            self.picked_widget = None;
+        }
         match hit.open {
             SearchOpen::StarterLook(id) => {
                 self.home_edit.tab = super::home_edit::Tab::Looks;
@@ -150,10 +150,6 @@ impl Settings {
             SearchOpen::WidgetThemes => {
                 self.visual.cancel_gesture();
                 self.visual.tab = super::visual::Tab::Style;
-            }
-            SearchOpen::Library { on_desktop } => {
-                self.library_query.clear();
-                self.library_on_desktop = on_desktop;
             }
             SearchOpen::WidgetGlass if hit.anchor() == EFFECT_POWER.anchor() => {
                 self.open_sections.insert("customize-widget-glass");
@@ -1644,10 +1640,8 @@ const ROWS: &[SearchHit] = &[
     NOTE_PAGES,
     hit(Page::Notes, "Your note", "", false),
     hit(Page::Overview, "Set up your desktop", "open guided setup first run onboarding wizard", false).at("guided-setup"),
-    hit(Page::Overview, "On desktop", "widgets enabled active placed selected", false)
-        .at("library-selected").open(SearchOpen::Library { on_desktop: true }),
-    hit(Page::Overview, "All widgets", "more widgets show list find library gallery", false)
-        .at("library-all").open(SearchOpen::Library { on_desktop: false }),
+    hit(Page::Overview, "All widgets", "more widgets show list find library gallery enabled active placed selected", false)
+        .at("widget-library"),
     hit(Page::Overview, "Show widgets", "find my widget locate missing hidden lost stopped", false).at("widgets-show-all"),
     hit(Page::PendingChanges, "Unfinished changes", "", false).names_page(),
     RESUME_WORK,
@@ -1661,14 +1655,13 @@ const ROWS: &[SearchHit] = &[
     hit(Page::Themes, "Surfaces", "", false),
     hit(Page::Themes, "Apps", "", false),
     hit(Page::Weather, "Dew point and how often it updates", "", false),
-    hit(Page::Widgets, "How widgets behave", "", false).at("widgets-behave"),
     hit(
         Page::Widgets,
         "Widget details",
         "widgets look glass transparency font day night styles",
         false,
     )
-    .at("widgets-look"),
+    .at("desktop-widgets"),
     hit(
         Page::Clock,
         "Same as widgets",
@@ -2629,10 +2622,6 @@ mod tests {
                 SearchOpen::WidgetThemes => {
                     assert_eq!(app.visual.tab, super::super::visual::Tab::Style)
                 }
-                SearchOpen::Library { on_desktop } => {
-                    assert_eq!(app.library_on_desktop, on_desktop);
-                    assert!(app.library_query.is_empty());
-                }
                 SearchOpen::City => assert!(app.city_editing),
                 SearchOpen::Effects => assert!(app.system_appearance.effects),
                 SearchOpen::Styles => assert!(app.open_sections.contains("appearance-all-styles")),
@@ -2758,7 +2747,7 @@ mod tests {
             ("At a set time", "automation-add-time"),
             ("When a display connects", "automation-add-display"),
             ("At sunrise or sunset", "automation-add-solar"),
-            ("more widgets", "library-all"),
+            ("more widgets", "widget-library"),
         ] {
             assert_eq!(search(query)[0].anchor(), anchor, "{query}");
         }

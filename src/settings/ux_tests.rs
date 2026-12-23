@@ -372,7 +372,7 @@ fn review_r2_native_theme_preview_never_falls_back_to_obsolete_home_pixels() {
         for job in editor.take_jobs() {
             editor.update(job.run());
         }
-        app.profiles = editor;
+        app.profiles = Box::new(editor);
         let mut native = Native::new(size);
         let pixels = native.render(app.settings_view(), &cosmic::Theme::dark());
         capture(&pixels, retained, "bright");
@@ -539,7 +539,7 @@ fn native_task_navigation_and_widget_switches_keep_layout_drafts() {
         );
         assert_eq!(app.nav_model.active_data::<Page>(), Some(&Page::Overview));
         let before = app.config.data_visible(Widget::Clock);
-        // The switch has its own hit target, outside the button that opens settings.
+        // The badge has its own hit target, on the tile that picks the widget.
         let toggle =
             crate::settings::tests::native_reveal(&app, &mut native, "widget-toggle-clock")
                 .center();
@@ -556,6 +556,7 @@ fn native_task_navigation_and_widget_switches_keep_layout_drafts() {
         assert_eq!(app.page, Page::Overview);
         assert_eq!(app.config.data_visible(Widget::Clock), !before);
         let _ = app.update(Message::UndoPreferences);
+        click(&mut app, &mut native, "widget-pick-weather");
         click(&mut app, &mut native, "widget-open-weather");
         assert_eq!(app.page, Page::Weather);
         click(&mut app, &mut native, "settings-back");
@@ -851,7 +852,7 @@ fn visual_preview_selection_reorder_and_readability_have_separate_effects() {
         let (mut app, _) = Settings::init(Core::default(), Page::Appearance);
         // Complete the normal background jobs synchronously in this isolated
         // renderer; the init Task is deliberately never launched by tests.
-        app.profiles = profiles::ProfilesEditor::default();
+        app.profiles = Box::default();
         app.profiles.open_home();
         for job in app.profiles.take_jobs() {
             app.profiles.update(job.run());
@@ -2813,13 +2814,13 @@ fn ux_three_screens_keep_primary_actions_reachable_and_state_local() {
         send_settings(&mut app, Message::Page(Page::Overview));
         let size = Size::new(window.width, window.height - 48.);
         let mut native = Native::new(size);
-        // Search, both filters, placement and a widget are immediately reachable.
+        // Placement, the shared settings, the first and the last widget are
+        // immediately reachable.
         for id in [
             "canvas-start",
-            "library-search",
-            "library-all",
-            "library-selected",
-            "widget-open-clock",
+            "desktop-widgets",
+            "widget-pick-clock",
+            "widget-pick-scratchpad",
         ] {
             let b = native.bounds(app.settings_view(), id);
             assert!(
@@ -2832,17 +2833,17 @@ fn ux_three_screens_keep_primary_actions_reachable_and_state_local() {
         }
         let scene = native.bounds(app.settings_view(), "desktop-scene");
         let widgets = native.bounds(app.settings_view(), "desktop-widgets");
-        // The full layout sits beneath the gallery, next to its controls.
-        assert!(scene.width >= 250.);
-        assert!(scene.y > native.bounds(app.settings_view(), "widget-open-clock").y);
-        assert!(scene.x + scene.width <= widgets.x, "{scene:?} {widgets:?}");
-        assert!((scene.y - widgets.y).abs() <= 1., "{scene:?} {widgets:?}");
-        let first = native.bounds(app.settings_view(), "widget-open-clock");
-        assert!(first.width >= 170. && first.y + first.height <= size.height, "{first:?}");
+        // The layout sits beside the grid, over what all widgets share.
+        let grid = native.bounds(app.settings_view(), "widget-library");
+        assert!(scene.width >= 180. && scene.x >= grid.x + grid.width);
+        assert!((scene.y - grid.y).abs() <= 1., "{scene:?} {grid:?}");
+        assert!(scene.y + scene.height <= widgets.y, "{scene:?} {widgets:?}");
+        native_click(&mut app, &mut native, "widget-pick-clock");
         native_click(&mut app, &mut native, "widget-open-clock");
         assert_eq!(app.page, Page::Clock);
         native_click(&mut app, &mut native, "settings-back");
         assert_eq!(app.page, Page::Overview);
+        native_click(&mut app, &mut native, "widget-pane-back");
         send_settings(&mut app, Message::Page(Page::Clock));
         send_settings(&mut app, Message::ObjectTab(ObjectTab::Design));
         // One column of groups under the preview; the face choices are
@@ -2937,7 +2938,7 @@ fn ux_native_overview_leads_with_arrange_widgets() {
         assert!(arrange.width > 0. && arrange.x + arrange.width <= size.width);
         let here = native.bounds(app.settings_view(), "canvas-start");
         assert!(here.x + here.width <= arrange.x && here.y < arrange.y + arrange.height);
-        let first = native.bounds(app.settings_view(), "widget-open-clock");
+        let first = native.bounds(app.settings_view(), "widget-pick-clock");
         assert!(arrange.y + arrange.height <= first.y && first.y + first.height <= size.height);
         assert_eq!(native.overflowing_text(app.settings_view()), Vec::new());
         native.capture(
@@ -2961,7 +2962,7 @@ fn ux_native_overview_leads_with_arrange_widgets() {
                     .is_some(),
                 !visible
             );
-            for id in ["canvas-start", "library-all", "widget-open-clock"] {
+            for id in ["canvas-start", "widget-pick-clock", "widget-pick-scratchpad"] {
                 let b = native.bounds(app.settings_view(), id);
                 assert!(
                     b.y + b.height <= size.height,
