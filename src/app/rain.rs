@@ -777,6 +777,7 @@ impl Cards {
     pub(super) fn needs_session_lifecycle(&self) -> bool {
         self.config.rain.wanted()
             || self.peek.is_some()
+            || self.look_switcher.is_some()
             || self.floating_shelf.is_some()
             || self.rain.lifecycle.locked
             || self.rain.lifecycle.sleeping

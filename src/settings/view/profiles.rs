@@ -9,6 +9,7 @@ use crate::desktop::appearance::Preview;
 use crate::desktop::profiles::{Domain, Preset, ProfilePlan};
 use crate::drawer::Widget;
 use crate::settings::profiles::{Message as Edit, NameAction, Selection, name_id};
+use crate::settings::shortcuts::Action as ShortcutAction;
 use cosmic::Apply;
 use cosmic::iced::Point;
 use cosmic::iced::widget::{pin, stack};
@@ -127,6 +128,9 @@ mod images;
 pub(in crate::settings) const PICTURE_MISSING: &str = "Picture not installed";
 pub(super) fn look_image(id: &str) -> Option<cosmic::widget::image::Handle> {
     images::look(id)
+}
+pub(in crate::settings) fn starter_cover(id: &str) -> Option<cosmic::widget::image::Handle> {
+    images::starter_cover(id)
 }
 pub(in crate::settings) fn bundled_handle(name: &str) -> Option<cosmic::widget::image::Handle> {
     images::bundled(name)
@@ -3078,7 +3082,7 @@ impl Settings {
                         .id(cosmic::widget::Id::new("looks-more"))
                         .selected(self.help_open == Some("looks-more"))
                         .on_press(Message::ToggleHelp("looks-more"))
-                        .apply(|control| super::tip::tip(control, "Import a look")),
+                        .apply(|control| super::tip::tip(control, "Shortcut and import")),
                 ])
                 .spacing(6)
                 .align_y(Alignment::Center)
@@ -3123,6 +3127,8 @@ impl Settings {
         if !reviewing && self.help_open == Some("looks-more") {
             items.push(
                 row::with_children(vec![
+                    label("Browse and switch looks from any window", 12., MUTED).into(),
+                    self.action_shortcut(ShortcutAction::Looks),
                     cosmic::iced::widget::space().width(Length::Fill).into(),
                     button::standard("Import a look…")
                         .id(cosmic::widget::Id::new("discovery-import"))
@@ -3132,6 +3138,7 @@ impl Settings {
                         .into(),
                 ])
                 .spacing(6)
+                .align_y(Alignment::Center)
                 .wrap()
                 .into(),
             );

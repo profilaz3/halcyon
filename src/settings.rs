@@ -1492,6 +1492,15 @@ fn remember_settings_page(page: Page) {
     }
 }
 
+/// A starter theme's cover, compiled in.
+pub(crate) fn starter_cover(id: &str) -> Option<cosmic::widget::image::Handle> {
+    view::profiles::starter_cover(id)
+}
+/// A bundled wallpaper by palette name, compiled in at gallery size.
+pub(crate) fn bundled_cover(name: &str) -> Option<cosmic::widget::image::Handle> {
+    view::profiles::bundled_handle(name)
+}
+
 pub fn run(page: &str) -> cosmic::iced::Result {
     let page = if page == "setup" || (page.is_empty() && open_setup_at_launch()) {
         OPEN_WIZARD.store(true, std::sync::atomic::Ordering::Relaxed);

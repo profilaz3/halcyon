@@ -20,6 +20,7 @@ use std::path::PathBuf;
 pub enum Action {
     ScreenSharing,
     Peek,
+    Looks,
     EdgeMenu,
     Widget(crate::drawer::Widget),
 }
@@ -29,6 +30,7 @@ impl Action {
         match self {
             Self::ScreenSharing => "Screen sharing mode".into(),
             Self::Peek => "Peek widgets".into(),
+            Self::Looks => "Switch looks".into(),
             Self::EdgeMenu => "Edge menu".into(),
             Self::Widget(widget) => format!("Toggle {}", widget.title()),
         }
@@ -38,6 +40,7 @@ impl Action {
         match self {
             Self::ScreenSharing => crate::screen_sharing::COMMAND.into(),
             Self::Peek => "halcyon --toggle peek".into(),
+            Self::Looks => "halcyon --toggle looks".into(),
             Self::EdgeMenu => "halcyon --toggle drawer".into(),
             Self::Widget(widget) => format!("halcyon --toggle {}", widget.key()),
         }
