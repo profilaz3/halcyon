@@ -119,6 +119,12 @@ npx wrangler@4.158.0 deploy
 
 Wrangler reads `CLOUDFLARE_API_KEY` and `CLOUDFLARE_EMAIL` (or an API token)
 from the environment. Never log request bodies; Workers observability stays off.
+The maintainer's computer keeps the API token in its login keyring, as
+`service=cloudflare`, `project=halcyon-reports`. Pass it to Wrangler as
+`CLOUDFLARE_API_TOKEN` for that one command.
+
+When the page needs a new field, deploy the Worker first. Deploy the page after
+the next hourly run, at minute 17, has added the field to the summary.
 
 ## Leave out one of our computers
 
