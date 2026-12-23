@@ -172,7 +172,13 @@ impl Applet {
                 .padding([0, 14])
                 .height(ROW - GAP)
                 .width(Length::Fill)
-                .class(capsule_button(palette, tint, reveal, Role::Quiet))
+                .class(capsule_button(
+                    palette,
+                    tint,
+                    reveal,
+                    // Below the quick actions a row has their corners.
+                    if self.kind == Kind::Idle { Role::Tile(false) } else { Role::Quiet },
+                ))
                 .on_press(press);
             list.push((id, button.into()));
         }

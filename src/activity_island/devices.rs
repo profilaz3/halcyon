@@ -435,33 +435,6 @@ impl Applet {
             list.width(Length::Fill).into()
         }
     }
-    /// The Idle card's way to the devices, while any is connected.
-    pub(super) fn devices_button<'a>(
-        &self,
-        palette: Palette,
-        tint: Color,
-        reveal: f32,
-    ) -> Option<Element<'a, Message>> {
-        if self.snapshot.devices.is_empty() {
-            return None;
-        }
-        Some(
-            self.tip(
-                palette,
-                widget::button::icon(widget::icon::from_name("bluetooth-symbolic").symbolic(true))
-                    .icon_size(16)
-                    .padding([8, 14])
-                    .width(44)
-                    .height(36)
-                    .name("Devices")
-                    .id("activity-devices".into())
-                    .class(capsule_button(palette, tint, reveal, Role::Quiet))
-                    .on_press(Message::Devices(Msg::Open)),
-                "Devices",
-                widget::tooltip::Position::Top,
-            ),
-        )
-    }
     /// The banner's and the Bluetooth card's buttons.
     pub(super) fn devices_actions<'a>(
         &self,

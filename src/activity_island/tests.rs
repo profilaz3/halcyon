@@ -17,7 +17,7 @@ pub(super) fn app() -> Applet {
     };
     app
 }
-fn click(ui: &mut crate::native_test::Native, app: &Applet, id: &str) -> Vec<Message> {
+pub(super) fn click(ui: &mut crate::native_test::Native, app: &Applet, id: &str) -> Vec<Message> {
     use cosmic::iced::{Event, mouse};
     let at = ui.bounds(app.capsule(true), id).center();
     let _ = ui.event(
@@ -2058,7 +2058,7 @@ pub(super) fn save_scene(
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     image::save_buffer(path, &scene, sw as u32, sh as u32, image::ColorType::Rgba8).unwrap();
 }
-fn note(id: u32, app: &str, icon: &str, title: &str, body: &str) -> notifications::Note {
+pub(super) fn note(id: u32, app: &str, icon: &str, title: &str, body: &str) -> notifications::Note {
     notifications::Note {
         id,
         app: app.into(),
@@ -3169,7 +3169,7 @@ fn activity_settings_opens_the_island_page() {
         ("idle", "activity-preferences", |app, _| {
             app.kind = Kind::Idle
         }),
-        ("shelf glyph", "activity-preferences", |app, dir| {
+        ("standard bar with a shelf", "activity-preferences", |app, dir| {
             app.supported = true;
             app.panel_frame = host::Frame {
                 height: 32.,
@@ -3194,10 +3194,6 @@ fn activity_settings_opens_the_island_page() {
         let frame = app.frame();
         let mut ui =
             crate::native_test::Native::new(Size::new(frame.popup_width(), app.popup_height()));
-        if *name == "shelf glyph" {
-            let b = ui.bounds(app.capsule(true), id);
-            assert_eq!(b.width, 44., "{name}: the glyph, not the label");
-        }
         assert!(
             matches!(
                 click(&mut ui, &app, id).as_slice(),
@@ -4972,6 +4968,14 @@ fn island_styles_render_for_review() {
         ("idle", 1., &["activity-dnd", "activity-timer", "activity-preferences"], |app| {
             app.kind = Kind::Idle
         }),
+        ("idle-dnd", 1., &["activity-dnd"], |app| {
+            app.kind = Kind::Idle;
+            app.snapshot.dnd = true;
+        }),
+        ("idle-full", 1., &["activity-recent-show", "activity-devices"], |app| {
+            quick_actions::tests::full(app);
+            app.snapshot.preferences.shelf = true;
+        }),
         ("music-collapsed", 0., &[], |app| {
             timed(app, 72_000);
             artwork(app);
@@ -5141,7 +5145,8 @@ fn island_styles_render_for_review() {
                 setup(&mut app);
                 app.popup = Some(window::Id::unique());
                 app.held = true;
-                app.popup_extra = app.live_extra();
+                app.open_slot = Some(app.slot_width());
+                app.popup_extra = app.content_extra();
                 app.motion.retarget(*p, false, Instant::now());
                 let frame = app.frame();
                 let (w, h) = (frame.popup_width(), app.popup_height());
@@ -6105,8 +6110,10 @@ fn island_popup_follows_its_logical_display_and_preserves_control_positions() {
                 let Some(rect) = ui.try_bounds(a.capsule(true), key) else {
                     continue;
                 };
+                // Settings is a title line button, as small as Collapse.
+                let least = if key == "activity-preferences" { 28. } else { 32. };
                 assert!(
-                    rect.width >= 32. && rect.x + rect.width <= a.popup_width(),
+                    rect.width >= least && rect.x + rect.width <= a.popup_width(),
                     "{w} {attached} {key} {rect:?}"
                 );
             }

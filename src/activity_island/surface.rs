@@ -1,5 +1,5 @@
 //! Positions native controls within one animated capsule. No copied title layer.
-use super::{COMPACT_WIDTH, HEIGHT, Message, Palette, alpha};
+use super::{COMPACT_WIDTH, HEIGHT, Message, Palette, alpha, quick_actions};
 use cosmic::iced::advanced::{
     Clipboard, Layout, Renderer as _, Shell, Widget, layout, overlay, renderer,
     widget::{Operation, Tree, tree},
@@ -90,6 +90,8 @@ pub(super) struct Outline {
     pub art: bool,
     /// Nothing sits between the details and the actions.
     pub tight: bool,
+    /// Quick action tiles take the place of both.
+    pub tiles: bool,
 }
 impl Outline {
     pub(super) fn bottom(self, frame: super::host::Frame) -> f32 {
@@ -114,6 +116,8 @@ impl Outline {
             HEIGHT - 50.
         } else if self.art {
             MUSIC_BODY - self.lift()
+        } else if self.tiles {
+            quick_actions::HEIGHT
         } else {
             ACTIONS_Y - META_Y - self.lift() + ACTIONS_HEIGHT
         };
@@ -348,6 +352,9 @@ impl Widget<Message, Theme, Renderer> for Surface<'_> {
         // The first line of an attached card, and what follows it.
         let first = self.content_top() - top;
         let art = if self.outline.art { ART + 10. } else { 0. };
+        // Tiles start under the title and end where the actions would.
+        let actions_height =
+            if self.outline.tiles { quick_actions::HEIGHT } else { ACTIONS_HEIGHT };
         let (meta, times_y, actions_y, art_y) = match (attached, self.outline.art) {
             (true, true) => (
                 (card_left + art, first + 2., card_inner - art, ART - 4.),
@@ -358,7 +365,12 @@ impl Widget<Message, Theme, Renderer> for Surface<'_> {
             (true, false) => (
                 (card_left, first, card_inner, 0.),
                 first + 26.,
-                first + if self.outline.chooser { 0. } else { ACTIONS_Y - META_Y - lift },
+                first
+                    + if self.outline.chooser || self.outline.tiles {
+                        0.
+                    } else {
+                        ACTIONS_Y - META_Y - lift
+                    },
                 first,
             ),
             (false, true) => (
@@ -375,7 +387,11 @@ impl Widget<Message, Theme, Renderer> for Surface<'_> {
                     0.,
                 ),
                 66.,
-                if self.outline.chooser { 40. } else { ACTIONS_Y - lift },
+                if self.outline.chooser {
+                    40.
+                } else {
+                    ACTIONS_Y - lift + ACTIONS_HEIGHT - actions_height
+                },
                 MUSIC_ART_Y,
             ),
         };
@@ -402,7 +418,7 @@ impl Widget<Message, Theme, Renderer> for Surface<'_> {
             if self.outline.chooser {
                 HEIGHT - 50. + self.outline.card_extra
             } else {
-                ACTIONS_HEIGHT
+                actions_height
             },
         );
         let width = actions.size().width;
@@ -445,7 +461,7 @@ impl Widget<Message, Theme, Renderer> for Surface<'_> {
             place(
                 7,
                 action_left,
-                actions_y + ACTIONS_HEIGHT + 8.,
+                actions_y + actions_height + 8.,
                 action_inner,
                 self.outline.card_extra,
             ),
