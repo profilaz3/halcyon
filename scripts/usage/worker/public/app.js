@@ -82,6 +82,7 @@ function sea() {
   }
   const root = svg('svg', {width, height, 'aria-hidden': 'true'}, box);
   const top = 104, peak = Math.max(1, ...days.map(d => d.active)), last = days.length - 1;
+  document.documentElement.style.setProperty('--digits', story.count(peak).length);
   const x = i => last ? i / last * width : width / 2, y = v => height - v / peak * (height - top);
   const water = svg('path', {fill: 'url(#water)'}, root), crest = svg('path', {fill: 'none', stroke: '#d6cfff', 'stroke-width': 3}, root);
   const draw = rise => {
@@ -120,7 +121,7 @@ function sea() {
     dot.setAttribute('cx', Math.min(width - 8, Math.max(8, x(i))));
     dot.setAttribute('cy', y(days[i].active));
   };
-  const say = i => story.describeDay(days[i], data);
+  const say = i => story.describeDay(days[i]);
   explore(box, {
     name: 'Computers each day', days: days.length,
     index: at => Math.round((at - box.getBoundingClientRect().left) / width * last),
@@ -214,6 +215,9 @@ function section(id, content, fill) {
 
 function render() {
   hideTip();
+  const today = story.today(data);
+  $('today').hidden = today === null;
+  if (today !== null) $('today-number').textContent = story.count(today);
   sea();
   section('desktop', story.desktop(data), d => { bars($('widgets'), d.widgets); bars($('styles'), d.styles); bars($('extras'), d.extras); });
   section('updates', story.updates(data), u => {
@@ -258,7 +262,7 @@ function render() {
   };
   select.onchange();
   const at = new Date(data.generated_at).toLocaleString('en-GB', {day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', timeZone: 'UTC'});
-  $('updated').textContent = `Counted from Halcyon ${data.since_version} on, and updated every hour. Last update: ${at} UTC.`;
+  $('updated').textContent = `Counted from Halcyon ${data.since_version} on, and updated every hour. Last update: ${at} UTC. Days follow UTC too.`;
 }
 
 function status(text) {
@@ -266,7 +270,7 @@ function status(text) {
   $('status').hidden = !text;
 }
 
-let loading = false;
+let loading = false, drawnOn;
 async function refresh() {
   if (loading || document.hidden) return;
   loading = true;
@@ -274,8 +278,10 @@ async function refresh() {
     const response = await fetch('/api/summary.json', {headers: {Accept: 'application/json'}});
     if (!response.ok) throw Error(response.status === 503 ? 'The first numbers are being counted. Check back within the hour.' : 'The numbers didn’t load. Try again in a minute.');
     const summary = await response.json(), first = !data;
-    if (first || data.generated_at !== summary.generated_at) {
+    // A page left open past midnight needs new words for the same numbers.
+    if (first || data.generated_at !== summary.generated_at || drawnOn !== story.utcDay()) {
       data = summary;
+      drawnOn = story.utcDay();
       $('content').hidden = false;
       render();
       if (first && location.hash.length > 1) $(location.hash.slice(1))?.scrollIntoView();

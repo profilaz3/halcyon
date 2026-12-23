@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createD1} from './d1.js';
 import {maintain} from '../src/stats.js';
-import {activity, computers, crashRow, describeDay, desktop, late, percent, places, problems, staying, tables, updates, versions} from '../public/story.js';
+import {activity, computers, crashRow, describeDay, desktop, late, percent, places, problems, staying, tables, today, updates, versions} from '../public/story.js';
 
 const days = ['2026-12-20', '2026-12-21', '2026-12-22'];
 const summary = {
@@ -11,7 +11,7 @@ const summary = {
   releases: [{version: '0.9.5', date: days[1], days_to_half: 1, baseline: false}, {version: '0.6.1', date: '2026-11-05', days_to_half: null, baseline: true}],
   installer_downloads: {version: '0.9.5', total: 33, checks: 15, unclassified: 18, assets: []},
   by_segment: {all: {
-    active: [14, 14, 18], new: [0, 2, 1], windows: {7: {active: 23, adoption: {current: 11}}},
+    active: [14, 14, 18], new: [0, 2, 1], today: 7, windows: {7: {active: 23, adoption: {current: 11}}},
     versions: {names: ['0.9.5', '0.9.0', '0.8.5', '0.8.0', '0.7.8', 'Not reported'],
       counts: {'0.9.5': [0, 3, 10], '0.9.0': [10, 9, 4], '0.8.5': [2, 1, 1], '0.8.0': [1, 1, 1], '0.7.8': [1, 0, 1], 'Not reported': [0, 0, 1]}},
     countries: [{key: 'PT', name: 'Portugal', count: 3}, {key: 'EG', name: 'Egypt', count: 1}, {key: 'IN', name: 'India', count: 1}, {key: 'unknown', name: 'Not reported', count: 5}],
@@ -25,13 +25,22 @@ const summary = {
     system: {reported: 4, distro: [{key: 'pop 24.04', name: 'Pop!_OS 24.04', count: 2}, {key: 'pop 26.04', name: 'Pop!_OS 26.04', count: 1}, {key: 'arch', name: 'Arch Linux', count: 1}], cosmic: [], gpu: [{key: 'amd', name: 'AMD', count: 4}, {key: 'intel', name: 'Intel', count: 2}]}},
 };
 
+const now = new Date('2026-12-23T10:30:00Z');
+
 test('a day reads as a sentence, and only the day before today is yesterday', () => {
   const [first, second, third] = activity(summary);
-  assert.deepEqual(describeDay(third, summary), {line: 'computers ran Halcyon yesterday', detail: 'Tuesday 22 December · 4 more than the day before · 1 new computer'});
-  assert.deepEqual(describeDay(second, summary), {line: 'computers ran Halcyon on Monday 21 December', detail: 'The same as the day before · 2 new computers · 0.9.5 came out'});
-  assert.equal(describeDay(first, summary).detail, '', 'nothing is known about the day before the first');
-  assert.equal(describeDay({...first, active: 1}, summary).line, 'computer ran Halcyon on Sunday 20 December');
+  assert.deepEqual(describeDay(third, now), {line: 'computers ran Halcyon yesterday', detail: 'Tuesday 22 December · 4 more than the day before · 1 new computer'});
+  assert.deepEqual(describeDay(second, now), {line: 'computers ran Halcyon on Monday 21 December', detail: 'The same as the day before · 2 new computers · 0.9.5 came out'});
+  assert.equal(describeDay(first, now).detail, '', 'nothing is known about the day before the first');
+  assert.equal(describeDay({...first, active: 1}, now).line, 'computer ran Halcyon on Sunday 20 December');
   assert.deepEqual(activity(summary, 2).map(d => [d.date, d.before]), [[days[1], 14], [days[2], 14]], 'a shorter view still knows the day before');
+});
+
+test('today is shown only while the numbers are from today', () => {
+  assert.equal(today(summary, now), 7);
+  const midnight = new Date('2026-12-24T00:05:00Z');
+  assert.equal(today(summary, midnight), null, 'yesterday is not passed off as today before the first update');
+  assert.equal(describeDay(activity(summary)[2], midnight).line, 'computers ran Halcyon on Tuesday 22 December');
 });
 
 test('headings follow the numbers', () => {

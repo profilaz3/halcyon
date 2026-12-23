@@ -12,6 +12,14 @@ export const list = names => names.length < 2 ? names.join('') : names.slice(0, 
 // The summary is rebuilt every hour.
 export const late = (summary, now = new Date()) => now - Date.parse(summary.generated_at) >= 2 * 3600000;
 
+// Days follow UTC, on any clock.
+export const utcDay = (now = new Date()) => now.toISOString().slice(0, 10);
+
+// How many so far today. Nothing until the first update of a new day.
+export function today(summary, now) {
+  return summary.today === utcDay(now) ? summary.by_segment.all.today : null;
+}
+
 // Complete days only: today is still being counted.
 export function activity(summary, limit = 90) {
   const {active, new: first} = summary.by_segment.all;
@@ -19,8 +27,8 @@ export function activity(summary, limit = 90) {
     releases: summary.releases.filter(r => r.date === date).map(r => r.version)})).slice(-limit);
 }
 
-export function describeDay(day, summary) {
-  const yesterday = parseDay(summary.today) - parseDay(day.date) === DAY;
+export function describeDay(day, now) {
+  const yesterday = parseDay(utcDay(now)) - parseDay(day.date) === DAY;
   const change = day.before === null ? null : day.active - day.before;
   const detail = [
     yesterday && longDay(day.date),

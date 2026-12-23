@@ -29,9 +29,14 @@ svg{display:block}
 .get{color:var(--deep);background:#fff;border-radius:99px;padding:9px 20px;font-size:16px;font-weight:600;text-decoration:none}
 .get:hover{background:var(--foam)}
 .hero :focus-visible{outline-color:var(--sun)}
-.sky{padding-top:clamp(28px,6vh,64px)}
-h1{font-weight:500;font-size:clamp(24px,3vw,36px);line-height:1.15;letter-spacing:-.01em;text-wrap:balance}
-#number{display:block;font-size:clamp(112px,17vw,208px);line-height:.86;font-weight:600;letter-spacing:-.045em;margin:0 0 22px -.04em}
+.sky{padding-top:clamp(28px,6vh,64px);display:grid;grid-template-columns:auto 1fr;align-items:end}
+/* The heading is the number and the line; today sits between them on screen. */
+h1{display:contents;font-weight:500;font-size:clamp(24px,3vw,36px);line-height:1.15;letter-spacing:-.01em;text-wrap:balance}
+/* Long numbers shrink on a phone, so today still fits beside them. */
+#number{display:block;font-size:min(clamp(112px,17vw,208px),(100vw - 174px)/(var(--digits,2)*.55));line-height:.86;font-weight:600;letter-spacing:-.045em;margin:0 0 22px -.04em}
+#line,#detail{grid-column:1/-1}
+.today{grid-area:1/2;margin:0 0 29px clamp(24px,4vw,56px);color:var(--foam);font-size:clamp(17px,1.6vw,20px);line-height:1.2}
+.today b{display:block;color:#fff;font-size:clamp(44px,5.4vw,68px);line-height:.95;font-weight:500;letter-spacing:-.03em}
 #detail{color:var(--foam);margin-top:10px;min-height:1.5em}
 /* A fixed height: the day's text above can wrap without moving the water. */
 .sea{height:320px;margin-top:auto;position:relative;touch-action:pan-y;cursor:crosshair}

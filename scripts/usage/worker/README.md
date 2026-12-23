@@ -16,7 +16,8 @@ forwarded, and the dashboard counts 0.6.1 and later only (`DIRECT_SINCE` in
 `src/stats.js`). Changing that value rebuilds every frozen daily total from
 retained activity on the next hourly run.
 
-The page opens on the last complete UTC day. Slide across the water, or press
+The page opens on the last complete UTC day, with a smaller count for today so far.
+That one is hidden until the first update after midnight UTC. Slide across the water, or press
 **Tab** and use the arrow keys, **Home** and **End**, to see any of the last 90
 days. **Escape** goes back to the latest. Every heading is written from the
 numbers by `public/story.js`, so it changes with them. **Every number** at the
