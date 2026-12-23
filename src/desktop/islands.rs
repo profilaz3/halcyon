@@ -49,9 +49,7 @@ impl InactiveReason {
     fn message(&self) -> &'static str {
         match self {
             Self::NotInstalled => MISSING,
-            Self::Disabled => {
-                "The Islands panel is off. Choose “Turn on” in Panel, then sign out and back in."
-            }
+            Self::Disabled => "The Islands panel is off. Choose “Turn on” in Panel.",
             Self::CosmicChanged => {
                 "The Islands panel needs an update for this COSMIC version. Update Halcyon, then check Panel. Your layout stays saved."
             }
@@ -59,7 +57,7 @@ impl InactiveReason {
                 "The Islands panel stopped unexpectedly, so the standard panel was selected. See the Islands troubleshooting guide before turning it on again."
             }
             Self::NotRunning => {
-                "The Islands panel isn’t running. Startup checks may have chosen the standard panel. After turning it on or updating Halcyon, sign out and back in. If it’s still unavailable, run halcyon-islands status and check the session log."
+                "The Islands panel isn’t running. Startup checks may have chosen the standard panel. Open Panel to turn it on or switch to it. If it’s still unavailable, run halcyon-islands status and check the session log."
             }
         }
     }

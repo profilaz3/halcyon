@@ -1674,7 +1674,7 @@ fn islands_shape_shows_one_step_then_layout_controls() {
     native_reveal(&app, &mut native, "enable-islands");
     native.text_bounds(
         app.settings_view(),
-        "Sign out and back in to use floating groups and wallpaper blending.",
+        "Adds floating groups and wallpaper blending. The panel restarts; your windows stay open.",
     );
     native.text_bounds(
         app.settings_view(),

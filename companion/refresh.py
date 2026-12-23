@@ -1,4 +1,6 @@
-"""Local package -> immutable user generation. Never starts or restarts a host."""
+"""Local package -> immutable user generation. Never starts or restarts a host.
+
+`halcyon-islands` does that, on request, once the generation is staged."""
 import argparse
 import contextlib
 import fcntl
@@ -36,6 +38,7 @@ SHIPPED_SELECTORS = frozenset((
     '60106cc52516fdff082aa77269e3112b816c7f39320c09232989407efc121187',
     '69c504b6cb094b79f08f0c6c913252864317347596f8203956f9a1486bf0c2d5',
     '6da8cf6e189d7fdd877fcbd3e119c2567ddbb699a332e5849a63157da4271de0',
+    '7d34de2e200cd4378289e4d65eeef891c6e19420fd990da07964c3525620497f',
     '835d960e44ede612920472e56b76cf2403afafe2070b1306e4cb1aba74ec545d',
     '83d839904cb5e44978ea7a74ddb3d5d44039b745ba71f9f706f11912e5e29507',
     '8ee52f89a0b215c6074ebc93ff14662bcc7df5aaed6b4c73752720e949f8ed97',
@@ -296,6 +299,26 @@ def _stage_locked(home, library, *, session, fixture, boundary, enable, context,
     install.install_contents(home, contents, owner)
     boundary('selected')
     return response('staged', 'next_login_after_staging', generation)
+
+
+def deferred_locked(home):
+    """Whether the staged generation still waits for the next sign-in."""
+    _, _, _, pointer = selected_generation(home)
+    selection = read_json(install.safe_path(home, SELECTION))
+    return session_identity() in (pointer.get('defer_session'), selection.get('defer_session'))
+
+
+def activate_locked(home):
+    """Let the running session use the staged generation, in a journaled layer.
+
+    Only a switch that is about to restart the panel may drop the deferral."""
+    verify_owned(home, records(home))
+    _, manifest, _, pointer = selected_generation(home)
+    selection = read_json(install.safe_path(home, SELECTION))
+    install.install_contents(home, {
+        POINTER: (canonical({**pointer, 'defer_session': None}) + b'\n', 0o600),
+        SELECTION: (canonical({**selection, 'defer_session': None}) + b'\n', 0o600),
+    }, package_owner(manifest))
 
 
 def main():

@@ -5,13 +5,22 @@ import fcntl
 import json
 import os
 from pathlib import Path
+import shutil
+import signal
 import subprocess
 import sys
+import time
 
 sys.dont_write_bytecode = True
 PACKAGE = 'cosmic-ext-halcyon-islands'
 LIBRARY = Path(__file__).resolve().parent.parent / 'lib' / PACKAGE
 DATA = Path('.local/share/cosmic-desktop-cards')
+# COSMIC 1.11 and earlier double the wait before each panel restart and never
+# reset it. This many switches keep it under about 2.5 seconds.
+SWITCH_LIMIT = 8
+SWITCH_SECONDS = 25
+# How long a new launcher may take to say that it accepts a switch.
+STARTING_SECONDS = 5
 
 
 def read_json(path):
@@ -97,6 +106,150 @@ def status(home, launcher, installer):
     return 0 if installed and match and ready else 1
 
 
+def executable(pid):
+    return Path(os.readlink(f'/proc/{pid}/exe')).name.removesuffix(' (deleted)')
+
+
+def process_stat(pid):
+    return Path(f'/proc/{pid}/stat').read_text().rpartition(')')[2].split()
+
+
+def session_panel(launcher):
+    """The panel process that this display's cosmic-session started, or None.
+
+    Only that process may be stopped: its parent starts the next one."""
+    display = launcher.display_identity(os.environ)
+    for process in Path('/proc').iterdir():
+        try:
+            pid = int(process.name)
+            if process.stat().st_uid != os.getuid():
+                continue
+            name = executable(pid)
+            if name.startswith('python3'):
+                arguments = (process / 'cmdline').read_bytes().split(b'\0')
+                managed = os.path.basename(os.fsdecode(arguments[1])) == 'cosmic-panel'
+            else:
+                managed = False
+            if not managed and name != 'cosmic-panel':
+                continue
+            parent = int(process_stat(pid)[1])
+            if executable(parent) != 'cosmic-session':
+                continue
+            env = dict(item.split('=', 1) for item in
+                       os.fsdecode((process / 'environ').read_bytes()).split('\0') if '=' in item)
+            if launcher.display_identity(env) == display:
+                return dict(pid=pid, managed=managed, path=env.get('PATH', ''),
+                            started=int(process_stat(pid)[19]) / os.sysconf('SC_CLK_TCK'),
+                            session=f'{parent}:{process_stat(parent)[19]}')
+        except (OSError, ValueError, IndexError):
+            continue
+    return None
+
+
+def restart_signal(panel, runtime):
+    """How to end this panel so its session starts it again, or None.
+
+    A launcher from before live switching never wrote to its lock. The signal
+    would end it and leave its host running, so it must not get one. One that
+    has only just started may not have written yet, so it gets a moment."""
+    if not panel['managed']:
+        return signal.SIGTERM
+    while True:
+        starting = time.clock_gettime(time.CLOCK_BOOTTIME) - panel['started'] < STARTING_SECONDS
+        try:
+            accepted = read_json(runtime / 'desktop-cards-panel.lock')
+        except (OSError, ValueError):
+            accepted = {}
+        if accepted.get('pid') == panel['pid'] and accepted.get('restart_signal') == signal.SIGUSR1:
+            return signal.SIGUSR1
+        if not starting:
+            return None
+        time.sleep(.05)
+
+
+def count_switch(session, runtime):
+    """Record one more switch for this cosmic-session; False at the limit."""
+    path = runtime / 'halcyon-islands-switches.json'
+    try:
+        saved = read_json(path)
+        count = saved['count'] if saved.get('session') == session else 0
+    except (OSError, ValueError, KeyError):
+        count = 0
+    if count >= SWITCH_LIMIT:
+        return False
+    fd = os.open(path, os.O_CREAT | os.O_WRONLY | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, 'w') as stream:
+        json.dump(dict(session=session, count=count + 1), stream)
+    return True
+
+
+def islands_settled(home, launcher, deadline):
+    """Wait until the new Islands host is ready; the reason when it is not."""
+    state = launcher.state_directory(home)
+    while time.monotonic() < deadline:
+        if (state / 'failed').exists():
+            return 'startup_failed'
+        try:
+            if (state / 'fallback-session').read_text() == launcher.session_identity():
+                return 'startup_failed'
+        except OSError:
+            pass
+        observed = subprocess.run([sys.executable, '-B', str(LIBRARY / 'install_status.py')],
+                                  capture_output=True, text=True, timeout=8, check=False)
+        try:
+            if json.loads(observed.stdout.splitlines()[-1]).get('status') == 'Ready':
+                return None
+        except (ValueError, IndexError):
+            pass
+        time.sleep(.2)
+    return 'startup_not_ready'
+
+
+def islands_running(launcher):
+    host = launcher.other_host()
+    return host is not None and executable(host) == 'cosmic-panel-islands'
+
+
+def switch_now(home, launcher, enable):
+    """Restart the panel so this session uses the change (ADR 0043).
+
+    Returns None when it does, or why it waits for the next sign-in."""
+    import refresh
+    from runtime_identity import recover_session_environment
+    os.environ.update(recover_session_environment())
+    runtime = Path(os.environ['XDG_RUNTIME_DIR'])
+    panel = session_panel(launcher)
+    if panel is None:
+        return 'panel_not_found'
+    if not enable and not islands_running(launcher):
+        return None  # The standard panel is already running.
+    next_panel = shutil.which('cosmic-panel', path=panel['path'])
+    if next_panel is None or (next_panel == str(home / '.local/bin/cosmic-panel')) != enable:
+        return 'session_path'
+    ending = restart_signal(panel, runtime)
+    if ending is None:
+        return 'panel_predates_switching'
+    process = os.pidfd_open(panel['pid'])
+    try:
+        # The pidfd names one process for good; make sure it is still ours.
+        if session_panel(launcher) != panel:
+            return 'panel_changed'
+        if not count_switch(panel['session'], runtime):
+            return 'switch_limit'
+        if enable and refresh.deferred_locked(home):
+            refresh.activate_locked(home)
+        signal.pidfd_send_signal(process, ending)
+    finally:
+        os.close(process)
+    deadline = time.monotonic() + SWITCH_SECONDS
+    while time.monotonic() < deadline:
+        current = session_panel(launcher)
+        if current is not None and current['pid'] != panel['pid']:
+            return islands_settled(home, launcher, deadline) if enable else None
+        time.sleep(.05)
+    return 'panel_not_restarted'
+
+
 def change(command, home, fixture, launcher, installer):
     env = {**os.environ, 'PYTHONDONTWRITEBYTECODE': '1'}
     # The installer deliberately uses its historical home-relative layout.
@@ -116,7 +269,10 @@ def change(command, home, fixture, launcher, installer):
                 run_installer(['--restore', str(path)], env)
             if not active and (home / '.local/bin/cosmic-panel').exists():
                 raise ValueError('An existing panel selector is not managed by this command; restore its original install record')
-            print('The Islands panel is turned off. Sign out and back in to use the standard panel.')
+            waiting = 'fixture' if fixture else switch_now(home, launcher, enable=False)
+            print('The Islands panel is turned off. ' + (
+                'The standard panel is running.' if waiting is None else
+                f'Sign out and back in to use the standard panel ({waiting}).'))
             return 0
         if active and not active[0][1].get('complete'):
             raise ValueError('An interrupted install exists. Run halcyon-islands disable before enabling again')
@@ -209,11 +365,22 @@ def main():
             if args.root is None:
                 refresh.require_selector_path(home)
             with refresh.locked(home):
-                if (launcher.state_directory(home) / 'failed').exists():
-                    raise ValueError('A previous Islands failure selects the standard panel. Activation was not changed.')
                 result = refresh.stage_locked(home, LIBRARY, fixture=args.root is not None, enable=True)
+                ready = result['state'] in ('staged', 'unchanged')
+                if ready:
+                    # Asking for Islands is asking for another try (ADR 0044).
+                    launcher.forget_failure(home)
+                if ready and args.root is None and (refresh.deferred_locked(home) or not islands_running(launcher)):
+                    waiting = switch_now(home, launcher, enable=True)
+                    if waiting is None:
+                        result.update(state='running', reason='switched', next_login=False)
+                    elif waiting == 'startup_failed':
+                        ready = False
+                        result.update(state='blocked', reason=waiting, next_login=False)
+                    else:
+                        result.update(state='staged', reason=waiting, next_login=True)
             print(json.dumps(result))
-            return 0 if result['state'] in ('staged', 'unchanged') else 1
+            return 0 if ready else 1
         if args.command == 'status':
             return status(home, launcher, installer)
         return change(args.command, home, args.root is not None, launcher, installer)

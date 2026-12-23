@@ -1820,10 +1820,11 @@ impl Settings {
                 "Turn on Islands after setup to see these panel groups."
             }
             Host::Switch => "Islands is off. Your groups will be saved.",
-            Host::Restoring => "COSMIC starts next time. Your Islands layout stays saved.",
-            Host::SignIn => "Your floating groups will appear at the next sign-in.",
+            Host::Restoring => "COSMIC starts at your next sign-in. Your Islands layout stays saved.",
+            Host::SignIn => "Your floating groups appear once Islands starts.",
+            Host::Stopped => "Islands stopped. Your groups appear once it runs again.",
             Host::Checking => "Checking whether the Islands panel is available…",
-            Host::Switching => "Preparing the panel for your next sign-in…",
+            Host::Switching => "Switching the panel…",
             Host::Failed(_) | Host::Unavailable(_) if self.wizard.is_some() => {
                 "The panel keeps its standard shape until Islands is running."
             }
