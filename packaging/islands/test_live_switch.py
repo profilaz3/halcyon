@@ -42,6 +42,7 @@ while True:
 LAUNCHER = '''#!/usr/bin/python3
 import fcntl, os, sys, time
 sys.dont_write_bytecode = True
+open(os.environ['XDG_RUNTIME_DIR'] + '/starting', 'w').close()
 time.sleep({slow})
 sys.path.insert(0, {companion!r})
 import panel_launcher as launcher
@@ -166,6 +167,7 @@ class LiveSwitchTests(unittest.TestCase):
     def test_a_launcher_that_is_still_starting_is_waited_for(self):
         self.select(slow=1)
         panel = self.start()
+        until((self.runtime / 'starting').exists)
         self.assertFalse((self.runtime / 'desktop-cards-panel.lock').exists())
         (self.local / 'cosmic-panel').unlink()
         with mock.patch.object(cli, 'islands_running', lambda _: True):
@@ -212,6 +214,7 @@ class LiveSwitchTests(unittest.TestCase):
             (state / name).write_text('stopped')
         self.select()
         self.assertTrue(self.start()['managed'])
+        until(panel_launcher.other_host)
         self.assertIsNone(self.islands(), 'the failure keeps the standard panel')
         blocked = {'state': 'blocked', 'reason': 'package_absent', 'next_login': False}
         self.assertEqual(self.enable(blocked), (1, blocked))
