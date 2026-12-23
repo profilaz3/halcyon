@@ -16,41 +16,35 @@ forwarded, and the dashboard counts 0.6.1 and later only (`DIRECT_SINCE` in
 `src/stats.js`). Changing that value rebuilds every frozen daily total from
 retained activity on the next hourly run.
 
-The **Activity journal** opens on the latest UTC day and shows the snapshot
-cutoff. Select a date or a chart point to see active, first-time and returning
-installations. The comparison line is the median of the seven preceding
-completed UTC days. The page refreshes while visible and keeps the last counts
-on screen if a refresh fails. It marks a snapshot overdue at two hours old.
+The page opens on the last complete UTC day. Slide across the water, or press
+**Tab** and use the arrow keys, **Home** and **End**, to see any of the last 90
+days. **Escape** goes back to the latest. Every heading is written from the
+numbers by `public/story.js`, so it changes with them. **Every number** at the
+bottom has a table for everything the summary publishes for all install methods.
+The page refreshes while it's visible, keeps the last counts if a refresh fails and
+says when a summary is two hours old.
 
-Use **Tab** to enter a chart, then the arrow keys to explore its values.
-**Home** and **End** jump to the first and last values. **Escape** closes the
-tooltip. Each chart also has a labeled table view.
+- **People who stay** adds the weekly groups together. Week 4 counts only the
+  groups that are old enough to have one.
+- **Which version people ran** names the four newest versions seen in the last 30
+  days. A lighter shade is an older version, or a newer one in dark mode.
 
-**Release replay** lines up the two latest releases by days since launch.
-The date range controls how many days after launch to explore. Each line counts
-installations on that exact release out of those reporting a known version for
-the selected install method that day. Only completed dates available for both
-releases can be compared. The separate time-to-half milestone includes
-installations running newer versions and covers all install methods.
+`public/outfit.woff2` is a Latin subset of `assets/fonts/clock/outfit`, made with
+`pyftsubset`. The page loads nothing from other sites.
 
 ## How to read the latest release
 
-The [release card](https://halcyon-reports.profilaz3.workers.dev/#c-latest)
+The [updates section](https://halcyon-reports.profilaz3.workers.dev/#updates)
 uses two independent sources. There is no way to match a download to an
 installation or determine how many individual people downloaded a file.
 
-- **New installations** counts first activity reports in the selected period
-  across all versions. A reinstall or enabling sharing later can produce a
-  first report. The journal also breaks this out by day, including today.
-- **Release adoption** uses the latest report per active installation in the
-  selected 7, 30 or 90 days, grouped by its latest install method. The numerator
-  requires the exact stable version and excludes reports received before
-  publication. An earlier, lower version is evidence of an upgrade. A first
-  report on this version counts as first seen here. Other histories stay
-  separate. The JSON field is `by_segment[method].windows[days].adoption`.
-  The older `latest_share` field keeps its seven-day, version-or-newer semantics.
+- **Computers that run it** uses the latest report per active installation in the
+  last 7 days. It requires the exact stable version and excludes reports received
+  before publication. The JSON field `by_segment[method].windows[days].adoption`
+  also has 30 and 90 days, and tells upgrades from first reports. The older
+  `latest_share` field keeps its seven-day, version-or-newer semantics.
 - **GitHub downloads** counts the latest release's main DEB and Fedora RPMs
-  since publication. The usage filters do not apply to these counters. APT
+  since publication, without our own release checks. APT
   serves packages separately. DNF can fetch the RPMs from GitHub. The
   `installer_downloads` field is null when counters are unavailable.
 
