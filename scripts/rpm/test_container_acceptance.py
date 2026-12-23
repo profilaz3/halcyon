@@ -7,6 +7,7 @@ import io
 import json
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -84,11 +85,8 @@ class PanelGuardTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         policies = companion_module('runtime_compatibility')
-        build = acceptance.load('halcyon_companion_build_test', ROOT/'companion/build.py')
-        patches = {path.name: acceptance.sha256(path)
-                   for path in sorted((ROOT/'companion/patches').glob('*.patch'))}
-        cls.provenance = dict(release='0.6.1', native=dict(upstream=build.REVISION, patches=patches),
-                              platforms={f'fedora{n}': dict(host_sha256=getattr(policies, f'FEDORA{n}_POLICY')
+        cls.provenance = dict(release='0.9.5',
+                              platforms={f'fedora{n}': dict(panel_sha256=getattr(policies, f'FEDORA{n}_POLICY')
                                                             ['binary_sha256']) for n in ('43', '44')})
         cls.policies = policies
 
@@ -102,13 +100,23 @@ class PanelGuardTests(unittest.TestCase):
         self.assertEqual(selected['43'], self.policies.FEDORA43_POLICY)
         self.assertEqual(selected['44'], self.policies.FEDORA44_POLICY)
 
-    def test_changed_panel_source_or_policy_is_refused(self):
-        changes = (lambda p: p['native'].update(upstream='0' * 40),
-                   lambda p: p['native']['patches'].update({'0002-penumbra-panel.patch': '0' * 64}),
-                   lambda p: p['platforms']['fedora44'].update(host_sha256='0' * 64))
-        for change in changes:
+    def test_another_released_panel_is_refused(self):
+        for change in (lambda p: p['platforms']['fedora44'].update(panel_sha256='0' * 64),
+                       lambda p: p['platforms'].pop('fedora43')):
             with self.subTest(change=change), self.assertRaisesRegex(ValueError, 'companion/build.py'):
                 acceptance.panel_guard(self.mutated(change), ('43', '44'))
+
+    def test_changed_panel_source_is_refused(self):
+        for name in ('build.py', 'patches/0001-dock-islands.patch', 'patches/0002-penumbra-panel.patch',
+                     'dock-islands-core/src/lib.rs'):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as folder:
+                companion = Path(folder)/'companion'
+                shutil.copytree(ROOT/'companion', companion, ignore=shutil.ignore_patterns('target', '__pycache__'))
+                self.assertTrue(acceptance.panel_guard(self.provenance, ('43', '44'), Path(folder)))
+                text = (companion/name).read_text()
+                (companion/name).write_text(text.replace('ca20ce31', '0' * 8) if name == 'build.py' else text + '\n')
+                with self.assertRaisesRegex(ValueError, 'companion/build.py'):
+                    acceptance.panel_guard(self.provenance, ('43', '44'), Path(folder))
 
     def test_catalog_is_valid_and_matches_the_rpm_target(self):
         contract = companion_module('bundle_contract')

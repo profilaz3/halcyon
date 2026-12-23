@@ -130,10 +130,10 @@ def panel_guard(provenance, targets, root=ROOT):
               'qualified Fedora panel: build it natively with companion/build.py --with-penumbra '
               'and qualify a new Fedora startup policy first.')
     build = load('halcyon_companion_build', root/'companion/build.py')
-    native = provenance.get('native', {})
-    patches = {path.name: sha256(path) for path in sorted((root/'companion/patches').glob('*.patch'))}
-    if native.get('upstream') != build.REVISION or native.get('patches') != patches:
-        raise ValueError(advice)
+    source = dict(upstream=build.REVISION,
+                  patch_sha256=sha256(root/'companion/patches/0001-dock-islands.patch'),
+                  penumbra_patch_sha256=sha256(root/'companion/patches/0002-penumbra-panel.patch'),
+                  core_sha256=sha256(root/'companion/dock-islands-core/src/lib.rs'))
     companion = str(root/'companion')
     added = companion not in sys.path
     if added:
@@ -146,8 +146,9 @@ def panel_guard(provenance, targets, root=ROOT):
     selected = {}
     for fedora in targets:
         policy = getattr(policies, f'FEDORA{fedora}_POLICY', None)
-        recorded = provenance.get('platforms', {}).get(f'fedora{fedora}', {}).get('host_sha256')
-        if policy is None or recorded != policy.get('binary_sha256'):
+        released = provenance.get('platforms', {}).get(f'fedora{fedora}', {}).get('panel_sha256')
+        if (policy is None or released != policy['binary_sha256']
+                or any(policy['native_source'][key] != value for key, value in source.items())):
             raise ValueError(f'Fedora {fedora}: ' + advice)
         selected[fedora] = policy
     return selected
@@ -274,7 +275,7 @@ def plan(args, engine):
         image = args.image.format(fedora=fedora)
         name = f'{PACKAGE}-{args.previous}-<release>.fc{fedora}.x86_64.rpm'
         env = stage_environment(version, args.rpm_release or '<after previous>', name,
-                                f'<release-provenance fedora{fedora} host_sha256>', False)
+                                f'<release-provenance fedora{fedora} panel_sha256>', False)
         lines.append(shlex.join([*engine, 'pull', image]))
         lines += [shlex.join(container_command(engine, image, out, stage, fedora, env)) for stage in STAGES]
     return lines
