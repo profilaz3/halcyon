@@ -86,7 +86,7 @@ impl Settings {
         };
         if self.panel_host() == super::host::Host::Running {
             return note(
-                "The Islands panel needs an update for this. Update Halcyon, then sign out and back in.",
+                "The Islands panel needs an update for this. Update Halcyon, then switch to the new panel.",
             );
         }
         split(

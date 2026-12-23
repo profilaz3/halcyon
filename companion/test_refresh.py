@@ -54,6 +54,23 @@ class Refresh(unittest.TestCase):
         self.assertEqual(len(refresh.records(self.home)),2)
         self.disable();self.assertFalse((self.home/refresh.SELECTOR).exists());self.assertFalse((self.home/refresh.POINTER).exists())
         self.assertEqual(config.read_bytes(),b'private user layout')
+    def test_a_live_switch_drops_the_deferral_and_restores_like_any_layer(self):
+        with patch.object(refresh,'session_identity',return_value='first'):
+            self.enable();self.assertTrue(refresh.deferred_locked(self.home))
+            with refresh.locked(self.home):refresh.activate_locked(self.home)
+            self.assertFalse(refresh.deferred_locked(self.home))
+        refresh.verify_owned(self.home,refresh.records(self.home))
+        self.assertEqual(self.stage()['state'],'unchanged')
+        # The next update waits for a sign-in again, and turning Islands off
+        # undoes every layer.
+        self.upgrade();self.assertEqual(self.stage()['state'],'staged')
+        with patch.object(refresh,'session_identity',return_value='second'):self.assertTrue(refresh.deferred_locked(self.home))
+        self.disable()
+        for name in (refresh.SELECTOR,refresh.POINTER,refresh.SELECTION):self.assertFalse((self.home/name).exists(),name)
+    def test_a_live_switch_refuses_files_changed_outside_halcyon(self):
+        self.enable();(self.home/refresh.SELECTOR).write_text('mine')
+        with self.assertRaises(ValueError):refresh.activate_locked(self.home)
+        self.assertEqual((self.home/refresh.SELECTOR).read_text(),'mine')
     def bundled(self, version='0.5.0'):
         self.upgrade(version)
         path = self.library/'companion-manifest.json'

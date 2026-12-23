@@ -1,4 +1,5 @@
-//! Included Islands payload. The guarded helper activates it for the next login.
+//! Included Islands payload. The guarded helper switches the running session
+//! when it can, and otherwise the next one (ADR 0043).
 use super::{Failure, Identity, Settings, SettingsMessage, Task, identity, packagekit};
 use crate::desktop::islands::{CompatibilityStatus, Installation, Provenance};
 use std::{process::Stdio, time::Duration};
@@ -16,6 +17,8 @@ pub enum Phase {
 #[derive(Default)]
 pub struct State {
     pub phase: Phase,
+    /// Why the last change waits for a sign-in, if it does.
+    pub waiting: Option<&'static str>,
     generation: u64,
     cancellation: Option<watch::Sender<bool>>,
 }
@@ -29,6 +32,7 @@ impl State {
             let _ = cancel.send(true);
         }
         self.phase = Phase::Idle;
+        self.waiting = None;
     }
 }
 impl Drop for State {
@@ -54,7 +58,7 @@ pub(super) fn update(settings: &mut Settings, value: Message) -> Task<SettingsMe
         Message::Enable
             if !state.busy()
                 && !settings.installation_busy
-                && can_enable(&settings.desktop.islands.installation)
+                && can_start(&settings.desktop.islands.installation)
                 && settings
                     .updates
                     .identity
@@ -91,6 +95,7 @@ pub(super) fn update(settings: &mut Settings, value: Message) -> Task<SettingsMe
         }
         Message::Enabled(token, result) if token == state.generation && state.busy() => {
             state.cancellation = None;
+            state.waiting = result.waiting;
             if let Some(failure) = &result.failure {
                 failure.count("islands");
             }
@@ -141,11 +146,46 @@ pub fn can_enable(installation: &Installation) -> bool {
     };
     // Disabled packages intentionally skip native measurement. Offer the explicit
     // request, then let the guarded helper qualify/stage it under its own lock.
-    // Failure/ownership warnings must not become a generic retry button.
+    // An earlier failure doesn't outlast turning Islands off (ADR 0044).
+    // Ownership warnings must not become a generic retry button.
     matches!(
         (compatible, status),
-        (Some(true), None | Some(CompatibilityStatus::Disabled))
-            | (None, Some(CompatibilityStatus::Disabled))
+        (Some(true), None)
+            | (
+                None | Some(true),
+                Some(CompatibilityStatus::Disabled | CompatibilityStatus::PreviousFailure)
+            )
+    )
+}
+/// Turned on, but it stopped, so the standard panel runs until someone asks
+/// for another try.
+pub fn can_retry(installation: &Installation) -> bool {
+    matches!(
+        installation,
+        Installation::Installed {
+            provenance: Provenance::Package,
+            enabled: true,
+            compatible: None | Some(true),
+            status: Some(CompatibilityStatus::PreviousFailure),
+            ..
+        }
+    )
+}
+/// Whether the helper may be asked to start Islands now.
+pub fn can_start(installation: &Installation) -> bool {
+    can_enable(installation) || can_switch(installation) || can_retry(installation)
+}
+/// Turned on, or updated, for the next sign-in. The same helper can bring it
+/// into this session.
+pub fn can_switch(installation: &Installation) -> bool {
+    matches!(
+        installation,
+        Installation::Installed {
+            provenance: Provenance::Package,
+            enabled: true,
+            status: Some(CompatibilityStatus::LogoutRequired),
+            ..
+        }
     )
 }
 pub fn can_disable(installation: &Installation) -> bool {
@@ -176,6 +216,7 @@ async fn disable(cancel: watch::Receiver<bool>) -> Activation {
             let off = matches!(observed, Installation::Installed { enabled: false, .. });
             Activation {
                 observed: Some(observed),
+                waiting: operation.as_ref().ok().copied().flatten(),
                 failure: if off {
                     None
                 } else {
@@ -198,18 +239,20 @@ async fn discover() -> Result<Installation, Failure> {
 #[derive(Clone, Debug)]
 pub struct Activation {
     observed: Option<Installation>,
+    waiting: Option<&'static str>,
     failure: Option<Failure>,
 }
 impl From<Failure> for Activation {
     fn from(failure: Failure) -> Self {
         Self {
             observed: None,
+            waiting: None,
             failure: Some(failure),
         }
     }
 }
 fn activation_result(
-    operation: Result<(), Failure>,
+    operation: Result<Option<&'static str>, Failure>,
     observed: Result<Installation, Failure>,
 ) -> Activation {
     match observed {
@@ -227,6 +270,7 @@ fn activation_result(
             );
             Activation {
                 observed: Some(installation),
+                waiting: operation.as_ref().ok().copied().flatten(),
                 failure: if staged {
                     None
                 } else {
@@ -241,7 +285,7 @@ async fn run_activation(
     mut command: tokio::process::Command,
     mut cancel: watch::Receiver<bool>,
     limit: Duration,
-) -> Result<(), Failure> {
+) -> Result<Option<&'static str>, Failure> {
     // This owner outlives a dropped UI future. State::drop closes/signals the
     // watch, so it still kills and reaps the helper before exiting. kill_on_drop
     // is the final guard for runtime teardown, not the timeout implementation.
@@ -265,7 +309,7 @@ async fn run_activation(
             result = child.wait() => result.map_err(|_| Failure::Failed),
         };
         match status {
-            Ok(status) if status.success() => Ok(()),
+            Ok(status) if status.success() => Ok(waiting(&stdout.await.unwrap_or_default())),
             Ok(_) => {
                 let stdout = stdout.await.unwrap_or_default();
                 let stderr = stderr.await.unwrap_or_default();
@@ -290,6 +334,22 @@ async fn bounded_output<R: tokio::io::AsyncRead + Unpin>(pipe: Option<R>) -> Str
     let mut pipe = pipe.take(64 * 1024);
     let _ = tokio::time::timeout(Duration::from_secs(1), pipe.read_to_end(&mut bytes)).await;
     String::from_utf8_lossy(&bytes).into_owned()
+}
+/// Why the helper left a change for the next sign-in, or `None` when the
+/// running session already took it.
+fn waiting(stdout: &str) -> Option<&'static str> {
+    let waits = |reason: &str| stdout.contains(reason);
+    Some(if waits("panel_predates_switching") {
+        "This panel started before Halcyon was updated. Sign out and back in once. After that, switching is instant."
+    } else if waits("session_path") {
+        "This session started before Halcyon’s panel was set up. Sign out and back in once. After that, switching is instant."
+    } else if waits("switch_limit") {
+        "You’ve switched panels many times since signing in. Sign out and back in to use this change."
+    } else if waits(r#""next_login": true"#) || waits("Sign out and back in") {
+        "Sign out and back in to use this change."
+    } else {
+        return None;
+    })
 }
 /// Turns the helper's machine-readable refusal into something a person can act on.
 /// Unknown reasons keep the generic message rather than guessing.
@@ -317,6 +377,9 @@ fn refusal(stdout: &str, stderr: &str) -> Option<&'static str> {
         }
         "owned_files_changed" | "generation_missing" => {
             "Islands files in your home folder were changed outside Halcyon. Check Islands diagnostics before retrying."
+        }
+        "startup_failed" => {
+            "Islands didn’t start, so the standard panel is back. You can try again."
         }
         "busy" => "Islands is already being changed. Try again in a moment.",
         "session_unknown" => {
@@ -351,11 +414,12 @@ async fn enable_checked(cancel: watch::Receiver<bool>) -> Result<Activation, Fai
     if !identity::inspect().await.can_enable_islands() || !identity::islands_cli_verified() {
         return Err(Failure::IslandsMismatch);
     }
-    if !can_enable(&discover().await?) {
+    let installation = discover().await?;
+    if !can_start(&installation) {
         return Err(Failure::InstallationChanged);
     }
-    // No sudo, panel restart, latch removal, or alternate activation path.
-    // The helper owns locking, source/ABI admission, ownership and rollback.
+    // No sudo or alternate activation path. The helper owns the record of an
+    // earlier failure, locking, source/ABI admission, ownership, rollback and the panel restart.
     let mut command = tokio::process::Command::new("/usr/bin/halcyon-islands");
     command.arg("enable");
     let operation = run_activation(command, cancel, Duration::from_secs(60)).await;
@@ -371,6 +435,66 @@ mod tests {
     impl Drop for Fixture {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    /// The helper's own words, so a reworded message can't silently turn into
+    /// "Islands is on" while the old panel still runs.
+    #[test]
+    fn a_change_that_waits_for_sign_in_says_why() {
+        let helper = include_str!("../../../packaging/islands/halcyon-islands");
+        for reason in ["panel_predates_switching", "session_path", "switch_limit"] {
+            assert!(helper.contains(&format!("'{reason}'")), "{reason}");
+            for stdout in [
+                format!(r#"{{"state": "staged", "reason": "{reason}", "next_login": true}}"#),
+                format!(
+                    "The Islands panel is turned off. Sign out and back in to use the standard panel ({reason})."
+                ),
+            ] {
+                let text = waiting(&stdout).unwrap();
+                assert_ne!(text, "Sign out and back in to use this change.", "{reason}");
+            }
+        }
+        for stdout in [
+            r#"{"state": "staged", "reason": "panel_not_found", "next_login": true}"#,
+            "The Islands panel is turned off. Sign out and back in to use the standard panel (panel_not_found).",
+        ] {
+            assert_eq!(
+                waiting(stdout),
+                Some("Sign out and back in to use this change.")
+            );
+        }
+        for stdout in [
+            r#"{"state": "running", "reason": "switched", "next_login": false}"#,
+            "The Islands panel is turned off. The standard panel is running.",
+        ] {
+            assert_eq!(waiting(stdout), None);
+        }
+        assert!(helper.contains("'The standard panel is running.'"));
+        assert!(refusal(r#"{"state": "blocked", "reason": "startup_failed"}"#, "").is_some());
+    }
+    #[test]
+    fn only_a_packaged_panel_that_waits_can_switch() {
+        let installation = |provenance, enabled, status| Installation::Installed {
+            provenance,
+            enabled,
+            compatible: Some(true),
+            status: Some(status),
+            diagnostics: String::new(),
+        };
+        use CompatibilityStatus::{LogoutRequired, Ready, Standard};
+        assert!(can_switch(&installation(
+            Provenance::Package,
+            true,
+            LogoutRequired
+        )));
+        for other in [
+            installation(Provenance::Manual, true, LogoutRequired),
+            installation(Provenance::Package, false, LogoutRequired),
+            installation(Provenance::Package, true, Ready),
+            installation(Provenance::Package, true, Standard),
+            Installation::Absent,
+        ] {
+            assert!(!can_switch(&other), "{other:?}");
         }
     }
     #[tokio::test]
@@ -442,7 +566,7 @@ mod tests {
                 Duration::from_secs(2)
             )
             .await,
-            Ok(())
+            Ok(None)
         );
         assert_eq!(
             run_activation(
@@ -535,7 +659,7 @@ mod tests {
                 }
             );
         }
-        let result = activation_result(Ok(()), Err(Failure::Failed));
+        let result = activation_result(Ok(None), Err(Failure::Failed));
         assert_eq!(result.failure, Some(Failure::Failed));
         assert!(result.observed.is_none());
     }
@@ -598,6 +722,7 @@ mod tests {
             Message::Enabled(
                 generation,
                 Activation {
+                    waiting: None,
                     observed: Some(observed(false)),
                     failure: None,
                 },
@@ -635,7 +760,20 @@ mod tests {
                                 && !enabled
                                 && (compatible == Some(true) && status.is_none()
                                     || compatible != Some(false)
-                                        && status == Some(CompatibilityStatus::Disabled))
+                                        && matches!(
+                                            status,
+                                            Some(
+                                                CompatibilityStatus::Disabled
+                                                    | CompatibilityStatus::PreviousFailure
+                                            )
+                                        ))
+                        );
+                        assert_eq!(
+                            can_retry(&state),
+                            provenance == Provenance::Package
+                                && enabled
+                                && compatible != Some(false)
+                                && status == Some(CompatibilityStatus::PreviousFailure)
                         );
                     }
                 }

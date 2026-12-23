@@ -745,7 +745,9 @@ journal, Enable checks that the session searches `~/.local/bin` before `/usr/bin
 On a fresh Pop!_OS 24.04 or 26.04 account, the stock Bash login adds the
 directory only once it exists. With the original profile and Bash configuration,
 an absent or empty directory and no local bin entry in PATH, Halcyon can stage
-the selector for the next sign-in. It never runs or edits shell files. A reversed
+the selector for the next sign-in. It never runs or edits shell files. Other
+sessions switch right away; [ADR 0043](adr/0043-islands-live-switch.md) lists
+the checks. A reversed
 PATH, unknown profile or different shell still requires the usual search order.
 
 If the application launcher omits the login ID, the helper checks the compositor
