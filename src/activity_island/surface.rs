@@ -90,8 +90,8 @@ pub(super) struct Outline {
     pub art: bool,
     /// Nothing sits between the details and the actions.
     pub tight: bool,
-    /// Quick action tiles take the place of both.
-    pub tiles: bool,
+    /// The quick actions take the place of both.
+    pub quick: bool,
 }
 impl Outline {
     pub(super) fn bottom(self, frame: super::host::Frame) -> f32 {
@@ -116,7 +116,7 @@ impl Outline {
             HEIGHT - 50.
         } else if self.art {
             MUSIC_BODY - self.lift()
-        } else if self.tiles {
+        } else if self.quick {
             quick_actions::HEIGHT
         } else {
             ACTIONS_Y - META_Y - self.lift() + ACTIONS_HEIGHT
@@ -352,9 +352,9 @@ impl Widget<Message, Theme, Renderer> for Surface<'_> {
         // The first line of an attached card, and what follows it.
         let first = self.content_top() - top;
         let art = if self.outline.art { ART + 10. } else { 0. };
-        // Tiles start under the title and end where the actions would.
+        // They start under the title and end where the actions would.
         let actions_height =
-            if self.outline.tiles { quick_actions::HEIGHT } else { ACTIONS_HEIGHT };
+            if self.outline.quick { quick_actions::HEIGHT } else { ACTIONS_HEIGHT };
         let (meta, times_y, actions_y, art_y) = match (attached, self.outline.art) {
             (true, true) => (
                 (card_left + art, first + 2., card_inner - art, ART - 4.),
@@ -366,7 +366,7 @@ impl Widget<Message, Theme, Renderer> for Surface<'_> {
                 (card_left, first, card_inner, 0.),
                 first + 26.,
                 first
-                    + if self.outline.chooser || self.outline.tiles {
+                    + if self.outline.chooser || self.outline.quick {
                         0.
                     } else {
                         ACTIONS_Y - META_Y - lift

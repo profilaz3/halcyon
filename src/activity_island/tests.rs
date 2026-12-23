@@ -4936,7 +4936,7 @@ fn system_card(app: &mut Applet, source: system::Source, title: &str, detail: &s
     app.snapshot.system = vec![a];
     app.kind = Kind::System(source);
 }
-fn meeting(app: &mut Applet, starts_in_ms: i64, join: Option<&str>, color: Option<[u8; 3]>) {
+pub(super) fn meeting(app: &mut Applet, starts_in_ms: i64, join: Option<&str>, color: Option<[u8; 3]>) {
     app.snapshot.calendar = Some(bridge::Calendar {
         key: "meeting".into(),
         title: "Design review".into(),
@@ -4974,7 +4974,18 @@ fn island_styles_render_for_review() {
         }),
         ("idle-full", 1., &["activity-recent-show", "activity-devices"], |app| {
             quick_actions::tests::full(app);
+        }),
+        ("idle-event", 1., &["activity-next-event", "activity-timer", "activity-dnd"], |app| {
             app.snapshot.preferences.shelf = true;
+            quick_actions::tests::day(app);
+        }),
+        ("idle-event-dnd", 1., &["activity-next-event", "activity-dnd"], |app| {
+            quick_actions::tests::day(app);
+            app.snapshot.dnd = true;
+        }),
+        ("idle-event-full", 1., &["activity-next-event", "activity-dnd"], |app| {
+            quick_actions::tests::full(app);
+            quick_actions::tests::day(app);
         }),
         ("music-collapsed", 0., &[], |app| {
             timed(app, 72_000);
@@ -6226,20 +6237,15 @@ fn a_click_expands_the_peek_without_moving_controls_and_opens_focus() {
         assert_eq!(island.surface_height(), peek);
         let mut ui = crate::native_test::Native::new(Size::new(island.popup_width(), peek));
         let first = ui.bounds(island.capsule(true), "activity-timer");
-        assert!(
-            ui.try_bounds(island.capsule(true), "activity-also-focus")
-                .is_none()
-        );
         let _ = island.update(Message::Hold);
         let _ = island.update(Message::PopupGone(island.promote_popup.unwrap()));
         let expanded = island.popup_height();
-        assert_eq!(expanded, peek + overview::ROW);
+        assert_eq!(expanded, peek, "Focus has a button, so no row either");
         let mut ui = crate::native_test::Native::new(Size::new(island.popup_width(), expanded));
         assert_eq!(first, ui.bounds(island.capsule(true), "activity-timer"));
-        let row = ui.bounds(island.capsule(true), "activity-also-focus");
-        assert!(row.y >= first.y + first.height && row.y + row.height <= expanded);
+        assert!(ui.try_bounds(island.capsule(true), "activity-also-focus").is_none());
         let popup = island.popup;
-        for message in click(&mut ui, &island, "activity-also-focus") {
+        for message in click(&mut ui, &island, "activity-focus") {
             let _ = island.update(message);
         }
         assert_eq!(island.kind, Kind::Focus);

@@ -192,6 +192,11 @@ activity list to switch tasks. **Floating panel groups** is a separate
 layout option. Changing the panel host takes effect after signing out
 and back in. Check its status in Settings after the next sign-in.
 
+With no activity in front, the open island has buttons for a timer, a Focus
+session, the shelf and Do Not Disturb. When your calendar has something on
+now or later today, that event comes first and the buttons sit beside it.
+Select it for its details.
+
 With **File shelf** on, drag files or folders over the island. Shelf opens
 automatically. Release on the island or anywhere in the open Shelf. It
 keeps references for this session and leaves the originals in place.

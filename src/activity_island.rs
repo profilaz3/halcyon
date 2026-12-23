@@ -141,8 +141,6 @@ enum Role {
     Lit,
     /// A small count that must read as a control on any panel.
     Badge,
-    /// One of the equal quick action tiles, filled with its colour while on.
-    Tile(bool),
 }
 impl Palette {
     fn accent(self, kind: Kind) -> Color {
@@ -194,7 +192,7 @@ fn capsule_button(palette: Palette, tint: Color, reveal: f32, role: Role) -> cos
             Role::Identity => Color::TRANSPARENT,
             Role::Primary if disabled => alpha(palette.ink, 0.05 * reveal),
             // The one filled action, in the activity's own color.
-            Role::Primary | Role::Tile(true) => {
+            Role::Primary => {
                 let t = [0., 0.14, 0.26][level];
                 alpha(
                     Color::from_rgb(
@@ -211,9 +209,7 @@ fn capsule_button(palette: Palette, tint: Color, reveal: f32, role: Role) -> cos
                 if disabled { 0.08 } else { [0.2, 0.28, 0.36][level] } * reveal,
             ),
             Role::Quiet if disabled => alpha(palette.ink, 0.03 * reveal),
-            Role::Quiet | Role::Tile(false) => {
-                alpha(palette.ink, [0.07, 0.13, 0.18][level] * reveal)
-            }
+            Role::Quiet => alpha(palette.ink, [0.07, 0.13, 0.18][level] * reveal),
             Role::Ghost if disabled => Color::TRANSPARENT,
             Role::Ghost => alpha(palette.ink, [0., 0.1, 0.16][level] * reveal),
             Role::Lit => alpha(palette.ink, [0.1, 0.1, 0.16][level] * reveal),
@@ -229,13 +225,9 @@ fn capsule_button(palette: Palette, tint: Color, reveal: f32, role: Role) -> cos
             }),
             text_color: Some(alpha(palette.ink, ink)),
             background: Some(fill.into()),
-            border_radius: if matches!(role, Role::Tile(_)) { 12. } else { 24. }.into(),
+            border_radius: 24.0.into(),
             outline_width: if focused { 1.5 } else { 0. },
-            outline_color: if matches!(role, Role::Primary | Role::Tile(true)) {
-                palette.ink
-            } else {
-                tint
-            },
+            outline_color: if role == Role::Primary { palette.ink } else { tint },
             ..Default::default()
         }
     };
@@ -1687,7 +1679,7 @@ impl Applet {
             Message::Select(kind) => {
                 if !self.live()
                     || !(self.eligible_kinds().contains(&kind)
-                        || (kind == Kind::Focus && self.secondary_kinds().contains(&kind)))
+                        || self.quick_action_for(kind))
                 {
                     return Task::none();
                 }
@@ -1983,6 +1975,8 @@ impl Applet {
             Kind::Calendar
                 if self.snapshot.calendar.as_ref().is_some_and(|c| c.ends_at_ms > self.now_ms) => 60,
             _ if secondary.contains(&Kind::Calendar) => 60,
+            // How soon the next event is, and whether there still is one.
+            Kind::Idle if self.next_today().is_some() => 60,
             _ => return None,
         };
         Some(Duration::from_secs(seconds))
@@ -3226,7 +3220,7 @@ impl Applet {
             ),
             art,
             tight,
-            tiles: popup && self.quick_actions_shown(),
+            quick: popup && self.quick_actions_shown(),
         };
         CardLayout { outline, listing, shelf, panel, note, position }
     }
@@ -3316,9 +3310,9 @@ impl Applet {
             title = heading;
             cue.clear();
         }
-        let quick = outline.tiles;
+        let quick = outline.quick;
         if quick && p >= 0.5 {
-            title = "Quick actions".into();
+            title = self.quick_title();
         }
         if shelf_pill {
             title = "Shelf".into();

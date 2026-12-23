@@ -41,6 +41,18 @@ impl Cards {
     fn island_host_gone(&self) -> bool {
         self.activity.left_host.is_some_and(|host| !host.alive())
     }
+    /// The current reading in the person's own unit. A saved or failed one
+    /// has to say so, which only the weather widget has room for.
+    fn weather_now(&self) -> Option<String> {
+        let now = &self.weather.as_ref()?.current;
+        let (at, failed) = (self.weather_at.as_deref(), self.weather_error);
+        weather_status(&self.config, at, failed, chrono::Local::now())
+            .is_none()
+            .then(|| {
+                let degrees = forecast_temperature_in(self.config.weather, Some(&now.temperature_2m));
+                format!("{degrees} {}", data::weather_description(now.weather_code))
+            })
+    }
     pub(super) fn activity_snapshot(&self) -> Snapshot {
         if self.sharing.enabled {
             // A reconnecting or older applet must never be sent titles,
@@ -74,6 +86,10 @@ impl Cards {
             next: p.can_control && p.can_next,
             previous: p.can_control && p.can_previous,
         });
+        let day = |ms| {
+            chrono::DateTime::from_timestamp_millis(ms)
+                .map(|at| at.with_timezone(&chrono::Local).date_naive())
+        };
         let mut ongoing: Option<bridge::Calendar> = None;
         let calendar = self
             .calendar_today
@@ -123,7 +139,10 @@ impl Cards {
                         }
                     })
                     .min_by_key(|e| {
+                        // What is on now comes after the next event today,
+                        // and before tomorrow's.
                         (
+                            day(e.starts_at_ms) > day(now),
                             e.starts_at_ms.saturating_add(120_000) <= now,
                             e.starts_at_ms,
                         )
@@ -183,6 +202,7 @@ impl Cards {
                 done: matches!(focus.status, focus::Status::Done),
                 ready: matches!(focus.status, focus::Status::Ready),
             },
+            weather: calendar.as_ref().and_then(|_| self.weather_now()),
             ongoing: ongoing.filter(|c| calendar.as_ref().is_none_or(|e| e.key != c.key)),
             calendar,
             calendar_problem: self.calendar_today_error,
@@ -643,6 +663,59 @@ mod tests {
         let _ = cards.activity_message(Event::Clients(0));
         assert!(!cards.music_demand());
         assert!(!cards.calendar_demand());
+    }
+    /// The open island shows today's event with the day's weather above it.
+    #[test]
+    fn the_island_gets_todays_event_first_and_only_current_weather_with_it() {
+        if crate::displays::test_support::isolated(
+            "app::activity::tests::the_island_gets_todays_event_first_and_only_current_weather_with_it",
+        ) {
+            return;
+        }
+        let (mut cards, _) = Cards::init(Core::default(), Config::default());
+        cards.calendar_connection = crate::calendar::Connection {
+            backend: crate::calendar::Backend::Google,
+            account: "person@example.invalid".into(),
+            revision: "r1".into(),
+            calendar_id: "work".into(),
+            ..Default::default()
+        };
+        let now = chrono::Utc::now();
+        let event = |title: &str, from: i64, to: i64| crate::data::CalendarEvent {
+            title: title.into(),
+            start: (now + chrono::Duration::minutes(from)).to_rfc3339(),
+            end: (now + chrono::Duration::minutes(to)).to_rfc3339(),
+            ..Default::default()
+        };
+        let calendar = |events| {
+            Some(CalendarData { connection_revision: "r1".into(), events, ..Default::default() })
+        };
+        let day = 24 * 60;
+        cards.calendar_today =
+            calendar(vec![event("Tomorrow", day, day + 30), event("On now", -20, 20)]);
+        let mut weather = crate::app::settings_preview::weather_sample(now.date_naive());
+        weather.current.temperature_2m = 3.6;
+        weather.current.weather_code = 3;
+        cards.weather = Some(weather);
+        cards.weather_at = Some(now.to_rfc3339());
+        cards.weather_error = false;
+        let sent = cards.activity_snapshot();
+        assert_eq!(sent.calendar.unwrap().title, "On now");
+        let expected = format!(
+            "{} {}",
+            forecast_temperature_in(cards.config.weather, Some(&3.6)),
+            data::weather_description(3)
+        );
+        assert_eq!(sent.weather, Some(expected));
+        cards.weather_error = true;
+        assert!(cards.activity_snapshot().weather.is_none(), "the refresh failed");
+        cards.weather_error = false;
+        cards.weather_at = Some((now - chrono::Duration::days(1)).to_rfc3339());
+        assert!(cards.activity_snapshot().weather.is_none(), "yesterday's reading");
+        cards.weather_at = Some(now.to_rfc3339());
+        cards.calendar_today = calendar(Vec::new());
+        let sent = cards.activity_snapshot();
+        assert!(sent.calendar.is_none() && sent.weather.is_none());
     }
     /// A panel restart takes the island away for a moment. COSMIC's popups
     /// stay off unless no island is back within the grace; before, they

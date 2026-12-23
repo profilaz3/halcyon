@@ -990,6 +990,9 @@ impl Applet {
         if let Kind::Notification(id) = kind {
             return self.note_icon(self.note(id), size);
         }
+        if kind == Kind::Focus {
+            return quick_actions::focus_icon().size(size).into();
+        }
         widget::icon::from_name(kind.icon())
             .symbolic(true)
             .size(size)

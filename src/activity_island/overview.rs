@@ -41,7 +41,7 @@ impl Applet {
                 // A second transfer must not displace Open under the pointer.
                 return *kind == Kind::Transfer && self.ui.jobs.iter().len() > 1;
             }
-            eligible.contains(kind) || (self.kind == Kind::Idle && *kind == Kind::Focus)
+            eligible.contains(kind) && !self.quick_action_for(*kind)
         })
         .take(limit)
         .collect()
@@ -155,8 +155,13 @@ impl Applet {
                 palette.accent(kind)
             };
             let name = format!("{} {title} {cue}", kind.label());
+            let glyph = if kind == Kind::Focus {
+                quick_actions::focus_glyph(16, alpha(tint, reveal))
+            } else {
+                shelf::tinted(icon, 16, alpha(tint, reveal))
+            };
             let content = widget::row([
-                shelf::tinted(icon, 16, alpha(tint, reveal)),
+                glyph,
                 widget::container(self.text(title, 13., alpha(palette.ink, reveal)))
                     .width(Length::Fill)
                     .into(),
@@ -172,13 +177,7 @@ impl Applet {
                 .padding([0, 14])
                 .height(ROW - GAP)
                 .width(Length::Fill)
-                .class(capsule_button(
-                    palette,
-                    tint,
-                    reveal,
-                    // Below the quick actions a row has their corners.
-                    if self.kind == Kind::Idle { Role::Tile(false) } else { Role::Quiet },
-                ))
+                .class(capsule_button(palette, tint, reveal, Role::Quiet))
                 .on_press(press);
             list.push((id, button.into()));
         }
