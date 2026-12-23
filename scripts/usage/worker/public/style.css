@@ -29,7 +29,7 @@ svg{display:block}
 .get{color:var(--deep);background:#fff;border-radius:99px;padding:9px 20px;font-size:16px;font-weight:600;text-decoration:none}
 .get:hover{background:var(--foam)}
 .hero :focus-visible{outline-color:var(--sun)}
-.sky{padding-top:clamp(28px,6vh,64px);display:grid;grid-template-columns:auto 1fr;align-items:end}
+.sky{padding-top:clamp(28px,6vh,64px);display:grid;grid-template-columns:auto 1fr minmax(0,auto);align-items:end}
 /* The heading is the number and the line; today sits between them on screen. */
 h1{display:contents;font-weight:500;font-size:clamp(24px,3vw,36px);line-height:1.15;letter-spacing:-.01em;text-wrap:balance}
 /* Long numbers shrink on a phone, so today still fits beside them. */
@@ -37,6 +37,15 @@ h1{display:contents;font-weight:500;font-size:clamp(24px,3vw,36px);line-height:1
 #line,#detail{grid-column:1/-1}
 .today{grid-area:1/2;margin:0 0 29px clamp(24px,4vw,56px);color:var(--foam);font-size:clamp(17px,1.6vw,20px);line-height:1.2}
 .today b{display:block;color:#fff;font-size:clamp(44px,5.4vw,68px);line-height:.95;font-weight:500;letter-spacing:-.03em}
+.from{grid-area:1/3;border:0;margin:0 0 24px 32px;padding:0;max-width:400px;display:flex;flex-wrap:wrap;gap:8px;min-width:0}
+.from legend{padding:0;margin-bottom:10px;color:var(--foam);font-size:15px}
+.from button{display:inline-flex;align-items:center;gap:8px;font:500 15px/1 Outfit,system-ui,sans-serif;color:#fff;background:rgb(255 255 255/.17);border:1px solid transparent;border-radius:99px;padding:10px 14px;cursor:pointer}
+.from button::before{content:"";width:9px;height:9px;border-radius:9px;background:var(--sun);border:1.5px solid var(--sun)}
+.from button:hover{background:rgb(255 255 255/.25)}
+.from b{font-weight:600;min-width:1.3ch;text-align:right;font-variant-numeric:tabular-nums}
+.from [aria-pressed=false]{color:var(--foam);background:none;border-color:rgb(255 255 255/.32)}
+.from [aria-pressed=false]::before{background:none;border-color:var(--foam)}
+.from [aria-pressed=false] span{text-decoration:line-through;text-decoration-thickness:1px}
 #detail{color:var(--foam);margin-top:10px;min-height:1.5em}
 /* A fixed height: the day's text above can wrap without moving the water. */
 .sea{height:320px;margin-top:auto;position:relative;touch-action:pan-y;cursor:crosshair}
@@ -108,6 +117,8 @@ footer a{margin-left:14px;color:inherit;white-space:nowrap}
 .tip b{font-weight:600;font-variant-numeric:tabular-nums}
 
 @media (max-width:860px){
+  .from{grid-area:4/1/auto/-1;margin:22px 0 0;max-width:none}
+  .hero{min-height:860px}
   .columns,.split,.pair{grid-template-columns:minmax(0,1fr)}
   .columns.four{grid-template-columns:repeat(2,minmax(0,1fr));gap:40px 28px}
   .split h2,.pair h2{max-width:20ch}
@@ -116,7 +127,7 @@ footer a{margin-left:14px;color:inherit;white-space:nowrap}
 @media (max-width:520px){
   body{font-size:16px}
   .wide{width:calc(100% - 40px)}
-  .hero{min-height:680px}
+  .from button{padding:9px 12px;font-size:14px}
   .sea{height:300px}
   .columns.four{grid-template-columns:minmax(0,1fr)}
   .main-list .bars li{grid-template-columns:122px 1fr 42px}

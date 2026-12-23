@@ -10,6 +10,8 @@ const summary = {
   latest_release: {version: '0.9.5', date: days[1]},
   releases: [{version: '0.9.5', date: days[1], days_to_half: 1, baseline: false}, {version: '0.6.1', date: '2026-11-05', days_to_half: null, baseline: true}],
   installer_downloads: {version: '0.9.5', total: 33, checks: 15, unclassified: 18, assets: []},
+  origins: [{key: 'BR', name: 'Brazil', active: [4, 4, 6], new: [0, 1, 0], today: 2}, {key: 'other', name: 'Other countries', active: [10, 10, 12], new: [0, 1, 1], today: 5},
+    {key: 'ours', name: 'Our own tests', active: [1, 1, 3], new: [1, 0, 0], today: 1}],
   by_segment: {all: {
     active: [14, 14, 18], new: [0, 2, 1], today: 7, windows: {7: {active: 23, adoption: {current: 11}}},
     versions: {names: ['0.9.5', '0.9.0', '0.8.5', '0.8.0', '0.7.8', 'Not reported'],
@@ -33,14 +35,23 @@ test('a day reads as a sentence, and only the day before today is yesterday', ()
   assert.deepEqual(describeDay(second, now), {line: 'computers ran Halcyon on Monday 21 December', detail: 'The same as the day before · 2 new computers · 0.9.5 came out'});
   assert.equal(describeDay(first, now).detail, '', 'nothing is known about the day before the first');
   assert.equal(describeDay({...first, active: 1}, now).line, 'computer ran Halcyon on Sunday 20 December');
-  assert.deepEqual(activity(summary, 2).map(d => [d.date, d.before]), [[days[1], 14], [days[2], 14]], 'a shorter view still knows the day before');
 });
 
 test('today is shown only while the numbers are from today', () => {
-  assert.equal(today(summary, now), 7);
+  assert.equal(today(summary, undefined, now), 7);
   const midnight = new Date('2026-12-24T00:05:00Z');
-  assert.equal(today(summary, midnight), null, 'yesterday is not passed off as today before the first update');
+  assert.equal(today(summary, undefined, midnight), null, 'yesterday is not passed off as today before the first update');
   assert.equal(describeDay(activity(summary)[2], midnight).line, 'computers ran Halcyon on Tuesday 22 December');
+});
+
+test('switching a country off or our tests on changes the daily numbers', () => {
+  const view = off => [...activity(summary, off).map(d => d.active), today(summary, off, now)];
+  assert.deepEqual(view(), [14, 14, 18, 7], 'our own tests start switched off');
+  assert.deepEqual(view(['ours', 'BR']), [10, 10, 12, 5]);
+  assert.deepEqual(view([]), [15, 15, 21, 8]);
+  assert.deepEqual(view(['BR', 'other', 'ours']), [0, 0, 0, 0]);
+  assert.deepEqual(activity(summary, ['BR'])[2].origins, [6, 12, 3], 'a day shows every part, also those switched off');
+  assert.equal(describeDay(activity(summary, ['ours', 'BR'])[2], now).detail, 'Tuesday 22 December · 2 more than the day before · 1 new computer');
 });
 
 test('headings follow the numbers', () => {

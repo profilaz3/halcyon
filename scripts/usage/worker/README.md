@@ -18,8 +18,10 @@ retained activity on the next hourly run.
 
 The page opens on the last complete UTC day, with a smaller count for today so far.
 That one is hidden until the first update after midnight UTC. Slide across the water, or press
-**Tab** and use the arrow keys, **Home** and **End**, to see any of the last 90
-days. **Escape** goes back to the latest. Every heading is written from the
+**Tab** and use the arrow keys, **Home** and **End**, to see any of the last 89
+days. **Escape** goes back to the latest. The buttons beside the number show
+each country's count for that day and switch it off or on, for the daily numbers
+only (ADR 0047). **Our own tests** starts switched off. Every heading is written from the
 numbers by `public/story.js`, so it changes with them. **Every number** at the
 bottom has a table for everything the summary publishes for all install methods.
 The page refreshes while it's visible, keeps the last counts if a refresh fails and

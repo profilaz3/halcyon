@@ -27,7 +27,7 @@ or on. That changes the daily numbers only.
 
 ## Alternatives
 
-- **Name every country.** For 13 of 21 countries it would publish one person's days.
+- **Name every country.** For 14 of 21 countries it would publish one person's days.
 - **Let the switch change every number.** Widgets, systems and problems would have to be
   published for each country, which has the same problem.
 

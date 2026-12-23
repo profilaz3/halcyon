@@ -15,16 +15,23 @@ export const late = (summary, now = new Date()) => now - Date.parse(summary.gene
 // Days follow UTC, on any clock.
 export const utcDay = (now = new Date()) => now.toISOString().slice(0, 10);
 
+// Where the daily numbers come from. Our own tests start switched off.
+export const OFF = ['ours'];
+const chosen = (summary, off) => summary.origins.filter(o => !off.includes(o.key));
+const sum = (parts, pick) => parts.reduce((n, part) => n + pick(part), 0);
+
 // How many so far today. Nothing until the first update of a new day.
-export function today(summary, now) {
-  return summary.today === utcDay(now) ? summary.by_segment.all.today : null;
+export function today(summary, off = OFF, now) {
+  return summary.today === utcDay(now) ? sum(chosen(summary, off), o => o.today) : null;
 }
 
 // Complete days only: today is still being counted.
-export function activity(summary, limit = 90) {
-  const {active, new: first} = summary.by_segment.all;
-  return summary.days.map((date, i) => ({date, active: active[i], first: first[i], before: i ? active[i - 1] : null,
-    releases: summary.releases.filter(r => r.date === date).map(r => r.version)})).slice(-limit);
+export function activity(summary, off = OFF) {
+  const parts = chosen(summary, off), size = summary.origins[0].active.length;
+  return summary.days.slice(summary.days.length - size).map((date, i) => ({date,
+    active: sum(parts, o => o.active[i]), first: sum(parts, o => o.new[i]), before: i ? sum(parts, o => o.active[i - 1]) : null,
+    origins: summary.origins.map(o => o.active[i]),
+    releases: summary.releases.filter(r => r.date === date).map(r => r.version)}));
 }
 
 export function describeDay(day, now) {
@@ -145,8 +152,10 @@ export function tables(summary) {
   const add = (name, note, head, rows) => { if (rows?.length) out.push({name, note, head, rows}); };
   const shares = (items, of) => items?.map(i => [i.name, count(i.count), percent(share(i.count, of ?? total(items)))]);
   const four = 'Last 28 days.';
-  add('Day by day', 'Complete days, in UTC.', ['Day', 'Computers', 'New', 'Released'],
-    activity(summary, Infinity).reverse().map(x => [shortDay(x.date), count(x.active), count(x.first), x.releases.join(', ')]));
+  add('Day by day', 'Complete days, in UTC, without our own tests.', ['Day', 'Computers', 'New', 'Released'],
+    summary.days.map((x, i) => [shortDay(x), count(all.active[i]), count(all.new[i]), summary.releases.filter(r => r.date === x).map(r => r.version).join(', ')]).reverse());
+  add('Countries by day', 'A country is named once three computers were seen there in the last 28 days. Our own tests aren’t in any other table.',
+    ['Day', ...summary.origins.map(o => o.name)], activity(summary).map(x => [shortDay(x.date), ...x.origins.map(count)]).reverse());
   const v = versions(summary, 90, Infinity);
   add('Versions', 'Computers on each version, by day.', ['Day', ...v.series.map(s => s.name)],
     v.days.map((x, i) => [shortDay(x), ...v.series.map(s => count(s.values[i]))]).reverse());

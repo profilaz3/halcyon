@@ -71,9 +71,34 @@ function wave(points) {
   }).join('');
 }
 
-let risen = false;
-function sea() {
-  const box = $('sea'), days = story.activity(data), width = box.clientWidth, height = box.clientHeight;
+// The parts of the daily numbers that are switched off, by key.
+const off = new Set(story.OFF);
+function origins() {
+  $('from').hidden = !data.days.length;
+  $('from').replaceChildren($('from').querySelector('legend'), ...data.origins.map(o => {
+    const button = html('button');
+    button.type = 'button';
+    button.setAttribute('aria-pressed', !off.has(o.key));
+    button.append(html('span', o.name), html('b'));
+    button.onclick = () => {
+      off.has(o.key) ? off.delete(o.key) : off.add(o.key);
+      button.setAttribute('aria-pressed', !off.has(o.key));
+      today();
+      sea(true);
+    };
+    return button;
+  }));
+}
+
+function today() {
+  const number = story.today(data, [...off]);
+  $('today').hidden = number === null;
+  if (number !== null) $('today-number').textContent = story.count(number);
+}
+
+let level = null; // Where the water stands, to move it from there.
+function sea(move) {
+  const box = $('sea'), days = story.activity(data, [...off]), width = box.clientWidth, height = box.clientHeight;
   box.replaceChildren();
   document.querySelector('.axis').hidden = !days.length;
   if (!days.length) {
@@ -85,8 +110,10 @@ function sea() {
   document.documentElement.style.setProperty('--digits', story.count(peak).length);
   const x = i => last ? i / last * width : width / 2, y = v => height - v / peak * (height - top);
   const water = svg('path', {fill: 'url(#water)'}, root), crest = svg('path', {fill: 'none', stroke: '#d6cfff', 'stroke-width': 3}, root);
-  const draw = rise => {
-    const line = wave((last ? days : [days[0], days[0]]).map((d, i) => [last ? x(i) : i * width, y(d.active * rise)]));
+  const target = days.map(d => y(d.active)), from = level?.length === days.length ? level : days.map(() => height);
+  const draw = t => {
+    level = target.map((to, i) => from[i] + (to - from[i]) * t);
+    const line = wave((last ? level : [level[0], level[0]]).map((at, i) => [last ? x(i) : i * width, at]));
     crest.setAttribute('d', line);
     water.setAttribute('d', `${line}L${width},${height}L0,${height}Z`);
   };
@@ -131,15 +158,15 @@ function sea() {
       $('number').textContent = story.count(days[i].active);
       $('line').textContent = line;
       $('detail').textContent = detail;
+      $('from').querySelectorAll('b').forEach((b, k) => { b.textContent = story.count(days[i].origins[k]); });
       land(i);
     },
   });
   $('first-day').textContent = story.shortDay(days[0].date);
   $('last-day').textContent = story.shortDay(days[last].date);
-  if (risen || calm.matches) return draw(1);
-  risen = true;
+  if (!move || calm.matches) return draw(1);
   const start = performance.now(), grow = now => {
-    const t = Math.min(1, Math.max(0, now - start) / 1100);
+    const t = Math.min(1, Math.max(0, now - start) / 900);
     draw(1 - (1 - t) ** 3);
     if (t < 1 && water.isConnected) requestAnimationFrame(grow);
   };
@@ -215,10 +242,9 @@ function section(id, content, fill) {
 
 function render() {
   hideTip();
-  const today = story.today(data);
-  $('today').hidden = today === null;
-  if (today !== null) $('today-number').textContent = story.count(today);
-  sea();
+  origins();
+  today();
+  sea(!level);
   section('desktop', story.desktop(data), d => { bars($('widgets'), d.widgets); bars($('styles'), d.styles); bars($('extras'), d.extras); });
   section('updates', story.updates(data), u => {
     $('adoption').textContent = u.adoption;
