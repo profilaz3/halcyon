@@ -19,6 +19,8 @@ DATA = Path('.local/share/cosmic-desktop-cards')
 # reset it. This many switches keep it under about 2.5 seconds.
 SWITCH_LIMIT = 8
 SWITCH_SECONDS = 25
+# How long a new launcher may take to say that it accepts a switch.
+STARTING_SECONDS = 5
 
 
 def read_json(path):
@@ -137,6 +139,7 @@ def session_panel(launcher):
                        os.fsdecode((process / 'environ').read_bytes()).split('\0') if '=' in item)
             if launcher.display_identity(env) == display:
                 return dict(pid=pid, managed=managed, path=env.get('PATH', ''),
+                            started=int(process_stat(pid)[19]) / os.sysconf('SC_CLK_TCK'),
                             session=f'{parent}:{process_stat(parent)[19]}')
         except (OSError, ValueError, IndexError):
             continue
@@ -147,16 +150,21 @@ def restart_signal(panel, runtime):
     """How to end this panel so its session starts it again, or None.
 
     A launcher from before live switching never wrote to its lock. The signal
-    would end it and leave its host running, so it must not get one."""
+    would end it and leave its host running, so it must not get one. One that
+    has only just started may not have written yet, so it gets a moment."""
     if not panel['managed']:
         return signal.SIGTERM
-    try:
-        accepted = read_json(runtime / 'desktop-cards-panel.lock')
-    except (OSError, ValueError):
-        return None
-    if accepted.get('pid') == panel['pid'] and accepted.get('restart_signal') == signal.SIGUSR1:
-        return signal.SIGUSR1
-    return None
+    while True:
+        starting = time.clock_gettime(time.CLOCK_BOOTTIME) - panel['started'] < STARTING_SECONDS
+        try:
+            accepted = read_json(runtime / 'desktop-cards-panel.lock')
+        except (OSError, ValueError):
+            accepted = {}
+        if accepted.get('pid') == panel['pid'] and accepted.get('restart_signal') == signal.SIGUSR1:
+            return signal.SIGUSR1
+        if not starting:
+            return None
+        time.sleep(.05)
 
 
 def count_switch(session, runtime):

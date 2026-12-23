@@ -40,8 +40,9 @@ while True:
 '''
 # The parts of panel_launcher.main() that matter here, with its own host.
 LAUNCHER = '''#!/usr/bin/python3
-import fcntl, os, sys
+import fcntl, os, sys, time
 sys.dont_write_bytecode = True
+time.sleep({slow})
 sys.path.insert(0, {companion!r})
 import panel_launcher as launcher
 fd = os.open(os.environ['XDG_RUNTIME_DIR'] + '/desktop-cards-panel.lock', os.O_CREAT | os.O_RDWR, 0o600)
@@ -95,9 +96,9 @@ class LiveSwitchTests(unittest.TestCase):
         self.display.bind(str(self.runtime / 'wayland-test'))
         self.display.listen()
 
-    def select(self, accepts=True):
+    def select(self, accepts=True, slow=0):
         selector = self.local / 'cosmic-panel'
-        selector.write_text(LAUNCHER.format(companion=str(REPO / 'companion'), accepts=accepts,
+        selector.write_text(LAUNCHER.format(companion=str(REPO / 'companion'), accepts=accepts, slow=slow,
                                             host=str(self.root / 'cosmic-panel-islands'), stock=str(self.bin / 'cosmic-panel')))
         selector.chmod(0o755)
 
@@ -161,6 +162,15 @@ class LiveSwitchTests(unittest.TestCase):
             dict(version=1, pid=panel['pid'] + 1, restart_signal=int(signal.SIGUSR1))))
         self.assertEqual(cli.switch_now(self.home, panel_launcher, enable=False), 'panel_predates_switching')
         self.assertEqual(self.islands(), host)
+
+    def test_a_launcher_that_is_still_starting_is_waited_for(self):
+        self.select(slow=1)
+        panel = self.start()
+        self.assertFalse((self.runtime / 'desktop-cards-panel.lock').exists())
+        (self.local / 'cosmic-panel').unlink()
+        with mock.patch.object(cli, 'islands_running', lambda _: True):
+            self.assertIsNone(cli.switch_now(self.home, panel_launcher, enable=False))
+        self.assertNotEqual(cli.session_panel(panel_launcher), panel)
 
     def test_a_session_that_would_start_another_panel_waits_for_sign_in(self):
         self.env['PATH'] = f'{self.bin}:/usr/bin:/bin'

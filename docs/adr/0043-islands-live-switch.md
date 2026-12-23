@@ -32,7 +32,8 @@ when they can prove it is safe, and otherwise at the next sign-in as before.
 - **Who understands SIGUSR1.** The launcher writes its process ID and the
   signal number to the panel lock file it holds. A launcher from an earlier
   release leaves the file empty and would die from the signal while its host
-  kept running, so it is never sent one. That session switches at sign-in.
+  kept running, so it is never sent one. That session switches at sign-in. A
+  launcher that started less than five seconds ago gets that long to write.
 - **When staging defers.** Staging still defers to the next sign-in. Only a
   switch that passed the checks clears the deferral, in its own journaled
   record. An interrupted switch leaves a valid "next sign-in" state.
