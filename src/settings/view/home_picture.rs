@@ -504,6 +504,7 @@ impl Settings {
             preview = preview.push(self.home_compare(look.id));
         }
         let mut parts = vec![header];
+        parts.extend(self.crash_card());
         // Keep an offered or unfinished setup reachable after a reinstall. Routine
         // running status and an absent optional component belong in the island editor.
         let show_setup = match self.panel_host() {

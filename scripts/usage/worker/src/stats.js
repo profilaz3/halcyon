@@ -2,11 +2,11 @@
 // no installation identifier, hash or per-installation row leaves the database.
 // Counts are exact, however small.
 
-import {RETENTION_DAYS, WIDGETS, applyRetention, dayOf, isoDay} from './report.js';
+import {FORMATS, RETENTION_DAYS, WIDGETS, applyRetention, dayOf, isoDay} from './report.js';
 import {detailsSummary} from './details.js';
+import {crashSummary} from './crash.js';
 import {REPO, installerSnapshot, metadata} from './downloads.js';
 
-export const FORMATS = ['deb', 'rpm', 'source', 'unknown'];
 export const SEGMENT_NAMES = {
   all: 'All installations', deb: 'DEB package', rpm: 'RPM package',
   source: 'Built from source', unknown: 'Not reported',
@@ -200,7 +200,8 @@ export async function maintain(db, now, {fetchImpl = fetch, since = DIRECT_SINCE
   // Choices of installations last seen on an older version stay out too;
   // one that turned sharing off before ever reporting has no version and counts.
   const direct = statuses.filter(s => s.version === null || isDirect(s.version, since));
-  const summary = buildSummary({rows, daily, releases, statuses: direct, now, since, feed});
+  const crashes = (await crashSummary(db, today - 27, today)).map(c => ({...c, last: isoDay(c.last)}));
+  const summary = {...buildSummary({rows, daily, releases, statuses: direct, now, since, feed}), crashes};
   await setMeta(db, 'summary', JSON.stringify(summary)).run();
   return summary;
 }

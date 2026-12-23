@@ -117,6 +117,26 @@ pub enum Message {
     ReportProblem,
     /// Opens one of the project's own help pages in the browser.
     Guide(&'static str),
+    Crash(Option<Box<crate::crash::Report>>),
+    CrashDetails(bool),
+    SendCrash,
+    CrashSent(Result<(), String>),
+    DismissCrash,
+}
+/// The report offered after a crash. Nothing is sent before Send report.
+#[derive(Debug, Default)]
+pub struct CrashCard {
+    pub report: Option<crate::crash::Report>,
+    pub details: bool,
+    pub stage: CrashStage,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CrashStage {
+    #[default]
+    Offered,
+    Sending,
+    Failed,
+    Sent,
 }
 /// The Help page links: label, an address the project already publishes,
 /// and whether it needs a GitHub account. Both guides are sections of the
@@ -191,6 +211,7 @@ pub struct Support {
     pub expanded: Option<String>,
     pub report: Option<String>,
     pub notice: Option<&'static str>,
+    pub crash: CrashCard,
     generation: u64,
 }
 /// The page a recorded change was made on; `Changes` when it has no
@@ -573,7 +594,10 @@ impl Settings {
         // list in place so nothing flickers after every save.
         self.support.loading = self.support.observed.is_none();
         let store = self.desktop.store().cloned();
-        cosmic::task::future(async move {
+        let crash = cosmic::task::future(async {
+            AppMessage::Support(Message::Crash(crate::crash::pending().await.map(Box::new)))
+        });
+        let local = cosmic::task::future(async move {
             let worker = tokio::task::spawn_blocking(move || {
                 let Some(store) = store.or_else(|| crate::desktop::DesktopStore::from_env().ok())
                 else {
@@ -609,7 +633,8 @@ impl Settings {
                     ..Default::default()
                 });
             AppMessage::Support(Message::Loaded(token, local))
-        })
+        });
+        Task::batch([crash, local])
     }
     pub(super) fn update_support(&mut self, message: Message) -> Task<AppMessage> {
         match message {
@@ -733,6 +758,36 @@ impl Settings {
                     cosmic::iced::clipboard::write(report),
                     super::run_command("/usr/bin/xdg-open".into(), vec![url], "Issue page opened"),
                 ]);
+            }
+            // A report being sent, or just sent, keeps its card.
+            Message::Crash(report) if matches!(self.support.crash.stage, CrashStage::Offered | CrashStage::Failed) => {
+                self.support.crash.report = report.map(|report| *report);
+            }
+            Message::CrashDetails(open) => self.support.crash.details = open,
+            Message::SendCrash if self.support.crash.stage != CrashStage::Sending => {
+                if let Some(report) = self.support.crash.report.clone() {
+                    self.support.crash.stage = CrashStage::Sending;
+                    return cosmic::task::future(async move {
+                        let sent = crate::usage::send_crash(&report).await;
+                        if sent.is_ok() {
+                            crate::crash::answer(&report);
+                        }
+                        AppMessage::Support(Message::CrashSent(sent))
+                    });
+                }
+            }
+            Message::CrashSent(result) => {
+                self.support.crash.details = false;
+                self.support.crash.stage = match result {
+                    Ok(()) => CrashStage::Sent,
+                    Err(_) => CrashStage::Failed,
+                };
+            }
+            Message::DismissCrash => {
+                let card = std::mem::take(&mut self.support.crash);
+                if card.stage != CrashStage::Sent && let Some(report) = &card.report {
+                    crate::crash::answer(report);
+                }
             }
             Message::Guide(url) => {
                 return super::run_command(

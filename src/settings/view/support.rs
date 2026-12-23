@@ -1,5 +1,5 @@
 use super::*;
-use crate::settings::support::{GUIDES, Health, Message as Edit, NEEDS_ACCOUNT};
+use crate::settings::support::{CrashStage, GUIDES, Health, Message as Edit, NEEDS_ACCOUNT};
 
 fn action<'a>(title: &'static str, message: Edit) -> Element<'a, Message> {
     button::text(title)
@@ -16,6 +16,81 @@ fn with_account_note<'a>(link: Element<'a, Message>) -> Element<'a, Message> {
 }
 
 impl Settings {
+    /// Offered once after a crash, on Home and Help, until it's answered.
+    pub(super) fn crash_card(&self) -> Option<Element<'_, Message>> {
+        let card = &self.support.crash;
+        let report = card.report.as_ref()?;
+        let button_id = |id| cosmic::widget::Id::new(id);
+        let (title, text) = match card.stage {
+            CrashStage::Sent => ("Report sent", "Thank you. It helps us fix this crash."),
+            CrashStage::Failed => (
+                report.part.stopped(),
+                "Couldn’t send the report. Check your connection and try again.",
+            ),
+            CrashStage::Offered | CrashStage::Sending => (
+                report.part.stopped(),
+                "Send an anonymous report so we can fix it.",
+            ),
+        };
+        let buttons = if card.stage == CrashStage::Sent {
+            vec![
+                button::standard("Close")
+                    .id(button_id("crash-dismiss"))
+                    .on_press(Message::Support(Edit::DismissCrash))
+                    .into(),
+            ]
+        } else {
+            let sending = card.stage == CrashStage::Sending;
+            vec![
+                button::suggested(if sending { "Sending…" } else { "Send report" })
+                    .id(button_id("crash-send"))
+                    .on_press_maybe((!sending).then_some(Message::Support(Edit::SendCrash)))
+                    .into(),
+                button::text(if card.details {
+                    "Hide details"
+                } else {
+                    "What’s in it?"
+                })
+                .id(button_id("crash-details"))
+                .on_press(Message::Support(Edit::CrashDetails(!card.details)))
+                .into(),
+                button::text("Don’t send")
+                    .id(button_id("crash-dismiss"))
+                    .on_press_maybe((!sending).then_some(Message::Support(Edit::DismissCrash)))
+                    .into(),
+            ]
+        };
+        let mut lines = vec![
+            label(title, 15., FG),
+            label(text, 13., MUTED),
+            row::with_children(buttons)
+                .spacing(8)
+                .align_y(Alignment::Center)
+                .wrap()
+                .into(),
+        ];
+        if card.details {
+            lines.extend(report.lines().into_iter().map(|(name, value)| {
+                row::with_children(vec![
+                    container(label(name, 13., MUTED)).width(150).into(),
+                    container(label(value, 13., FG)).width(Length::Fill).into(),
+                ])
+                .spacing(8)
+                .into()
+            }));
+            lines.push(label(
+                "Nothing else is sent: no error message, name, file or ID.",
+                12.,
+                MUTED,
+            ));
+        }
+        Some(
+            container(pages::section(lines))
+                .id(button_id("crash-card"))
+                .into(),
+        )
+    }
+
     pub(super) fn help_page(&self) -> Element<'_, Message> {
         if let Some(report) = &self.support.report {
             return column::with_children(vec![
@@ -46,7 +121,8 @@ impl Settings {
             .into();
         }
         let snapshot = self.help_snapshot();
-        let mut items = vec![group(
+        let mut items: Vec<Element<'_, Message>> = self.crash_card().into_iter().collect();
+        items.push(group(
             None,
             vec![group_row_state(
                 "Report a problem",
@@ -56,7 +132,7 @@ impl Settings {
                     .on_press(Message::Support(Edit::Preview(true)))
                     .into(),
             )],
-        )];
+        ));
         items.push(
             row::with_children(
                 GUIDES
