@@ -100,7 +100,7 @@ fn tab_to(app: &Settings, native: &mut Native, title: &str) -> Rectangle {
         let text = native.text_bounds(app.settings_view(), title);
         let same_row = focus.y < text.y + text.height && text.y < focus.y + focus.height + 24.;
         // The control sits at the row's end, past the title and its "?".
-        if same_row && focus.x > native.size.width / 2. {
+        if same_row && focus.x > text.x + text.width + 40. {
             return focus;
         }
     }
@@ -570,8 +570,8 @@ fn ax10_one_escape_leaves_focused_search_on_both_rails() {
 }
 
 #[test]
-fn compact_submenu_has_one_search_field_through_focus_results_and_resize() {
-    if child("compact_submenu_has_one_search_field_through_focus_results_and_resize") {
+fn there_is_one_search_field_through_focus_results_and_resize() {
+    if child("there_is_one_search_field_through_focus_results_and_resize") {
         return;
     }
     use crate::settings::tests::{native_send, settle_settings};
@@ -579,14 +579,8 @@ fn compact_submenu_has_one_search_field_through_focus_results_and_resize() {
     settle_settings(&mut app, initial);
     let mut native = Native::new(SIZE);
     native_send(&mut app, &mut native, Message::Resized(SIZE));
-    native_send(
-        &mut app,
-        &mut native,
-        Message::ExpandSidebarMenu(Page::Overview),
-    );
-    assert_eq!(app.sidebar_menu, Some(Page::Overview));
-    let field = native.bounds(app.settings_view(), "settings-search");
     native_send(&mut app, &mut native, Message::FocusSearch);
+    let field = native.bounds(app.settings_view(), "settings-search");
     assert!(native.duplicate_ids(app.settings_view()).is_empty());
     assert!(
         native
@@ -608,15 +602,15 @@ fn compact_submenu_has_one_search_field_through_focus_results_and_resize() {
                 .focused(app.settings_view())
                 .is_some_and(|focus| focus.intersects(&field))
         );
-        assert!(
+        // The rail has no field of its own, so results bring one along.
+        assert_eq!(
             native
                 .try_bounds(app.settings_view(), "close-settings-search")
-                .is_none()
+                .is_some(),
+            app.rail()
         );
-        native.text_bounds(app.settings_view(), "Set up your desktop");
+        native.text_bounds(app.settings_view(), "Guided setup");
     }
-    native_send(&mut app, &mut native, Message::CloseSidebarMenu);
-    native.bounds(app.settings_view(), "close-settings-search");
     assert!(native.duplicate_ids(app.settings_view()).is_empty());
     native_send(&mut app, &mut native, Message::SearchFirst);
     assert_eq!(app.page, Page::Overview);
@@ -793,11 +787,7 @@ fn ax07_at_150_percent_the_selected_page_stays_in_view_in_the_sidebar() {
         (Page::Overview, "looks"),
     ] {
         native_send(&mut app, &mut native, Message::Page(page));
-        let id = if page.sidebar() == Page::PINNED {
-            "nav-changes".to_owned()
-        } else {
-            format!("nav-{}", page.menu().key())
-        };
+        let id = format!("nav-{}", page.menu().key());
         let entry = native.bounds(app.settings_view(), &id);
         assert!(
             entry.y >= 0. && entry.y + entry.height <= height,
@@ -871,7 +861,7 @@ fn home_tiles_take_tab_space_and_enter() {
     let mut native = Native::new(SIZE);
     let nodes = native.a11y(app.settings_view());
     assert!(nodes.iter().any(|(role, name, _)| *role == Role::Button
-        && name.as_deref() == Some("Browse all looks")));
+        && name.as_deref() == Some("All looks")));
     let reached = (0..120).any(|_| {
         tab(&mut native, || app.settings_view());
         let tile = native.bounds(app.settings_view(), "home-looks");
@@ -964,7 +954,7 @@ fn desktop_content_switches_are_named_and_undoable_from_settings() {
         }
         assert!(read(), "{key} must survive reload");
         if widget == Widget::Devices {
-            let text = native.all_text(app.settings_view());
+            let text = native.pictured_text(app.settings_view());
             assert!(!text.iter().any(|line| line.contains("Pixel 8")));
         }
         send_settings(&mut app, Message::UndoDesktop);

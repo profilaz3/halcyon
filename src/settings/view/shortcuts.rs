@@ -130,15 +130,32 @@ impl Settings {
             && rows.iter().all(|row| row.builtin())
     }
 
+    /// On an empty list the primary action belongs with its explanation.
+    /// Add stays beside the title on every other tab, including search results.
+    pub(super) fn shortcuts_title(&self) -> Element<'_, Message> {
+        let editor = &self.shortcuts;
+        let mut actions = vec![store_pill(editor.store(), self.settings_accent())];
+        if let Some(draft) = editor.draft().filter(|_| editor.unavailable().is_none())
+            && !self.show_first_shortcut(&draft.rows())
+            && editor.form.is_none()
+        {
+            actions.push(
+                title_action("Add shortcut", "shortcuts-add")
+                    .on_press_maybe(
+                        (!editor.busy() && draft.custom_problem().is_none())
+                            .then_some(edit(Edit::Add)),
+                    )
+                    .into(),
+            );
+        }
+        self.title_row(Page::DesktopShortcuts.title(), actions)
+    }
+
     pub(super) fn shortcuts_page(&self) -> Element<'_, Message> {
         let accent = self.settings_accent();
         let editor = &self.shortcuts;
         let mut items: Vec<Element<'_, Message>> = Vec::new();
         if let Some(error) = editor.unavailable() {
-            items.push(split(
-                heading("Keyboard shortcuts", ""),
-                store_pill(editor.store(), accent),
-            ));
             items.push(banner(
                 format!("Shortcuts are unavailable. {error}"),
                 ERROR,
@@ -147,27 +164,10 @@ impl Settings {
             return column::with_children(items).spacing(14).into();
         }
         let Some(draft) = editor.draft() else {
-            items.push(split(
-                heading("Keyboard shortcuts", ""),
-                store_pill(editor.store(), accent),
-            ));
             items.push(label("Reading shortcuts…", 12., MUTED));
             return column::with_children(items).spacing(14).into();
         };
         let rows = draft.rows();
-        // On an empty list the primary action belongs with its explanation.
-        // Keep Add in the header on every other tab, including search results.
-        let mut tools = row::with_children(vec![store_pill(editor.store(), accent)])
-            .spacing(10).align_y(Alignment::Center);
-        if !self.show_first_shortcut(&rows) && editor.form.is_none() {
-            tools = tools.push(
-                button::standard("Add shortcut")
-                    .leading_icon(icon::from_name("list-add-symbolic").size(14))
-                    .on_press_maybe((!editor.busy() && draft.custom_problem().is_none())
-                        .then_some(edit(Edit::Add))),
-            );
-        }
-        items.push(split(heading("Keyboard shortcuts", ""), tools.into()));
         if let Some(banner) = recovery_banner(
             editor.recovery(),
             editor.writable(),

@@ -1,6 +1,7 @@
 //! Use the active COSMIC palette on every route. A slight reflected accent
 //! groups controls without a backdrop capture, shader or animation in Settings.
 use super::*;
+use crate::settings::window_style;
 use cosmic::iced::{Gradient, Radians, gradient, widget::container::Style};
 use std::sync::OnceLock;
 
@@ -26,7 +27,7 @@ fn wash(base: Color, tint: Color, strength: f32, angle: f32) -> Background {
 pub(super) fn list<'a>() -> cosmic::theme::Container<'a> {
     cosmic::theme::Container::custom(|theme| {
         let component = &theme.current_container().component;
-        let base = component.base.into();
+        let base = window_style::card(theme);
         let on = component.on.into();
         let high = theme.theme_type.is_high_contrast();
         Style {
@@ -60,7 +61,10 @@ pub(super) fn sidebar<'a>() -> cosmic::theme::Container<'a> {
         Style {
             icon_color: Some(primary.on.into()),
             text_color: Some(primary.on.into()),
-            background: Some(if theme.theme_type.is_high_contrast() {
+            background: Some(if window_style::is_softer(theme) {
+                // Softer has no box around the menu.
+                Background::Color(Color::TRANSPARENT)
+            } else if theme.theme_type.is_high_contrast() {
                 Background::Color(base)
             } else {
                 wash(base, theme.cosmic().accent.base.into(), 0.075, 0.78)
@@ -79,6 +83,9 @@ pub(super) fn selected(theme: &cosmic::Theme) -> Background {
     let accent = theme.cosmic().accent.base.into();
     if theme.theme_type.is_high_contrast() {
         Background::Color(base)
+    } else if window_style::is_softer(theme) {
+        let ground = theme.cosmic().background(theme.transparent).base.into();
+        Background::Color(mix(ground, accent, 0.24))
     } else {
         wash(mix(base, accent, 0.12), accent, 0.13, 0.78)
     }
@@ -153,7 +160,7 @@ pub(super) fn sidebar_title() -> Element<'static, Message> {
     container(
         row::with_children(vec![
             brand_mark(34.),
-            text::title3("Settings").size(21).into(),
+            text::title3("Halcyon").size(21).into(),
         ])
         .spacing(9)
         .align_y(Alignment::Center),

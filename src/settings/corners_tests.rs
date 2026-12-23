@@ -368,17 +368,17 @@ fn corners_pages_and_searches_render_at_both_sizes() {
     };
     assert_eq!(
         first("dark"),
-        ("Mode", "Appearance › Themes".into())
+        ("Mode", "Looks › Themes".into())
     );
     assert_eq!(
         first("corners"),
-        ("Corners", "Appearance › Themes".into())
+        ("Corners", "Looks › Themes".into())
     );
     assert_eq!(
         first("spacing"),
         (
             "Spacing",
-            "Desktop › Dock › Corners, spacing and timing".into()
+            "Dock and panel › Dock › Corners, spacing and timing".into()
         )
     );
 }

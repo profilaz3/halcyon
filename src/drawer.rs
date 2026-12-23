@@ -218,7 +218,7 @@ impl Widget {
             Self::Clipboard => "edit-paste-symbolic",
             Self::Countdown => "alarm-symbolic",
             Self::Habits => "emblem-ok-symbolic",
-            Self::Briefing => "view-calendar-day-symbolic",
+            Self::Briefing => "x-office-document-symbolic",
             Self::QuickLaunch => "view-app-grid-symbolic",
             Self::Scratchpad => "edit-paste-symbolic",
         }

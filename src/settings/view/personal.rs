@@ -51,22 +51,7 @@ impl Settings {
     pub(super) fn personal_page(&self, widget: Widget) -> Element<'_, Message> {
         let (name, key, value) =
             crate::widgets::display_option(&self.config, widget).expect("personal widget page");
-        let editing = matches!(
-            widget,
-            Widget::Countdown | Widget::QuickLaunch | Widget::Habits
-        );
-        let mut size = self.tool_preview_size(widget);
-        if editing {
-            size[0] = size[0].min((self.content_width() - 32.).max(180.));
-            if self.window.height < 560. && self.content_width() < 698. {
-                size[1] = size[1].min(if widget == Widget::QuickLaunch {
-                    177.
-                } else {
-                    144.
-                });
-            }
-        }
-        let (preview, note) = self.personal_preview(widget, size);
+        let (card, note) = self.personal_preview(widget);
         let note = container(label(note, CAPTION, MUTED))
             .id("personal-sample")
             .width(Length::Fill)
@@ -138,30 +123,7 @@ impl Settings {
             option(widget, key, value),
         ));
         sections.push(self.search_target("widget-display-options", group(None, rows)));
-        if editing
-            && !self.canvas_visible()
-            && let Some(card) = preview
-        {
-            let stage = container(self.widget_stage(
-                widget,
-                container(card).width(size[0]).into(),
-                Some(size[0]),
-            ))
-            .id("desktop-scene")
-            .width(Length::Fill);
-            let body = adaptive::page(
-                column::with_children(vec![stage.into(), note])
-                    .spacing(6)
-                    .into(),
-                column::with_children(sections).spacing(12).into(),
-                [size[0] + 28., 320.],
-                adaptive::Pattern::Scene,
-            );
-            self.widget_template(widget, widget.title(), None, vec![body])
-        } else {
-            sections.insert(0, note);
-            self.widget_template(widget, widget.title(), preview, sections)
-        }
+        self.widget_template(widget, card, Some(note), sections)
     }
 
     /// Only show the fields the user is editing here. The library, Home,
@@ -169,20 +131,24 @@ impl Settings {
     fn personal_preview(
         &self,
         widget: Widget,
-        size: [f32; 2],
-    ) -> (Option<Element<'static, Message>>, &'static str) {
+    ) -> (Element<'static, Message>, &'static str) {
         use crate::settings::tools::personal::launch::Input;
         use crate::widgets::runtime::{Action, State};
         let editor = &self.tools.personal;
         let _card = crate::widget_style::for_card(widget);
         let mut state = State::default();
         let mut config = self.config.clone();
+        let size = self.real_size(widget);
+        let example = |config: &Config| {
+            let card = sample::example_tool(widget, config, size).expect("a personal widget");
+            self.scaled_card(card, size)
+        };
         config.material_motion &= self.system_animations && config.settings_animations;
         let note = match widget {
             Widget::Countdown => {
                 let Some(event) = editor.preview_event(&config) else {
                     return (
-                        sample::example_tool(widget, &config, size),
+                        example(&config),
                         "Sample · Enter an event and date to preview it",
                     );
                 };
@@ -235,10 +201,13 @@ impl Settings {
                 }
                 "Preview · Checkmarks are hidden"
             }
-            _ => return (sample::example_tool(widget, &config, size), "Sample"),
+            _ => return (example(&config), "Sample"),
         };
+        // Shortcuts are picked and dragged in the picture itself.
+        let live = widget == Widget::QuickLaunch;
+        let drawn = if live { self.live_size(widget) } else { size };
         let card =
-            crate::tools::cards::personal::view(widget, &config, size, &state).map(move |action| {
+            crate::tools::cards::personal::view(widget, &config, drawn, &state).map(move |action| {
                 match action {
                     Action::MoveShortcut(from, to) => edit(Edit::Launcher(Input::Drop(from, to))),
                     Action::Launch(item) => edit(Edit::Launcher(Input::Select(item))),
@@ -249,7 +218,8 @@ impl Settings {
                     _ => Message::Preview,
                 }
             });
-        (Some(card), note)
+        let card = if live { card } else { self.scaled_card(card, size) };
+        (card, note)
     }
 
     fn editor_problem(&self, w: Widget) -> Option<Element<'static, Message>> {

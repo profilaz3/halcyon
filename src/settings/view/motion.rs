@@ -40,7 +40,6 @@ impl Settings {
             "accessibility-dock".into(),
         ));
         column::with_children(vec![
-            heading("Accessibility", "Calmer motion and easier reading."),
             group(Some("Motion"), motion),
             group(
                 Some("Reading"),

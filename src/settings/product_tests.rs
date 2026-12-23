@@ -815,7 +815,7 @@ fn pending_changes_offer_one_decision_per_row() {
     native.text_bounds(app.settings_view(), "Nothing waiting");
 }
 
-/// FIRST-05: Halcyon › Running and startup has one way out. It asks
+/// FIRST-05: Settings › Stop using Halcyon has one way out. It asks
 /// first, puts back the desktop from before Halcyon when there is one,
 /// stops the widgets (never from a preview), and ends with the command
 /// that removes the package. Search finds it by the words people use.
@@ -852,7 +852,7 @@ fn stop_using_halcyon_puts_the_desktop_back_and_shows_the_removal_command() {
     send_settings(&mut app, Message::Resized(size));
     send_settings(
         &mut app,
-        Message::AppSettingsPage(AppSettingsPage::Operation),
+        Message::AppSettingsPage(AppSettingsPage::Leave),
     );
     let mut native = crate::native_test::Native::new(size);
     native_click(&mut app, &mut native, "stop-using-open");

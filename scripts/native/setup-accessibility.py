@@ -176,37 +176,49 @@ def check_setup(binary, sway, resolution):
         time.sleep(5.5)
         click(treeline)
         wait("Treeline selected", lambda: saved().get("look") == "treeline")
-        for step in ("bars", "widgets"):
-            click(get("Next"))
+        for action, step in (("Choose widgets", "widgets"),
+                             ("Dock and panel", "bars"),
+                             ("Back to widgets", "widgets")):
+            click(get(action))
             wait(step, lambda: saved().get("step") == step)
-        habits = get("Habits", Atspi.Role.TOGGLE_BUTTON)
+        initial = saved()["widgets"]
+        focus(get("Use the Focus widget set"))
+        click(get("Use the Focus widget set"))
+        wait("Focus set", lambda: "focus" in saved()["widgets"]["selected"])
+        get("Reset to starting widgets")
+        get("Clear all widgets")
+        click(get("Undo widget change"))
+        wait("Restored selection", lambda: saved()["widgets"] == initial)
+        habits = get("Add Habits")
         focus(habits)
 
         def revealed():
             pos = habits.get_extents(Atspi.CoordType.WINDOW)
-            return 0 < pos.y < get("Next").get_extents(Atspi.CoordType.WINDOW).y - pos.height
+            footer = get("Review setup").get_extents(Atspi.CoordType.WINDOW)
+            return 0 < pos.y and pos.y + pos.height < footer.y
 
-        wait("Last widget scrolled above footer", revealed)
+        wait("Focused widget scrolled above footer", revealed)
         click(habits)
         wait("Habits selected", lambda: "habits" in saved()["widgets"]["selected"])
+        get("Remove Habits")
         if resolution == "1024x700":
             # Six cards exceed the compact desktop. Check the actual
             # disabled action and its remedy before making more room.
             def crowded():
-                button = get("Next")
+                button = get("Review setup")
                 return ("needs more room" in (button.get_description() or "")
                         and (button.get_action_iface() is None or button.get_n_actions() == 0))
 
-            wait("Placement warning and disabled Next", crowded)
-            click(get("Combine into a Daily overview card", Atspi.Role.TOGGLE_BUTTON))
+            wait("Placement warning and disabled Review", crowded)
+            click(get("Combine clock, weather and calendar", Atspi.Role.TOGGLE_BUTTON))
             wait("Daily overview", lambda: saved()["widgets"]["grouped"])
 
             def available():
-                button = get("Next")
+                button = get("Review setup")
                 return button.get_action_iface() is not None and button.get_n_actions() == 1
 
-            wait("Next enabled again", available)
-        click(get("Next"))
+            wait("Review enabled again", available)
+        click(get("Review setup"))
         wait("Review", lambda: saved().get("step") == "ready")
         get("Change Widgets")
         sharing = get("Help improve Halcyon", Atspi.Role.TOGGLE_BUTTON)

@@ -10,12 +10,7 @@ impl Settings {
             button::text("Back to look")
                 .on_press_maybe(available.then_some(message(PackageEdit::Close)))
                 .into(),
-            column::with_children(vec![
-                label("Export look package", 24., FG),
-                label(&draft.profile.name, 14., MUTED),
-            ])
-            .spacing(4)
-            .into(),
+            label(&draft.profile.name, 14., MUTED),
             label("Recipients review the look before applying.", 14., MUTED),
         ];
         if draft.has_picture() {

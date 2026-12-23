@@ -33,6 +33,8 @@ pub use eds::{
 pub const MAX_CALENDARS: usize = 8;
 pub use google::CalendarChoice;
 pub use store::cached as store_cached;
+#[cfg(test)]
+pub use store::cache_path as store_cache_path;
 pub use store::{
     account_path, client_path, import_client, load_client, load_connection, refresh_metadata,
     save_selections,

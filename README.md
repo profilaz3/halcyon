@@ -11,7 +11,7 @@
 
 <!-- Stable product overview. See .github/README-MAINTENANCE.md. -->
 
-Start with the [violet wing desktop](docs/screenshots/README.md#one-theme-two-panels) from the banner. On first launch, choose **Browse themes** and select **Halcyon**. Preview the whole layout or keep the widgets and bars you already use.
+Start with the [violet wing desktop](docs/screenshots/README.md#one-theme-two-panels) from the banner. On first launch, choose **Browse themes** and select **Halcyon**. Choose **Use full theme** or keep your layout, then [pick widgets](docs/ONBOARDING-WIDGETS.md) and review the desktop.
 
 ## 1. Desktop appearance
 
@@ -24,9 +24,9 @@ Start with the [violet wing desktop](docs/screenshots/README.md#one-theme-two-pa
 
 *Sunwake, Treeline, B Side and Folio.* Open a theme preview to see a real COSMIC desktop.
 
-Choose **Match cover** for the pictured widgets, dock and panel. **Keep my layout** changes the finish while leaving everything in place. Compare with your desktop before applying, then use **Undo** if you change your mind.
+In **Looks**, choose **Match cover** for the pictured widgets, dock and panel. **Keep my layout** changes the finish while leaving everything in place. Compare with your desktop before applying, then use **Undo** if you change your mind.
 
-Open **Appearance → Edit theme → Compare styles** to preview all 27 widget styles with **My wallpaper**, choose a suggested pairing, or pick one picture to use across styles. Try Orbit for a watch dial and monitor gauges, Signal for an LED display, or Air for open lettering over the picture.
+Open **Looks → Appearance → Edit theme → Compare styles** to preview all 27 widget styles with **My wallpaper**, choose a suggested pairing, or pick one picture to use across styles. Try Orbit for a watch dial and monitor gauges, Signal for an LED display, or Air for open lettering over the picture.
 
 Choose **Wallpaper** under **Accent** to follow picture changes. **Tint** adjusts how much color shows through on widgets. If you have customized your cards, **Keep mine** retains their background, opacity, corners and outline. **Style defaults** uses the design's own settings. Apply once to save these choices together. **Undo** restores the previous look.
 
@@ -138,7 +138,7 @@ Press **Ctrl+Shift+S** in Halcyon Settings to hide private Halcyon content befor
 
 ### Restore your desktop
 
-Halcyon saves your desktop before its first change. **App settings → Running and startup → Stop using Halcyon** restores those settings and stops the widgets, including at sign-in. Do this before uninstalling if you want the original colors, wallpaper and panel back.
+Halcyon saves your desktop before its first change. **Settings → Stop using Halcyon** restores those settings and stops the widgets, including at sign-in. Do this before uninstalling if you want the original colors, wallpaper and panel back.
 
 <details>
 <summary>Terminal recovery and removal</summary>
@@ -158,7 +158,7 @@ sudo dnf remove cosmic-ext-halcyon   # Fedora
 | --- | --- |
 | `halcyon` | Show the desktop widgets. Only one copy runs at a time. |
 | `halcyon --settings [PAGE]` | Open Settings. Try `briefing`, `quick_launch` or `scratchpad`. |
-| `halcyon --toggle TARGET` | Show or hide a widget, the edge menu (`drawer`) or Peek. |
+| `halcyon --toggle TARGET` | Show or hide a widget, the edge menu (`drawer`), Peek or the Look switcher (`looks`). |
 | `halcyon-ctl start` or `halcyon-ctl stop` | Show or hide the widgets now and at sign-in. |
 | `halcyon-ctl focus toggle` | Start or pause the Focus timer. |
 | `halcyon-ctl screen-sharing status` | Check whether private Halcyon content is hidden. |

@@ -139,12 +139,7 @@ impl Settings {
             .display
             .as_ref()
             .and_then(|d| d.output.as_ref());
-        let overview = self.page == Page::Overview && !self.canvas_visible();
-        let map_height = if overview && self.window.width < 1000. {
-            64.
-        } else {
-            86.
-        };
+        let map_height = 86.;
         let current = selected.and_then(|selected| {
             outputs.iter().enumerate().find_map(|(i, (output, key))| {
                 (key.as_ref() == Some(selected)).then(|| {
@@ -221,30 +216,19 @@ impl Settings {
                     .into()
             }
         });
-        let mut header = row::with_children(vec![
-            text::heading(if overview {
-                "Preview display"
-            } else {
-                "Displays"
-            })
-            .into(),
+        let header = row::with_children(vec![
+            text::heading("Displays").into(),
             cosmic::widget::space().width(Length::Fill).into(),
-            button::text("Identify")
-                .id(cosmic::widget::Id::new("monitor-identify"))
-                .on_press_maybe(
-                    self.identified_displays
-                        .is_empty()
-                        .then_some(Message::IdentifyDisplays),
-                )
+            self.identify_button(),
+            button::text("Panel")
+                .on_press(Message::Page(Page::DesktopPanel))
+                .into(),
+            button::text("Dock")
+                .on_press(Message::Page(Page::DesktopDock))
                 .into(),
         ])
         .spacing(8)
         .align_y(cosmic::iced::Alignment::Center);
-        if !overview {
-            header = header
-                .push(button::text("Panel").on_press(Message::Page(Page::DesktopPanel)))
-                .push(button::text("Dock").on_press(Message::Page(Page::DesktopDock)));
-        }
         let mut rows = vec![header.into(), map.into()];
         if let Some(current) = current {
             rows.push(
@@ -260,6 +244,30 @@ impl Settings {
             );
         }
         column::with_children(rows).spacing(5).into()
+    }
+
+    fn identify_button(&self) -> Element<'_, Message> {
+        button::text("Identify")
+            .id(cosmic::widget::Id::new("monitor-identify"))
+            .on_press_maybe(
+                self.identified_displays
+                    .is_empty()
+                    .then_some(Message::IdentifyDisplays),
+            )
+            .into()
+    }
+
+    /// Which display the pictures show and which one a new widget goes to.
+    pub(super) fn widget_displays_row(&self) -> Element<'_, Message> {
+        row::with_children(vec![
+            self.preview_switcher(),
+            self.identify_button(),
+            cosmic::widget::space().width(Length::Fill).into(),
+            self.compact_default_display(),
+        ])
+        .spacing(8)
+        .align_y(cosmic::iced::Alignment::Center)
+        .into()
     }
 
     fn compact_default_display(&self) -> Element<'_, Message> {

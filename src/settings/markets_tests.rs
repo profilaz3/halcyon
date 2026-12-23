@@ -52,9 +52,9 @@ fn markets_widget_settings_preserve_watchlist_and_render_native_charts() {
         );
         assert!(
             native
-                .all_text(app.settings_view())
+                .pictured_text(app.settings_view())
                 .iter()
-                .any(|t| t.contains("Example prices"))
+                .any(|t| t.contains("not today’s prices"))
         );
     }
     let mut native = crate::native_test::Native::new(Size::new(1100., 800.));

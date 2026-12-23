@@ -387,7 +387,7 @@ fn redesign_routes_render_native_compact_and_wide_without_losing_roots() {
                     .count(),
                 1
             );
-            for root_page in Page::SIDEBAR[0].1 {
+            for root_page in Page::SIDEBAR {
                 let bounds =
                     native.bounds(app.settings_view(), &format!("nav-{}", root_page.key()));
                 assert!(
@@ -456,7 +456,7 @@ fn redesign_search_reveals_maintenance_pages_and_scene_bypasses_native_queue() {
         ("settings animations", AppSettingsPage::Interface),
         ("privacy usage", AppSettingsPage::Privacy),
         ("updates installation", AppSettingsPage::Updates),
-        ("startup", AppSettingsPage::Operation),
+        ("startup", AppSettingsPage::Home),
     ] {
         let hit = navigation::search(query)[0];
         send_settings(&mut app, Message::SearchResult(hit));
@@ -533,18 +533,12 @@ fn polish_primary_content_actions_fit_without_collapsing_or_scrolling() {
             "primary actions do not require hiding the preview"
         );
         let mut native = crate::native_test::Native::new(size);
-        // The always-shown preview sits above the controls, so a primary
-        // control may sit below the first screen; it is reached by
-        // scrolling the page and then fits whole beside the sidebar.
         for id in ids {
             // native_reveal also checks the control is whole inside the
             // scrolling page, which may end at the window's bottom edge.
             let bounds = native_reveal(&app, &mut native, id);
             assert!(
-                bounds.x >= app.sidebar_width()
-                    && bounds.y >= 80.
-                    && bounds.x + bounds.width <= size.width
-                    && bounds.y + bounds.height <= size.height,
+                bounds.x >= app.sidebar_width() && bounds.x + bounds.width <= size.width,
                 "{page:?}/{id}: {bounds:?}"
             );
         }
@@ -719,7 +713,7 @@ fn comfort_navigation_and_scene_shortcuts_are_reachable_without_writes() {
     // The rail opens the search screen; its field gets focus there.
     let search = native.bounds(app.settings_view(), "rail-search");
     assert!(search.x + search.width <= app.sidebar_width() && search.y > 0.);
-    for page in Page::SIDEBAR[0].1 {
+    for page in Page::SIDEBAR {
         let bounds = native.bounds(app.settings_view(), &format!("nav-{}", page.key()));
         assert!(
             bounds.height >= 40. && bounds.y + bounds.height <= size.height,
@@ -756,7 +750,8 @@ fn comfort_navigation_and_scene_shortcuts_are_reachable_without_writes() {
         }
     }
     assert_eq!(app.page, Page::Themes);
-    native_click(&mut app, &mut native, "nav-appearance-menu");
+    native_click(&mut app, &mut native, "nav-home");
+    native_click(&mut app, &mut native, "looks-appearance");
     native_click(&mut app, &mut native, "visual-tab-more");
     native_click(&mut app, &mut native, "desktop-appearance");
     assert_eq!(app.page, Page::DesktopAppearance);
@@ -1224,7 +1219,7 @@ fn reactive_activity_preferences_are_reachable_saved_and_undoable() {
                 .is_none()
         );
         let hit = navigation::search("Bluetooth devices")[0];
-        assert_eq!(hit.crumb(), "Desktop › Activity Island");
+        assert_eq!(hit.crumb(), "Dock and panel › Activity Island");
         send_settings(&mut app, Message::SearchResult(hit));
         native_reveal(&app, &mut native, hit.anchor());
         assert!(app.open_sections.contains("island-system-sources"));

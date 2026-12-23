@@ -277,17 +277,19 @@ pub(crate) async fn render_depth(input: Vec<u8>, cancel: watch::Receiver<bool>) 
     render_scene(input, cancel).await?.pixels
 }
 
-/// How long a worker may take on the wall clock. Unoptimised test builds
-/// render several times slower, more so while the rest of the suite runs
-/// alongside, so real work gets four times as long there. A stalled test
-/// child keeps its deadline: that is what the timeout tests measure. The
-/// CPU limit in `limits` is unchanged.
+/// Unoptimised test builds render several times slower, more so while the
+/// rest of the suite runs alongside, so real work gets this many times as
+/// long there, on the wall clock and on the processor.
+const SLOWER: u32 = if cfg!(all(test, debug_assertions)) {
+    4
+} else {
+    1
+};
+
+/// How long a worker may take on the wall clock. A stalled test child keeps
+/// its deadline: that is what the timeout tests measure.
 fn wall_clock(deadline: Duration, stalled: bool) -> Duration {
-    if cfg!(all(test, debug_assertions)) && !stalled {
-        deadline * 4
-    } else {
-        deadline
-    }
+    if stalled { deadline } else { deadline * SLOWER }
 }
 /// A child that ran past its deadline is counted as a render timeout in the
 /// usage report (sharing on only); its result is discarded either way.
@@ -571,7 +573,7 @@ pub(crate) fn limits() {
     }
     for (resource, value) in [
         (libc::RLIMIT_AS, 512 * 1024 * 1024),
-        (libc::RLIMIT_CPU, 2),
+        (libc::RLIMIT_CPU, 2 * u64::from(SLOWER)),
         (libc::RLIMIT_CORE, 0),
     ] {
         let limit = libc::rlimit {

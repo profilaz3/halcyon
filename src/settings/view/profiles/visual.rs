@@ -85,11 +85,18 @@ fn select<'a>(title: &'static str, options: Element<'a, Message>) -> Element<'a,
 }
 
 impl Settings {
+    pub(in crate::settings::view) fn appearance_title(&self) -> Element<'_, Message> {
+        if let Some(draft) = &self.profiles.studio {
+            return self.studio_title(draft);
+        }
+        self.title_row(Page::AppearanceMenu.title(), vec![self.look_library_link()])
+    }
+
     pub(in crate::settings::view) fn appearance_editor(&self) -> Element<'_, Message> {
         // Recovery allows navigation but blocks design edits, including
         // the editor's tab switches. Keep the page links directly reachable.
         if self.config.design_problem.is_some() {
-            let mut links = vec![self.visual_heading()];
+            let mut links = Vec::new();
             self.visual_more(&mut links);
             return column::with_children(links).spacing(12).width(Length::Fill).into();
         }
@@ -97,7 +104,7 @@ impl Settings {
         if editor.studio.is_some() {
             return self.studio_page();
         }
-        let mut items = vec![split(self.visual_heading(), self.look_library_link())];
+        let mut items = Vec::new();
         if editor.unavailable().is_some() {
             items.push(unreadable_banner("looks-retry", edit(Edit::Retry)));
         }
@@ -117,14 +124,8 @@ impl Settings {
             .into()
     }
 
-    pub(super) fn visual_heading(&self) -> Element<'static, Message> {
-        text::heading("Appearance").size(20).into()
-    }
-
-    pub(super) fn look_library_link(&self) -> Element<'static, Message> {
-        button::standard("Looks")
-            .leading_icon(icon::from_name("image-x-generic-symbolic").size(16))
-            .id("appearance-looks".into())
+    pub(in crate::settings::view) fn look_library_link(&self) -> Element<'static, Message> {
+        title_action("All looks", "appearance-looks")
             .on_press(Message::Page(Page::DesktopProfiles))
             .into()
     }

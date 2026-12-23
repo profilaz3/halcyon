@@ -1,6 +1,6 @@
 //! Islands and Blend into wallpaper both need the Islands panel. This is the
 //! single place that says whether it is running and, if not, the one next step.
-//! Full diagnostics live in App settings › Updates.
+//! Full diagnostics live in Settings › Updates.
 use super::*;
 use crate::desktop::islands::{CompatibilityStatus, Installation, Provenance};
 use crate::settings::updates::Message as Update;
@@ -170,6 +170,26 @@ impl Settings {
             .into()
     }
 
+    /// The next step on Looks while floating groups are offered or unfinished.
+    /// A running panel, and a missing optional one, belong on its own page.
+    pub(in crate::settings) fn islands_note(&self) -> Option<Element<'_, Message>> {
+        let host = self.panel_host();
+        let shown = match host {
+            Host::Switch => !self.config.islands_offer_dismissed,
+            Host::Switching
+            | Host::SignIn
+            | Host::Restoring
+            | Host::Stopped
+            | Host::Failed(_) => true,
+            Host::Unavailable(_) => matches!(
+                self.desktop.islands.installation,
+                Installation::Installed { enabled: true, .. }
+            ),
+            Host::Running | Host::Checking => false,
+        };
+        shown.then(|| self.host_instructions(host))
+    }
+
     /// Whether the prepared Islands panel can start in this session, as far as
     /// anyone knows before trying.
     fn can_switch_panel(&self) -> bool {
@@ -220,7 +240,7 @@ impl Settings {
         };
         let mark = row::with_children(vec![segment(6), segment(16), segment(6)]).spacing(3);
         let instructions = self.host_instructions(host);
-        if self.inline_bar_title() {
+        if self.short_bar_page() {
             // At 854 × 480 the window decorations take another 48 px.
             // Keep the action alongside the status, above the fold.
             let name = if self.compact_bar_choices() {
@@ -349,6 +369,8 @@ impl Settings {
                         == Some(true)
                 {
                     "Turn it on, then choose Islands under Shape."
+                } else if self.page == Page::Home && self.wizard.is_none() {
+                    "Split the panel into floating groups. Your windows stay open."
                 } else {
                     "Adds floating groups and wallpaper blending. The panel restarts; your windows stay open."
                 };
@@ -464,7 +486,12 @@ impl Settings {
                 if matches!(retry, Panel::Recheck) && self.page != Page::General {
                     buttons.push(help());
                 }
-                banner(reason, WARN, buttons)
+                if self.page == Page::Home && self.wizard.is_none() {
+                    // One row, like every note on Looks.
+                    split(label(reason, 12., WARN), actions(buttons))
+                } else {
+                    banner(reason, WARN, buttons)
+                }
             }
             Host::Unavailable(_) if self.optional_islands_panel() => split(
                 label(

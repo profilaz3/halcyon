@@ -5,17 +5,18 @@ with your wallpaper, bars and layout intact. **Home** shows your current
 arrangement. Select a widget in the picture to open its controls. Use
 **Show windows** to see how a window would fit.
 
-In **Widgets**, search by name or purpose. **On desktop** shows what's
-enabled and **All widgets** includes every widget. Gallery examples use
-sample data. The ten widgets in the table below start disabled.
+**Widgets** shows every widget at once. Click one to see it larger, with
+its switch and settings beside the grid, or use the badge on its picture to
+add or remove it. Pictures use sample data. The ten widgets in the table
+below start disabled.
 
 ## Work across displays
 
 On **Home**, select a number beside **Preview** to inspect that display.
 Switching the preview leaves your widgets in place. Open **Widgets** and
 choose **Identify** to match the numbers to the displays on your desk.
-The library shows each running widget's display number. Open the widget
-to see the full display name.
+Click a running widget to see its display number, and open its settings to
+see the full display name.
 
 If you unplug the display you were previewing, Home shows an available
 display. Reconnect the original display to return to its preview. Each
@@ -129,11 +130,11 @@ reorder. Turning identities off restores the default layout.
 
 ## Match widgets to your wallpaper
 
-Open **Appearance → Themes** and try **Aurora**. In **Color**, select
+Open **Looks → Appearance → Themes** and try **Aurora**. In **Color**, select
 **Match wallpaper** to follow the colors of each new picture. Choose a
 swatch for a fixed accent.
 
-To compare several styles side by side, open **Appearance → More →
+To compare several styles side by side, open **Looks → Appearance → More →
 Quick themes and system colors → Compare styles**. Choose **My wallpaper**.
 Set **Accent** to **Wallpaper** and drag **Tint** to change how much
 color reaches the widgets without changing their opacity.
@@ -256,7 +257,7 @@ chooser to give it keyboard focus.
 
 If Settings is open when Halcyon updates, choose **Restart Settings**
 to return to the current page. **Later** leaves the window open. You
-can restart from **App settings → Updates** when you're ready.
+can restart from **Settings → Updates** when you're ready.
 An untouched landing page can reopen automatically after a 20-second
 notice. Press Tab or move the pointer in Settings to keep working.
 
@@ -267,13 +268,13 @@ window stays open so you can retry once the installation finishes.
 ## Screen sharing mode
 
 After an upgrade, save unfinished edits, close any older Settings windows
-and reopen Settings. If **App settings → Updates → Restart Settings** is
+and reopen Settings. If **Settings → Updates → Restart Settings** is
 available, you can use that button. Older windows may still show private
 content.
 
 Before you start sharing, press **Ctrl+Shift+S** in Halcyon Settings
 or select the shield in the title bar. Check for the sharing indicator.
-To use a key combination from any app, open **App settings → Privacy →
+To use a key combination from any app, open **Settings → Privacy →
 Set global shortcut…**, choose the keys and apply the shortcut. The
 command is `halcyon --toggle screen-sharing`.
 

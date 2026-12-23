@@ -18,8 +18,8 @@ fn action(edit: Edit) -> Message {
 const HANDLE: f32 = 16.;
 
 /// What the stage says under the picture: the pointer and the keys.
-pub(crate) const STAGE_HINT: &str = "Drag the clock to move it or its bottom-right corner to resize. Esc cancels a drag.\n\
-Tab selects the clock. Arrow keys move it. + and − resize it.";
+pub(crate) const STAGE_HINT: &str =
+    "Drag the clock to move it, or its corner to resize it. Keyboard: Tab, then arrow keys, + and −.";
 
 /// The word on the map: a dot and where the clock is, on a dark pill at the
 /// bottom of the stage, over any picture.
@@ -158,12 +158,23 @@ impl Settings {
             .into(),
         )
     }
-    pub(super) fn clock_stage_view(&self) -> Element<'_, Message> {
+    /// Wider than for other widgets: this picture is the whole screen, and
+    /// the clock is moved in it.
+    pub(super) fn clock_side(&self) -> f32 {
+        (self.content_width() * 0.46).clamp(236., 480.).floor()
+    }
+
+    /// The screen with a line about it, and the buttons that only sometimes
+    /// have something to do.
+    pub(super) fn clock_stage_view(
+        &self,
+        side: f32,
+    ) -> (Vec<Element<'_, Message>>, Vec<Element<'_, Message>>) {
         // The stage is the whole output; the clock sits in the area
         // widgets use, where panels leave it.
         let screen = self.clock_stage_screen();
         let whole = screen.whole;
-        let cap = stage::stage_size([self.content_width(), f32::INFINITY], whole);
+        let cap = stage::stage_size([side, self.widget_room().max(96.)], whole);
         let accent = self.settings_accent();
         let picture = cosmic::widget::responsive(move |available| {
             let size = stage::stage_size([available.width, cap[1]], whole);
@@ -393,83 +404,60 @@ impl Settings {
         })
         .height(cap[1]);
         let mut parts = vec![picture.into()];
+        let mut buttons: Vec<Element<'_, Message>> = Vec::new();
         if self.config.widget_visible(Widget::Clock) {
-            let suggested = self.clock_stage_place().and_then(|(position, clock)| {
-                self.clock_stage
-                    .suggested(&stage::frame(position, clock, screen))
-            });
+            let ready = !self.clock_stage.dragging() && !self.busy;
+            let line = |text, color, id| {
+                container(label(text, CAPTION, color))
+                    .id(cosmic::widget::Id::new(id))
+                    .width(Length::Fill)
+                    .into()
+            };
             if self
                 .clock_stage_contrast()
                 .is_some_and(|ratio| ratio < stage::LOW_CONTRAST)
             {
                 use crate::widget_style::resolver::ClockSurface;
-                parts.push(
-                    container(
-                        row::with_children(vec![
-                            container(label(LOW_CONTRAST_WARNING, 14., desktop::WARN))
-                                .width(Length::Fill)
-                                .into(),
-                            button::text("Use a card")
-                                .id(cosmic::widget::Id::new("clock-stage-use-card"))
-                                .on_press_maybe((!self.busy).then(|| {
-                                    self.clock_moment_edit(Message::ClockSurface(Some(
-                                        ClockSurface::Panel,
-                                    )))
-                                }))
-                                .into(),
-                        ])
-                        .spacing(8)
-                        .align_y(Alignment::Center),
-                    )
-                    .id(cosmic::widget::Id::new("clock-stage-contrast"))
-                    .width(cap[0])
-                    .into(),
+                parts.push(line(LOW_CONTRAST_WARNING, desktop::WARN, "clock-stage-contrast"));
+                buttons.push(
+                    button::text("Use a card")
+                        .id(cosmic::widget::Id::new("clock-stage-use-card"))
+                        .on_press_maybe((!self.busy).then(|| {
+                            self.clock_moment_edit(Message::ClockSurface(Some(ClockSurface::Panel)))
+                        }))
+                        .into(),
                 );
+            } else {
+                parts.push(line(STAGE_HINT, MUTED, "clock-stage-hint"));
             }
-            parts.push(
-                container(label(STAGE_HINT, CAPTION, MUTED))
-                    .id(cosmic::widget::Id::new("clock-stage-hint"))
-                    .width(cap[0])
-                    .into(),
-            );
-            let mut buttons: Vec<Element<'_, Message>> =
-                vec![cosmic::widget::space().width(Length::Fill).into()];
-            if suggested.is_some() {
+            if self
+                .clock_stage_place()
+                .and_then(|(position, clock)| {
+                    self.clock_stage
+                        .suggested(&stage::frame(position, clock, screen))
+                })
+                .is_some()
+            {
                 buttons.push(
                     button::suggested("Move to suggested spot")
                         .id(cosmic::widget::Id::new("clock-stage-suggested"))
-                        .on_press_maybe(
-                            (!self.clock_stage.dragging() && !self.busy)
-                                .then_some(action(Edit::Suggested)),
-                        )
+                        .on_press_maybe(ready.then_some(action(Edit::Suggested)))
                         .into(),
                 );
             }
-            parts.push(
-                row::with_children(
-                    buttons
-                        .into_iter()
-                        .chain([button::text("Reset position")
-                            .id(cosmic::widget::Id::new("clock-stage-reset"))
-                            .on_press_maybe(
-                                (self.clock_stage_moved()
-                                    && !self.clock_stage.dragging()
-                                    && !self.busy)
-                                    .then_some(action(Edit::Reset)),
-                            )
-                            .into()])
-                        .collect::<Vec<_>>(),
-                )
-                .spacing(8)
-                .align_y(Alignment::Center)
-                .width(cap[0])
-                .into(),
-            );
+            if self.clock_stage_moved() {
+                buttons.push(
+                    button::text("Reset position")
+                        .id(cosmic::widget::Id::new("clock-stage-reset"))
+                        .on_press_maybe(ready.then_some(action(Edit::Reset)))
+                        .into(),
+                );
+            }
         }
-        column::with_children(parts)
-            .spacing(8)
-            .width(Length::Fill)
-            .align_x(Alignment::Center)
-            .into()
+        let more = (!buttons.is_empty())
+            .then(|| row::with_children(buttons).spacing(8).wrap().into())
+            .into_iter()
+            .collect();
+        (parts, more)
     }
 }

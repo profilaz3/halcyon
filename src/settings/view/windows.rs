@@ -109,14 +109,9 @@ impl Settings {
     }
 
     pub(super) fn windows_page(&self) -> Element<'_, Message> {
-        let accent = self.windows_accent();
         let editor = &self.windows;
         let mut items: Vec<Element<'_, Message>> = Vec::new();
         if let Some(error) = editor.unavailable() {
-            items.push(split(
-                heading("Windows", "How windows open, line up and take focus."),
-                store_pill(self.windows.store(), accent),
-            ));
             items.push(banner(
                 format!("Window settings are unavailable. {error}"),
                 ERROR,
@@ -126,18 +121,10 @@ impl Settings {
             return column::with_children(items).spacing(14).into();
         }
         let Some(draft) = editor.draft() else {
-            items.push(split(
-                heading("Windows", "How windows open, line up and take focus."),
-                store_pill(self.windows.store(), accent),
-            ));
             items.push(label("Reading window settings…", 12., MUTED));
             items.push(self.windows_shortcuts());
             return column::with_children(items).spacing(14).into();
         };
-        items.push(split(
-            heading("Windows", "How windows open, line up and take focus."),
-            store_pill(self.windows.store(), accent),
-        ));
         // The page's own picture shows its windows; Home's would repeat it.
         if let Some(banner) = recovery_banner(
             editor.recovery(),

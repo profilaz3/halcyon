@@ -1,7 +1,37 @@
-//! Widget discovery uses the same sample providers as the desktop previews.
-//! The filter and query belong to this Settings window, outside the desktop draft.
+//! Every widget at once: a grid of small pictures and, beside it, either the
+//! picked widget or the settings all widgets share. Both fit the window.
+use super::desktop::{WARN, line};
+use super::looks_page::{AROUND, NOTE, TITLE};
+use super::profiles::tile_style;
 use super::*;
 use crate::settings::navigation;
+
+const GAP: f32 = 12.;
+const TILE_GAP: f32 = 6.;
+/// The name under a tile's picture, with the tile's own border.
+const NAME: f32 = 20.;
+const BADGE: f32 = 20.;
+/// A lower picture says nothing: the page scrolls instead.
+const SMALLEST: f32 = 40.;
+const ROW: f32 = 32.;
+
+/// The columns and picture size that make the largest tiles fit without
+/// scrolling.
+fn tiles(count: usize, width: f32, room: f32) -> (usize, [f32; 2]) {
+    let sizes = (3..=6).map(|columns| {
+        let rows = count.div_ceil(columns) as f32;
+        let wide = ((width - TILE_GAP * (columns - 1) as f32) / columns as f32).floor();
+        let high = ((room + TILE_GAP) / rows - TILE_GAP - NAME).min(wide * 0.62);
+        (columns, [wide, high.max(SMALLEST).floor()], high >= SMALLEST)
+    });
+    let (columns, size, _) = sizes
+        .max_by(|(_, a, fits), (_, b, other)| {
+            fits.cmp(other)
+                .then((a[0] * a[1]).total_cmp(&(b[0] * b[1])))
+        })
+        .expect("a range of columns");
+    (columns, size)
+}
 
 pub(super) fn description(widget: Widget) -> &'static str {
     match widget {
@@ -44,377 +74,440 @@ pub(super) fn natural(widget: Widget, config: &Config) -> [f32; 2] {
     }
 }
 
-/// Search the same vocabulary as the sidebar, limited to widget destinations.
-/// Multi-word queries must match all words, in any order.
-fn matches_query(widget: Widget, query: &str) -> bool {
-    if query.trim().is_empty() {
-        return true;
+/// The grid's order. It never changes, so a widget stays where it was found.
+fn library() -> impl Iterator<Item = Widget> {
+    [
+        Widget::Glance,
+        Widget::Clock,
+        Widget::Weather,
+        Widget::Calendar,
+    ]
+    .into_iter()
+    .chain(Widget::MORE)
+}
+
+/// One line of the side pane: what it sets, how it is now, and where it leads.
+pub(super) fn pane_link<'a>(
+    title: &'static str,
+    value: impl Into<String>,
+    message: Message,
+    id: String,
+    accent: Color,
+) -> Element<'a, Message> {
+    #[cfg(test)]
+    super::drawn::note(title);
+    button::custom(
+        row::with_children(vec![
+            label(title, BODY, FG),
+            container(line(value, CAPTION, MUTED))
+                .align_right(Length::Fill)
+                .into(),
+            icon::from_name("go-next-symbolic").size(14).icon().into(),
+        ])
+        .spacing(8)
+        .height(Length::Fill)
+        .align_y(Alignment::Center),
+    )
+    .id(cosmic::widget::Id::new(id))
+    .class(nav_style(false, accent))
+    .padding([0, 12])
+    .width(Length::Fill)
+    .height(ROW)
+    .on_press(message)
+    .into()
+}
+
+fn pane_switch<'a>(
+    title: &'static str,
+    name: String,
+    on: bool,
+    id: String,
+    change: impl Fn(bool) -> Message + 'a,
+) -> Element<'a, Message> {
+    container(split(
+        label(title, BODY, FG),
+        container(toggler(on).name(name).on_toggle(change))
+            .id(cosmic::widget::Id::new(id))
+            .into(),
+    ))
+    .padding([0, 12])
+    .center_y(ROW)
+    .into()
+}
+
+/// Each line has a slot: a choice can add a line above the named links.
+pub(super) fn pane_rows(rows: Vec<Element<'_, Message>>) -> Element<'_, Message> {
+    let mut body = Vec::new();
+    for (index, line) in rows.into_iter().enumerate() {
+        if index > 0 {
+            body.push(separator());
+        }
+        body.push(slot(line));
     }
-    let mut terms = format!(
-        "{} {} {}",
-        widget.key(),
-        widget.title(),
-        description(widget)
-    );
-    for hit in navigation::all_search_hits()
-        .iter()
-        .filter(|hit| hit.page == navigation::widget_page(widget))
-    {
-        terms.push(' ');
-        terms.push_str(hit.label);
-        terms.push(' ');
-        terms.push_str(hit.terms);
-    }
-    let terms = terms.to_lowercase();
-    query
-        .to_lowercase()
-        .split_whitespace()
-        .all(|word| terms.contains(word))
+    frame(column::with_children(body).into(), SURFACE, LINE, 0)
 }
 
 impl Settings {
-    /// Take the initial order once. Toggling a card must never move another
-    /// widget under the pointer or change the keyboard return position.
-    pub(in crate::settings) fn order_library(&mut self) {
-        let mut order: Vec<_> = [
-            Widget::Glance,
-            Widget::Clock,
-            Widget::Weather,
-            Widget::Calendar,
-        ]
-        .into_iter()
-        .chain(Widget::MORE)
-        .collect();
-        order.sort_by_key(|&widget| !self.config.widget_selected(widget));
-        self.library_order = order;
-    }
-
-    fn library_widgets(&self) -> Vec<Widget> {
-        self.library_order
-            .iter()
-            .copied()
-            .filter(|widget| !self.library_on_desktop || self.config.widget_selected(*widget))
-            .filter(|&widget| matches_query(widget, &self.library_query))
-            .collect()
-    }
-
     pub(super) fn overview_page(&self) -> Element<'_, Message> {
         if self.canvas_visible() {
             return self.canvas_page();
         }
-        let widgets = self.library_widgets();
-        let count = Widget::ALL
-            .iter()
-            .filter(|&&widget| self.config.widget_selected(widget))
-            .count();
-        let mut search = text_input::search_input("Find a widget", &self.library_query)
-            .id(cosmic::widget::Id::new("library-search"))
-            .on_input(Message::LibrarySearch)
-            .width(Length::Fill);
-        if let Some(&first) = widgets.first() {
-            search = search.on_submit(move |_| Message::Page(navigation::widget_page(first)));
+        let mut parts = Vec::new();
+        let mut room = self.window.height - AROUND - TITLE;
+        for note in self.widgets_notes() {
+            parts.push(note);
+            room -= NOTE + GAP;
         }
-        let filter = |selected, title: &'static str, count: usize, id: &'static str| {
-            let content = row::with_children(vec![
-                label(title, BODY, FG),
-                value_text(count.to_string(), CAPTION, MUTED),
-            ])
-            .spacing(6)
-            .align_y(Alignment::Center);
-            button::custom(content)
-                .name(format!("{title} · {count}"))
-                .id(id.into())
-                .class(chip_style(
-                    self.library_on_desktop == selected,
-                    self.settings_accent(),
-                ))
-                .padding([7, 12])
-                .on_press(Message::LibraryOnDesktop(selected))
-                .into()
-        };
-        let tabs = row::with_children(vec![
-            filter(true, "On desktop", count, "library-selected"),
-            filter(false, "All widgets", Widget::ALL.len(), "library-all"),
-        ])
-        .spacing(4);
-        let mut arrange = row::with_children(vec![
-            button::text("Edit layout")
-                .id("canvas-start".into())
-                .name("Arrange in this window")
-                .on_press(Message::Canvas(crate::settings::canvas::Message::Start))
-                .into(),
-        ])
-        .align_y(Alignment::Center)
-        .spacing(6);
-        if !self.widgets_stopped() {
-            arrange = arrange.push(
-                button::suggested("Arrange")
-                    .leading_icon(icon::from_name("view-grid-symbolic").size(18))
-                    .id("arrange-widgets".into())
-                    .name("Arrange on desktop")
-                    .on_press_maybe((!self.busy).then_some(Message::ArrangeWidgets)),
-            );
-        } else if !self.offers_setup() {
-            arrange = arrange.push(self.start_widgets_button());
-        }
-
         let width = self.content_width();
-        let gap = if width < 650. { 10. } else { 14. };
-        // Give each thumbnail at least 170 px on a standard window.
-        // A small tiled window still has room for three compact previews.
-        let minimum = if width < 600. { 160. } else { 170. };
-        let columns = (((width + gap) / (minimum + gap)) as usize).clamp(1, 5);
-        let tile_width = ((width - (columns - 1) as f32 * gap) / columns as f32).floor();
-        let mut parts = vec![
-            split(
-                heading("Widgets", ""),
-                container(search)
-                    .max_width(300.)
-                    .width((width * 0.54).min(300.))
-                    .into(),
-            ),
-            if width < 455. {
-                column::with_children(vec![tabs.into(), arrange.into()])
-                    .spacing(6)
-                    .into()
-            } else {
-                split(tabs.into(), arrange.into())
-            },
-        ];
-        if self.offers_setup() {
-            parts.push(
-                container(self.setup_card())
-                    .id("guided-setup")
-                    .width(Length::Fill)
-                    .into(),
-            );
-        }
-        if !self.config.widgets_visible {
-            parts.push(split(
-                label("Widgets are hidden", BODY, FG),
-                button::standard("Show widgets")
-                    .id("library-show-all".into())
-                    .on_press(Message::Desktop(true))
-                    .into(),
-            ));
-        }
-        // Pick the destination before adding a widget. With one display the
-        // first row of cards goes directly below the filters.
-        if self.displays.outputs().len() > 1 {
-            parts.push(self.monitor_overview());
-        }
-        if widgets.is_empty() {
-            let (copy, button_title, action) = if self.library_on_desktop {
-                (
-                    "No matching widgets on your desktop",
-                    "Browse all",
-                    Message::LibraryOnDesktop(false),
+        let side = (width * 0.28).clamp(192., 260.).floor();
+        let grid = width - side - GAP;
+        let (columns, size) = tiles(Widget::ALL.len(), grid, room);
+        let pane = match self.picked_widget {
+            Some(widget) => self.widget_pane(widget, side),
+            None => self.shared_pane(side),
+        };
+        // A pane has its own named controls, so each one starts a new tree.
+        let pane = container(
+            container(pane).id(cosmic::widget::Id::new(format!(
+                "widget-pane-{}",
+                self.picked_widget.map_or("all", Widget::key)
+            ))),
+        )
+        .width(side);
+        parts.push(
+            row::with_children(vec![
+                container(
+                    cosmic::iced::widget::Grid::with_children(
+                        library().map(|widget| self.library_tile(widget, size)),
+                    )
+                    .columns(columns)
+                    .height(Length::Shrink)
+                    .spacing(TILE_GAP),
                 )
-            } else {
-                (
-                    "No widgets found",
-                    "Clear search",
-                    Message::LibrarySearch(String::new()),
-                )
-            };
-            parts.push(frame(
-                split(
-                    label(copy, BODY, FG),
-                    button::standard(button_title).on_press(action).into(),
-                ),
-                SURFACE,
-                LINE,
-                14,
-            ));
-        } else {
-            let tiles = widgets
-                .into_iter()
-                .map(|widget| self.library_tile(widget, tile_width));
-            parts.push(
-                container(row::with_children(tiles).spacing(gap).grid(columns))
-                    .id("widget-library")
-                    .width(Length::Fill)
-                    .into(),
-            );
-        }
-
-        // Keep the full arrangement next to its controls. Reflow them
-        // without losing focus when a sidebar submenu narrows the window.
-        parts.push(super::adaptive::page(
-            self.library_display(),
-            self.widget_preferences(),
-            [250., 300.],
-            super::adaptive::Pattern::Balanced,
-        ));
-        column::with_children(parts)
-            .spacing(if self.compact_widget_list() { 12 } else { 16 })
+                .id("widget-library")
+                .width(grid)
+                .into(),
+                pane.into(),
+            ])
+            .spacing(GAP)
+            .into(),
+        );
+        column::with_children(parts.into_iter().map(slot))
+            .spacing(GAP)
             .into()
     }
 
-    fn library_tile(&self, widget: Widget, width: f32) -> Element<'_, Message> {
-        let on = self.config.widget_selected(widget);
-        let status = self.widget_status(widget);
-        let key = widget.key();
-        let height = (width * 0.57).clamp(88., 146.);
-        let source = self
-            .placement
-            .display_size(key)
-            .filter(|size| crate::layout::valid_size(*size))
-            .unwrap_or_else(|| natural(widget, &self.config));
-        let scale = ((width - 20.) / source[0]).min((height - 14.) / source[1]);
-        let card = profiles::card(widget, source.map(|side| side * scale), &self.config, scale);
-        let sample = container(card)
-            .center_x(Length::Fill)
-            .center_y(height)
-            .clip(true);
-        let open = Message::Page(navigation::widget_page(widget));
-        let thumbnail = button::custom(sample)
-            .name(format!("Edit {}. {}", widget.title(), description(widget)))
-            .id(cosmic::widget::Id::new(format!("widget-open-{key}")))
-            .padding(0)
-            .width(Length::Fill)
-            .class(library_style(
-                self.config.wallpaper_palette(),
-                needs_contrast_backdrop(widget, &self.config),
-            ))
-            .on_press(open.clone());
-        let title = button::custom(label(widget.title(), BODY, FG))
-            .class(nav_style(false, self.settings_accent()))
-            .padding([4, 0])
-            .width(Length::Fill)
-            .on_press(open);
-        let toggle = container(focus::control(
-            Some(format!("Show {}", widget.title())),
-            Some(on),
-            toggler(on)
-                .width(Length::Shrink)
-                .on_toggle(move |value| Message::Widget(widget, value))
-                .into(),
-        ))
-        .id(cosmic::widget::Id::new(format!("widget-toggle-{key}")));
-        let mut parts = vec![
-            thumbnail.into(),
-            row::with_children(vec![title.into(), toggle.into()])
-                .align_y(Alignment::Center)
-                .spacing(4)
-                .width(Length::Fill)
+    pub(super) fn widgets_title(&self) -> Element<'_, Message> {
+        let mut actions = vec![
+            title_action("Edit layout", "canvas-start")
+                .name("Arrange in this window")
+                .on_press(Message::Canvas(crate::settings::canvas::Message::Start))
                 .into(),
         ];
-        if on
-            && status.show_in_library(
-                self.displays.outputs().len() > 1
-                    || self.config.monitor_preference(widget).is_some(),
-            )
-        {
-            parts.push(
-                row::with_children(vec![
-                    container(value_text(status.text.clone(), CAPTION, MUTED))
-                        .width(Length::Fill)
-                        .into(),
-                    status.button(widget, self.busy),
-                ])
-                .spacing(2)
-                .align_y(Alignment::Center)
-                .into(),
+        if !self.widgets_stopped() {
+            actions.push(
+                title_action("Arrange on the desktop", "arrange-widgets")
+                    .on_press_maybe((!self.busy).then_some(Message::ArrangeWidgets))
+                    .into(),
             );
-        } else if self.config.widget_host(widget) != widget {
-            parts.push(label("In Daily overview", CAPTION, MUTED));
         }
-        column::with_children(parts).spacing(4).width(width).into()
+        self.title_row("Widgets", actions)
     }
 
-    fn library_display(&self) -> Element<'_, Message> {
-        let height = (self.content_width() * 0.37)
-            .min(self.preview_cap().max(164.) - 2. * super::gallery::PREVIEW_INSET);
+    /// What keeps widgets off the desktop, and which display they go to.
+    fn widgets_notes(&self) -> Vec<Element<'_, Message>> {
+        let mut notes = Vec::new();
+        if self.offers_setup() {
+            notes.push(
+                container(self.setup_note())
+                    .id("guided-setup")
+                    .center_y(NOTE)
+                    .into(),
+            );
+        } else if self.widgets_stopped() {
+            notes.push(self.stopped_note());
+        }
+        if !self.config.widgets_visible {
+            notes.push(
+                container(split(
+                    label("Widgets are hidden", BODY, MUTED),
+                    button::standard("Show widgets")
+                        .id("library-show-all".into())
+                        .on_press(Message::Desktop(true))
+                        .into(),
+                ))
+                .center_y(NOTE)
+                .into(),
+            );
+        }
+        if self.displays.outputs().len() > 1 {
+            notes.push(
+                container(self.widget_displays_row())
+                    .center_y(NOTE)
+                    .into(),
+            );
+        }
+        notes.extend(self.ignored_settings_banner());
+        notes
+    }
+
+    /// The card as it looks on the person's own wallpaper.
+    fn widget_picture(&self, widget: Widget, [width, height]: [f32; 2]) -> Element<'_, Message> {
+        let source = self.real_size(widget);
+        let scale = (width * 0.88 / source[0]).min(height * 0.86 / source[1]);
+        let card = profiles::card(widget, source.map(|side| side * scale), &self.config, scale);
+        let mut layers = self.home_backdrop([width, height]);
+        layers.push(container(card).center_x(width).center_y(height).into());
+        container(cosmic::iced::widget::stack(layers))
+            .width(width)
+            .height(height)
+            .clip(true)
+            .into()
+    }
+
+    /// Clicking a tile shows the widget beside the grid; its badge adds or
+    /// removes it at once.
+    fn library_tile(&self, widget: Widget, [width, height]: [f32; 2]) -> Element<'_, Message> {
+        let on = self.config.widget_selected(widget);
+        let picked = self.picked_widget == Some(widget);
+        let (key, title) = (widget.key(), widget.title());
+        let help = on && self.widget_status(widget).needs_help();
+        let tile = button::custom(column::with_children(vec![
+            self.widget_picture(widget, [width - 2., height]),
+            container(line(title, 12., if on { FG } else { MUTED }))
+                .center_x(width - 2.)
+                .center_y(NAME - 2.)
+                .into(),
+        ]))
+        .name(title)
+        .description(description(widget))
+        .selected(picked)
+        .id(cosmic::widget::Id::new(format!("widget-pick-{key}")))
+        .padding(1)
+        .class(tile_style(picked, self.settings_accent()))
+        .on_press(Message::PickWidget(Some(widget)));
+        let badge = button::custom(
+            container(
+                icon::from_name(if help {
+                    "dialog-warning-symbolic"
+                } else if on {
+                    "object-select-symbolic"
+                } else {
+                    "list-add-symbolic"
+                })
+                .size(12)
+                .icon()
+                .class(cosmic::theme::Svg::custom(move |theme| {
+                    cosmic::iced::widget::svg::Style {
+                        color: Some(if help {
+                            Color::BLACK
+                        } else if on {
+                            theme.cosmic().on_accent_color().into()
+                        } else {
+                            Color::WHITE
+                        }),
+                    }
+                })),
+            )
+            .center(Length::Fill),
+        )
+        .name(if on {
+            format!("Remove {title} from the desktop")
+        } else {
+            format!("Add {title} to the desktop")
+        })
+        .selected(on)
+        .id(cosmic::widget::Id::new(format!("widget-toggle-{key}")))
+        .padding(0)
+        .width(BADGE)
+        .height(BADGE)
+        .class(badge_style(on, help))
+        .on_press(Message::Widget(widget, !on));
+        cosmic::iced::widget::stack(vec![
+            tile.into(),
+            cosmic::iced::widget::pin(badge)
+                .position(cosmic::iced::Point::new(width - BADGE - 5., 5.))
+                .into(),
+        ])
+        .width(width)
+        .height(height + NAME)
+        .into()
+    }
+
+    /// A widget's switch and, while it is on, how it is doing.
+    pub(super) fn widget_rows(&self, widget: Widget) -> Vec<Element<'_, Message>> {
+        let on = self.config.widget_selected(widget);
+        let (key, title) = (widget.key(), widget.title());
+        let mut rows = vec![pane_switch(
+            if self.config.widget_host(widget) == widget {
+                "On the desktop"
+            } else {
+                "In Daily overview"
+            },
+            format!("Show {title}"),
+            on,
+            format!("widget-shown-{key}"),
+            move |value| Message::Widget(widget, value),
+        )];
+        let status = self.widget_status(widget);
+        if on && !status.text.is_empty() {
+            rows.push(
+                container(
+                    row::with_children(vec![
+                        container(value_text(status.text.clone(), CAPTION, MUTED))
+                            .width(Length::Fill)
+                            .into(),
+                        status.button(widget, self.busy),
+                    ])
+                    .spacing(2)
+                    .align_y(Alignment::Center),
+                )
+                .padding([0, 4, 0, 12])
+                .center_y(ROW + 8.)
+                .into(),
+            );
+        }
+        rows
+    }
+
+    fn widget_pane(&self, widget: Widget, width: f32) -> Element<'_, Message> {
+        let (key, title) = (widget.key(), widget.title());
+        let mut rows = self.widget_rows(widget);
+        rows.push(pane_link(
+            "Settings",
+            "",
+            Message::Page(navigation::widget_page(widget)),
+            format!("widget-open-{key}"),
+            self.settings_accent(),
+        ));
+        column::with_children(vec![
+            button::text("All widgets")
+                .leading_icon(icon::from_name("go-previous-symbolic").size(14))
+                .padding([4, 0])
+                .id("widget-pane-back".into())
+                .on_press(Message::PickWidget(None))
+                .into(),
+            self.widget_picture(widget, [width, (width * 0.62).floor()]),
+            column::with_children(vec![
+                text::heading(title).into(),
+                label(description(widget), CAPTION, MUTED),
+            ])
+            .spacing(2)
+            .into(),
+            pane_rows(rows),
+        ])
+        .spacing(8)
+        .into()
+    }
+
+    /// Nothing picked: the layout now, and what every widget shares.
+    fn shared_pane(&self, width: f32) -> Element<'_, Message> {
+        use crate::settings::navigation::{DAY_AND_NIGHT_STYLES, SEE_THROUGH, WIDGET_FONT};
+        let [w, h] = self.placement.whole_screen();
+        let height = (width * h.max(1.) / w.max(1.)).min(width * 0.62).floor();
         let scene = match self.profiles.preview() {
             Some(preview) => self.profile_scene(preview.clone(), height, true, true),
             None => self.placement_picture(height, false),
         };
-        let mut preview = column::with_children(vec![
-            container(super::gallery::preview_mount(
-                scene,
-                self.settings_accent(),
-                self.placement.screen(),
-                height,
-            ))
-            .id("desktop-scene")
-            .width(Length::Fill)
-            .into(),
-            self.sample_note("home-sample-note", Some("uses your layout")),
-        ])
-        .spacing(8);
+        let link = |title, value: String, message, id: &str| {
+            pane_link(title, value, message, id.into(), self.settings_accent())
+        };
+        let mut rows = vec![
+            pane_switch(
+                "Show widgets",
+                "Show widgets".into(),
+                self.config.widgets_visible,
+                "widgets-show-all".into(),
+                Message::Desktop,
+            ),
+            link(
+                "Widget style",
+                self.shared_style_name().into(),
+                Message::OpenWidgetStyle,
+                "widgets-choose-style",
+            ),
+            link(
+                "Materials",
+                self.config
+                    .materials
+                    .widgets()
+                    .map_or("Match style", |finish| finish.kind.title())
+                    .into(),
+                Message::SearchResult(SEE_THROUGH),
+                "widgets-look-glass",
+            ),
+            link(
+                "Widget font",
+                self.config
+                    .widget_font
+                    .clone()
+                    .unwrap_or_else(|| "Match style".into()),
+                Message::SearchResult(WIDGET_FONT),
+                "widgets-look-font",
+            ),
+            link(
+                "Time of day",
+                self.config
+                    .moments
+                    .active
+                    .map_or("Off", crate::moments::Phase::title)
+                    .into(),
+                Message::SearchResult(DAY_AND_NIGHT_STYLES),
+                "widgets-look-styles",
+            ),
+            link(
+                "Edge menu",
+                String::new(),
+                Message::Page(Page::EdgeMenu),
+                "widgets-edge-menu",
+            ),
+        ];
         if !self.offers_setup() {
-            preview = preview.push(
-                container(
-                    button::text("Open guided setup")
-                        .id("widgets-setup".into())
-                        .on_press(Message::OpenWizard),
-                )
-                .id("guided-setup"),
+            rows.push(
+                container(link(
+                    "Guided setup",
+                    String::new(),
+                    Message::OpenWizard,
+                    "widgets-setup",
+                ))
+                .id("guided-setup")
+                .into(),
             );
         }
-        preview.into()
+        column::with_children(vec![
+            container(scene)
+                .id("desktop-scene")
+                .width(width)
+                .height(height)
+                .into(),
+            self.sample_note("home-sample-note", Some("uses your layout")),
+            container(pane_rows(rows)).id("desktop-widgets").into(),
+        ])
+        .spacing(6)
+        .into()
     }
 }
 
-fn needs_contrast_backdrop(widget: Widget, config: &Config) -> bool {
-    match widget {
-        Widget::Clock => true,
-        // Daily overview can keep its own background independently of
-        // the shared widget surface, including in a legacy layout.
-        Widget::Glance => !config.glance_panel(),
-        _ => config.transparent_widgets(),
-    }
-}
-
-/// A low-contrast surround keeps borderless cards legible independently of
-/// the Settings theme. The wallpaper itself stays in the layout picture.
-fn library_style(palette: Palette, borderless: bool) -> cosmic::theme::Button {
-    let light = crate::desktop_theme::luminance(palette.foreground) > 0.18;
-    // A pointer press deepens the tint without imitating keyboard focus.
-    let style = move |theme: &cosmic::Theme, focused: bool, tint: f32| {
-        let base: Color = if borderless {
-            if light {
-                Color::from_rgb8(61, 65, 71)
-            } else {
-                Color::from_rgb8(207, 211, 217)
-            }
-        } else {
-            theme.current_container().component.base.into()
-        };
-        let mix = |weight: f32| {
-            let weight = weight + tint;
-            let weight = if borderless { weight * 0.65 } else { weight };
-            let channel = |a: f32, b: f32| a + (b - a) * weight;
-            Color::from_rgb(
-                channel(base.r, palette.accent.r),
-                channel(base.g, palette.accent.g),
-                channel(base.b, palette.accent.b),
-            )
-        };
+/// On a widget's picture, so it brings its own ground.
+fn badge_style(on: bool, help: bool) -> cosmic::theme::Button {
+    tactile_button(move |theme, focused| {
+        let accent = &theme.cosmic().accent;
         cosmic::widget::button::Style {
-            background: Some(Background::Gradient(
-                cosmic::iced::gradient::Linear::new(2.35)
-                    .add_stop(0., mix(0.21))
-                    .add_stop(1., mix(0.045))
-                    .into(),
-            )),
-            border_radius: theme.cosmic().corner_radii.radius_m.into(),
-            border_color: if focused || theme.theme_type.is_high_contrast() {
-                theme.cosmic().accent.base.into()
+            background: Some(Background::Color(if help {
+                WARN
+            } else if on {
+                accent.base.into()
             } else {
-                Color::TRANSPARENT
-            },
-            border_width: if focused { 2. } else { 1. },
+                Color::from_rgba(0.08, 0.08, 0.10, 0.72)
+            })),
+            border_color: Color::from_rgba(1., 1., 1., 0.28),
+            border_width: if on { 0. } else { 1. },
+            border_radius: (BADGE / 2.).into(),
+            outline_width: if focused { 2. } else { 0. },
+            outline_color: accent.base.into(),
             ..Default::default()
         }
-    };
-    cosmic::theme::Button::Custom {
-        active: Box::new(move |focused, theme| style(theme, focused, 0.)),
-        hovered: Box::new(move |focused, theme| style(theme, focused, 0.11)),
-        pressed: Box::new(move |focused, theme| style(theme, focused, 0.22)),
-        disabled: Box::new(move |theme| style(theme, false, 0.)),
-    }
+    })
 }
 
 #[cfg(test)]
@@ -422,27 +515,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn library_respects_daily_overviews_own_background() {
-        use crate::config::GlanceStyle;
-        let mut config = Config::default();
-        config.glance.own_background = true;
-        config.glance.style = GlanceStyle::Transparent;
-        assert!(needs_contrast_backdrop(Widget::Glance, &config));
-        config.glance.style = GlanceStyle::Panel;
-        assert!(!needs_contrast_backdrop(Widget::Glance, &config));
-        assert!(needs_contrast_backdrop(Widget::Clock, &config));
-    }
-
-    #[test]
-    fn library_matches_names_and_purpose_without_unrelated_partial_results() {
-        assert!(matches_query(Widget::QuickLaunch, "favorite APPS"));
-        assert!(matches_query(Widget::Mixer, "microphone"));
-        assert!(matches_query(Widget::Devbox, "memory cpu"));
-        assert!(!matches_query(Widget::Clock, "memory cpu"));
-        assert!(
-            Widget::ALL
-                .into_iter()
-                .all(|widget| matches_query(widget, widget.title()))
-        );
+    fn every_widget_has_one_tile_and_the_tiles_fit() {
+        let mut keys: Vec<_> = library().map(Widget::key).collect();
+        keys.sort_unstable();
+        let mut all: Vec<_> = Widget::ALL.into_iter().map(Widget::key).collect();
+        all.sort_unstable();
+        assert_eq!(keys, all);
+        for (width, room) in [(492., 452.), (492., 400.), (511., 408.), (511., 356.), (560., 646.)] {
+            let (columns, [w, h]) = tiles(all.len(), width, room);
+            let rows = all.len().div_ceil(columns) as f32;
+            assert!(columns as f32 * (w + TILE_GAP) - TILE_GAP <= width);
+            assert!(rows * (h + NAME + TILE_GAP) - TILE_GAP <= room, "{width}x{room}");
+            assert!(h >= SMALLEST && w >= 92., "{w}x{h}");
+        }
     }
 }

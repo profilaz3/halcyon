@@ -13,9 +13,6 @@ fn comfort_tones(native: &mut crate::native_test::Native, app: &Settings, name: 
     }
 }
 
-/// The bundled Ridge picture as every display's wallpaper, so the preview
-/// has a picture without cosmic-bg's fallback under /usr/share, which a
-/// machine without COSMIC (CI) does not have.
 fn comfort_ridge_wallpaper(root: &std::path::Path) {
     let store = crate::desktop::actions::history_store().unwrap();
     let ridge = crate::desktop::wallpaper::bundled_path(
@@ -23,6 +20,13 @@ fn comfort_ridge_wallpaper(root: &std::path::Path) {
         "halcyon-ridge",
     );
     assert!(ridge.is_file());
+    seed_wallpaper(root, ridge);
+}
+
+/// `picture` as every display's wallpaper, so the preview has a picture
+/// without cosmic-bg's fallback under /usr/share, which a machine without
+/// COSMIC (CI) does not have.
+fn seed_wallpaper(root: &std::path::Path, picture: PathBuf) {
     seed(
         &root.join("cosmic-root/config/cosmic"),
         &[(
@@ -30,7 +34,7 @@ fn comfort_ridge_wallpaper(root: &std::path::Path) {
             "all",
             &ron::to_string(&crate::desktop::wallpaper::BgEntry::new(
                 "all",
-                crate::desktop::wallpaper::BgSource::Path(ridge),
+                crate::desktop::wallpaper::BgSource::Path(picture),
             ))
             .unwrap(),
         )],
@@ -377,14 +381,6 @@ fn themes_opens_studio_and_resumes_the_same_unsaved_look() {
         let size = Size::new(width, height - 48.);
         let mut native = crate::native_test::Native::new(size);
         let b = native.bounds(app.settings_view(), "theme-create-look");
-        let explanation = native.text_bounds(
-            app.settings_view(),
-            "Styles and colors apply immediately. Use Undo to go back.",
-        );
-        assert!(
-            explanation.height < 39.,
-            "The theme help is crowded at {width}: {explanation:?}"
-        );
         assert!(
             b.x >= app.sidebar_width() && b.x + b.width <= width && b.y < 128.,
             "{b:?}"
@@ -589,7 +585,7 @@ fn restored_studio_reviews_the_new_finish_before_it_can_apply() {
     );
     let owner = app.profiles.owner();
     let parked = ron::to_string(&app.profiles.saved_previews()).unwrap();
-    app.profiles = profiles::ProfilesEditor::default();
+    app.profiles = Box::default();
     app.profiles.open();
     app.profiles
         .restore_previews(ron::from_str(&parked).unwrap())

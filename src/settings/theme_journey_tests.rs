@@ -116,7 +116,7 @@ fn drive(app: &mut Settings) {
 /// work `update` turned into tasks this fixture never launches.
 fn goto(app: &mut Settings, page: Page) {
     let _ = app.update(Message::Page(page));
-    app.profiles = profiles::ProfilesEditor::default();
+    app.profiles = Box::default();
     app.profiles.open();
     app.profiles.open_home();
     if matches!(page, Page::DesktopWallpaper | Page::Appearance) {

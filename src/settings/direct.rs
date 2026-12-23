@@ -36,7 +36,7 @@ pub(super) fn completion(message: &Message) -> Option<Message> {
     match message {
         Message::DesktopEditor(edit)
             if matches!(
-                edit,
+                edit.plain(),
                 Dock::RadiusChoice(_)
                     | Dock::FollowTheme(_)
                     | Dock::Anchor(_)
@@ -174,7 +174,7 @@ pub(super) fn label(message: &Message) -> String {
         Message::WidgetDisplay(_) | Message::WidgetMonitor(..) | Message::WidgetMonitorHide(..) => {
             "Widget display"
         }
-        Message::DesktopEditor(edit) => match edit {
+        Message::DesktopEditor(edit) => match edit.plain() {
             desktop::Message::Opacity(_) => "Dock opacity",
             desktop::Message::Penumbra(_)
             | desktop::Message::PenumbraHeight(_)
@@ -183,7 +183,9 @@ pub(super) fn label(message: &Message) -> String {
             // The control's own name; a change of one key says more (see
             // `actions::action_label`).
             desktop::Message::Floating(_) => "Floating",
-            desktop::Message::Size(_) => "Size",
+            desktop::Message::Size(_) | desktop::Message::Resize(_) => "Size",
+            // A switch of its own where both bars show side by side.
+            desktop::Message::PanelStyle(_) if edit.bar().is_some() => "Islands",
             desktop::Message::PanelStyle(_) | desktop::Message::Extend(_) => "Shape",
             desktop::Message::AutoHide(_) => "Visibility",
             desktop::Message::Timing(..) => "Hide timing",
@@ -259,13 +261,20 @@ impl Settings {
 /// committed with the value; a no-op choice records only its intent metadata.
 pub(super) fn property(app: &Settings, message: &Message) -> u64 {
     match message {
-        Message::DesktopEditor(
-            desktop::Message::Apply
-            | desktop::Message::RadiusChoice(_)
-            | desktop::Message::FollowTheme(_),
-        ) => app.native_property,
-        Message::DesktopEditor(desktop::Message::Background(_)) => {
-            native_bar_property(app.desktop.selected, "background")
+        Message::DesktopEditor(edit)
+            if matches!(
+                edit.plain(),
+                desktop::Message::Apply
+                    | desktop::Message::RadiusChoice(_)
+                    | desktop::Message::FollowTheme(_)
+            ) =>
+        {
+            app.native_property
+        }
+        Message::DesktopEditor(edit)
+            if matches!(edit.plain(), desktop::Message::Background(_)) =>
+        {
+            native_bar_property(edit.bar().unwrap_or(app.desktop.selected), "background")
         }
         Message::SystemAppearance(system_appearance::Message::Color(role, Some(_))) => {
             crate::desktop::actions::override_for_native(
@@ -314,10 +323,11 @@ fn native_bar_property(kind: crate::desktop::panels::PanelKind, name: &str) -> u
 }
 /// Shared by synchronous and worker admission; completion still owns the commit.
 pub(super) fn bar_property(
-    kind: crate::desktop::panels::PanelKind,
+    selected: crate::desktop::panels::PanelKind,
     edit: &desktop::Message,
 ) -> u64 {
-    let name = match edit {
+    let kind = edit.bar().unwrap_or(selected);
+    let name = match edit.plain() {
         desktop::Message::Opacity(_) => "opacity",
         desktop::Message::Radius(_) | desktop::Message::RadiusChoice(_) => "border_radius",
         desktop::Message::Padding(_) => "padding",

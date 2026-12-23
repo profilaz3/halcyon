@@ -14,7 +14,7 @@ fn structure_captures(app: &Settings, native: &mut crate::native_test::Native, n
 
 const STRUCTURE_SIZES: [(f32, f32); 2] = [(820., 600.), (1280., 800.)];
 
-/// The Edge menu has one row under “How widgets behave” on Widgets, and its
+/// The Edge menu has one row beside the grid on Widgets, and its
 /// own page holds Open now and its animation; Halcyon › Interface is about
 /// this window only, and search follows.
 #[test]
@@ -36,14 +36,11 @@ fn ia14_widget_behaviour_lives_on_widgets() {
         send_settings(&mut app, Message::Resized(size));
         let mut native = crate::native_test::Native::new(size);
         send_settings(&mut app, Message::Page(Page::Widgets));
-        native_reveal(&app, &mut native, "widgets-behave");
-        for text in ["How widgets behave", "Edge menu"] {
-            assert_eq!(
-                native.text_all(app.settings_view(), text).len(),
-                1,
-                "{text}"
-            );
-        }
+        native.bounds(app.settings_view(), "widgets-edge-menu");
+        assert_eq!(
+            native.text_all(app.settings_view(), "Edge menu").len(),
+            1
+        );
         // One name for the menu, and one place for its switches.
         for text in ["Widget controls", "Slide in", "Open now"] {
             assert!(
@@ -219,16 +216,6 @@ fn ia13_pictures_not_installed_wait_behind_one_button() {
         let dimmed = native.text_all(app.settings_view(), "Not installed").len();
         assert!(dimmed <= 1, "{dimmed}");
         assert_eq!(hidden + dimmed, missing);
-        let icons = native_reveal(&app, &mut native, "desktop-open-desktop-icons");
-        let more = native.bounds(app.settings_view(), "wallpaper-get-more");
-        assert!(more.y < icons.y, "Icons sits below the pictures");
-        assert!(
-            native
-                .text_all(app.settings_view(), "Desktop")
-                .iter()
-                .any(|heading| more.y < heading.y && heading.y < icons.y),
-            "a Desktop heading between the pictures and Icons"
-        );
         native_reveal(&app, &mut native, "wallpaper-get-more");
         structure_captures(&app, &mut native, &format!("ia13-wallpaper-{width}"));
     }

@@ -27,7 +27,6 @@ pub(super) enum Closes {
     FontList,
     Explanation,
     Search,
-    Sidebar,
     ProjectCommand,
     ProjectApps,
     HomeEdit,
@@ -58,10 +57,8 @@ impl Settings {
             Some(Closes::Explanation)
         } else if self.search_open || !self.search_query.is_empty() {
             Some(Closes::Search)
-        } else if self.home_edit.grab.is_some() || self.home_edit.look.is_some() {
+        } else if self.home_edit.grab.is_some() {
             Some(Closes::HomeEdit)
-        } else if self.sidebar_menu.is_some() {
-            Some(Closes::Sidebar)
         } else if self.style_trial.is_some() {
             Some(Closes::StyleTrial)
         } else if self.page == super::Page::DesktopProfiles && self.visual.open
@@ -90,8 +87,7 @@ impl Settings {
                 self.search_open = false;
                 self.handle(Message::SearchSettings(String::new()))
             }
-            Some(Closes::HomeEdit) => self.update_home(super::home_edit::Input::Close),
-            Some(Closes::Sidebar) => self.handle(Message::CloseSidebarMenu),
+            Some(Closes::HomeEdit) => self.update_home(super::home_edit::Input::Cancel),
             Some(Closes::VisualEditor) => self.update_visual(super::visual::Action::Close),
             Some(Closes::StyleTrial) => self.handle(Message::CompareStyle(None)),
             Some(Closes::ProjectCommand) => self.handle(Message::CancelProjectCommand),

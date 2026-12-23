@@ -1,6 +1,6 @@
 # Desktop recovery
 
-App settings → Restore desktop previews the immutable first snapshot, its date
+Settings → Desktop from before Halcyon previews the immutable first snapshot, its date
 and scopes. Existing installations get a dated current-desktop snapshot; later
 added scopes keep their own capture dates. Restore preserves unsupported records
 and missing wallpaper references, shows a confirmation, and saves a separate
@@ -42,5 +42,5 @@ input; schedules stay enabled, queued older events are superseded, and future
 events follow the existing manual-override/catch-up rules. The epoch's manual date
 survives history pruning and Undo. Pre-restore points under
 `desktop-recovery/pre-restore` are immutable scoped evidence; the normal Undo UI
-and interrupted-change recovery are the supported reversal interfaces. App settings
+and interrupted-change recovery are the supported reversal interfaces. Settings
 shows Undo Restore for the latest restore, including after reopening Settings.

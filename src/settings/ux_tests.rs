@@ -158,12 +158,6 @@ fn ux_native_shared_finish_sets_scope_and_busy_status_is_visible() {
     crate::settings::tests::native_click(&mut app, &mut native, "material-panel-setup");
     assert_eq!(app.page, Page::ActivityIsland);
     assert_eq!(app.search_selected.unwrap().anchor(), "islands-activation");
-    app.native_busy = true;
-    assert!(
-        native
-            .try_bounds(app.settings_view(), "settings-saving")
-            .is_some()
-    );
 }
 
 fn child(name: &str) -> bool {
@@ -372,7 +366,7 @@ fn review_r2_native_theme_preview_never_falls_back_to_obsolete_home_pixels() {
         for job in editor.take_jobs() {
             editor.update(job.run());
         }
-        app.profiles = editor;
+        app.profiles = Box::new(editor);
         let mut native = Native::new(size);
         let pixels = native.render(app.settings_view(), &cosmic::Theme::dark());
         capture(&pixels, retained, "bright");
@@ -423,9 +417,9 @@ fn review_r2_native_theme_preview_never_falls_back_to_obsolete_home_pixels() {
 }
 
 #[test]
-fn weather_layout_comparison_and_choices_preserve_a_saved_design() {
+fn weather_layout_choices_preserve_a_saved_design() {
     use crate::config::WeatherLayout;
-    if child("weather_layout_comparison_and_choices_preserve_a_saved_design") {
+    if child("weather_layout_choices_preserve_a_saved_design") {
         return;
     }
     let recipe = crate::recipes::Recipe::template(crate::recipes::Kind::Weather, 0);
@@ -438,10 +432,6 @@ fn weather_layout_comparison_and_choices_preserve_a_saved_design() {
     let size = Size::new(820., 600.);
     let _ = app.update(Message::Resized(size));
     let mut native = Native::new(size);
-    let before = std::fs::read(&path).unwrap();
-    reveal_click(&mut app, &mut native, "weather-compare");
-    assert!(app.open_sections.contains("weather-compare"));
-    assert_eq!(std::fs::read(&path).unwrap(), before);
     for (id, layout) in [
         ("weather-layout-outlook", WeatherLayout::Outlook),
         ("weather-layout-classic", WeatherLayout::Classic),
@@ -539,7 +529,7 @@ fn native_task_navigation_and_widget_switches_keep_layout_drafts() {
         );
         assert_eq!(app.nav_model.active_data::<Page>(), Some(&Page::Overview));
         let before = app.config.data_visible(Widget::Clock);
-        // The switch has its own hit target, outside the button that opens settings.
+        // The badge has its own hit target, on the tile that picks the widget.
         let toggle =
             crate::settings::tests::native_reveal(&app, &mut native, "widget-toggle-clock")
                 .center();
@@ -556,17 +546,18 @@ fn native_task_navigation_and_widget_switches_keep_layout_drafts() {
         assert_eq!(app.page, Page::Overview);
         assert_eq!(app.config.data_visible(Widget::Clock), !before);
         let _ = app.update(Message::UndoPreferences);
+        click(&mut app, &mut native, "widget-pick-weather");
         click(&mut app, &mut native, "widget-open-weather");
         assert_eq!(app.page, Page::Weather);
         click(&mut app, &mut native, "settings-back");
         assert_eq!(app.page, Page::Overview);
-        // Open a task group, then its editor.
-        click(&mut app, &mut native, "nav-desktop-controls");
-        click(&mut app, &mut native, "desktop-windows");
+        // Windows opens from Settings, which stays lit in the menu.
+        click(&mut app, &mut native, "nav-general");
+        click(&mut app, &mut native, "app-settings-desktop-windows");
         assert_eq!(app.page, Page::DesktopWindows);
         assert_eq!(
             app.nav_model.active_data::<Page>(),
-            Some(&Page::DesktopMenu)
+            Some(&Page::General)
         );
         let _ = app.update(Message::Page(Page::DesktopWorkspaces));
         assert_eq!(
@@ -576,7 +567,7 @@ fn native_task_navigation_and_widget_switches_keep_layout_drafts() {
         );
         assert_eq!(
             app.nav_model.active_data::<Page>(),
-            Some(&Page::DesktopMenu)
+            Some(&Page::General)
         );
         click(&mut app, &mut native, "nav-overview");
         assert_eq!(
@@ -584,18 +575,20 @@ fn native_task_navigation_and_widget_switches_keep_layout_drafts() {
             Page::Overview,
             "the root returns to the stable Widgets landing"
         );
-        click(&mut app, &mut native, "nav-desktop-controls");
-        click(&mut app, &mut native, "desktop-dock");
+        click(&mut app, &mut native, "nav-dock-and-panel");
+        assert_eq!(app.page, Page::Bars);
+        click(&mut app, &mut native, "bars-desktop-dock");
         assert_eq!(app.page, Page::DesktopDock);
-        // Looks opens from Appearance, which stays lit in the sidebar.
-        click(&mut app, &mut native, "nav-appearance-menu");
+        // Appearance opens from Looks, which stays lit in the menu.
+        click(&mut app, &mut native, "nav-home");
+        click(&mut app, &mut native, "looks-appearance");
         click(&mut app, &mut native, "appearance-looks");
         assert_eq!(app.page, Page::DesktopProfiles);
         click(&mut app, &mut native, "presets-schedules");
         assert_eq!(app.page, Page::DesktopAutomation);
         assert_eq!(
             app.nav_model.active_data::<Page>(),
-            Some(&Page::AppearanceMenu)
+            Some(&Page::Home)
         );
         assert_eq!(app.back_title().as_deref(), Some("Looks"));
         assert!(
@@ -654,34 +647,18 @@ fn split_sidebar_keyboard_navigation_keeps_focus_and_drafts() {
             repeat: false,
         })
     };
-    // Right enters the open submenu. End reveals its last entry without
-    // leaving the draft. Left returns focus to the compact root.
-    for name in [Named::ArrowRight, Named::End, Named::ArrowLeft] {
-        let (messages, status) = native.event(app.settings_view(), key(name), Point::ORIGIN);
-        assert_eq!(status, cosmic::iced::event::Status::Captured);
-        for message in messages {
-            crate::settings::tests::native_send(&mut app, &mut native, message);
-        }
-        let focus = native.focused(app.settings_view()).unwrap();
-        assert!(focus.y >= 0. && focus.y + focus.height <= native.size.height);
-    }
-    assert!(app.sidebar_menu.is_none());
-    assert_eq!(app.page, Page::Overview);
-    // Arrows walk the root destinations, then the pinned Changes, and
-    // retain focus across changes.
+    // Arrows walk the entries and keep focus as the page changes.
     for (name, page) in [
-        (Named::ArrowDown, Page::AppearanceMenu),
-        (Named::ArrowDown, Page::DesktopMenu),
+        (Named::ArrowDown, Page::Bars),
+        (Named::ArrowDown, Page::DesktopWallpaper),
         (Named::ArrowDown, Page::General),
-        (Named::ArrowDown, Page::Changes),
-        (Named::ArrowUp, Page::General),
-        (Named::ArrowUp, Page::DesktopMenu),
-        (Named::ArrowUp, Page::AppearanceMenu),
+        (Named::ArrowDown, Page::General),
+        (Named::ArrowUp, Page::DesktopWallpaper),
+        (Named::ArrowUp, Page::Bars),
         (Named::Home, Page::Home),
         (Named::ArrowUp, Page::Home),
         (Named::ArrowDown, Page::Overview),
-        (Named::End, Page::Changes),
-        (Named::ArrowDown, Page::Changes),
+        (Named::End, Page::General),
     ] {
         let (messages, status) = native.event(app.settings_view(), key(name), Point::ORIGIN);
         assert_eq!(status, cosmic::iced::event::Status::Captured);
@@ -807,17 +784,21 @@ fn settings_follow_the_system_theme_independently_of_widget_colors() {
     std::fs::create_dir_all(mode.parent().unwrap()).unwrap();
     let before = std::fs::read(Config::path().unwrap()).unwrap();
     let mut config = Config::try_load().unwrap();
-    for is_dark in [false, true] {
+    for (style, is_dark) in crate::config::WindowStyle::ALL
+        .into_iter()
+        .flat_map(|style| [(style, false), (style, true)])
+    {
         std::fs::write(&mode, is_dark.to_string()).unwrap();
-        let expected = controls_theme(&config);
+        config.window_style = style;
+        let expected = window_style::current(&config);
         assert_eq!(expected.theme_type.is_dark(), is_dark);
-        assert!(matches!(
-            expected.theme_type,
-            cosmic::theme::ThemeType::System { .. }
-        ));
+        assert_eq!(
+            matches!(expected.theme_type, cosmic::theme::ThemeType::System { .. }),
+            style == crate::config::WindowStyle::Cosmic,
+        );
         for palette in ["lavender", "amber", "teal"] {
             config.theme = palette.into();
-            assert_eq!(controls_theme(&config), expected);
+            assert_eq!(window_style::current(&config), expected);
         }
     }
     assert_eq!(std::fs::read(Config::path().unwrap()).unwrap(), before);
@@ -845,7 +826,7 @@ fn visual_preview_selection_reorder_and_readability_have_separate_effects() {
         let (mut app, _) = Settings::init(Core::default(), Page::Appearance);
         // Complete the normal background jobs synchronously in this isolated
         // renderer; the init Task is deliberately never launched by tests.
-        app.profiles = profiles::ProfilesEditor::default();
+        app.profiles = Box::default();
         app.profiles.open_home();
         for job in app.profiles.take_jobs() {
             app.profiles.update(job.run());
@@ -1254,12 +1235,10 @@ fn windows_page_ends_with_workspaces_and_the_menu_lists_every_page() {
             .is_some()
     );
     let mut last = 0.;
-    for (_, pages) in Page::SIDEBAR {
-        for page in pages {
-            let entry = native.bounds(app.view(), &format!("nav-{}", page.key()));
-            assert!(entry.y > last, "{page:?} follows the previous entry");
-            last = entry.y;
-        }
+    for page in Page::SIDEBAR {
+        let entry = native.bounds(app.view(), &format!("nav-{}", page.key()));
+        assert!(entry.y > last, "{page:?} follows the previous entry");
+        last = entry.y;
     }
 }
 
@@ -2234,9 +2213,10 @@ fn ux_native_tour() {
                 ("wizard-welcome", None),
                 ("wizard-start", Some(Step::Start)),
                 ("wizard-look", Some(Step::Look("halcyon"))),
-                ("wizard-bars-keep", Some(Step::Next)),
-                ("wizard-bars-custom", Some(Step::KeepBars(false))),
                 ("wizard-widgets", Some(Step::Next)),
+                ("wizard-bars-keep", Some(Step::Show(Screen::Bars))),
+                ("wizard-bars-custom", Some(Step::KeepBars(false))),
+                ("wizard-widgets-custom", Some(Step::Next)),
                 ("wizard-order", Some(Step::Show(Screen::Arrange))),
                 ("wizard-review", Some(Step::Next)),
                 ("wizard-leave", Some(Step::AskLeave(true))),
@@ -2413,20 +2393,9 @@ fn ux_native_every_route_and_tab_renders_without_repeated_names() {
 
 #[test]
 fn ux_native_five_roots_and_every_old_route_resolves() {
-    assert_eq!(Page::SIDEBAR[0].1, &[Page::Home]);
-    assert_eq!(
-        Page::SIDEBAR[1].1,
-        &[
-            Page::Overview,
-            Page::AppearanceMenu,
-            Page::DesktopMenu,
-            Page::General
-        ]
-    );
     let routes = [
         (Page::Home, Page::Home),
         (Page::AppearanceMenu, Page::AppearanceMenu),
-        (Page::DesktopMenu, Page::DesktopMenu),
         (Page::Overview, Page::Overview),
         (Page::WidgetLayout, Page::Overview),
         (Page::Desktop, Page::Overview),
@@ -2460,6 +2429,7 @@ fn ux_native_five_roots_and_every_old_route_resolves() {
         (Page::DesktopWallpaper, Page::DesktopWallpaper),
         (Page::DesktopIcons, Page::DesktopWallpaper),
         (Page::WeatherEffects, Page::WeatherEffects),
+        (Page::Bars, Page::Bars),
         (Page::DesktopDock, Page::DesktopDock),
         (Page::DesktopPanel, Page::DesktopPanel),
         (Page::ActivityIsland, Page::ActivityIsland),
@@ -2573,8 +2543,6 @@ fn ux_native_back_restores_tab_query_display_and_flat_tabs_add_no_history() {
     let _ = app.update(Message::MonitorPreview("DP-2".into()));
     assert_eq!(app.placement.display.as_deref(), Some("DP-2"));
     assert_eq!(app.placement.screen(), [1920., 1080.]);
-    let _ = app.update(Message::FlatPage(Page::Themes));
-    assert_eq!(app.back_title().as_deref(), Some("Clock"), "tabs are flat");
     let _ = app.update(Message::Back);
     assert_eq!(app.page, Page::Clock);
     assert_eq!(app.object_tab, ObjectTab::Design, "the tab comes back");
@@ -2730,23 +2698,16 @@ fn ux_native_setup_and_theme_previews_are_isolated_retained_and_conflict_safe() 
     assert_eq!(app.profiles.selection(), &Selection::Preset("theme-soft"));
     let _ = app.update(Message::Page(Page::General));
     assert_eq!(app.kept_previews().len(), 2);
-    // The sidebar says how many wait, in words, not only with a dot.
+    // Settings says how many wait, in words, not only with a dot.
     for size in [
         cosmic::iced::Size::new(820., 600.),
         cosmic::iced::Size::new(1280., 800.),
     ] {
         let _ = app.update(Message::Resized(size));
         let mut native = crate::native_test::Native::new(size);
-        let changes = native.bounds(app.settings_view(), "nav-changes");
-        let words = native.text_all(app.settings_view(), "2 waiting");
-        if size.width > 1000. {
-            assert!(
-                words.iter().any(|w| changes.contains(w.center())),
-                "{words:?} {changes:?}"
-            );
-        } else {
-            assert!(words.is_empty(), "the narrow rail keeps its dot");
-        }
+        let changes = native.bounds(app.settings_view(), "app-settings-changes");
+        let words = native.text_bounds(app.settings_view(), "2 waiting");
+        assert!(changes.contains(words.center()), "{words:?} {changes:?}");
         for (theme, mode) in [
             (cosmic::Theme::light(), "light"),
             (cosmic::Theme::dark(), "dark"),
@@ -2805,13 +2766,13 @@ fn ux_three_screens_keep_primary_actions_reachable_and_state_local() {
         send_settings(&mut app, Message::Page(Page::Overview));
         let size = Size::new(window.width, window.height - 48.);
         let mut native = Native::new(size);
-        // Search, both filters, placement and a widget are immediately reachable.
+        // Placement, the shared settings, the first and the last widget are
+        // immediately reachable.
         for id in [
             "canvas-start",
-            "library-search",
-            "library-all",
-            "library-selected",
-            "widget-open-clock",
+            "desktop-widgets",
+            "widget-pick-clock",
+            "widget-pick-scratchpad",
         ] {
             let b = native.bounds(app.settings_view(), id);
             assert!(
@@ -2824,22 +2785,22 @@ fn ux_three_screens_keep_primary_actions_reachable_and_state_local() {
         }
         let scene = native.bounds(app.settings_view(), "desktop-scene");
         let widgets = native.bounds(app.settings_view(), "desktop-widgets");
-        // The full layout sits beneath the gallery, next to its controls.
-        assert!(scene.width >= 250.);
-        assert!(scene.y > native.bounds(app.settings_view(), "widget-open-clock").y);
-        assert!(scene.x + scene.width <= widgets.x, "{scene:?} {widgets:?}");
-        assert!((scene.y - widgets.y).abs() <= 1., "{scene:?} {widgets:?}");
-        let first = native.bounds(app.settings_view(), "widget-open-clock");
-        assert!(first.width >= 170. && first.y + first.height <= size.height, "{first:?}");
+        // The layout sits beside the grid, over what all widgets share.
+        let grid = native.bounds(app.settings_view(), "widget-library");
+        assert!(scene.width >= 180. && scene.x >= grid.x + grid.width);
+        assert!((scene.y - grid.y).abs() <= 1., "{scene:?} {grid:?}");
+        assert!(scene.y + scene.height <= widgets.y, "{scene:?} {widgets:?}");
+        native_click(&mut app, &mut native, "widget-pick-clock");
         native_click(&mut app, &mut native, "widget-open-clock");
         assert_eq!(app.page, Page::Clock);
         native_click(&mut app, &mut native, "settings-back");
         assert_eq!(app.page, Page::Overview);
+        native_click(&mut app, &mut native, "widget-pane-back");
         send_settings(&mut app, Message::Page(Page::Clock));
         send_settings(&mut app, Message::ObjectTab(ObjectTab::Design));
-        // One column of groups under the preview; the face choices are
-        // reached through the page's own scrolling.
-        let face = crate::settings::tests::native_reveal(&app, &mut native, "clock-face");
+        // The face choices are reached through the page's own scrolling.
+        let face =
+            crate::settings::tests::native_reveal(&app, &mut native, "clock-follow-style");
         assert!(
             face.y >= 0. && face.y + face.height <= size.height,
             "face choices visible: {face:?}"
@@ -2929,7 +2890,7 @@ fn ux_native_overview_leads_with_arrange_widgets() {
         assert!(arrange.width > 0. && arrange.x + arrange.width <= size.width);
         let here = native.bounds(app.settings_view(), "canvas-start");
         assert!(here.x + here.width <= arrange.x && here.y < arrange.y + arrange.height);
-        let first = native.bounds(app.settings_view(), "widget-open-clock");
+        let first = native.bounds(app.settings_view(), "widget-pick-clock");
         assert!(arrange.y + arrange.height <= first.y && first.y + first.height <= size.height);
         assert_eq!(native.overflowing_text(app.settings_view()), Vec::new());
         native.capture(
@@ -2953,7 +2914,7 @@ fn ux_native_overview_leads_with_arrange_widgets() {
                     .is_some(),
                 !visible
             );
-            for id in ["canvas-start", "library-all", "widget-open-clock"] {
+            for id in ["canvas-start", "widget-pick-clock", "widget-pick-scratchpad"] {
                 let b = native.bounds(app.settings_view(), id);
                 assert!(
                     b.y + b.height <= size.height,

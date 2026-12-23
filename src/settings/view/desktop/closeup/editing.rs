@@ -70,11 +70,11 @@ impl Editing<'_> {
     pub fn controls<'a>(
         self,
         look: &Look,
-        frame: [f32; 2],
+        free: Rectangle,
         hint: Option<&'static str>,
     ) -> Element<'a, Message> {
         if self.editor.drag.active() {
-            return self.targets(look, frame);
+            return self.targets(look, free);
         }
         let focus = self.editor.focus.and_then(|slot| {
             self.regions
@@ -91,7 +91,7 @@ impl Editing<'_> {
                     "Select or drag an applet"
                 }),
                 look,
-                frame,
+                free,
             );
         };
         let (previous, next) = if look.horizontal() {
@@ -115,8 +115,7 @@ impl Editing<'_> {
                 title,
             )
         };
-        let width =
-            (frame[0] - 24. - if look.horizontal() { 0. } else { look.depth() }).clamp(132., 308.);
+        let width = (free.width - 24.).clamp(132., 308.);
         let name = self.editor.catalog.label(id);
         let content = row::with_children(vec![
             container(line(name, 13., FG))
@@ -147,22 +146,22 @@ impl Editing<'_> {
             .padding([3, 5, 3, 12])
             .class(panel(false, self.accent));
         pin(toolbar)
-            .position(opposite(look.anchor, frame, width, 44.))
+            .position(opposite(look.anchor, free, width, 44.))
             .into()
     }
 
-    fn targets<'a>(self, look: &Look, frame: [f32; 2]) -> Element<'a, Message> {
+    fn targets<'a>(self, look: &Look, free: Rectangle) -> Element<'a, Message> {
         let order = self.editor.screen_order(self.editor.selected);
         let horizontal = look.horizontal();
         let width = if horizontal {
-            (frame[0] - 18.).min(390.)
+            (free.width - 18.).min(390.)
         } else {
             122.
         };
         let height = if horizontal {
             38.
         } else {
-            (frame[1] - 12.).min(148.)
+            (free.height - 12.).min(148.)
         };
         let groups = order.regions().map(|region| {
             let slot = Slot {
@@ -190,13 +189,13 @@ impl Editing<'_> {
         };
         let point = if horizontal {
             Point::new(
-                (frame[0] - width) / 2.,
-                opposite(look.anchor, frame, width, height).y,
+                free.center_x() - width / 2.,
+                opposite(look.anchor, free, width, height).y,
             )
         } else {
             Point::new(
-                opposite(look.anchor, frame, width, height).x,
-                (frame[1] - height) / 2.,
+                opposite(look.anchor, free, width, height).x,
+                free.center_y() - height / 2.,
             )
         };
         pin(container(controls).width(width).height(height))
@@ -205,11 +204,17 @@ impl Editing<'_> {
     }
 }
 
-fn opposite(edge: Anchor, frame: [f32; 2], width: f32, height: f32) -> Point {
+/// Where something this size goes in the wallpaper no bar covers, on the far
+/// side from `edge`.
+pub(super) fn opposite(edge: Anchor, free: Rectangle, width: f32, height: f32) -> Point {
+    let gap = ((free.height - height) / 2.).clamp(0., 7.);
+    let near = Point::new(free.x + 9., free.y + gap);
     match edge {
-        Anchor::Top => Point::new(9., frame[1] - height - 7.),
-        Anchor::Bottom | Anchor::Left => Point::new(frame[0] - width - 9., 7.),
-        Anchor::Right => Point::new(9., 7.),
+        Anchor::Top => Point::new(near.x, free.y + free.height - height - gap),
+        Anchor::Bottom | Anchor::Left => {
+            Point::new(free.x + free.width - width - 9., near.y)
+        }
+        Anchor::Right => near,
     }
 }
 

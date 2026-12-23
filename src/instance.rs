@@ -18,9 +18,11 @@ pub const ALREADY_RUNNING: &str =
 pub const NOT_RUNNING: &str = "Halcyon isn’t running. Start it with: halcyon-ctl start";
 
 pub fn usage() -> String {
+    let keys = Widget::ALL.map(Widget::key);
+    let width = keys.map(str::len).into_iter().max().unwrap_or(0) + 2;
     let widgets = Widget::ALL
         .iter()
-        .map(|widget| format!("    {:<10}{}", widget.key(), widget.title()))
+        .map(|widget| format!("    {:<width$}{}", widget.key(), widget.title()))
         .collect::<Vec<_>>()
         .join("\n");
     format!(
@@ -43,6 +45,7 @@ Usage:
 TARGET is one of:
     screen-sharing    Hide or restore private Halcyon details
     peek      Peek at your selected widgets over the current app
+    looks     Browse your Looks and switch to one
     drawer    The edge menu (use Tab, Enter, Alt+Up or Alt+Down, and Esc)
 {widgets}
 
@@ -56,12 +59,14 @@ More commands, such as start, stop and focus: halcyon-ctl --help",
 pub enum Toggle {
     Drawer,
     Peek,
+    Looks,
     Widget(Widget),
 }
 impl Toggle {
     pub fn parse(target: &str) -> Option<Self> {
         match target {
             "peek" => Some(Self::Peek),
+            "looks" => Some(Self::Looks),
             "drawer" | "menu" => Some(Self::Drawer),
             "system-monitor" => Some(Self::Widget(Widget::Devbox)),
             "daily-overview" => Some(Self::Widget(Widget::Glance)),
@@ -71,6 +76,7 @@ impl Toggle {
     fn payload(&self) -> serde_json::Value {
         match self {
             Self::Peek => serde_json::json!({"action": "peek"}),
+            Self::Looks => serde_json::json!({"action": "look-switcher"}),
             Self::Drawer => serde_json::json!({"action": "drawer"}),
             Self::Widget(widget) => serde_json::json!({"action": "toggle", "widget": widget.key()}),
         }
@@ -323,7 +329,11 @@ mod tests {
             assert!(text.contains(needle), "{needle}");
         }
         for widget in Widget::ALL {
-            assert!(text.contains(widget.key()) && text.contains(widget.title()));
+            let named = |line: &str| {
+                line.split_once("  ")
+                    .is_some_and(|(key, title)| key == widget.key() && title.trim() == widget.title())
+            };
+            assert!(text.lines().any(|line| named(line.trim())), "{}", widget.key());
         }
     }
 
@@ -337,6 +347,8 @@ mod tests {
         );
         assert_eq!(Toggle::parse("nothing"), None);
         assert_eq!(Toggle::Drawer.payload()["action"], "drawer");
+        assert_eq!(Toggle::parse("looks"), Some(Toggle::Looks));
+        assert_eq!(Toggle::Looks.payload()["action"], "look-switcher");
         assert_eq!(
             Toggle::Widget(Widget::Music).payload(),
             serde_json::json!({"action": "toggle", "widget": "music"})

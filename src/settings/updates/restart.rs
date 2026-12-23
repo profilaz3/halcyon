@@ -159,17 +159,12 @@ impl Settings {
 
     fn idle_for_restart(&self) -> bool {
         !self.updates.restart.interacted
-            && matches!(
-                self.page,
-                Page::Home | Page::Overview | Page::AppearanceMenu | Page::DesktopMenu
-            )
+            && matches!(self.page, Page::Home | Page::Overview | Page::AppearanceMenu)
             && !self.search_open
             && self.search_query.is_empty()
-            && self.library_query.is_empty()
             && !self.arranging
             && self.canvas.is_none()
             && self.history.is_empty()
-            && self.sidebar_menu.is_none()
             && !self.error
             && self.config.design_problem.is_none()
             && self.session_drafts.recovered == 0

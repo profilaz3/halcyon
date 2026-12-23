@@ -1,7 +1,7 @@
 //! Desktop icons subpage: a schematic of the drafted icon size, spacing and
 //! what the desktop shows, the controls, and the deferred-refresh note.
 use super::desktop::{ERROR, WARN, banner, conflict_banner, kept};
-use super::windows::{recovery_banner, store_pill};
+use super::windows::recovery_banner;
 use super::*;
 use crate::desktop::desktop_icons::{DesktopIcons, SCALE_MAX, SCALE_MIN, SCALE_STEP, Show};
 use crate::desktop::panels::Setting;
@@ -92,16 +92,7 @@ impl Settings {
         let accent = self.settings_accent();
         let editor = &self.desktop_icons;
         let mut items: Vec<Element<'_, Message>> = Vec::new();
-        let heading = || {
-            column::with_children(vec![split(
-                heading("Desktop icons", ""),
-                store_pill(editor.store(), accent),
-            )])
-            .spacing(4)
-            .width(Length::Fill)
-        };
         if let Some(error) = editor.unavailable() {
-            items.push(heading().into());
             items.push(banner(
                 format!("Desktop icon settings are unavailable. {error}"),
                 ERROR,
@@ -110,18 +101,15 @@ impl Settings {
             return column::with_children(items).spacing(14).into();
         }
         if editor.opened() && !editor.available() {
-            items.push(heading().into());
             items.push(banner(UNAVAILABLE, WARN, Vec::new()));
             return column::with_children(items).spacing(14).into();
         }
         let Some(draft) = editor.draft() else {
-            items.push(heading().into());
             items.push(label("Reading desktop icon settings…", 12., MUTED));
             return column::with_children(items).spacing(14).into();
         };
         let config = draft.config();
         let known = config.known().copied();
-        items.push(heading().into());
         items.push(
             // Drawn on the same desktop backdrop as every other preview.
             container(self.preview_stage(miniature(known.unwrap_or_default())))

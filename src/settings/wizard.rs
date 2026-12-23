@@ -1,4 +1,4 @@
-//! Staged setup: welcome, look, bars, widgets and city, review, completion.
+//! Staged setup: welcome, look, widgets, review, completion.
 //! Choices stay in the wizard until one guarded Apply; leaving can retain or
 //! forget the draft without changing the desktop.
 pub mod follow_up;
@@ -18,6 +18,7 @@ use serde_json::json;
 pub enum Step {
     Welcome,
     Look,
+    /// Optional dock and panel editor, also resumable from older setups.
     Bars,
     Widgets,
     /// The order view of the widgets step.
@@ -31,18 +32,21 @@ pub enum Step {
 }
 
 impl Step {
-    /// The welcome screen, four steps and the ending.
-    pub const ALL: [Self; 6] = [
+    /// The welcome screen, three decisions and the ending.
+    pub const ALL: [Self; 5] = [
         Self::Welcome,
         Self::Look,
-        Self::Bars,
         Self::Widgets,
         Self::Ready,
         Self::Done,
     ];
+    pub const COUNT: usize = Self::ALL.len() - 2;
+    fn widget_tab(self) -> bool {
+        matches!(self, Self::Widgets | Self::Weather | Self::Arrange)
+    }
     pub fn index(self) -> usize {
         let step = match self {
-            Self::Arrange | Self::Weather => Self::Widgets,
+            Self::Bars | Self::Arrange | Self::Weather => Self::Widgets,
             other => other,
         };
         Self::ALL
@@ -51,6 +55,9 @@ impl Step {
             .unwrap_or(0)
     }
     fn next(self) -> Option<Self> {
+        if self == Self::Bars {
+            return Some(Self::Widgets);
+        }
         Self::ALL.get(self.index() + 1).copied()
     }
     fn back(self) -> Option<Self> {
@@ -70,6 +77,7 @@ impl Step {
     }
     fn parse(key: &str) -> Option<Self> {
         match key {
+            "bars" => Some(Self::Bars),
             "arrange" => Some(Self::Arrange),
             "weather" => Some(Self::Weather),
             key => Self::ALL.into_iter().find(|step| step.key() == key),
@@ -381,6 +389,8 @@ pub enum Message {
     ShowEdgeHandle(bool),
     Widget(Widget),
     GroupWidgets(bool),
+    WidgetSet(widgets::Set),
+    ClearWidgets,
     SelectWidget(String),
     MoveWidget(String, i8),
     MoveSelected(i8),
@@ -389,7 +399,7 @@ pub enum Message {
     LeaveWidget(String),
     DropWidget,
     CancelWidgetDrag,
-    UndoWidgetMove,
+    UndoWidgetChange,
     SetupWidgetOrder,
     UseSetupWidgets,
     SignatureLayout(bool),
@@ -537,7 +547,7 @@ pub struct Wizard {
     /// Asking how to leave: keep the choices or forget them.
     pub leaving: bool,
     /// Change came from Review, so Next goes straight back to it.
-    returning: bool,
+    pub(super) returning: bool,
     /// What Apply did, for the ending.
     pub applied: Option<Applied>,
     /// Undo setup just put the desktop back: the ending says so, and the
@@ -643,7 +653,7 @@ impl Wizard {
                 return None;
             }
             if draft.signature {
-                draft.set_arrangement(wizard.arrangement());
+                draft.set_cover(wizard.look);
             }
             draft.migrate_move();
             if wizard.step == Step::Done && saved["applied"].is_object() && draft.has_changes() {
@@ -816,7 +826,7 @@ impl Wizard {
         }
         if self.changes.is_empty() {
             self.look = None;
-            self.widgets.signature = false;
+            self.widgets.set_cover(None);
         }
         self.bars = Bars::current(store, self.islands_available);
         self.applied_bars = self.bars;
@@ -993,7 +1003,11 @@ impl Wizard {
                 // Older drafts can contain Review → Done → Review after Undo.
                 // Completion describes a transaction, never a page to revisit.
                 let previous = std::iter::from_fn(|| self.visited.pop())
-                    .find(|step| *step != Step::Done && *step != self.step)
+                    .find(|step| {
+                        *step != Step::Done
+                            && *step != self.step
+                            && !(self.step.widget_tab() && step.widget_tab())
+                    })
                     .or_else(|| self.step.back());
                 if let Some(step) = previous {
                     self.returning = self.visited.last() == Some(&Step::Ready);
@@ -1003,7 +1017,8 @@ impl Wizard {
                 }
             }
             Message::Show(step) => {
-                self.returning = self.step == Step::Ready;
+                self.returning = self.step == Step::Ready
+                    || (self.returning && self.step.index() == step.index());
                 self.go(if step == Step::Weather {
                     Step::Widgets
                 } else {
@@ -1019,7 +1034,7 @@ impl Wizard {
             Message::KeepCurrent => {
                 self.restore_bar_choice();
                 self.look = None;
-                self.widgets.set_arrangement(None);
+                self.widgets.set_cover(None);
                 if !self.widgets.customized {
                     self.reset_widgets(config);
                 }
@@ -1038,8 +1053,7 @@ impl Wizard {
                 } else {
                     self.restore_bar_choice();
                 }
-                self.widgets
-                    .set_arrangement(self.arrangement().filter(|_| on));
+                self.widgets.set_cover(self.look.filter(|_| on));
                 self.refresh_bars();
             }
             Message::KeepBars(keep) => {
@@ -1083,15 +1097,22 @@ impl Wizard {
                     self.bars = self.applied_bars;
                     self.touched = Touched::default();
                     self.keep_bars = true;
+                    return self.handle(Message::Next, store, config);
                 }
                 self.advance();
             }
             Message::Next => {
+                if self.bars_from_widgets() {
+                    return self.handle(Message::Back, store, config);
+                }
                 // A layout that cannot fit stays here with its reason.
                 if matches!(self.step, Step::Widgets | Step::Arrange)
                     && self.widget_plan(config).error.is_some()
                 {
                     return Outcome::None;
+                }
+                if self.returning && self.visited.last() == Some(&Step::Ready) {
+                    return self.handle(Message::Back, store, config);
                 }
                 if self.returning || matches!(self.step, Step::Widgets | Step::Arrange) {
                     self.returning = false;
@@ -1127,16 +1148,16 @@ impl Wizard {
                 self.touched.hides = true;
             }
             Message::SignatureLayout(on) => {
-                if (self.step == Step::Widgets || (self.step == Step::Arrange && !on))
+                if matches!(self.step, Step::Widgets | Step::Arrange)
                     && self.offers_signature_layout()
                 {
-                    self.widgets.cancel_drag();
-                    self.widgets
-                        .set_arrangement(self.arrangement().filter(|_| on));
+                    self.widgets.toggle_cover(self.look.filter(|_| on));
                 }
             }
             Message::Widget(w) => self.widgets.toggle(w),
             Message::GroupWidgets(on) => self.widgets.group(on),
+            Message::WidgetSet(set) => self.widgets.choose_set(set),
+            Message::ClearWidgets => self.widgets.clear(),
             Message::SelectWidget(key) => self.widgets.focused = Some(key),
             Message::MoveWidget(key, delta) => self.move_widget(&key, delta, config),
             Message::MoveSelected(delta) => {
@@ -1168,15 +1189,15 @@ impl Wizard {
                 self.widgets.cancel_drag();
             }
             Message::CancelWidgetDrag => self.widgets.cancel_drag(),
-            Message::UndoWidgetMove => self.widgets.undo(),
+            Message::UndoWidgetChange => self.widgets.undo(),
             Message::SetupWidgetOrder => {
                 let visible = self.widget_plan(config).visible;
                 self.widgets.reset_order(&visible);
             }
             Message::UseSetupWidgets => {
-                if let Some(preset) = self.look.and_then(profiles::preset) {
-                    let result = (|| -> Result<widgets::Draft, String> {
-                        let raw = widgets::raw()?;
+                let result = (|| -> Result<widgets::Draft, String> {
+                    let raw = widgets::raw()?;
+                    let layout = self.look.and_then(profiles::preset).and_then(|preset| {
                         let preset = if let Some(store) = store {
                             profiles::fitted(
                                 preset,
@@ -1187,39 +1208,39 @@ impl Wizard {
                         } else {
                             preset
                         };
-                        let Some(layout) = preset.profile.widget_layout else {
-                            // Color-only looks don't reveal hidden cards or
-                            // rearrange the current desktop.
-                            let mut draft = widgets::Draft::new(config, &raw, &self.geometry);
-                            draft.use_look(&self.widgets, false);
-                            return Ok(draft);
-                        };
-                        let mut projected =
-                            serde_json::to_value(config).map_err(|e| e.to_string())?;
-                        for field in crate::desktop::store::widget::fields(
-                            crate::desktop::store::widget::WidgetGroup::Layout,
-                        ) {
-                            if let Some(value) =
-                                crate::desktop::store::widget::get(&layout, field.pointer)
-                            {
-                                crate::desktop::store::widget::put(
-                                    &mut projected,
-                                    field.pointer,
-                                    Some(value),
-                                )?;
-                            }
+                        preset.profile.widget_layout
+                    });
+                    let Some(layout) = layout else {
+                        // Color-only looks don't reveal hidden cards or
+                        // rearrange the current desktop.
+                        let mut draft = widgets::Draft::new(config, &raw, &self.geometry);
+                        draft.use_look(&self.widgets, false);
+                        return Ok(draft);
+                    };
+                    let mut projected = serde_json::to_value(config).map_err(|e| e.to_string())?;
+                    for field in crate::desktop::store::widget::fields(
+                        crate::desktop::store::widget::WidgetGroup::Layout,
+                    ) {
+                        if let Some(value) =
+                            crate::desktop::store::widget::get(&layout, field.pointer)
+                        {
+                            crate::desktop::store::widget::put(
+                                &mut projected,
+                                field.pointer,
+                                Some(value),
+                            )?;
                         }
-                        projected["widgets_visible"] = true.into();
-                        let projected = crate::config::check_config_value(&projected)?;
-                        let geometry = crate::layout_state::read(&projected);
-                        let mut draft = widgets::Draft::new(&projected, &raw, &geometry);
-                        draft.use_look(&self.widgets, true);
-                        Ok(draft)
-                    })();
-                    match result {
-                        Ok(draft) => self.widgets = draft,
-                        Err(e) => self.fail(e),
                     }
+                    projected["widgets_visible"] = true.into();
+                    let projected = crate::config::check_config_value(&projected)?;
+                    let geometry = crate::layout_state::read(&projected);
+                    let mut draft = widgets::Draft::new(&projected, &raw, &geometry);
+                    draft.use_look(&self.widgets, true);
+                    Ok(draft)
+                })();
+                match result {
+                    Ok(draft) => self.widgets.restore_start(draft),
+                    Err(e) => self.fail(e),
                 }
             }
             Message::WidgetDisplay(display) => {
@@ -1265,7 +1286,9 @@ impl Wizard {
         if self.step != step {
             self.service_change = service::Change::Idle;
             crate::usage::counts::setup(&format!("reached.{}", step.key()));
-            if self.step != Step::Done {
+            // Choose and Order are tabs. Back should leave this step even
+            // after repeatedly alternating between the two.
+            if self.step != Step::Done && !(self.step.widget_tab() && step.widget_tab()) {
                 self.visited.push(self.step);
                 if self.visited.len() > 32 {
                     self.visited.remove(0);
@@ -1341,6 +1364,18 @@ impl Wizard {
             .and_then(super::profiles::signature::Arrangement::for_theme)
     }
 
+    pub(super) fn bars_from_widgets(&self) -> bool {
+        self.step == Step::Bars
+            && matches!(self.visited.last(), Some(Step::Widgets | Step::Arrange))
+    }
+
+    pub(super) fn clock_layout(&self) -> Option<super::profiles::signature::Arrangement> {
+        self.widgets.theme_layout().filter(|layout| {
+            layout.widgets().contains(&Widget::Clock)
+                && self.widgets.active().contains(&Widget::Clock)
+        })
+    }
+
     pub(super) fn layout_includes_islands(&self) -> bool {
         self.arrangement().is_some()
             && !self.keep_bars
@@ -1349,7 +1384,8 @@ impl Wizard {
     }
 
     fn center_panel(&self) -> bool {
-        (self.widgets.signature || self.uses_cover_bars()) && self.layout_includes_islands()
+        (self.widgets.theme_layout().is_some() || self.uses_cover_bars())
+            && self.layout_includes_islands()
     }
 
     pub fn offers_cover_bars(&self) -> bool {
@@ -1395,11 +1431,12 @@ impl Wizard {
     }
 
     pub fn widget_plan(&self, config: &crate::config::Config) -> widgets::Plan {
+        let theme = self.widgets.theme_layout().is_some();
         let mut plan = self.widgets.plan(
             config,
             self.geometry.clone(),
             &self.displays,
-            self.insets_for(&self.geometry, self.widgets.signature),
+            self.insets_for(&self.geometry, theme),
         );
         if self.widgets.has_changes() {
             for geometry in &self.other_geometry {
@@ -1407,7 +1444,7 @@ impl Wizard {
                     config,
                     geometry.clone(),
                     &self.displays,
-                    self.insets_for(geometry, self.widgets.signature),
+                    self.insets_for(geometry, theme),
                 );
                 if plan.error.is_none() {
                     plan.error = other.error;
@@ -1672,13 +1709,13 @@ impl Wizard {
         if self.arrangement().is_none() {
             self.restore_bar_choice();
         }
-        self.widgets.set_arrangement(None);
+        self.widgets.set_cover(None);
         self.refresh_bars();
         if !self.widgets.customized {
             let _ = self.handle(Message::UseSetupWidgets, store, config);
         }
         if matching {
-            self.widgets.set_arrangement(self.arrangement());
+            self.widgets.set_cover(self.look);
         }
         Outcome::None
     }
@@ -1705,9 +1742,7 @@ impl Wizard {
             let mut preset = profiles::fitted(preset, config, &bundled, self.islands_available);
             // The widgets step owns widget choices; they join the same change.
             preset.profile.widget_layout = None;
-            if self.widgets.signature
-                && let Some(layout) = self.arrangement()
-            {
+            if let Some(layout) = self.clock_layout() {
                 layout.align_clock(&mut preset.profile, true);
             }
             if self.keep_bars {

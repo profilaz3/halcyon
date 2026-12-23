@@ -84,6 +84,11 @@ impl Segment {
         Self::new(from, to, start, duration.mul_f32(distance.sqrt()), curve)
     }
 
+    /// The same change, beginning at `start`.
+    pub(crate) fn starting(self, start: Instant) -> Self {
+        Self { start, ..self }
+    }
+
     pub(crate) fn active(&self, now: Instant) -> bool {
         self.from != self.to && now.saturating_duration_since(self.start) < self.duration
     }

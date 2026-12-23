@@ -141,6 +141,8 @@ pub struct Config {
     #[serde(default, skip_serializing_if = "edge_menu::EdgeMenu::is_default")]
     pub edge_menu: edge_menu::EdgeMenu,
     pub settings_animations: bool,
+    /// Colors, corners and movement of Halcyon's own windows.
+    pub window_style: WindowStyle,
     /// Explanations are shown under every setting instead of behind a "?".
     pub show_explanations: bool,
     pub activity_island: crate::activity_island::preferences::Preferences,
@@ -228,6 +230,7 @@ impl Default for Config {
             sidebar_slide: true,
             edge_menu: edge_menu::EdgeMenu::default(),
             settings_animations: true,
+            window_style: WindowStyle::default(),
             show_explanations: false,
             activity_island: Default::default(),
             setup_dismissed: false,
@@ -1529,6 +1532,24 @@ impl ClockAlignment {
             Self::Left => cosmic::iced::Alignment::Start,
             Self::Center => cosmic::iced::Alignment::Center,
             Self::Right => cosmic::iced::Alignment::End,
+        }
+    }
+}
+
+/// How Halcyon's own windows look; see `settings::window_style`.
+#[derive(Debug, Default, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum WindowStyle {
+    Cosmic,
+    #[default]
+    Softer,
+}
+impl WindowStyle {
+    pub const ALL: [Self; 2] = [Self::Cosmic, Self::Softer];
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Cosmic => "COSMIC",
+            Self::Softer => "Softer",
         }
     }
 }

@@ -1,56 +1,99 @@
-//! One template for every widget page: the name with its on/off switch, a
-//! large preview on your wallpaper, the widget's own settings in sections,
-//! then one short list for placement and shared extras.
+//! One template for every widget page. At the right, and always in view: the
+//! widget on your wallpaper, its on/off switch, how it is doing and the way to
+//! place it. Its settings scroll at the left, the shared extras last.
+use super::library::{pane_link, pane_rows};
+use super::looks_page::{AROUND, TITLE};
 use super::*;
+
+const GAP: f32 = 8.;
+/// A widget's switch, its state and where to place it, under the picture.
+const ROWS: f32 = 108.;
+/// Two lines about the picture.
+const CAPTIONS: f32 = 32.;
 
 impl Settings {
     pub(super) fn widget_template<'a>(
         &'a self,
         widget: Widget,
-        title: &'static str,
-        preview: Option<Element<'a, Message>>,
-        sections: Vec<Element<'a, Message>>,
-    ) -> Element<'a, Message> {
-        self.widget_template_with_setup(widget, title, None, preview, sections)
-    }
-
-    /// A required setup field comes before a sample, so it is reachable
-    /// even before the compositor has settled on the final window size.
-    pub(super) fn widget_template_with_setup<'a>(
-        &'a self,
-        widget: Widget,
-        title: &'static str,
-        setup: Option<Element<'a, Message>>,
-        preview: Option<Element<'a, Message>>,
+        card: Element<'a, Message>,
+        note: Option<Element<'a, Message>>,
         sections: Vec<Element<'a, Message>>,
     ) -> Element<'a, Message> {
         // Clock, Weather and Calendar can be sections of a single pane.
-        // The visible finish then belongs to Daily overview. Keep each
-        // standalone choice intact for when the group is switched off.
+        // The visible finish then belongs to Daily overview.
         let host = self.config.widget_host(widget);
-        let mut parts = vec![self.widget_heading(widget, title)];
-        parts.extend(setup);
+        let mut picture = vec![self.widget_stage(host, card, self.widget_frame())];
+        picture.extend(note);
+        self.widget_sheet(widget, self.widget_side(), picture, Vec::new(), sections)
+    }
+
+    /// The width of the part that stays in view, and the picture's in it.
+    pub(super) fn widget_side(&self) -> f32 {
+        (self.content_width() * 0.38).clamp(236., 400.).floor()
+    }
+    /// The height left for a picture there, so its switch is in view too.
+    pub(super) fn widget_room(&self) -> f32 {
+        self.window.height - AROUND - TITLE - ROWS - CAPTIONS - 2. * GAP
+    }
+    /// The same for every widget, so the switch below stays in one place.
+    fn widget_frame(&self) -> [f32; 2] {
+        let side = self.widget_side();
+        [side, (side * 0.85).min(self.widget_room()).max(96.).floor()]
+    }
+    fn card_room(&self) -> [f32; 2] {
+        self.widget_frame()
+            .map(|length| length - 2. * f32::from(super::preview::CARD_PAD))
+    }
+    /// The widget's size on the desktop.
+    pub(super) fn real_size(&self, widget: Widget) -> [f32; 2] {
+        self.placement
+            .display_size(widget.key())
+            .filter(|size| crate::layout::valid_size(*size))
+            .unwrap_or_else(|| super::library::natural(widget, &self.config))
+    }
+    /// A card you can use in the picture keeps its real text size, so it is
+    /// drawn smaller than on the desktop instead of being scaled down.
+    pub(super) fn live_size(&self, widget: Widget) -> [f32; 2] {
+        let [width, height] = self.real_size(widget);
+        let [w, h] = self.card_room();
+        [width.min(w), height.min(h)]
+    }
+    /// A card drawn at `source`, its size on the desktop, scaled to fit.
+    pub(super) fn scaled_card<'a>(
+        &self,
+        card: Element<'a, Message>,
+        source: [f32; 2],
+    ) -> Element<'a, Message> {
+        super::sample::fit_sized(card, source, self.card_room()[1])
+    }
+    /// The same for a card that chooses its own height.
+    pub(super) fn fitted_card<'a>(&self, card: Element<'a, Message>) -> Element<'a, Message> {
+        super::sample::fit(card, self.card_room()[1])
+    }
+
+    /// `picture` leads the part that stays in view and `more` ends it.
+    pub(super) fn widget_sheet<'a>(
+        &'a self,
+        widget: Widget,
+        side: f32,
+        mut picture: Vec<Element<'a, Message>>,
+        more: Vec<Element<'a, Message>>,
+        mut sections: Vec<Element<'a, Message>>,
+    ) -> Element<'a, Message> {
         if self.canvas_visible() {
-            parts.push(self.canvas_body());
-        } else if widget == Widget::Clock
-            && let Some(stage) = preview
-        {
-            // The clock's stage is the screen itself, not a card on a strip.
-            parts.push(
-                container(stage)
-                    .id(cosmic::widget::Id::new("desktop-scene"))
-                    .width(Length::Fill)
-                    .into(),
-            );
-        } else if let Some(preview) = preview {
-            parts.push(
-                container(self.widget_preview_stage(host, preview))
-                    .id(cosmic::widget::Id::new("desktop-scene"))
-                    .width(Length::Fill)
-                    .into(),
-            );
+            return self.canvas_page();
         }
-        parts.extend(sections);
+        let scene = picture.remove(0);
+        picture.insert(
+            0,
+            container(scene)
+                .id(cosmic::widget::Id::new("desktop-scene"))
+                .center_x(Length::Fill)
+                .into(),
+        );
+        picture.push(self.widget_state(widget));
+        picture.extend(more);
+        let host = self.config.widget_host(widget);
         // Keep the same searchable label on every page. Describe the
         // shared pane in the value instead of saying "This widget only".
         let finish_name = if host == widget {
@@ -70,15 +113,48 @@ impl Settings {
                 ))
                 .into(),
         );
-        parts.push(group(Some("Appearance"), vec![
+        sections.push(group(Some("Appearance"), vec![
             self.widget_style_link("widget-shared-style"),
             self.search_target("widget-glass-finish", finish),
         ]));
-        parts.push(self.widget_extras(widget));
+        sections.push(self.widget_extras(widget));
         self.search_target(
             "widget-design",
-            column::with_children(parts).spacing(20).into(),
+            adaptive::beside(
+                container(column::with_children(picture.into_iter().map(slot)).spacing(GAP))
+                    .id(cosmic::widget::Id::new("widget-side"))
+                    .width(Length::Fill)
+                    .into(),
+                column::with_children(sections).spacing(16).into(),
+                side,
+            ),
         )
+    }
+
+    /// Whether the widget is on, how it is doing and where to place it.
+    fn widget_state(&self, widget: Widget) -> Element<'_, Message> {
+        let key = widget.key();
+        let mut rows = self.widget_rows(widget);
+        if self.config.widget_host(widget) != widget {
+            rows.push(pane_link(
+                "Daily overview",
+                "",
+                Message::Page(Page::Glance),
+                format!("{key}-open-glance"),
+                self.settings_accent(),
+            ));
+        } else if self.config.widget_visible(widget) {
+            rows.push(pane_link(
+                "Move or resize",
+                "",
+                Message::ArrangeWidget(widget),
+                format!("{key}-arrange"),
+                self.settings_accent(),
+            ));
+        }
+        container(pane_rows(rows))
+            .id(cosmic::widget::Id::new("widget-state"))
+            .into()
     }
 
     /// The caption right under a preview that shows made-up data, the same
@@ -177,53 +253,9 @@ impl Settings {
 
     fn widget_extras(&self, widget: Widget) -> Element<'_, Message> {
         let key = widget.key();
-        let combined = self.config.widget_host(widget) != widget;
         let mut rows = Vec::new();
-        if combined {
-            rows.push(self.link_row_state(
-                "Daily overview",
-                "This widget is shown inside it, with clock, weather and calendar",
-                Message::Page(Page::Glance),
-                format!("{key}-open-glance"),
-            ));
-        } else {
-            // Always the same row, the Clock's too; it says where it opens,
-            // and what to do first when it can't.
-            if self.canvas_visible() {
-                // The arranging canvas is already open above.
-            } else if !self.config.widgets_visible {
-                rows.push(split(
-                    detail_state("Move or resize", "All widgets are hidden"),
-                    button::standard("Show widgets")
-                        .id(cosmic::widget::Id::new(format!("{key}-show")))
-                        .on_press(Message::Desktop(true))
-                        .into(),
-                ));
-            } else if self.config.widget_selected(widget) {
-                rows.push(self.link_row(
-                    "Move or resize",
-                    if crate::settings::desktop_arrange_available(&self.config) {
-                        "Opens Arrange widgets on your desktop, with this widget picked"
-                    } else {
-                        // The desktop can't open its editor: this window's.
-                        "Opens Arrange in this window"
-                    },
-                    Message::ArrangeWidget(widget),
-                    format!("{key}-arrange"),
-                ));
-            } else {
-                rows.push(
-                    // Offer the one step that makes it possible.
-                    split(
-                        detail_state("Move or resize", "Show it on your desktop first"),
-                        button::standard("Show on desktop")
-                            .id(cosmic::widget::Id::new(format!("{key}-show")))
-                            .on_press(Message::Widget(widget, true))
-                            .into(),
-                    ),
-                );
-            }
-            if self.config.widget_visible(widget) && !self.canvas_visible() {
+        if self.config.widget_host(widget) == widget {
+            if self.config.widget_visible(widget) {
                 let targets = self.placement.stack_targets(widget);
                 if !targets.is_empty() {
                     let choices = targets.iter().map(|w| w.title()).collect::<Vec<_>>();
@@ -273,12 +305,10 @@ impl Settings {
                 ),
             });
         }
-        if !self.canvas_visible() {
-            rows.push(self.edge_pin_row(
-                crate::config::edge_menu::Item::widget(widget),
-                format!("{key}-pin-edge"),
-            ));
-        }
+        rows.push(self.edge_pin_row(
+            crate::config::edge_menu::Item::widget(widget),
+            format!("{key}-pin-edge"),
+        ));
         group(None, rows)
     }
 }

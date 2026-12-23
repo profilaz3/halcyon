@@ -1087,6 +1087,24 @@ fn islands_switch_works_both_ways_from_either_bar_and_activity() {
         app.config.islands_offer_dismissed = false;
         visible(&app, &mut native, "enable-islands");
         visible(&app, &mut native, "keep-standard-panel");
+        // The row takes its height from the tiles, so Looks still fits.
+        for phase in [islands::Phase::Idle, islands::Phase::Failed(Failure::Failed)] {
+            if size.width >= 820. && size.height >= 532. {
+                app.updates.islands.phase = phase;
+                visible(&app, &mut native, "home");
+                native.capture(
+                    app.settings_view(),
+                    &crate::settings::window_style::current(&app.config),
+                    &format!(
+                        "looks-panel-{}-{}x{}",
+                        if app.updates.islands.phase == islands::Phase::Idle { "offer" } else { "failed" },
+                        size.width,
+                        size.height
+                    ),
+                );
+            }
+        }
+        app.updates.islands.phase = islands::Phase::Idle;
         app.config.islands_offer_dismissed = true;
     }
     app.installation_busy = true;
@@ -1130,7 +1148,7 @@ fn native_updates_clicks_renders_failure_unknown_and_absence() {
             app.app_settings_page,
             crate::settings::AppSettingsPage::Updates
         );
-        let theme = crate::settings::controls_theme(&app.config);
+        let theme = crate::settings::window_style::current(&app.config);
         let suffix = format!("{}x{}", size.width as u32, size.height as u32);
         native.capture(
             app.settings_view(),
@@ -1667,5 +1685,5 @@ fn setup_finishes_with_verified_islands_activation() {
     assert!(app.wizard.is_none());
     assert_eq!(app.page, Page::Home);
     assert!(app.updates.islands.busy());
-    native.text_bounds(app.settings_view(), "Switching");
+    native.text_bounds(app.settings_view(), "Switching to the Islands panel…");
 }

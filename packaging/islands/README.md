@@ -22,7 +22,7 @@ saved bar styles and layouts. If this session can't switch, Halcyon says why
 and switches at the next sign-in; **Undo switch** cancels that. The first
 switch after updating from 0.9.5 or earlier with Islands running needs one
 sign-in.
-The same controls appear on **Activity island** and in **App settings → Updates**.
+The same controls appear on **Activity island** and in **Settings → Updates**.
 Activity island itself works on the standard top panel. On **Activity island**,
 use **Add Activity island** or **Remove from panel** to change the applet alone.
 

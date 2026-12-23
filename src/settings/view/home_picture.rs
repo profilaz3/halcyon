@@ -1,9 +1,8 @@
 //! Home shows the desktop in one picture. Each part opens its editor.
 //! Hover names the part. A click opens it, and dragging a widget moves it.
-//! Starter themes are projected on the current layout until the person reviews
-//! the changes. The small copy on an editor page takes no input.
-use crate::settings::home_edit::{Input, Map};
-use super::activate::{activate, quiet};
+//! A look under the pointer is projected on the current layout. The small copy on an editor page takes no input.
+use crate::settings::home_edit::Map;
+use super::activate::quiet;
 use super::profiles::{scene_geometry, schematic_window};
 use super::*;
 use crate::desktop::panels::{Anchor, PanelDraft, PanelKind};
@@ -352,7 +351,7 @@ pub(super) fn surface<'a>(selected: bool, accent: Color) -> cosmic::theme::Butto
             background: Some(Background::Color(if hovered || selected {
                 container.component.hover.into()
             } else {
-                container.component.base.into()
+                crate::settings::window_style::card(theme)
             })),
             border_color: if selected || focused {
                 accent
@@ -386,362 +385,6 @@ impl Settings {
             .into()
     }
 
-    /// The page Settings opens on.
-    pub(super) fn home_page(&self) -> Element<'_, Message> {
-        let selected = self.home_part;
-        let candidate = self.home_edit.look.as_ref();
-        let width = self.content_width();
-        // Match the real monitor instead of reserving a 16:9 rectangle around
-        // every display. Leave room for the controls at compact heights.
-        let side = width >= 650.;
-        let [w, h] = self.placement.screen();
-        let column_width = if side { (width - 14.) * 2. / 3. } else { width };
-        let inset = 2. * super::gallery::PREVIEW_INSET;
-        let height = ((column_width - inset) * h.max(1.) / w.max(1.))
-            .min((self.window.height - 260.).max(180.))
-            .max(150.);
-        let picture = super::gallery::preview_mount(
-            self.home_scene(height, selected, if candidate.is_some() { Picks::Preview } else { Picks::Select }),
-            self.settings_accent(),
-            self.placement.screen(),
-            height,
-        );
-        let picture = container(picture)
-            .id(cosmic::widget::Id::new("home-picture"))
-            .width(Length::Fill);
-        let header = if let Some(look) = candidate {
-            let (caption, hint) = if self.home_edit.comparing {
-                (
-                    "Your current desktop",
-                    "Release to see the theme again.".into(),
-                )
-            } else if look.image.is_none() {
-                (
-                    look.name.as_str(),
-                    "Preview only · Keeping your current wallpaper.".into(),
-                )
-            } else if let Some(layout) =
-                crate::settings::profiles::signature::Arrangement::for_theme(look.id)
-            {
-                (
-                    look.name.as_str(),
-                    format!(
-                        "Preview only · Choose the {} layout in Review.",
-                        layout.names(" & ")
-                    ),
-                )
-            } else {
-                (
-                    look.name.as_str(),
-                    format!(
-                        "{} · Preview only. Your layout stays in place.",
-                        crate::desktop::profiles::occasion(look.id)
-                    ),
-                )
-            };
-            let title = column::with_children(vec![
-                text::title3(caption.to_owned()).size(28).into(),
-                label(hint, 13., MUTED),
-            ])
-            .spacing(4)
-            .width(Length::Fill)
-            .into();
-            split(
-                title,
-                super::inspect::actions(
-                    look.window.is_some().then(|| self.sample_windows_button()),
-                ),
-            )
-        } else if self.offers_setup() {
-            self.home_setup_header()
-        } else if self.widgets_stopped() {
-            split(
-                heading("Home", "Widgets are stopped. You can still edit this layout."),
-                self.start_widgets_button(),
-            )
-        } else {
-            let selected = self.current_preview();
-            let output = selected
-                .map(|(_, output)| output.display_name())
-                .unwrap_or_else(|| format!("{} × {}", w.round(), h.round()));
-            let style = self.shared_style_name();
-            let screens = self.displays.outputs();
-            if screens.len() > 1 {
-                let details = selected.and_then(|(_, o)| o.dimensions());
-                let caption = if let Some(details) = details.filter(|_| width > 600.) {
-                    format!("{style}  ·  {output}  ·  {details}")
-                } else {
-                    format!("{style}  ·  {output}")
-                };
-                let title = heading("Home", &caption);
-                if width < 650. || screens.len() > 4 {
-                    column::with_children(vec![
-                        split(title, self.sample_windows_button()),
-                        self.preview_switcher(),
-                    ])
-                    .spacing(8)
-                    .into()
-                } else {
-                    let actions = row::with_children(vec![
-                        self.preview_switcher(),
-                        self.sample_windows_button(),
-                    ])
-                    .spacing(10)
-                    .align_y(cosmic::iced::Alignment::Center);
-                    split(title, actions.into())
-                }
-            } else {
-                let detail = if self.preview_missing() {
-                    format!("Display disconnected. Previewing on {output}.")
-                } else {
-                    format!("{style}  ·  {output}")
-                };
-                split(heading("Home", &detail), self.sample_windows_button())
-            }
-        };
-        let mut preview = column::with_children(vec![picture.into()]).spacing(8);
-        if let Some(look) = candidate {
-            preview = preview.push(self.home_compare(look.id));
-        }
-        let mut parts = vec![header];
-        parts.extend(self.crash_card());
-        // Keep an offered or unfinished setup reachable after a reinstall. Routine
-        // running status and an absent optional component belong in the island editor.
-        let show_setup = match self.panel_host() {
-            Host::Switch => !self.config.islands_offer_dismissed,
-            Host::Switching
-            | Host::SignIn
-            | Host::Restoring
-            | Host::Stopped
-            | Host::Failed(_) => true,
-            Host::Unavailable(_) => matches!(
-                self.desktop.islands.installation,
-                crate::desktop::islands::Installation::Installed { enabled: true, .. }
-            ),
-            Host::Running | Host::Checking => false,
-        };
-        // In a single column or on a short screen the preview can push
-        // an unfinished setup entirely outside the visible area.
-        // Reserve room for the header, setup actions, decorations and Undo.
-        let setup_first = !side || self.window.height < (height + 320.).max(600.);
-        if candidate.is_none() && show_setup && setup_first {
-            parts.push(self.islands_activation_card());
-        }
-        if side {
-            parts.push(
-                row::with_children(vec![
-                    container(preview).width(Length::FillPortion(2)).into(),
-                    container(if candidate.is_some() {
-                        self.starter_themes(Some(height + inset))
-                    } else {
-                        column::with_children(vec![
-                            self.home_selection(true),
-                            self.home_appearance(true),
-                        ])
-                        .spacing(12)
-                        .into()
-                    })
-                    .width(Length::FillPortion(1))
-                    .into(),
-                ])
-                .spacing(14)
-                .align_y(Alignment::Start)
-                .into(),
-            );
-        } else {
-            parts.push(preview.into());
-            parts.push(if candidate.is_some() {
-                self.starter_themes(None)
-            } else {
-                self.home_selection(false)
-            });
-        }
-        if candidate.is_none() {
-            if !side {
-                parts.push(self.home_appearance(false));
-            }
-            if show_setup && !setup_first {
-                parts.push(self.islands_activation_card());
-            }
-            parts.extend(self.ignored_settings_banner());
-            parts.push(self.starter_themes(None));
-        }
-        let body = column::with_children(parts.into_iter().map(slot)).spacing(12);
-        container(activate(body.into()))
-            .id(cosmic::widget::Id::new("home"))
-            .width(Length::Fill)
-            .into()
-    }
-
-    /// Keep the last inspected widget when the pointer leaves the picture,
-    /// so its actions are still there when the pointer reaches them.
-    fn home_selection(&self, side: bool) -> Element<'_, Message> {
-        let widgets: Vec<_> = Widget::ALL
-            .into_iter()
-            .filter(|&w| self.config.widget_visible(w))
-            .filter(|w| self.placement.display_size(w.key()).is_some())
-            .collect();
-        let manage = button::text("Widgets")
-            .id("home-library".into())
-            .on_press(Message::Page(Page::Overview));
-        if widgets.is_empty() {
-            return frame(
-                split(
-                    label(
-                        if self.config.widgets_visible {
-                            "Choose widgets for this display"
-                        } else {
-                            "Widgets are hidden"
-                        },
-                        BODY,
-                        FG,
-                    ),
-                    manage.into(),
-                ),
-                SURFACE,
-                LINE,
-                12,
-            );
-        }
-        let current = self
-            .home_edit
-            .selected
-            .and_then(|w| widgets.iter().position(|v| *v == w))
-            .unwrap_or(0);
-        let widget = widgets[current];
-        let size = self
-            .placement
-            .display_size(widget.key())
-            .unwrap_or_default();
-        let [w, h] = size.map(f32::round);
-        let advance = |direction: isize, icon: &'static str, name: &'static str| {
-            let at = (current as isize + direction).rem_euclid(widgets.len() as isize) as usize;
-            button::custom(icon::from_name(icon).size(18).icon())
-                .name(name)
-                .class(cosmic::theme::Button::Text)
-                .padding(7)
-                .on_press_maybe(
-                    (widgets.len() > 1).then_some(Message::HomeEdit(Input::Select(widgets[at]))),
-                )
-                .into()
-        };
-        let navigation = row::with_children(vec![
-            advance(-1, "go-previous-symbolic", "Previous widget"),
-            label(
-                format!("{} / {}", current + 1, widgets.len()),
-                CAPTION,
-                MUTED,
-            ),
-            advance(1, "go-next-symbolic", "Next widget"),
-        ])
-        .spacing(3)
-        .align_y(Alignment::Center);
-        let edit = button::suggested("Edit widget")
-            .id("home-edit-selected".into())
-            .on_press(Message::Page(crate::settings::navigation::widget_page(
-                widget,
-            )));
-        let info = detail_state(widget.title(), format!("{w} × {h}"));
-        let content = if side {
-            column::with_children(vec![
-                split(manage.into(), navigation.into()),
-                separator(),
-                info,
-                label("Drag to move it in the preview.", CAPTION, MUTED),
-                edit.width(Length::Fill).into(),
-                button::text("Move or resize")
-                    .id("home-arrange-selected".into())
-                    .on_press(Message::ArrangeWidget(widget))
-                    .width(Length::Fill)
-                    .into(),
-            ])
-            .spacing(10)
-            .into()
-        } else {
-            let mut actions = row::with_children(vec![navigation.into(), edit.into()])
-                .spacing(8)
-                .align_y(Alignment::Center);
-            if self.content_width() > 465. {
-                actions = actions.push(manage);
-            }
-            split(info, actions.into())
-        };
-        container(frame(content, SURFACE, LINE, 12))
-            .id("home-selection")
-            .width(Length::Fill)
-            .into()
-    }
-
-    /// These values describe the applied desktop. Keep them out of temporary
-    /// comparisons, where pressing an editor would silently lose the preview.
-    fn home_appearance(&self, side: bool) -> Element<'_, Message> {
-        let config = &self.config;
-        let palette = config.palette();
-        let material = if config.rain.enabled && config.rain.effect == crate::rain::Effect::Lens {
-            crate::rain::Glass::description(config.rain.glass)
-        } else if let Some(finish) = config.materials.widgets() {
-            finish.kind.title().to_owned()
-        } else {
-            format!("{}% see-through", 100 - (palette.background.a * 100.).round() as u8)
-        };
-        let [r, g, b] = crate::desktop_theme::bytes(palette.accent);
-        let accent = format!("#{r:02X}{g:02X}{b:02X}");
-        let ink = palette.accent;
-        let glyph = |content: Element<'static, Message>, radius: f32, background: Background| container(content)
-            .center_x(32.).center_y(32.)
-            .class(cosmic::theme::Container::custom(move |theme| {
-                cosmic::iced::widget::container::Style {
-                    background: Some(background),
-                    border: Border {
-                        radius: cosmic::iced::border::Radius::from(radius),
-                        color: if theme.theme_type.is_high_contrast() {
-                            theme.cosmic().on_bg_color().into()
-                        } else { Color { a: 0.52, ..ink } },
-                        width: 1.,
-                    },
-                    ..Default::default()
-                }
-            })).into();
-        let fill = Color { a: 1., ..palette.background };
-        let letters = glyph(text::body("Aa").size(17.).font(crate::widget_style::font())
-            .class(text_style(palette.foreground)).into(), 9., Background::Color(fill));
-        let material_sample = glyph(cosmic::widget::space().into(), 9.,
-            Background::Gradient(cosmic::iced::Gradient::Linear(
-                cosmic::iced::gradient::Linear::new(0.68)
-                    .add_stop(0., ink)
-                    .add_stop(0.45, Color { a: 0.3, ..ink })
-                    .add_stop(0.48, Color { a: 0.55, ..palette.foreground })
-                    .add_stop(1., palette.background),
-            )));
-        let dot = glyph(cosmic::widget::space().into(), 16., Background::Color(ink));
-        let entry = |id: &'static str, title: &str, value: &str, picture: Element<'static, Message>, action| {
-            let copy = column::with_children(vec![
-                label(title, CAPTION, MUTED),
-                value_text(value, BODY, FG),
-            ]).spacing(2).width(Length::Fill);
-            button::custom(row::with_children(vec![picture, copy.into()])
-                .spacing(12).align_y(Alignment::Center))
-                .class(super::profiles::tile_style(false, self.settings_accent()))
-                .padding([10, 14])
-                .width(Length::Fill)
-                .name(format!("Edit {title}. {value}"))
-                .id(id.into())
-                .on_press(action)
-                .into()
-        };
-        let controls = vec![
-            entry("home-style", "Style", self.shared_style_name(), letters, Message::Page(Page::Themes)),
-            entry("home-material", "Widget finish", &material, material_sample, Message::Page(Page::Appearance)),
-            entry("home-accent", "Accent color", &accent, dot,
-                Message::SearchResult(crate::settings::navigation::ACCENT_COLOR)),
-        ];
-        if side || self.content_width() < 500. {
-            column::with_children(controls).spacing(8).into()
-        } else {
-            row::with_children(controls).spacing(10).into()
-        }
-    }
-
     /// The bars as Home draws them: the live editor drafts.
     fn home_bars(&self) -> Vec<&PanelDraft> {
         PanelKind::ALL
@@ -760,12 +403,7 @@ impl Settings {
         lit: Option<Page>,
         picks: Picks,
     ) -> Element<'_, Message> {
-        let candidate = if self.inspection_active() {
-            self.home_edit.look.as_ref()
-        } else {
-            self.home_edit.shown()
-        }
-        .filter(|_| picks == Picks::Preview);
+        let candidate = self.home_edit.look.as_ref().filter(|_| picks == Picks::Preview);
         let config = candidate.map_or(&self.config, |look| &look.config);
         let accent = if candidate.is_some() { config.palette().accent } else { self.settings_accent() };
         let candidate_image = candidate.and_then(|look| self.inspected_wallpaper().or(look.image.as_ref()));
@@ -798,12 +436,15 @@ impl Settings {
             }
             layout
         };
+        // The bars keep their space on the whole display, in every picture.
+        let area = crate::settings::profiles::signature::Area::new(&layout, [0.; 4]);
         if picks != Picks::Select {
             super::inspect::on_display(&mut layout, config);
         } else {
             layout
                 .widgets
                 .retain(|g| Widget::parse(&g.key).is_some_and(|w| self.placement.on_preview(w)));
+            area.preview(&mut layout);
         }
         let screen_size = layout.screen;
         let bars = candidate.map_or_else(|| self.home_bars(), |look| look.bars.iter().collect());
@@ -863,15 +504,19 @@ impl Settings {
                     .into(),
             ];
             // Wallpaper: the whole picture; on Home, empty space picks it.
-            let backdrop = candidate_image.map(|image| {
-                cosmic::widget::image(image.clone()).width(screen[0]).height(screen[1])
-                    .content_fit(cosmic::iced::ContentFit::Cover).border_radius(10.).into()
-            }).or_else(|| self.home_backdrop(screen).into_iter().next());
+            let backdrop = candidate_image
+                .map(|image| {
+                    super::crossfade::crossfade(image.clone(), screen, 10., self.moves())
+                })
+                .or_else(|| self.home_backdrop(screen).into_iter().next());
             if let Some(backdrop) = backdrop {
-                layers.push(if picks != Picks::Select {
-                    quiet(backdrop)
+                // The picture keeps its layer whether or not it can be
+                // clicked, so it fades from one look to the next.
+                layers.push(quiet(backdrop));
+                layers.push(slot(if picks != Picks::Select {
+                    cosmic::widget::space().into()
                 } else {
-                    button::custom(backdrop)
+                    button::custom(cosmic::widget::space())
                         .class(super::home::hotspot(accent, 10.))
                         .padding(0)
                         .width(screen[0])
@@ -881,7 +526,7 @@ impl Settings {
                         .selected(lit == Some(Page::DesktopWallpaper))
                         .on_press(Message::HomePart(Page::DesktopWallpaper))
                         .into()
-                });
+                }));
             }
             let weather = |strength: f32| -> Option<Element<'static, Message>> {
                 effect.map(|effect| {
@@ -954,8 +599,8 @@ impl Settings {
             for (widget, rect) in &cards {
                 let mut saved = *rect;
                 if let Some(start) = self.home_edit.grab.filter(|g| g.widget == *widget).and_then(|g| g.start) {
-                    saved.x = start[0] * scale;
-                    saved.y = start[1] * scale;
+                    saved.x = (start[0] + area.origin[0]) * scale;
+                    saved.y = (start[1] + area.origin[1]) * scale;
                 }
                 occupied.push(saved);
             }
@@ -1290,11 +935,11 @@ impl Settings {
                 _ => {}
             }
             let scene = stack(layers).width(screen[0]).height(screen[1]).clip(true).into();
-            let scene = if picks == Picks::Select {
-                super::activate::interactive(scene, Map { regions, scale, hover: self.home_part,
-                    grabbed: self.home_edit.grab.is_some() })
-            } else { scene };
-            container(scene)
+            // The same wrapper in every picture: one that comes and goes
+            // would drop the fade from one look to the next.
+            let parts = (picks == Picks::Select).then(|| Map { regions, scale, hover: self.home_part,
+                grabbed: self.home_edit.grab.is_some() });
+            container(super::activate::interactive(scene, parts))
                 .width(Length::Fill)
                 .height(Length::Fill)
                 .align_x(Alignment::Center)
@@ -1304,19 +949,6 @@ impl Settings {
         .width(Length::Fill)
         .height(height)
         .into()
-    }
-
-    fn home_compare(&self, id: &'static str) -> Element<'_, Message> {
-        let before = self.home_edit.comparing;
-        let compare = hold_compare(before, "home-compare", "home-compare-target", |on| {
-            Message::HomeEdit(Input::Hold(on))
-        });
-        let controls = row::with_children(vec![
-            button::text("Cancel").id("home-cancel".into()).on_press(Message::HomeEdit(Input::Close)).into(),
-            compare,
-            button::suggested("Review changes").id("home-review".into()).on_press(Message::TryPreset(id)).into(),
-        ]).spacing(8).align_y(Alignment::Center).wrap().vertical_spacing(6);
-        container(controls).center_x(Length::Fill).into()
     }
 
     /// How a part is set now, in a few words.

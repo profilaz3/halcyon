@@ -642,6 +642,8 @@ pub struct ProfilesEditor {
     jobs: Vec<BackdropJob>,
     /// The applied wallpaper for the display in the current preview.
     home_output: Option<String>,
+    /// The files that say which wallpaper that is.
+    home_files: Vec<PathBuf>,
     home_background: Option<BackdropKey>,
     home_pending: Option<(u64, BackdropKey)>,
     backdrop_cancel: Option<tokio::sync::watch::Sender<bool>>,
@@ -958,14 +960,17 @@ impl ProfilesEditor {
             .home_output
             .clone()
             .map_or(wallpaper::Target::Shared, wallpaper::Target::Output);
-        let background = wallpaper::WallpaperDraft::load(store)
-            .ok()
-            .and_then(|draft| match draft.effective(&target) {
-                crate::desktop::panels::Setting::Known(entry) => {
-                    Some(BackdropKey::unanalysed(entry))
-                }
-                crate::desktop::panels::Setting::Unsupported(_) => None,
-            });
+        let draft = wallpaper::WallpaperDraft::load(store).ok();
+        let files = draft
+            .iter()
+            .flat_map(wallpaper::WallpaperDraft::watch_keys)
+            .map(|key| store.user_path(&key))
+            .collect();
+        let background = draft.and_then(|draft| match draft.effective(&target) {
+            crate::desktop::panels::Setting::Known(entry) => Some(BackdropKey::unanalysed(entry)),
+            crate::desktop::panels::Setting::Unsupported(_) => None,
+        });
+        self.home_files = files;
         self.home_background = background.clone();
         let Some(entry) = background else {
             return;
@@ -991,6 +996,10 @@ impl ProfilesEditor {
             cancel: receiver,
         });
         self.retire_backdrop_jobs();
+    }
+    /// The files whose change means another wallpaper.
+    pub fn home_files(&self) -> &[PathBuf] {
+        &self.home_files
     }
     /// The current preview display's wallpaper, drawn or not yet.
     pub fn home_entry(&self) -> Option<&BgEntry> {
@@ -1247,6 +1256,10 @@ impl ProfilesEditor {
                 .plan
                 .as_ref()
                 .is_some_and(ProfilePlan::only_islands_conflicts)
+    }
+    /// Whether something other than having nothing to change stops Apply.
+    pub fn blocked(&self) -> bool {
+        !self.can_apply() && self.plan.as_ref().is_none_or(|plan| !plan.is_empty())
     }
     pub fn can_undo(&self) -> bool {
         self.undo.is_some() && self.recovery.is_none() && self.writable() && self.pending.is_none()
@@ -1729,9 +1742,15 @@ impl ProfilesEditor {
         };
         profiles::themes::first_colors(
             &config,
+            // Colors known from another picture say nothing about this one,
+            // which may be gone or unreadable.
             || {
-                self.suggestion()
-                    .is_some_and(|suggestion| !suggestion.swatches.is_empty())
+                self.analysis.as_ref().is_some_and(|known| {
+                    !known.suggestion.swatches.is_empty()
+                        && self
+                            .planned_theme_source()
+                            .is_some_and(|source| source.stamp == known.stamp)
+                })
             },
             p,
         );

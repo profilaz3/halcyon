@@ -1,6 +1,6 @@
 # Dock Islands companion
 
-Dock Islands is an optional style on Desktop > Dock & panel. Standard remains the default. It uses the existing Start, Center and End applet sections, including repeated and unknown IDs. No applet or top bar is added automatically.
+Dock Islands is an optional style on Dock and panel. Standard remains the default. It uses the existing Start, Center and End applet sections, including repeated and unknown IDs. No applet or top bar is added automatically.
 
 [Penumbra](PENUMBRA.md) is a separate optional gradient mod. A panel built with
 `--with-penumbra` supports both mods in one host, with independent controls and

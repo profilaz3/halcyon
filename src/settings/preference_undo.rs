@@ -154,6 +154,7 @@ fn message_scope(config: &Config, message: &Message) -> Vec<String> {
         Message::ActivityLead(_) => add(&["activity_island", "lead_minutes"]),
         Message::ActivityStyle(_) => add(&["activity_island", "style"]),
         Message::SettingsAnimations(_) => add(&["settings_animations"]),
+        Message::WindowStyle(_) => add(&["window_style"]),
         Message::ShowExplanations(_) => add(&["show_explanations"]),
         Message::MaterialMotion(_) => add(&["material_motion"]),
         Message::Tools(tools::Message::Player(_))

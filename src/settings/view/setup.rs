@@ -15,36 +15,16 @@ impl Settings {
         self.needs_setup() || self.setup_kept
     }
 
-    /// Home already has a heading. Use that space for the setup status and
-    /// actions, so neither a draft nor the style controls fall below the gallery.
-    pub(super) fn home_setup_header(&self) -> Element<'_, Message> {
+    /// One line on Looks and Widgets, so the offer never pushes a choice out of view.
+    pub(super) fn setup_note(&self) -> Element<'_, Message> {
         let stopped = self.widgets_stopped();
         let status = match (self.setup_kept, stopped) {
-            (true, true) => "Setup saved for later · Widgets stopped",
+            (true, true) => "Setup saved for later. Widgets are stopped.",
             (true, false) => "Your setup is saved for later.",
-            (false, true) => "Widgets are stopped. Start with your current layout or open setup.",
-            (false, false) => "Preview a look, dock, panel and widgets.",
+            (false, true) => "Widgets are stopped. Start them, or set up your desktop.",
+            (false, false) => "New here? Setup takes you through a look and widgets.",
         };
-        split(heading("Home", status), self.setup_actions(stopped))
-    }
-
-    /// Widgets has its own heading and arrangement controls above this card.
-    pub(super) fn setup_card(&self) -> Element<'_, Message> {
-        let stopped = self.widgets_stopped();
-        let title = if self.setup_kept {
-            "Unfinished setup"
-        } else {
-            "Set up your desktop"
-        };
-        let hint = if stopped {
-            "Start widgets with your current layout or continue setup."
-        } else if self.setup_kept {
-            "Your choices haven’t been applied."
-        } else {
-            "Preview a look, dock, panel and widgets."
-        };
-        let header = split(detail_state(title, hint), self.setup_actions(stopped));
-        frame(header, SURFACE, LINE, 12)
+        split(label(status, BODY, MUTED), self.setup_actions(stopped))
     }
 
     fn setup_actions(&self, stopped: bool) -> Element<'_, Message> {
@@ -86,53 +66,16 @@ impl Settings {
             .into()
     }
 
-    /// After an update, App settings names what is new since the notes last seen,
-    /// across every release in between. None on a first run: setup records
-    /// the running version instead.
-    pub(super) fn updated_card(&self) -> Option<Element<'_, Message>> {
-        let running = env!("CARGO_PKG_VERSION");
+    /// Whether an update brought something to read since the notes last seen,
+    /// across every release in between. Not on a first run: setup records the
+    /// running version instead.
+    pub(super) fn has_unread_notes(&self) -> bool {
         let seen = self.notes_recorded.as_deref();
-        if self.needs_setup() || seen == Some(running) {
-            return None;
-        }
-        let notes: Vec<_> = crate::settings::release_notes::since(seen)
-            .into_iter()
-            .flat_map(|release| release.notes)
-            .collect();
-        if notes.is_empty() {
-            return None;
-        }
-        // One line, so the card never pushes the widgets below a small
-        // window; See what’s new has the whole list.
-        let summary = match notes.len() - 1 {
-            0 => notes[0].title.to_string(),
-            more => format!("{} · {more} more", notes[0].title),
-        };
-        let lines = vec![
-            label(format!("Halcyon was updated to {running}"), BODY, FG),
-            label(summary, CAPTION, MUTED),
-        ];
-        Some(frame(
-            split(
-                column::with_children(lines).spacing(4).into(),
-                row::with_children(vec![
-                    button::text("Dismiss")
-                        .id(cosmic::widget::Id::new("updated-dismiss"))
-                        .on_press(Message::NotesSeen)
-                        .into(),
-                    button::suggested("See what’s new")
-                        .id(cosmic::widget::Id::new("updated-whats-new"))
-                        .on_press(Message::AppSettingsPage(AppSettingsPage::WhatsNew))
-                        .into(),
-                ])
-                .spacing(6)
-                .align_y(Alignment::Center)
-                .into(),
-            ),
-            SURFACE,
-            LINE,
-            12,
-        ))
+        !self.needs_setup()
+            && seen != Some(env!("CARGO_PKG_VERSION"))
+            && crate::settings::release_notes::since(seen)
+                .iter()
+                .any(|release| !release.notes.is_empty())
     }
 
     /// Whether the widgets service is known to be stopped.

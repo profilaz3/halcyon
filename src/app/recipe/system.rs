@@ -105,6 +105,15 @@ pub(in crate::app) fn sample(
     } else {
         &super::super::settings_preview::monitor_sample().metrics
     };
+    local(config, recipe, metrics, size)
+}
+/// A picture of this design in Settings.
+pub(in crate::app) fn local(
+    config: &Config,
+    recipe: &Recipe,
+    metrics: &Metrics,
+    size: [f32; 2],
+) -> Element<'static, Message> {
     view(
         config,
         recipe,

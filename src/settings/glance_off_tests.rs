@@ -126,13 +126,8 @@ fn clock_page_shows_the_clock_again_when_nothing_is_selected() {
         let mut native = crate::native_test::Native::new(size);
         assert!(app.clock_stage_open());
         assert!(!app.config.widget_visible(Widget::Clock));
-        // The heading's switch and the row that offers the one step.
-        assert_eq!(
-            native
-                .text_all(app.settings_view(), "Show on desktop")
-                .len(),
-            2
-        );
+        // One switch, right under the picture.
+        native.text_bounds(app.settings_view(), "On the desktop");
         assert!(native.duplicate_ids(app.settings_view()).is_empty());
         for (theme, mode) in [
             (cosmic::Theme::light(), "light"),
@@ -144,20 +139,14 @@ fn clock_page_shows_the_clock_again_when_nothing_is_selected() {
                 &format!("glance-off-clock-page-{}-{mode}", size.width),
             );
         }
-        native_click(&mut app, &mut native, "clock-show");
+        native_click(&mut app, &mut native, "widget-shown-clock");
         assert!(!app.error, "{:?}", app.notice);
         assert!(Config::try_load().unwrap().widget_visible(Widget::Clock));
         assert!(app.config.widget_visible(Widget::Clock));
-        // The clock is on the stage again, and the heading says so.
+        // The clock is on the stage again.
         assert!(app.clock_stage_place().is_some());
-        assert_eq!(
-            native
-                .text_all(app.settings_view(), "Show on desktop")
-                .len(),
-            1
-        );
     }
-    // The heading switch sends the same change.
+    // The Widgets page sends the same change.
     Config::save_changes(lost).unwrap();
     app.config = Config::try_load().unwrap();
     send_settings(&mut app, Message::Widget(Widget::Clock, true));
