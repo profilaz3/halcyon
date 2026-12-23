@@ -225,3 +225,13 @@ test('our own computers are left out, also of days already counted, and can come
   await env.DB.prepare('DELETE FROM own').run();
   assert.deepEqual(counts(await maintain(env.DB, next, {fetchImpl: releases})), [2, 2, 2, 2]);
 });
+
+test('our own country is left out, while computers with no known country still count', async () => {
+  const env = {DB: createD1()}, now = new Date('2026-11-19T12:00:00Z');
+  const direct = (i, country) => report(i, {version: '0.6.1', installed_app_version: '0.6.1', country});
+  for (const [i, country] of [[1, 'HR'], [2, 'HR'], [3, 'DE'], [4, null]]) await post(env, direct(i, country), now);
+  const counts = async () => { const s = await maintain(env.DB, now, {fetchImpl: releases}); return [s.by_segment.all.today, s.sharing.on]; };
+  assert.deepEqual(await counts(), [4, 4]);
+  await env.DB.prepare(`INSERT INTO meta (key, value) VALUES ('own_country', 'HR')`).run();
+  assert.deepEqual(await counts(), [2, 2]);
+});

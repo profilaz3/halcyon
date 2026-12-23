@@ -88,7 +88,7 @@ An unavailable proof, gap in run history or counter lag sets
 - `installations`: one row per SHA-256 hashed token: reporting choice, first-use facts, latest activity.
 - `activity`: at most one row per installation and UTC day (version, package format, update channel, feature snapshot and schema 7 details as canonical JSON).
 - `daily`: anonymous totals per completed day, install method, metric and version, plus per-feature totals. Kept indefinitely.
-- `own`: our own computers, left out of every count (`0005_own.sql`, ADR 0046).
+- `own`: our own computers, left out of every count (`0005_own.sql`, ADR 0046). `own_country` in `meta` leaves out our own country.
 - `releases`, `meta`: GitHub release dates, public verification receipts, the rollup watermark and the published summary.
 
 Retention matches [PRIVACY.md](../../../docs/PRIVACY.md): activity older than 90
@@ -120,7 +120,8 @@ from the environment. Never log request bodies; Workers observability stays off.
 
 ## Leave out one of our computers
 
-On that computer, print its ID:
+Computers in our own country are left out already. For one elsewhere, print its
+ID on that computer:
 
 ```sh
 jq -rj .installation ~/.local/state/halcyon/usage.json | sha256sum | cut -c1-64
