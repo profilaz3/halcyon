@@ -84,6 +84,61 @@ pub(crate) fn settings_devbox_preview_at(
     devbox::view(config, &sample.metrics, &sample.histories, height)
 }
 
+/// This computer's readings on the System monitor page, drawn like the card
+/// on the desktop. Its page asks for one only while it is open.
+#[derive(Default)]
+pub(crate) struct LiveMonitor {
+    sampler: data::Sampler,
+    metrics: Metrics,
+    histories: MetricHistories,
+    reading: bool,
+}
+pub(crate) type MonitorReading = (data::Sampler, Metrics);
+
+impl LiveMonitor {
+    /// The next reading, unless one is still being taken.
+    pub(crate) fn read(
+        &mut self,
+        config: &Config,
+    ) -> Option<impl Future<Output = Option<Box<MonitorReading>>> + Send + use<>> {
+        if std::mem::replace(&mut self.reading, true) {
+            return None;
+        }
+        let mut sampler = self.sampler.clone();
+        let previous = self.metrics.clone();
+        let preferences = config.devbox_sampling().into_owned();
+        Some(async move {
+            tokio::task::spawn_blocking(move || {
+                let mut metrics = sampler.sample(&previous, &preferences);
+                if !previous.measured {
+                    // Processor and network use compare two counts.
+                    std::thread::sleep(Duration::from_millis(250));
+                    metrics = sampler.sample(&metrics, &preferences);
+                }
+                Box::new((sampler, metrics))
+            })
+            .await
+            .ok()
+        })
+    }
+    pub(crate) fn finish(&mut self, reading: Option<Box<MonitorReading>>, config: &Config) {
+        self.reading = false;
+        if let Some(reading) = reading {
+            (self.sampler, self.metrics) = *reading;
+            self.histories
+                .record(&self.metrics, &config.devbox_sampling(), true);
+        }
+    }
+    pub(crate) fn view(&self, config: &Config) -> Element<'_, Message> {
+        if let Some(recipe) = &config.recipes.devbox {
+            let size = [360., recipe.natural_height()];
+            return recipe::system::local(config, recipe, &self.metrics, size);
+        }
+        let height = devbox::natural_height(config, self.metrics.gpus.len());
+        devbox::view(config, &self.metrics, &self.histories, height)
+    }
+}
+
 /// The desktop week header and a bounded agenda of sample events. Miniatures
 /// must not read an account, meeting titles, or the live widget's browsing state.
 pub(crate) fn settings_calendar_preview_at(
@@ -280,6 +335,8 @@ pub(crate) struct SettingsSamples {
     /// The desktop's latest weather for the chosen city, shown in place of
     /// the sample weather when there is one.
     weather: Option<WeatherSnapshot>,
+    /// The calendar and overview show the person's own events.
+    own_events: bool,
 }
 impl SettingsSamples {
     pub fn new(config: &Config) -> Self {
@@ -288,6 +345,7 @@ impl SettingsSamples {
             overview: Box::new(Self::build(config)),
             edge: Box::new(Self::build(config)),
             weather: None,
+            own_events: false,
         };
         samples.edge.edge.preview = true;
         samples.edge.sidebar.show(Instant::now());
@@ -457,6 +515,9 @@ impl SettingsSamples {
         }
     }
     pub fn update(&mut self, config: &Config) {
+        if Local::now().date_naive() != self.cards.last_today {
+            self.set_events(Vec::new());
+        }
         self.update_overview(config);
         self.cards.config = config.clone();
         self.cards.config.widget_sizes.remove("calendar");
@@ -467,14 +528,6 @@ impl SettingsSamples {
         self.cards.config.glance.show_clock = false;
         self.cards.config.glance.show_weather = false;
         self.cards.config.glance.show_calendar = true;
-        let today = Local::now().date_naive();
-        if today != self.cards.last_today {
-            self.cards.calendar = Some(Self::calendar());
-            self.cards.calendar_today = self.cards.calendar.clone();
-            self.cards.month = today.with_day(1).unwrap_or(today);
-            self.cards.last_today = today;
-            self.cards.selected_day = today;
-        }
         self.cards
             .config
             .widget_sizes
@@ -510,7 +563,6 @@ impl SettingsSamples {
         overview.config = config.clone();
         overview.config.widget_positions.clear();
         overview.config.glance.enabled = true;
-        let today = Local::now().date_naive();
         match &self.weather {
             Some(reading) => {
                 overview.weather = Some(reading.weather.clone());
@@ -522,13 +574,6 @@ impl SettingsSamples {
             }
         }
         overview.clock_at = Local::now();
-        if today != overview.last_today {
-            overview.calendar = Some(Self::calendar());
-            overview.calendar_today = overview.calendar.clone();
-            overview.month = today.with_day(1).unwrap_or(today);
-            overview.last_today = today;
-            overview.selected_day = today;
-        }
         overview
             .config
             .widget_sizes
@@ -542,6 +587,35 @@ impl SettingsSamples {
     /// The desktop's latest weather, or `None` for the sample weather.
     pub fn set_weather(&mut self, reading: Option<WeatherSnapshot>) {
         self.weather = reading;
+    }
+    /// The desktop's saved events for today's month, and tomorrow's when
+    /// that is the next one. Empty for the made-up events.
+    pub fn set_events(&mut self, own: Vec<CalendarData>) {
+        self.own_events = !own.is_empty();
+        let today = Local::now().date_naive();
+        let mut months = own.into_iter();
+        let month = months.next().unwrap_or_else(Self::calendar);
+        let ahead = months.next();
+        for cards in [&mut self.cards, &mut *self.overview] {
+            cards.calendar = Some(month.clone());
+            cards.calendar_today = Some(month.clone());
+            cards.calendar_ahead = ahead.clone();
+            cards.month = today.with_day(1).unwrap_or(today);
+            cards.last_today = today;
+            cards.selected_day = today;
+        }
+    }
+    pub fn own_events(&self) -> bool {
+        self.own_events
+    }
+    /// Today's events in the calendar and in the overview.
+    #[cfg(test)]
+    pub fn titles(&self) -> [Vec<String>; 2] {
+        let today = Local::now().date_naive();
+        [&self.cards, &*self.overview].map(|cards| {
+            let events = cards.glance_events(today);
+            events.iter().map(|event| event.title.clone()).collect()
+        })
     }
     /// The edge menu with `config`'s items; `available` says which of
     /// them can run.

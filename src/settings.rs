@@ -627,6 +627,31 @@ impl Page {
             Self::Bars | Self::DesktopDock | Self::DesktopPanel | Self::ActivityIsland
         )
     }
+    /// Pages with a picture of the desktop, which follows the wallpaper and
+    /// the bars wherever they are changed.
+    pub(super) fn shows_desktop(self) -> bool {
+        matches!(
+            self,
+            Self::Home
+                | Self::Overview
+                | Self::Builder
+                | Self::AppearanceMenu
+                | Self::DesktopProfiles
+                | Self::Themes
+                | Self::AdaptiveLooks
+                | Self::Appearance
+                | Self::Bars
+                | Self::DesktopDock
+                | Self::DesktopPanel
+                | Self::ActivityIsland
+                | Self::EdgeMenu
+                | Self::DesktopIcons
+                | Self::DesktopWindows
+                | Self::DesktopAppearance
+                | Self::DesktopWallpaper
+                | Self::WeatherEffects
+        ) || navigation::widget_of(self).is_some()
+    }
     /// Pages whose picture of the dock and panel stays put while the
     /// settings scroll.
     pub(super) fn pins_bars(self) -> bool {
@@ -1038,6 +1063,13 @@ pub enum Message {
     Theme(String),
     WidgetColorSource(crate::config::ColorSource),
     DesktopPaletteChanged,
+    /// The wallpaper, the bars or the panel's clock changed on disk.
+    DesktopChanged,
+    /// Time for the System monitor page's next reading, and that reading.
+    MonitorDue,
+    MonitorRead(Option<Box<crate::app::MonitorReading>>),
+    /// The devices connected now, while their page is open.
+    Devices(Vec<crate::devices::Device>),
     AppearanceValue(AppearanceControl, u16),
     CompareStyle(Option<profiles::trial::Trial>),
     AppearancePreview(Widget),
@@ -1337,6 +1369,13 @@ pub struct Settings {
     /// The desktop's latest weather for the chosen city, which the Weather
     /// and Daily overview previews show in place of their sample.
     weather_reading: WeatherReading,
+    /// When the calendar previews last read the desktop's saved events, and
+    /// for which page, day and account.
+    calendar_reading: Option<(CalendarKey, std::time::Instant)>,
+    /// This computer's readings for the System monitor preview. `None` in an
+    /// isolated run, which shows the sample.
+    monitor: Option<crate::app::LiveMonitor>,
+    devices: Vec<crate::devices::Device>,
     notice: u16,
     notice_editing: bool,
     material_target: crate::materials::Target,
@@ -1479,6 +1518,8 @@ struct WeatherReading {
     at: Option<std::time::Instant>,
     snapshot: Option<crate::data::WeatherSnapshot>,
 }
+
+type CalendarKey = (Page, chrono::NaiveDate, crate::calendar::Connection);
 
 /// Whether the cards start at sign-in (the user service is enabled).
 fn startup_enabled() -> bool {
@@ -1761,6 +1802,9 @@ impl cosmic::Application for Settings {
             automation: automation::AutomationEditor::default(),
             samples: crate::app::SettingsSamples::new(&config),
             weather_reading: WeatherReading::default(),
+            calendar_reading: None,
+            monitor: (!crate::tools::preview()).then(Default::default),
+            devices: Vec::new(),
             config,
             notice_editing: false,
             cities: Vec::new(),
@@ -2197,14 +2241,21 @@ impl cosmic::Application for Settings {
                 }
             }));
         }
-        if self.page.edits_bars() {
-            let paths = self.desktop.watch_paths();
+        if self.page.shows_desktop() {
+            let mut paths = self.desktop.watch_paths();
+            paths.extend_from_slice(self.profiles.home_files());
             if !paths.is_empty() {
                 subscriptions.push(
-                    crate::watch::files(paths)
-                        .map(|_| Message::DesktopEditor(desktop::Message::Refresh)),
+                    crate::watch::read_only_files(paths).map(|_| Message::DesktopChanged),
                 );
             }
+        }
+        if self.page.edits_bars() {
+            // The picture's clock keeps time with the panel's.
+            let every = if self.desktop.catalog.clock.seconds { 1 } else { 10 };
+            subscriptions.push(
+                cosmic::iced::time::every(Duration::from_secs(every)).map(|_| Message::Preview),
+            );
             if self.desktop.drag.active() {
                 subscriptions.push(cosmic::iced::event::listen_with(|event, _, _| {
                     use cosmic::iced::{Event, keyboard, mouse};
@@ -2339,6 +2390,14 @@ impl cosmic::Application for Settings {
                     crate::tools::music::Feed::Unavailable(error) => Err(error),
                 }))
             }));
+        }
+        if self.page == Page::Devices {
+            subscriptions.push(crate::devices::subscription().map(Message::Devices));
+        }
+        if self.page == Page::Devbox && self.monitor.is_some() {
+            subscriptions.push(
+                cosmic::iced::time::every(Duration::from_secs(2)).map(|_| Message::MonitorDue),
+            );
         }
         // The preview reads the tiles' files again while their page is open.
         if self.page == Page::Tiles && !self.config.tiles.tiles.is_empty() {
@@ -3039,6 +3098,9 @@ impl cosmic::Application for Settings {
 
         if matches!(self.page, Page::Weather | Page::Glance) {
             self.refresh_weather_reading();
+        }
+        if matches!(self.page, Page::Calendar | Page::Glance) {
+            self.refresh_calendar_reading();
         }
         if matches!(self.page, Page::Calendar | Page::Projects | Page::Glance) {
             self.samples.update(&self.config);
@@ -5724,6 +5786,20 @@ impl Settings {
                     self.failed(error);
                 }
             }
+            Message::DesktopChanged => {
+                if self.desktop.opened() {
+                    self.desktop.refresh();
+                }
+                self.sync_home_picture(self.page, true);
+                return self.media_tasks();
+            }
+            Message::MonitorDue => return self.read_monitor(),
+            Message::MonitorRead(reading) => {
+                if let Some(monitor) = &mut self.monitor {
+                    monitor.finish(reading, &self.config);
+                }
+            }
+            Message::Devices(devices) => self.devices = devices,
             Message::EditScheduleCity(open) => {
                 self.schedule_city_editing = open;
                 self.schedule_city_search.select(String::new());
@@ -6563,6 +6639,10 @@ fn checkpoint_message(message: &Message) -> bool {
             | Message::RefreshService
             | Message::Service(..)
             | Message::DesktopPaletteChanged
+            | Message::DesktopChanged
+            | Message::MonitorDue
+            | Message::MonitorRead(..)
+            | Message::Devices(..)
     )
 }
 
@@ -7093,30 +7173,7 @@ impl Settings {
     /// Setup, Home and the individual editors all use this wallpaper.
     /// Current data is read after an apply or Undo, even on the same page.
     fn sync_home_picture(&mut self, page: Page, reload: bool) -> bool {
-        if self.wizard.is_none()
-            && !matches!(
-                page,
-                Page::Home
-                    | Page::Overview
-                    | Page::Builder
-                    | Page::AppearanceMenu
-                    | Page::DesktopProfiles
-                    | Page::Themes
-                    | Page::AdaptiveLooks
-                    | Page::Appearance
-                    | Page::Bars
-                    | Page::DesktopDock
-                    | Page::DesktopPanel
-                    | Page::ActivityIsland
-                    | Page::EdgeMenu
-                    | Page::DesktopIcons
-                    | Page::DesktopWindows
-                    | Page::DesktopAppearance
-                    | Page::DesktopWallpaper
-                    | Page::WeatherEffects
-            )
-            && navigation::widget_of(page).is_none()
-        {
+        if self.wizard.is_none() && !page.shows_desktop() {
             return false;
         }
         let output = self
@@ -7203,6 +7260,7 @@ impl Settings {
                 self.scenes.refresh();
             }
             Page::DesktopIcons => self.desktop_icons.open(),
+            Page::Devbox => return self.read_monitor(),
             // Whether anything from before Halcyon can be put back.
             Page::Changes => self.desktop_recovery.refresh(),
             _ => {}
@@ -7658,6 +7716,39 @@ impl Settings {
             at: Some(std::time::Instant::now()),
             snapshot,
         };
+    }
+    /// Reads the desktop's saved events again, as for the weather. Nothing
+    /// is fetched. Without an event today or tomorrow, previews stay samples.
+    fn refresh_calendar_reading(&mut self) {
+        let today = chrono::Local::now().date_naive();
+        let key = (self.page, today, self.calendar.connection.clone());
+        if self.calendar_reading.as_ref().is_some_and(|(known, at)| {
+            *known == key && at.elapsed() < std::time::Duration::from_secs(60)
+        }) {
+            return;
+        }
+        let tomorrow = today + chrono::Days::new(1);
+        let months: std::collections::BTreeSet<_> = [today, tomorrow]
+            .map(|day| day.format("%Y-%m").to_string())
+            .into();
+        let own: Vec<_> = months
+            .iter()
+            .filter_map(|month| crate::calendar::store_cached(&self.calendar.connection, month))
+            .collect();
+        let any = own
+            .iter()
+            .flat_map(|month| &month.events)
+            .any(|event| event.on_date(today) || event.on_date(tomorrow));
+        self.samples.set_events(if any { own } else { Vec::new() });
+        self.calendar_reading = Some((key, std::time::Instant::now()));
+    }
+    fn read_monitor(&mut self) -> Task<Message> {
+        self.monitor
+            .as_mut()
+            .and_then(|monitor| monitor.read(&self.config))
+            .map_or_else(Task::none, |reading| {
+                cosmic::task::future(async move { Message::MonitorRead(reading.await) })
+            })
     }
     /// Re-reads the step the Corners row shows. Reads only.
     fn refresh_corners(&mut self) {
@@ -9122,6 +9213,7 @@ mod tests {
     include!("settings/home_tests.rs");
     include!("settings/looks_page_tests.rs");
     include!("settings/bars_page_tests.rs");
+    include!("settings/live_pictures_tests.rs");
     include!("settings/widget_recovery_tests.rs");
     include!("settings/finish_scope_tests.rs");
     include!("settings/wallpaper_accent_tests.rs");

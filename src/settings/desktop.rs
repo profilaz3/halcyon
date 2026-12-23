@@ -2,7 +2,7 @@
 //! through the shared action path; guarded snapshots handle outside edits.
 pub mod islands;
 use crate::desktop::DesktopStore;
-use crate::desktop::applets::{AppletCatalog, AppletGroup};
+use crate::desktop::applets::{AppletCatalog, AppletGroup, clock::Clock};
 use crate::desktop::panels::{
     self, Anchor, AppletDrag, AutoHide, Background, Output, PanelDraft, PanelKind, PanelSize,
     Region, Regions, Setting, Slot, Timing,
@@ -542,7 +542,9 @@ impl DesktopEditor {
                 ),
             ),
         };
-        applets.with_pinned(crate::desktop::apps::pinned_icons(store, &dirs, 8))
+        let mut catalog = applets.with_pinned(crate::desktop::apps::pinned_icons(store, &dirs, 8));
+        catalog.clock = Clock::load(store);
+        catalog
     }
     fn discover_applets(&mut self) {
         if let Some(store) = self.store() {
@@ -664,8 +666,7 @@ impl DesktopEditor {
     pub fn recovery(&self) -> Option<&Result<Journal, String>> {
         self.recovery.as_ref()
     }
-    /// Existing user directories to watch for external edits. Only existing
-    /// parents are returned, because the watcher creates missing ones.
+    /// The files whose change alters a picture of the bars.
     pub fn watch_paths(&self) -> Vec<PathBuf> {
         let Some(store) = self.store() else {
             return Vec::new();
@@ -674,8 +675,8 @@ impl DesktopEditor {
             .into_iter()
             .flat_map(PanelDraft::keys)
             .chain(BarColors::keys())
+            .chain(Clock::keys())
             .map(|key| store.user_path(&key))
-            .filter(|path| path.parent().is_some_and(std::path::Path::is_dir))
             .collect()
     }
 
@@ -707,7 +708,7 @@ impl DesktopEditor {
     /// Re-reads both panels. `rebase` drops edits (after Apply/Undo).
     fn reload(&mut self, rebase: bool) {
         let Some(store) = self.store() else { return };
-        self.bar_colors = BarColors::load(store);
+        (self.bar_colors, self.catalog.clock) = (BarColors::load(store), Clock::load(store));
         self.refresh_recovery();
         for kind in PanelKind::ALL {
             match self.load(kind) {

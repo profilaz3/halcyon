@@ -278,15 +278,14 @@ impl Settings {
             .into(),
         ];
         let connected = self.calendar.connection.connected();
-        // SettingsSamples always draws fictional events. Connecting an
-        // account changes the desktop feed, never this preview.
-        let mut sections = vec![
-            self.sample_note(
+        let mut sections = Vec::new();
+        if !self.samples.own_events() {
+            sections.push(self.sample_note(
                 "calendar-sample-note",
-                connected.then_some("your events appear on your desktop."),
-            ),
-            self.calendar_connection(),
-        ];
+                connected.then_some("yours show here when there are any today or tomorrow."),
+            ));
+        }
+        sections.push(self.calendar_connection());
         if connected {
             sections.push(group(Some("What to show"), show));
             sections.push(group(Some("How it looks"), looks));
@@ -945,31 +944,38 @@ impl Settings {
     }
 
     pub(super) fn devbox_page(&self) -> Element<'_, Message> {
-        let preview =
-            || crate::app::settings_devbox_preview(&self.config).map(|_| Message::Preview);
+        let preview = match &self.monitor {
+            Some(monitor) => monitor.view(&self.config),
+            None => crate::app::settings_devbox_preview(&self.config),
+        }
+        .map(|_| Message::Preview);
+        let mut sections = Vec::new();
+        if self.monitor.is_none() {
+            sections.push(self.sample_note("devbox-sample-note", Some(DEVBOX_SAMPLE)));
+        }
         if let Some(recipe) = &self.config.recipes.devbox {
+            sections.extend([
+                group(
+                    Some("Your own design"),
+                    vec![group_row(
+                        recipe.name.clone(),
+                        "Choose and order readings in the widget builder",
+                        button::text("Edit widget…")
+                            .id(cosmic::widget::Id::new("system-recipe-edit"))
+                            .on_press(Message::OpenRecipe(crate::recipes::Kind::System))
+                            .into(),
+                    )],
+                ),
+                self.page_settings_advanced(
+                    Page::Devbox,
+                    vec![self.refresh_control(Widget::Devbox)],
+                ),
+            ]);
             return self.widget_template(
                 Widget::Devbox,
                 "System monitor",
-                Some(super::sample::fit(preview(), 220.)),
-                vec![
-                    self.sample_note("devbox-sample-note", Some(DEVBOX_SAMPLE)),
-                    group(
-                        Some("Your own design"),
-                        vec![group_row(
-                            recipe.name.clone(),
-                            "Choose and order readings in the widget builder",
-                            button::text("Edit widget…")
-                                .id(cosmic::widget::Id::new("system-recipe-edit"))
-                                .on_press(Message::OpenRecipe(crate::recipes::Kind::System))
-                                .into(),
-                        )],
-                    ),
-                    self.page_settings_advanced(
-                        Page::Devbox,
-                        vec![self.refresh_control(Widget::Devbox)],
-                    ),
-                ],
+                Some(super::sample::fit(preview, 220.)),
+                sections,
             );
         }
         let order = self.config.devbox.ordered_sections();
@@ -1071,19 +1077,16 @@ impl Settings {
             .into(),
         );
         let readings = column::with_children(vec![summary, readings]).spacing(6).into();
+        sections.extend([
+            readings,
+            self.watched_services(),
+            self.page_settings_advanced(Page::Devbox, vec![self.refresh_control(Widget::Devbox)]),
+        ]);
         self.widget_template(
             Widget::Devbox,
             "System monitor",
-            Some(super::sample::fit(preview(), 220.)),
-            vec![
-                self.sample_note("devbox-sample-note", Some(DEVBOX_SAMPLE)),
-                readings,
-                self.watched_services(),
-                self.page_settings_advanced(
-                    Page::Devbox,
-                    vec![self.refresh_control(Widget::Devbox)],
-                ),
-            ],
+            Some(super::sample::fit(preview, 220.)),
+            sections,
         )
     }
 
@@ -1523,9 +1526,10 @@ impl Settings {
             240.,
         ));
         let mut parts = Vec::new();
-        // The events are always made up, and so is the weather until the
-        // desktop has a reading for your city.
-        if show_calendar || (show_weather && self.weather_reading.snapshot.is_none()) {
+        // Until the desktop has your events and a reading for your city.
+        if (show_calendar && !self.samples.own_events())
+            || (show_weather && self.weather_reading.snapshot.is_none())
+        {
             parts.push(self.sample_note("glance-sample-note", None));
         }
         parts.push(group(Some("Include in this card"), sections));

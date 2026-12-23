@@ -642,6 +642,8 @@ pub struct ProfilesEditor {
     jobs: Vec<BackdropJob>,
     /// The applied wallpaper for the display in the current preview.
     home_output: Option<String>,
+    /// The files that say which wallpaper that is.
+    home_files: Vec<PathBuf>,
     home_background: Option<BackdropKey>,
     home_pending: Option<(u64, BackdropKey)>,
     backdrop_cancel: Option<tokio::sync::watch::Sender<bool>>,
@@ -958,14 +960,17 @@ impl ProfilesEditor {
             .home_output
             .clone()
             .map_or(wallpaper::Target::Shared, wallpaper::Target::Output);
-        let background = wallpaper::WallpaperDraft::load(store)
-            .ok()
-            .and_then(|draft| match draft.effective(&target) {
-                crate::desktop::panels::Setting::Known(entry) => {
-                    Some(BackdropKey::unanalysed(entry))
-                }
-                crate::desktop::panels::Setting::Unsupported(_) => None,
-            });
+        let draft = wallpaper::WallpaperDraft::load(store).ok();
+        let files = draft
+            .iter()
+            .flat_map(wallpaper::WallpaperDraft::watch_keys)
+            .map(|key| store.user_path(&key))
+            .collect();
+        let background = draft.and_then(|draft| match draft.effective(&target) {
+            crate::desktop::panels::Setting::Known(entry) => Some(BackdropKey::unanalysed(entry)),
+            crate::desktop::panels::Setting::Unsupported(_) => None,
+        });
+        self.home_files = files;
         self.home_background = background.clone();
         let Some(entry) = background else {
             return;
@@ -991,6 +996,10 @@ impl ProfilesEditor {
             cancel: receiver,
         });
         self.retire_backdrop_jobs();
+    }
+    /// The files whose change means another wallpaper.
+    pub fn home_files(&self) -> &[PathBuf] {
+        &self.home_files
     }
     /// The current preview display's wallpaper, drawn or not yet.
     pub fn home_entry(&self) -> Option<&BgEntry> {

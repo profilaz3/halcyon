@@ -878,16 +878,17 @@ impl Settings {
         self.widget_template(Widget::Focus, "Focus timer", Some(preview), items)
     }
 
-    /// Devices has nothing to set besides on and off: the card shows three
-    /// example devices so the look can be judged, and says they are samples.
+    /// Devices has nothing to set besides on and off: the card shows what is
+    /// connected, or three example devices so the look can be judged.
     pub(super) fn devices_page(&self) -> Element<'_, Message> {
+        let own = !self.devices.is_empty();
+        let sample = cards::sample_devices();
         let preview = cards::devices(
-            &cards::sample_devices(),
+            if own { &self.devices } else { &sample },
             &self.config,
             None,
             Some(self.tool_preview_size(Widget::Devices)),
         );
-        let note = self.sample_note("devices-sample-note", Some(DEVICES_SAMPLE));
         let privacy = self.search_target(
             "devices-hide-names",
             group(None, vec![switch(
@@ -897,7 +898,11 @@ impl Settings {
                 |value| option(Widget::Devices, "hide_names", value),
             )]),
         );
-        self.widget_template(Widget::Devices, "Devices", Some(preview), vec![note, privacy])
+        let mut items = vec![privacy];
+        if !own {
+            items.insert(0, self.sample_note("devices-sample-note", Some(DEVICES_SAMPLE)));
+        }
+        self.widget_template(Widget::Devices, "Devices", Some(preview), items)
     }
 
     /// Messages: the card with example conversations, whether it shows
@@ -966,7 +971,7 @@ impl Settings {
     }
 }
 
-// Both previews use example data, including when a phone is paired.
+// Example texts always, including when a phone is paired.
 const MESSAGES_SAMPLE: &str = "your texts never appear in this preview.";
 const DEVICES_SAMPLE: &str =
     "Bluetooth and wireless devices, plus phones via KDE Connect or GSConnect.";

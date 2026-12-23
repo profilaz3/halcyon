@@ -389,7 +389,7 @@ fn wid11_previews_say_sample_and_weather_shows_the_desktops_reading() {
             .try_bounds(app.settings_view(), "glance-sample-note")
             .is_none()
     );
-    // With events it is a sample again: those are always made up.
+    // With events it is a sample again: this calendar has none to show.
     app.config.glance.show_calendar = true;
     super::tests::send_settings(&mut app, Message::Page(Page::Weather));
     super::tests::send_settings(&mut app, Message::Page(Page::Glance));

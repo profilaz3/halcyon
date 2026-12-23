@@ -166,7 +166,7 @@ pub(crate) use edge::{
 #[cfg(test)]
 pub(crate) use settings_preview::settings_weather_preview;
 pub(crate) use settings_preview::{
-    SettingsSamples, settings_calendar_preview_at, settings_devbox_preview,
+    LiveMonitor, MonitorReading, SettingsSamples, settings_calendar_preview_at, settings_devbox_preview,
     settings_devbox_preview_at, settings_projects_preview, settings_projects_preview_at,
     settings_weather_preview_at, settings_weather_preview_sized, settings_weather_reading_sized,
 };

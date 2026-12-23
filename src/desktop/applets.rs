@@ -5,6 +5,9 @@
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 
+pub mod clock;
+use clock::Clock;
+
 pub const FALLBACK_ICON: &str = "application-x-addon-symbolic";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -118,6 +121,9 @@ pub struct AppletCatalog {
     /// Icons of the dock's pinned apps, drawn in previews in place of the
     /// app list applet's own icon.
     pinned: Vec<String>,
+    /// How the panel writes the time, drawn in close-ups in place of the
+    /// clock applet's own icon.
+    pub clock: Clock,
 }
 
 impl AppletCatalog {
@@ -151,7 +157,7 @@ impl AppletCatalog {
             )
         })
         .collect();
-        Self { applets, pinned: Vec::new() }
+        Self { applets, ..Self::default() }
     }
 
     /// An explicit starting point, using only installed native applets.
@@ -204,7 +210,7 @@ impl AppletCatalog {
                 }
             }
         }
-        Self { applets, pinned: Vec::new() }
+        Self { applets, ..Self::default() }
     }
     pub fn get(&self, id: &str) -> Option<&AppletInfo> {
         self.applets.get(id)

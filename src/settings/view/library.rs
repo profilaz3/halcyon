@@ -263,9 +263,12 @@ impl Settings {
             .unwrap_or_else(|| natural(widget, &self.config));
         let scale = ((width - 20.) / source[0]).min((height - 14.) / source[1]);
         let card = profiles::card(widget, source.map(|side| side * scale), &self.config, scale);
-        let sample = container(card)
-            .center_x(Length::Fill)
-            .center_y(height)
+        // On the person's own wallpaper, as the card looks on the desktop.
+        let mut layers = self.home_backdrop([width, height]);
+        layers.push(container(card).center_x(width).center_y(height).into());
+        let sample = container(cosmic::iced::widget::stack(layers))
+            .width(width)
+            .height(height)
             .clip(true);
         let open = Message::Page(navigation::widget_page(widget));
         let thumbnail = button::custom(sample)
@@ -273,10 +276,7 @@ impl Settings {
             .id(cosmic::widget::Id::new(format!("widget-open-{key}")))
             .padding(0)
             .width(Length::Fill)
-            .class(library_style(
-                self.config.wallpaper_palette(),
-                needs_contrast_backdrop(widget, &self.config),
-            ))
+            .class(super::home::hotspot(self.settings_accent(), 10.))
             .on_press(open.clone());
         let title = button::custom(label(widget.title(), BODY, FG))
             .class(nav_style(false, self.settings_accent()))
@@ -357,81 +357,9 @@ impl Settings {
     }
 }
 
-fn needs_contrast_backdrop(widget: Widget, config: &Config) -> bool {
-    match widget {
-        Widget::Clock => true,
-        // Daily overview can keep its own background independently of
-        // the shared widget surface, including in a legacy layout.
-        Widget::Glance => !config.glance_panel(),
-        _ => config.transparent_widgets(),
-    }
-}
-
-/// A low-contrast surround keeps borderless cards legible independently of
-/// the Settings theme. The wallpaper itself stays in the layout picture.
-fn library_style(palette: Palette, borderless: bool) -> cosmic::theme::Button {
-    let light = crate::desktop_theme::luminance(palette.foreground) > 0.18;
-    // A pointer press deepens the tint without imitating keyboard focus.
-    let style = move |theme: &cosmic::Theme, focused: bool, tint: f32| {
-        let base: Color = if borderless {
-            if light {
-                Color::from_rgb8(61, 65, 71)
-            } else {
-                Color::from_rgb8(207, 211, 217)
-            }
-        } else {
-            theme.current_container().component.base.into()
-        };
-        let mix = |weight: f32| {
-            let weight = weight + tint;
-            let weight = if borderless { weight * 0.65 } else { weight };
-            let channel = |a: f32, b: f32| a + (b - a) * weight;
-            Color::from_rgb(
-                channel(base.r, palette.accent.r),
-                channel(base.g, palette.accent.g),
-                channel(base.b, palette.accent.b),
-            )
-        };
-        cosmic::widget::button::Style {
-            background: Some(Background::Gradient(
-                cosmic::iced::gradient::Linear::new(2.35)
-                    .add_stop(0., mix(0.21))
-                    .add_stop(1., mix(0.045))
-                    .into(),
-            )),
-            border_radius: theme.cosmic().corner_radii.radius_m.into(),
-            border_color: if focused || theme.theme_type.is_high_contrast() {
-                theme.cosmic().accent.base.into()
-            } else {
-                Color::TRANSPARENT
-            },
-            border_width: if focused { 2. } else { 1. },
-            ..Default::default()
-        }
-    };
-    cosmic::theme::Button::Custom {
-        active: Box::new(move |focused, theme| style(theme, focused, 0.)),
-        hovered: Box::new(move |focused, theme| style(theme, focused, 0.11)),
-        pressed: Box::new(move |focused, theme| style(theme, focused, 0.22)),
-        disabled: Box::new(move |theme| style(theme, false, 0.)),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn library_respects_daily_overviews_own_background() {
-        use crate::config::GlanceStyle;
-        let mut config = Config::default();
-        config.glance.own_background = true;
-        config.glance.style = GlanceStyle::Transparent;
-        assert!(needs_contrast_backdrop(Widget::Glance, &config));
-        config.glance.style = GlanceStyle::Panel;
-        assert!(!needs_contrast_backdrop(Widget::Glance, &config));
-        assert!(needs_contrast_backdrop(Widget::Clock, &config));
-    }
 
     #[test]
     fn library_matches_names_and_purpose_without_unrelated_partial_results() {

@@ -815,14 +815,14 @@ fn on16_sample_events_say_they_are_samples() {
         app.calendar.chooser = false;
         app.calendar.client_ready = false;
     }
-    // A connected calendar still uses fictional events in the editor.
+    // Without an event of your own to show, the editor keeps its examples.
     app.calendar.connection.backend = crate::calendar::Backend::Subscription;
     app.calendar.connection.account = "Calendar links".into();
     let size = Size::new(1280., 800.);
     let mut native = Native::new(size);
     native.text_bounds(
         app.settings_view(),
-        "Sample · your events appear on your desktop.",
+        "Sample · yours show here when there are any today or tomorrow.",
     );
     native.bounds(app.settings_view(), "calendar-sample-note");
 }

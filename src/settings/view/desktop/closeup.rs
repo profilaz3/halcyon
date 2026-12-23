@@ -4,6 +4,7 @@
 //! wizard draws every bar this way, each with its name.
 use super::*;
 use crate::activity_island::{APPLET_ID as ACTIVITY, COMPACT_WIDTH};
+use crate::desktop::applets::clock::TIME_APPLET;
 use super::paint::{self, Bars, Paint};
 use cosmic::iced::{Point, Rectangle};
 use cosmic::iced::widget::{pin, stack};
@@ -17,8 +18,6 @@ use editing::Editing;
 /// land near 29 px. Small bars zoom a little more so their icons stay at
 /// 18 px or more; the largest stop at 32 px.
 const ZOOM: f32 = 0.6;
-/// Stands in for the clock applet's icon: the panel shows the time as text.
-const CLOCK: &str = "com.system76.CosmicAppletTime";
 /// How far the wallpaper band zooms past fitting the screen's width.
 const WALLPAPER_ZOOM: f32 = 1.6;
 
@@ -133,7 +132,17 @@ fn presence(draft: &PanelDraft) -> f32 {
     if draft.listed() { 1. } else { 0.35 }
 }
 
-fn applet_icons(draft: &PanelDraft, catalog: &AppletCatalog, region: Region) -> Vec<String> {
+/// One drawn piece of a bar.
+#[derive(Clone, Debug, PartialEq)]
+enum Item {
+    Icon(String),
+    /// The panel shows the time as text.
+    Clock(String),
+    Activity,
+}
+
+fn applet_items(draft: &PanelDraft, catalog: &AppletCatalog, region: Region) -> Vec<Item> {
+    let horizontal = draft.anchor().known().is_none_or(|anchor| anchor.horizontal());
     draft
         .applets()
         .known()
@@ -141,12 +150,12 @@ fn applet_icons(draft: &PanelDraft, catalog: &AppletCatalog, region: Region) -> 
             regions
                 .list(region)
                 .iter()
-                .flat_map(|id| {
-                    if id == CLOCK || id == ACTIVITY {
-                        vec![id.to_string()]
-                    } else {
-                        catalog.icons(id)
+                .flat_map(|id| match id.as_str() {
+                    TIME_APPLET => {
+                        vec![Item::Clock(catalog.clock.words(chrono::Local::now(), horizontal))]
                     }
+                    ACTIVITY => vec![Item::Activity],
+                    _ => catalog.icons(id).into_iter().map(Item::Icon).collect(),
                 })
                 .collect()
         })
@@ -155,29 +164,30 @@ fn applet_icons(draft: &PanelDraft, catalog: &AppletCatalog, region: Region) -> 
 
 /// Only show a "more" icon if even the last title won't fit.
 fn icon_run<'a>(
-    names: &[String],
+    items: &[Item],
     look: &Look,
     room: f32,
     editing: Option<Editing<'_>>,
     region: Region,
 ) -> (Element<'a, Message>, f32) {
-    let (count, overflow, used) = fit_run(look, names, room);
-    let icons: Vec<Element<'a, Message>> = names
+    let (count, overflow, used) = fit_run(look, items, room);
+    let more = Item::Icon("view-more-symbolic".into());
+    let icons: Vec<Element<'a, Message>> = items
         .iter()
         .take(count)
-        .map(String::as_str)
-        .chain(overflow.then_some("view-more-symbolic"))
-        .map(|name| {
-            if name == CLOCK {
-                return clock(look);
-            }
-            if name == ACTIVITY {
-                return super::super::home_picture::island_pill(
-                    [item_length(look, name).min(used), look.cell],
-                    look.paint.activity,
-                    look.ink,
-                );
-            }
+        .chain(overflow.then_some(&more))
+        .map(|item| {
+            let name = match item {
+                Item::Clock(words) => return clock(look, words),
+                Item::Activity => {
+                    return super::super::home_picture::island_pill(
+                        [item_length(look, item).min(used), look.cell],
+                        look.paint.activity,
+                        look.ink,
+                    );
+                }
+                Item::Icon(name) => name.as_str(),
+            };
             let ink = look.ink;
             let mut glyph = icon::from_name(name).size(look.icon as u16).icon();
             // Symbolic icons take the bar's ink, as on the desktop; app
@@ -216,17 +226,14 @@ fn along_bar<'a>(icons: Vec<Element<'a, Message>>, look: &Look) -> Element<'a, M
     }
 }
 
-/// The clock applet: the date and time as the panel writes them, upright on
-/// a side bar.
-fn clock<'a>(look: &Look) -> Element<'a, Message> {
-    let now = chrono::Local::now();
-    let size = (look.icon * 0.62).clamp(11., 16.);
-    let words = if look.horizontal() {
-        now.format("%b %-d %H:%M").to_string()
-    } else {
-        now.format("%H\n%M").to_string()
-    };
-    let slot = container(label(words, size, look.ink))
+/// Clock text on this bar.
+fn clock_size(look: &Look) -> f32 {
+    (look.icon * 0.62).clamp(11., 16.)
+}
+
+/// The clock applet's words, upright on a side bar.
+fn clock<'a>(look: &Look, words: &str) -> Element<'a, Message> {
+    let slot = container(label(words.to_owned(), clock_size(look), look.ink))
         .align_x(Alignment::Center)
         .align_y(Alignment::Center);
     if look.horizontal() {
@@ -236,26 +243,26 @@ fn clock<'a>(look: &Look) -> Element<'a, Message> {
     }
 }
 
-/// Length of the clock along the bar; one slot on a side bar.
-fn clock_length(look: &Look) -> f32 {
-    if look.horizontal() {
-        let size = (look.icon * 0.62).clamp(11., 16.);
-        ("Nov 12 22:32".len() as f32 * size * 0.58 + look.cell * 0.4).max(look.cell)
+/// Length of the clock along the bar.
+fn clock_length(look: &Look, words: &str) -> f32 {
+    let text = if look.horizontal() {
+        words.chars().count() as f32 * 0.58
     } else {
-        look.cell
-    }
+        words.lines().count() as f32 * 1.4
+    };
+    (text * clock_size(look) + look.cell * 0.4).max(look.cell)
 }
 
-fn item_length(look: &Look, name: &str) -> f32 {
-    match name {
-        CLOCK => clock_length(look),
-        ACTIVITY if look.horizontal() => (COMPACT_WIDTH * look.zoom).max(look.cell),
+fn item_length(look: &Look, item: &Item) -> f32 {
+    match item {
+        Item::Clock(words) => clock_length(look, words),
+        Item::Activity if look.horizontal() => (COMPACT_WIDTH * look.zoom).max(look.cell),
         _ => look.cell,
     }
 }
 
 /// Length of a run of applets along the bar.
-fn run_length(look: &Look, names: &[String]) -> f32 {
+fn run_length(look: &Look, names: &[Item]) -> f32 {
     if names.is_empty() {
         return 0.;
     }
@@ -268,13 +275,13 @@ fn run_length(look: &Look, names: &[String]) -> f32 {
 
 /// Visible prefix, overflow and occupied pixels. The applet can collapse
 /// its title into a meter when it is the only item in a narrow island.
-fn fit_run(look: &Look, names: &[String], room: f32) -> (usize, bool, f32) {
+fn fit_run(look: &Look, names: &[Item], room: f32) -> (usize, bool, f32) {
     let full = run_length(look, names);
     // Scaling a measured span back into pixels can lose a fraction of a pixel.
     if full <= room + 0.5 {
         return (names.len(), false, full);
     }
-    if matches!(names, [name] if name == ACTIVITY) {
+    if matches!(names, [Item::Activity]) {
         return (1, false, room.max(look.cell).min(full));
     }
     let mut used = look.cell;
@@ -378,7 +385,7 @@ fn whole_bar<'a>(
         if alpha < 0.5 {
             Vec::new()
         } else {
-            applet_icons(draft, catalog, region)
+            applet_items(draft, catalog, region)
         }
     });
     let natural = |look: &Look| {
@@ -508,7 +515,7 @@ fn islands<'a>(
             )
         })
     });
-    let groups = Region::ALL.map(|region| applet_icons(draft, catalog, region));
+    let groups = Region::ALL.map(|region| applet_items(draft, catalog, region));
     let natural = measured
         .filter(|l| l.spans.iter().any(Option::is_some))
         .map_or_else(
@@ -547,7 +554,7 @@ fn islands<'a>(
         } else {
             [look.thickness, length]
         };
-        let names: &[String] = if alpha < 0.5 { &[] } else { &groups[i] };
+        let names: &[Item] = if alpha < 0.5 { &[] } else { &groups[i] };
         let room = length - look.padding * 2.;
         let (run, _) = icon_run(names, &look, room, editing, Region::ALL[i]);
         let outline = (selected == Some(Section::ALL[i])).then_some(accent);
@@ -1016,17 +1023,21 @@ mod tests {
         );
         let mut look = Look::of(&draft);
         look.anchor = Anchor::Top;
-        let items = [ACTIVITY.to_owned(), "icon".to_owned(), CLOCK.to_owned()];
+        let items = [
+            Item::Activity,
+            Item::Icon("icon".into()),
+            Item::Clock("Dec 23, 1:05 PM".into()),
+        ];
         let full = run_length(&look, &items);
         assert_eq!(fit_run(&look, &items, full - 0.1), (3, false, full));
         let short = look.cell * 2. + look.spacing;
         assert_eq!(fit_run(&look, &items[..1], short), (1, false, short));
         assert_eq!(fit_run(&look, &items, short), (0, true, look.cell));
-        let room = item_length(&look, ACTIVITY) + look.spacing + look.cell;
+        let room = item_length(&look, &Item::Activity) + look.spacing + look.cell;
         let (visible, overflow, used) = fit_run(&look, &items, room + 0.1);
         assert_eq!((visible, overflow), (1, true));
         assert!((used - room).abs() < 0.1);
         look.anchor = Anchor::Left;
-        assert_eq!(item_length(&look, ACTIVITY), look.cell);
+        assert_eq!(item_length(&look, &Item::Activity), look.cell);
     }
 }
