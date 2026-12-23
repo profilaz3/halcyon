@@ -42,7 +42,7 @@ export async function loadActivity(db, fromDay) {
       a.package_format AS format, a.update_channel AS channel, a.features AS features, a.details AS details,
       i.first_seen_day AS first, i.first_version AS firstVersion, a.received_at AS received, i.country AS country
     FROM activity a JOIN installations i ON i.id = a.id
-    WHERE a.day >= ? AND i.status = 'enabled' ORDER BY a.day`).bind(fromDay).all();
+    WHERE a.day >= ? AND i.status = 'enabled' AND i.id NOT IN (SELECT id FROM own) ORDER BY a.day`).bind(fromDay).all();
   return results;
 }
 
@@ -183,6 +183,10 @@ export async function maintain(db, now, {fetchImpl = fetch, since = DIRECT_SINCE
   // retained activity, and drop totals older than that.
   const rescoped = await getMeta(db, 'scope') !== since;
   if (rescoped) await db.batch([db.prepare('DELETE FROM daily'), db.prepare(`DELETE FROM meta WHERE key = 'rolled_through'`)]);
+  // So does a change to our own computers, for the days still retained.
+  const own = (await db.prepare('SELECT id FROM own ORDER BY id').all()).results.map(r => r.id).join(' ');
+  const relisted = (await getMeta(db, 'own') ?? '') !== own;
+  if (relisted) await db.prepare(`DELETE FROM meta WHERE key = 'rolled_through'`).run();
   const rolled = await getMeta(db, 'rolled_through');
   const from = Math.max(rolled === null ? floor : Number(rolled) + 1, floor);
   if (from <= today - 1) {
@@ -192,10 +196,11 @@ export async function maintain(db, now, {fetchImpl = fetch, since = DIRECT_SINCE
     await setMeta(db, 'rolled_through', String(today - 1)).run();
   }
   if (rescoped) await setMeta(db, 'scope', since).run();
+  if (relisted) await setMeta(db, 'own', own).run();
   const [{results: daily}, {results: releases}, {results: statuses}] = await db.batch([
     db.prepare('SELECT day, segment, metric, key, value FROM daily WHERE day >= ? ORDER BY day').bind(today - MAX_HISTORY_DAYS),
     db.prepare('SELECT version, published_day FROM releases'),
-    db.prepare('SELECT status, last_version AS version, COUNT(*) AS count FROM installations GROUP BY status, last_version'),
+    db.prepare('SELECT status, last_version AS version, COUNT(*) AS count FROM installations WHERE id NOT IN (SELECT id FROM own) GROUP BY status, last_version'),
   ]);
   // Choices of installations last seen on an older version stay out too;
   // one that turned sharing off before ever reporting has no version and counts.

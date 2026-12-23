@@ -243,7 +243,7 @@ running hours in ranges with the median, and the distributions, COSMIC
 versions, graphics makers, display counts and largest resolutions from each
 installation's latest report. No installation token, hash or per-installation
 record is published. Counts are published exactly, without a minimum group
-size, so a group of one installation is visible as 1.
+size, so a group of one installation is visible as 1. Our own computers are left out.
 
 The [latest release](https://halcyon-reports.profilaz3.workers.dev/#updates)
 shows how many active installations run that version. The JSON also separates

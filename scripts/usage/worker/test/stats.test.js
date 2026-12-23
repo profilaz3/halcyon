@@ -210,3 +210,18 @@ test('missing history and a missing release are distinct from confirmed upgrades
   assert.deepEqual(summary([{version: '0.9.0', published_day: day - 1}]).adoption,
     {current: 1, upgraded: 0, first_seen: 0, other: 1});
 });
+
+test('our own computers are left out, also of days already counted, and can come back', async () => {
+  const env = {DB: createD1()}, first = new Date('2026-11-18T12:00:00Z'), next = new Date('2026-11-19T12:00:00Z');
+  const direct = i => report(i, {version: '0.6.1', installed_app_version: '0.6.1'});
+  for (const i of [1, 2]) for (const day of [first, next]) await post(env, direct(i), day);
+  const {results} = await env.DB.prepare('SELECT id FROM installations ORDER BY id').all();
+  const counts = s => [s.by_segment.all.active.at(-1), s.by_segment.all.today, s.by_segment.all.installs_28d, s.sharing.on];
+  assert.deepEqual(counts(await maintain(env.DB, next, {fetchImpl: releases})), [2, 2, 2, 2]);
+  await env.DB.prepare(`INSERT INTO own (id, note) VALUES (?, 'ours')`).bind(results[0].id).run();
+  assert.deepEqual(counts(await maintain(env.DB, next, {fetchImpl: releases})), [1, 1, 1, 1]);
+  await post(env, direct(1), new Date('2026-11-19T13:00:00Z'));
+  assert.deepEqual(counts(await maintain(env.DB, next, {fetchImpl: releases})), [1, 1, 1, 1], 'later runs keep it out');
+  await env.DB.prepare('DELETE FROM own').run();
+  assert.deepEqual(counts(await maintain(env.DB, next, {fetchImpl: releases})), [2, 2, 2, 2]);
+});

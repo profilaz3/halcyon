@@ -88,6 +88,7 @@ An unavailable proof, gap in run history or counter lag sets
 - `installations`: one row per SHA-256 hashed token: reporting choice, first-use facts, latest activity.
 - `activity`: at most one row per installation and UTC day (version, package format, update channel, feature snapshot and schema 7 details as canonical JSON).
 - `daily`: anonymous totals per completed day, install method, metric and version, plus per-feature totals. Kept indefinitely.
+- `own`: our own computers, left out of every count (`0005_own.sql`, ADR 0046).
 - `releases`, `meta`: GitHub release dates, public verification receipts, the rollup watermark and the published summary.
 
 Retention matches [PRIVACY.md](../../../docs/PRIVACY.md): activity older than 90
@@ -116,6 +117,21 @@ npx wrangler@4.158.0 deploy
 
 Wrangler reads `CLOUDFLARE_API_KEY` and `CLOUDFLARE_EMAIL` (or an API token)
 from the environment. Never log request bodies; Workers observability stays off.
+
+## Leave out one of our computers
+
+On that computer, print its ID:
+
+```sh
+jq -rj .installation ~/.local/state/halcyon/usage.json | sha256sum | cut -c1-64
+```
+
+Then add it here. The next hourly run corrects the last 90 days:
+
+```sh
+npx wrangler@4.158.0 d1 execute halcyon-reports --remote \
+  --command "INSERT INTO own (id, note) VALUES ('<id>', 'work laptop')"
+```
 
 ## Importing the former Google Sheet
 
