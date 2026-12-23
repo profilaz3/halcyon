@@ -13,9 +13,6 @@ fn comfort_tones(native: &mut crate::native_test::Native, app: &Settings, name: 
     }
 }
 
-/// The bundled Ridge picture as every display's wallpaper, so the preview
-/// has a picture without cosmic-bg's fallback under /usr/share, which a
-/// machine without COSMIC (CI) does not have.
 fn comfort_ridge_wallpaper(root: &std::path::Path) {
     let store = crate::desktop::actions::history_store().unwrap();
     let ridge = crate::desktop::wallpaper::bundled_path(
@@ -23,6 +20,13 @@ fn comfort_ridge_wallpaper(root: &std::path::Path) {
         "halcyon-ridge",
     );
     assert!(ridge.is_file());
+    seed_wallpaper(root, ridge);
+}
+
+/// `picture` as every display's wallpaper, so the preview has a picture
+/// without cosmic-bg's fallback under /usr/share, which a machine without
+/// COSMIC (CI) does not have.
+fn seed_wallpaper(root: &std::path::Path, picture: PathBuf) {
     seed(
         &root.join("cosmic-root/config/cosmic"),
         &[(
@@ -30,7 +34,7 @@ fn comfort_ridge_wallpaper(root: &std::path::Path) {
             "all",
             &ron::to_string(&crate::desktop::wallpaper::BgEntry::new(
                 "all",
-                crate::desktop::wallpaper::BgSource::Path(ridge),
+                crate::desktop::wallpaper::BgSource::Path(picture),
             ))
             .unwrap(),
         )],

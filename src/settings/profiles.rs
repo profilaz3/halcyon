@@ -1742,9 +1742,15 @@ impl ProfilesEditor {
         };
         profiles::themes::first_colors(
             &config,
+            // Colors known from another picture say nothing about this one,
+            // which may be gone or unreadable.
             || {
-                self.suggestion()
-                    .is_some_and(|suggestion| !suggestion.swatches.is_empty())
+                self.analysis.as_ref().is_some_and(|known| {
+                    !known.suggestion.swatches.is_empty()
+                        && self
+                            .planned_theme_source()
+                            .is_some_and(|source| source.stamp == known.stamp)
+                })
             },
             p,
         );

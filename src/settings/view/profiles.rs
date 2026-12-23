@@ -3429,12 +3429,36 @@ impl Settings {
                 .into(),
             );
         }
-        let apply = button::suggested(self.apply_label())
-            .id("profiles-confirm".into())
-            .on_press_maybe((editor.can_apply() && !self.native_busy).then_some(edit(Edit::Apply)))
-            .into();
+        // A style that follows a wallpaper it can't read has one way on. Colors
+        // & theme says so on the page itself.
+        let waiting = editor
+            .profile()
+            .filter(|_| self.page == Page::Home && editor.theme_problem().is_some());
+        let apply = if waiting.is_some() {
+            button::suggested("Use its own color")
+                .id("profiles-own-color".into())
+                .on_press_maybe((!self.native_busy).then_some(edit(Edit::ThemeColors(false))))
+                .into()
+        } else {
+            button::suggested(self.apply_label())
+                .id("profiles-confirm".into())
+                .on_press_maybe(
+                    (editor.can_apply() && !self.native_busy).then_some(edit(Edit::Apply)),
+                )
+                .into()
+        };
         let status = if self.page_error().is_some() {
             self.error_line(problem)
+        } else if let Some(style) = waiting {
+            label(
+                format!(
+                    "{} takes its color from your wallpaper, which can’t be read.",
+                    style.name
+                ),
+                12.,
+                MUTED,
+            )
+            .into()
         } else {
             label(problem, 12., MUTED).into()
         };

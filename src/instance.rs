@@ -18,9 +18,11 @@ pub const ALREADY_RUNNING: &str =
 pub const NOT_RUNNING: &str = "Halcyon isn’t running. Start it with: halcyon-ctl start";
 
 pub fn usage() -> String {
+    let keys = Widget::ALL.map(Widget::key);
+    let width = keys.map(str::len).into_iter().max().unwrap_or(0) + 2;
     let widgets = Widget::ALL
         .iter()
-        .map(|widget| format!("    {:<10}{}", widget.key(), widget.title()))
+        .map(|widget| format!("    {:<width$}{}", widget.key(), widget.title()))
         .collect::<Vec<_>>()
         .join("\n");
     format!(
@@ -327,7 +329,11 @@ mod tests {
             assert!(text.contains(needle), "{needle}");
         }
         for widget in Widget::ALL {
-            assert!(text.contains(widget.key()) && text.contains(widget.title()));
+            let named = |line: &str| {
+                line.split_once("  ")
+                    .is_some_and(|(key, title)| key == widget.key() && title.trim() == widget.title())
+            };
+            assert!(text.lines().any(|line| named(line.trim())), "{}", widget.key());
         }
     }
 

@@ -13,8 +13,6 @@ fn settings_shows_every_section_without_scrolling() {
         return;
     }
     let mut app = looks_page();
-    app.service_known = true;
-    app.service.running = true;
     let pages = [
         Page::DesktopWindows,
         Page::DesktopShortcuts,
@@ -29,6 +27,9 @@ fn settings_shows_every_section_without_scrolling() {
         app.notes_recorded = seen.map(Into::into);
         send_settings(&mut app, Message::Resized(size));
         send_settings(&mut app, Message::OpenRoot(Page::General));
+        // The page asked this computer; the picture shows Halcyon running.
+        let running = ServiceState::observed(true, true);
+        send_settings(&mut app, Message::Service(Ok(running)));
         let mut native = crate::native_test::Native::new(Size::new(size.width, size.height - 48.));
         DRAW_REAL_SERVICE.with(|real| real.set(true));
         for (style, theme) in both_styles() {

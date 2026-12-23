@@ -15134,6 +15134,7 @@ mod tests {
                     | "wallpaper-apply"
                     | "review-preview-conflicts"
                     | "profiles-confirm"
+                    | "profiles-own-color"
                     | "saved-islands-setup"
                     | "profiles-discard"
                     | "preview-undo"

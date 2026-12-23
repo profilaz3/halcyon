@@ -5,9 +5,23 @@ const LOOKS_SIZES: [Size; 3] = [
     Size::new(1020., 774.),
 ];
 
+/// Looks as it opens over a wallpaper of our own.
 fn looks_page() -> Settings {
     let store = crate::desktop::DesktopStore::from_env().unwrap();
-    install_starter_pictures(&crate::desktop::wallpaper::bundled_dir(&store));
+    let pictures = crate::desktop::wallpaper::bundled_dir(&store);
+    install_starter_pictures(&pictures);
+    let ocean = pictures.join("ocean.jpg");
+    std::fs::copy(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/wallpapers/ocean.jpg"),
+        &ocean,
+    )
+    .unwrap();
+    seed_wallpaper(&isolated_root(), ocean);
+    looks_over_wallpaper()
+}
+
+/// Looks as it opens over the wallpaper the desktop has.
+fn looks_over_wallpaper() -> Settings {
     Config::save_changes(serde_json::json!({"onboarded": true})).unwrap();
     let (mut app, task) = Settings::init(Core::default(), Page::Home);
     settle_settings(&mut app, task);
@@ -154,6 +168,67 @@ fn a_look_applies_when_chosen_and_undo_brings_the_desktop_back() {
         Config::load().materials.widgets().map(|f| f.kind),
         Some(frosted)
     );
+}
+
+/// A style can't take colors from a wallpaper that is gone. The first one
+/// uses its own; one asked to follow the wallpaper says why it waits and
+/// offers its own.
+#[test]
+fn a_widget_style_applies_when_the_wallpaper_is_gone() {
+    if desktop_test_child(
+        "a_widget_style_applies_when_the_wallpaper_is_gone",
+        DesktopEnv {
+            app_config: true,
+            fixture: true,
+            ..Default::default()
+        },
+    ) {
+        return;
+    }
+    use crate::desktop_theme::Family;
+    let root = isolated_root();
+    let mut app = looks_page();
+    let size = LOOKS_SIZES[0];
+    send_settings(&mut app, Message::Resized(size));
+    let mut native = crate::native_test::Native::new(Size::new(size.width, size.height - 48.));
+    assert!(app.profiles.suggestion().is_some(), "Ocean has colors");
+    // The picture goes while Halcyon knows its colors.
+    seed_wallpaper(&root, root.join("gone.jpg"));
+    send_settings(&mut app, Message::Page(Page::General));
+    send_settings(&mut app, Message::OpenRoot(Page::Home));
+    send_settings(
+        &mut app,
+        Message::HomeEdit(home_edit::Input::Tab(home_edit::Tab::Styles)),
+    );
+    native_click(&mut app, &mut native, "appearance-look-theme-paper");
+    let config = Config::load();
+    assert_eq!(config.appearance.family, Some(Family::Paper), "{}", app.status);
+    assert!(!config.appearance.wallpaper_colors);
+    let own = "profiles-own-color";
+    assert!(native.try_bounds(app.settings_view(), own).is_none());
+
+    // Following the wallpaper is an own choice, which another style keeps.
+    let mut appearance = config.appearance;
+    appearance.wallpaper_colors = true;
+    appearance.color_policy = Some(crate::config::ColorPolicy::Wallpaper);
+    Config::save_changes(serde_json::json!({"appearance": appearance})).unwrap();
+    send_settings(&mut app, Message::Tick);
+    native_click(&mut app, &mut native, "appearance-look-theme-glass");
+    assert_eq!(Config::load().appearance.family, Some(Family::Paper));
+    for (style, theme) in both_styles() {
+        native.capture(
+            app.settings_view(),
+            &theme,
+            &format!("looks-wallpaper-gone-{style}-{}", size_name(size)),
+        );
+    }
+    let _ = native.render(app.settings_view(), &cosmic::Theme::dark());
+    assert!(native.overflowing_text(app.settings_view()).is_empty());
+    native_click(&mut app, &mut native, own);
+    let config = Config::load();
+    assert_eq!(config.appearance.family, Some(Family::Glass), "{}", app.status);
+    assert!(!config.appearance.wallpaper_colors);
+    assert!(native.try_bounds(app.settings_view(), own).is_none());
 }
 
 #[test]
