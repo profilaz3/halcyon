@@ -7,7 +7,7 @@ The activity collector and the public statistics page, live at
 | --- | --- |
 | `POST /v1/report` | Accepts schema 1 to 8 reports (schema 6 adds the feature snapshot, schema 7 the use, problem, setup and system details, schema 8 the Devices widget and page). Same validation, ordering rules and acknowledgements as the former Apps Script collector. Always HTTP 200; `{"ok":false}` on rejection. |
 | `GET /v1/report` | Health: `{"service":"halcyon-activity","schema":8}`. |
-| `GET /api/summary.json` | Public aggregates, rebuilt hourly, cached for 5 minutes. |
+| `GET /api/summary.json` | Public aggregates, rebuilt hourly. Never served from a saved copy, so it always fits the page. |
 | `GET /` | The dashboard (`public/`), plain HTML, CSS and JS with a strict CSP. |
 
 Halcyon 0.6.1 and later report here. Halcyon 0.2.0 to 0.6.0 still report to

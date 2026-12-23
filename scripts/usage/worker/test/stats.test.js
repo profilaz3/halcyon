@@ -110,7 +110,7 @@ test('end to end: hourly maintenance publishes exact aggregates only', async () 
 
   const response = await worker.fetch(new Request('https://reports.test/api/summary.json'), env);
   assert.equal(response.status, 200);
-  assert.match(response.headers.get('Cache-Control'), /max-age=300/);
+  assert.equal(response.headers.get('Cache-Control'), 'no-cache', 'an old copy may not fit a newer page');
   assert.equal((await response.json()).generated_at, summary.generated_at);
 
   // Completed days are frozen: a later opt-out does not rewrite yesterday.

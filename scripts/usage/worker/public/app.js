@@ -223,7 +223,7 @@ function versionChart() {
 
 function table({head, rows}) {
   // A long source path wraps at its slashes.
-  const cell = (tag, text) => { const c = html(tag); text.split(/(?<=\/)/).forEach((part, i) => c.append(...i ? [html('wbr'), part] : [part])); return c; };
+  const cell = (tag, text) => { const c = html(tag); text.split(/([^/]*\/)/).filter(Boolean).forEach((part, i) => c.append(...i ? [html('wbr'), part] : [part])); return c; };
   const t = html('table'), line = (cells, tag) => { const r = html('tr'); r.append(...cells.map(c => cell(tag, String(c)))); return r; };
   const top = html('thead'), body = html('tbody');
   top.append(line(head, 'th'));
@@ -296,32 +296,50 @@ function status(text) {
   $('status').hidden = !text;
 }
 
-let loading = false, drawnOn;
+async function load() {
+  // Without a limit, a request that never ends would block every later one.
+  const response = await fetch('/api/summary.json', {headers: {Accept: 'application/json'}, signal: AbortSignal.timeout(20_000)});
+  if (response.status === 503) return null;
+  if (!response.ok) throw Error('The summary answered ' + response.status);
+  return response.json();
+}
+
+// `drawn` names what is on screen. It is set only once everything is drawn.
+let loading = false, drawn = '';
 async function refresh() {
-  if (loading || document.hidden) return;
+  if (loading || drawn && document.hidden) return;
   loading = true;
   try {
-    const response = await fetch('/api/summary.json', {headers: {Accept: 'application/json'}});
-    if (!response.ok) throw Error(response.status === 503 ? 'The first numbers are being counted. Check back within the hour.' : 'The numbers didn’t load. Try again in a minute.');
-    const summary = await response.json(), first = !data;
+    const summary = await load();
+    if (!summary) return missing('The first numbers are being counted. Check back within the hour.');
     // A page left open past midnight needs new words for the same numbers.
-    if (first || data.generated_at !== summary.generated_at || drawnOn !== story.utcDay()) {
+    const version = summary.generated_at + ' ' + story.utcDay();
+    if (drawn !== version) {
       data = summary;
-      drawnOn = story.utcDay();
       $('content').hidden = false;
       render();
-      if (first && location.hash.length > 1) $(location.hash.slice(1))?.scrollIntoView();
+      if (!drawn && location.hash.length > 1) $(location.hash.slice(1))?.scrollIntoView();
+      drawn = version;
     }
     status(story.late(data) ? 'The hourly update is late. These are the last numbers we have.' : '');
   } catch (error) {
-    if (data) status('Couldn’t update just now. These are the last numbers we have.');
-    else $('line').textContent = error.message;
+    console.error(error);
+    missing('The numbers didn’t load. Try again in a minute.');
   } finally {
     loading = false;
   }
 }
+function missing(why) {
+  if (drawn) return status('Couldn’t update just now. These are the last numbers we have.');
+  $('content').hidden = true;
+  $('number').textContent = '\u00a0';
+  $('line').textContent = why;
+}
+const redraw = () => { if (drawn) render(); };
 let resized;
-addEventListener('resize', () => { clearTimeout(resized); resized = setTimeout(() => data && render(), 120); });
+addEventListener('resize', () => { clearTimeout(resized); resized = setTimeout(redraw, 120); });
 document.addEventListener('visibilitychange', refresh);
 setInterval(refresh, 5 * 60 * 1000);
-document.fonts.ready.then(refresh);
+// Labels are placed by their width, so they move when the font arrives.
+document.fonts.addEventListener('loadingdone', redraw);
+refresh();
