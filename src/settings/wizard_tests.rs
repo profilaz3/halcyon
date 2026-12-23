@@ -439,7 +439,7 @@ fn onboarding_full_display_explains_and_recovers_without_discarding_choices() {
         );
         native.capture(
             app.settings_view(),
-            &controls_theme(&app.config),
+            &window_style::current(&app.config),
             &format!("wizard-full-display-{}", size.width),
         );
         // A direct request cannot move on or write the invalid layout.
@@ -557,7 +557,7 @@ fn responsiveness_probe() {
         "PERF init_and_renderer: {:.3} ms",
         start.elapsed().as_secs_f64() * 1000.
     );
-    let theme = controls_theme(&app.config);
+    let theme = window_style::current(&app.config);
     measure("welcome_cold_view", &mut || {
         drop(app.settings_view());
     });
@@ -629,7 +629,7 @@ fn rendering_probe() {
     seed_desktop();
     let (mut app, _) = open(Size::new(1280., 800.));
     app.wizard = None;
-    let theme = controls_theme(&app.config);
+    let theme = window_style::current(&app.config);
     for backend in ["tiny-skia", "wgpu"] {
         let mut native = Native::with_backend(Size::new(1280., 800.), backend);
         println!("RENDERER {}", native.renderer_name());
@@ -713,7 +713,7 @@ fn every_screen_fits_and_cancel_puts_the_desktop_back() {
     crate::test_env::native_worker(&desktop_root(), true);
     for size in [Size::new(820., 600.), Size::new(1280., 800.)] {
         let (mut app, mut native) = open(size);
-        let theme = controls_theme(&app.config);
+        let theme = window_style::current(&app.config);
         let shot = |app: &Settings, native: &mut Native, name: &str| {
             native.capture(
                 app.settings_view(),
@@ -1490,7 +1490,7 @@ fn onboarding_widgets_stage_resume_apply_once_and_cancel_without_losing_content(
     assert!(expected.error.is_none(), "{:?}", expected.error);
     native.capture(
         app.settings_view(),
-        &controls_theme(&app.config),
+        &window_style::current(&app.config),
         "widgets-arranged-820",
     );
     click(&mut app, &mut native, "wizard-next");
@@ -2640,7 +2640,7 @@ fn compact_choices_and_three_step_progress_with_optional_bars() {
         }
         native.capture(
             app.settings_view(),
-            &controls_theme(&app.config),
+            &window_style::current(&app.config),
             &format!("polish050-bars-{}", size.width),
         );
         click(&mut app, &mut native, "wizard-next");
@@ -2680,7 +2680,7 @@ fn compact_choices_and_three_step_progress_with_optional_bars() {
         );
         native.capture(
             app.settings_view(),
-            &controls_theme(&app.config),
+            &window_style::current(&app.config),
             &format!("polish050-widget-choices-{}", size.width),
         );
         for (current, title) in [
@@ -3769,7 +3769,7 @@ fn theme_picker_stages_resumes_and_undoes_bars_and_widgets_together() {
     let (mut app, mut frame) = open(size);
     click(&mut app, &mut frame, "wizard-start");
     assert_eq!(step(&app), Step::Look);
-    let theme = controls_theme(&app.config);
+    let theme = window_style::current(&app.config);
     for id in crate::desktop::profiles::STARTER_THEMES {
         click(&mut app, &mut frame, &format!("wizard-look-{id}"));
         let selected = app.wizard.as_ref().unwrap();
@@ -4251,7 +4251,7 @@ fn theme_gallery_fits_short_native_windows() {
     // COSMIC 1.12 gave a 1280 × 800 desktop this 852 × 480 first window.
     // The title bar leaves 432 logical pixels for the actual setup sheet.
     let (mut app, mut frame) = open(Size::new(852., 432.));
-    let theme = controls_theme(&app.config);
+    let theme = window_style::current(&app.config);
     for w in [640., 852.] {
         frame.size = Size::new(w, 432.);
         let _ = app.update(Message::Resized(Size::new(w, 480.)));

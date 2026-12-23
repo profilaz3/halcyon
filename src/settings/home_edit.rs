@@ -1,5 +1,5 @@
 //! Pointer edits in Home's scaled desktop. Only a drop creates a layout action.
-//! A theme preview can open Looks or continue into guided setup.
+//! Pointing at a look shows it in the picture without changing the desktop.
 use super::{Message, Page, Settings, placement, view::profiles};
 use crate::{config::Config, desktop::panels::PanelDraft, drawer::Widget};
 use cosmic::app::Task;
@@ -9,20 +9,49 @@ use cosmic::widget::image::Handle;
 #[derive(Clone, Copy, Debug)]
 pub enum Input {
     Hover(Option<Page>),
-    Select(Widget),
     Grab(Widget, Point, f32),
     Motion(Point),
     Release(Option<Point>),
     Cancel,
-    Theme(&'static str),
-    ChooseWidgets(&'static str),
-    Hold(bool),
-    Close,
+    /// The kind of tiles below the picture.
+    Tab(Tab),
+    /// The pointer came to this tile, or left it.
+    Point(&'static str),
+    Leave(&'static str),
+    Finish(Option<crate::materials::Kind>),
+    Opacity(u8),
+    Tint(u8),
+    /// Names and keeps the desktop as it is now.
+    Save,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Tab {
+    #[default]
+    Looks,
+    Styles,
+    Layouts,
+}
+impl Tab {
+    pub const ALL: [Self; 3] = [Self::Looks, Self::Styles, Self::Layouts];
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Looks => "Looks",
+            Self::Styles => "Widget styles",
+            Self::Layouts => "Layouts",
+        }
+    }
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Looks => "looks",
+            Self::Styles => "styles",
+            Self::Layouts => "layouts",
+        }
+    }
 }
 
 pub(super) struct Look {
     pub id: &'static str,
-    pub name: String,
     pub config: Config,
     pub image: Option<Handle>,
     pub bars: Vec<PanelDraft>,
@@ -31,9 +60,9 @@ pub(super) struct Look {
 
 #[derive(Default)]
 pub(super) struct State {
+    pub tab: Tab,
+    pub pointed: Option<&'static str>,
     pub look: Option<Look>,
-    pub selected: Option<Widget>,
-    pub comparing: bool,
     pub grab: Option<Grab>,
 }
 
@@ -44,12 +73,6 @@ pub(super) struct Grab {
     at: Point,
     scale: f32,
     moved: bool,
-}
-
-impl State {
-    pub fn shown(&self) -> Option<&Look> {
-        self.look.as_ref().filter(|_| !self.comparing)
-    }
 }
 
 /// Hit regions are collected in paint order from the same rectangles as the
@@ -156,7 +179,6 @@ impl Settings {
         });
         Some(Look {
             id,
-            name: preset.profile.name,
             config,
             image,
             bars,
@@ -164,10 +186,32 @@ impl Settings {
         })
     }
 
-    /// Rebuild the temporary picture from the current desktop. No look is applied.
-    pub(super) fn preview_home_look(&mut self, id: Option<&'static str>) {
-        self.cancel_home_grab();
+    /// Shows a starter look in the picture. Nothing is applied.
+    pub(super) fn point_at_look(&mut self, id: Option<&'static str>) {
+        self.home_edit.pointed = id;
         self.home_edit.look = id.and_then(|id| self.home_look(id));
+    }
+
+    /// A finish or its strength, sent to whatever sets the widgets' finish now.
+    pub(super) fn look_surface(&mut self, input: Input) -> Message {
+        use crate::materials::Target;
+        use crate::settings::AppearanceControl;
+        self.material_target = if self.config.materials.widgets.is_some() {
+            Target::Widgets
+        } else {
+            Target::Shared
+        };
+        let finished = self.config.materials.widgets().is_some();
+        match input {
+            Input::Finish(kind) => Message::MaterialChoose(kind),
+            Input::Opacity(value) if finished => Message::MaterialValue(true, value),
+            Input::Tint(value) if finished => Message::MaterialValue(false, value),
+            Input::Opacity(value) => {
+                Message::AppearanceValue(AppearanceControl::Opacity, value.into())
+            }
+            Input::Tint(value) => Message::AppearanceValue(AppearanceControl::Tint, value.into()),
+            other => Message::HomeEdit(other),
+        }
     }
 
     pub(super) fn cancel_home_grab(&mut self) {
@@ -176,7 +220,7 @@ impl Settings {
             let _ = self.update_placement(placement::Message::CancelDrag);
         }
         self.home_part = None;
-        self.home_edit.comparing = false;
+        self.point_at_look(None);
     }
 
     fn home_motion(&mut self, at: Point) {
@@ -220,11 +264,7 @@ impl Settings {
         match input {
             Input::Hover(page) if self.home_edit.grab.is_none() => {
                 self.home_part = page;
-                if let Some(widget) = page.and_then(super::navigation::widget_of) {
-                    self.home_edit.selected = Some(widget);
-                }
             }
-            Input::Select(widget) => self.home_edit.selected = Some(widget),
             Input::Grab(widget, at, scale)
                 if self.home_edit.look.is_none() && scale > 0. && scale.is_finite() =>
             {
@@ -263,35 +303,20 @@ impl Settings {
                 return task;
             }
             Input::Release(None) | Input::Cancel => self.cancel_home_grab(),
-            Input::Theme(id) => {
-                self.preview_home_look(Some(id));
-                return cosmic::iced::widget::scrollable::snap_to(
-                    cosmic::widget::Id::new("settings-content"),
-                    cosmic::iced::widget::scrollable::RelativeOffset {
-                        x: None,
-                        y: Some(0.),
-                    },
-                );
+            Input::Tab(tab) => {
+                self.point_at_look(None);
+                self.home_edit.tab = tab;
             }
-            Input::ChooseWidgets(id) => {
-                // Ignore a delayed click from an older preview. A saved setup
-                // takes priority, including one created in another window.
-                if self.wizard.is_some() || self.home_edit.shown().map(|look| look.id) != Some(id) {
-                    return Task::none();
-                }
-                let pending = self.setup_kept
-                    || crate::desktop::DesktopStore::from_env()
-                        .is_ok_and(|store| super::wizard::Wizard::pending(&store));
-                self.preview_home_look(None);
-                let open = self.handle(Message::OpenWizard);
-                if pending {
-                    return open;
-                }
-                let choose = self.update_wizard(super::wizard::Message::StartWithTheme(id));
-                return Task::batch([open, choose]);
+            Input::Point(id) if self.home_edit.grab.is_none() => self.point_at_look(Some(id)),
+            // The next tile may have spoken first.
+            Input::Leave(id) if self.home_edit.pointed == Some(id) => self.point_at_look(None),
+            Input::Save => {
+                let open = self.handle(Message::Page(Page::DesktopProfiles));
+                let name = self.handle(Message::Profiles(super::profiles::Message::Name(Some(
+                    super::profiles::NameAction::Capture,
+                ))));
+                return Task::batch([open, name]);
             }
-            Input::Hold(on) => self.home_edit.comparing = on && self.home_edit.look.is_some(),
-            Input::Close => self.preview_home_look(None),
             _ => {}
         }
         Task::none()

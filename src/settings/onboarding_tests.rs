@@ -162,7 +162,7 @@ fn fresh_user_home_offers_setup_once_and_says_when_widgets_are_stopped() {
         let mut native = Native::new(size);
         native.capture(
             app.settings_view(),
-            &controls_theme(&app.config),
+            &window_style::current(&app.config),
             &format!("new-user-home-{}", size.width),
         );
         // One card, no checklist, and no banner while the widgets run.
@@ -201,7 +201,7 @@ fn fresh_user_home_offers_setup_once_and_says_when_widgets_are_stopped() {
         })));
         native.capture(
             app.settings_view(),
-            &controls_theme(&app.config),
+            &window_style::current(&app.config),
             &format!("new-user-stopped-{}", size.width),
         );
         assert!(
@@ -249,7 +249,7 @@ fn fresh_user_home_offers_setup_once_and_says_when_widgets_are_stopped() {
         let _ = app.update(Message::Page(Page::Calendar));
         native.capture(
             app.settings_view(),
-            &controls_theme(&app.config),
+            &window_style::current(&app.config),
             &format!("new-user-unconfigured-{}", size.width),
         );
         std::fs::write(
@@ -260,7 +260,7 @@ fn fresh_user_home_offers_setup_once_and_says_when_widgets_are_stopped() {
         app.calendar.client_ready = true;
         native.capture(
             app.settings_view(),
-            &controls_theme(&app.config),
+            &window_style::current(&app.config),
             &format!("new-user-connect-{}", size.width),
         );
         // The preview is always shown; the connect button is reached by scrolling.
@@ -490,7 +490,7 @@ fn connected_account_selector_and_errors_fit_and_reject_old_responses() {
         let mut native = Native::new(size);
         native.capture(
             app.settings_view(),
-            &controls_theme(&app.config),
+            &window_style::current(&app.config),
             &format!("new-user-connected-{}", size.width),
         );
         // The preview is always shown; account options are reached by scrolling.
@@ -510,7 +510,7 @@ fn connected_account_selector_and_errors_fit_and_reject_old_responses() {
         )));
         native.capture(
             app.settings_view(),
-            &controls_theme(&app.config),
+            &window_style::current(&app.config),
             &format!("new-user-reconnect-{}", size.width),
         );
         assert!(
@@ -709,7 +709,7 @@ fn polish050_saved_selection_survives_hiding_and_restart() {
     assert!(native.duplicate_ids(app.settings_view()).is_empty());
     native.capture(
         app.settings_view(),
-        &controls_theme(&app.config),
+        &window_style::current(&app.config),
         "polish050-widget-followups-820",
     );
     let (mut app, _) = Settings::init(Core::default(), Page::Widgets);
@@ -724,7 +724,7 @@ fn polish050_saved_selection_survives_hiding_and_restart() {
     assert_eq!(raw["notes"]["text"], "keep my note");
     native.capture(
         app.settings_view(),
-        &controls_theme(&app.config),
+        &window_style::current(&app.config),
         "polish050-widgets-hidden-820",
     );
     let _ = app.update(Message::Widget(Widget::Calendar, false));

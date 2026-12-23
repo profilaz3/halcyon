@@ -542,7 +542,7 @@ impl ProfilesEditor {
 pub(in crate::settings) struct Area {
     pub size: Size,
     full: Size,
-    origin: Point,
+    pub origin: Point,
 }
 
 /// A measured work area already omits the current bar. Count only the

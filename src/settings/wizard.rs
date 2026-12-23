@@ -353,8 +353,6 @@ pub enum Message {
     /// The identity of the page which rendered a control; survives worker queues.
     Rendered(Step, u64, Box<Message>),
     Start,
-    /// Home already showed a starter theme. Keep its layout optional.
-    StartWithTheme(&'static str),
     /// Complete first launch with the existing desktop, then choose widgets.
     KeepDesktop,
     /// Skips setup from Welcome, before anything changed. Setup stays
@@ -945,7 +943,6 @@ impl Wizard {
         let changes_bars = matches!(
             &message,
             Message::Look(_)
-                | Message::StartWithTheme(_)
                 | Message::KeepCurrent
                 | Message::MatchTheme(_)
                 | Message::KeepBars(_)
@@ -996,15 +993,6 @@ impl Wizard {
         match message {
             Message::Rendered(..) => unreachable!("validated before dispatch"),
             Message::Start => self.go(Step::Look),
-            Message::StartWithTheme(id) => {
-                if self.step == Step::Welcome && profiles::STARTER_THEMES.contains(&id) {
-                    self.go(Step::Look);
-                    self.choose_look(id, store, config);
-                    if self.look == Some(id) && self.error.is_none() {
-                        self.go(Step::Widgets);
-                    }
-                }
-            }
             Message::KeepDesktop => return Outcome::BrowseWidgets,
             Message::Leave => {
                 crate::usage::counts::setup("left");

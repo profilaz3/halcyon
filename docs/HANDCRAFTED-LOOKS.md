@@ -117,9 +117,9 @@ the tests fail on, a file that:
 
 `resources/looks/harbor.json` is a complete example.
 
-### Offering a look on Home
+### Offering a look on the first page
 
-**Desktop themes** is a selection of looks that preserve the existing layout.
+**Looks**, the page Settings opens on, shows a selection of looks that preserve the existing layout.
 Use [Blue Orbit](../resources/looks/blue-orbit.json) as a reference. Choose
 the wallpaper, widget finish, appearance and the two bars. Limit each bar
 to background and opacity. Leave applets, edges, widget positions, weather

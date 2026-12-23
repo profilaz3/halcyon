@@ -993,7 +993,7 @@ fn rail_entries_keep_one_line_labels() {
             .collect::<Vec<_>>()
     };
     let one = label.height;
-    for text in ["Home", "Widgets", "Appearance", "Desktop", "Settings"] {
+    for text in ["Looks", "Widgets", "Appearance", "Desktop", "Settings"] {
         let found = lines(&mut native, text);
         assert_eq!(found.len(), 1, "{text} shows once in the rail");
         assert!(found[0].height <= one + 1., "{text} wraps: {:?}", found[0]);

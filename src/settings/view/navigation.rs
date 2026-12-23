@@ -583,7 +583,9 @@ impl Settings {
             .width(Length::Fill)
             .into();
         }
-        if self.native_busy {
+        // On Looks the picture itself shows a change arrive.
+        let quiet = self.page == Page::Home;
+        if self.native_busy && !quiet {
             // The rendered target stays visible while a write finishes; it is
             // admitted in order and refuses if that write makes it stale.
             let mut items = vec![
@@ -650,7 +652,7 @@ impl Settings {
         } else {
             let fresh = self
                 .latest_change_name()
-                .filter(|_| self.latest_change_fresh())
+                .filter(|_| self.latest_change_fresh() && !quiet)
                 .map(|name| {
                     // A kept unfinished layout says so rather than "Saved".
                     let kept = self.layout_kept.is_some()
@@ -812,13 +814,8 @@ impl Settings {
     /// The same target Ctrl+Z uses, on the page that owns it; local scopes
     /// draw their own Undo.
     pub(in crate::settings) fn page_undo_button(&self) -> Option<Element<'_, Message>> {
-        let crate::settings::navigation::UndoTarget::Desktop(id, _) = self.undo_target() else {
-            return None;
-        };
-        if !self.owns_latest_change() {
-            return None;
-        }
-        let name = self.latest_change_name()?;
+        // Looks has its Undo at the top, beside the title.
+        let (id, name) = self.page_undo().filter(|_| self.page != Page::Home)?;
         Some(
             button::text(format!("Undo {name}"))
                 .id(cosmic::widget::Id::new("settings-undo"))
@@ -826,6 +823,15 @@ impl Settings {
                 .on_press(Message::UndoDesktopShown(Some(id)))
                 .into(),
         )
+    }
+
+    /// The change this page's Undo takes back, and its name.
+    pub(super) fn page_undo(&self) -> Option<(String, String)> {
+        let crate::settings::navigation::UndoTarget::Desktop(id, _) = self.undo_target() else {
+            return None;
+        };
+        self.owns_latest_change().then_some(())?;
+        Some((id, self.latest_change_name()?))
     }
 
     /// The accent bar of a preview screen: one Undo, Discard and one named Apply.

@@ -278,7 +278,7 @@ pub fn widget_group(pointer: &str) -> Option<&'static str> {
         | "widget_positions" | "widget_sizes" | "widget_monitors" | "monitor_layouts"
         | "placement" => "Widget arrangement",
         "edge_menu" => "Widget arrangement",
-        "sidebar_slide" | "show_explanations" | "settings_animations" | "onboarded"
+        "sidebar_slide" | "show_explanations" | "settings_animations" | "window_style" | "onboarded"
         | "setup_dismissed" | "islands_offer_dismissed" => "Settings app",
         key if key.starts_with("setup_followup_") => "Settings app",
         _ => return None,

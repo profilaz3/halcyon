@@ -15,17 +15,16 @@ impl Settings {
         self.needs_setup() || self.setup_kept
     }
 
-    /// Home already has a heading. Use that space for the setup status and
-    /// actions, so neither a draft nor the style controls fall below the gallery.
-    pub(super) fn home_setup_header(&self) -> Element<'_, Message> {
+    /// One line on Looks, so the offer never pushes a choice out of view.
+    pub(super) fn setup_note(&self) -> Element<'_, Message> {
         let stopped = self.widgets_stopped();
         let status = match (self.setup_kept, stopped) {
-            (true, true) => "Setup saved for later · Widgets stopped",
+            (true, true) => "Setup saved for later. Widgets are stopped.",
             (true, false) => "Your setup is saved for later.",
-            (false, true) => "Widgets are stopped. Start with your current layout or open setup.",
-            (false, false) => "Pick a theme, choose widgets and review your desktop.",
+            (false, true) => "Widgets are stopped. Start them, or set up your desktop.",
+            (false, false) => "New here? Setup takes you through a look and widgets.",
         };
-        split(heading("Home", status), self.setup_actions(stopped))
+        split(label(status, BODY, MUTED), self.setup_actions(stopped))
     }
 
     /// Widgets has its own heading and arrangement controls above this card.

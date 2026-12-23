@@ -65,6 +65,7 @@ mod window_rules;
 mod windows;
 mod wizard;
 mod workspace_launch;
+mod window_style;
 mod workspaces;
 
 #[cfg(test)]
@@ -247,6 +248,10 @@ impl Page {
             Self::Widgets | Self::Overview | Self::WidgetLayout | Self::Desktop => Self::Overview,
             page => page,
         }
+    }
+    /// Pages where a style, color or look applies as soon as it is chosen.
+    fn edits_style(self) -> bool {
+        matches!(self, Self::Home | Self::Themes)
     }
     fn look_editor(self) -> bool {
         matches!(self, Self::AppearanceMenu | Self::DesktopProfiles)
@@ -464,7 +469,7 @@ impl Page {
     }
     fn title(self) -> &'static str {
         match self {
-            Self::Home => "Home",
+            Self::Home => "Looks",
             Self::AppearanceMenu => "Appearance",
             Self::DesktopMenu => "Desktop",
             Self::Overview => "Widgets",
@@ -923,6 +928,7 @@ pub enum Message {
     /// The edge sidebar slides (`true`) or appears at once.
     SidebarSlide(bool),
     SettingsAnimations(bool),
+    WindowStyle(crate::config::WindowStyle),
     ShowExplanations(bool),
     /// Shows or hides one explanation under its title.
     Explain(u64),
@@ -1283,6 +1289,8 @@ pub struct Settings {
     /// A style or color choice on Appearance waits to be applied: it is
     /// committed as soon as its plan is ready (instant apply, Undo after).
     theme_instant: bool,
+    /// The window style on screen, to notice a change from any source.
+    shown_window_style: crate::config::WindowStyle,
     style_trial: Option<profiles::trial::Trial>,
     /// A wallpaper choice waiting to apply itself, like `theme_instant`.
     wallpaper_instant: bool,
@@ -1540,7 +1548,7 @@ pub fn run(page: &str) -> cosmic::iced::Result {
     let settings = cosmic::app::Settings::default()
         .size(size)
         .size_limits(limits)
-        .theme(controls_theme(&Config::load()))
+        .theme(window_style::current(&Config::load()))
         .transparent(false)
         .exit_on_close(true);
     cosmic::app::run::<Settings>(settings, Page::parse(page))
@@ -1572,6 +1580,7 @@ impl cosmic::Application for Settings {
             navigation::remember_app_destination(AppSettingsPage::Home);
         }
         let (config, design) = design::State::initialize();
+        let shown_window_style = config.window_style;
         let wizard = OPEN_WIZARD
             .swap(false, std::sync::atomic::Ordering::Relaxed)
             .then_some(())
@@ -1634,6 +1643,7 @@ impl cosmic::Application for Settings {
             font_page: 0,
             font_loading: false,
             theme_instant: false,
+            shown_window_style,
             style_trial: None,
             wallpaper_instant: false,
             font_catalog: None,
@@ -2095,7 +2105,7 @@ impl cosmic::Application for Settings {
                 },
             ));
         }
-        if self.visual.compare || self.home_edit.comparing {
+        if self.visual.compare {
             // Release may be captured by another control after a pointer
             // leaves the button, or by the compositor during a touch drag.
             subscriptions.push(cosmic::iced::event::listen_with(|event, _, _| {
@@ -2381,12 +2391,13 @@ impl cosmic::Application for Settings {
             .iter()
             .any(|id| Some(*id) == core.main_window_id());
         let maximized = core.window.is_maximized;
+        let sharp = core.window.sharp_corners;
         let control = Message::Window;
         let mut header = cosmic::widget::header_bar()
             .title(core.window.header_title.as_str())
             .focused(focused)
             .maximized(maximized)
-            .sharp_corners(core.window.sharp_corners)
+            .sharp_corners(sharp)
             .on_drag(control(WindowControl::Drag))
             .on_right_click(control(WindowControl::Menu))
             .on_double_click(control(WindowControl::Maximize));
@@ -2452,7 +2463,8 @@ impl cosmic::Application for Settings {
                     let base: cosmic::iced::Color =
                         cosmic.background(theme.transparent).base.into();
                     // Inside libcosmic's 1px window border, with its corners.
-                    let radius = if maximized {
+                    // Square ones mean the compositor cuts the window itself.
+                    let radius = if sharp {
                         0.
                     } else {
                         let r = cosmic.radius_s()[0];
@@ -2473,6 +2485,19 @@ impl cosmic::Application for Settings {
                 },
             ))
             .into()
+    }
+    fn system_theme_update(
+        &mut self,
+        _keys: &[&'static str],
+        theme: &cosmic::cosmic_theme::Theme,
+    ) -> Task<Message> {
+        // libcosmic follows COSMIC by itself only while its own theme shows.
+        match self.config.window_style {
+            crate::config::WindowStyle::Cosmic => Task::none(),
+            crate::config::WindowStyle::Softer => {
+                self.show_window_theme(window_style::softer(theme))
+            }
+        }
     }
     fn on_app_exit(&mut self) -> Option<Message> {
         self.updates.cancel();
@@ -2602,7 +2627,7 @@ impl cosmic::Application for Settings {
             return Task::none();
         }
         if let Message::HomeEdit(input @ (home_edit::Input::Motion(_) | home_edit::Input::Hover(_) |
-            home_edit::Input::Hold(_) | home_edit::Input::Cancel)) = message {
+            home_edit::Input::Point(_) | home_edit::Input::Cancel)) = message {
             return self.update_home(input);
         }
         if let Message::GalleryVisible(id) = message {
@@ -2706,16 +2731,21 @@ impl cosmic::Application for Settings {
                 }
                 Message::Rain(rain::Edit::Set(p))
             }
+            Message::HomeEdit(
+                input @ (home_edit::Input::Finish(_)
+                | home_edit::Input::Opacity(_)
+                | home_edit::Input::Tint(_)),
+            ) => self.look_surface(input),
             other => other,
         };
-        let message = if self.page == Page::Themes {
+        let message = if self.page.edits_style() {
             direct::theme_preview(&message)
                 .map(Message::Profiles)
                 .unwrap_or(message)
         } else {
             message
         };
-        if self.page == Page::Themes
+        if self.page.edits_style()
             && matches!(&message, Message::Profiles(edit) if instant_theme_edit(edit))
         {
             self.theme_instant = true;
@@ -3038,9 +3068,10 @@ impl cosmic::Application for Settings {
         let stage = self.clock_stage_sync();
         let instant = self.instant_theme_apply();
         let wallpaper = self.instant_wallpaper_apply();
+        let style = self.window_style_sync();
         let inhibit = self.shortcuts_inhibit_sync();
         Task::batch(
-            [task, depth, stage, instant, wallpaper, inhibit, edge_scan]
+            [task, depth, stage, instant, wallpaper, style, inhibit, edge_scan]
                 .into_iter()
                 .chain(std::mem::take(&mut self.native_tasks)),
         )
@@ -3097,7 +3128,7 @@ impl Settings {
         if !self.theme_instant {
             return Task::none();
         }
-        if self.page != Page::Themes {
+        if !self.page.edits_style() {
             self.theme_instant = false;
             return Task::none();
         }
@@ -3105,16 +3136,25 @@ impl Settings {
             return Task::none();
         }
         self.theme_instant = false;
-        // A whole desktop setup is still reviewed in Setups; only an
-        // appearance change applies on its own.
-        if self.profiles.review_open()
-            && self.profiles.can_apply()
-            && self.profiles.profile().is_some_and(|p| p.appearance_only)
-        {
-            Task::done(cosmic::Action::App(Message::Profiles(profiles::Message::Apply)))
-        } else {
-            Task::none()
+        if !self.profiles.review_open() {
+            return Task::none();
         }
+        let style = self.profiles.profile().is_some_and(|p| p.appearance_only);
+        if self.profiles.can_apply() && (style || self.page == Page::Home) {
+            return Task::done(cosmic::Action::App(Message::Profiles(profiles::Message::Apply)));
+        }
+        // A whole look that can't apply as it is opens where its parts, and
+        // what holds them back, can be reviewed.
+        if let (Page::Home, false, profiles::Selection::Preset(id)) =
+            (self.page, style, self.profiles.selection().clone())
+        {
+            let blocked = self.profiles.blocked();
+            self.profiles.update(profiles::Message::Discard);
+            if blocked {
+                return Task::done(cosmic::Action::App(Message::TryPreset(id)));
+            }
+        }
+        Task::none()
     }
 
     /// Applies held Dock or Panel item edits now, as one change (BAR-09).
@@ -3141,6 +3181,32 @@ impl Settings {
         self.shortcuts_inhibit = want;
         cosmic::iced::platform_specific::shell::commands::keyboard_shortcuts_inhibit::inhibit_shortcuts(want)
             .discard()
+    }
+
+    /// Restyles the open window after the setting changed, here or by Undo.
+    fn window_style_sync(&mut self) -> Task<Message> {
+        if self.shown_window_style == self.config.window_style {
+            return Task::none();
+        }
+        self.shown_window_style = self.config.window_style;
+        self.show_window_theme(window_style::current(&self.config))
+    }
+
+    /// The compositor clips the window to its own corners, which libcosmic
+    /// sends again only for a system theme.
+    fn show_window_theme(&self, theme: cosmic::Theme) -> Task<Message> {
+        use cosmic::iced::platform_specific::shell::commands::corner_radius::corner_radius;
+        let corners = self
+            .core
+            .corners(&theme, !self.core.window.sharp_corners);
+        let window = self
+            .core
+            .main_window_id()
+            .unwrap_or(cosmic::iced::window::Id::RESERVED);
+        Task::batch([
+            cosmic::command::set_theme(theme),
+            corner_radius(window, corners).discard(),
+        ])
     }
 
     /// Applies a wallpaper choice once it can be: one recoverable change,
@@ -3445,13 +3511,7 @@ impl Settings {
             Message::RevealSearch(hit) => {
                 if self.search_selected == Some(hit) && self.search_query.trim().is_empty() {
                     if let navigation::SearchOpen::StarterLook(id) = hit.open {
-                        // Keep the review one Tab away. A late reveal must
-                        // not steal focus after Cancel or a different pick.
-                        return if self.home_edit.shown().is_some_and(|look| look.id == id) {
-                            Self::focus_button("home-compare")
-                        } else {
-                            Task::none()
-                        };
+                        return Self::focus_button(format!("appearance-look-{id}"));
                     }
                     if hit.anchor() == "guided-setup"
                         && self.page == Page::Overview
@@ -3863,6 +3923,7 @@ impl Settings {
                 self.save_activity(json!({ "app_rules": rules }));
             }
             Message::SettingsAnimations(on) => self.save(json!({"settings_animations": on})),
+            Message::WindowStyle(style) => self.save(json!({"window_style": style})),
             Message::ShowExplanations(on) => {
                 self.explained = None;
                 self.save(json!({"show_explanations": on}))
@@ -4092,7 +4153,6 @@ impl Settings {
             }
             Message::EndComparison => {
                 self.visual.compare = false;
-                self.home_edit.comparing = false;
                 return Task::none();
             }
             Message::HomeEdit(input) => return self.update_home(input),
@@ -4693,7 +4753,7 @@ impl Settings {
                     }
                     // An Appearance choice left before it could apply (the
                     // worker was busy) has no Apply button; finish it now.
-                    if resumed && page == Page::Themes {
+                    if resumed && page.edits_style() {
                         self.theme_instant = true;
                     }
                 }
@@ -4708,7 +4768,7 @@ impl Settings {
                 ) {
                     self.automation.open();
                 }
-                if page == Page::Themes {
+                if page.edits_style() {
                     self.wallpaper.open();
                     self.system_appearance.open();
                     // Appearance's surface controls edit the shared material.
@@ -6609,7 +6669,11 @@ impl Settings {
         if !result
             && !matches!(
                 self.page,
-                Page::AppearanceMenu | Page::DesktopProfiles | Page::Themes | Page::AdaptiveLooks
+                Page::Home
+                    | Page::AppearanceMenu
+                    | Page::DesktopProfiles
+                    | Page::Themes
+                    | Page::AdaptiveLooks
             )
         {
             return Task::none();
@@ -7933,9 +7997,6 @@ fn profile_dialog(request: profiles::Request) -> Task<Message> {
     }
 }
 
-fn controls_theme(_config: &Config) -> cosmic::Theme {
-    cosmic::theme::system_preference()
-}
 
 fn capture_placement(event: &serde_json::Value) -> Option<placement::Message> {
     use placement::Message as Edit;
@@ -9036,6 +9097,7 @@ mod tests {
     use cosmic::iced::advanced::widget::Tree;
     include!("settings/redesign_tests.rs");
     include!("settings/home_tests.rs");
+    include!("settings/looks_page_tests.rs");
     include!("settings/widget_recovery_tests.rs");
     include!("settings/finish_scope_tests.rs");
     include!("settings/wallpaper_accent_tests.rs");
@@ -9489,7 +9551,7 @@ mod tests {
                 assert_eq!(Config::load().clock.scale, 110);
                 native.capture(
                     app.settings_view(),
-                    &controls_theme(&app.config),
+                    &window_style::current(&app.config),
                     &format!("clock-settings-{}-{combined}", size.width),
                 );
                 let saved_layout = raw_preferences();
@@ -9545,7 +9607,7 @@ mod tests {
                 assert!((card.center_y() - desktop.center_y()).abs() < 1.);
                 native.capture(
                     app.settings_view(),
-                    &controls_theme(&app.config),
+                    &window_style::current(&app.config),
                     &format!("center-controls-{}-{combined}", size.width),
                 );
                 if app.canvas_dirty() {
@@ -9599,7 +9661,7 @@ mod tests {
             let _ = app.update(Message::Resized(size));
             send_settings(&mut app, Message::Canvas(canvas::Message::Start));
             let mut native = Native::new(size);
-            let theme = controls_theme(&app.config);
+            let theme = window_style::current(&app.config);
             native.capture(
                 app.settings_view(),
                 &theme,
@@ -10194,7 +10256,7 @@ mod tests {
             ] {
                 let (mut app, _) = Settings::init(Core::default(), page);
                 let _ = app.update(Message::Resized(size));
-                let theme = controls_theme(&app.config);
+                let theme = window_style::current(&app.config);
                 let background = theme.cosmic().background(theme.transparent).base.into();
                 let mut ui = UserInterface::build(
                     app.settings_view(),
@@ -12254,7 +12316,7 @@ mod tests {
         }
         native.capture(
             app.settings_view(),
-            &controls_theme(&app.config),
+            &window_style::current(&app.config),
             "calendar-display-settings",
         );
         let value = |c: &Config, key: &str| -> bool {
@@ -12372,7 +12434,7 @@ mod tests {
                 assert!(!saved.calendar_show_today && saved.calendar_show_tomorrow);
                 native.capture(
                     app.settings_view(),
-                    &controls_theme(&app.config),
+                    &window_style::current(&app.config),
                     &format!("refined-{}-tomorrow-{}", page.key(), size.width),
                 );
                 click(&mut app, &mut native, "settings-undo");
@@ -12435,7 +12497,7 @@ mod tests {
                 let mut native = Native::new(size);
                 native.capture(
                     app.settings_view(),
-                    &controls_theme(&app.config),
+                    &window_style::current(&app.config),
                     &format!("refined-{}-{}", page.key(), size.width),
                 );
                 if page == Page::Devbox {
@@ -12457,7 +12519,7 @@ mod tests {
                     assert!(app.devbox_details.contains(&DevboxSection::Memory));
                     native.capture(
                         app.settings_view(),
-                        &controls_theme(&app.config),
+                        &window_style::current(&app.config),
                         &format!("refined-devbox-details-{}", size.width),
                     );
                 }
@@ -12823,7 +12885,7 @@ mod tests {
             let mut native = crate::native_test::Native::with_backend(size, "wgpu");
             native.capture(
                 app.settings_view(),
-                &controls_theme(&app.config),
+                &window_style::current(&app.config),
                 "glass-library",
             );
         }
@@ -12882,7 +12944,7 @@ mod tests {
             let mut native = crate::native_test::Native::new(Size::new(570., 350.));
             native.capture(
                 app.workspace_apps(&id, &profile),
-                &controls_theme(&app.config),
+                &window_style::current(&app.config),
                 "workspace-apps",
             );
         }
@@ -12937,7 +12999,7 @@ mod tests {
         native.scroll(app.settings_view(), "settings-content", -10000.);
         native.capture(
             app.settings_view(),
-            &controls_theme(&app.config),
+            &window_style::current(&app.config),
             "widget-glass-editor",
         );
         native_click(&mut app, &mut native, "customize-widget-glass");
@@ -12953,7 +13015,7 @@ mod tests {
         assert!(dyed.tint > 0);
         native.capture(
             app.settings_view(),
-            &controls_theme(&app.config),
+            &window_style::current(&app.config),
             "widget-glass-tint",
         );
         native_click(&mut app, &mut native, "glass-tint-theme");
@@ -13036,27 +13098,27 @@ mod tests {
             native.scroll(app.settings_view(), "settings-content", -10000.);
             native.capture(
                 app.settings_view(),
-                &controls_theme(&app.config),
+                &window_style::current(&app.config),
                 &format!("rain-settings-{}", size.width),
             );
             // Scrolling the preview partly offscreen must keep GPU viewport/UVs valid.
             native.scroll(app.settings_view(), "settings-content", 170.);
             native.capture(
                 app.settings_view(),
-                &controls_theme(&app.config),
+                &window_style::current(&app.config),
                 &format!("rain-scrolled-{}", size.width),
             );
             native_reveal(&mut app, &mut native, "rain-trails");
             native.capture(
                 app.settings_view(),
-                &controls_theme(&app.config),
+                &window_style::current(&app.config),
                 &format!("rain-trails-{}", size.width),
             );
             native_click(&mut app, &mut native, "rain-adjust");
             native_reveal(&mut app, &mut native, "rain-size");
             native.capture(
                 app.settings_view(),
-                &controls_theme(&app.config),
+                &window_style::current(&app.config),
                 &format!("rain-adjust-{}", size.width),
             );
             p.intensity = 82;
@@ -13111,7 +13173,7 @@ mod tests {
                 );
                 native.capture(
                     app.settings_view(),
-                    &controls_theme(&app.config),
+                    &window_style::current(&app.config),
                     &format!("effect-{effect:?}-settings-{}", size.width),
                 );
                 native_click(
@@ -13237,7 +13299,7 @@ mod tests {
             );
             native.capture(
                 app.settings_view(),
-                &controls_theme(&app.config),
+                &window_style::current(&app.config),
                 &format!("wallpaper-weather-link-{}", size.width),
             );
             native_click(&mut app, &mut native, "wallpaper-open-weather");
@@ -13249,7 +13311,7 @@ mod tests {
             native_reveal(&app, &mut native, "rain-controls");
             native.capture(
                 app.settings_view(),
-                &controls_theme(&app.config),
+                &window_style::current(&app.config),
                 &format!("weather-page-{}", size.width),
             );
             // Choosing an effect here applies it, and Undo stays here.
@@ -13263,7 +13325,7 @@ mod tests {
             native.scroll(app.settings_view(), "settings-content", -10000.);
             native.capture(
                 app.settings_view(),
-                &controls_theme(&app.config),
+                &window_style::current(&app.config),
                 &format!("weather-page-on-{}", size.width),
             );
             send_settings(&mut app, Message::UndoDesktop);
@@ -13311,7 +13373,7 @@ mod tests {
             );
             native.capture(
                 app.settings_view(),
-                &controls_theme(&app.config),
+                &window_style::current(&app.config),
                 &format!("weather-off-{}", size.width),
             );
             // Turning it on is one applied wallpaper change.
@@ -13372,7 +13434,7 @@ mod tests {
             );
             native.capture(
                 app.settings_view(),
-                &controls_theme(&app.config),
+                &window_style::current(&app.config),
                 &format!("weather-stale-{}", size.width),
             );
             weather_reading(73, chrono::Local::now());
@@ -13948,7 +14010,7 @@ mod tests {
             drive_wallpaper(&mut app);
             native.capture(
                 app.settings_view(),
-                &controls_theme(&app.config),
+                &window_style::current(&app.config),
                 &format!("automatic-preview-{}", size.width),
             );
             assert_eq!(
@@ -14007,7 +14069,7 @@ mod tests {
             );
             native.capture(
                 app.settings_view(),
-                &controls_theme(&app.config),
+                &window_style::current(&app.config),
                 &format!("colors-direct-{}", size.width),
             );
             native_click(&mut app, &mut native, "settings-undo");
@@ -14098,7 +14160,7 @@ mod tests {
             );
             native.capture(
                 app.settings_view(),
-                &controls_theme(&app.config),
+                &window_style::current(&app.config),
                 &format!("wallpaper-page-{}", size.width),
             );
             click(&mut app, &mut native, "wallpaper-apply");
@@ -16256,7 +16318,7 @@ mod tests {
         );
         native.capture(
             app.settings_view(),
-            &controls_theme(&app.config),
+            &window_style::current(&app.config),
             "panel-square-completed",
         );
         assert_eq!(
@@ -16353,7 +16415,7 @@ mod tests {
             assert_eq!(std::fs::read_to_string(&path).unwrap(), "ThemeDefault");
             native.capture(
                 app.view(),
-                &controls_theme(&app.config),
+                &window_style::current(&app.config),
                 &format!(
                     "n1-repair-applied-{}x{}-max{}",
                     size.width, size.height, maximized
@@ -16611,7 +16673,7 @@ if not presence:
         );
         native.capture(
             app.settings_view(),
-            &controls_theme(&app.config),
+            &window_style::current(&app.config),
             "task2-addons-absent",
         );
         app.desktop.islands.installation = crate::desktop::islands::Installation::Pending;
@@ -16636,7 +16698,7 @@ if not presence:
         );
         native.capture(
             app.settings_view(),
-            &controls_theme(&app.config),
+            &window_style::current(&app.config),
             "task2-recovery-confirm",
         );
         native_click(&mut app, &mut native, "restore-desktop-confirm");
@@ -16646,7 +16708,7 @@ if not presence:
         );
         native.capture(
             app.settings_view(),
-            &controls_theme(&app.config),
+            &window_style::current(&app.config),
             "task2-recovery-after",
         );
         native_click(&mut app, &mut native, "undo-desktop-restore");
@@ -16714,12 +16776,12 @@ if not presence:
         app.desktop.islands.installation = installed;
         let original = native.render(
             app.preset_thumbnail(&preset, 180.),
-            &controls_theme(&app.config),
+            &window_style::current(&app.config),
         );
         app.desktop.islands.installation = crate::desktop::islands::Installation::Absent;
         let absent = native.render(
             app.preset_thumbnail(&preset, 180.),
-            &controls_theme(&app.config),
+            &window_style::current(&app.config),
         );
         assert!(
             absent != original,
@@ -16732,12 +16794,12 @@ if not presence:
         app.desktop.islands.installation = crate::desktop::islands::Installation::Pending;
         let pending = native.render(
             app.preset_thumbnail(&preset, 180.),
-            &controls_theme(&app.config),
+            &window_style::current(&app.config),
         );
         assert_eq!(pending, absent);
         native.capture(
             app.preset_thumbnail(&preset, 180.),
-            &controls_theme(&app.config),
+            &window_style::current(&app.config),
             "task2r1-standard-thumbnail",
         );
     }

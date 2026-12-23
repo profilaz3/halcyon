@@ -223,7 +223,7 @@ the desktop for the current session and leaves the sign-in preference alone.
 For floating groups, open **Panel** or **Dock**. Select **Islands** under
 **Shape** and choose **Turn on**. A theme can save the shape, and the panel
 itself switches only on request. **Activity island** also has the switch.
-Home and the last step of setup offer it when appropriate.
+**Looks** and the last step of setup offer it when appropriate.
 
 Halcyon checks package ownership, compatibility and previous failures.
 Sign out and back in when ready. **Turn off** returns to the standard COSMIC

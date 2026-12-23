@@ -2166,6 +2166,18 @@ impl Settings {
     fn app_interface_page(&self) -> Element<'_, Message> {
         column::with_children(vec![
             group(Some("This window"), vec![
+                self.search_target("settings-window-style", group_row(
+                    "Window style",
+                    "Softer has rounder corners and a touch of your accent color",
+                    segmented(
+                        crate::config::WindowStyle::ALL.into_iter().map(|style| (
+                            style.title().to_owned(),
+                            self.config.window_style == style,
+                            Some(Message::WindowStyle(style)),
+                        )).collect(),
+                        self.settings_accent(),
+                    ),
+                )),
                 self.search_target("settings-motion", group_row(
                     "Animate settings",
                     "Sections slide open when you expand them",

@@ -143,7 +143,10 @@ impl SearchHit {
 impl Settings {
     pub(super) fn prepare_search_control(&mut self, hit: SearchHit) {
         match hit.open {
-            SearchOpen::StarterLook(id) => self.preview_home_look(Some(id)),
+            SearchOpen::StarterLook(id) => {
+                self.home_edit.tab = super::home_edit::Tab::Looks;
+                self.point_at_look(Some(id));
+            }
             SearchOpen::WidgetThemes => {
                 self.visual.cancel_gesture();
                 self.visual.tab = super::visual::Tab::Style;
@@ -361,8 +364,8 @@ pub(super) const DOCK_HIDE_TIMING: SearchHit = hit(
 .section(BAR_ADVANCED);
 pub(super) const HOME: SearchHit = hit(
     Page::Home,
-    "Home",
-    "home overview start everything whole desktop picture parts",
+    "Looks",
+    "looks home overview start everything whole desktop picture parts colors themes",
     false,
 )
 .names_page();
@@ -730,6 +733,9 @@ const SEARCH: &[SearchHit] = &[
     VISUAL_EDITOR,
     hit(Page::Themes, "Create a look…", "look studio start design your own theme make custom looks resume", false)
         .at("theme-create-look"),
+    hit(Page::Home, "Finish", "frosted clear smoked liquid glass material surface widgets", false).at("looks-finish"),
+    hit(Page::Home, "See-through", "transparent opacity widgets looks", false).at("looks-see-through"),
+    hit(Page::Home, "Tint", "color amount widgets looks", false).at("looks-tint"),
     hit(Page::Home, "Halcyon", "starter theme look wallpaper halcyon wing feather violet midnight lilac glass crystal dark signature indigo github readme", false).at("appearance-look-halcyon-wing").open(SearchOpen::StarterLook("halcyon-wing")),
     hit(Page::Home, "Sunwake", "starter theme look wallpaper morning planning sunrise sailboat peach coral glass light calendar clock", false).at("appearance-look-sunwake").open(SearchOpen::StarterLook("sunwake")),
     hit(Page::Home, "Folio", "starter theme look wallpaper notes timer focus writing paper ivory sage olive light", false).at("appearance-look-folio").open(SearchOpen::StarterLook("folio")),
@@ -804,6 +810,14 @@ const SEARCH: &[SearchHit] = &[
         false,
     )
     .at("settings-motion")
+    .destination(AppSettingsPage::Interface),
+    hit(
+        Page::General,
+        "Window style",
+        "window style softer cosmic rounded corners tint this app look theme skin",
+        false,
+    )
+    .at("settings-window-style")
     .destination(AppSettingsPage::Interface),
     hit(
         Page::General,
@@ -2587,7 +2601,7 @@ mod tests {
             }
             match renamed.open {
                 SearchOpen::StarterLook(id) => {
-                    assert_eq!(app.home_edit.shown().map(|look| look.id), Some(id));
+                    assert_eq!(app.home_edit.look.as_ref().map(|look| look.id), Some(id));
                 }
                 SearchOpen::WidgetGlass => assert!(app.rain.glass_editor),
                 SearchOpen::WidgetThemes => {
@@ -3136,7 +3150,6 @@ pub(super) struct Route {
     bar: crate::desktop::panels::PanelKind,
     arranging: bool,
     glass_editor: bool,
-    search_home_look: Option<&'static str>,
     saved_collection: bool,
     setup_review: Option<super::profiles::Selection>,
     report: Option<String>,
@@ -3182,7 +3195,7 @@ pub(super) fn preview_kind(page: Page) -> Option<super::profiles::previews::Prev
     use super::profiles::previews::PreviewKind;
     match page {
         Page::AppearanceMenu => Some(PreviewKind::Appearance),
-        Page::Themes => Some(PreviewKind::Theme),
+        Page::Home | Page::Themes => Some(PreviewKind::Theme),
         Page::DesktopProfiles => Some(PreviewKind::Setup),
         Page::AdaptiveLooks => Some(PreviewKind::Adaptive),
         _ => None,
@@ -3267,7 +3280,6 @@ impl Settings {
             bar: self.desktop.selected,
             arranging: self.arranging,
             glass_editor: self.rain.glass_editor,
-            search_home_look: self.home_edit.look.as_ref().map(|look| look.id),
             saved_collection: self.profiles.saved_collection,
             setup_review: (self.page == Page::DesktopProfiles && self.profiles.review_open())
                 .then(|| self.profiles.selection().clone()),
@@ -3433,11 +3445,6 @@ impl Settings {
             let _ = self
                 .desktop
                 .update(super::desktop::Message::Select(route.bar));
-        }
-        // A named result can change the preview without leaving Home.
-        // Back to results, then Escape, should uncover the original picture.
-        if route.page == Page::Home && (route.search_open || !route.query.trim().is_empty()) {
-            self.preview_home_look(route.search_home_look);
         }
         self.search_query = route.query;
         self.search_open =

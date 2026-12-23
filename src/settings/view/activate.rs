@@ -1,11 +1,16 @@
-//! Two small wrappers for Home's picture.
+//! Small wrappers for the Looks page.
 //!
 //! [`activate`]: Space presses the focused part or tile. COSMIC buttons
-//! answer Enter only, so a space press reaches them as Enter. [`quiet`]: a decorative copy drawn over the
-//! picture to light the chosen part. It takes no events, has no focus or
-//! accessible node, and is invisible to operations, so the real part below
-//! it keeps the clicks and screen readers name each part once.
+//! answer Enter only, so a space press reaches them as Enter. [`quiet`]: a
+//! decorative copy drawn over the picture to light the chosen part. It takes
+//! no events, has no focus or accessible node, and is invisible to
+//! operations, so the real part below it keeps the clicks and screen readers
+//! name each part once. [`interactive`]: the picture's parts under the
+//! pointer. [`pointed`]: a tile that says when the pointer comes and goes,
+//! also when it goes straight out of the page, where a scroll area hides the
+//! pointer from its content and iced's own mouse area stays silent.
 use super::Message;
+use crate::settings::home_edit::{Input, Map};
 use cosmic::iced::advanced::widget::Tree;
 use cosmic::iced::advanced::{Clipboard, Layout, Shell, Widget, layout, overlay, renderer};
 use cosmic::iced::{Event, Length, Rectangle, Size, Vector, keyboard, mouse};
@@ -15,7 +20,7 @@ pub(super) fn activate<'a>(content: Element<'a, Message>) -> Element<'a, Message
     Element::new(Keys {
         content,
         quiet: false,
-        scene: None,
+        pointer: None,
     })
 }
 
@@ -24,18 +29,47 @@ pub(super) fn quiet<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a,
     Element::new(Keys {
         content: content.into(),
         quiet: true,
-        scene: None,
+        pointer: None,
     })
 }
 
-pub(super) fn interactive<'a>(content: Element<'a, Message>, scene: crate::settings::home_edit::Map) -> Element<'a, Message> {
-    Element::new(Keys { content, quiet: false, scene: Some(scene) })
+pub(super) fn interactive<'a>(content: Element<'a, Message>, scene: Map) -> Element<'a, Message> {
+    Element::new(Keys { content, quiet: false, pointer: Some(Pointer::Scene(scene)) })
+}
+
+/// `shown` says whether the page already shows this tile as pointed at.
+pub(super) fn pointed<'a>(content: Element<'a, Message>, id: &'static str, shown: bool) -> Element<'a, Message> {
+    Element::new(Keys { content, quiet: false, pointer: Some(Pointer::Tile { id, shown }) })
+}
+
+enum Pointer {
+    Scene(Map),
+    Tile { id: &'static str, shown: bool },
+}
+
+impl Pointer {
+    /// What the pointer did, and whether the content must not see it too.
+    fn event(&self, event: &Event, cursor: mouse::Cursor, bounds: Rectangle, viewport: Rectangle) -> Option<(Input, bool)> {
+        match self {
+            Self::Scene(map) => map.event(event, cursor, bounds, viewport),
+            Self::Tile { id, shown } => {
+                let over = match event {
+                    Event::Mouse(mouse::Event::CursorMoved { .. }) => cursor
+                        .position_over(bounds)
+                        .is_some_and(|at| viewport.contains(at)),
+                    Event::Mouse(mouse::Event::CursorLeft) => false,
+                    _ => return None,
+                };
+                (over != *shown).then_some((if over { Input::Point(id) } else { Input::Leave(id) }, false))
+            }
+        }
+    }
 }
 
 struct Keys<'a> {
     content: Element<'a, Message>,
     quiet: bool,
-    scene: Option<crate::settings::home_edit::Map>,
+    pointer: Option<Pointer>,
 }
 
 impl Widget<Message, Theme, Renderer> for Keys<'_> {
@@ -101,8 +135,8 @@ impl Widget<Message, Theme, Renderer> for Keys<'_> {
         if self.quiet {
             return;
         }
-        if let Some(scene) = &self.scene
-            && let Some((event, captured)) = scene.event(event, cursor, layout.bounds(), *viewport)
+        if let Some(pointer) = &self.pointer
+            && let Some((event, captured)) = pointer.event(event, cursor, layout.bounds(), *viewport)
         {
             shell.publish(Message::HomeEdit(event));
             if captured {
@@ -170,7 +204,7 @@ impl Widget<Message, Theme, Renderer> for Keys<'_> {
         if self.quiet {
             return mouse::Interaction::None;
         }
-        if self.scene.as_ref().is_some_and(|map| map.grabbed) {
+        if matches!(&self.pointer, Some(Pointer::Scene(map)) if map.grabbed) {
             return mouse::Interaction::Grabbing;
         }
         self.content.as_widget().mouse_interaction(

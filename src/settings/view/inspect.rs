@@ -31,7 +31,6 @@ pub enum Action {
 #[derive(PartialEq, Eq)]
 enum Origin {
     Setup(Step, Option<&'static str>),
-    Home(&'static str),
     Appearance(Selection),
 }
 
@@ -140,7 +139,6 @@ impl Settings {
             .then_some(Origin::Setup(wizard.step, wizard.look));
         }
         match self.page {
-            Page::Home => Some(Origin::Home(self.home_edit.look.as_ref()?.id)),
             Page::DesktopProfiles => {
                 self.profiles.preview()?;
                 self.profiles.profile()?;
@@ -177,7 +175,7 @@ impl Settings {
     fn load_inspection_picture(&self, viewer: &mut Inspection) -> Option<Task<Message>> {
         use crate::desktop::wallpaper::{self, BgEntry, BgSource, media::worker};
         let id = match viewer.origin {
-            Origin::Home(id) | Origin::Setup(_, Some(id)) => id,
+            Origin::Setup(_, Some(id)) => id,
             _ => return None,
         };
         if self.profiles.picture_missing(id) {
@@ -214,7 +212,6 @@ impl Settings {
                 if let Some(origin) = self.inspection_origin() {
                     let current = match origin {
                         Origin::Appearance(_) => self.profiles.showing_now(),
-                        Origin::Home(_) => self.home_edit.comparing,
                         Origin::Setup(..) => false,
                     };
                     let mut viewer = Inspection {
@@ -265,17 +262,6 @@ impl Settings {
                 self.wizard_widget_preview(wizard, height)
             };
         }
-        if self.page == Page::Home {
-            return self.home_scene(
-                height,
-                None,
-                if current {
-                    Picks::Current
-                } else {
-                    Picks::Preview
-                },
-            );
-        }
         let Some(proposed) = self.profiles.preview() else {
             return label("Reading your desktop…", 14., MUTED);
         };
@@ -323,9 +309,6 @@ impl Settings {
             if !self.config.widgets_visible {
                 return "Applying a look keeps widgets hidden";
             }
-            if self.page == Page::Home {
-                return "Your layout stays in place";
-            }
         }
         "Your desktop hasn’t changed"
     }
@@ -343,13 +326,6 @@ impl Settings {
                     .map_or("Your setup", |p| p.profile.name.as_str());
                 (name, false)
             }
-            Origin::Home(_) => self
-                .home_edit
-                .look
-                .as_ref()
-                .map_or(("Home", false), |look| {
-                    (look.name.as_str(), look.window.is_some())
-                }),
             Origin::Appearance(_) => (
                 self.profiles
                     .profile()

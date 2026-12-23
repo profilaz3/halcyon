@@ -1248,6 +1248,10 @@ impl ProfilesEditor {
                 .as_ref()
                 .is_some_and(ProfilePlan::only_islands_conflicts)
     }
+    /// Whether something other than having nothing to change stops Apply.
+    pub fn blocked(&self) -> bool {
+        !self.can_apply() && self.plan.as_ref().is_none_or(|plan| !plan.is_empty())
+    }
     pub fn can_undo(&self) -> bool {
         self.undo.is_some() && self.recovery.is_none() && self.writable() && self.pending.is_none()
     }

@@ -486,59 +486,6 @@ impl Diagram {
 }
 
 impl Settings {
-    /// A curated Look opens as a local preview on Home.
-    pub(super) fn theme_shortcut(
-        &self,
-        id: &'static str,
-        width: f32,
-        height: f32,
-        details: bool,
-    ) -> Option<Element<'_, Message>> {
-        use crate::desktop::profiles::{built_in_looks, occasion};
-        let preset = built_in_looks().iter().find(|p| p.id == id)?;
-        let art = super::profiles::bundled_name(&preset.profile)
-            .and_then(super::profiles::bundled_handle)?;
-        let selected = self.page == Page::Home
-            && self
-                .home_edit
-                .look
-                .as_ref()
-                .is_some_and(|look| look.id == id);
-        let missing = self.profiles.picture_missing(id);
-        let note = if missing {
-            super::profiles::PICTURE_MISSING
-        } else {
-            occasion(id)
-        };
-        let description = match crate::settings::profiles::signature::Arrangement::for_theme(id) {
-            Some(layout) => format!("{note}. Optional layout with {}.", layout.names(" and ")),
-            None => format!("{note}. Keeps your layout."),
-        };
-        let picture = postcard(
-            preset,
-            art,
-            width - 4.,
-            height - 4.,
-            missing,
-            details.then_some(note),
-        );
-        Some(
-            button::custom(picture)
-                .name(format!("Preview {}", preset.profile.name))
-                .description(description)
-                .selected(selected)
-                .id(cosmic::widget::Id::new(format!("appearance-look-{id}")))
-                .width(Length::Fill)
-                .padding(2)
-                .class(super::profiles::tile_style(
-                    selected,
-                    self.settings_accent(),
-                ))
-                .on_press(self.look_action(id))
-                .into(),
-        )
-    }
-
     pub(super) fn settings_directory(&self) -> Element<'_, Message> {
         let groups = crate::settings::navigation::DESKTOP_GROUPS;
         let wide = self.content_width() >= 790.;

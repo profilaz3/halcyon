@@ -807,17 +807,21 @@ fn settings_follow_the_system_theme_independently_of_widget_colors() {
     std::fs::create_dir_all(mode.parent().unwrap()).unwrap();
     let before = std::fs::read(Config::path().unwrap()).unwrap();
     let mut config = Config::try_load().unwrap();
-    for is_dark in [false, true] {
+    for (style, is_dark) in crate::config::WindowStyle::ALL
+        .into_iter()
+        .flat_map(|style| [(style, false), (style, true)])
+    {
         std::fs::write(&mode, is_dark.to_string()).unwrap();
-        let expected = controls_theme(&config);
+        config.window_style = style;
+        let expected = window_style::current(&config);
         assert_eq!(expected.theme_type.is_dark(), is_dark);
-        assert!(matches!(
-            expected.theme_type,
-            cosmic::theme::ThemeType::System { .. }
-        ));
+        assert_eq!(
+            matches!(expected.theme_type, cosmic::theme::ThemeType::System { .. }),
+            style == crate::config::WindowStyle::Cosmic,
+        );
         for palette in ["lavender", "amber", "teal"] {
             config.theme = palette.into();
-            assert_eq!(controls_theme(&config), expected);
+            assert_eq!(window_style::current(&config), expected);
         }
     }
     assert_eq!(std::fs::read(Config::path().unwrap()).unwrap(), before);

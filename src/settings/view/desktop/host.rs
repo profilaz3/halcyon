@@ -165,6 +165,22 @@ impl Settings {
             .into()
     }
 
+    /// The next step on Looks while floating groups are offered or unfinished.
+    /// A running panel, and a missing optional one, belong on its own page.
+    pub(in crate::settings) fn islands_note(&self) -> Option<Element<'_, Message>> {
+        let host = self.panel_host();
+        let shown = match host {
+            Host::Switch => !self.config.islands_offer_dismissed,
+            Host::Switching | Host::SignIn | Host::Restoring | Host::Failed(_) => true,
+            Host::Unavailable(_) => matches!(
+                self.desktop.islands.installation,
+                Installation::Installed { enabled: true, .. }
+            ),
+            Host::Running | Host::Checking => false,
+        };
+        shown.then(|| self.host_instructions(host))
+    }
+
     pub(in crate::settings) fn islands_panel_switch(&self) -> Element<'_, Message> {
         let host = self.panel_host();
         let (status, tint) = match &host {
@@ -333,6 +349,8 @@ impl Settings {
                         == Some(true)
                 {
                     "Choose Islands under Shape, then sign out and back in."
+                } else if self.page == Page::Home && self.wizard.is_none() {
+                    "Split the panel into floating groups. Starts after you sign in again."
                 } else {
                     "Sign out and back in to use floating groups and wallpaper blending."
                 };
@@ -423,7 +441,12 @@ impl Settings {
                 if matches!(retry, Panel::Recheck) && self.page != Page::General {
                     buttons.push(help());
                 }
-                banner(reason, WARN, buttons)
+                if self.page == Page::Home && self.wizard.is_none() {
+                    // One row, like every note on Looks.
+                    split(label(reason, 12., WARN), actions(buttons))
+                } else {
+                    banner(reason, WARN, buttons)
+                }
             }
             Host::Unavailable(_) if self.optional_islands_panel() => split(
                 label(

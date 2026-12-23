@@ -871,7 +871,7 @@ fn home_tiles_take_tab_space_and_enter() {
     let mut native = Native::new(SIZE);
     let nodes = native.a11y(app.settings_view());
     assert!(nodes.iter().any(|(role, name, _)| *role == Role::Button
-        && name.as_deref() == Some("Browse all looks")));
+        && name.as_deref() == Some("All looks")));
     let reached = (0..120).any(|_| {
         tab(&mut native, || app.settings_view());
         let tile = native.bounds(app.settings_view(), "home-looks");

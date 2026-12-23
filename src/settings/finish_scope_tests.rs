@@ -92,7 +92,7 @@ fn desktop_finish_opens_in_settings_without_changing_other_widgets() {
     native.scroll(app.settings_view(), "settings-content", -10000.);
     native.capture(
         app.settings_view(),
-        &controls_theme(&app.config),
+        &window_style::current(&app.config),
         "finish-scope-weather",
     );
     native_click(&mut app, &mut native, "widget-glass-follow");

@@ -16,7 +16,7 @@ use cosmic::iced::widget::stack;
 mod compare;
 mod living;
 
-fn edit(message: Edit) -> Message {
+pub(super) fn edit(message: Edit) -> Message {
     Message::Profiles(message)
 }
 
@@ -27,6 +27,19 @@ fn choice_row(control: Element<'_, Message>) -> Element<'_, Message> {
         .align_y(Alignment::Center)
         .wrap()
         .into()
+}
+
+/// A ring around the chosen color dot.
+fn swatch_style(selected: bool, _accent: Color) -> cosmic::theme::Button {
+    tactile_button(move |theme, focused| cosmic::widget::button::Style {
+        background: Some(Background::Color(Color::TRANSPARENT)),
+        border_radius: 99.into(),
+        border_width: if selected { 2. } else { 0. },
+        border_color: theme.current_container().on.into(),
+        outline_width: if focused { 2. } else { 0. },
+        outline_color: theme.cosmic().accent.base.into(),
+        ..Default::default()
+    })
 }
 
 /// What the page shows: the selected look, otherwise the applied one.
@@ -378,11 +391,7 @@ impl Settings {
     /// A look as a small picture and its name; choosing it opens it in
     /// Looks, where it is reviewed before it applies.
     pub(super) fn look_action(&self, id: &'static str) -> Message {
-        if self.page == Page::Home && crate::desktop::profiles::STARTER_THEMES.contains(&id) {
-            Message::HomeEdit(crate::settings::home_edit::Input::Theme(id))
-        } else {
-            Message::TryPreset(id)
-        }
+        Message::TryPreset(id)
     }
 
     fn look_tile<'a>(
@@ -414,59 +423,6 @@ impl Settings {
         )))
         .width(width)
         .into()
-    }
-
-    /// Keep every theme within reach beside the picture. On larger
-    /// desktops the first card takes the spare column in the first row.
-    pub(super) fn starter_themes(&self, alongside: Option<f32>) -> Element<'_, Message> {
-        use crate::desktop::profiles::STARTER_THEMES;
-        let area = self.content_width();
-        let width = if alongside.is_some() {
-            (area - 14.) / 3.
-        } else {
-            area
-        };
-        let gap = if width < 300. { 5. } else { 7. };
-        let columns = ((width + gap) / (105. + gap)).floor().clamp(1., 4.) as usize;
-        let rows = STARTER_THEMES.len().div_ceil(columns);
-        let tile = (width + gap) / columns as f32 - gap;
-        let height = alongside.map_or(88., |h| {
-            ((h - 40. + gap) / rows as f32 - gap).clamp(44., 142.)
-        });
-        let span = 1 + rows * columns - STARTER_THEMES.len();
-        let (first, rest) = STARTER_THEMES.split_at(1 + columns - span);
-        let mut top = row::with_children(Vec::with_capacity(first.len())).spacing(gap);
-        for (i, &id) in first.iter().enumerate() {
-            let units = if i == 0 { span } else { 1 };
-            let width = units as f32 * (tile + gap) - gap;
-            if let Some(card) =
-                self.theme_shortcut(id, width, height, width >= 196. && height >= 76.)
-            {
-                top = top.push(container(card).width(width));
-            }
-        }
-        let tiles = rest
-            .iter()
-            .filter_map(|&id| self.theme_shortcut(id, tile, height, false));
-        let gallery = cosmic::iced::widget::Grid::with_children(tiles)
-            .columns(columns)
-            .height(Length::Shrink)
-            .spacing(gap);
-        column::with_capacity(3)
-            .push(split(
-                text::heading("Try a look").size(16).into(),
-                button::custom(text::body("All looks"))
-                    .name("Browse all looks")
-                    .class(cosmic::theme::Button::Text)
-                    .padding([6, 8])
-                    .id("home-looks".into())
-                    .on_press(Message::Page(Page::DesktopProfiles))
-                    .into(),
-            ))
-            .push(top)
-            .push(gallery)
-            .spacing(gap)
-            .into()
     }
 
     /// The ready-made themes: a style in its own colors. Choosing one
@@ -1502,6 +1458,126 @@ impl Settings {
         )))
         .width(width)
         .into()
+    }
+
+    /// The pictures on Looks, without the names that sit beside its tabs.
+    pub(super) fn choice_picture(
+        &self,
+        id: &'static str,
+        width: f32,
+        height: f32,
+    ) -> Option<Element<'_, Message>> {
+        if let Some(family) = Family::ALL.into_iter().find(|family| family.preset() == id) {
+            let look = self.look();
+            return Some(self.gallery_tile(id, width, height, move || {
+                self.style_specimen(family, &look, width)
+            }));
+        }
+        if let Some(cover) = super::profiles::starter_cover(id) {
+            return Some(super::gallery::cover(cover, Length::Fill, height, self.picture_radius()));
+        }
+        let preset = self.profiles.presets().iter().find(|preset| preset.id == id)?;
+        Some(self.gallery_tile(id, width, height, move || {
+            self.preset_thumbnail(preset, height)
+        }))
+    }
+
+    /// Two pixels inside a tile's own corners.
+    fn picture_radius(&self) -> f32 {
+        let corners = match self.config.window_style {
+            crate::config::WindowStyle::Softer => window_style::CORNERS,
+            crate::config::WindowStyle::Cosmic => cosmic::theme::active().cosmic().corner_radii,
+        };
+        (corners.radius_s[0] - 2.).max(0.)
+    }
+
+    /// The same choices as `look_colors`, as dots for a single row.
+    pub(super) fn accent_dots(&self) -> Element<'_, Message> {
+        let look = self.look();
+        let choice = self.choice(&look);
+        let accent = self.settings_accent();
+        let mut dots: Vec<Element<'_, Message>> = Vec::new();
+        let mut add = |rgb: Option<[u8; 3]>,
+                       symbol: Option<&'static str>,
+                       name: &str,
+                       selected: bool,
+                       id: String,
+                       message: Message| {
+            let fill = rgb.map(tone::color);
+            let mark: Element<'_, Message> = match symbol {
+                Some(symbol) => icon::from_name(symbol).size(12).icon().into(),
+                None => cosmic::iced::widget::space().into(),
+            };
+            let ink = fill.map(|fill| {
+                let light = 0.299 * fill.r + 0.587 * fill.g + 0.114 * fill.b;
+                if light > 0.55 { Color::BLACK } else { Color::WHITE }
+            });
+            let content = container(mark).center(20.).class(cosmic::theme::Container::custom(
+                move |theme| cosmic::iced::widget::container::Style {
+                    icon_color: ink,
+                    background: fill.map(Background::Color),
+                    border: Border {
+                        radius: 10.into(),
+                        width: if fill.is_some() { 0. } else { 1. },
+                        color: theme.current_container().component.divider.into(),
+                    },
+                    ..Default::default()
+                },
+            ));
+            dots.push(super::tip::tip(
+                button::custom(content)
+                    .name(name.to_owned())
+                    .selected(selected)
+                    .id(cosmic::widget::Id::new(id))
+                    .padding(3)
+                    .class(swatch_style(selected, accent))
+                    .on_press(message),
+                name,
+            ));
+        };
+        let wallpaper = self
+            .profiles
+            .suggestion()
+            .and_then(|s| automatic::recommended_for(s, look.family));
+        add(
+            wallpaper,
+            Some("preferences-desktop-wallpaper-symbolic"),
+            "Follow the wallpaper",
+            choice == Choice::Wallpaper,
+            "looks-color-wallpaper".into(),
+            edit(Edit::ThemeColors(true)),
+        );
+        add(
+            Some(look.family.map_or_else(
+                || crate::desktop_theme::bytes(Palette::named(&self.config.theme).accent),
+                Family::accent,
+            )),
+            None,
+            "The style’s own color",
+            choice == Choice::Style,
+            "looks-color-style".into(),
+            edit(Edit::ThemeColors(false)),
+        );
+        for (index, &hue) in self.wallpaper_hues().iter().take(5).enumerate() {
+            add(
+                Some(hue),
+                None,
+                &format!("Keep {}", hue_name(hue)),
+                choice == Choice::Hue(index),
+                format!("looks-color-hue-{index}"),
+                edit(Edit::ThemeAccent(hue)),
+            );
+        }
+        let custom = (choice == Choice::Custom).then_some(look.accent).flatten();
+        add(
+            custom,
+            Some("list-add-symbolic"),
+            "Choose your own color",
+            choice == Choice::Custom,
+            "looks-color-custom".into(),
+            Message::SearchResult(crate::settings::navigation::ACCENT_COLOR),
+        );
+        row::with_children(dots).spacing(2).into()
     }
 
     /// One color choice: from the wallpaper (it follows changes), one of

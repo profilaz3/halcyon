@@ -335,6 +335,10 @@ impl PlacementEditor {
     pub(super) fn screen(&self) -> [f32; 2] {
         self.snapshot.screen
     }
+    /// The display with the space its bars keep.
+    pub(super) fn whole_screen(&self) -> [f32; 2] {
+        self.snapshot.output.map_or(self.snapshot.screen, |output| output.size)
+    }
     pub(super) fn dirty(&self) -> bool {
         self.stacks != self.saved_stacks
             || self.sizes != self.saved_sizes

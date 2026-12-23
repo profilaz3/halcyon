@@ -380,7 +380,7 @@ mod tests {
         );
         for size in [Size::new(820., 600.), Size::new(1440., 900.)] {
             send_settings(&mut app, Message::Resized(size));
-            let theme = crate::settings::controls_theme(&app.config);
+            let theme = crate::settings::window_style::current(&app.config);
             let width = app.content_width().max(400.);
             let mut ui = Native::new(Size::new(width, 620.));
             ui.capture(stage(&app), &theme, &format!("workspace-{}", size.width));

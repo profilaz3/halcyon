@@ -29,6 +29,7 @@ pub(super) mod inspect;
 mod island;
 mod layered;
 mod library;
+mod looks_page;
 mod materials;
 mod moments;
 mod motion;
@@ -74,6 +75,7 @@ mod wizard;
 mod workspaces;
 mod wrap;
 
+use super::window_style;
 use super::*;
 use crate::config::Palette;
 pub(super) use automation::time_id as automation_time_id;
@@ -166,7 +168,7 @@ pub(super) fn text_style(color: Color) -> cosmic::theme::Text {
 }
 fn surface_color(theme: &cosmic::Theme, color: Color) -> Color {
     if color == SURFACE {
-        theme.current_container().component.base.into()
+        window_style::card(theme)
     } else if color == BASE {
         theme.cosmic().primary(theme.transparent).base.into()
     } else if color == LINE {
@@ -516,6 +518,28 @@ fn tactile_button(
         }),
         disabled: Box::new(move |theme| style(theme, false)),
     }
+}
+
+/// An action in a page title: plain text in COSMIC, a tinted pill in Softer.
+fn title_action(title: &'static str, id: &'static str) -> cosmic::widget::Button<'static, Message> {
+    button::custom(
+        text::body(title).class(cosmic::theme::Text::Custom(|theme| {
+            cosmic::iced::widget::text::Style {
+                color: Some(theme.cosmic().accent_text_color().into()),
+                ..Default::default()
+            }
+        })),
+    )
+    .name(title)
+    .id(cosmic::widget::Id::new(id))
+    .padding([6, 14])
+    .class(tactile_button(|theme, focused| cosmic::widget::button::Style {
+        background: window_style::is_softer(theme).then(|| surfaces::selected(theme)),
+        border_radius: theme.cosmic().corner_radii.radius_xl.into(),
+        outline_width: if focused { 2. } else { 0. },
+        outline_color: theme.cosmic().accent.base.into(),
+        ..Default::default()
+    }))
 }
 
 pub(super) fn nav_style(selected: bool, _accent: Color) -> cosmic::theme::Button {
@@ -899,7 +923,11 @@ impl Settings {
         if !searching
             && matches!(
                 self.page,
-                Page::AppearanceMenu | Page::Themes | Page::DesktopProfiles | Page::AdaptiveLooks
+                Page::Home
+                    | Page::AppearanceMenu
+                    | Page::Themes
+                    | Page::DesktopProfiles
+                    | Page::AdaptiveLooks
             )
             && !self.profiles.conflicts().is_empty()
         {
@@ -977,7 +1005,7 @@ impl Settings {
             self.wallpaper_actions()
         } else if matches!(
             self.page,
-            Page::AppearanceMenu | Page::DesktopProfiles | Page::Themes
+            Page::Home | Page::AppearanceMenu | Page::DesktopProfiles | Page::Themes
         ) {
             self.profiles_actions()
         } else {

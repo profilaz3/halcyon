@@ -31,6 +31,19 @@ mod studio;
 
 const SHORT: usize = 3;
 
+/// Built-in looks that can also rearrange widgets, the dock and the panel.
+pub(super) fn layout_ids() -> Vec<&'static str> {
+    use crate::desktop::profiles::{CLEAN, STARTER_THEMES, built_in_looks, discovery::CURATED};
+    let mut ids = CURATED.to_vec();
+    ids.extend(["halcyon", "focus", "paper", "rose", "calm", "evening"]);
+    // Handcrafted looks from resources/looks, by file name.
+    ids.extend(built_in_looks().iter().map(|look| look.id));
+    ids.push(CLEAN);
+    let mut seen = std::collections::BTreeSet::new();
+    ids.retain(|id| !STARTER_THEMES.contains(id) && seen.insert(*id));
+    ids
+}
+
 fn edit(message: Edit) -> Message {
     Message::Profiles(message)
 }
@@ -3233,21 +3246,6 @@ impl Settings {
     fn looks_gallery(&self) -> Element<'_, Message> {
         let editor = &self.profiles;
         use crate::desktop::profiles::STARTER_THEMES;
-        let mut ids: Vec<&str> = crate::desktop::profiles::discovery::CURATED.to_vec();
-        for id in ["halcyon", "focus", "paper", "rose", "calm", "evening"] {
-            if !ids.contains(&id) {
-                ids.push(id);
-            }
-        }
-        // Handcrafted looks from resources/looks, by file name.
-        ids.extend(
-            crate::desktop::profiles::built_in_looks()
-                .iter()
-                .map(|look| look.id)
-                .filter(|id| !ids.contains(id))
-                .collect::<Vec<_>>(),
-        );
-        ids.push(crate::desktop::profiles::CLEAN);
         let [signature, others @ ..] = STARTER_THEMES;
         let gallery = |ids: Vec<&str>| {
             let tiles = ids
@@ -3259,7 +3257,6 @@ impl Settings {
         };
         // Lead with the reversible visual changes. Layout replacements
         // remain easy to compare, but their scope is explicit before a click.
-        ids.retain(|id| !STARTER_THEMES.contains(id));
         let section = |title: &'static str, hint: &'static str| {
             split(text::heading(title).into(), label(hint, 13., MUTED))
         };
@@ -3272,7 +3269,7 @@ impl Settings {
             gallery(others.to_vec()),
             cosmic::widget::space().height(4).into(),
             section("Desktop setups", "Can rearrange widgets, dock and panel"),
-            gallery(ids),
+            gallery(layout_ids()),
         ])
         .spacing(8)
         .into()

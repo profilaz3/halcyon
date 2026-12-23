@@ -40,96 +40,9 @@ fn home_click_at(app: &mut Settings, native: &mut crate::native_test::Native, at
 }
 
 #[test]
-fn home_preview_continues_to_widgets_and_protects_saved_setup() {
+fn search_points_at_the_named_look_without_applying_it() {
     if desktop_test_child(
-        "home_preview_continues_to_widgets_and_protects_saved_setup",
-        DesktopEnv {
-            app_config: true,
-            fixture: true,
-            ..Default::default()
-        },
-    ) {
-        return;
-    }
-    let store = crate::desktop::DesktopStore::from_env().unwrap();
-    install_starter_pictures(&crate::desktop::wallpaper::bundled_dir(&store));
-    Config::save_changes(serde_json::json!({
-        "onboarded": true, "enabled_widgets": ["clock"], "glance": {"enabled": false}
-    }))
-    .unwrap();
-    let (mut app, initial) = Settings::init(Core::default(), Page::Home);
-    settle_settings(&mut app, initial);
-    let before = wizard::widgets::raw().unwrap();
-    let mut native = crate::native_test::Native::new(Size::new(820., 552.));
-    send_settings(&mut app, Message::Resized(HOME_SIZES[0]));
-    send_settings(
-        &mut app,
-        Message::HomeEdit(home_edit::Input::Theme("sunwake")),
-    );
-    send_settings(
-        &mut app,
-        Message::HomeEdit(home_edit::Input::ChooseWidgets("folio")),
-    );
-    assert!(
-        app.wizard.is_none(),
-        "ignore a click from a different preview"
-    );
-    for size in HOME_SIZES {
-        native.size = Size::new(size.width, size.height - 48.);
-        send_settings(&mut app, Message::Resized(size));
-        for key in [
-            "home-choose-widgets",
-            "home-review",
-            "home-compare",
-            "home-cancel",
-        ] {
-            let b = native.bounds(app.settings_view(), key);
-            assert!(
-                b.y >= 0. && b.y + b.height <= native.size.height,
-                "{key} {b:?}"
-            );
-        }
-        native.capture(
-            app.settings_view(),
-            &cosmic::Theme::dark(),
-            &format!("home-setup-{}", size.width),
-        );
-    }
-    native_click(&mut app, &mut native, "home-choose-widgets");
-    let setup = app.wizard.as_ref().unwrap();
-    assert_eq!(setup.look, Some("sunwake"));
-    assert_eq!(setup.step, wizard::Step::Widgets);
-    assert!(setup.keep_bars && !setup.widgets.signature);
-    assert_eq!(setup.widgets.active(), [Widget::Clock]);
-    assert_eq!(before, wizard::widgets::raw().unwrap());
-    let setup_click = |app: &mut Settings, native: &mut crate::native_test::Native, key| {
-        let point = native.bounds(app.settings_view(), key).center();
-        assert!(cosmic::iced::Rectangle::with_size(native.size).contains(point));
-        home_click_at(app, native, point);
-    };
-    setup_click(&mut app, &mut native, "wizard-back");
-    assert_eq!(app.wizard.as_ref().unwrap().step, wizard::Step::Look);
-    setup_click(&mut app, &mut native, "wizard-layout-match");
-    setup_click(&mut app, &mut native, "wizard-next");
-    setup_click(&mut app, &mut native, "wizard-leave-ask");
-    setup_click(&mut app, &mut native, "wizard-keep");
-    assert!(app.setup_kept && app.wizard.is_none());
-    send_settings(
-        &mut app,
-        Message::HomeEdit(home_edit::Input::Theme("folio")),
-    );
-    native.text_bounds(app.settings_view(), "Resume setup");
-    native_click(&mut app, &mut native, "home-choose-widgets");
-    let saved = app.wizard.as_ref().unwrap();
-    assert_eq!(saved.step, wizard::Step::Widgets);
-    assert_eq!(saved.look, Some("sunwake"));
-    assert!(saved.widgets.signature && saved.uses_cover_bars());
-}
-
-#[test]
-fn search_previews_the_named_look_and_back_restores_the_previous_choice() {
-    if desktop_test_child(
-        "search_previews_the_named_look_and_back_restores_the_previous_choice",
+        "search_points_at_the_named_look_without_applying_it",
         DesktopEnv {
             app_config: true,
             fixture: true,
@@ -148,41 +61,17 @@ fn search_previews_the_named_look_and_back_restores_the_previous_choice() {
         send_settings(&mut app, Message::SearchSettings(query.clone()));
         native_send(&mut app, &mut native, Message::SearchFirst);
         assert_eq!(app.page, Page::Home);
-        assert_eq!(app.home_edit.shown().map(|look| look.id), Some(id));
-        let compare = native.bounds(app.settings_view(), "home-compare");
-        let focused = native
-            .focused(app.settings_view())
-            .expect("comparison has focus");
-        assert!(
-            compare.contains(focused.center()),
-            "{compare:?} {focused:?}"
-        );
-        for target in ["home-compare", "home-review", "home-cancel"] {
-            let b = native.bounds(app.settings_view(), target);
-            assert!(
-                b.y >= 0. && b.y + b.height <= HOME_SIZES[0].height,
-                "{target} {b:?}"
-            );
-        }
+        assert_eq!(app.home_edit.tab, home_edit::Tab::Looks);
+        assert_eq!(app.home_edit.look.as_ref().map(|look| look.id), Some(id));
+        let tile = native.bounds(app.settings_view(), &format!("appearance-look-{id}"));
+        let focused = native.focused(app.settings_view()).expect("the look has focus");
+        assert!(tile.contains(focused.center()), "{tile:?} {focused:?}");
+        assert!(tile.y >= 0. && tile.y + tile.height <= HOME_SIZES[0].height, "{tile:?}");
         send_settings(&mut app, Message::Back);
         assert_eq!(app.page, Page::Glance);
         assert_eq!(app.search_query, query);
         send_settings(&mut app, Message::Escape);
         assert!(app.home_edit.look.is_none());
-    }
-    // Searching again from Home should be reversible, even on the same page.
-    send_settings(&mut app, Message::Page(Page::Home));
-    for previous in [None, Some("racing-orange")] {
-        if let Some(id) = previous {
-            send_settings(&mut app, Message::HomeEdit(home_edit::Input::Theme(id)));
-        }
-        send_settings(&mut app, Message::SearchSettings("violet hour".into()));
-        send_settings(&mut app, Message::SearchFirst);
-        assert_eq!(app.home_edit.shown().unwrap().id, "violet-hour");
-        send_settings(&mut app, Message::Back);
-        assert_eq!(app.search_query, "violet hour");
-        send_settings(&mut app, Message::Escape);
-        assert_eq!(app.home_edit.shown().map(|look| look.id), previous);
     }
     send_settings(&mut app, Message::Escape);
     assert!(app.home_edit.look.is_none());
@@ -262,17 +151,17 @@ fn home_picture_picks_parts_and_opens_their_pages() {
         for id in crate::desktop::profiles::STARTER_THEMES {
             let b = native_reveal(&app, &mut native, &format!("appearance-look-{id}"));
             assert!(
-                b.width >= 96.
+                b.width >= 88.
                     && b.height >= 44.
                     && b.x + b.width <= size.width
                     && b.y + b.height <= size.height,
                 "{tag} {id}: {b:?}"
             );
         }
-        for id in ["home-style", "home-material", "home-accent"] {
-            let b = native_reveal(&app, &mut native, id);
+        for id in ["looks-accent", "looks-finish", "looks-see-through", "looks-tint"] {
+            let b = native.bounds(app.settings_view(), id);
             assert!(
-                b.height >= 44. && b.x + b.width <= size.width && b.y + b.height <= size.height,
+                b.height >= 36. && b.x + b.width <= size.width && b.y + b.height <= size.height,
                 "{tag} {id} must be reachable: {b:?}"
             );
         }
@@ -317,12 +206,6 @@ fn home_picture_picks_parts_and_opens_their_pages() {
     // Coming back starts with nothing picked.
     send_settings(&mut app, Message::Page(Page::Home));
     assert_eq!(app.home_part, None);
-    for (id, target) in [("home-style", Page::Themes), ("home-material", Page::Appearance),
-        ("home-accent", Page::Themes)] {
-        native_click(&mut app, &mut native, id);
-        assert_eq!(app.page, target);
-        send_settings(&mut app, Message::Page(Page::Home));
-    }
     native_click(&mut app, &mut native, "home-looks");
     assert_eq!(app.page, Page::DesktopProfiles);
     send_settings(&mut app, Message::Page(Page::Home));
@@ -432,7 +315,7 @@ fn panel_dock_and_island_pages_open_from_the_sidebar() {
     assert!(app.rail());
     let mut native = crate::native_test::Native::new(Size::new(820., 600.));
     let text = native.all_text(app.settings_view());
-    for title in ["Home", "Widgets", "Appearance", "Desktop", "Settings"] {
+    for title in ["Looks", "Widgets", "Appearance", "Desktop", "Settings"] {
         assert!(text.iter().any(|t| t == title), "{title}: {text:?}");
     }
     for (theme_name, theme) in home_themes() {
@@ -633,7 +516,7 @@ fn previews_only_act_on_their_own_page() {
     let window_id = super::view::home_picture::part_id(Page::DesktopWindows);
     assert!(!app.sample_windows);
     assert!(native.try_bounds(app.settings_view(), &window_id).is_none());
-    native_click(&mut app, &mut native, "theme-sample-windows");
+    send_settings(&mut app, Message::ToggleSampleWindows);
     assert!(app.sample_windows);
 
     // Appearance: the sample window belongs to Fonts and icons, a root of
@@ -1610,10 +1493,10 @@ fn sidebar_submenus_open_real_destinations_and_fit_compact_settings() {
 }
 
 #[test]
-fn home_drag_and_hold_to_compare_use_the_actual_arrangement() {
+fn home_drag_and_pointing_at_a_look_use_the_actual_arrangement() {
     use cosmic::iced::{Event, Point, mouse};
     if desktop_test_child(
-        "home_drag_and_hold_to_compare_use_the_actual_arrangement",
+        "home_drag_and_pointing_at_a_look_use_the_actual_arrangement",
         DesktopEnv {
             app_config: true,
             fixture: true,
@@ -1708,10 +1591,12 @@ fn home_drag_and_hold_to_compare_use_the_actual_arrangement() {
     assert_ne!(before, after, "{}", app.status);
     let original = std::fs::read(Config::path().unwrap()).unwrap();
     for id in crate::desktop::profiles::STARTER_THEMES {
-        native_click(&mut app, &mut native, &format!("appearance-look-{id}"));
+        let tile = native
+            .bounds(app.settings_view(), &format!("appearance-look-{id}"))
+            .center();
+        point(&mut app, &mut native, tile, mouse::Event::CursorMoved { position: tile });
         assert_eq!(app.page, Page::Home);
-        assert!(native.try_bounds(app.settings_view(), "home-style").is_none());
-        let look = app.home_edit.shown().unwrap();
+        let look = app.home_edit.look.as_ref().unwrap();
         assert_eq!(look.id, id);
         assert!(look.image.is_some(), "no preview wallpaper for {id}");
         assert_eq!(look.config.widget_positions, after);
@@ -1787,69 +1672,6 @@ fn home_drag_and_hold_to_compare_use_the_actual_arrangement() {
             &cosmic::Theme::dark(),
             &format!("home-preview-{id}"),
         );
-        assert!(!app.sample_windows);
-        if id == "blue-orbit" {
-            // Inert sample windows deliberately expose no accessible controls.
-            // Verify the picture itself, excluding the button and its label.
-            let picture = native.bounds(app.settings_view(), "home-picture");
-            let screenshot = |app: &Settings, native: &mut crate::native_test::Native| {
-                native.render(app.settings_view(), &cosmic::Theme::dark())
-            };
-            let desktop = screenshot(&app, &mut native);
-            native_click(&mut app, &mut native, "theme-sample-windows");
-            let windows = screenshot(&app, &mut native);
-            let width = size.width as usize;
-            let changes = desktop
-                .chunks_exact(4)
-                .zip(windows.chunks_exact(4))
-                .enumerate()
-                .filter(|(i, (a, b))| {
-                    a != b && picture.contains(Point::new((i % width) as f32, (i / width) as f32))
-                })
-                .count();
-            assert!(
-                changes > 512,
-                "The preview window changed only {changes} pixels"
-            );
-            native.capture(
-                app.settings_view(),
-                &cosmic::Theme::dark(),
-                "home-preview-windows",
-            );
-            native_click(&mut app, &mut native, "theme-sample-windows");
-            assert!(!app.sample_windows);
-            assert_eq!(std::fs::read(Config::path().unwrap()).unwrap(), original);
-        }
-        let press = native
-            .bounds(app.settings_view(), "home-compare-target")
-            .center();
-        point(
-            &mut app,
-            &mut native,
-            press,
-            mouse::Event::CursorMoved { position: press },
-        );
-        point(
-            &mut app,
-            &mut native,
-            press,
-            mouse::Event::ButtonPressed(left),
-        );
-        assert!(app.home_edit.comparing && app.home_edit.shown().is_none());
-        native.capture(
-            app.settings_view(),
-            &cosmic::Theme::dark(),
-            "home-compare-current",
-        );
-        point(
-            &mut app,
-            &mut native,
-            press,
-            mouse::Event::ButtonReleased(left),
-        );
-        assert_eq!(app.home_edit.shown().unwrap().id, id);
-        native_click(&mut app, &mut native, "home-cancel");
-        assert!(app.home_edit.look.is_none());
         assert_eq!(std::fs::read(Config::path().unwrap()).unwrap(), original);
     }
     send_settings(&mut app, Message::UndoDesktop);
@@ -1858,27 +1680,9 @@ fn home_drag_and_hold_to_compare_use_the_actual_arrangement() {
         before,
         "Undo affects just the drop"
     );
-    send_settings(&mut app, Message::Resized(Size::new(820., 600.)));
-    let mut compact = crate::native_test::Native::new(Size::new(820., 552.));
-    native_click(&mut app, &mut compact, "appearance-look-racing-orange");
-    let review = compact.bounds(app.settings_view(), "home-review");
-    assert!(review.y + review.height <= 552.);
-    compact.capture(
-        app.settings_view(),
-        &cosmic::Theme::light(),
-        "home-preview-compact",
-    );
-    send_settings(&mut app, Message::Escape);
-    assert!(app.home_edit.look.is_none());
-    send_settings(&mut app, Message::Resized(size));
-    native_click(&mut app, &mut native, "appearance-look-racing-orange");
-    native_click(&mut app, &mut native, "home-review");
-    assert_eq!(app.page, Page::DesktopProfiles);
-    assert_eq!(
-        *app.profiles.selection(),
-        profiles::Selection::Preset("racing-orange")
-    );
-    assert!(app.home_edit.look.is_none());
+    let away = cosmic::iced::Point::new(2., 2.);
+    point(&mut app, &mut native, away, mouse::Event::CursorMoved { position: away });
+    assert!(app.home_edit.look.is_none(), "leaving a tile shows the desktop again");
 }
 
 #[test]
@@ -2132,9 +1936,9 @@ fn island_playground_uses_local_actions_and_scoped_profiles() {
 }
 
 #[test]
-fn expanded_preview_returns_to_the_same_home_or_appearance_choice() {
+fn expanded_preview_returns_to_the_same_look() {
     if desktop_test_child(
-        "expanded_preview_returns_to_the_same_home_or_appearance_choice",
+        "expanded_preview_returns_to_the_same_look",
         DesktopEnv {
             app_config: true,
             fixture: true,
@@ -2148,18 +1952,15 @@ fn expanded_preview_returns_to_the_same_home_or_appearance_choice() {
     let original = std::fs::read(Config::path().unwrap()).unwrap();
     for size in HOME_SIZES {
         send_settings(&mut app, Message::Resized(size));
-        send_settings(&mut app, Message::Page(Page::Home));
         let mut native = crate::native_test::Native::new(Size::new(size.width, size.height - 48.));
-        native_click(&mut app, &mut native, "appearance-look-racing-orange");
-        for page in [Page::Home, Page::DesktopProfiles] {
-            assert_eq!(app.page, page);
+        send_settings(&mut app, Message::TryPreset("racing-orange"));
+        {
             let selection = app.profiles.selection().clone();
             let domains = app.profiles.selected_domains();
             let revision = crate::desktop::store::revision();
             native_click(&mut app, &mut native, "inspect-desktop");
             assert!(app.inspection_active());
             for id in [
-                "home-review",
                 "profiles-confirm",
                 "profiles-discard",
                 "settings-search",
@@ -2191,17 +1992,9 @@ fn expanded_preview_returns_to_the_same_home_or_appearance_choice() {
                 native_send(&mut app, &mut native, input);
                 assert!(app.inspection_active() && !app.search_open);
             }
-            native_send(
-                &mut app,
-                &mut native,
-                if page == Page::Home {
-                    Message::Escape
-                } else {
-                    Message::Back
-                },
-            );
+            native_send(&mut app, &mut native, Message::Back);
             assert!(!app.inspection_active());
-            assert_eq!(app.page, page);
+            assert_eq!(app.page, Page::DesktopProfiles);
             let button = native.bounds(app.settings_view(), "inspect-desktop");
             assert!(
                 native
@@ -2212,10 +2005,6 @@ fn expanded_preview_returns_to_the_same_home_or_appearance_choice() {
             assert_eq!(app.profiles.selected_domains(), domains);
             assert_eq!(crate::desktop::store::revision(), revision);
             assert_eq!(std::fs::read(Config::path().unwrap()).unwrap(), original);
-            if page == Page::Home {
-                assert_eq!(app.home_edit.shown().unwrap().id, "racing-orange");
-                native_click(&mut app, &mut native, "home-review");
-            }
         }
         native_click(&mut app, &mut native, "profiles-discard");
     }
