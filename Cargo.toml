@@ -104,7 +104,8 @@ rrule = { path = "vendor/rrule" }
 # (pop-os/iced lazy-image-atlas).
 iced = { git = "https://github.com/profilaz3/iced", rev = "22c073b9e305d1d4738fd21547763cfcdf852b74" }
 iced_accessibility = { git = "https://github.com/profilaz3/iced", rev = "22c073b9e305d1d4738fd21547763cfcdf852b74" }
-iced_core = { git = "https://github.com/profilaz3/iced", rev = "22c073b9e305d1d4738fd21547763cfcdf852b74" }
+# Keep a moved widget's state with it. See ADR 0042.
+iced_core = { path = "vendor/iced_core" }
 iced_debug = { git = "https://github.com/profilaz3/iced", rev = "22c073b9e305d1d4738fd21547763cfcdf852b74" }
 iced_futures = { git = "https://github.com/profilaz3/iced", rev = "22c073b9e305d1d4738fd21547763cfcdf852b74" }
 iced_graphics = { git = "https://github.com/profilaz3/iced", rev = "22c073b9e305d1d4738fd21547763cfcdf852b74" }
@@ -119,6 +120,7 @@ iced_widget = { git = "https://github.com/profilaz3/iced", rev = "22c073b9e305d1
 iced_winit = { path = "vendor/iced_winit" }
 
 [patch."https://github.com/profilaz3/iced"]
+iced_core = { path = "vendor/iced_core" }
 iced_winit = { path = "vendor/iced_winit" }
 
 [profile.release]

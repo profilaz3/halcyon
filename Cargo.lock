@@ -2528,7 +2528,6 @@ dependencies = [
 [[package]]
 name = "iced_core"
 version = "0.14.0"
-source = "git+https://github.com/profilaz3/iced?rev=22c073b9e305d1d4738fd21547763cfcdf852b74#22c073b9e305d1d4738fd21547763cfcdf852b74"
 dependencies = [
  "bitflags 2.13.0",
  "bytes",

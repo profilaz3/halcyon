@@ -44,6 +44,8 @@ mod upgrade;
 mod usage;
 mod watch;
 mod widget_presentation;
+#[cfg(test)]
+mod widget_state_tests;
 mod widget_style;
 mod widgets;
 mod workspace_feed;
