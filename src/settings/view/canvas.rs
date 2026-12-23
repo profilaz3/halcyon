@@ -53,16 +53,14 @@ impl Settings {
         }
         objects
     }
-    /// The placement picture with its inspector, shared by Arrange and Position.
-    pub(super) fn canvas_body(&self) -> Element<'_, Message> {
+    /// The placement picture with its inspector.
+    fn canvas_body(&self) -> Element<'_, Message> {
         self.inspector_layout(
-            // On its own page the picture leaves room for the title, so
-            // the whole arranging view fits without scrolling.
-            column::with_children(vec![self.placement_editor(if self.page == Page::Overview {
-                (self.stage_height() - 90.).max(200.)
-            } else {
-                self.stage_height()
-            })])
+            // The picture leaves room for the title, so the whole view fits
+            // without scrolling.
+            column::with_children(vec![
+                self.placement_editor((self.stage_height() - 90.).max(200.)),
+            ])
                 .spacing(10)
                 .width(Length::Fill)
                 .into(),

@@ -119,3 +119,82 @@ fn a_tile_shows_its_widget_and_its_badge_adds_or_removes_it() {
     assert_eq!(app.picked_widget, None);
     native.bounds(app.settings_view(), "widgets-show-all");
 }
+
+/// The picture, the switch and what the widget is doing stay in view on each
+/// page while its settings scroll beside them.
+#[test]
+fn a_widget_page_keeps_its_picture_beside_its_settings_at_820() {
+    widget_pages_keep_their_picture("a_widget_page_keeps_its_picture_beside_its_settings_at_820", 0);
+}
+#[test]
+fn a_widget_page_keeps_its_picture_beside_its_settings_at_964() {
+    widget_pages_keep_their_picture("a_widget_page_keeps_its_picture_beside_its_settings_at_964", 1);
+}
+#[test]
+fn a_widget_page_keeps_its_picture_beside_its_settings_at_1020() {
+    widget_pages_keep_their_picture("a_widget_page_keeps_its_picture_beside_its_settings_at_1020", 2);
+}
+fn widget_pages_keep_their_picture(test: &str, size: usize) {
+    if desktop_test_child(
+        test,
+        DesktopEnv {
+            app_config: true,
+            fixture: true,
+            ..Default::default()
+        },
+    ) {
+        return;
+    }
+    let mut app = widgets_page();
+    let size = LOOKS_SIZES[size];
+    send_settings(&mut app, Message::Resized(size));
+    let mut native = crate::native_test::Native::new(Size::new(size.width, size.height - 48.));
+    for widget in Widget::ALL {
+        let page = crate::settings::navigation::widget_page(widget);
+        send_settings(&mut app, Message::Page(page));
+        for on in [true, false] {
+            if app.config.widget_selected(widget) != on {
+                send_settings(&mut app, Message::Widget(widget, on));
+            }
+            let styles = match widget {
+                Widget::Clock | Widget::Music if on => 4,
+                _ => usize::from(on),
+            };
+            for (name, theme) in both_styles().into_iter().take(styles) {
+                native.capture(
+                    app.settings_view(),
+                    &theme,
+                    &format!("own-{}-{name}-{}", widget.key(), size_name(size)),
+                );
+            }
+            let _ = native.render(app.settings_view(), &cosmic::Theme::dark());
+            let view = || app.settings_view();
+            let room = native.bounds(view(), "settings-viewport");
+            let start = native.bounds(view(), "page-start");
+            let side = native.bounds(view(), "widget-side");
+            let state = native.bounds(view(), "widget-state");
+            let scene = native.bounds(view(), "desktop-scene");
+            assert!(
+                side.y >= room.y && side.y + side.height <= room.y + room.height,
+                "{widget:?} {on} {size:?}: {side:?} in {room:?}"
+            );
+            assert!(scene.x >= start.x + 340., "{widget:?} {size:?}: {scene:?}");
+            assert!(state.y >= scene.y + scene.height, "{widget:?}: {state:?}");
+            assert!(native.duplicate_ids(view()).is_empty(), "{widget:?}");
+            let cut = native.overflowing_text(view());
+            assert!(cut.is_empty(), "{widget:?} {on} {size:?}: {cut:?}");
+            native.scroll(view(), "settings-content", 4000.);
+            let scrolled = native.bounds(view(), "page-start").y < start.y;
+            assert!(
+                scrolled || start.height <= room.height,
+                "{widget:?} {size:?} must reach its last settings"
+            );
+            let kept = native.bounds(view(), "widget-side");
+            assert!(
+                kept.y >= room.y && kept.y + kept.height <= room.y + room.height,
+                "{widget:?} {size:?}: {kept:?} left {room:?}"
+            );
+            native.scroll(view(), "settings-content", 0.);
+        }
+    }
+}

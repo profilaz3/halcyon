@@ -286,11 +286,11 @@ fn polish050_prior_page_undo_does_not_label_calendar_but_remains_available() {
     send_settings(&mut app, Message::Page(Page::Clock));
     let before = app.config.clock.format_24h;
     send_settings(&mut app, Message::ClockFormat(!before));
-    assert!(app.page_undo_button().is_some());
+    assert!(app.page_undo().is_some());
     send_settings(&mut app, Message::Page(Page::Calendar));
     // Calendar didn't make it, so neither its footer nor Ctrl+Z undoes it
     // here. It stays available on Clock and in Changes.
-    assert!(app.page_undo_button().is_none());
+    assert!(app.page_undo().is_none());
     assert!(matches!(
         app.undo_target(),
         crate::settings::navigation::UndoTarget::Desktop(..)
@@ -298,7 +298,7 @@ fn polish050_prior_page_undo_does_not_label_calendar_but_remains_available() {
     send_settings(&mut app, Message::KeyboardUndo(false));
     assert_eq!(app.config.clock.format_24h, !before);
     send_settings(&mut app, Message::Page(Page::Clock));
-    assert!(app.page_undo_button().is_some());
+    assert!(app.page_undo().is_some());
     send_settings(&mut app, Message::KeyboardUndo(false));
     assert_eq!(app.config.clock.format_24h, before);
 }

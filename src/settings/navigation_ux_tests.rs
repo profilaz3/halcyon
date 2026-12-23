@@ -780,12 +780,12 @@ fn on16_sample_events_say_they_are_samples() {
         app.calendar.client_ready = false;
         app.calendar.subscription_form = false;
         let mut native = Native::new(size);
-        // The note sits right under the sample, above the ways to connect.
+        // The note sits right under the sample, beside the ways to connect.
         let scene = native.bounds(app.settings_view(), "desktop-scene");
         let label = native.text_bounds(app.settings_view(), note);
         let add = native.bounds(app.settings_view(), "calendar-add-open");
         assert!(scene.y + scene.height <= label.y, "{scene:?} {label:?}");
-        assert!(label.y + label.height <= add.y, "{label:?} {add:?}");
+        assert!(add.x + add.width <= scene.x, "{add:?} {scene:?}");
         // WID-14: one way to add a calendar, not a second button beside
         // the note that starts a different flow.
         assert!(

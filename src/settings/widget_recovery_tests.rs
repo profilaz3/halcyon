@@ -229,7 +229,7 @@ fn weather_setup_opens_the_city_field_in_new_and_running_settings() {
             native.focused(app.settings_view())
         );
         let scene = native.bounds(app.settings_view(), "desktop-scene");
-        assert!(field.y + field.height <= scene.y);
+        assert!(!field.intersects(&scene), "{field:?} beside {scene:?}");
         assert!(
             native
                 .try_bounds(app.settings_view(), "widget-setup-weather")

@@ -126,12 +126,6 @@ pub(super) fn picture_button<'a>(
         .into()
 }
 
-pub(super) fn strip<'a>(
-    buttons: impl IntoIterator<Item = Element<'a, Message>>,
-) -> Element<'a, Message> {
-    row::with_children(buttons).spacing(6).wrap().into()
-}
-
 /// Corners have different units on windows, cards and bars. Map them
 /// back to the same four silhouettes before drawing a small inline sample.
 pub(super) fn corner(message: Option<&Message>) -> Option<crate::settings::corners::Step> {

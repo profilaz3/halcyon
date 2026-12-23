@@ -87,7 +87,7 @@ fn library() -> impl Iterator<Item = Widget> {
 }
 
 /// One line of the side pane: what it sets, how it is now, and where it leads.
-fn pane_link<'a>(
+pub(super) fn pane_link<'a>(
     title: &'static str,
     value: impl Into<String>,
     message: Message,
@@ -135,7 +135,7 @@ fn pane_switch<'a>(
     .into()
 }
 
-fn pane_rows(rows: Vec<Element<'_, Message>>) -> Element<'_, Message> {
+pub(super) fn pane_rows(rows: Vec<Element<'_, Message>>) -> Element<'_, Message> {
     let mut body = Vec::new();
     for (index, line) in rows.into_iter().enumerate() {
         if index > 0 {
@@ -252,11 +252,7 @@ impl Settings {
 
     /// The card as it looks on the person's own wallpaper.
     fn widget_picture(&self, widget: Widget, [width, height]: [f32; 2]) -> Element<'_, Message> {
-        let source = self
-            .placement
-            .display_size(widget.key())
-            .filter(|size| crate::layout::valid_size(*size))
-            .unwrap_or_else(|| natural(widget, &self.config));
+        let source = self.real_size(widget);
         let scale = (width * 0.88 / source[0]).min(height * 0.86 / source[1]);
         let card = profiles::card(widget, source.map(|side| side * scale), &self.config, scale);
         let mut layers = self.home_backdrop([width, height]);
@@ -337,7 +333,8 @@ impl Settings {
         .into()
     }
 
-    fn widget_pane(&self, widget: Widget, width: f32) -> Element<'_, Message> {
+    /// A widget's switch and, while it is on, how it is doing.
+    pub(super) fn widget_rows(&self, widget: Widget) -> Vec<Element<'_, Message>> {
         let on = self.config.widget_selected(widget);
         let (key, title) = (widget.key(), widget.title());
         let mut rows = vec![pane_switch(
@@ -351,8 +348,8 @@ impl Settings {
             format!("widget-shown-{key}"),
             move |value| Message::Widget(widget, value),
         )];
-        if on {
-            let status = self.widget_status(widget);
+        let status = self.widget_status(widget);
+        if on && !status.text.is_empty() {
             rows.push(
                 container(
                     row::with_children(vec![
@@ -369,6 +366,12 @@ impl Settings {
                 .into(),
             );
         }
+        rows
+    }
+
+    fn widget_pane(&self, widget: Widget, width: f32) -> Element<'_, Message> {
+        let (key, title) = (widget.key(), widget.title());
+        let mut rows = self.widget_rows(widget);
         rows.push(pane_link(
             "Settings",
             "",

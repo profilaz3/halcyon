@@ -921,8 +921,8 @@ const SEARCH: &[SearchHit] = &[
     .at("widget-corners"),
     hit(
         Page::Overview,
-        "Arrange",
-        "arrange on desktop widgets layout drag drop move resize size width height placement position grid snap guides arrange",
+        "Arrange on the desktop",
+        "widgets layout drag drop move resize size width height placement position grid snap guides arrange",
         false,
     )
     .at("arrange-widgets")
@@ -1003,11 +1003,11 @@ const SEARCH: &[SearchHit] = &[
     hit(
         Page::Widgets,
         "Widgets",
-        "widgets show hide turn on off add remove delete cards my widgets display monitor screen second external output",
+        "widgets show hide turn on off add remove delete cards my widgets all more list find library gallery enabled active placed selected look display monitor screen second external output",
         false,
     )
     .names_page()
-    .at("desktop-widgets"),
+    .at("widget-library"),
     hit(
         Page::Notes,
         "Notes",
@@ -1639,9 +1639,7 @@ const ROWS: &[SearchHit] = &[
     hit(Page::Notes, "Card size", "", false),
     NOTE_PAGES,
     hit(Page::Notes, "Your note", "", false),
-    hit(Page::Overview, "Set up your desktop", "open guided setup first run onboarding wizard", false).at("guided-setup"),
-    hit(Page::Overview, "All widgets", "more widgets show list find library gallery enabled active placed selected", false)
-        .at("widget-library"),
+    hit(Page::Overview, "Guided setup", "set up your desktop open first run onboarding wizard", false).at("guided-setup"),
     hit(Page::Overview, "Show widgets", "find my widget locate missing hidden lost stopped", false).at("widgets-show-all"),
     hit(Page::PendingChanges, "Unfinished changes", "", false).names_page(),
     RESUME_WORK,
@@ -1655,13 +1653,6 @@ const ROWS: &[SearchHit] = &[
     hit(Page::Themes, "Surfaces", "", false),
     hit(Page::Themes, "Apps", "", false),
     hit(Page::Weather, "Dew point and how often it updates", "", false),
-    hit(
-        Page::Widgets,
-        "Widget details",
-        "widgets look glass transparency font day night styles",
-        false,
-    )
-    .at("desktop-widgets"),
     hit(
         Page::Clock,
         "Same as widgets",
@@ -1843,6 +1834,22 @@ pub(super) const NOT_INDEXED: &[(&str, &str)] = &[
         "on every widget page; the widget’s name finds it",
     ),
     (
+        "On the desktop",
+        "the switch on every widget page; the widget’s name finds it",
+    ),
+    (
+        "In Daily overview",
+        "the switch on every widget page; the widget’s name finds it",
+    ),
+    (
+        "Arrange widgets",
+        "the layout editor’s own heading; “arrange widgets” opens it",
+    ),
+    (
+        "Widget style",
+        "also the Widgets page's link to the style picker, which search opens",
+    ),
+    (
         "Widget font",
         "also the Widgets page's link to the row on Colors & typography, which search opens",
     ),
@@ -1935,6 +1942,10 @@ pub(super) const UNCHECKED_LABELS: &[(&str, &str)] = &[
     ("Hide event details", "in Calendar, shown once a calendar is connected"),
     ("Calendar colors", "in Calendar, shown once a calendar is connected"),
     ("Highlight meetings", "in Calendar, shown once a calendar is connected"),
+    (
+        "Guided setup",
+        "on Widgets once setup is done; until then the line that offers it is there",
+    ),
     (
         "Window tone",
         "on Appearance under Mode, shown once a style is applied; \

@@ -15,6 +15,8 @@ pub(super) enum Pattern {
     Workspace,
     Controls,
     Form,
+    /// The first part keeps its width at the right and stays in view.
+    Pane,
 }
 
 pub(super) fn page<'a>(
@@ -49,6 +51,15 @@ pub(super) fn columns<'a>(
         },
     )
 }
+/// Settings with a pane of a given width at their right. The pane stays in
+/// view while they scroll, and moves above them when both don't fit.
+pub(super) fn beside<'a>(
+    pane: Element<'a, Message>,
+    settings: Element<'a, Message>,
+    width: f32,
+) -> Element<'a, Message> {
+    page(pane, settings, [width, 300.], Pattern::Pane)
+}
 pub(super) fn field<'a>(
     left: Element<'a, Message>,
     right: Element<'a, Message>,
@@ -76,17 +87,22 @@ impl Columns<'_> {
     /// In a composition the picture stays in view while its inspector scrolls
     /// with the page, without a second scroll area. Stacked, it just scrolls.
     fn pin(&self, layout: Layout<'_>, viewport: &Rectangle) -> f32 {
-        if self.field || !matches!(self.pattern, Pattern::Scene | Pattern::Workspace) {
+        if self.field
+            || !matches!(
+                self.pattern,
+                Pattern::Scene | Pattern::Workspace | Pattern::Pane
+            )
+        {
             return 0.;
         }
         let mut children = layout.children();
-        let (Some(left), Some(right)) = (children.next(), children.next()) else {
+        let (Some(picture), Some(settings)) = (children.next(), children.next()) else {
             return 0.;
         };
-        if right.bounds().x <= left.bounds().x {
+        if settings.bounds().y > picture.bounds().y {
             return 0.;
         }
-        let room = (layout.bounds().height - left.bounds().height).max(0.);
+        let room = (layout.bounds().height - picture.bounds().height).max(0.);
         (viewport.y - layout.bounds().y).clamp(0., room)
     }
 }
@@ -166,8 +182,13 @@ impl Widget<Message, Theme, Renderer> for Columns<'_> {
                 }
             };
             let left = middle(&nodes[0]);
-            nodes[0] = nodes[0].clone().translate(Vector::new(0., left));
-            Vector::new(widths[0] + gap, middle(&nodes[1]))
+            let [first, second] = if matches!(self.pattern, Pattern::Pane) {
+                [widths[1] + gap, 0.]
+            } else {
+                [0., widths[0] + gap]
+            };
+            nodes[0] = nodes[0].clone().translate(Vector::new(first, left));
+            Vector::new(second, middle(&nodes[1]))
         } else {
             Vector::new(0., nodes[0].size().height + gap)
         };
@@ -435,6 +456,7 @@ fn right_width(pattern: Pattern, width: f32, minimum: [f32; 2], scale: f32, gap:
         Pattern::Controls => {
             width - gap - (width * 0.34).clamp(minimum[0] * scale, 340_f32.max(minimum[0]) * scale)
         }
+        Pattern::Pane => width - gap - minimum[0],
         Pattern::Form => (width * 0.32).clamp(minimum[1] * scale, 340_f32.max(minimum[1]) * scale),
     }
 }

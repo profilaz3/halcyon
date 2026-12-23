@@ -423,9 +423,9 @@ fn review_r2_native_theme_preview_never_falls_back_to_obsolete_home_pixels() {
 }
 
 #[test]
-fn weather_layout_comparison_and_choices_preserve_a_saved_design() {
+fn weather_layout_choices_preserve_a_saved_design() {
     use crate::config::WeatherLayout;
-    if child("weather_layout_comparison_and_choices_preserve_a_saved_design") {
+    if child("weather_layout_choices_preserve_a_saved_design") {
         return;
     }
     let recipe = crate::recipes::Recipe::template(crate::recipes::Kind::Weather, 0);
@@ -438,10 +438,6 @@ fn weather_layout_comparison_and_choices_preserve_a_saved_design() {
     let size = Size::new(820., 600.);
     let _ = app.update(Message::Resized(size));
     let mut native = Native::new(size);
-    let before = std::fs::read(&path).unwrap();
-    reveal_click(&mut app, &mut native, "weather-compare");
-    assert!(app.open_sections.contains("weather-compare"));
-    assert_eq!(std::fs::read(&path).unwrap(), before);
     for (id, layout) in [
         ("weather-layout-outlook", WeatherLayout::Outlook),
         ("weather-layout-classic", WeatherLayout::Classic),
@@ -2846,9 +2842,9 @@ fn ux_three_screens_keep_primary_actions_reachable_and_state_local() {
         native_click(&mut app, &mut native, "widget-pane-back");
         send_settings(&mut app, Message::Page(Page::Clock));
         send_settings(&mut app, Message::ObjectTab(ObjectTab::Design));
-        // One column of groups under the preview; the face choices are
-        // reached through the page's own scrolling.
-        let face = crate::settings::tests::native_reveal(&app, &mut native, "clock-face");
+        // The face choices are reached through the page's own scrolling.
+        let face =
+            crate::settings::tests::native_reveal(&app, &mut native, "clock-follow-style");
         assert!(
             face.y >= 0. && face.y + face.height <= size.height,
             "face choices visible: {face:?}"

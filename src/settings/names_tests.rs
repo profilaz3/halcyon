@@ -246,15 +246,6 @@ fn move_or_resize_opens_the_desktop_editor_with_the_widget_picked() {
         })),
     );
     native_reveal(&app, &mut native, "clock-arrange");
-    // Its explanation says where it opens.
-    send_settings(
-        &mut app,
-        Message::Explain(view::explain::key("Move or resize")),
-    );
-    native.text_bounds(
-        app.settings_view(),
-        "Opens Arrange widgets on your desktop, with this widget picked",
-    );
     native.bounds(app.settings_view(), "clock-stage");
     // The request names the widget; Settings opens no editor of its own.
     let task = app.update(Message::ArrangeWidget(Widget::Clock));
@@ -284,10 +275,14 @@ fn move_or_resize_opens_the_desktop_editor_with_the_widget_picked() {
             .text_all(app.settings_view(), "Arrange with keyboard")
             .is_empty()
     );
-    // A widget that is off says how to show it first.
+    // A widget that is off has only its switch: there is nothing to move.
     send_settings(&mut app, Message::Page(Page::Music));
-    native_reveal(&app, &mut native, "music-show");
-    native.text_bounds(app.settings_view(), "Show it on your desktop first");
+    native.bounds(app.settings_view(), "widget-shown-music");
+    assert!(
+        native
+            .try_bounds(app.settings_view(), "music-arrange")
+            .is_none()
+    );
 }
 
 /// The applet is the Activity island everywhere, and the panel's Islands

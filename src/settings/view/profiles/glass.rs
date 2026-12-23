@@ -114,40 +114,21 @@ pub(in crate::settings::view) fn clock_layer(
     pane_layer(handle, size, size, panes)
 }
 
-#[derive(Clone, Copy)]
-pub(in crate::settings::view) enum Strip {
-    Page { width: f32 },
-    Column { card_limit: f32 },
-}
-
-/// A widget editor shows one centered card. Use the actual card bounds,
-/// including a scaled sample, and crop the same central part of the photo
-/// as the wider wallpaper strip. No extra shader when glass is disabled.
+/// Under a card in the middle of a picture that is `frame` large: the same
+/// part of the photo through the card's glass. No shader when it is off.
 pub(in crate::settings::view) fn card_layer<'a>(
     handle: &'a Handle,
     config: &'a Config,
     widget: Widget,
-    strip: Strip,
-    padding: f32,
+    frame: [f32; 2],
 ) -> Option<Element<'a, Message>> {
     let lens = Lens::resolve(config, widget)?;
     Some(
         cosmic::widget::container(cosmic::widget::responsive(move |bounds| {
-            let (width, strip_width) = match strip {
-                Strip::Page { width } => (bounds.width, width),
-                Strip::Column { card_limit } => {
-                    (bounds.width.min(card_limit), bounds.width + 2. * padding)
-                }
-            };
-            let size = [width, bounds.height];
-            let strip = [strip_width, bounds.height + 2. * padding];
+            let size = [bounds.width, bounds.height];
             let mut panes = gpu::Panes::for_theme(config);
             lens.push(&mut panes, [0., 0., 1., 1.], 1., size[1]);
-            let layer = pane_layer(handle, size, strip, panes)
-                .unwrap_or_else(|| cosmic::widget::space().into());
-            cosmic::widget::container(layer)
-                .center_x(bounds.width)
-                .into()
+            pane_layer(handle, size, frame, panes).unwrap_or_else(|| cosmic::widget::space().into())
         }))
         .id("widget-finish-preview")
         .width(cosmic::iced::Length::Fill)

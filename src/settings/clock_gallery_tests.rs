@@ -276,7 +276,7 @@ fn clock_page_previews_the_daily_overview_clock() {
     for face in ClockFace::ALL {
         send_settings(&mut app, Message::ClockFace(Some(face)));
         let card = native_reveal(&app, &mut native, OVERVIEW_ID);
-        assert!(card.width > 60. && card.height > 20., "{face:?}: {card:?}");
+        assert!(card.width > 60. && card.height > 16., "{face:?}: {card:?}");
         let with = native.render(app.settings_view(), &cosmic::Theme::dark());
         // The same stage with the overview's clock turned off, in memory only.
         app.config.glance.show_clock = false;

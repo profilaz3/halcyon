@@ -100,7 +100,7 @@ fn tab_to(app: &Settings, native: &mut Native, title: &str) -> Rectangle {
         let text = native.text_bounds(app.settings_view(), title);
         let same_row = focus.y < text.y + text.height && text.y < focus.y + focus.height + 24.;
         // The control sits at the row's end, past the title and its "?".
-        if same_row && focus.x > native.size.width / 2. {
+        if same_row && focus.x > text.x + text.width + 40. {
             return focus;
         }
     }
@@ -964,7 +964,7 @@ fn desktop_content_switches_are_named_and_undoable_from_settings() {
         }
         assert!(read(), "{key} must survive reload");
         if widget == Widget::Devices {
-            let text = native.all_text(app.settings_view());
+            let text = native.pictured_text(app.settings_view());
             assert!(!text.iter().any(|line| line.contains("Pixel 8")));
         }
         send_settings(&mut app, Message::UndoDesktop);

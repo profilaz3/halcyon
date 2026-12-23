@@ -19,7 +19,7 @@ use cosmic::widget::responsive;
 mod cover_capture;
 mod discovery;
 mod glass;
-pub(super) use glass::{Strip, card_layer, clock_layer, glass_layer};
+pub(super) use glass::{card_layer, clock_layer, glass_layer};
 mod library;
 pub(super) use library::palette as profile_palette;
 mod looks;

@@ -74,44 +74,6 @@ pub(super) fn section<'a>(items: Vec<Element<'a, Message>>) -> Element<'a, Messa
 }
 
 impl Settings {
-    pub(super) fn widget_heading(
-        &self,
-        widget: Widget,
-        title: &'static str,
-    ) -> Element<'_, Message> {
-        let status = self.widget_status(widget);
-        // The preview shows the widget's purpose. Keep the heading for live
-        // state (especially blocked or disconnected widgets) and its action.
-        let selected = self.config.widget_selected(widget);
-        let caption = if selected && !self.canvas_visible() {
-            status.text.as_str()
-        } else {
-            ""
-        };
-        let visibility = if self.config.widget_host(widget) != widget {
-            "Show in Daily overview"
-        } else {
-            "Show on desktop"
-        };
-        split(
-            heading(title, caption),
-            row::with_children(vec![
-                status.button(widget, self.busy),
-                label(visibility, 12., MUTED),
-                focus::control(
-                    Some(format!("{title} · {visibility}")),
-                    Some(selected),
-                    toggler(selected)
-                        .on_toggle(move |visible| Message::Widget(widget, visible))
-                        .into(),
-                ),
-            ])
-            .spacing(8)
-            .align_y(Alignment::Center)
-            .into(),
-        )
-    }
-
     pub(super) fn calendar_page(&self) -> Element<'_, Message> {
         let notice = row::with_children(vec![
             slider(1u16..=60, self.notice, Message::Notice)
@@ -199,14 +161,13 @@ impl Settings {
             .into(),
         ];
         let connected = self.calendar.connection.connected();
-        let mut sections = Vec::new();
-        if !self.samples.own_events() {
-            sections.push(self.sample_note(
+        let note = (!self.samples.own_events()).then(|| {
+            self.sample_note(
                 "calendar-sample-note",
                 connected.then_some("yours show here when there are any today or tomorrow."),
-            ));
-        }
-        sections.push(self.calendar_connection());
+            )
+        });
+        let mut sections = vec![self.calendar_connection()];
         if connected {
             sections.push(group(Some("What to show"), show));
             sections.push(group(Some("How it looks"), looks));
@@ -218,11 +179,8 @@ impl Settings {
                 self.calendar_publisher_setup(),
             ],
         ));
-        let preview = Some(super::sample::fit(
-            self.samples.calendar_view().map(|_| Message::Preview),
-            250.,
-        ));
-        self.widget_template(Widget::Calendar, "Calendar", preview, sections)
+        let card = self.fitted_card(self.samples.calendar_view().map(|_| Message::Preview));
+        self.widget_template(Widget::Calendar, card, note, sections)
     }
 
     pub(super) fn weather_page(&self) -> Element<'_, Message> {
@@ -333,28 +291,16 @@ impl Settings {
             .id(cosmic::widget::Id::new("weather-units"))
             .into(),
         ));
-        let mut place = Some(self.search_target(
+        let place = self.search_target(
             "weather-location",
             group(Some("Location"), location_controls),
-        ));
-        // Put a missing location before the sample forecast. After setup
-        // the same section stays in its normal place below Widget layout.
-        let setup = if self.config.location.is_none() {
-            place.take()
-        } else {
-            None
-        };
-        let size = self
-            .config
-            .widget_sizes
-            .get("weather")
-            .copied()
-            .unwrap_or(crate::widget_presentation::WEATHER_SIZE);
-        // After setup the layout choices are the previews. Avoid repeating
-        // the active forecast above them, especially in small windows.
-        let inline = setup.is_none() && !self.canvas_visible();
-        let mut controls = vec![self.weather_layout_controls(size, inline)];
-        controls.extend(place);
+        );
+        let size = self.real_size(Widget::Weather);
+        // Without a city nothing else matters yet.
+        let mut controls = vec![self.weather_layout_controls(size), place];
+        if self.config.location.is_none() {
+            controls.reverse();
+        }
         controls.push(
             self.page_settings_advanced(
                 Page::Weather,
@@ -378,30 +324,7 @@ impl Settings {
                 ],
             ),
         );
-        if !inline && let Some(note) = self.weather_sample_note() {
-            controls.insert(0, note);
-        }
-        let preview = (!inline).then(|| {
-            let card = match &self.weather_reading.snapshot {
-                Some(reading) => {
-                    crate::app::settings_weather_reading_sized(&self.config, reading, size)
-                }
-                None => crate::app::settings_weather_preview_sized(&self.config, size),
-            };
-            let height = if setup.is_some() {
-                // Leave room for Location, including Units, and the sample label.
-                (self.window.height - 410.).clamp(120., 220.)
-            } else {
-                (self.window.height - 466.).clamp(116., 220.)
-            };
-            super::sample::fit_sized(card.map(|_| Message::Preview), size, height)
-        });
-        self.widget_template_with_setup(Widget::Weather, "Weather", setup, preview, controls)
-    }
-
-    // The example label belongs directly below the picture it describes.
-    fn weather_sample_note(&self) -> Option<Element<'_, Message>> {
-        self.weather_reading.snapshot.is_none().then(|| {
+        let note = self.weather_reading.snapshot.is_none().then(|| {
             self.sample_note(
                 "weather-preview-note",
                 Some(if self.config.location.is_none() {
@@ -410,10 +333,21 @@ impl Settings {
                     "your weather shows here once the desktop has checked it."
                 }),
             )
-        })
+        });
+        let card = self.scaled_card(self.weather_card(&self.config, size), size);
+        self.widget_template(Widget::Weather, card, note, controls)
     }
 
-    fn weather_layout_controls(&self, size: [f32; 2], inline: bool) -> Element<'_, Message> {
+    /// The last reading for your city, or an example until there is one.
+    fn weather_card(&self, config: &Config, size: [f32; 2]) -> Element<'_, Message> {
+        match &self.weather_reading.snapshot {
+            Some(reading) => crate::app::settings_weather_reading_sized(config, reading, size),
+            None => crate::app::settings_weather_preview_sized(config, size),
+        }
+        .map(|_| Message::Preview)
+    }
+
+    fn weather_layout_controls(&self, size: [f32; 2]) -> Element<'_, Message> {
         use crate::config::WeatherLayout;
         let prefs = self.config.weather;
         let custom = self.config.recipes.weather.as_ref();
@@ -421,47 +355,24 @@ impl Settings {
             WeatherLayout::Saved if custom.is_none() => WeatherLayout::Classic,
             value => value,
         };
-        let compare = self.open_sections.contains("weather-compare");
-        // The same renderer, size and reading for each choice. Expanding the
-        // comparison enlarges these buttons instead of duplicating the cards.
+        // The same renderer, size and reading for each choice.
         let mut config = self.config.clone();
         let mut sample = |layout, title, id| {
             config.weather.layout = layout;
-            let height = if compare {
-                size[1].clamp(144., 220.)
-            } else if inline {
-                (self.window.height - 371.).clamp(94., 126.)
-            } else if self.window.height < 700. {
-                76.
-            } else {
-                112.
-            };
-            let card = match &self.weather_reading.snapshot {
-                Some(reading) => crate::app::settings_weather_reading_sized(&config, reading, size),
-                None => crate::app::settings_weather_preview_sized(&config, size),
-            };
-            let sample = super::sample::fit_sized(card.map(|_| Message::Preview), size, height);
+            const HEIGHT: f32 = 76.;
             choices::tile(
                 title,
                 id,
                 selected == layout,
                 Some(Message::WeatherLayout(layout)),
-                if inline && selected == layout {
-                    // Only the chosen card runs the user's glass effect.
-                    let width = size[0] * (height / size[1].max(1.)).min(1.);
-                    self.widget_stage(
-                        self.config.widget_host(Widget::Weather),
-                        sample,
-                        Some(width),
-                    )
-                } else if inline {
-                    self.preview_stage_padded(sample, super::preview::CARD_PAD)
-                } else {
-                    container(sample)
-                        .center_x(Length::Fill)
-                        .center_y(height)
-                        .into()
-                },
+                container(super::sample::fit_sized(
+                    self.weather_card(&config, size),
+                    size,
+                    HEIGHT,
+                ))
+                .center_x(Length::Fill)
+                .center_y(HEIGHT)
+                .into(),
                 Length::Fill,
             )
         };
@@ -476,42 +387,15 @@ impl Settings {
                 "weather-layout-saved",
             ));
         }
-        // Keep two enlarged cards side by side on a compact screen if
-        // each can still show at least four fifths of its natural width.
-        let stack = compare && self.content_width() < (0.8 * size[0] + 24.) * layouts.len() as f32;
-        let layouts: Element<'_, Message> = if stack {
-            column::with_children(layouts).spacing(8).into()
-        } else {
-            row::with_children(layouts).spacing(8).into()
-        };
-        let layouts = if inline {
-            container(layouts)
-                .id("desktop-scene")
-                .width(Length::Fill)
-                .into()
-        } else {
-            layouts
-        };
         let description = match selected {
             WeatherLayout::Classic => "Conditions, wind, humidity and a daily forecast.",
             WeatherLayout::Outlook => "Today’s range and a forecast when space allows.",
             WeatherLayout::Saved => custom.map_or("", |recipe| recipe.name.as_str()),
         };
-        let header = split(
+        let mut items = vec![
             detail("Widget layout", description),
-            button::text(if compare {
-                "Smaller previews"
-            } else {
-                "Larger previews"
-            })
-            .id("weather-compare".into())
-            .on_press(Message::ToggleSection("weather-compare"))
-            .into(),
-        );
-        let mut items = vec![header, layouts];
-        if inline {
-            items.extend(self.weather_sample_note());
-        }
+            row::with_children(layouts).spacing(8).into(),
+        ];
         if prefs.layout == WeatherLayout::Outlook {
             let mut options = Vec::new();
             for (name, part, on) in [
@@ -599,18 +483,14 @@ impl Settings {
             .into(),
         );
         }
-        let preview = || {
-            super::sample::fit(
-                crate::app::settings_projects_preview(&self.config).map(|_| Message::Preview),
-                200.,
-            )
-        };
+        let card = self.fitted_card(
+            crate::app::settings_projects_preview(&self.config).map(|_| Message::Preview),
+        );
         self.widget_template(
             Widget::Projects,
-            "Projects",
-            Some(preview()),
+            card,
+            Some(self.sample_note("projects-sample-note", None)),
             vec![
-                self.sample_note("projects-sample-note", None),
                 group(None, roots),
                 self.project_click_settings(),
                 self.project_resume_settings(),
@@ -865,17 +745,19 @@ impl Settings {
     }
 
     pub(super) fn devbox_page(&self) -> Element<'_, Message> {
-        let preview = match &self.monitor {
-            Some(monitor) => monitor.view(&self.config),
-            None => crate::app::settings_devbox_preview(&self.config),
-        }
-        .map(|_| Message::Preview);
-        let mut sections = Vec::new();
-        if self.monitor.is_none() {
-            sections.push(self.sample_note("devbox-sample-note", Some(DEVBOX_SAMPLE)));
-        }
+        let card = self.fitted_card(
+            match &self.monitor {
+                Some(monitor) => monitor.view(&self.config),
+                None => crate::app::settings_devbox_preview(&self.config),
+            }
+            .map(|_| Message::Preview),
+        );
+        let note = self
+            .monitor
+            .is_none()
+            .then(|| self.sample_note("devbox-sample-note", Some(DEVBOX_SAMPLE)));
         if let Some(recipe) = &self.config.recipes.devbox {
-            sections.extend([
+            let sections = vec![
                 group(
                     Some("Your own design"),
                     vec![group_row(
@@ -891,13 +773,8 @@ impl Settings {
                     Page::Devbox,
                     vec![self.refresh_control(Widget::Devbox)],
                 ),
-            ]);
-            return self.widget_template(
-                Widget::Devbox,
-                "System monitor",
-                Some(super::sample::fit(preview, 220.)),
-                sections,
-            );
+            ];
+            return self.widget_template(Widget::Devbox, card, note, sections);
         }
         let order = self.config.devbox.ordered_sections();
         let mut rows = Vec::new();
@@ -998,17 +875,12 @@ impl Settings {
             .into(),
         );
         let readings = column::with_children(vec![summary, readings]).spacing(6).into();
-        sections.extend([
+        let sections = vec![
             readings,
             self.watched_services(),
             self.page_settings_advanced(Page::Devbox, vec![self.refresh_control(Widget::Devbox)]),
-        ]);
-        self.widget_template(
-            Widget::Devbox,
-            "System monitor",
-            Some(super::sample::fit(preview, 220.)),
-            sections,
-        )
+        ];
+        self.widget_template(Widget::Devbox, card, note, sections)
     }
 
     /// What Background services watches: each with a way to remove it, and
@@ -1442,25 +1314,19 @@ impl Settings {
         // The cached sample switches to the actual combined renderer when
         // Daily overview is enabled; opening this editor starts no providers.
         // Shown whether or not it is on, so the switches have something to change.
-        let preview = Some(super::sample::fit(
-            self.samples.overview_view().map(|_| Message::Preview),
-            240.,
-        ));
-        let mut parts = Vec::new();
+        let card = self.fitted_card(self.samples.overview_view().map(|_| Message::Preview));
         // Until the desktop has your events and a reading for your city.
-        if (show_calendar && !self.samples.own_events())
-            || (show_weather && self.weather_reading.snapshot.is_none())
-        {
-            parts.push(self.sample_note("glance-sample-note", None));
-        }
-        parts.push(group(Some("Include in this card"), sections));
+        let sample = (show_calendar && !self.samples.own_events())
+            || (show_weather && self.weather_reading.snapshot.is_none());
+        let note = sample.then(|| self.sample_note("glance-sample-note", None));
+        let mut parts = vec![group(Some("Include in this card"), sections)];
         if g.enabled {
             parts.push(group(Some("Look"), appearance));
             if !follows {
                 parts.push(self.glance_text_section());
             }
         }
-        self.widget_template(Widget::Glance, "Daily overview", preview, parts)
+        self.widget_template(Widget::Glance, card, note, parts)
     }
 
     /// A Daily overview part's line: what it still needs, as the Widgets
@@ -1571,9 +1437,9 @@ impl Settings {
                 // the time or face inside that box.
                 label(
                     if clock.face.is_some_and(ClockFace::dial) {
-                        "Sizes the face inside its box. To make the whole clock bigger, drag its corner above."
+                        "Sizes the face inside its box. To make the whole clock bigger, drag its corner in the picture."
                     } else {
-                        "Sizes the time inside its box. To make the whole clock bigger, drag its corner above."
+                        "Sizes the time inside its box. To make the whole clock bigger, drag its corner in the picture."
                     },
                     CAPTION,
                     MUTED,
@@ -1813,10 +1679,13 @@ impl Settings {
             }
         }
         let face = self.search_target("clock-face", group(Some("Face"), face_rows));
-        self.widget_template(
+        let side = self.clock_side();
+        let (picture, more) = self.clock_stage_view(side);
+        self.widget_sheet(
             Widget::Clock,
-            "Clock",
-            Some(self.clock_stage_view()),
+            side,
+            picture,
+            more,
             vec![
                 self.moment_clock_target_view(),
                 group(Some("Time and date"), content),

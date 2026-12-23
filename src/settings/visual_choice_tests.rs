@@ -443,14 +443,6 @@ fn visual_choices_weather_layout_captions_clear_the_undo_bar() {
         selected.y + selected.height <= viewport.y + viewport.height,
         "{selected:?} {viewport:?}"
     );
-    native_click(&mut app, &mut ui, "weather-compare");
-    let larger = ui.bounds(app.settings_view(), "weather-layout-outlook");
-    let other = ui.bounds(app.settings_view(), "weather-layout-classic");
-    assert!(
-        larger.height > selected.height && larger.y == other.y,
-        "{larger:?} {other:?}"
-    );
-    send_settings(&mut app, Message::ToggleSection("weather-compare"));
     send_settings(&mut app, Message::Resized(Size::new(854., 480.)));
     let mut short = crate::native_test::Native::new(Size::new(854., 432.));
     let viewport = short.bounds(app.settings_view(), "settings-viewport");
@@ -466,9 +458,9 @@ fn visual_choices_weather_layout_captions_clear_the_undo_bar() {
 }
 
 #[test]
-fn visual_choices_only_the_selected_weather_card_renders_glass() {
+fn visual_choices_only_the_weather_picture_renders_glass() {
     if desktop_test_child(
-        "visual_choices_only_the_selected_weather_card_renders_glass",
+        "visual_choices_only_the_weather_picture_renders_glass",
         DesktopEnv {
             app_config: true,
             fixture: true,
@@ -513,9 +505,10 @@ fn visual_choices_only_the_selected_weather_card_renders_glass() {
         let stage = ui.bounds(app.settings_view(), "widget-preview-stage");
         let glass = ui.bounds(app.settings_view(), "widget-finish-preview");
         assert!(
-            pick.contains(glass.center())
+            pick.x + pick.width <= stage.x
                 && (stage.center_x() - glass.center_x()).abs() < 1.
-                && (stage.height - glass.height - 28.).abs() < 1.,
+                && (stage.center_y() - glass.center_y()).abs() < 1.
+                && glass.width <= stage.width - 28.,
             "{pick:?} {stage:?} {glass:?}"
         );
         ui.capture(

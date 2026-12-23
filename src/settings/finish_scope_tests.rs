@@ -465,11 +465,12 @@ fn widget_pages_show_the_individual_finish_only_inside_the_centered_preview() {
                 &format!("widget-pane-{page:?}{suffix}").to_lowercase(),
             );
             assert!(
-                (stage.center_x() - plate.center_x()).abs() < 1.,
+                (stage.center_x() - plate.center_x()).abs() < 1.
+                    && (stage.center_y() - plate.center_y()).abs() < 1.,
                 "{page:?} {stage:?} {plate:?}"
             );
             assert!(
-                (stage.height - plate.height - 28.).abs() < 1.,
+                stage.width - plate.width > 27. && stage.height - plate.height > 27.,
                 "{page:?} {stage:?} {plate:?}"
             );
             assert!(

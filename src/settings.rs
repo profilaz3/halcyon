@@ -661,6 +661,7 @@ impl Page {
     /// arrive, so the footer stays quiet.
     pub(super) fn undo_on_top(self) -> bool {
         matches!(self, Self::Home | Self::Overview | Self::Bars)
+            || navigation::widget_of(self).is_some()
     }
     fn icon(self) -> &'static str {
         match self {
@@ -5136,9 +5137,6 @@ impl Settings {
             Message::ToggleSection(key) => {
                 if !self.open_sections.remove(key) {
                     self.open_sections.insert(key);
-                    if key == "weather-compare" {
-                        return navigation::reveal("weather-layout");
-                    }
                 }
             }
             Message::ToggleHelp(key) => {
@@ -10350,17 +10348,27 @@ mod tests {
         let mut evidence = Vec::new();
         for size in [Size::new(1024., 720.), Size::new(820., 600.)] {
             let pixels = Size::new(size.width as u32, size.height as u32);
-            for (name, page, expected) in [
-                ("gallery-hidden", Page::Widgets, Message::Page(Page::Glance)),
-                ("gallery-shown", Page::Widgets, Message::Page(Page::Clock)),
+            for (name, picked, expected) in [
+                (
+                    "gallery-hidden",
+                    Some(Widget::Glance),
+                    Message::Page(Page::Glance),
+                ),
+                (
+                    "gallery-shown",
+                    Some(Widget::Clock),
+                    Message::Page(Page::Clock),
+                ),
                 (
                     "home-editor",
-                    Page::Overview,
+                    None,
                     Message::Canvas(canvas::Message::Start),
                 ),
             ] {
-                let (mut app, _) = Settings::init(Core::default(), page);
+                let (mut app, _) = Settings::init(Core::default(), Page::Overview);
                 let _ = app.update(Message::Resized(size));
+                // A picked widget shows its row that opens its page.
+                let _ = app.update(Message::PickWidget(picked));
                 let theme = window_style::current(&app.config);
                 let background = theme.cosmic().background(theme.transparent).base.into();
                 let mut ui = UserInterface::build(

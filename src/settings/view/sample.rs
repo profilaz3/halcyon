@@ -298,6 +298,21 @@ impl Widget<Message, cosmic::Theme, cosmic::Renderer> for Sample<'_> {
             vec![child],
         )
     }
+    #[cfg(test)]
+    fn operate(
+        &mut self,
+        _: &mut Tree,
+        layout: Layout<'_>,
+        renderer: &cosmic::Renderer,
+        operation: &mut dyn cosmic::iced::advanced::widget::Operation,
+    ) {
+        if crate::native_test::IN_PICTURES.get() {
+            let child = layout.children().next().unwrap();
+            self.child
+                .as_widget_mut()
+                .operate(&mut self.tree, child, renderer, operation);
+        }
+    }
     fn draw(
         &self,
         _: &Tree,

@@ -82,7 +82,7 @@ fn widget_pictures_show_the_persons_own_data() {
     let mut native = crate::native_test::Native::new(size);
     let mut says = |app: &Settings, words: &str| {
         native
-            .all_text(app.settings_view())
+            .pictured_text(app.settings_view())
             .iter()
             .any(|text| text.contains(words))
     };

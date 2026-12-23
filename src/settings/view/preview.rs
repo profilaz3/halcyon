@@ -1,4 +1,4 @@
-//! Shared widget editor and wallpaper stage. The card is the desktop renderer;
+//! The wallpaper behind every preview. The card is the desktop renderer;
 //! the cached wallpaper is decoded by the existing background worker.
 use super::*;
 use cosmic::widget::image::Handle;
@@ -47,52 +47,37 @@ impl Settings {
         }
     }
 
-    pub(super) fn widget_preview_stage<'a>(
-        &'a self,
-        widget: Widget,
-        card: Element<'a, Message>,
-    ) -> Element<'a, Message> {
-        // A preview beside its controls needs the column's wallpaper crop,
-        // including when a larger text size changes the available width.
-        let beside =
-            widget == Widget::Markets || (widget == Widget::Music && self.music_beside_controls());
-        self.widget_stage(widget, card, beside.then_some(360.))
-    }
-    /// A thumbnail column can be wider than the actual card. Limit its
-    /// refraction to the card while using the entire column to crop the photo.
+    /// A widget's card in the middle of a picture of the wallpaper.
     pub(super) fn widget_stage<'a>(
         &'a self,
         widget: Widget,
         card: Element<'a, Message>,
-        column_limit: Option<f32>,
+        frame: [f32; 2],
     ) -> Element<'a, Message> {
-        let (card, strip): (Element<'a, Message>, _) = match column_limit {
-            Some(card_limit) => (
-                container(container(card).max_width(card_limit))
-                    .center_x(Length::Fill)
-                    .into(),
-                profiles::Strip::Column { card_limit },
-            ),
-            None => (
-                card,
-                profiles::Strip::Page {
-                    width: self.content_width(),
-                },
-            ),
-        };
-        let glass = self.home_preview().and_then(|handle| {
-            profiles::card_layer(handle, &self.config, widget, strip, CARD_PAD as f32)
-        });
+        let glass = self
+            .home_preview()
+            .and_then(|handle| profiles::card_layer(handle, &self.config, widget, frame));
         // Keep the card in one stable slot when a finish is turned on or
         // the wallpaper arrives. Media and note controls retain their state.
         let underlay = glass.unwrap_or_else(|| cosmic::widget::space().into());
         let card = cosmic::iced::widget::Stack::new()
             .push(card)
             .push_under(underlay);
-        self.preview_stage(match strip {
-            profiles::Strip::Page { .. } => container(card).max_width(420.).into(),
-            profiles::Strip::Column { .. } => card.into(),
-        })
+        let [width, height] = frame;
+        let mut layers = self.home_backdrop(frame);
+        layers.push(
+            container(card)
+                .padding(CARD_PAD)
+                .center_x(width)
+                .center_y(height)
+                .into(),
+        );
+        container(cosmic::iced::widget::stack(layers))
+            .id(cosmic::widget::Id::new("widget-preview-stage"))
+            .width(width)
+            .height(height)
+            .clip(true)
+            .into()
     }
     pub(super) fn preview_stage<'a>(&self, card: Element<'a, Message>) -> Element<'a, Message> {
         container(self.preview_stage_padded(card, CARD_PAD))

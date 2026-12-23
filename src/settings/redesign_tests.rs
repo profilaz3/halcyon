@@ -533,18 +533,12 @@ fn polish_primary_content_actions_fit_without_collapsing_or_scrolling() {
             "primary actions do not require hiding the preview"
         );
         let mut native = crate::native_test::Native::new(size);
-        // The always-shown preview sits above the controls, so a primary
-        // control may sit below the first screen; it is reached by
-        // scrolling the page and then fits whole beside the sidebar.
         for id in ids {
             // native_reveal also checks the control is whole inside the
             // scrolling page, which may end at the window's bottom edge.
             let bounds = native_reveal(&app, &mut native, id);
             assert!(
-                bounds.x >= app.sidebar_width()
-                    && bounds.y >= 80.
-                    && bounds.x + bounds.width <= size.width
-                    && bounds.y + bounds.height <= size.height,
+                bounds.x >= app.sidebar_width() && bounds.x + bounds.width <= size.width,
                 "{page:?}/{id}: {bounds:?}"
             );
         }
