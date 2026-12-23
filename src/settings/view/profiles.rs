@@ -1805,6 +1805,7 @@ impl Settings {
             Host::Switch => "Islands is off. Your groups will be saved.",
             Host::Restoring => "COSMIC starts at your next sign-in. Your Islands layout stays saved.",
             Host::SignIn => "Your floating groups appear once Islands starts.",
+            Host::Stopped => "Islands stopped. Your groups appear once it runs again.",
             Host::Checking => "Checking whether the Islands panel is available…",
             Host::Switching => "Switching the panel…",
             Host::Failed(_) | Host::Unavailable(_) if self.wizard.is_some() => {

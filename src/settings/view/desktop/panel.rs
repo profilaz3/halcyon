@@ -83,6 +83,7 @@ impl Settings {
                 return label("Your Islands layout will stay saved.", 12., MUTED);
             }
             (_, Host::Switch) => "Islands off · Set up panel…",
+            (_, Host::Stopped) => "Islands stopped · View details…",
             (_, Host::Failed(_)) => "Setup failed · View details…",
             (_, Host::Unavailable(_)) => "Islands unavailable · View details…",
         };

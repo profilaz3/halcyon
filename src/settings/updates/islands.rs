@@ -58,8 +58,7 @@ pub(super) fn update(settings: &mut Settings, value: Message) -> Task<SettingsMe
         Message::Enable
             if !state.busy()
                 && !settings.installation_busy
-                && (can_enable(&settings.desktop.islands.installation)
-                    || can_switch(&settings.desktop.islands.installation))
+                && can_start(&settings.desktop.islands.installation)
                 && settings
                     .updates
                     .identity
@@ -147,12 +146,34 @@ pub fn can_enable(installation: &Installation) -> bool {
     };
     // Disabled packages intentionally skip native measurement. Offer the explicit
     // request, then let the guarded helper qualify/stage it under its own lock.
-    // Failure/ownership warnings must not become a generic retry button.
+    // An earlier failure doesn't outlast turning Islands off (ADR 0044).
+    // Ownership warnings must not become a generic retry button.
     matches!(
         (compatible, status),
-        (Some(true), None | Some(CompatibilityStatus::Disabled))
-            | (None, Some(CompatibilityStatus::Disabled))
+        (Some(true), None)
+            | (
+                None | Some(true),
+                Some(CompatibilityStatus::Disabled | CompatibilityStatus::PreviousFailure)
+            )
     )
+}
+/// Turned on, but it stopped, so the standard panel runs until someone asks
+/// for another try.
+pub fn can_retry(installation: &Installation) -> bool {
+    matches!(
+        installation,
+        Installation::Installed {
+            provenance: Provenance::Package,
+            enabled: true,
+            compatible: None | Some(true),
+            status: Some(CompatibilityStatus::PreviousFailure),
+            ..
+        }
+    )
+}
+/// Whether the helper may be asked to start Islands now.
+pub fn can_start(installation: &Installation) -> bool {
+    can_enable(installation) || can_switch(installation) || can_retry(installation)
 }
 /// Turned on, or updated, for the next sign-in. The same helper can bring it
 /// into this session.
@@ -358,7 +379,7 @@ fn refusal(stdout: &str, stderr: &str) -> Option<&'static str> {
             "Islands files in your home folder were changed outside Halcyon. Check Islands diagnostics before retrying."
         }
         "startup_failed" => {
-            "Islands didn’t start, so the standard panel is back. Check Islands diagnostics before retrying."
+            "Islands didn’t start, so the standard panel is back. You can try again."
         }
         "busy" => "Islands is already being changed. Try again in a moment.",
         "session_unknown" => {
@@ -394,11 +415,11 @@ async fn enable_checked(cancel: watch::Receiver<bool>) -> Result<Activation, Fai
         return Err(Failure::IslandsMismatch);
     }
     let installation = discover().await?;
-    if !can_enable(&installation) && !can_switch(&installation) {
+    if !can_start(&installation) {
         return Err(Failure::InstallationChanged);
     }
-    // No sudo, latch removal, or alternate activation path. The helper owns
-    // locking, source/ABI admission, ownership, rollback and the panel restart.
+    // No sudo or alternate activation path. The helper owns the record of an
+    // earlier failure, locking, source/ABI admission, ownership, rollback and the panel restart.
     let mut command = tokio::process::Command::new("/usr/bin/halcyon-islands");
     command.arg("enable");
     let operation = run_activation(command, cancel, Duration::from_secs(60)).await;
@@ -739,7 +760,20 @@ mod tests {
                                 && !enabled
                                 && (compatible == Some(true) && status.is_none()
                                     || compatible != Some(false)
-                                        && status == Some(CompatibilityStatus::Disabled))
+                                        && matches!(
+                                            status,
+                                            Some(
+                                                CompatibilityStatus::Disabled
+                                                    | CompatibilityStatus::PreviousFailure
+                                            )
+                                        ))
+                        );
+                        assert_eq!(
+                            can_retry(&state),
+                            provenance == Provenance::Package
+                                && enabled
+                                && compatible != Some(false)
+                                && status == Some(CompatibilityStatus::PreviousFailure)
                         );
                     }
                 }

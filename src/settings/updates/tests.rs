@@ -847,7 +847,8 @@ fn penumbra_setup_actions(app: &mut Settings, native: &mut crate::native_test::N
     app.object_tab = ObjectTab::Design;
 
     // A startup failure can leave a supported package on the standard panel.
-    // Restoring it must stay available without offering a blind retry.
+    // Offer another try and the standard panel, and once it's turned off,
+    // treat it as off (ADR 0044).
     for enabled in [true, false] {
         app.desktop.islands.installation = Installation::Installed {
             provenance: Provenance::Package,
@@ -856,19 +857,24 @@ fn penumbra_setup_actions(app: &mut Settings, native: &mut crate::native_test::N
             status: Some(CompatibilityStatus::PreviousFailure),
             diagnostics: String::new(),
         };
-        native.text_bounds(
-            app.settings_view(),
-            "Islands stopped unexpectedly. COSMIC is using the standard panel. Check Islands diagnostics before retrying.",
-        );
-        assert_eq!(
-            native
-                .try_bounds(app.settings_view(), "disable-islands")
-                .is_some(),
-            enabled
-        );
-        for id in ["enable-islands", "retry-islands"] {
-            assert!(native.try_bounds(app.settings_view(), id).is_none());
+        if !enabled {
+            assert_eq!(app.panel_host(), crate::settings::view::Host::Switch);
+            continue;
         }
+        assert_eq!(app.panel_host(), crate::settings::view::Host::Stopped);
+        assert!(clicked(
+            ui_click(app, native, "retry-islands"),
+            &|m| matches!(
+                m,
+                SettingsMessage::Updates(Message::Islands(islands::Message::Enable))
+            )
+        ));
+        native.bounds(app.settings_view(), "disable-islands");
+        native.capture(
+            app.settings_view(),
+            &cosmic::Theme::dark(),
+            &format!("panel-host-stopped-{}", native.size.width),
+        );
     }
     app.desktop.islands.installation = Installation::Installed {
         provenance: Provenance::Package,

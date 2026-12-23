@@ -2,8 +2,10 @@
 
 A stand-in cosmic-session starts `cosmic-panel` by name and starts it again
 only when it fails, as the real one does. The panels are real processes."""
+import contextlib
 import importlib.machinery
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
@@ -45,6 +47,7 @@ import panel_launcher as launcher
 fd = os.open(os.environ['XDG_RUNTIME_DIR'] + '/desktop-cards-panel.lock', os.O_CREAT | os.O_RDWR, 0o600)
 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
 if {accepts}: launcher.accept_restarts(fd)
+if (launcher.state_directory() / 'failed').exists(): sys.exit(launcher.stock_host({stock!r}))
 sys.exit(launcher.supervise({host!r}, {stock!r}))
 '''
 
@@ -73,13 +76,14 @@ class LiveSwitchTests(unittest.TestCase):
         for path in (self.bin / 'cosmic-panel', self.root / 'cosmic-session', self.root / 'cosmic-panel-islands'):
             shutil.copyfile(python, path)
             path.chmod(0o755)
-        self.env = {**os.environ, 'HOME': str(self.home), 'XDG_RUNTIME_DIR': str(self.runtime),
+        self.env = {**os.environ, 'HOME': str(self.home), 'XDG_STATE_HOME': str(self.home / '.local/state'), 'XDG_RUNTIME_DIR': str(self.runtime),
                     'WAYLAND_DISPLAY': 'wayland-test', 'XDG_SESSION_ID': '5', 'PYTHONHOME': sys.base_prefix,
                     'PATH': f'{self.local}:{self.bin}:/usr/bin:/bin'}
         self.env.pop('WAYLAND_SOCKET', None)
         for patch in (mock.patch.dict(os.environ, self.env),
                       mock.patch.object(runtime_identity, 'recover_session_environment', dict),
                       mock.patch.object(refresh, 'activate_locked', lambda home: None),
+                      mock.patch.object(refresh, 'deferred_locked', lambda home: True),
                       mock.patch.object(cli, 'islands_settled', lambda *_: None),
                       mock.patch.object(cli, 'SWITCH_SECONDS', 10)):
             patch.start()
@@ -175,6 +179,37 @@ class LiveSwitchTests(unittest.TestCase):
         self.start()
         with mock.patch.dict(os.environ, WAYLAND_DISPLAY='wayland-other'):
             self.assertIsNone(cli.session_panel(panel_launcher))
+
+    def enable(self, staged):
+        library = self.root / 'library'
+        library.mkdir(exist_ok=True)
+        for name in ('panel_launcher.py', 'install.py'):
+            (library / name).touch()
+        (library / 'companion-manifest.json').write_text('{"version": 2}')
+        printed = io.StringIO()
+        with (mock.patch.object(cli, 'LIBRARY', library), mock.patch.object(sys, 'argv', ['halcyon-islands', 'enable']),
+              mock.patch.object(refresh, 'require_selector_path', lambda home: None),
+              mock.patch.object(refresh, 'deferred_locked', lambda home: False),
+              mock.patch.object(refresh, 'stage_locked', lambda *_, **__: dict(staged)),
+              contextlib.redirect_stdout(printed)):
+            code = cli.main()
+        return code, json.loads(printed.getvalue())
+
+    def test_turning_on_again_after_a_failure_starts_islands(self):
+        state = panel_launcher.state_directory(self.home)
+        state.mkdir(parents=True)
+        for name in ('failed', 'fallback-session'):
+            (state / name).write_text('stopped')
+        self.select()
+        self.assertTrue(self.start()['managed'])
+        self.assertIsNone(self.islands(), 'the failure keeps the standard panel')
+        blocked = {'state': 'blocked', 'reason': 'package_absent', 'next_login': False}
+        self.assertEqual(self.enable(blocked), (1, blocked))
+        self.assertTrue((state / 'failed').exists(), 'nothing was started, so nothing is forgotten')
+        code, result = self.enable({'state': 'unchanged', 'reason': 'ready', 'next_login': False})
+        self.assertEqual((code, result['state'], result['reason']), (0, 'running', 'switched'))
+        until(self.islands)
+        self.assertEqual(list(state.iterdir()), [])
 
     def test_turning_off_leaves_a_standard_panel_running(self):
         panel = self.start()

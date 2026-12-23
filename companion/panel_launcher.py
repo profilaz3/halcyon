@@ -264,6 +264,12 @@ def runtime_compatible(bundle, timeout=5):
         return False
 
 
+def forget_failure(home):
+    """Let Islands start again after a failure; only an explicit request may."""
+    for name in ('failed', 'fallback-session'):
+        (state_directory(home) / name).unlink(missing_ok=True)
+
+
 def session_identity(env=None):
     env = os.environ if env is None else env
     session = env.get('XDG_SESSION_ID')

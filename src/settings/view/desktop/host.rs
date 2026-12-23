@@ -22,6 +22,8 @@ pub(in crate::settings) enum Host {
     SignIn,
     /// The Islands process still serves this session, but COSMIC starts next.
     Restoring,
+    /// Islands stopped, so COSMIC's panel runs until someone tries again.
+    Stopped,
     /// The last attempt failed with this reason.
     Failed(&'static str),
     /// Nothing here can fix it; Troubleshooting explains.
@@ -95,6 +97,9 @@ impl Settings {
         if let Phase::Failed(error) = &state.phase {
             return Host::Failed(error.label());
         }
+        if islands::can_retry(installation) && self.panel_verified() {
+            return Host::Stopped;
+        }
         if islands::can_enable(installation) {
             return match self.panel_verified() {
                 true => Host::Switch,
@@ -135,7 +140,7 @@ impl Settings {
                 status: Some(CompatibilityStatus::PreviousFailure),
                 ..
             } => {
-                "Islands stopped unexpectedly. COSMIC is using the standard panel. Check Islands diagnostics before retrying."
+                "Islands stopped unexpectedly, so COSMIC’s panel is running."
             }
             Installation::Installed {
                 compatible: Some(false),
@@ -192,6 +197,7 @@ impl Settings {
                 }
             }
             Host::Unavailable(_) if self.optional_islands_panel() => ("Optional", MUTED),
+            Host::Stopped => ("Stopped", WARN),
             Host::Failed(_) | Host::Unavailable(_) => ("Needs attention", WARN),
         };
         // Echo the floating panel groups using the user's accent in either theme.
@@ -415,10 +421,29 @@ impl Settings {
                 };
                 split(label(hint, 12., FG), actions(buttons))
             }
+            Host::Stopped => {
+                let mut buttons = vec![
+                    button::standard("Try again")
+                        .id("retry-islands".into())
+                        .on_press(update(Panel::Enable))
+                        .into(),
+                ];
+                if can_disable {
+                    buttons.push(turn_off());
+                }
+                split(
+                    label(
+                        "Islands stopped unexpectedly, so COSMIC’s panel is running. Your groups stay saved.",
+                        12.,
+                        FG,
+                    ),
+                    actions(buttons),
+                )
+            }
             Host::Failed(reason) => {
                 let retry = match &self.updates.islands.phase {
                     Phase::DisableFailed(_) if can_disable => Panel::Disable,
-                    Phase::Failed(_) if verified && islands::can_enable(installation) => {
+                    Phase::Failed(_) if verified && islands::can_start(installation) => {
                         Panel::Enable
                     }
                     _ => Panel::Recheck,

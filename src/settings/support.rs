@@ -432,6 +432,10 @@ impl Settings {
                 Attention,
             ),
             Host::SignIn => ("Ready. Open Panel to switch to it", Attention),
+            Host::Stopped => (
+                "Stopped. Open Panel to try again. COSMIC’s panel is running",
+                Attention,
+            ),
             Host::Failed(reason) => (reason, Attention),
             Host::Unavailable(reason) => (
                 reason,

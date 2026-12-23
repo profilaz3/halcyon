@@ -229,6 +229,7 @@ impl Settings {
             Host::Switch => {
                 "Turn on floating panel groups in the last step."
             }
+            Host::Stopped => "Islands stopped earlier. Try it again on the Panel page.",
             Host::Checking => "Checking whether the Islands panel is ready…",
             Host::Switching => "Switching the panel…",
             Host::Failed(_) | Host::Unavailable(_) => {

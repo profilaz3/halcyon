@@ -197,6 +197,11 @@ def islands_settled(home, launcher, deadline):
     return 'startup_not_ready'
 
 
+def islands_running(launcher):
+    host = launcher.other_host()
+    return host is not None and executable(host) == 'cosmic-panel-islands'
+
+
 def switch_now(home, launcher, enable):
     """Restart the panel so this session uses the change (ADR 0043).
 
@@ -208,10 +213,8 @@ def switch_now(home, launcher, enable):
     panel = session_panel(launcher)
     if panel is None:
         return 'panel_not_found'
-    if not enable:
-        host = launcher.other_host()
-        if host is None or executable(host) != 'cosmic-panel-islands':
-            return None  # The standard panel is already running.
+    if not enable and not islands_running(launcher):
+        return None  # The standard panel is already running.
     next_panel = shutil.which('cosmic-panel', path=panel['path'])
     if next_panel is None or (next_panel == str(home / '.local/bin/cosmic-panel')) != enable:
         return 'session_path'
@@ -225,7 +228,7 @@ def switch_now(home, launcher, enable):
             return 'panel_changed'
         if not count_switch(panel['session'], runtime):
             return 'switch_limit'
-        if enable:
+        if enable and refresh.deferred_locked(home):
             refresh.activate_locked(home)
         signal.pidfd_send_signal(process, ending)
     finally:
@@ -354,11 +357,12 @@ def main():
             if args.root is None:
                 refresh.require_selector_path(home)
             with refresh.locked(home):
-                if (launcher.state_directory(home) / 'failed').exists():
-                    raise ValueError('A previous Islands failure selects the standard panel. Activation was not changed.')
                 result = refresh.stage_locked(home, LIBRARY, fixture=args.root is not None, enable=True)
                 ready = result['state'] in ('staged', 'unchanged')
-                if ready and args.root is None and refresh.deferred_locked(home):
+                if ready:
+                    # Asking for Islands is asking for another try (ADR 0044).
+                    launcher.forget_failure(home)
+                if ready and args.root is None and (refresh.deferred_locked(home) or not islands_running(launcher)):
                     waiting = switch_now(home, launcher, enable=True)
                     if waiting is None:
                         result.update(state='running', reason='switched', next_login=False)

@@ -508,7 +508,11 @@ impl Settings {
         // running status and an absent optional component belong in the island editor.
         let show_setup = match self.panel_host() {
             Host::Switch => !self.config.islands_offer_dismissed,
-            Host::Switching | Host::SignIn | Host::Restoring | Host::Failed(_) => true,
+            Host::Switching
+            | Host::SignIn
+            | Host::Restoring
+            | Host::Stopped
+            | Host::Failed(_) => true,
             Host::Unavailable(_) => matches!(
                 self.desktop.islands.installation,
                 crate::desktop::islands::Installation::Installed { enabled: true, .. }
