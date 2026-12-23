@@ -80,6 +80,9 @@ def load_inputs(path, public):
             or not 0 < data['pages_max_bytes'] <= MAX_SITE
             or data['public_key_sha256'] != archive.sha(public)):
         raise ValueError('distribution_identity_invalid')
+    if (not re.fullmatch(r'\d+\.\d+\.\d+', data['oldest_kept'])
+            or any(archive.compare(r['release'], 'lt', data['oldest_kept']) for r in data['releases'])):
+        raise ValueError('oldest_kept_version_invalid')
     for release in [*data['releases'], data['bootstrap']]:
         for name, record in release['assets'].items():
             asset_url(release['tag'], name)
@@ -196,8 +199,9 @@ def verify(root, inputs, approved, public, previous_proof=None):
         if previous_proof is None or archive.sha(previous_proof/'archive.json') != staged['previous']:
             raise ValueError('authenticated_previous_generation_required')
         old = descriptor_proof(previous_proof, public)
+        dropped = {r['path'] for r in old['packages'] if archive.retired(r, data['oldest_kept'])}
         for name, digest in old['files'].items():
-            if retained_path(name) and staged['files'].get(name) != digest:
+            if retained_path(name) and name not in dropped and staged['files'].get(name) != digest:
                 raise ValueError('retained_bytes_removed_or_replaced')
         known.update((r['package'], r['version'], r['architecture'], r['sha256']) for r in old['packages'])
     current = set()
@@ -224,6 +228,8 @@ def verify(root, inputs, approved, public, previous_proof=None):
     for r in staged['packages']:
         if (r['package'], r['version'], r['architecture'], r['sha256']) not in known:
             raise ValueError('unreviewed_extra_package')
+        if archive.retired(r, data['oldest_kept']):
+            raise ValueError('retired_version_offered')
         if r['package'] not in archive.PACKAGES or r['path'] != f'pool/main/{r["package"]}/{r["sha256"]}.deb':
             raise ValueError('unexpected_pool_path')
         if staged['files'].get(r['path']) != r['sha256']:
@@ -299,7 +305,8 @@ def prepare(inputs, public, work, epoch, bootstrap=False, release_cache=None, bo
     retained[prefix+'release-assets.json'] = archive.canonical(links)
     unsigned = work/'unsigned'
     archive.stage(packages, retained, unsigned, epoch, previous, previous_sha,
-                  dict(policy='published-practical-release', distribution_sha256=inputs_sha))
+                  dict(policy='published-practical-release', distribution_sha256=inputs_sha),
+                  data['oldest_kept'])
     # Technical verification is not parent approval; only the protected signing
     # job accepts the independently configured approval SHA from its environment.
     verify(unsigned, inputs, inputs_sha, public, work/'previous-proof' if previous else None)

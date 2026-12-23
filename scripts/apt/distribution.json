@@ -3,6 +3,7 @@
   "version": 1,
   "archive_url": "https://profilaz3.github.io/halcyon/apt",
   "pages_max_bytes": 900000000,
+  "oldest_kept": "0.8.0",
   "public_key_sha256": "bc0db85de8d205c56526c7c5dd439e50f9558c47450f57aa47dd7bf1467b772f",
   "releases": [
     {

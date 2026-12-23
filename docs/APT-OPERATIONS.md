@@ -108,15 +108,18 @@ retries only that file twice, waiting at least one and then three seconds.
 It honors a longer `Retry-After` up to 30 seconds. A longer or malformed delay,
 a third 503, any other HTTP failure or a digest mismatch stops publication.
 
-Packages live at immutable SHA256 pool paths. All previous versions, source/review
-references and by-hash objects remain retained. Debian-equivalent versions cannot
+Packages live at immutable SHA256 pool paths. App versions from `oldest_kept` in
+`distribution.json` on, all source/review references and by-hash objects remain
+retained. Earlier versions stay on their GitHub releases
+([ADR 0058](adr/0058-feed-keeps-recent-versions.md)). Debian-equivalent versions cannot
 change bytes. Clients holding the old Release can fetch its old by-hash index and
 pool package across deployment. Metadata-only renewal does not create different
-package/index bytes. There is no automatic garbage collector or silent downgrade.
+package/index bytes. Only a reviewed change of `oldest_kept` removes versions. There
+is no automatic garbage collector or silent downgrade.
 
 `archive.json.asc` authenticates the previous archive inventory independently of
 HTTPS. Signing verifies its retained pool/index records against the new stage,
-rejects deletion/replacement or unreviewed extra packages, and checks the complete
+rejects any other deletion, replacement or unreviewed extra packages, and checks the complete
 unsigned inventory. Expired Release metadata can be retained for byte-preserving
 renewal; it is not served as a valid update by disabling expiry checks.
 
@@ -134,7 +137,8 @@ A missing or changed asset stops staging. Keep these release assets available.
 Versions 1 and 2 still copy their signed packages to Pages.
 
 GitHub Pages also has a 100 GB/month soft bandwidth limit. Monitor actual usage.
-If retention or traffic outgrows hosting, plan a migration and keep rollback data.
+When a release no longer fits, raise `oldest_kept`. If traffic outgrows hosting, plan
+a migration and keep rollback data.
 [GitHub Pages limits](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits).
 
 CI artifacts are short-lived transport between jobs only. Product/bootstrap inputs

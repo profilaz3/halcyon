@@ -72,6 +72,12 @@ def compare(a, op, b):
         raise ValueError('invalid_debian_version')
     return result.returncode == 0
 
+def retired(record, oldest_kept):
+    """Whether the feed no longer offers this app version. Enrollment packages always stay."""
+    return (oldest_kept is not None and record['package'] in PACKAGES[:2]
+            and compare(record['version'], 'lt', oldest_kept))
+
+
 
 def write(path, data):
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -144,11 +150,12 @@ def appstream_members(archive, root):
     for path in (xml, yaml):
         write(path.with_suffix(path.suffix + '.gz'), gzip.compress(path.read_bytes(), mtime=0))
 
-def stage(packages, retained, out, epoch, previous=None, previous_sha=None, review=None):
+def stage(packages, retained, out, epoch, previous=None, previous_sha=None, review=None, oldest_kept=None):
     """Low-level fixture-capable builder. Production CLI always calls admission first."""
     if out.exists() or out.is_symlink():
         raise ValueError('immutable_output_exists')
     old = verify_tree(previous, previous_sha) if previous else None
+    dropped = {r['path'] for r in old['packages'] if retired(r, oldest_kept)} if old else set()
     if old and epoch <= old['epoch']:
         raise ValueError('metadata_date_must_advance')
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -156,12 +163,14 @@ def stage(packages, retained, out, epoch, previous=None, previous_sha=None, revi
         root = Path(work) / 'archive'
         root.mkdir()
         if previous:
-            # Retain every payload, source/evidence and by-hash object. Retired
-            # canonical indexes/Release signatures are regenerated below.
+            # Retain every payload the feed still offers, source/evidence and
+            # by-hash object. Canonical indexes and signatures are regenerated below.
             for name in old['files']:
+                if name in dropped:
+                    continue
                 if name.startswith(('pool/', 'releases/')) or '/by-hash/SHA256/' in name:
                     copy_file(previous/name, root/name)
-        records = list(old['packages']) if old else []
+        records = [r for r in old['packages'] if r['path'] not in dropped] if old else []
         for package in packages:
             record = control(package)
             for existing in records:
