@@ -13,7 +13,7 @@ impl Settings {
         let recipe = &editor.draft;
         let busy = self.native_busy;
         let accent = self.settings_accent();
-        let mut content = vec![split(heading("Widget builder", ""), self.assisted_toggle())];
+        let mut content = Vec::new();
         if let Some(notice) = &editor.notice {
             content.push(label(
                 notice,

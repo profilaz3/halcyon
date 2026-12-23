@@ -288,7 +288,7 @@ fn polish050_prior_page_undo_does_not_label_calendar_but_remains_available() {
     send_settings(&mut app, Message::ClockFormat(!before));
     assert!(app.page_undo().is_some());
     send_settings(&mut app, Message::Page(Page::Calendar));
-    // Calendar didn't make it, so neither its footer nor Ctrl+Z undoes it
+    // Calendar didn't make it, so neither its title nor Ctrl+Z undoes it
     // here. It stays available on Clock and in Changes.
     assert!(app.page_undo().is_none());
     assert!(matches!(
@@ -610,9 +610,10 @@ fn changes_pinned_in_sidebar_filters_and_opens_where_made() {
     send_settings(&mut app, Message::Back);
     assert_eq!(app.page, Page::Changes);
 
-    // The footer's last save leads to the same list.
+    // The note about a kept unfinished layout leads to the same list.
     send_settings(&mut app, Message::Page(Page::DesktopDock));
     app.last_desktop_change = Some((Owner::DockPanel, "Dock spacing".into(), ids[1].clone()));
+    app.layout_kept = Some(ids[1].clone());
     app.undo_baseline = None;
     // The footer sits below the scrolling page, so it is clicked in place.
     let point = native.bounds(app.settings_view(), "settings-saved-changes").center();
@@ -1032,7 +1033,7 @@ fn narrow_pages_fit_the_window() {
         ("calendar", || Message::Page(Page::Calendar)),
         ("time-of-day", || Message::Page(Page::DesktopAutomation)),
         ("dock-panel", || Message::OpenBar(PanelKind::Panel)),
-        // A saved change puts its note and Undo in the footer.
+        // A saved change puts Undo beside the title.
         ("dock-panel-saved", || {
             Message::DesktopEditor(desktop::Message::Floating(true))
         }),
@@ -1070,9 +1071,17 @@ fn narrow_pages_fit_the_window() {
     }
 }
 
+/// Undo sits beside the page's title and names the change in its tip.
+fn undo_beside_title(app: &Settings, native: &mut crate::native_test::Native, name: &str) {
+    assert_eq!(app.page_undo().map(|(_, undo)| undo).as_deref(), Some(name));
+    let undo = native.bounds(app.settings_view(), "settings-undo");
+    let viewport = native.bounds(app.settings_view(), "settings-viewport");
+    assert!(undo.y >= 0. && undo.y + undo.height <= viewport.y + 1., "{undo:?} {viewport:?}");
+}
+
 #[test]
-fn footer_undo_stays_on_the_page_that_made_the_change() {
-    let name = "footer_undo_stays_on_the_page_that_made_the_change";
+fn undo_stays_on_the_page_that_made_the_change() {
+    let name = "undo_stays_on_the_page_that_made_the_change";
     if desktop_test_child(
         name,
         DesktopEnv {
@@ -1109,25 +1118,24 @@ fn footer_undo_stays_on_the_page_that_made_the_change() {
     send_settings(&mut app, Message::DesktopEditor(desktop::Message::Apply));
     assert!(!app.error, "{}", app.status);
     capture(&app, &mut native, "footer-owning-page");
-    // The footer uses the Changes page's own words for it.
+    // Its tip uses the Changes page's own words for it.
     let title = app.last_desktop_summary.as_ref().unwrap().title();
     // An unset spacing reads as Default, as on the Changes page.
     assert!(
         title.starts_with("Between items: ") && title.ends_with(&format!("→ {} px", spacing + 4)),
         "{title}"
     );
-    native.text_bounds(app.settings_view(), &format!("Undo {title}"));
-    native.text_bounds(app.settings_view(), &format!("Saved · {title}"));
+    undo_beside_title(&app, &mut native, &title);
 
-    // Another page has no footer Undo for it.
+    // Another page has no Undo for it.
     send_settings(&mut app, Message::Page(Page::Overview));
     capture(&app, &mut native, "footer-other-page");
     assert!(native.try_bounds(app.settings_view(), "settings-undo").is_none());
-    assert!(native.text_all(app.settings_view(), &format!("Undo {title}")).is_empty());
+    assert!(app.page_undo().is_none());
     // Its own page offers it again, though it was made on an earlier visit.
     send_settings(&mut app, Message::Page(Page::DesktopDock));
-    native.text_bounds(app.settings_view(), &format!("Undo {title}"));
-    // Ctrl+Z on another page leaves the change, like the footer, and says
+    undo_beside_title(&app, &mut native, &title);
+    // Ctrl+Z on another page leaves the change, like the button, and says
     // where it was, with a way to undo it or see every change.
     send_settings(&mut app, Message::Page(Page::Overview));
     let id = app.last_desktop_change.as_ref().unwrap().2.clone();
@@ -1174,7 +1182,7 @@ fn footer_undo_stays_on_the_page_that_made_the_change() {
         assert_eq!(format!("{sent:?}"), format!("{:?}", [wanted]), "{control}");
     }
     send_settings(&mut app, Message::Page(Page::DesktopDock));
-    native.text_bounds(app.settings_view(), &format!("Undo {title}"));
+    undo_beside_title(&app, &mut native, &title);
     // On its own page, Ctrl+Z undoes it, as the button would.
     send_settings(&mut app, Message::KeyboardUndo(false));
     assert!(!app.error, "{}", app.status);
@@ -1195,8 +1203,7 @@ fn footer_undo_stays_on_the_page_that_made_the_change() {
         "{:?}",
         app.last_desktop_summary.as_ref().map(|s| s.title())
     );
-    native.text_bounds(app.settings_view(), "Undo Floating");
-    native.text_bounds(app.settings_view(), "Saved · Floating");
+    undo_beside_title(&app, &mut native, "Floating");
 
     // A style chosen on Appearance is a style, not a look.
     send_settings(&mut app, Message::Page(Page::Themes));
@@ -1211,13 +1218,11 @@ fn footer_undo_stays_on_the_page_that_made_the_change() {
     send_settings(&mut app, Message::Profiles(profiles::Message::Apply));
     assert!(!app.error, "{}", app.status);
     capture(&app, &mut native, "footer-style");
-    native.text_bounds(app.settings_view(), "Undo style “Paper”");
-    native.text_bounds(app.settings_view(), "Saved · Style “Paper”");
-    assert!(native.text_all(app.settings_view(), "Undo look “Paper”").is_empty());
+    undo_beside_title(&app, &mut native, "style “Paper”");
     let summary = app.last_desktop_summary.clone().unwrap();
     assert!(summary.title().starts_with("Applied a style"), "{}", summary.title());
     assert_eq!(support::change_page(&summary), Page::Themes);
-    // Looks didn't make it, so it has no footer Undo for it.
+    // Looks didn't make it, so it has no Undo for it.
     send_settings(&mut app, Message::Page(Page::DesktopProfiles));
     assert!(native.try_bounds(app.settings_view(), "settings-undo").is_none());
 }
@@ -1941,7 +1946,7 @@ fn dock_and_panel_item_changes_are_named() {
             assert!(!app.error, "{bar} {step}: {}", app.status);
             let after = items(&app);
             assert_ne!(after, before, "{bar} {step}");
-            // The footer, its Undo and Changes all use the same words.
+            // Undo beside the title and Changes use the same words.
             let summary = app.last_desktop_summary.clone().unwrap();
             assert_eq!(summary.title(), title, "{bar} {step}");
             assert_eq!(
@@ -1958,8 +1963,7 @@ fn dock_and_panel_item_changes_are_named() {
             for size in sizes {
                 send_settings(&mut app, Message::Resized(size));
                 let mut native = crate::native_test::Native::new(size);
-                native.text_bounds(app.settings_view(), &format!("Saved · {title}"));
-                native.text_bounds(app.settings_view(), &format!("Undo {title}"));
+                undo_beside_title(&app, &mut native, &title);
                 assert!(
                     native
                         .text_all(app.settings_view(), "Dock and panel change")
@@ -2076,7 +2080,7 @@ fn windows_page_saves_its_corner_and_effect_controls() {
     let size = Size::new(1280., 800.);
     send_settings(&mut app, Message::Resized(size));
     let mut native = crate::native_test::Native::new(size);
-    native.text_bounds(app.settings_view(), "Undo Window corners");
+    undo_beside_title(&app, &mut native, "Window corners");
     // A fresh read sees it saved.
     let mut reopened = open_isolated_editor(&root);
     send_settings(&mut reopened, Message::Page(Page::DesktopWindows));

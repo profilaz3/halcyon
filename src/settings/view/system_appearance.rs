@@ -117,16 +117,6 @@ impl Settings {
         self.settings_accent()
     }
 
-    /// Global typography and the explicit color variant being edited.
-    pub(super) fn system_appearance_header(&self) -> Element<'_, Message> {
-        let accent = self.appearance_accent();
-        let editor = &self.system_appearance;
-        split(
-            heading("Colors & typography", "Desktop accent, widget text and COSMIC fonts."),
-            super::windows::store_pill(editor.store(), accent),
-        )
-    }
-
     pub(super) fn system_appearance_page(&self) -> Element<'_, Message> {
         let editor = &self.system_appearance;
         let mut items: Vec<Element<'_, Message>> = Vec::new();

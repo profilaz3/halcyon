@@ -300,14 +300,6 @@ pub(in crate::settings) fn change_name(
         .and_then(|title| title.strip_prefix("Changed ").map(|area| format!("{area} change")))
         .unwrap_or_else(|| format!("{label} change"))
 }
-/// `change_name` at the start of a line.
-pub(in crate::settings) fn capitalized(name: &str) -> String {
-    let mut chars = name.chars();
-    chars
-        .next()
-        .map(|first| first.to_uppercase().chain(chars).collect())
-        .unwrap_or_default()
-}
 /// The page that owns a widget setting group.
 fn widget_page(group: Option<&str>) -> Page {
     match group {

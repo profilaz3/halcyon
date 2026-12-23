@@ -220,7 +220,7 @@ impl Settings {
         };
         let mark = row::with_children(vec![segment(6), segment(16), segment(6)]).spacing(3);
         let instructions = self.host_instructions(host);
-        if self.inline_bar_title() {
+        if self.short_bar_page() {
             // At 854 × 480 the window decorations take another 48 px.
             // Keep the action alongside the status, above the fold.
             let name = if self.compact_bar_choices() {

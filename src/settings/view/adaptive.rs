@@ -17,6 +17,8 @@ pub(super) enum Pattern {
     Form,
     /// The first part keeps its width at the right and stays in view.
     Pane,
+    /// The first part takes its natural width, so it never breaks.
+    Title,
 }
 
 pub(super) fn page<'a>(
@@ -82,6 +84,20 @@ pub(super) fn field<'a>(
         stage_layout: None,
     })
 }
+/// A page's title with its actions at the right, or under it in a window too
+/// narrow for both on one line. The title never breaks.
+pub(super) fn title<'a>(
+    title: Element<'a, Message>,
+    actions: Element<'a, Message>,
+) -> Element<'a, Message> {
+    Element::new(Columns {
+        children: vec![title, actions],
+        minimum: [0., 0.],
+        pattern: Pattern::Title,
+        field: true,
+        stage_layout: None,
+    })
+}
 struct Columns<'a> {
     children: Vec<Element<'a, Message>>,
     minimum: [f32; 2],
@@ -142,21 +158,29 @@ impl Widget<Message, Theme, Renderer> for Columns<'_> {
         let scale = (renderer.default_size().0 / 14.).max(1.);
         let width = limits.max().width;
         let gap = if self.field { 8. } else { BETWEEN } * scale;
-        let right = if self.field {
-            self.children[1]
+        let mut natural = |child: usize| {
+            self.children[child]
                 .as_widget_mut()
                 .layout(
-                    &mut tree.children[1],
+                    &mut tree.children[child],
                     renderer,
                     &layout::Limits::new(Size::ZERO, limits.max()),
                 )
                 .size()
                 .width
+        };
+        let left = if matches!(self.pattern, Pattern::Title) {
+            natural(0)
+        } else {
+            self.minimum[0] * scale
+        };
+        let right = if self.field {
+            natural(1)
         } else {
             right_width(self.pattern, width, self.minimum, scale, gap)
         };
         let side = if self.field {
-            width >= self.minimum[0] * scale + right + gap
+            width >= left + right + gap
         } else {
             width >= (self.minimum[0] + self.minimum[1]) * scale + gap
         };
@@ -458,7 +482,7 @@ impl Widget<Message, Theme, Renderer> for Columns<'_> {
 
 fn right_width(pattern: Pattern, width: f32, minimum: [f32; 2], scale: f32, gap: f32) -> f32 {
     match pattern {
-        Pattern::Balanced => (width - gap) / 2.,
+        Pattern::Balanced | Pattern::Title => (width - gap) / 2.,
         Pattern::Workspace => {
             (width * 0.28).clamp(minimum[1] * scale, 288_f32.max(minimum[1]) * scale)
         }

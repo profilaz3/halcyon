@@ -63,6 +63,22 @@ fn looks_slider<'a>(
     .into()
 }
 
+fn appearance_link<'a>() -> Element<'a, Message> {
+    title_action(Page::AppearanceMenu.title(), "looks-appearance")
+        .on_press(Message::Page(Page::AppearanceMenu))
+        .into()
+}
+
+fn title_bar<'a>(title: &'static str, actions: Vec<Element<'a, Message>>) -> Element<'a, Message> {
+    let actions = row::with_children(actions.into_iter().map(slot))
+        .spacing(6)
+        .align_y(Alignment::Center);
+    adaptive::title(
+        container(text::title3(title)).center_y(TITLE).into(),
+        container(actions).center_y(TITLE).into(),
+    )
+}
+
 impl Settings {
     pub(super) fn home_page(&self) -> Element<'_, Message> {
         let width = self.content_width();
@@ -107,28 +123,68 @@ impl Settings {
             .into()
     }
 
-    /// Undo beside the title; its tip names the change.
+    /// Undo beside the title; its tip names the change. It stays pressable
+    /// while a write finishes: it waits its turn, and refuses if that write
+    /// makes it stale.
     pub(super) fn title_undo(&self) -> Option<Element<'_, Message>> {
         let (id, name) = self.page_undo()?;
         let undo = title_action("Undo", "settings-undo")
-            .on_press_maybe((!self.native_busy).then_some(Message::UndoDesktopShown(Some(id))));
+            .on_press(Message::UndoDesktopShown(Some(id)));
         Some(super::tip::tip(undo, &format!("Undo {name}")))
     }
 
     /// The title of a page that shows it beside Back, where it stays while
     /// the page scrolls.
     pub(super) fn page_title(&self) -> Option<Element<'_, Message>> {
-        match self.page {
-            Page::Home => Some(self.looks_title()),
-            Page::Overview if !self.canvas_visible() => Some(self.widgets_title()),
-            Page::Bars => Some(self.title_row("Dock and panel", Vec::new())),
-            Page::DesktopWallpaper => Some(self.wallpaper_title()),
-            Page::WeatherEffects => Some(self.weather_effects_title()),
-            Page::General => Some(self.settings_title()),
-            page if !self.canvas_visible() => crate::settings::navigation::widget_of(page)
-                .map(|widget| self.title_row(widget.title(), Vec::new())),
-            _ => None,
+        use super::windows::store_pill;
+        if self.canvas_visible() {
+            return None;
         }
+        if self.config.design_problem.is_some() && !self.design_safe(self.page) {
+            // Appearance works without the design, so Looks still leads there.
+            let actions = if self.page == Page::Home {
+                vec![appearance_link()]
+            } else {
+                Vec::new()
+            };
+            return Some(self.title_row(self.page.title(), actions));
+        }
+        let store = match self.page {
+            Page::Home => return Some(self.looks_title()),
+            Page::AppearanceMenu => return Some(self.appearance_title()),
+            Page::Themes => return Some(self.themes_title()),
+            Page::DesktopProfiles => return Some(self.profiles_title()),
+            Page::DesktopAutomation | Page::Moments | Page::AdaptiveLooks => {
+                return Some(self.automation_title());
+            }
+            Page::Overview => return Some(self.widgets_title()),
+            Page::Builder => {
+                return Some(self.title_row("Widget builder", vec![self.assisted_toggle()]));
+            }
+            Page::ActivityIsland => return Some(self.activity_island_title()),
+            Page::EdgeMenu => return Some(self.edge_menu_title()),
+            Page::DesktopWallpaper => return Some(self.wallpaper_title()),
+            Page::WeatherEffects => return Some(self.weather_effects_title()),
+            Page::General => return Some(self.settings_title()),
+            Page::DesktopShortcuts => return Some(self.shortcuts_title()),
+            Page::Changes => return Some(self.changes_title()),
+            Page::PendingChanges => {
+                return Some(self.title_row("Unfinished changes", Vec::new()));
+            }
+            Page::DesktopAppearance => self.system_appearance.store(),
+            Page::DesktopDock | Page::DesktopPanel => self.desktop.store(),
+            Page::DesktopIcons => self.desktop_icons.store(),
+            Page::DesktopWindows => self.windows.store(),
+            Page::DesktopWorkspaces => self.workspaces.store(),
+            Page::DesktopWindowRules => self.window_rules.store(),
+            _ => return Some(self.title_row(self.page.title(), Vec::new())),
+        };
+        let pill = store_pill(store, self.settings_accent());
+        Some(self.title_row(self.page.title(), vec![pill]))
+    }
+
+    pub(super) fn search_title(&self) -> Element<'_, Message> {
+        title_bar("Find a setting", Vec::new())
     }
 
     /// A page's title, its actions at the right and Undo before them.
@@ -137,24 +193,14 @@ impl Settings {
         title: &'static str,
         actions: Vec<Element<'a, Message>>,
     ) -> Element<'a, Message> {
-        container(split(
-            text::title3(title).into(),
-            row::with_children(self.title_undo().into_iter().chain(actions).map(slot))
-                .spacing(6)
-                .align_y(Alignment::Center)
-                .into(),
-        ))
-        .center_y(TITLE)
-        .into()
+        title_bar(title, self.title_undo().into_iter().chain(actions).collect())
     }
 
     fn looks_title(&self) -> Element<'_, Message> {
         self.title_row(
             "Pick a look",
             vec![
-                title_action(Page::AppearanceMenu.title(), "looks-appearance")
-                    .on_press(Message::Page(Page::AppearanceMenu))
-                    .into(),
+                appearance_link(),
                 title_action("Change by time of day", "looks-schedule")
                     .on_press(Message::Page(Page::DesktopAutomation))
                     .into(),
@@ -415,5 +461,29 @@ impl Settings {
             .class(tile_style(current, self.settings_accent()))
             .on_press(choose(id));
         Some(pointed(tile.into(), id, self.home_edit.pointed == Some(id)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_title_action_that_cannot_be_used_looks_dimmed() {
+        use cosmic::iced::Size;
+        let cosmic = cosmic::Theme::dark();
+        let softer = crate::settings::window_style::softer(cosmic.cosmic());
+        for theme in [softer, cosmic] {
+            let mut native = crate::native_test::Native::new(Size::new(160., 40.));
+            let mut brightest = |usable: bool| {
+                let action = title_action("Open now", "action")
+                    .on_press_maybe(usable.then_some(Message::Back));
+                let frame = native.render(action.into(), &theme);
+                let light = |p: &[u8]| p[..3].iter().copied().map(u16::from).sum::<u16>();
+                frame.chunks(4).map(light).max().unwrap()
+            };
+            let (on, off) = (brightest(true), brightest(false));
+            assert!(f32::from(off) < f32::from(on) * 0.8, "{on} {off}");
+        }
     }
 }

@@ -178,12 +178,11 @@ impl Settings {
         .into()
     }
 
-    pub(super) fn themes_page(&self) -> Element<'_, Message> {
+    pub(super) fn themes_title(&self) -> Element<'_, Message> {
         if let Some(trial) = self.style_trial {
-            return self.compare_styles(trial);
+            return self.compare_title(trial);
         }
         let editor = &self.profiles;
-        let look = self.look();
         let resume = editor
             .parked()
             .iter()
@@ -194,46 +193,41 @@ impl Settings {
             use crate::settings::profiles::studio::{Edit as Studio, Start};
             edit(Edit::Studio(Studio::Start(Start::Desktop)))
         };
-        let create = button::standard(if resume {
-            "Resume look"
-        } else {
-            "Create a look…"
-        })
-        .id("theme-create-look".into())
+        let create = title_action(
+            if resume {
+                "Resume look"
+            } else {
+                "Create a look…"
+            },
+            "theme-create-look",
+        )
         .on_press_maybe(
             (!editor.busy() && !self.native_busy && (resume || editor.writable()))
                 .then_some(action),
         );
-        let title = heading(
-            "Themes",
-            "Styles and colors apply immediately. Use Undo to go back.",
-        );
-        let actions = row::with_children(vec![
-            super::windows::store_pill(editor.store(), self.settings_accent()),
-            self.compare_button(&look),
-            create.into(),
-            button::suggested("Visual editor")
-                .id("theme-visual-editor".into())
-                .on_press_maybe(
-                    (!editor.busy() && !self.native_busy && !resume && editor.writable())
-                        .then_some(Message::Visual(crate::settings::visual::Action::Open)),
-                )
-                .into(),
-        ])
-        .align_y(Alignment::Center)
-        .spacing(8)
-        .wrap()
-        .vertical_spacing(6)
-        .into();
-        // Keep the explanation readable beside the three actions. At
-        // compact widths a single extra row avoids a column of short words.
-        let mut rows = vec![if self.content_width() < 720. {
-            column::with_children(vec![title, actions])
-                .spacing(10)
-                .into()
-        } else {
-            split(title, actions)
-        }];
+        self.title_row(
+            Page::Themes.title(),
+            vec![
+                super::windows::store_pill(editor.store(), self.settings_accent()),
+                self.compare_button(&self.look()),
+                create.into(),
+                title_action("Visual editor", "theme-visual-editor")
+                    .on_press_maybe(
+                        (!editor.busy() && !self.native_busy && !resume && editor.writable())
+                            .then_some(Message::Visual(crate::settings::visual::Action::Open)),
+                    )
+                    .into(),
+            ],
+        )
+    }
+
+    pub(super) fn themes_page(&self) -> Element<'_, Message> {
+        if let Some(trial) = self.style_trial {
+            return self.compare_styles(trial);
+        }
+        let editor = &self.profiles;
+        let look = self.look();
+        let mut rows: Vec<Element<'_, Message>> = Vec::new();
         // Like Looks: say so plainly, keep the raw error under Details in
         // the footer, and offer a way on.
         if editor.unavailable().is_some() {

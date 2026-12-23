@@ -150,7 +150,7 @@ impl Settings {
                 .into(),
         ));
         let mut parts = vec![
-            heading(
+            section_title(
                 "Halcyon’s settings file is damaged",
                 "Your desktop and COSMIC settings still work. Repair the file to edit Halcyon settings.",
             ),
@@ -186,7 +186,7 @@ impl Settings {
             .map(|config| crate::design::storage::path(&config).display().to_string())
             .unwrap_or_else(|| "design-v1.json".into());
         let mut parts = vec![
-            heading(
+            section_title(
                 "Your widget design needs attention",
                 "Restore your design to edit widgets again. Other settings still work.",
             ),

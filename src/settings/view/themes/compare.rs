@@ -222,8 +222,7 @@ impl Settings {
             .family
             .filter(|f| f.picture().is_some())
             .unwrap_or(Family::Orbit);
-        button::standard("Compare styles")
-            .id("compare-styles".into())
+        title_action("Compare styles", "compare-styles")
             .on_press(choose(Trial::new(
                 family,
                 self.appearance_draft.widget_tint,
@@ -348,6 +347,28 @@ impl Settings {
             .into()
     }
 
+    pub(super) fn compare_title(&self, trial: Trial) -> Element<'_, Message> {
+        let enabled = !self.native_busy && !self.profiles.busy() && self.profiles.writable();
+        self.title_row(
+            "Compare styles",
+            vec![
+                title_action("Close", "compare-close")
+                    .on_press(Message::CompareStyle(None))
+                    .into(),
+                title_action(
+                    if trial.photo().and_then(photo).is_some() {
+                        "Apply style and picture"
+                    } else {
+                        "Apply style"
+                    },
+                    "compare-apply",
+                )
+                .on_press_maybe(enabled.then_some(edit(Edit::UseTrial(trial))))
+                .into(),
+            ],
+        )
+    }
+
     pub(super) fn compare_styles(&self, trial: Trial) -> Element<'_, Message> {
         let width = (self.content_width() - 2.).max(280.);
         let photo = trial.photo().and_then(photo);
@@ -396,37 +417,6 @@ impl Settings {
                 })),
             ));
         }
-        let action = if photo.is_some() {
-            "Apply style and picture"
-        } else {
-            "Apply style"
-        };
-        let enabled = !self.native_busy && !self.profiles.busy() && self.profiles.writable();
-        let apply = button::suggested(action)
-            .id("compare-apply".into())
-            .on_press_maybe(enabled.then_some(edit(Edit::UseTrial(trial))));
-        let actions = row::with_children(vec![
-            button::text("Close")
-                .id("compare-close".into())
-                .on_press(Message::CompareStyle(None))
-                .into(),
-            apply.into(),
-        ])
-        .align_y(Alignment::Center)
-        .spacing(8);
-        let subtitle = if photo.is_some() {
-            "Sample widgets. Your layout stays in place."
-        } else {
-            "Sample widgets. Keep your wallpaper and layout."
-        };
-        let heading = heading("Compare styles", subtitle);
-        let header = if width < 590. {
-            column::with_children(vec![heading, actions.into()])
-                .spacing(6)
-                .into()
-        } else {
-            split(heading, actions.into())
-        };
         let tint = row::with_children(vec![
             label("Tint", 14., FG),
             container(
@@ -496,7 +486,10 @@ impl Settings {
             .spacing(6)
             .into()
         };
-        let mut items = vec![header, self.trial_choices(trial, width)];
+        let mut items = vec![
+            page_note("Sample widgets. Your layout stays in place."),
+            self.trial_choices(trial, width),
+        ];
         if card_edits {
             let choices = [
                 (false, "Keep mine", "compare-card-custom"),

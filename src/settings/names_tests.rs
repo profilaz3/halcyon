@@ -90,11 +90,11 @@ fn back_goes_where_alt_left_goes_and_links_open_their_setting() {
     );
 }
 
-/// Page intros and live state are on screen without "?"; the "?" is easy
+/// Page titles and live state are on screen without "?"; the "?" is easy
 /// to point at, and Show explanations is on Accessibility too.
 #[test]
-fn explanations_keep_intros_and_state_in_view() {
-    let name = "explanations_keep_intros_and_state_in_view";
+fn explanations_keep_titles_and_state_in_view() {
+    let name = "explanations_keep_titles_and_state_in_view";
     if desktop_test_child(
         name,
         DesktopEnv {
@@ -112,7 +112,7 @@ fn explanations_keep_intros_and_state_in_view() {
     assert!(!app.config.show_explanations, "the default stays off");
     let mut native = crate::native_test::Native::new(size);
     send_settings(&mut app, Message::OpenRoot(Page::DesktopMotion));
-    native.text_bounds(app.settings_view(), "Calmer motion and easier reading.");
+    native.text_bounds(app.settings_view(), Page::DesktopMotion.title());
     // The "?" is at least 24 px square.
     let key = view::explain::key("Easier-to-read widgets");
     let mark = native.bounds(app.settings_view(), &format!("explain-{key:016x}"));

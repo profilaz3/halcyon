@@ -377,14 +377,6 @@ fn themes_opens_studio_and_resumes_the_same_unsaved_look() {
         let size = Size::new(width, height - 48.);
         let mut native = crate::native_test::Native::new(size);
         let b = native.bounds(app.settings_view(), "theme-create-look");
-        let explanation = native.text_bounds(
-            app.settings_view(),
-            "Styles and colors apply immediately. Use Undo to go back.",
-        );
-        assert!(
-            explanation.height < 39.,
-            "The theme help is crowded at {width}: {explanation:?}"
-        );
         assert!(
             b.x >= app.sidebar_width() && b.x + b.width <= width && b.y < 128.,
             "{b:?}"

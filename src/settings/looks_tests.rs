@@ -130,8 +130,8 @@ fn looks_compact_gallery_can_open_a_card_after_scrolling() {
         ("preset-tidal", "tidal"),
     ] {
         let mut app = looks_desktop(&isolated_root());
-        send_settings(&mut app, Message::Resized(Size::new(1280., 696.)));
-        let mut native = crate::native_test::Native::new(Size::new(1280., 648.));
+        send_settings(&mut app, Message::Resized(Size::new(1280., 560.)));
+        let mut native = crate::native_test::Native::new(Size::new(1280., 512.));
         let y = native.bounds(app.settings_view(), card).y;
         assert!(y > native.size.height);
         native.scroll(app.settings_view(), "settings-content", y - 230.);

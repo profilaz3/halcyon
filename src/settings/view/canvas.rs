@@ -8,8 +8,7 @@ fn action(edit: Edit) -> Message {
 impl Settings {
     pub(super) fn canvas_page(&self) -> Element<'_, Message> {
         column::with_children(vec![
-            heading(
-                "Arrange widgets",
+            page_note(
                 "Drop a widget onto another to stack them. Select a widget to move or resize it.",
             ),
             self.canvas_body(),

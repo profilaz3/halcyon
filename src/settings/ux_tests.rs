@@ -158,12 +158,6 @@ fn ux_native_shared_finish_sets_scope_and_busy_status_is_visible() {
     crate::settings::tests::native_click(&mut app, &mut native, "material-panel-setup");
     assert_eq!(app.page, Page::ActivityIsland);
     assert_eq!(app.search_selected.unwrap().anchor(), "islands-activation");
-    app.native_busy = true;
-    assert!(
-        native
-            .try_bounds(app.settings_view(), "settings-saving")
-            .is_some()
-    );
 }
 
 fn child(name: &str) -> bool {

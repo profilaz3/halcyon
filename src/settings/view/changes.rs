@@ -105,17 +105,16 @@ impl Settings {
             .count()
     }
 
+    pub(super) fn changes_title(&self) -> Element<'_, Message> {
+        let today = match self.changes_today() {
+            0 => Vec::new(),
+            today => vec![label(format!("{today} today"), CAPTION, MUTED)],
+        };
+        self.title_row(Page::Changes.title(), today)
+    }
+
     pub(super) fn changes_page(&self) -> Element<'_, Message> {
-        let today = self.changes_today();
-        let heading = heading(
-            "Changes",
-            "Review recent changes and undo individual edits.",
-        );
-        let mut items = vec![if today == 0 {
-            heading
-        } else {
-            split(heading, label(format!("{today} today"), CAPTION, MUTED))
-        }];
+        let mut items = Vec::new();
         let unfinished = self.recovery_sheet.rows.len();
         if unfinished > 0 {
             items.push(banner(

@@ -386,9 +386,8 @@ impl Settings {
         ));
         let controls = column::with_children(rows).spacing(12).into();
         column::with_children(vec![
-            heading(
-                "Materials",
-                // Without the panel add-on, glass reaches the widgets only.
+            // Without the panel add-on, glass reaches the widgets only.
+            page_note(
                 if bar_only {
                     "This bar’s transparency also affects its finish."
                 } else if installed && adjusted {

@@ -1,5 +1,4 @@
 use super::*;
-use cosmic::Apply;
 
 /// How strongly a found row is tinted with the accent.
 const SEARCH_TINT: f32 = 0.1;
@@ -98,35 +97,31 @@ impl Settings {
         // Back goes where Alt+← goes and names it: the page you came from,
         // or where this one sits. A page opened from the sidebar has none.
         if let Some((title, message)) = self.up_link().filter(|_| !searching) {
+            // Leaving the arranging view keeps its changes; it isn't a step
+            // back, so Alt+← doesn't do it.
+            let tip = if matches!(message, Message::Back) {
+                "Back (Alt+←)"
+            } else {
+                "Done arranging"
+            };
+            let back = button::text(title)
+                .id(cosmic::widget::Id::new("settings-back"))
+                .leading_icon(icon::from_name("go-previous-symbolic").size(16))
+                .on_press(message);
+            // Level with the title, also when its actions go under it.
             top.push(
-                button::text(title)
-                    .id(cosmic::widget::Id::new("settings-back"))
-                    .leading_icon(icon::from_name("go-previous-symbolic").size(16))
-                    .apply(|control| {
-                        // Leaving the arranging view keeps its changes; it
-                        // isn't a step back, so Alt+← doesn't do it.
-                        let tip = if matches!(message, Message::Back) {
-                            "Back (Alt+←)"
-                        } else {
-                            "Done arranging"
-                        };
-                        super::tip::tip(control.on_press(message), tip)
-                    }),
-            );
-        }
-        if !searching && self.inline_bar_title() {
-            top.push(self.desktop_dock_header());
-        }
-        if !searching {
-            top.extend(self.page_title());
-        }
-        if !top.is_empty() {
-            items.push(
-                row::with_children(top)
-                    .spacing(6)
-                    .align_y(Alignment::Center)
+                container(super::tip::tip(back, tip))
+                    .center_y(super::looks_page::TITLE)
                     .into(),
             );
+        }
+        top.extend(if searching {
+            Some(self.search_title())
+        } else {
+            self.page_title()
+        });
+        if !top.is_empty() {
+            items.push(row::with_children(top).spacing(6).into());
         }
         if let Some(problem) = &self.session_drafts.error {
             items.push(label(
@@ -147,7 +142,7 @@ impl Settings {
     pub(super) fn search_results_page(&self) -> Element<'_, Message> {
         let super::super::navigation::Matches { hits: matches, partial } =
             super::super::navigation::find(&self.search_query);
-        let mut rows = vec![heading("Find a setting", "")];
+        let mut rows = Vec::new();
         if self.rail() {
             let mut search =
                 cosmic::widget::text_input::search_input("Search settings", &self.search_query)
@@ -213,16 +208,14 @@ impl Settings {
     /// screen. Its values open only for someone who wants to edit them.
     pub(super) fn pending_changes_page(&self) -> Element<'_, Message> {
         let kept = self.not_applied_section();
-        let mut rows = vec![heading(
-            "Unfinished changes",
-            if self.recovery_sheet.rows.is_empty() && kept.is_some() {
-                "Resume a draft to review it before applying."
-            } else if self.recovery_sheet.rows.is_empty() {
-                ""
-            } else {
-                "Review changes left over from the last update. Your desktop stays as it is until you choose."
-            },
-        )];
+        let mut rows = Vec::new();
+        if !self.recovery_sheet.rows.is_empty() {
+            rows.push(page_note(
+                "Review changes left over from the last update. Your desktop stays as it is until you choose.",
+            ));
+        } else if kept.is_some() {
+            rows.push(page_note("Resume a draft to review it before applying."));
+        }
         for (index, proposal) in self.recovery_sheet.rows.iter().enumerate() {
             let mut parts = vec![detail_state(proposal.kind.title(), &proposal.summary)];
             if let Some(problem) = &proposal.problem {
@@ -387,27 +380,6 @@ impl Settings {
             .width(Length::Fill)
             .into();
         }
-        // There the picture itself shows a change arrive.
-        let quiet = self.page.undo_on_top();
-        if self.native_busy && !quiet {
-            // The rendered target stays visible while a write finishes; it is
-            // admitted in order and refuses if that write makes it stale.
-            let mut items = vec![
-                container(label(&self.status, 12., MUTED))
-                    .id("settings-saving")
-                    .width(Length::Fill)
-                    .into(),
-            ];
-            items.extend(self.page_undo_button());
-            return container(
-                row::with_children(items)
-                    .spacing(8)
-                    .align_y(Alignment::Center),
-            )
-            .padding([8, 22])
-            .width(Length::Fill)
-            .into();
-        }
         let error = self.page_error();
         let mut items: Vec<Element<'_, Message>> = Vec::new();
         let mut empty = true;
@@ -454,27 +426,19 @@ impl Settings {
                     .into(),
             );
         } else {
-            // A kept unfinished layout says so rather than "Saved", on a
-            // quiet page too: nobody just made that change.
-            let kept = self.layout_kept.is_some()
+            // The page and Undo beside its title show a change arrive. Only a
+            // kept unfinished layout says so: nobody just made that change.
+            let fresh = (self.layout_kept.is_some()
+                && self.latest_change_fresh()
                 && self.last_desktop_change.as_ref().map(|(_, _, id)| id)
-                    == self.layout_kept.as_ref();
-            let fresh = self
-                .latest_change_name()
-                .filter(|_| self.latest_change_fresh() && (kept || !quiet))
-                .map(|name| {
-                    if kept {
-                        crate::settings::placement::KEPT_LAYOUT.to_string()
-                    } else {
-                        format!("Saved · {}", crate::settings::support::capitalized(&name))
-                    }
-                });
+                    == self.layout_kept.as_ref())
+            .then_some(crate::settings::placement::KEPT_LAYOUT);
             if let Some(status) = fresh {
                 empty = false;
                 // The latest save opens the full list of changes.
                 items.push(
                     container(
-                        // Reads as the quiet status line it replaces.
+                        // Reads as a quiet status line.
                         button::custom(label(status, 12., MUTED))
                             .id(cosmic::widget::Id::new("settings-saved-changes"))
                             .class(cosmic::theme::Button::Text)
@@ -487,10 +451,6 @@ impl Settings {
             } else {
                 items.push(container(label("", 12., MUTED)).width(Length::Fill).into());
             }
-        }
-        if let Some(undo) = self.page_undo_button() {
-            empty = false;
-            items.push(undo);
         }
         // Nothing to say: no empty bar at the bottom of the page.
         if empty {
@@ -614,19 +574,6 @@ impl Settings {
         } else {
             page.undo_group() == self.page.undo_group()
         }
-    }
-
-    /// The same target Ctrl+Z uses, on the page that owns it; local scopes
-    /// draw their own Undo.
-    pub(in crate::settings) fn page_undo_button(&self) -> Option<Element<'_, Message>> {
-        let (id, name) = self.page_undo().filter(|_| !self.page.undo_on_top())?;
-        Some(
-            button::text(format!("Undo {name}"))
-                .id(cosmic::widget::Id::new("settings-undo"))
-                .leading_icon(icon::from_name("edit-undo-symbolic").size(14))
-                .on_press(Message::UndoDesktopShown(Some(id)))
-                .into(),
-        )
     }
 
     /// The change this page's Undo takes back, and its name.

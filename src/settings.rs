@@ -620,13 +620,6 @@ impl Page {
     pub(super) fn pins_bars(self) -> bool {
         self == Self::Bars || self.bar().is_some()
     }
-    /// Pages with Undo beside the title. Their picture shows a change
-    /// arrive, so the footer stays quiet.
-    pub(super) fn undo_on_top(self) -> bool {
-        matches!(self, Self::Home | Self::Overview | Self::Bars | Self::General)
-            || self.edits_wallpaper()
-            || navigation::widget_of(self).is_some()
-    }
     fn icon(self) -> &'static str {
         match self {
             Self::Home => "preferences-color-symbolic",
@@ -11708,9 +11701,8 @@ mod tests {
             cache =
                 UserInterface::build(app.settings_view(), size, cache, &mut renderer).into_cache();
         }
-        // A short (125%-scaled) viewport moves the header into the scroll.
+        // A short (125%-scaled) viewport.
         app.window = Size::new(656., 480.);
-        assert!(!app.appearance_pinned());
         let small = Size::new(656., 480.);
         for message in [
             Message::SystemAppearance(Look::Effects(true)),
@@ -15113,6 +15105,23 @@ mod tests {
                     | "looks-appearance"
                     | "updated-dismiss"
                     | "updated-whats-new"
+                    | "shortcuts-add"
+                    | "theme-create-look"
+                    | "theme-visual-editor"
+                    | "compare-styles"
+                    | "compare-apply"
+                    | "compare-close"
+                    | "setup-save-current"
+                    | "looks-make"
+                    | "looks-more"
+                    | "appearance-looks"
+                    | "studio-save"
+                    | "studio-more"
+                    | "edge-menu-open"
+                    | "builder-assistant"
+                    | "panel-remove-activity"
+                    | "panel-add-activity"
+                    | "activity-start-service"
                     | "settings-back"
                     | "settings-undo"
                     | "undo-not-now"
@@ -16079,10 +16088,8 @@ mod tests {
                     .latest_change()
                     .unwrap()
                     .expect("completed choice has Undo");
-                let undo_label = format!("Undo {}", action.label);
-                let point = native
-                    .text_bounds(app.settings_view(), &undo_label)
-                    .center();
+                assert_eq!(app.page_undo().map(|(_, name)| name), Some(action.label));
+                let point = native.bounds(app.settings_view(), "settings-undo").center();
                 for event in [
                     mouse::Event::ButtonPressed(mouse::Button::Left),
                     mouse::Event::ButtonReleased(mouse::Button::Left),

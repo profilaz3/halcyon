@@ -177,34 +177,27 @@ const PEEK_ICONS: [(&str, &str); 8] = [
     ("folder-symbolic", "Folder"),
 ];
 impl Settings {
+    pub(super) fn edge_menu_title(&self) -> Element<'_, Message> {
+        let stopped = self.widgets_stopped() && !preview();
+        let action = if stopped {
+            self.start_widgets_button()
+        } else {
+            let can_show = self.service_known && !self.busy && !preview();
+            title_action("Open now", "edge-menu-open")
+                .on_press_maybe(can_show.then_some(Message::ShowControls))
+                .into()
+        };
+        self.title_row(Page::EdgeMenu.title(), vec![action])
+    }
+
     pub(super) fn edge_menu_page(&self) -> Element<'_, Message> {
         let menu = &self.config.edge_menu;
         let page = &self.edge_menu;
         // The controller talks to the running process, including a manual
         // launch. Never offer to start a second copy in that case.
         let stopped = self.widgets_stopped() && !preview();
-        let action = if stopped {
-            self.start_widgets_button()
-        } else {
-            let can_show = self.service_known && !self.busy && !preview();
-            button::standard("Open now")
-                .id(cosmic::widget::Id::new("edge-menu-open"))
-                .on_press_maybe(can_show.then_some(Message::ShowControls))
-                .into()
-        };
-        let top = split(
-            heading(
-                "Edge menu",
-                if stopped {
-                    "Start widgets to open this menu. You can still edit and preview it here."
-                } else {
-                    "Widget switches, shortcuts and actions at the edge of your screen."
-                },
-            ),
-            action,
-        );
         let state = if stopped {
-            None
+            Some("Start widgets to open this menu. You can still edit and preview it here.")
         } else if !menu.enabled {
             Some("The edge strip is off. Use Open now, or run halcyon --toggle drawer.")
         } else if preview() {
@@ -234,10 +227,7 @@ impl Settings {
                 .spacing(16)
                 .into()
         };
-        let mut parts = vec![top];
-        if let Some(state) = state {
-            parts.push(label(state, 12., MUTED));
-        }
+        let mut parts: Vec<_> = state.map(page_note).into_iter().collect();
         parts.push(body);
         if page.picker {
             parts.push(self.edge_picker());

@@ -3047,6 +3047,53 @@ impl Settings {
         }
     }
 
+    /// Whether one look, or one being put together, fills All looks.
+    fn reviewing_look(&self) -> bool {
+        let editor = &self.profiles;
+        editor.mix.is_some()
+            || editor.profile().is_some()
+            || editor.selection() != &Selection::Current
+            || editor.load_error().is_some()
+    }
+
+    pub(super) fn profiles_title(&self) -> Element<'_, Message> {
+        let editor = &self.profiles;
+        if editor.package.is_some() {
+            return self.title_row("Export look package", Vec::new());
+        }
+        if let Some(draft) = &editor.studio {
+            return self.studio_title(draft);
+        }
+        let store = super::windows::store_pill(editor.store(), self.settings_accent());
+        if editor.mix.is_some() {
+            return self.title_row("Make a look from parts", vec![store]);
+        }
+        if self.reviewing_look() {
+            return self.title_row("All looks", vec![store]);
+        }
+        // Two ways to a look of your own: save the desktop as it is, or
+        // make one in the studio. Importing waits behind ⋯.
+        self.title_row(
+            "All looks",
+            vec![
+                title_action("Save current desktop…", "setup-save-current")
+                    .on_press_maybe(
+                        (editor.writable() && !editor.busy())
+                            .then_some(edit(Edit::Name(Some(NameAction::Capture)))),
+                    )
+                    .into(),
+                title_action("Create a look…", "looks-make")
+                    .on_press(Message::ToggleHelp("looks-make"))
+                    .into(),
+                button::icon(icon::from_name("view-more-symbolic").size(18))
+                    .id(cosmic::widget::Id::new("looks-more"))
+                    .selected(self.help_open == Some("looks-more"))
+                    .on_press(Message::ToggleHelp("looks-more"))
+                    .apply(|control| super::tip::tip(control, "Shortcut and import")),
+            ],
+        )
+    }
+
     pub(super) fn profiles_page(&self) -> Element<'_, Message> {
         if let Some(package) = &self.profiles.package {
             return self.package_page(package);
@@ -3055,53 +3102,11 @@ impl Settings {
             return self.studio_page();
         }
         let editor = &self.profiles;
-        let accent = self.settings_accent();
-        let reviewing = editor.mix.is_some()
-            || editor.profile().is_some()
-            || editor.selection() != &Selection::Current
-            || editor.load_error().is_some();
-        let mut items: Vec<Element<'_, Message>> = if reviewing {
-            // The header's link returns to Looks; the selection names itself.
-            let mut head = Vec::new();
-            if editor.mix.is_some() {
-                head.push(heading(
-                    "Make a look from parts",
-                    "Pick which look each part comes from.",
-                ));
-            }
-            head.push(super::windows::store_pill(editor.store(), accent));
-            head
-        } else {
-            vec![split(
-                heading(
-                    "Looks",
-                    "Preview a look, then choose which parts to apply.",
-                ),
-                // Two ways to a look of your own: save the desktop as it
-                // is, or make one in the studio. Importing waits behind ⋯.
-                row::with_children(vec![
-                    button::standard("Save current desktop…")
-                        .id(cosmic::widget::Id::new("setup-save-current"))
-                        .on_press_maybe(
-                            (editor.writable() && !editor.busy())
-                                .then_some(edit(Edit::Name(Some(NameAction::Capture)))),
-                        )
-                        .into(),
-                    button::suggested("Create a look…")
-                        .id(cosmic::widget::Id::new("looks-make"))
-                        .on_press(Message::ToggleHelp("looks-make"))
-                        .into(),
-                    button::icon(icon::from_name("view-more-symbolic").size(18))
-                        .id(cosmic::widget::Id::new("looks-more"))
-                        .selected(self.help_open == Some("looks-more"))
-                        .on_press(Message::ToggleHelp("looks-more"))
-                        .apply(|control| super::tip::tip(control, "Shortcut and import")),
-                ])
-                .spacing(6)
-                .align_y(Alignment::Center)
-                .into(),
-            )]
-        };
+        let reviewing = self.reviewing_look();
+        let mut items: Vec<Element<'_, Message>> = Vec::new();
+        if editor.mix.is_some() {
+            items.push(page_note("Pick which look each part comes from."));
+        }
         if !reviewing {
             items.extend(self.look_widgets_banner());
         }
@@ -3473,7 +3478,7 @@ impl Settings {
         });
         container(
             column::with_children(
-                std::iter::once(heading(
+                std::iter::once(section_title(
                     "Changed elsewhere",
                     "Choose which value to keep. Other changes stay intact.",
                 ))

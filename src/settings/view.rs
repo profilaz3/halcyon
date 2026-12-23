@@ -295,18 +295,21 @@ fn switch_state<'a>(
         toggler(value).on_toggle(message).into(),
     )
 }
-/// A page title with an optional, always-visible line for context or next steps.
-fn heading<'a>(title: &'static str, description: &str) -> Element<'a, Message> {
+/// A part of a page that needs a line of explanation under its name.
+fn section_title<'a>(title: &'static str, description: &'static str) -> Element<'a, Message> {
     #[cfg(test)]
     drawn::note(title);
-    let mut lines = vec![text::title3(title).size(28).into()];
-    if !description.is_empty() {
-        lines.push(label(description, 13., MUTED));
-    }
-    column::with_children(lines)
-        .spacing(4)
-        .width(Length::Fill)
-        .into()
+    column::with_children(vec![
+        text::heading(title).into(),
+        label(description, 13., MUTED),
+    ])
+    .spacing(4)
+    .width(Length::Fill)
+    .into()
+}
+/// One line at the top of a page, for what its controls cannot say.
+fn page_note<'a>(note: &'static str) -> Element<'a, Message> {
+    label(note, 13., MUTED)
 }
 fn separator() -> Element<'static, Message> {
     container(text::body(""))
@@ -519,30 +522,30 @@ fn tactile_button(
             background: Some(Background::Color(theme.current_container().component.pressed.into())),
             ..style(theme, focused)
         }),
-        disabled: Box::new(move |theme| style(theme, false)),
+        disabled: Box::new(move |theme| {
+            let style = style(theme, false);
+            cosmic::widget::button::Style {
+                text_color: style.text_color.map(|color| Color { a: color.a * 0.5, ..color }),
+                ..style
+            }
+        }),
     }
 }
 
 /// An action in a page title: plain text in COSMIC, a tinted pill in Softer.
 fn title_action(title: &'static str, id: &'static str) -> cosmic::widget::Button<'static, Message> {
-    button::custom(
-        text::body(title).class(cosmic::theme::Text::Custom(|theme| {
-            cosmic::iced::widget::text::Style {
-                color: Some(theme.cosmic().accent_text_color().into()),
-                ..Default::default()
-            }
-        })),
-    )
-    .name(title)
-    .id(cosmic::widget::Id::new(id))
-    .padding([6, 14])
-    .class(tactile_button(|theme, focused| cosmic::widget::button::Style {
-        background: window_style::is_softer(theme).then(|| surfaces::selected(theme)),
-        border_radius: theme.cosmic().corner_radii.radius_xl.into(),
-        outline_width: if focused { 2. } else { 0. },
-        outline_color: theme.cosmic().accent.base.into(),
-        ..Default::default()
-    }))
+    button::custom(text::body(title))
+        .name(title)
+        .id(cosmic::widget::Id::new(id))
+        .padding([6, 14])
+        .class(tactile_button(|theme, focused| cosmic::widget::button::Style {
+            text_color: Some(theme.cosmic().accent_text_color().into()),
+            background: window_style::is_softer(theme).then(|| surfaces::selected(theme)),
+            border_radius: theme.cosmic().corner_radii.radius_xl.into(),
+            outline_width: if focused { 2. } else { 0. },
+            outline_color: theme.cosmic().accent.base.into(),
+            ..Default::default()
+        }))
 }
 
 pub(super) fn nav_style(selected: bool, _accent: Color) -> cosmic::theme::Button {
@@ -825,14 +828,6 @@ impl Settings {
             Page::Bars => self.bars_page(),
             Page::DesktopDock | Page::DesktopPanel => self.desktop_dock_page(),
             Page::ActivityIsland => self.activity_island_page(),
-            // On a short viewport the sample window scrolls with the controls
-            // so the basic controls stay visible.
-            Page::DesktopAppearance if !self.appearance_pinned() => column::with_children(vec![
-                self.system_appearance_header(),
-                self.system_appearance_page(),
-            ])
-            .spacing(20)
-            .into(),
             Page::DesktopAppearance => self.system_appearance_page(),
             // Like System appearance: the header scrolls with the content
             // on a short viewport.
@@ -882,29 +877,13 @@ impl Settings {
         // What stays in view while its settings scroll.
         let pinned: Option<Element<'_, Message>> = if searching {
             None
-        } else if self.page == Page::DesktopAppearance && self.appearance_pinned() {
-            Some(
-                column::with_children(vec![
-                    container(self.system_appearance_header())
-                        .width(Length::Fill)
-                        .padding([14, 22, 12, 22])
-                        .into(),
-                    separator(),
-                ])
-                .into(),
-            )
         } else if self.page.pins_bars() {
-            let mut parts = Vec::new();
-            if self.page.bar().is_some() && !self.inline_bar_title() {
-                parts.push(self.desktop_dock_header());
-            }
-            parts.extend(self.bars_picture());
-            Some(
-                container(column::with_children(parts.into_iter().map(slot)).spacing(10))
+            self.bars_picture().map(|picture| {
+                container(picture)
                     .width(Length::Fill)
                     .padding([6, 20, 8, 20])
-                    .into(),
-            )
+                    .into()
+            })
         } else {
             None
         };
@@ -913,7 +892,7 @@ impl Settings {
         // header, as the title does on pages with Undo beside it, so only
         // reserve the full guard on pages without any.
         let strip = !searching && pinned.is_none();
-        let guard = if self.page.undo_on_top() && !self.canvas_visible() {
+        let guard = if !self.canvas_visible() {
             12
         } else if self.up_link().is_some() {
             6
@@ -1293,12 +1272,6 @@ impl Settings {
             })
             .collect();
         sidebar::navigation(content, entries)
-    }
-
-    /// The System appearance header stays pinned only while it leaves room
-    /// for the first controls below it.
-    pub(super) fn appearance_pinned(&self) -> bool {
-        false // Visual previews scroll with their controls at every window size.
     }
 
     /// Without glass, a widget card is a plain fill: how solid it is and

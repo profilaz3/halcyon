@@ -218,9 +218,9 @@ fn value_slider<'a>(
 }
 
 impl Settings {
-    // On short windows, share the Back row so the switch stays in view
-    // even when saving the shape brings up the Undo bar.
-    pub(super) fn inline_bar_title(&self) -> bool {
+    /// Whether the panel add-on says its state and action on one line, so the
+    /// switch stays in view on a short window.
+    pub(super) fn short_bar_page(&self) -> bool {
         self.page.bar().is_some() && (self.window.height < 600. || self.compact_bar_choices())
     }
 
@@ -228,23 +228,6 @@ impl Settings {
         // Two 298 px pickers, a 16 px gap and the group's 48 px padding.
         // With 800 px of height the full pickers fit one above the other.
         self.page.bar().is_some() && self.content_width() < 660. && self.window.height < 800.
-    }
-
-    pub(super) fn desktop_dock_header(&self) -> Element<'_, Message> {
-        let accent = self.settings_accent();
-        let editor = &self.desktop;
-        let title = match editor.selected {
-            PanelKind::Dock => "Dock",
-            PanelKind::Panel => "Panel",
-        };
-        let title = if self.inline_bar_title() {
-            #[cfg(test)]
-            drawn::note(title);
-            text::title3(title).size(18).into()
-        } else {
-            heading(title, "")
-        };
-        split(title, super::windows::store_pill(editor.store(), accent))
     }
 
     /// The dock and panel as they look together. It stays put while the
