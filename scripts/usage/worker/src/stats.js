@@ -43,9 +43,10 @@ const OURS = `(i.id IN (SELECT id FROM own) OR COALESCE(i.country = (SELECT valu
 export async function loadActivity(db, fromDay) {
   const {results} = await db.prepare(`SELECT i.rowid AS n, a.day AS day, a.version AS version,
       a.package_format AS format, a.update_channel AS channel, a.features AS features, a.details AS details,
-      i.first_seen_day AS first, i.first_version AS firstVersion, a.received_at AS received, i.country AS country
+      i.first_seen_day AS first, i.first_version AS firstVersion, a.received_at AS received, i.country AS country,
+      ${OURS} AS ours
     FROM activity a JOIN installations i ON i.id = a.id
-    WHERE a.day >= ? AND i.status = 'enabled' AND NOT ${OURS} ORDER BY a.day`).bind(fromDay).all();
+    WHERE a.day >= ? AND i.status = 'enabled' ORDER BY a.day`).bind(fromDay).all();
   return results;
 }
 
@@ -181,7 +182,8 @@ export async function maintain(db, now, {fetchImpl = fetch, since = DIRECT_SINCE
   // Nothing before the first direct release counts, even a pre-release build.
   const released = await db.prepare('SELECT published_day FROM releases WHERE version = ?').bind(since).first('published_day');
   const floor = Math.max(oldest, released ?? oldest);
-  const rows = (await loadActivity(db, floor)).filter(r => isDirect(r.version, since));
+  const retained = (await loadActivity(db, floor)).filter(r => isDirect(r.version, since));
+  const rows = retained.filter(r => !r.ours), ours = retained.filter(r => r.ours);
   // A different scope invalidates every frozen day: rebuild them all from
   // retained activity, and drop totals older than that.
   const rescoped = await getMeta(db, 'scope') !== since;
@@ -210,7 +212,7 @@ export async function maintain(db, now, {fetchImpl = fetch, since = DIRECT_SINCE
   // one that turned sharing off before ever reporting has no version and counts.
   const direct = statuses.filter(s => s.version === null || isDirect(s.version, since));
   const crashes = (await crashSummary(db, today - 27, today)).map(c => ({...c, last: isoDay(c.last)}));
-  const summary = {...buildSummary({rows, daily, releases, statuses: direct, now, since, feed}), crashes};
+  const summary = {...buildSummary({rows, ours, daily, releases, statuses: direct, now, since, feed}), crashes};
   await setMeta(db, 'summary', JSON.stringify(summary)).run();
   return summary;
 }
@@ -227,7 +229,26 @@ const COUNTRY_NAMES = (() => {
 })();
 const countryName = code => code === 'unknown' ? 'Unknown' : (COUNTRY_NAMES?.of(code) || code);
 
-export function buildSummary({rows, daily, releases, statuses, now, since = DIRECT_SINCE, feed = null}) {
+// Computers per day by country, to switch on and off (ADR 0047). A country is
+// named from three computers up: with fewer, its days would show what one person
+// did. The parts always add up to everyone.
+const NAMED_COUNTRIES = 8, NAMED_FROM = 3;
+function originsOf({rows, ours, days, today, all}) {
+  const size = Math.min(days.length, RETENTION_DAYS - 1), from = today - size;
+  const count = (list, day, fresh) => list.filter(r => r.day === day && (!fresh || r.first === day)).length;
+  const part = (key, name, list) => ({key, name,
+    active: Array.from({length: size}, (_, i) => count(list, from + i)), new: Array.from({length: size}, (_, i) => count(list, from + i, true)),
+    today: count(list, today)});
+  const seen = new Map();
+  for (const r of rows) if (r.country && r.day >= today - 27) seen.set(r.country, (seen.get(r.country) || new Set()).add(r.n));
+  const named = [...seen].filter(([, ids]) => ids.size >= NAMED_FROM).sort((a, b) => b[1].size - a[1].size || a[0].localeCompare(b[0]))
+    .slice(0, NAMED_COUNTRIES).map(([code]) => part(code, countryName(code), rows.filter(r => r.country === code)));
+  const left = (values, key) => values.slice(values.length - size).map((v, i) => Math.max(0, v - named.reduce((n, p) => n + p[key][i], 0)));
+  return [...named, {key: 'other', name: 'Other countries', active: left(all.active, 'active'), new: left(all.new, 'new'),
+    today: all.today - named.reduce((n, p) => n + p.today, 0)}, part('ours', 'Our own tests', ours)];
+}
+
+export function buildSummary({rows, ours = [], daily, releases, statuses, now, since = DIRECT_SINCE, feed = null}) {
   const today = dayOf(now), yesterday = today - 1, oldest = today - RETENTION_DAYS + 1;
   const activeDays = [...new Set(daily.filter(r => r.segment === 'all' && r.metric === 'active' && r.value > 0).map(r => r.day))];
   const historyStart = activeDays.length ? Math.min(...activeDays) : null;
@@ -436,6 +457,7 @@ export function buildSummary({rows, daily, releases, statuses, now, since = DIRE
     installer_downloads: source?.downloads?.snapshot ?? null,
     releases: releaseStats,
     by_segment: bySegment,
+    origins: originsOf({rows, ours, days, today, all: bySegment.all}),
     cohorts,
     retention_4w: retention4w,
     opt_out_share: retained ? (statusCount.opted_out || 0) / retained : null,

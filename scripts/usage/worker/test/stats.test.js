@@ -235,3 +235,20 @@ test('our own country is left out, while computers with no known country still c
   await env.DB.prepare(`INSERT INTO meta (key, value) VALUES ('own_country', 'HR')`).run();
   assert.deepEqual(await counts(), [2, 2]);
 });
+
+test('days are split by country, but a country with fewer than three computers is not named', async () => {
+  const env = {DB: createD1()}, first = new Date('2026-11-18T12:00:00Z'), next = new Date('2026-11-19T12:00:00Z');
+  const direct = (i, country) => report(i, {version: '0.6.1', installed_app_version: '0.6.1', country});
+  await env.DB.prepare(`INSERT INTO meta (key, value) VALUES ('own_country', 'HR')`).run();
+  const people = [[1, 'BR'], [2, 'BR'], [3, 'BR'], [4, 'EG'], [5, 'EG'], [6, null], [7, 'HR']];
+  for (const [i, country] of people) await post(env, direct(i, country), first);
+  for (const [i, country] of [people[0], people[3], people[6]]) await post(env, direct(i, country), next);
+  const s = await maintain(env.DB, next, {fetchImpl: releases});
+  assert.deepEqual(s.origins, [
+    {key: 'BR', name: 'Brazil', active: [3], new: [3], today: 1},
+    {key: 'other', name: 'Other countries', active: [3], new: [3], today: 1},
+    {key: 'ours', name: 'Our own tests', active: [1], new: [1], today: 1},
+  ]);
+  assert.equal(s.by_segment.all.active.at(-1), 6, 'ours are only in their own part');
+  assert.ok(!JSON.stringify(s.origins).includes('Egypt') && !JSON.stringify(s).includes('Croatia'));
+});
