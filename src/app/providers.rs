@@ -152,6 +152,7 @@ impl Cards {
             self.weather_error = snapshot.failed;
             self.weather = snapshot.data.as_ref().map(|d| d.weather.clone());
             self.weather_at = snapshot.data.as_ref().map(|d| d.updated_at.clone());
+            self.activity_dirty = true;
             if !snapshot.failed
                 && let Some(data) = snapshot.data
                 && let Some(write) = self.weather_cache.prepare(data)

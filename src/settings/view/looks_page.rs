@@ -84,7 +84,8 @@ impl Settings {
         let width = self.content_width();
         let mut room = self.window.height - AROUND;
         room -= TITLE;
-        let mut parts = Vec::new();
+        // Rare and answered once, so the page may scroll while it is there.
+        let mut parts: Vec<_> = self.crash_card().into_iter().collect();
         for note in self.looks_notes() {
             parts.push(note);
             room -= NOTE + GAP;

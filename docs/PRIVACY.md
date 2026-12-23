@@ -117,7 +117,8 @@ count are left out.
   suspended is not counted.
 - `problems`: how many times each of these happened:
   - `panic`: a Halcyon process hit an internal error (a Rust panic). Only the
-    fact is counted; no message, location or log is kept or sent.
+    fact is counted here; no message, location or log is kept or sent with it.
+    [Crash reports](#crash-reports) are separate, and you send each one yourself.
   - `render_timeout`: a wallpaper or picture took too long to prepare.
   - `update.<kind>`: **Check for updates** failed, and
     `islands.<kind>`: turning on Islands failed, where `<kind>` is one of
@@ -242,11 +243,13 @@ running hours in ranges with the median, and the distributions, COSMIC
 versions, graphics makers, display counts and largest resolutions from each
 installation's latest report. No installation token, hash or per-installation
 record is published. Counts are published exactly, without a minimum group
-size, so a group of one installation is visible as 1.
+size, so a group of one installation is visible as 1. Our own computers, and
+every computer in our own country, are left out.
 
-The [latest release](https://halcyon-reports.profilaz3.workers.dev/#c-latest)
-shows how many active installations first reported on that version or previously
-reported an older one. It uses the same daily reports. Separately, the collector
+The [latest release](https://halcyon-reports.profilaz3.workers.dev/#updates)
+shows how many active installations run that version. The JSON also separates
+those that first reported on it from those that previously reported an older one.
+It uses the same daily reports. Separately, the collector
 reads public GitHub download counters and publishing metadata to subtract known
 release checks. It sends no installation data to GitHub and never links a file
 request to an installation. Unclassified requests can include automated updates,
@@ -348,6 +351,30 @@ the selection already present when it resumes. The system clipboard
 remains usable. The magnifying dock stops requesting window thumbnails
 and shows numbered entries. Existing background tasks, timers, data
 connections and usage-reporting preferences continue as configured.
+
+## Crash reports
+
+When the widgets, Settings or Activity Island crash, Halcyon keeps a short record
+in `~/.local/state/halcyon/crashes.json`: its version, the part that stopped, the
+source file and line, and how often it happened. The crash message isn't kept
+there, because it can hold names or paths. The file holds the last eight crashes,
+and you can delete it at any time.
+
+Halcyon shows one notification for a new crash, and a card on Home and Help.
+Nothing is sent unless you press **Send report**. **What’s in it?** shows every value
+first:
+
+- the record above;
+- how Halcyon was installed (`deb`, `rpm`, `source` or `unknown`);
+- the distribution and its version, the COSMIC version and the makers of the
+  graphics cards, read the same way as `system` in the daily report.
+
+The report goes to the same collector as the daily report, at `/v1/crash`. It has no
+installation ID, so the collector can't tell who sent it or which reports came
+from the same computer. It doesn't depend on **Help improve Halcyon**. The
+collector only keeps totals for each day and deletes them after 90 days. The
+public statistics page lists where crashes happened and how often. **Don't send**
+means Halcyon won't ask about that crash again.
 
 ## Support reports
 

@@ -531,6 +531,17 @@ async fn post(
     }
     Ok(ack)
 }
+/// Sends one crash report, after someone saw it and asked for that. It carries
+/// no installation token and doesn't depend on **Help improve Halcyon**.
+pub async fn send_crash(report: &crate::crash::Report) -> Result<(), String> {
+    if !available() {
+        return Err("Only released versions send reports".into());
+    }
+    let mut url = endpoint(ENDPOINT).ok_or("No collector")?;
+    url.set_path("/v1/crash");
+    let client = client().map_err(|_| "No network client")?;
+    post(&client, url, report).await.map(|_| ())
+}
 async fn send(
     client: &reqwest::Client,
     url: reqwest::Url,

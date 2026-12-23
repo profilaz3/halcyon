@@ -8,13 +8,15 @@ export const MAX_INSTALLATIONS = 100000;
 export const RETENTION_DAYS = 90;
 export const MAX_BODY = 4096;
 
+export const FORMATS = ['deb', 'rpm', 'source', 'unknown'];
+
 export const validCountry = v => typeof v === 'string' && /^[A-Z]{2}$/.test(v);
 export const validVersion = v => typeof v === 'string' && v.length <= 48
   && /^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?$/.test(v);
 const validTime = t => Number.isSafeInteger(t) && t >= 0 && t <= 253402300799;
 
 export function validInstallation(format, channel, installed) {
-  if (!['deb', 'rpm', 'source', 'unknown'].includes(format)
+  if (!FORMATS.includes(format)
       || !['apt', 'dnf', 'manual', 'disabled', 'source', 'unknown'].includes(channel)
       || !(installed === null || validVersion(installed))) return false;
   if (format === 'source') return channel === 'source' && installed === null;
@@ -221,6 +223,7 @@ export async function applyRetention(db, now) {
   const cutoffIso = new Date(cutoff * 86400000).toISOString();
   await db.batch([
     db.prepare('DELETE FROM activity WHERE day < ?').bind(cutoff),
+    db.prepare('DELETE FROM crashes WHERE day < ?').bind(cutoff),
     db.prepare(`DELETE FROM installations WHERE status = 'opted_out'
       AND (status_received_at IS NULL OR status_received_at < ?)`).bind(cutoffIso),
     db.prepare(`DELETE FROM installations WHERE status = 'enabled' AND COALESCE(last_active_day, -1) < ?1

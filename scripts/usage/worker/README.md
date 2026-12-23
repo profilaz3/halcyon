@@ -7,7 +7,7 @@ The activity collector and the public statistics page, live at
 | --- | --- |
 | `POST /v1/report` | Accepts schema 1 to 8 reports (schema 6 adds the feature snapshot, schema 7 the use, problem, setup and system details, schema 8 the Devices widget and page). Same validation, ordering rules and acknowledgements as the former Apps Script collector. Always HTTP 200; `{"ok":false}` on rejection. |
 | `GET /v1/report` | Health: `{"service":"halcyon-activity","schema":8}`. |
-| `GET /api/summary.json` | Public aggregates, rebuilt hourly, cached for 5 minutes. |
+| `GET /api/summary.json` | Public aggregates, rebuilt hourly. Never served from a saved copy, so it always fits the page. |
 | `GET /` | The dashboard (`public/`), plain HTML, CSS and JS with a strict CSP. |
 
 Halcyon 0.6.1 and later report here. Halcyon 0.2.0 to 0.6.0 still report to
@@ -16,41 +16,38 @@ forwarded, and the dashboard counts 0.6.1 and later only (`DIRECT_SINCE` in
 `src/stats.js`). Changing that value rebuilds every frozen daily total from
 retained activity on the next hourly run.
 
-The **Activity journal** opens on the latest UTC day and shows the snapshot
-cutoff. Select a date or a chart point to see active, first-time and returning
-installations. The comparison line is the median of the seven preceding
-completed UTC days. The page refreshes while visible and keeps the last counts
-on screen if a refresh fails. It marks a snapshot overdue at two hours old.
+The page opens on the last complete UTC day, with a smaller count for today so far.
+That one is hidden until the first update after midnight UTC. Slide across the water, or press
+**Tab** and use the arrow keys, **Home** and **End**, to see any of the last 89
+days. **Escape** goes back to the latest. The buttons beside the number show
+each country's count for that day and switch it off or on, for the daily numbers
+only (ADR 0047). **Our own tests** starts switched off. Every heading is written from the
+numbers by `public/story.js`, so it changes with them. **Every number** at the
+bottom has a table for everything the summary publishes for all install methods.
+The page refreshes while it's visible, keeps the last counts if a refresh fails and
+says when a summary is two hours old.
 
-Use **Tab** to enter a chart, then the arrow keys to explore its values.
-**Home** and **End** jump to the first and last values. **Escape** closes the
-tooltip. Each chart also has a labeled table view.
+- **People who stay** adds the weekly groups together. Week 4 counts only the
+  groups that are old enough to have one.
+- **Which version people ran** names the four newest versions seen in the last 30
+  days. A lighter shade is an older version, or a newer one in dark mode.
 
-**Release replay** lines up the two latest releases by days since launch.
-The date range controls how many days after launch to explore. Each line counts
-installations on that exact release out of those reporting a known version for
-the selected install method that day. Only completed dates available for both
-releases can be compared. The separate time-to-half milestone includes
-installations running newer versions and covers all install methods.
+`public/outfit.woff2` is a Latin subset of `assets/fonts/clock/outfit`, made with
+`pyftsubset`. The page loads nothing from other sites.
 
 ## How to read the latest release
 
-The [release card](https://halcyon-reports.profilaz3.workers.dev/#c-latest)
+The [updates section](https://halcyon-reports.profilaz3.workers.dev/#updates)
 uses two independent sources. There is no way to match a download to an
 installation or determine how many individual people downloaded a file.
 
-- **New installations** counts first activity reports in the selected period
-  across all versions. A reinstall or enabling sharing later can produce a
-  first report. The journal also breaks this out by day, including today.
-- **Release adoption** uses the latest report per active installation in the
-  selected 7, 30 or 90 days, grouped by its latest install method. The numerator
-  requires the exact stable version and excludes reports received before
-  publication. An earlier, lower version is evidence of an upgrade. A first
-  report on this version counts as first seen here. Other histories stay
-  separate. The JSON field is `by_segment[method].windows[days].adoption`.
-  The older `latest_share` field keeps its seven-day, version-or-newer semantics.
+- **Computers that run it** uses the latest report per active installation in the
+  last 7 days. It requires the exact stable version and excludes reports received
+  before publication. The JSON field `by_segment[method].windows[days].adoption`
+  also has 30 and 90 days, and tells upgrades from first reports. The older
+  `latest_share` field keeps its seven-day, version-or-newer semantics.
 - **GitHub downloads** counts the latest release's main DEB and Fedora RPMs
-  since publication. The usage filters do not apply to these counters. APT
+  since publication, without our own release checks. APT
   serves packages separately. DNF can fetch the RPMs from GitHub. The
   `installer_downloads` field is null when counters are unavailable.
 
@@ -93,6 +90,7 @@ An unavailable proof, gap in run history or counter lag sets
 - `installations`: one row per SHA-256 hashed token: reporting choice, first-use facts, latest activity.
 - `activity`: at most one row per installation and UTC day (version, package format, update channel, feature snapshot and schema 7 details as canonical JSON).
 - `daily`: anonymous totals per completed day, install method, metric and version, plus per-feature totals. Kept indefinitely.
+- `own`: our own computers, left out of every count (`0005_own.sql`, ADR 0046). `own_country` in `meta` leaves out our own country.
 - `releases`, `meta`: GitHub release dates, public verification receipts, the rollup watermark and the published summary.
 
 Retention matches [PRIVACY.md](../../../docs/PRIVACY.md): activity older than 90
@@ -121,6 +119,28 @@ npx wrangler@4.158.0 deploy
 
 Wrangler reads `CLOUDFLARE_API_KEY` and `CLOUDFLARE_EMAIL` (or an API token)
 from the environment. Never log request bodies; Workers observability stays off.
+The maintainer's computer keeps the API token in its login keyring, as
+`service=cloudflare`, `project=halcyon-reports`. Pass it to Wrangler as
+`CLOUDFLARE_API_TOKEN` for that one command.
+
+When the page needs a new field, deploy the Worker first. Deploy the page after
+the next hourly run, at minute 17, has added the field to the summary.
+
+## Leave out one of our computers
+
+Computers in our own country are left out already. For one elsewhere, print its
+ID on that computer:
+
+```sh
+jq -rj .installation ~/.local/state/halcyon/usage.json | sha256sum | cut -c1-64
+```
+
+Then add it here. The next hourly run corrects the last 90 days:
+
+```sh
+npx wrangler@4.158.0 d1 execute halcyon-reports --remote \
+  --command "INSERT INTO own (id, note) VALUES ('<id>', 'work laptop')"
+```
 
 ## Importing the former Google Sheet
 

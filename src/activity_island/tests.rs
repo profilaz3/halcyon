@@ -17,7 +17,7 @@ pub(super) fn app() -> Applet {
     };
     app
 }
-fn click(ui: &mut crate::native_test::Native, app: &Applet, id: &str) -> Vec<Message> {
+pub(super) fn click(ui: &mut crate::native_test::Native, app: &Applet, id: &str) -> Vec<Message> {
     use cosmic::iced::{Event, mouse};
     let at = ui.bounds(app.capsule(true), id).center();
     let _ = ui.event(
@@ -2058,7 +2058,7 @@ pub(super) fn save_scene(
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     image::save_buffer(path, &scene, sw as u32, sh as u32, image::ColorType::Rgba8).unwrap();
 }
-fn note(id: u32, app: &str, icon: &str, title: &str, body: &str) -> notifications::Note {
+pub(super) fn note(id: u32, app: &str, icon: &str, title: &str, body: &str) -> notifications::Note {
     notifications::Note {
         id,
         app: app.into(),
@@ -3169,7 +3169,7 @@ fn activity_settings_opens_the_island_page() {
         ("idle", "activity-preferences", |app, _| {
             app.kind = Kind::Idle
         }),
-        ("shelf glyph", "activity-preferences", |app, dir| {
+        ("standard bar with a shelf", "activity-preferences", |app, dir| {
             app.supported = true;
             app.panel_frame = host::Frame {
                 height: 32.,
@@ -3194,10 +3194,6 @@ fn activity_settings_opens_the_island_page() {
         let frame = app.frame();
         let mut ui =
             crate::native_test::Native::new(Size::new(frame.popup_width(), app.popup_height()));
-        if *name == "shelf glyph" {
-            let b = ui.bounds(app.capsule(true), id);
-            assert_eq!(b.width, 44., "{name}: the glyph, not the label");
-        }
         assert!(
             matches!(
                 click(&mut ui, &app, id).as_slice(),
@@ -3660,6 +3656,7 @@ fn recent_keeps_twenty_in_memory_and_opens_what_it_can() {
         app.frame().popup_height(),
     ));
     app.popup = Some(window::Id::unique());
+    app.snapshot.preferences.shelf = false;
     app.motion.retarget(1., false, Instant::now());
     let shown = ui.bounds(app.capsule(true), "activity-recent-show");
     assert!(shown.width > 0.);
@@ -4940,7 +4937,7 @@ fn system_card(app: &mut Applet, source: system::Source, title: &str, detail: &s
     app.snapshot.system = vec![a];
     app.kind = Kind::System(source);
 }
-fn meeting(app: &mut Applet, starts_in_ms: i64, join: Option<&str>, color: Option<[u8; 3]>) {
+pub(super) fn meeting(app: &mut Applet, starts_in_ms: i64, join: Option<&str>, color: Option<[u8; 3]>) {
     app.snapshot.calendar = Some(bridge::Calendar {
         key: "meeting".into(),
         title: "Design review".into(),
@@ -4971,6 +4968,31 @@ fn island_styles_render_for_review() {
         ("idle-collapsed", 0., &[], |app| app.kind = Kind::Idle),
         ("idle", 1., &["activity-dnd", "activity-timer", "activity-preferences"], |app| {
             app.kind = Kind::Idle
+        }),
+        ("idle-dnd", 1., &["activity-dnd"], |app| {
+            app.kind = Kind::Idle;
+            app.snapshot.dnd = true;
+        }),
+        ("idle-full", 1., &["activity-recent-show", "activity-dnd"], |app| {
+            quick_actions::tests::full(app);
+            app.snapshot.preferences.shelf = false;
+        }),
+        ("idle-free", 1., &["activity-timer", "activity-dnd"], |app| {
+            app.snapshot.preferences.shelf = true;
+            quick_actions::tests::free(app);
+            app.snapshot.weather = Some("4° Overcast".into());
+        }),
+        ("idle-event", 1., &["activity-next-event", "activity-timer", "activity-dnd"], |app| {
+            app.snapshot.preferences.shelf = true;
+            quick_actions::tests::day(app);
+        }),
+        ("idle-event-dnd", 1., &["activity-next-event", "activity-dnd"], |app| {
+            quick_actions::tests::day(app);
+            app.snapshot.dnd = true;
+        }),
+        ("idle-event-full", 1., &["activity-next-event", "activity-dnd"], |app| {
+            quick_actions::tests::full(app);
+            quick_actions::tests::day(app);
         }),
         ("music-collapsed", 0., &[], |app| {
             timed(app, 72_000);
@@ -5141,7 +5163,8 @@ fn island_styles_render_for_review() {
                 setup(&mut app);
                 app.popup = Some(window::Id::unique());
                 app.held = true;
-                app.popup_extra = app.live_extra();
+                app.open_slot = Some(app.slot_width());
+                app.popup_extra = app.content_extra();
                 app.motion.retarget(*p, false, Instant::now());
                 let frame = app.frame();
                 let (w, h) = (frame.popup_width(), app.popup_height());
@@ -6105,8 +6128,10 @@ fn island_popup_follows_its_logical_display_and_preserves_control_positions() {
                 let Some(rect) = ui.try_bounds(a.capsule(true), key) else {
                     continue;
                 };
+                // Settings is a title line button, as small as Collapse.
+                let least = if key == "activity-preferences" { 28. } else { 32. };
                 assert!(
-                    rect.width >= 32. && rect.x + rect.width <= a.popup_width(),
+                    rect.width >= least && rect.x + rect.width <= a.popup_width(),
                     "{w} {attached} {key} {rect:?}"
                 );
             }
@@ -6219,20 +6244,15 @@ fn a_click_expands_the_peek_without_moving_controls_and_opens_focus() {
         assert_eq!(island.surface_height(), peek);
         let mut ui = crate::native_test::Native::new(Size::new(island.popup_width(), peek));
         let first = ui.bounds(island.capsule(true), "activity-timer");
-        assert!(
-            ui.try_bounds(island.capsule(true), "activity-also-focus")
-                .is_none()
-        );
         let _ = island.update(Message::Hold);
         let _ = island.update(Message::PopupGone(island.promote_popup.unwrap()));
         let expanded = island.popup_height();
-        assert_eq!(expanded, peek + overview::ROW);
+        assert_eq!(expanded, peek, "Focus has a button, so no row either");
         let mut ui = crate::native_test::Native::new(Size::new(island.popup_width(), expanded));
         assert_eq!(first, ui.bounds(island.capsule(true), "activity-timer"));
-        let row = ui.bounds(island.capsule(true), "activity-also-focus");
-        assert!(row.y >= first.y + first.height && row.y + row.height <= expanded);
+        assert!(ui.try_bounds(island.capsule(true), "activity-also-focus").is_none());
         let popup = island.popup;
-        for message in click(&mut ui, &island, "activity-also-focus") {
+        for message in click(&mut ui, &island, "activity-focus") {
             let _ = island.update(message);
         }
         assert_eq!(island.kind, Kind::Focus);

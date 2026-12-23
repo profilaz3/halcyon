@@ -468,6 +468,92 @@ fn product_help_report_and_history_are_read_only_and_keep_private_data_out() {
     assert_eq!(std::fs::read(Config::path().unwrap()).unwrap(), config);
 }
 #[test]
+fn a_crash_is_offered_on_home_and_help_and_sent_only_when_asked() {
+    use support::{CrashStage, Message as Edit};
+    let name = "a_crash_is_offered_on_home_and_help_and_sent_only_when_asked";
+    if desktop_test_child(
+        name,
+        DesktopEnv {
+            app_config: true,
+            fixture: true,
+            ..Default::default()
+        },
+    ) {
+        return;
+    }
+    let root = isolated_root();
+    let mut app = open_isolated_editor(&root);
+    let offer = |app: &mut Settings, part| {
+        let report = crate::crash::Report::sample(part);
+        send_settings(app, Message::Support(Edit::Crash(Some(Box::new(report)))));
+    };
+    for size in [Size::new(640., 480.), Size::new(1280., 900.)] {
+        send_settings(&mut app, Message::Resized(size));
+        let mut native = crate::native_test::Native::new(size);
+        send_settings(&mut app, Message::Page(Page::Home));
+        assert!(native.try_bounds(app.settings_view(), "crash-card").is_none());
+        for (page, part) in [
+            ("home", crate::crash::Part::Widgets),
+            ("help", crate::crash::Part::Settings),
+        ] {
+            if page == "help" {
+                send_settings(&mut app, Message::Page(Page::General));
+                send_settings(&mut app, Message::AppSettingsPage(AppSettingsPage::Help));
+            }
+            offer(&mut app, part);
+            for id in ["crash-send", "crash-details", "crash-dismiss"] {
+                let action = native.bounds(app.settings_view(), id);
+                assert!(
+                    action.x >= 0.
+                        && action.x + action.width <= size.width
+                        && action.y + action.height <= size.height,
+                    "{page} {id} at {size:?}: {action:?}"
+                );
+            }
+            native.text_bounds(app.settings_view(), part.stopped());
+            native_click(&mut app, &mut native, "crash-details");
+            // "Settings" is also a page in the sidebar, so look inside the card.
+            let card = native.bounds(app.settings_view(), "crash-card");
+            for (name, value) in crate::crash::Report::sample(part).lines() {
+                assert!(
+                    native
+                        .text_all(app.settings_view(), &value)
+                        .iter()
+                        .any(|found| card.contains(found.position())),
+                    "{page} doesn't show {name}: {value}"
+                );
+            }
+            native.capture(
+                app.settings_view(),
+                &cosmic::Theme::dark(),
+                &format!("crash-{page}-{}", size.width),
+            );
+            assert_eq!(app.support.crash.stage, CrashStage::Offered, "reading isn't sending");
+
+            // Test builds never reach the collector, so this is a failed send.
+            native_click(&mut app, &mut native, "crash-send");
+            assert_eq!(app.support.crash.stage, CrashStage::Failed);
+            native.text_bounds(
+                app.settings_view(),
+                "Couldn’t send the report. Check your connection and try again.",
+            );
+            // A later check must not replace the report being sent.
+            app.support.crash.stage = CrashStage::Sending;
+            send_settings(&mut app, Message::Support(Edit::Crash(None)));
+            assert!(app.support.crash.report.is_some());
+            send_settings(&mut app, Message::Support(Edit::CrashSent(Ok(()))));
+            native.text_bounds(app.settings_view(), "Report sent");
+            native_click(&mut app, &mut native, "crash-dismiss");
+            assert!(native.try_bounds(app.settings_view(), "crash-card").is_none());
+
+            offer(&mut app, part);
+            native_click(&mut app, &mut native, "crash-dismiss");
+            assert!(app.support.crash.report.is_none());
+        }
+    }
+}
+
+#[test]
 fn product_help_tabs_and_primary_actions_fit_compact_and_wide_windows() {
     let name = "product_help_tabs_and_primary_actions_fit_compact_and_wide_windows";
     if desktop_test_child(

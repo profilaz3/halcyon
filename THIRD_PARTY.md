@@ -81,6 +81,8 @@ Clock › Font). Each is the variable font from the
 `cc39c4c2c304bc368c9b7c311ea2bcc6013299fe`, unmodified apart from the file
 name, and is licensed under the SIL Open Font License, Version 1.1. None
 declares a Reserved Font Name. Each folder keeps the font's own `OFL.txt`.
+The public statistics page uses a Latin subset of Outfit,
+`scripts/usage/worker/public/outfit.woff2`, with the license beside it.
 
 | Typeface | File | Copyright |
 |---|---|---|

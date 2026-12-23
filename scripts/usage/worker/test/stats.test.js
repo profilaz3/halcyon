@@ -110,7 +110,7 @@ test('end to end: hourly maintenance publishes exact aggregates only', async () 
 
   const response = await worker.fetch(new Request('https://reports.test/api/summary.json'), env);
   assert.equal(response.status, 200);
-  assert.match(response.headers.get('Cache-Control'), /max-age=300/);
+  assert.equal(response.headers.get('Cache-Control'), 'no-cache', 'an old copy may not fit a newer page');
   assert.equal((await response.json()).generated_at, summary.generated_at);
 
   // Completed days are frozen: a later opt-out does not rewrite yesterday.
@@ -209,4 +209,46 @@ test('missing history and a missing release are distinct from confirmed upgrades
   assert.equal(summary([]).adoption, null);
   assert.deepEqual(summary([{version: '0.9.0', published_day: day - 1}]).adoption,
     {current: 1, upgraded: 0, first_seen: 0, other: 1});
+});
+
+test('our own computers are left out, also of days already counted, and can come back', async () => {
+  const env = {DB: createD1()}, first = new Date('2026-11-18T12:00:00Z'), next = new Date('2026-11-19T12:00:00Z');
+  const direct = i => report(i, {version: '0.6.1', installed_app_version: '0.6.1'});
+  for (const i of [1, 2]) for (const day of [first, next]) await post(env, direct(i), day);
+  const {results} = await env.DB.prepare('SELECT id FROM installations ORDER BY id').all();
+  const counts = s => [s.by_segment.all.active.at(-1), s.by_segment.all.today, s.by_segment.all.installs_28d, s.sharing.on];
+  assert.deepEqual(counts(await maintain(env.DB, next, {fetchImpl: releases})), [2, 2, 2, 2]);
+  await env.DB.prepare(`INSERT INTO own (id, note) VALUES (?, 'ours')`).bind(results[0].id).run();
+  assert.deepEqual(counts(await maintain(env.DB, next, {fetchImpl: releases})), [1, 1, 1, 1]);
+  await post(env, direct(1), new Date('2026-11-19T13:00:00Z'));
+  assert.deepEqual(counts(await maintain(env.DB, next, {fetchImpl: releases})), [1, 1, 1, 1], 'later runs keep it out');
+  await env.DB.prepare('DELETE FROM own').run();
+  assert.deepEqual(counts(await maintain(env.DB, next, {fetchImpl: releases})), [2, 2, 2, 2]);
+});
+
+test('our own country is left out, while computers with no known country still count', async () => {
+  const env = {DB: createD1()}, now = new Date('2026-11-19T12:00:00Z');
+  const direct = (i, country) => report(i, {version: '0.6.1', installed_app_version: '0.6.1', country});
+  for (const [i, country] of [[1, 'HR'], [2, 'HR'], [3, 'DE'], [4, null]]) await post(env, direct(i, country), now);
+  const counts = async () => { const s = await maintain(env.DB, now, {fetchImpl: releases}); return [s.by_segment.all.today, s.sharing.on]; };
+  assert.deepEqual(await counts(), [4, 4]);
+  await env.DB.prepare(`INSERT INTO meta (key, value) VALUES ('own_country', 'HR')`).run();
+  assert.deepEqual(await counts(), [2, 2]);
+});
+
+test('days are split by country, but a country with fewer than three computers is not named', async () => {
+  const env = {DB: createD1()}, first = new Date('2026-11-18T12:00:00Z'), next = new Date('2026-11-19T12:00:00Z');
+  const direct = (i, country) => report(i, {version: '0.6.1', installed_app_version: '0.6.1', country});
+  await env.DB.prepare(`INSERT INTO meta (key, value) VALUES ('own_country', 'HR')`).run();
+  const people = [[1, 'BR'], [2, 'BR'], [3, 'BR'], [4, 'EG'], [5, 'EG'], [6, null], [7, 'HR']];
+  for (const [i, country] of people) await post(env, direct(i, country), first);
+  for (const [i, country] of [people[0], people[3], people[6]]) await post(env, direct(i, country), next);
+  const s = await maintain(env.DB, next, {fetchImpl: releases});
+  assert.deepEqual(s.origins, [
+    {key: 'BR', name: 'Brazil', active: [3], new: [3], today: 1},
+    {key: 'other', name: 'Other countries', active: [3], new: [3], today: 1},
+    {key: 'ours', name: 'Our own tests', active: [1], new: [1], today: 1},
+  ]);
+  assert.equal(s.by_segment.all.active.at(-1), 6, 'ours are only in their own part');
+  assert.ok(!JSON.stringify(s.origins).includes('Egypt') && !JSON.stringify(s).includes('Croatia'));
 });

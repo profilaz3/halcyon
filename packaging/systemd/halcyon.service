@@ -11,7 +11,11 @@ Restart=on-failure
 # Record a successful handoff and still start the new program.
 SuccessExitStatus=75
 RestartForceExitStatus=75
-RestartSec=5
+# Back within a second or so. A program that keeps failing waits longer each
+# time, up to ten seconds.
+RestartSec=1
+RestartSteps=4
+RestartMaxDelaySec=10
 
 [Install]
 WantedBy=graphical-session.target

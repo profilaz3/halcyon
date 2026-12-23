@@ -16,6 +16,7 @@ mod palette;
 pub(crate) mod playground;
 pub(crate) mod popups;
 pub mod preferences;
+mod quick_actions;
 // Clipboard history uses the same conservative session and fullscreen privacy gate.
 pub(crate) mod quiet;
 #[cfg(test)]
@@ -1678,7 +1679,7 @@ impl Applet {
             Message::Select(kind) => {
                 if !self.live()
                     || !(self.eligible_kinds().contains(&kind)
-                        || (kind == Kind::Focus && self.secondary_kinds().contains(&kind)))
+                        || self.quick_action_for(kind))
                 {
                     return Task::none();
                 }
@@ -1974,6 +1975,8 @@ impl Applet {
             Kind::Calendar
                 if self.snapshot.calendar.as_ref().is_some_and(|c| c.ends_at_ms > self.now_ms) => 60,
             _ if secondary.contains(&Kind::Calendar) => 60,
+            // The day, how soon its next event is and whether there still is one.
+            Kind::Idle if self.popup.is_some() => 60,
             _ => return None,
         };
         Some(Duration::from_secs(seconds))
@@ -2464,21 +2467,6 @@ impl Applet {
         let mut content = match self.kind {
             Kind::Idle => Content {
                 title: "Activities".into(),
-                meta: {
-                    let waiting: Vec<Kind> = self
-                        .eligible_kinds()
-                        .into_iter()
-                        .filter(|kind| *kind != Kind::Idle)
-                        .collect();
-                    match waiting.as_slice() {
-                        [] if self.popup.is_some() && !self.held => "Click to keep open".into(),
-                        [] => "No activities right now".into(),
-                        [one] => format!("{} is waiting", one.label()),
-                        [first, rest @ ..] => {
-                            format!("{} and {} more waiting", first.label(), rest.len())
-                        }
-                    }
-                },
                 ..Default::default()
             },
             Kind::System(source) => self.system_content(source),
@@ -2715,88 +2703,6 @@ impl Applet {
         .on_press_maybe(press)
         .into()
     }
-    /// Recent notifications, with how many.
-    fn recent_button<'a>(&self, palette: Palette, tint: Color, reveal: f32) -> Element<'a, Message> {
-        self.tip(
-            palette,
-            widget::button::custom(
-                widget::row([
-                    widget::icon::from_name("document-open-recent-symbolic")
-                        .symbolic(true)
-                        .size(16)
-                        .into(),
-                    self.text(self.recent.len().to_string(), 12., alpha(palette.ink, reveal)),
-                ])
-                .spacing(6)
-                .align_y(cosmic::iced::Alignment::Center),
-            )
-            .id("activity-recent-show".into())
-            .name("Recent notifications")
-            .height(36)
-            .padding([0, 12])
-            .class(capsule_button(palette, tint, reveal, Role::Quiet))
-            .on_press(Message::ShowRecent),
-            "Recent notifications",
-            widget::tooltip::Position::Top,
-        )
-    }
-    /// Label the common actions first. In a crowded card each still has
-    /// a name for assistive technology and a tooltip.
-    #[allow(clippy::too_many_arguments)]
-    fn shortcut<'a>(
-        &self,
-        palette: Palette,
-        tint: Color,
-        reveal: f32,
-        id: &'static str,
-        icon: &'static str,
-        name: &'static str,
-        label: bool,
-        active: bool,
-        press: Message,
-    ) -> Element<'a, Message> {
-        let ink = if active {
-            palette.on_accent(tint)
-        } else {
-            palette.ink
-        };
-        let glyph = match icon {
-            "alarm-symbolic" => palette.accent(Kind::Timer),
-            MOON if !active => palette.accent(Kind::Focus),
-            _ => ink,
-        };
-        let mut content = widget::row([shelf::tinted(icon, 16, alpha(glyph, reveal))])
-            .spacing(7)
-            .align_y(cosmic::iced::Alignment::Center);
-        if label {
-            content = content.push(self.text(name, 13., alpha(ink, reveal)));
-        }
-        self.tip(
-            palette,
-            widget::button::custom(
-                widget::container(content)
-                    .height(Length::Fill)
-                    .align_y(cosmic::iced::Alignment::Center),
-            )
-            .id(id.into())
-            .name(name)
-            .height(36)
-            .padding(if label { [0, 12] } else { [0, 14] })
-            .class(capsule_button(
-                palette,
-                tint,
-                reveal,
-                if active { Role::Primary } else { Role::Quiet },
-            ))
-            .on_press(press),
-            if active {
-                "Turn off Do Not Disturb"
-            } else {
-                name
-            },
-            widget::tooltip::Position::Top,
-        )
-    }
     /// The track's artwork as a disc, or the music glyph on a disc of its
     /// colour. It brings the player forward.
     fn artwork<'a>(
@@ -2921,61 +2827,6 @@ impl Applet {
             );
         }
         match self.kind {
-            Kind::Idle => {
-                let recent = self.notes_shown() && self.has_recent();
-                let shelf = self.shelf_enabled();
-                let devices = self.devices_button(palette, tint, reveal);
-                let space = self.card_width()
-                    - 32.
-                    - if shelf {
-                        48. + self.shelf_trailing_width()
-                    } else {
-                        0.
-                    }
-                    - if recent { 70. } else { 0. }
-                    - if devices.is_some() { 58. } else { 0. };
-                row = row.spacing(7).push(self.shortcut(
-                    palette,
-                    tint,
-                    reveal,
-                    "activity-timer",
-                    "alarm-symbolic",
-                    "Timer",
-                    space >= 186.,
-                    false,
-                    Message::Live(live::Msg::TimerPicker),
-                ));
-                if shelf {
-                    row = row.push(self.shelf_button(palette, tint, reveal, space >= 230.));
-                }
-                if recent {
-                    row = row.push(self.recent_button(palette, tint, reveal));
-                }
-                row = row.push_maybe(devices).push(self.shortcut(
-                    palette,
-                    tint,
-                    reveal,
-                    "activity-dnd",
-                    MOON,
-                    "Do Not Disturb",
-                    space >= 338.,
-                    self.snapshot.dnd,
-                    Message::Dnd(!self.snapshot.dnd),
-                ));
-                return row
-                    .push(self.shortcut(
-                        palette,
-                        tint,
-                        reveal,
-                        "activity-preferences",
-                        "preferences-system-symbolic",
-                        "Settings",
-                        (292. ..338.).contains(&space) || space >= 400.,
-                        false,
-                        Message::Settings(SETTINGS_PAGE),
-                    ))
-                    .into();
-            }
             Kind::System(system::Source::Bluetooth) | Kind::Devices if !self.devices.card => {
                 let settings = self.kind != Kind::Devices
                     || self
@@ -2996,8 +2847,9 @@ impl Applet {
                     Some(Message::Control(Command::OpenMessages)),
                 );
             }
-            // The open device list is the live view, with its own buttons.
-            Kind::Devices => {}
+            // The open device list is the live view, with its own buttons,
+            // and nothing in front is the row of quick actions.
+            Kind::Devices | Kind::Idle => {}
             Kind::System(source) => {
                 return self.label_button(
                     palette,
@@ -3368,6 +3220,7 @@ impl Applet {
             ),
             art,
             tight,
+            quick: popup && self.quick_actions_shown(),
         };
         CardLayout { outline, listing, shelf, panel, note, position }
     }
@@ -3457,20 +3310,9 @@ impl Applet {
             title = heading;
             cue.clear();
         }
-        if popup
-            && live
-            && self.kind == Kind::Idle
-            && p >= 0.5
-            && !panel
-            && !self.chooser
-            && !listing
-            && self.cleared.is_none()
-            && !shelf
-        {
-            title = "Quick actions".into();
-            if self.shelf_enabled() && self.eligible_kinds().is_empty() {
-                meta = "Drag files or folders here to add them to Shelf".into();
-            }
+        let quick = outline.quick;
+        if quick && p >= 0.5 {
+            title = self.quick_title();
         }
         if shelf_pill {
             title = "Shelf".into();
@@ -3485,7 +3327,7 @@ impl Applet {
         // are listed.
         let clear =
             heading && self.menu.is_none() && !self.notes.is_empty() && self.clear_on_title();
-        let tools = HEADER_BUTTON_ROOM * if clear { 2. } else { 1. };
+        let tools = HEADER_BUTTON_ROOM * if clear || quick { 2. } else { 1. };
         if heading {
             title = match (&self.menu, self.notes.len()) {
                 (Some(target), _) => target.app.clone(),
@@ -3578,7 +3420,8 @@ impl Applet {
         } else {
             cue.chars().count() as f32 * 7. + 12.
         };
-        let dnd = live && self.snapshot.dnd;
+        // The lit tile already says so.
+        let dnd = live && self.snapshot.dnd && !(quick && p >= 0.5);
         let room = slot
             - if shelf_count.is_some() { self.shelf_trailing_width() } else { 0. }
             - 24.
@@ -3720,7 +3563,7 @@ impl Applet {
         if dnd {
             identity = identity.push(self.tip(
                 palette,
-                widget::container(widget::icon::from_name(MOON).symbolic(true).size(14))
+                widget::container(shelf::tinted(MOON, 14, palette.ink))
                     .id(cosmic::widget::Id::new("activity-dnd-on")),
                 "Do Not Disturb is on",
                 widget::tooltip::Position::Bottom,
@@ -3844,7 +3687,16 @@ impl Applet {
         } else {
             widget::Space::new().width(28).into()
         };
-        let mut buttons = widget::row([home]).spacing(2);
+        let mut buttons = widget::row([]).spacing(2);
+        if quick {
+            buttons = buttons.push(round(
+                "preferences-system-symbolic",
+                "activity-preferences",
+                Message::Settings(SETTINGS_PAGE),
+                "Settings",
+            ));
+        }
+        buttons = buttons.push(home);
         if clear {
             buttons = buttons.push(round(
                 "window-close-symbolic", "activity-note-clear", Message::NotesClear, "Clear all",
@@ -4024,6 +3876,9 @@ impl Applet {
                     self.live_view(palette, accent, reveal)
                 } else if shelf {
                     self.shelf_view(palette, reveal)
+                } else if quick {
+                    let margins = if attached { 24. } else { 28. };
+                    self.quick_actions(palette, reveal, width - margins)
                 } else {
                     self.actions(
                         palette,

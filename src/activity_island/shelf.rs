@@ -1344,41 +1344,6 @@ impl Applet {
             }
         }
     }
-    /// The Idle card's way to the shelf, with how many it holds.
-    pub(super) fn shelf_button<'a>(
-        &self,
-        palette: Palette,
-        tint: Color,
-        reveal: f32,
-        label: bool,
-    ) -> Element<'a, Message> {
-        let count = self.shelf.items.len();
-        let mut content = widget::row([tinted(ICON, 16, alpha(self.shelf_accent(palette), reveal))])
-        .spacing(6)
-        .align_y(cosmic::iced::Alignment::Center);
-        if label {
-            content = content.push(self.text("Shelf", 13., alpha(palette.ink, reveal)));
-        }
-        if count > 0 {
-            content = content.push(self.text(count.to_string(), 12., alpha(palette.ink, reveal)));
-        }
-        self.tip(
-            palette,
-            widget::button::custom(
-                widget::container(content)
-                    .height(Length::Fill)
-                    .align_y(cosmic::iced::Alignment::Center),
-            )
-            .id("activity-shelf".into())
-            .name("Shelf")
-            .height(36)
-            .padding([0, 12])
-            .class(capsule_button(palette, tint, reveal, Role::Quiet))
-            .on_press(Message::Shelf(Msg::Show)),
-            "Shelf",
-            widget::tooltip::Position::Top,
-        )
-    }
     /// The count beside the resting Shelf title.
     pub(super) fn shelf_trailing<'a>(&self, palette: Palette) -> Option<Element<'a, Message>> {
         self.shelf_ready().then(|| {

@@ -44,6 +44,8 @@ mod privacy;
 mod project_apps;
 #[cfg(test)]
 mod privacy_tests;
+#[cfg(test)]
+mod wander_tests;
 mod profiles;
 mod rain;
 mod assisted;

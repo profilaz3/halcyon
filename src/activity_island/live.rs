@@ -521,6 +521,7 @@ impl Applet {
         }
         match self.kind {
             Kind::Devices => self.devices_glyph(accent),
+            Kind::Focus => Some(quick_actions::focus_glyph(16, accent)),
             Kind::Timer if self.timer_live() => {
                 let t = self.timer()?;
                 Some(
