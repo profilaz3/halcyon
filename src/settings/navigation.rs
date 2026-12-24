@@ -366,6 +366,21 @@ pub(super) const LOOKS: SearchHit = hit(
     false,
 )
 .names_page();
+pub(super) const WIDGETS: SearchHit = hit(
+    Page::Widgets,
+    "Widgets",
+    "widgets show hide turn on off add remove delete cards my widgets all more list find library gallery enabled active placed selected look display monitor screen second external output",
+    false,
+)
+.names_page()
+.at("widget-library");
+pub(super) const DOCK: SearchHit = hit(
+    Page::DesktopDock,
+    "Dock",
+    "dock applets position size autohide blend gradient shape compact full width floating",
+    false,
+)
+.names_page();
 pub(super) const STARTUP: SearchHit = hit(
     Page::General,
     "Start when you sign in",
@@ -978,14 +993,7 @@ const SEARCH: &[SearchHit] = &[
         false,
     )
     .at("music-spectrum"),
-    hit(
-        Page::Widgets,
-        "Widgets",
-        "widgets show hide turn on off add remove delete cards my widgets all more list find library gallery enabled active placed selected look display monitor screen second external output",
-        false,
-    )
-    .names_page()
-    .at("widget-library"),
+    WIDGETS,
     hit(
         Page::Notes,
         "Notes",
@@ -1199,13 +1207,7 @@ const SEARCH: &[SearchHit] = &[
         false,
     )
     .names_page(),
-    hit(
-        Page::DesktopDock,
-        "Dock",
-        "dock applets position size autohide blend gradient shape compact full width floating",
-        false,
-    )
-    .names_page(),
+    DOCK,
     hit(
         Page::DesktopPanel,
         "Panel",

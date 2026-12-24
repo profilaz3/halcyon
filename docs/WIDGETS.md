@@ -1,7 +1,7 @@
 # Widgets in the V1 development build
 
 On first launch, choose **Keep my desktop** to go straight to Widgets
-with your wallpaper, bars and layout intact. **Home** shows your current
+with your wallpaper, bars and layout intact. **Looks** shows your current
 arrangement. Select a widget in the picture to open its controls. Use
 **Show windows** to see how a window would fit.
 
@@ -12,7 +12,7 @@ below start disabled.
 
 ## Work across displays
 
-On **Home**, select a number beside **Preview** to inspect that display.
+On **Looks**, select a number beside **Preview** to inspect that display.
 Switching the preview leaves your widgets in place. Open **Widgets** and
 choose **Identify** to match the numbers to the displays on your desk.
 Click a running widget to see its display number, and open its settings to
@@ -39,7 +39,7 @@ widget keeps its own choice to move or hide while its display is away.
   never launches the shortcut.
 * In **Widget builder**, select a part in the picture to edit it or drag
   it onto another part to change the order. Use Undo to reverse a move.
-* In **Desktop → Panel** or **Desktop → Dock**, select an applet in the
+* In **Dock and panel**, select an applet in the
   picture to move it one step, or drag it onto another applet or one of
   the group labels. The pinned apps move together. The list below also
   supports keyboard editing.
@@ -190,8 +190,8 @@ This works immediately on the standard COSMIC panel. If activities are
 paused, choose **Start Halcyon**. Hover for a glance, click to keep the
 island open, and click outside or press Escape to dismiss it. Use the
 activity list to switch tasks. **Floating panel groups** is a separate
-layout option. Changing the panel host takes effect after signing out
-and back in. Check its status in Settings after the next sign-in.
+layout option. Turning it on or off restarts the panel for a moment and
+keeps your windows open.
 
 With no activity in front, the open island shows the day and its weather
 beside buttons for a timer, a Focus session, the shelf and Do Not Disturb.
@@ -245,9 +245,9 @@ in Music for live levels.
 
 ### Panel and dock
 
-For floating groups, open **Desktop → Panel → Islands**. Sign out and
-back in to switch. Turn Islands off and sign out and back in to restore
-the standard panel. **Undo switch** cancels a pending change.
+For floating groups, open **Dock and panel**, choose the **Islands** shape and
+turn it on. The panel restarts for a moment and your windows stay open. Turning
+it off brings the standard panel back the same way.
 
 When a dock icon represents several windows, open its chooser and select
 a preview. On the standard panel, click the keyboard hint inside the
