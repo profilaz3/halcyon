@@ -21,7 +21,9 @@ The value is part of the reviewed file whose SHA256 the protected signing job
 requires, so only a reviewed change can remove a version. The check before
 signing derives the same list from the signed previous inventory. It refuses a
 generation that lacks any other published file, and one that still offers a
-version before `oldest_kept`. A pinned release can never be older than it.
+version before `oldest_kept`. A pinned release can never be older than it, so
+raising the value also takes the older releases out of the pinned list. Their
+review files stay in the feed from the generations that carried them.
 
 ## Alternatives
 

@@ -161,6 +161,10 @@ class LiveDistribution(unittest.TestCase):
                       dict(policy='published-practical-release', distribution_sha256=digest), staged_as)
         return unsigned, digest
 
+    def test_the_reviewed_distribution_file_is_accepted(self):
+        data = live.load_inputs(live.INPUTS, live.PUBLIC)
+        self.assertEqual(data['rpm_repository']['tag'], data['releases'][0]['tag'])
+
     def test_versions_before_the_oldest_kept_leave_the_feed(self):
         unsigned, digest = self.retiring('0.5.0', '0.5.0')
         live.verify(unsigned, self.inputs, digest, self.f.public, self.f.signed)
