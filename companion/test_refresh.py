@@ -25,6 +25,8 @@ def worker(home, library, queue):
 
 
 class Refresh(unittest.TestCase):
+    # The session in which `enable` stages the generation under test.
+    STAGED_IN='first'
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup)
         self.root=Path(self.tmp.name);self.home=self.root/'home';self.home.mkdir()
@@ -55,7 +57,7 @@ class Refresh(unittest.TestCase):
         self.disable();self.assertFalse((self.home/refresh.SELECTOR).exists());self.assertFalse((self.home/refresh.POINTER).exists())
         self.assertEqual(config.read_bytes(),b'private user layout')
     def test_a_live_switch_drops_the_deferral_and_restores_like_any_layer(self):
-        with patch.object(refresh,'session_identity',return_value='first'):
+        with patch.object(refresh,'session_identity',return_value=self.STAGED_IN):
             self.enable();self.assertTrue(refresh.deferred_locked(self.home))
             with refresh.locked(self.home):refresh.activate_locked(self.home)
             self.assertFalse(refresh.deferred_locked(self.home))
@@ -199,6 +201,8 @@ refresh.stage_installed_update(Path(sys.argv[2]),Path(sys.argv[3]),session='seco
 
 class Actual020(Refresh):
     """Inherits lifecycle assertions, starting with the public package installer."""
+    # 0.2.0 enables itself in the first session; the update migrates in the second.
+    STAGED_IN='second'
     def enable(self):
         package=Path(os.environ.get('HALCYON_RELEASED_020',str(DEFAULT_RELEASE)))
         if not package.is_file():self.skipTest('Actual 0.2.0 package required; set HALCYON_RELEASED_020 (see docs/COMPATIBILITY.md)')
