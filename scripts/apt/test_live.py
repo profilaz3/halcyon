@@ -36,7 +36,7 @@ class LiveDistribution(unittest.TestCase):
         def asset(path, kind):
             return dict(kind=kind, sha256=archive.sha(path), bytes=path.stat().st_size)
         self.data = dict(format='halcyon-apt-distribution', version=1,
-            archive_url=fixtures.enrollment.URI, pages_max_bytes=live.MAX_SITE,
+            archive_url=fixtures.enrollment.URI, pages_max_bytes=live.MAX_SITE, oldest_kept='0.2.0',
             public_key_sha256=archive.sha(self.f.public),
             releases=[dict(tag='fixture', release='0.2.0', policy='UNIT-FIXTURE-NOT-NATIVE',
                 assets={self.f.main.name: asset(self.f.main, 'main-deb'),
@@ -138,6 +138,62 @@ class LiveDistribution(unittest.TestCase):
         path.write_bytes(path.read_bytes()+b'\n')
         with self.assertRaises(Exception):
             live.fetch_previous(self.f.server.uri, self.root/'tampered', self.f.public, live.MAX_SITE)
+
+    def retiring(self, oldest_kept, staged_as):
+        """A generation with 0.5.0 on top of the published 0.2.0."""
+        main = fixtures.package(self.root, archive.PACKAGES[0], '0.5.0')
+        bridge = fixtures.package(self.root, archive.PACKAGES[1], '0.5.0',
+                                  depends='cosmic-ext-halcyon (>= 0.5.0)')
+        self.data['oldest_kept'] = oldest_kept
+        release = self.data['releases'][0]
+        release['release'] = '0.5.0'
+        release['assets'] = {p.name: dict(kind=kind, sha256=archive.sha(p), bytes=p.stat().st_size)
+                             for p, kind in ((main, 'main-deb'), (bridge, 'transition-deb'))}
+        self.inputs.write_bytes(archive.canonical(self.data))
+        digest = archive.sha(self.inputs)
+        prefix = f'releases/distribution-{digest}/'
+        links = [dict(url=live.asset_url(r['tag'], name), **record)
+                 for r in [*self.data['releases'], self.data['bootstrap']] for name, record in r['assets'].items()]
+        unsigned = self.root/f'retiring-{oldest_kept}-{staged_as}'
+        archive.stage([main, bridge, *self.f.bootstrap],
+                      {prefix+'distribution.json': self.inputs, prefix+'release-assets.json': archive.canonical(links)},
+                      unsigned, self.f.epoch+60, self.f.signed, self.f.digest,
+                      dict(policy='published-practical-release', distribution_sha256=digest), staged_as)
+        return unsigned, digest
+
+    def test_the_reviewed_distribution_file_is_accepted(self):
+        data = live.load_inputs(live.INPUTS, live.PUBLIC)
+        self.assertEqual(data['rpm_repository']['tag'], data['releases'][0]['tag'])
+
+    def test_versions_before_the_oldest_kept_leave_the_feed(self):
+        unsigned, digest = self.retiring('0.5.0', '0.5.0')
+        live.verify(unsigned, self.inputs, digest, self.f.public, self.f.signed)
+        staged = json.loads((unsigned/'archive.json').read_bytes())
+        old = json.loads((self.f.signed/'archive.json').read_bytes())
+        self.assertEqual({(r['package'], r['version']) for r in staged['packages']},
+                         {(name, '0.5.0') for name in archive.PACKAGES[:2]}
+                         | {(r['package'], r['version']) for r in old['packages']
+                            if r['package'] in archive.PACKAGES[2:]})
+        gone = {name for name in old['files'] if live.retained_path(name)} - set(staged['files'])
+        self.assertEqual(gone, {r['path'] for r in old['packages'] if r['package'] in archive.PACKAGES[:2]})
+        self.assertNotIn(b'Version: 0.2.0\n', (unsigned/archive.SUITE/'main/binary-amd64/Packages').read_bytes())
+
+    def test_only_the_reviewed_oldest_kept_decides_what_leaves(self):
+        unsigned, digest = self.retiring('0.2.0', '0.5.0')
+        with self.assertRaisesRegex(ValueError, 'retained_bytes_removed_or_replaced'):
+            live.verify(unsigned, self.inputs, digest, self.f.public, self.f.signed)
+
+    def test_a_retired_version_cannot_stay_in_the_feed(self):
+        unsigned, digest = self.retiring('0.5.0', None)
+        with self.assertRaisesRegex(ValueError, 'retired_version_offered'):
+            live.verify(unsigned, self.inputs, digest, self.f.public, self.f.signed)
+
+    def test_the_newest_release_is_always_kept(self):
+        for wrong in ('0.2.1', '0.2', 'all'):
+            self.data['oldest_kept'] = wrong
+            self.inputs.write_bytes(archive.canonical(self.data))
+            with self.subTest(oldest_kept=wrong), self.assertRaisesRegex(ValueError, 'oldest_kept_version_invalid'):
+                live.load_inputs(self.inputs, self.f.public)
 
     def test_previous_archive_resumes_only_the_unavailable_get(self):
         uri = self.f.server.uri
