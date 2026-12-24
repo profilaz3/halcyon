@@ -6,7 +6,7 @@ use crate::desktop::panels::PanelKind;
 use crate::desktop::profiles::Profile;
 use crate::settings::desktop::Notice;
 use crate::settings::profiles::Preview as Planned;
-use crate::settings::profiles::studio::{Built, Edit as Studio, Element as Part, Pick, Start};
+use crate::settings::profiles::studio::{Built, Draft, Edit as Studio, Element as Part, Pick, Start};
 use cosmic::widget::image::Handle;
 
 fn studio(edit: Studio) -> Message {
@@ -603,36 +603,9 @@ impl Settings {
         .into()
     }
 
-    pub(super) fn studio_page(&self) -> Element<'_, Message> {
+    pub(in crate::settings::view) fn studio_title<'a>(&'a self, draft: &'a Draft) -> Element<'a, Message> {
         let editor = &self.profiles;
-        let Some(draft) = &editor.studio else {
-            return cosmic::widget::space().into();
-        };
-        let accent = self.settings_accent();
-        let mut items: Vec<Element<'_, Message>> = Vec::new();
         let writable = editor.writable() && !editor.busy() && !self.native_busy;
-
-        if editor.unavailable().is_some() {
-            items.push(unreadable_banner("looks-retry", edit(Edit::Retry)));
-        }
-        items.extend(super::super::windows::recovery_banner(
-            editor.recovery(),
-            editor.writable(),
-            edit(Edit::Recover),
-            edit(Edit::KeepRecovery),
-        ));
-
-        // Name and description, edited where they show.
-        let name = text_input("Name this look", &draft.profile.name)
-            .id(cosmic::widget::Id::new("studio-name"))
-            .size(20)
-            .on_input(|text| studio(Studio::Name(text)));
-        let description = text_input(
-            "Describe it in a line (optional)",
-            draft.profile.description.as_deref().unwrap_or(""),
-        )
-        .id(cosmic::widget::Id::new("studio-description"))
-        .on_input(|text| studio(Studio::Description(text)));
         let state = if draft.saved().is_none() {
             "Not saved yet"
         } else if draft.dirty() {
@@ -649,7 +622,7 @@ impl Settings {
         let can_save = writable && has_parts && (draft.dirty() || draft.saved().is_none());
         let arranging = self.page == Page::AppearanceMenu && !draft.reviewing;
         let naming = arranging && !draft.menu && draft.saved().is_none();
-        let actions = row::with_children(vec![
+        let actions = vec![
             if arranging {
                 self.look_library_link()
             } else {
@@ -696,28 +669,60 @@ impl Settings {
                     )
                 })
             },
-        ])
-        .spacing(6)
-        .align_y(Alignment::Center);
-        let title = if draft.reviewing {
-            heading(
-                "Review your look",
-                "Choose what to apply. Undo restores your previous desktop.",
-            )
-        } else if self.painting() {
-            self.visual_heading()
-        } else if !has_parts {
-            heading(
-                "Look studio",
-                "Choose a part to start. Everything else stays as it is.",
-            )
-        } else {
-            heading(
-                "Look studio",
-                "Try changes here before applying them to your desktop.",
-            )
+        ];
+        self.title_row(
+            if draft.reviewing {
+                "Review your look"
+            } else if self.painting() {
+                Page::AppearanceMenu.title()
+            } else {
+                "Look studio"
+            },
+            actions,
+        )
+    }
+
+    pub(super) fn studio_page(&self) -> Element<'_, Message> {
+        let editor = &self.profiles;
+        let Some(draft) = &editor.studio else {
+            return cosmic::widget::space().into();
         };
-        items.push(split(title, actions.into()));
+        let accent = self.settings_accent();
+        let mut items: Vec<Element<'_, Message>> = Vec::new();
+        let writable = editor.writable() && !editor.busy() && !self.native_busy;
+
+        if editor.unavailable().is_some() {
+            items.push(unreadable_banner("looks-retry", edit(Edit::Retry)));
+        }
+        items.extend(super::super::windows::recovery_banner(
+            editor.recovery(),
+            editor.writable(),
+            edit(Edit::Recover),
+            edit(Edit::KeepRecovery),
+        ));
+
+        // Name and description, edited where they show.
+        let name = text_input("Name this look", &draft.profile.name)
+            .id(cosmic::widget::Id::new("studio-name"))
+            .size(20)
+            .on_input(|text| studio(Studio::Name(text)));
+        let description = text_input(
+            "Describe it in a line (optional)",
+            draft.profile.description.as_deref().unwrap_or(""),
+        )
+        .id(cosmic::widget::Id::new("studio-description"))
+        .on_input(|text| studio(Studio::Description(text)));
+        let has_parts = !draft.profile.domains().is_empty();
+        let arranging = self.page == Page::AppearanceMenu && !draft.reviewing;
+        if !self.painting() {
+            items.push(page_note(if draft.reviewing {
+                "Choose what to apply. Undo restores your previous desktop."
+            } else if !has_parts {
+                "Choose a part to start. Everything else stays as it is."
+            } else {
+                "Try changes here before applying them to your desktop."
+            }));
+        }
         if arranging && draft.menu {
             items.push(
                 text_input("Name this look", &draft.profile.name)

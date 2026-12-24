@@ -54,12 +54,41 @@ impl Settings {
             })
     }
 
+    pub(super) fn activity_island_title(&self) -> Element<'_, Message> {
+        let panel = self
+            .desktop
+            .draft(PanelKind::Panel)
+            .filter(|draft| draft.listed());
+        let mut actions = Vec::new();
+        if panel.is_some_and(has_island) {
+            if self.viewing_activity_on_top() && self.widgets_stopped() {
+                actions.push(
+                    title_action("Start Halcyon", "activity-start-service")
+                        .on_press_maybe((!self.busy).then_some(Message::Background(true)))
+                        .into(),
+                );
+            }
+            actions.push(
+                title_action("Remove from panel", "panel-remove-activity")
+                    .on_press_maybe(
+                        (!self.native_busy && !self.desktop.drag.active())
+                            .then_some(Message::DesktopEditor(Edit::ActivityApplet(false))),
+                    )
+                    .into(),
+            );
+        } else if let Some(add) =
+            panel.and_then(|draft| self.add_activity_island(draft, draft.applets().known()?))
+        {
+            actions.push(add);
+        }
+        self.title_row(Page::ActivityIsland.title(), actions)
+    }
+
     pub(super) fn activity_island_page(&self) -> Element<'_, Message> {
         let panel = self
             .desktop
             .draft(PanelKind::Panel)
             .filter(|draft| draft.listed());
-        let present = panel.is_some_and(has_island);
         let on_top = self.viewing_activity_on_top();
         let stopped = on_top && self.widgets_stopped();
         let add = panel.and_then(|draft| self.add_activity_island(draft, draft.applets().known()?));
@@ -77,34 +106,8 @@ impl Settings {
         } else {
             "Music, meetings, messages and files on your top panel"
         };
-        let title = heading("Activity Island", description);
         let show_help = !on_top && add.is_none();
-        let mut parts = if present {
-            let remove = button::standard("Remove from panel")
-                .id("panel-remove-activity".into())
-                .on_press_maybe(
-                    (!self.native_busy && !self.desktop.drag.active())
-                        .then_some(Message::DesktopEditor(Edit::ActivityApplet(false))),
-                );
-            // Keep Remove in the same slot when the service changes.
-            // Row::with_children drops zero-size children and shifts the
-            // named button's hit area on that first frame.
-            let start = if stopped {
-                button::suggested("Start Halcyon")
-                    .id("activity-start-service".into())
-                    .on_press_maybe((!self.busy).then_some(Message::Background(true)))
-                    .into()
-            } else {
-                cosmic::widget::space().width(0).height(0).into()
-            };
-            let controls = cosmic::widget::Row::from_vec(vec![start, remove.into()])
-                .spacing(if stopped { 8 } else { 0 });
-            vec![split(title, controls.into())]
-        } else if let Some(add) = add {
-            vec![split(title, add)]
-        } else {
-            vec![title]
-        };
+        let mut parts = vec![page_note(description)];
         if show_help {
             parts.push(group(None, vec![self.island_way_on()]));
         }

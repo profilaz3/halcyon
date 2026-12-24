@@ -410,7 +410,7 @@ def restore(desktop=False):
 # Every page the native Settings window accepts (`Page::key` in src/settings.rs), plus the old
 # `layout` alias for Widgets.
 SETTINGS_PAGES = ('home', 'adaptive', 'builder', 'moments', 'overview', 'pending', 'themes', 'presets', 'schedules', 'widget-style', 'system-monitor', 'daily-overview', 'focus-timer', 'app-settings', 'appearance', 'widgets', 'layout', *WIDGETS,
-                  'general', 'appearance-menu', 'desktop-controls', 'desktop', 'desktop-panel', 'desktop-dock', 'activity-island',
+                  'general', 'appearance-menu', 'desktop', 'dock-and-panel', 'desktop-panel', 'desktop-dock', 'activity-island',
                   'panel', 'dock', 'island', 'effects', 'looks',
                   'desktop-appearance', 'desktop-wallpaper', 'weather-effects', 'desktop-icons', 'desktop-profiles',
                   'desktop-windows', 'desktop-workspaces', 'desktop-motion', 'desktop-window-rules',

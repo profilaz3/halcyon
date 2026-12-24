@@ -6,15 +6,4 @@ impl Settings {
     pub(in crate::settings) fn scene_open(&self) -> bool {
         true
     }
-
-    pub(in crate::settings) fn scene_frame<'a>(
-        &'a self,
-        content: Element<'a, Message>,
-        _caption: &str,
-    ) -> Element<'a, Message> {
-        container(content)
-            .id(cosmic::widget::Id::new("desktop-scene"))
-            .width(Length::Fill)
-            .into()
-    }
 }

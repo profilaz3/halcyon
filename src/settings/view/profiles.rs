@@ -9,6 +9,7 @@ use crate::desktop::appearance::Preview;
 use crate::desktop::profiles::{Domain, Preset, ProfilePlan};
 use crate::drawer::Widget;
 use crate::settings::profiles::{Message as Edit, NameAction, Selection, name_id};
+use crate::settings::shortcuts::Action as ShortcutAction;
 use cosmic::Apply;
 use cosmic::iced::Point;
 use cosmic::iced::widget::{pin, stack};
@@ -18,7 +19,7 @@ use cosmic::widget::responsive;
 mod cover_capture;
 mod discovery;
 mod glass;
-pub(super) use glass::{Strip, card_layer, clock_layer, glass_layer};
+pub(super) use glass::{card_layer, clock_layer, glass_layer};
 mod library;
 pub(super) use library::palette as profile_palette;
 mod looks;
@@ -29,6 +30,19 @@ mod packages;
 mod studio;
 
 const SHORT: usize = 3;
+
+/// Built-in looks that can also rearrange widgets, the dock and the panel.
+pub(super) fn layout_ids() -> Vec<&'static str> {
+    use crate::desktop::profiles::{CLEAN, STARTER_THEMES, built_in_looks, discovery::CURATED};
+    let mut ids = CURATED.to_vec();
+    ids.extend(["halcyon", "focus", "paper", "rose", "calm", "evening"]);
+    // Handcrafted looks from resources/looks, by file name.
+    ids.extend(built_in_looks().iter().map(|look| look.id));
+    ids.push(CLEAN);
+    let mut seen = std::collections::BTreeSet::new();
+    ids.retain(|id| !STARTER_THEMES.contains(id) && seen.insert(*id));
+    ids
+}
 
 fn edit(message: Edit) -> Message {
     Message::Profiles(message)
@@ -127,6 +141,9 @@ mod images;
 pub(in crate::settings) const PICTURE_MISSING: &str = "Picture not installed";
 pub(super) fn look_image(id: &str) -> Option<cosmic::widget::image::Handle> {
     images::look(id)
+}
+pub(in crate::settings) fn starter_cover(id: &str) -> Option<cosmic::widget::image::Handle> {
+    images::starter_cover(id)
 }
 pub(in crate::settings) fn bundled_handle(name: &str) -> Option<cosmic::widget::image::Handle> {
     images::bundled(name)
@@ -1803,10 +1820,11 @@ impl Settings {
                 "Turn on Islands after setup to see these panel groups."
             }
             Host::Switch => "Islands is off. Your groups will be saved.",
-            Host::Restoring => "COSMIC starts next time. Your Islands layout stays saved.",
-            Host::SignIn => "Your floating groups will appear at the next sign-in.",
+            Host::Restoring => "COSMIC starts at your next sign-in. Your Islands layout stays saved.",
+            Host::SignIn => "Your floating groups appear once Islands starts.",
+            Host::Stopped => "Islands stopped. Your groups appear once it runs again.",
             Host::Checking => "Checking whether the Islands panel is available…",
-            Host::Switching => "Preparing the panel for your next sign-in…",
+            Host::Switching => "Switching the panel…",
             Host::Failed(_) | Host::Unavailable(_) if self.wizard.is_some() => {
                 "The panel keeps its standard shape until Islands is running."
             }
@@ -3030,6 +3048,53 @@ impl Settings {
         }
     }
 
+    /// Whether one look, or one being put together, fills All looks.
+    fn reviewing_look(&self) -> bool {
+        let editor = &self.profiles;
+        editor.mix.is_some()
+            || editor.profile().is_some()
+            || editor.selection() != &Selection::Current
+            || editor.load_error().is_some()
+    }
+
+    pub(super) fn profiles_title(&self) -> Element<'_, Message> {
+        let editor = &self.profiles;
+        if editor.package.is_some() {
+            return self.title_row("Export look package", Vec::new());
+        }
+        if let Some(draft) = &editor.studio {
+            return self.studio_title(draft);
+        }
+        let store = super::windows::store_pill(editor.store(), self.settings_accent());
+        if editor.mix.is_some() {
+            return self.title_row("Make a look from parts", vec![store]);
+        }
+        if self.reviewing_look() {
+            return self.title_row("All looks", vec![store]);
+        }
+        // Two ways to a look of your own: save the desktop as it is, or
+        // make one in the studio. Importing waits behind ⋯.
+        self.title_row(
+            "All looks",
+            vec![
+                title_action("Save current desktop…", "setup-save-current")
+                    .on_press_maybe(
+                        (editor.writable() && !editor.busy())
+                            .then_some(edit(Edit::Name(Some(NameAction::Capture)))),
+                    )
+                    .into(),
+                title_action("Create a look…", "looks-make")
+                    .on_press(Message::ToggleHelp("looks-make"))
+                    .into(),
+                button::icon(icon::from_name("view-more-symbolic").size(18))
+                    .id(cosmic::widget::Id::new("looks-more"))
+                    .selected(self.help_open == Some("looks-more"))
+                    .on_press(Message::ToggleHelp("looks-more"))
+                    .apply(|control| super::tip::tip(control, "Shortcut and import")),
+            ],
+        )
+    }
+
     pub(super) fn profiles_page(&self) -> Element<'_, Message> {
         if let Some(package) = &self.profiles.package {
             return self.package_page(package);
@@ -3038,53 +3103,11 @@ impl Settings {
             return self.studio_page();
         }
         let editor = &self.profiles;
-        let accent = self.settings_accent();
-        let reviewing = editor.mix.is_some()
-            || editor.profile().is_some()
-            || editor.selection() != &Selection::Current
-            || editor.load_error().is_some();
-        let mut items: Vec<Element<'_, Message>> = if reviewing {
-            // The header's link returns to Looks; the selection names itself.
-            let mut head = Vec::new();
-            if editor.mix.is_some() {
-                head.push(heading(
-                    "Make a look from parts",
-                    "Pick which look each part comes from.",
-                ));
-            }
-            head.push(super::windows::store_pill(editor.store(), accent));
-            head
-        } else {
-            vec![split(
-                heading(
-                    "Looks",
-                    "Preview a look, then choose which parts to apply.",
-                ),
-                // Two ways to a look of your own: save the desktop as it
-                // is, or make one in the studio. Importing waits behind ⋯.
-                row::with_children(vec![
-                    button::standard("Save current desktop…")
-                        .id(cosmic::widget::Id::new("setup-save-current"))
-                        .on_press_maybe(
-                            (editor.writable() && !editor.busy())
-                                .then_some(edit(Edit::Name(Some(NameAction::Capture)))),
-                        )
-                        .into(),
-                    button::suggested("Create a look…")
-                        .id(cosmic::widget::Id::new("looks-make"))
-                        .on_press(Message::ToggleHelp("looks-make"))
-                        .into(),
-                    button::icon(icon::from_name("view-more-symbolic").size(18))
-                        .id(cosmic::widget::Id::new("looks-more"))
-                        .selected(self.help_open == Some("looks-more"))
-                        .on_press(Message::ToggleHelp("looks-more"))
-                        .apply(|control| super::tip::tip(control, "Import a look")),
-                ])
-                .spacing(6)
-                .align_y(Alignment::Center)
-                .into(),
-            )]
-        };
+        let reviewing = self.reviewing_look();
+        let mut items: Vec<Element<'_, Message>> = Vec::new();
+        if editor.mix.is_some() {
+            items.push(page_note("Pick which look each part comes from."));
+        }
         if !reviewing {
             items.extend(self.look_widgets_banner());
         }
@@ -3123,6 +3146,8 @@ impl Settings {
         if !reviewing && self.help_open == Some("looks-more") {
             items.push(
                 row::with_children(vec![
+                    label("Browse and switch looks from any window", 12., MUTED).into(),
+                    self.action_shortcut(ShortcutAction::Looks),
                     cosmic::iced::widget::space().width(Length::Fill).into(),
                     button::standard("Import a look…")
                         .id(cosmic::widget::Id::new("discovery-import"))
@@ -3132,6 +3157,7 @@ impl Settings {
                         .into(),
                 ])
                 .spacing(6)
+                .align_y(Alignment::Center)
                 .wrap()
                 .into(),
             );
@@ -3226,21 +3252,6 @@ impl Settings {
     fn looks_gallery(&self) -> Element<'_, Message> {
         let editor = &self.profiles;
         use crate::desktop::profiles::STARTER_THEMES;
-        let mut ids: Vec<&str> = crate::desktop::profiles::discovery::CURATED.to_vec();
-        for id in ["halcyon", "focus", "paper", "rose", "calm", "evening"] {
-            if !ids.contains(&id) {
-                ids.push(id);
-            }
-        }
-        // Handcrafted looks from resources/looks, by file name.
-        ids.extend(
-            crate::desktop::profiles::built_in_looks()
-                .iter()
-                .map(|look| look.id)
-                .filter(|id| !ids.contains(id))
-                .collect::<Vec<_>>(),
-        );
-        ids.push(crate::desktop::profiles::CLEAN);
         let [signature, others @ ..] = STARTER_THEMES;
         let gallery = |ids: Vec<&str>| {
             let tiles = ids
@@ -3252,7 +3263,6 @@ impl Settings {
         };
         // Lead with the reversible visual changes. Layout replacements
         // remain easy to compare, but their scope is explicit before a click.
-        ids.retain(|id| !STARTER_THEMES.contains(id));
         let section = |title: &'static str, hint: &'static str| {
             split(text::heading(title).into(), label(hint, 13., MUTED))
         };
@@ -3265,7 +3275,7 @@ impl Settings {
             gallery(others.to_vec()),
             cosmic::widget::space().height(4).into(),
             section("Desktop setups", "Can rearrange widgets, dock and panel"),
-            gallery(ids),
+            gallery(layout_ids()),
         ])
         .spacing(8)
         .into()
@@ -3419,12 +3429,36 @@ impl Settings {
                 .into(),
             );
         }
-        let apply = button::suggested(self.apply_label())
-            .id("profiles-confirm".into())
-            .on_press_maybe((editor.can_apply() && !self.native_busy).then_some(edit(Edit::Apply)))
-            .into();
+        // A style that follows a wallpaper it can't read has one way on. Colors
+        // & theme says so on the page itself.
+        let waiting = editor
+            .profile()
+            .filter(|_| self.page == Page::Home && editor.theme_problem().is_some());
+        let apply = if waiting.is_some() {
+            button::suggested("Use its own color")
+                .id("profiles-own-color".into())
+                .on_press_maybe((!self.native_busy).then_some(edit(Edit::ThemeColors(false))))
+                .into()
+        } else {
+            button::suggested(self.apply_label())
+                .id("profiles-confirm".into())
+                .on_press_maybe(
+                    (editor.can_apply() && !self.native_busy).then_some(edit(Edit::Apply)),
+                )
+                .into()
+        };
         let status = if self.page_error().is_some() {
             self.error_line(problem)
+        } else if let Some(style) = waiting {
+            label(
+                format!(
+                    "{} takes its color from your wallpaper, which can’t be read.",
+                    style.name
+                ),
+                12.,
+                MUTED,
+            )
+            .into()
         } else {
             label(problem, 12., MUTED).into()
         };
@@ -3469,7 +3503,7 @@ impl Settings {
         });
         container(
             column::with_children(
-                std::iter::once(heading(
+                std::iter::once(section_title(
                     "Changed elsewhere",
                     "Choose which value to keep. Other changes stay intact.",
                 ))

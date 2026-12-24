@@ -335,6 +335,10 @@ impl PlacementEditor {
     pub(super) fn screen(&self) -> [f32; 2] {
         self.snapshot.screen
     }
+    /// The display with the space its bars keep.
+    pub(super) fn whole_screen(&self) -> [f32; 2] {
+        self.snapshot.output.map_or(self.snapshot.screen, |output| output.size)
+    }
     pub(super) fn dirty(&self) -> bool {
         self.stacks != self.saved_stacks
             || self.sizes != self.saved_sizes
@@ -1475,8 +1479,7 @@ impl Settings {
     }
 
     fn preview_moves(&self) -> bool {
-        self.placement_active() && self.config.settings_animations
-            && self.system_animations && !self.system_reduce_motion
+        self.placement_active() && self.moves()
     }
 
     fn placement_boxes(&self) -> crate::transition::Positions {

@@ -1,155 +1,76 @@
-# Onboarding widget choices and layout
+# Choose a theme and widgets
 
-Status: implemented locally; unpublished. Requested 2026-10-25. The native COSMIC
-onboarding now includes widget selection and ordering. Keep the desktop preview central,
-short copy, clear defaults and a visible Back/Continue footer.
+On first launch, choose **Browse themes**. To keep your current desktop and
+go straight to the widget library, choose **Keep my desktop**. You can reopen
+guided setup from **Widgets**.
 
-[Interactive concept](../.task-onboarding-concept/onboarding.html)
+## The three steps
 
-## Flow
+1. **Choose a theme.** Pick **My desktop** or a theme. **Keep my layout**
+   keeps the arrangement you already have. **Use full theme** starts with
+   the pictured widgets, dock and panel. Other setups below the gallery
+   include their own starting widgets.
+2. **Your widgets.** Select a tile to add or remove a widget. The checkmark
+   shows which ones are selected. The preview uses sample content and
+   updates as you edit. **Dock and panel** opens optional controls.
+3. **Review.** Check the preview, startup choice and any optional connections.
+   **Change** opens the corresponding editor. **Apply and finish** applies
+   the desktop changes together. **Undo setup** restores the previous layout.
+   The [usage data preference](PRIVACY.md) takes effect immediately.
 
-Welcome → Starter setup → Dock and panel → **Your widgets** → Ready.
-Your widgets contains two short screens: **Choose** and **Arrange**. Retain the
-existing Weather screen as an optional substep within Widgets, only when a visible
-weather section needs a city. Progress shows four meaningful groups after Welcome;
-it does not add a permanent navigation destination.
+Already using Halcyon? Preview a theme on **Looks** and select **Choose widgets**
+to continue with that theme and your current layout. If you saved an unfinished
+setup, **Resume setup** takes you back to your saved choices.
 
-1. **Choose:** start with the selected setup's widgets. Eight compact choices cover
-   Clock, Weather, Calendar, System monitor, Notes, Focus timer, Music and Projects.
-   Each has a native symbolic icon, one short description and a clear on/off state.
-   A separate **Keep clock, weather and calendar together** switch controls At a
-   glance. Its child selections remain visible; no duplicate standalone surfaces.
-   Initial grouping follows the selected setup/current configuration.
-2. **Arrange:** show only selected desktop surfaces in a numbered list. Reorder by
-   dragging, Move up/down buttons, or Alt+Up/Down. The preview moves the matching
-   surface and keeps the selected row in view. Explain the order once: **Top to
-   bottom, then the next column.** A local Undo move action and Use setup order
-   action make experimentation reversible. Reset order does not change selection.
-3. **Ready:** show the resulting desktop, selected widget count and explicit
-   start-at-sign-in choice. Finish starts the existing completion flow. Calendar
-   connection, project folders and further customization remain available in
-   Settings; they do not block onboarding. Offer relevant setup shortcuts after
-   completion, without starting providers, music or the timer from the preview.
+## Start with a set or pick individual widgets
 
-All-off is valid. Say **No widgets selected** and allow completion without forcing
-one on. On a fresh setup, do not start the widget service for an empty selection;
-keep startup intent explicit. Reopening onboarding must not stop an existing
-service merely because an empty local draft was previewed.
+Each set replaces the widget selection in the preview. The theme and bars
+stay as you chose them. Edit any set by selecting more tiles.
 
-## Interaction and visual design
+| Set | Starting widgets |
+| --- | --- |
+| Today | Clock, Weather and Calendar combined in Daily overview |
+| Focus | Clock, Focus timer and Notes |
+| System | System monitor, Storage and Network |
 
-- Opaque, native theme-aware application surfaces; one accent for selection and the
-  primary action. Use bundled wallpaper and the shared widget miniatures in the preview.
-  Geometry follows the applied placement plan; content is explicitly a sample.
-- At 820×600, put choices/order on the left and a compact desktop preview on the
-  right. Scroll the choice area when necessary; keep the footer visible. Wider
-  windows give the preview more space. The HTML concept stacks on phones for
-  reviewing in chat; this is not a proposed mobile application.
-- Names and on/off state remain visible without hover. Off cards stay readable.
-  Use native focus rings, accessible names, switch state and reorder announcements.
-  Dragging is optional; keyboard and button operation have the same result.
-- Empty content uses neutral copy: **Connect later**, **Choose folders later** or
-  **Open a player**. It is not an error and does not disable the choice.
-- Continue from Choose opens Arrange. **Use these widgets** on Arrange commits
-  the widget selection and placement together. Weather setup follows only if
-  required, otherwise go directly to Ready. Back retains the draft. **Keep current
-  widgets** explicitly skips this customization; avoid an ambiguous Skip label.
+- **Theme widgets** tries the arrangement from the picture. Switch it off to
+  return to your previous selection. Adding or removing a widget while the
+  switch is on creates an editable copy. The remaining pictured widgets
+  keep their places when there is room.
+- **Combine into a Daily overview** groups the selected parts of Clock,
+  Weather and Calendar. A weather city is optional and can be added in Review.
+- **Order** shows numbered widgets. Drag a row, use its arrows or press
+  Alt+Up or Alt+Down. **Reset order** affects only the previewed display.
+- **Clear** removes all widgets from the selection. You can finish with an
+  empty desktop. **Undo** or Ctrl+Z reverses the last widget edit.
+  **Reset** beside the count restores the starting widgets. You can undo it too.
+- **Preview display** changes the monitor you are viewing. **Move selected
+  widgets here** changes assignments. If the selection needs more room,
+  remove a widget, combine the daily widgets or choose another display.
 
-## Placement and state contract
+## Saving, resuming and testing
 
-The existing `widget_order` only orders Calendar, Projects, System monitor and
-Weather. Clock, At a glance, Music, Notes and Focus use separate placement paths;
-explicit setup positions also override automatic ordering. Reordering that field
-alone would produce a misleading preview.
+**Set up later** lets you keep or forget your choices. The wizard saves
+its draft in `setup-wizard.json`. The widget draft contains layout choices
+and the original layout fields used to detect conflicts. Notes, provider
+content, pointer state and local undo history stay out of the widget draft.
+Existing saved steps, including `bars`, resume in the corresponding editor.
 
-Introduce a bounded wizard draft with selected items, grouping, active-surface
-order, a baseline and touched flags. Resolve it with a pure placement planner using
-current natural sizes, the chosen display's usable area and existing minimum
-sizes. Produce explicit normalized positions through the existing placement and
-monitor-context machinery. Preview and commit consume the same plan. Project the
-legacy four-card order where useful; do not make it the source of truth for all
-widgets or add a competing runtime layout system.
+The [widget planner](../src/settings/wizard/widgets.rs) projects each
+display's work area, bar reservations, widget sizes and positions. Preview
+and Apply use the same plan. A manual position stays fixed while additions
+use free space. See [editable layouts](adr/0040-editable-setup-layouts.md)
+for theme positions and [desktop composition](DESKTOP-COMPOSITION.md)
+for the rules used by the gallery.
 
-Fresh setups use the current widget destination. If several displays exist, offer
-**Arrange display** here to choose the preview and reorder target.
-**Move selected widgets here** explicitly changes assignments; switching the
-preview alone does not move anything. Draft moves on several displays commit
-together. Reopened onboarding preserves
-existing per-widget assignments and manual positions until the person explicitly
-reorders or changes the destination. Reorder only the selected display's surfaces;
-show assignments elsewhere without silently moving them. Disconnection invalidates
-an in-flight drag and replans using existing fallback/hide rules.
+[Native setup tests](../src/settings/wizard_tests.rs) exercise real controls
+on a temporary desktop. Check narrow windows with the title bar included,
+light and dark mode, reduced motion, hotplug, grouping, keyboard navigation,
+restoring an old draft, external changes and Apply followed by Undo.
 
-Use natural sizes, spacing and additional columns where they fit. Never silently
-omit widgets, overlap them or shrink below readable minimums to fit the miniature.
-If the chosen display cannot fit the result, keep the draft, explain which items
-need room and offer fewer widgets or another display before committing placement.
-
-Group changes map Clock/Weather/Calendar choices into At a glance sections or
-standalone widgets, preserving the same content choices. Turning the group off
-restores separate choices and a stable order. No empty At a glance surface is
-created when all three sections are off. Connections, notes, projects, timer state,
-style overrides and disabled widgets' saved sizes are preserved.
-
-Only the new widget screens are staged; this does not change the existing wizard's
-look/bar Apply and scoped Cancel behavior. Commit through one guarded WidgetPatch
-on the existing serialized native job queue and retain its receipt for wizard
-Cancel/Undo. Do not call the immediate visibility setters for each preview click.
-Guard touched fields against external edits, report conflicts and retain the draft.
-
-Persist the bounded draft in `setup-wizard.json`, without content or provider data.
-Old saved step names remain valid. Resume preserves selections/order, rebuilds
-geometry from current displays and never reapplies an already committed action.
-Returning to Starter setup can refresh untouched defaults; once customized, widget
-choices survive a look change unless the person chooses Use setup widgets.
-
-## Implementation order and acceptance
-
-1. Add the draft, grouped visibility projection and pure placement planner. Cover
-   every widget, partial grouping, all-off, missing content, overflow, display
-   assignments and preservation of unrelated preferences.
-2. Extend wizard routing/resume and the guarded transaction. Cover Back, keep current
-   widgets, earlier look changes, old session files, conflicts, failed writes,
-   successful retry, Cancel and Undo. Weather routing follows actual visibility.
-3. Build native Choose/Arrange/Ready views with shared previews, keyboard reorder,
-   focus scrolling, accessible state announcements and reduced motion.
-4. Verify actual applied positions against the preview. Exercise first run and
-   reopening, full keyboard operation, 820×600 and wide windows, light/dark and
-   150% scale. Qualify assistive technology separately: the current build does not
-   enable libcosmic's a11y feature, so the HTML concept is not native accessibility
-   evidence. Physical display acceptance remains an explicit release check.
-
-Likely touchpoints: `src/settings/wizard.rs`, a focused wizard widget planner,
-`src/settings/view/wizard.rs`, native-job integration, existing placement/context
-helpers and wizard/onboarding tests. No new service, provider or web runtime.
-
-## Local implementation — 2026-10-25
-
-- `src/settings/wizard/widgets.rs` owns the bounded selection, grouping, ordering,
-  display targets and field baselines. The same pure plan supplies preview
-  positions and the guarded widget transaction. Existing manual geometry stays
-  until moved; newly enabled widgets use free space. Bar dimensions reserve room
-  at screen edges. Oversized arrangements block Apply with a specific message.
-- Native Choose, Arrange and Ready views share the Settings theme and miniatures.
-  Reordering supports grip dragging, arrows, keyboard focus and Alt+Up/Down.
-  Ctrl+Z on Arrange undoes its last move. Focus reveals scrolled controls.
-- Draft selection, ordering and display work survive closing Settings. Drag state
-  and widget content are not persisted. Old named wizard steps still resume.
-  First run creates the state directory; persistence failures are reported.
-- Apply runs through the serialized native worker with one receipt for Cancel.
-  Outside edits and failed writes retain the draft. Repeated Next does not apply
-  again. Ready returns to review when a changed widget draft has not been applied.
-- Weather is conditional. An empty choice does not start the widget service.
-  Setup changes preserve customized widget choices; Use setup widgets explicitly
-  adopts the selected starter's choices again. Notes, folders, providers and
-  disabled widgets' dimensions remain untouched.
-
-**44 focused checks passed; the release build passed.** Native captures cover
-820×600 and 1280×800, light/dark themes and 150% raster scale. Two preexisting
-opt-in diagnostic probes were not run.
-
-Validation and native captures: [acceptance record](../.task-onboarding-implementation-evidence/acceptance.json).
-Captures use the production widget tree with isolated preferences and sample
-content. Physical monitor hotplug, compositor scaling and assistive-technology
-acceptance remain separate real-device checks. No installed package or service
-was changed.
+To run the focused checks from a development checkout, use
+`cargo test --locked --bin halcyon -- settings::wizard_tests:: settings::wizard:: settings::view::page_motion::`.
+Set `DESKTOP_CARDS_LAYOUT_EVIDENCE` to a directory you own to capture the
+native views. The optional `widget_picker_probe` measures construction of
+the picker, Order and Review separately from rendering. Test hardware
+monitor changes and compositor scaling on a COSMIC desktop as well.

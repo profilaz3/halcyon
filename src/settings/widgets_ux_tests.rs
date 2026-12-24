@@ -85,9 +85,8 @@ fn capture(app: &Settings, native: &mut Native, name: &str) {
     }
 }
 
-/// WID-07: the Widgets page has a Look group whose rows say how widgets
-/// look now and open the section that sets each: Materials
-/// for widgets, the widget font with the other fonts, and the day and night
+/// WID-07: beside the grid, rows say how all widgets look now and open the
+/// section that sets each: Materials for widgets, the widget font with the other fonts, and the day and night
 /// styles on Time of day. The Clock's Same as widgets opens the font too.
 #[test]
 fn wid07_the_widgets_page_links_to_how_widgets_look() {
@@ -108,27 +107,10 @@ fn wid07_the_widgets_page_links_to_how_widgets_look() {
         super::tests::send_settings(&mut app, Message::Page(Page::Themes));
     }
     super::tests::send_settings(&mut app, Message::Page(Page::Overview));
-    let glass = match app
-        .config
-        .materials
-        .effective(crate::materials::Target::Widgets)
-    {
-        Some(finish) => format!(
-            "{}, {}% see-through",
-            finish.kind.title(),
-            100 - finish.opacity()
-        ),
-        None => app.finish_summary(None),
-    };
-    super::tests::native_reveal(&app, &mut native, "widgets-look");
     for (id, title, value) in [
-        (
-            "widgets-look-glass",
-            "Materials",
-            glass.as_str(),
-        ),
+        ("widgets-look-glass", "Materials", "Match style"),
         ("widgets-look-font", "Widget font", "Match style"),
-        ("widgets-look-styles", "Day and night styles", "Off"),
+        ("widgets-look-styles", "Time of day", "Off"),
     ] {
         let row = native.bounds(app.settings_view(), id);
         let title = native.text_bounds(app.settings_view(), title);
@@ -140,10 +122,6 @@ fn wid07_the_widgets_page_links_to_how_widgets_look() {
             .unwrap_or_else(|| panic!("{id} says {value}"));
         assert!(value.width > 0.);
     }
-    // The group sits with the other widget settings, before behaviour.
-    let look = native.bounds(app.settings_view(), "widgets-look");
-    let behave = native.bounds(app.settings_view(), "widgets-behave");
-    assert!(look.y + look.height <= behave.y, "{look:?} {behave:?}");
     capture(&app, &mut native, "wid07-widgets-look");
     // The font opens Colors & typography at the widget font.
     click(&mut app, &mut native, "widgets-look-font");
@@ -169,8 +147,9 @@ fn wid07_the_widgets_page_links_to_how_widgets_look() {
     // The row says which style shows once one does.
     app.config.moments.active = Some(crate::moments::Phase::Night);
     super::tests::send_settings(&mut app, Message::Page(Page::Overview));
-    super::tests::native_reveal(&app, &mut native, "widgets-look");
-    native.text_bounds(app.settings_view(), "Showing the night style");
+    let row = native.bounds(app.settings_view(), "widgets-look-styles");
+    let night = native.text_bounds(app.settings_view(), "Night");
+    assert!(row.contains(night.center()), "{row:?} {night:?}");
     // The Clock's Same as widgets names the widget font and opens it.
     app.config.widget_font = Some("Inter".into());
     super::tests::send_settings(&mut app, Message::Page(Page::Clock));
@@ -389,7 +368,7 @@ fn wid11_previews_say_sample_and_weather_shows_the_desktops_reading() {
             .try_bounds(app.settings_view(), "glance-sample-note")
             .is_none()
     );
-    // With events it is a sample again: those are always made up.
+    // With events it is a sample again: this calendar has none to show.
     app.config.glance.show_calendar = true;
     super::tests::send_settings(&mut app, Message::Page(Page::Weather));
     super::tests::send_settings(&mut app, Message::Page(Page::Glance));

@@ -195,9 +195,10 @@ source. Default enrollment code and the published 0.3.0 assets are unchanged.
 3. (Historical) The app offered a separate download of the reviewed companion,
    verified its exact size/hash, simulated the proposed install and handed the
    verified file to the OS.
-4. Choose **Switch at next sign-in**. The existing per-user helper checks ownership,
+4. Choose **Turn on**. The existing per-user helper checks ownership,
    failed state, native qualification and activation conditions under its lock.
-   Log out and back in. Disabled packages intentionally report compatibility as
+   It then restarts the panel in place, or says why the change waits for the
+   next sign-in. Disabled packages intentionally report compatibility as
    unknown; the button requests the authoritative check instead of inventing an
    admission result. Explicit incompatibility or recovery warnings block it.
 5. Use **Check for updates** for discovery and **COSMIC Store → Updates** for

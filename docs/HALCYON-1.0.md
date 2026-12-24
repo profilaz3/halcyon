@@ -13,8 +13,9 @@ passed local checks and are installed on this system. The
 their local installation and the physical checks still open. The
 [optimization review](#optimization-review-20-december) records the local
 installation, desktop costs and interaction timings on this workstation.
-The [0.9.5 release checks](releases/0.9.5-acceptance.md) cover the final
-packages, two clean Pop!_OS logins and the update tests. Check the
+The [0.9.7 release checks](releases/0.9.7-acceptance.md) cover the current
+packages. The [0.9.5 checks](releases/0.9.5-acceptance.md) include two clean
+Pop!_OS logins and the update tests. Check the
 [release decision](#release-decision) before scheduling V1.
 
 ## Working agreement
@@ -87,6 +88,15 @@ widgets or require anyone to install a Halcyon integration for progress.
 
 Only screen sharing is approved from the new feature proposals. Keep other
 ideas outside this pass. Follow the space and verification checks above.
+
+## 0.9.7 release review, 24 December
+
+**0.9.7 passed the [package checks](releases/0.9.7-acceptance.md).**
+The release redraws Settings, switches Islands on without signing out and
+adds crash reports that people choose to send. A last candidate still showed
+a crash notice after the Islands switch in four of six runs on COSMIC 1.11.
+The final packages showed none. See the [release notes](releases/0.9.7.md)
+for user-facing changes.
 
 ## 0.9.5 release review, 21 December
 
@@ -1020,14 +1030,14 @@ The tests under `expanded_preview_`, `settings::view::inspect`,
 
 ## Release decision
 
-**Keep V1 in review.** The [0.9.5 checks](releases/0.9.5-acceptance.md#before-publication)
-cover the packages and virtual desktops. For V1, check trackpad input,
+**Keep V1 in review.** The [0.9.7 checks](releases/0.9.7-acceptance.md)
+cover the packages and private desktops. For V1, check trackpad input,
 suspend and resume, physical mixed-scale displays and GPU behavior.
 Test with an authorized private GitHub account and listen to screen reader
 output. Observe first-time users going through setup.
 
-Repeat the [package matrix](releases/0.9.5-acceptance.md#installation-and-upgrades)
-on the V1 candidate. Include upgrades from 0.9.5, switching panels on a
+Repeat the [package matrix](releases/0.9.7-acceptance.md#installation-and-upgrades)
+on the V1 candidate. Include upgrades from 0.9.7, switching panels on a
 physical desktop and recovery after a failed apply. Attach screenshots,
 test logs and known limits. Block release on lost settings, inaccessible
 controls, unrecoverable panel switches or a reproducible crash in these flows.

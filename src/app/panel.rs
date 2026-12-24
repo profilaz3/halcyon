@@ -687,6 +687,7 @@ impl Cards {
             "refresh-calendar" => Some(Message::RefreshCalendar),
             "close" => Some(Message::HideControls),
             "peek" => Some(Message::Peek(None)),
+            "look-switcher" => Some(Message::LookSwitcher),
             // `halcyon --look`: the same switch as an edge menu Look item.
             "look" => Some(Message::ApplyLook(
                 serde_json::from_value(value["look"].clone()).ok()?,

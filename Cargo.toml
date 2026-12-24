@@ -1,6 +1,6 @@
 [package]
 name = "cosmic-ext-halcyon"
-version = "0.9.5"
+version = "0.9.7"
 description = "Desktop widgets and themes for COSMIC"
 homepage = "https://github.com/profilaz3/halcyon"
 repository = "https://github.com/profilaz3/halcyon"
@@ -67,6 +67,10 @@ zbus = { version = "=5.17.0", default-features = false, features = ["tokio", "p2
 # Rain holds still on an output the compositor turned off. The version
 # cosmic-protocols already builds, so no new crates are compiled.
 wayland-protocols-wlr = { version = "=0.3.12", features = ["client"] }
+# Named only for its `log` feature. Without it the library prints a lost
+# connection with eprintln!, and when cosmic-panel is what went away, its closed
+# pipe turns that print into a panic: a crash notice for a normal goodbye.
+wayland-backend = { version = "=0.3.17", features = ["log"] }
 # Calendar authorization uses the system keyring and Google's native-app PKCE flow.
 secret-service = { version = "=5.2.0", features = ["rt-tokio-crypto-rust"] }
 base64 = "=0.22.1"

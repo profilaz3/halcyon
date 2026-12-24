@@ -230,7 +230,7 @@ fn measure_clock_foundation() {
             let size = Size::new(width as f32, height as f32);
             let _ = app.update(Message::Resized(size));
             let mut native = Native::with_backend(size, "wgpu");
-            let theme = controls_theme(&app.config);
+            let theme = window_style::current(&app.config);
             let pixels = native.render(app.settings_view(), &theme);
             image::save_buffer(
                 root.join("output")
@@ -279,7 +279,7 @@ fn measure_clock_foundation() {
                 ..Default::default()
             }
         }));
-        let pixels = native.render(view.into(), &controls_theme(&app.config));
+        let pixels = native.render(view.into(), &window_style::current(&app.config));
         image::save_buffer(
             root.join("output").join(format!("{name}-clock.png")),
             &pixels,
@@ -307,7 +307,7 @@ fn measure_current_native_tree() {
     assert!(root.join("output").is_dir());
     let (mut app, _) = Settings::init(Core::default(), Page::Clock);
     app.wizard = None;
-    let theme = controls_theme(&app.config);
+    let theme = window_style::current(&app.config);
     let mut rows = Vec::new();
     for (width, height, backend, count) in [
         (820u32, 600u32, "wgpu", 40usize),
@@ -421,7 +421,7 @@ fn measure_component_foundation() {
                 let mut native = Native::with_backend(Size::new(490., 200.), "wgpu");
                 let pixels = native.render_scaled(
                     crate::app::settings_clock_preview(&app.config, [490., 200.]),
-                    &controls_theme(&app.config),
+                    &window_style::current(&app.config),
                     scale,
                 );
                 let filename = format!("{name}-{face_name}-{}.png", (scale * 100.) as u32);
@@ -439,7 +439,7 @@ fn measure_component_foundation() {
         let mut native = Native::with_backend(Size::new(360., 180.), "wgpu");
         let pixels = native.render(
             crate::app::settings_weather_preview(&app.config),
-            &controls_theme(&app.config),
+            &window_style::current(&app.config),
         );
         image::save_buffer(
             root.join("output").join(format!("{name}-weather.png")),
@@ -455,7 +455,7 @@ fn measure_component_foundation() {
                 let _ = app.update(Message::Page(page));
                 let mut native =
                     Native::with_backend(Size::new(width as f32, height as f32), "wgpu");
-                let pixels = native.render(app.settings_view(), &controls_theme(&app.config));
+                let pixels = native.render(app.settings_view(), &window_style::current(&app.config));
                 image::save_buffer(
                     root.join("output")
                         .join(format!("{name}-{page:?}-{width}.png")),

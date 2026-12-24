@@ -521,6 +521,7 @@ pub static LOCAL_FIELDS: &[WidgetField] = &fields![
     "/meeting_notice_minutes", "Meeting notice", Style, |v| int_in(v,1,60);
     "/sidebar_slide", "Sidebar animation", Style, boolean;
     "/settings_animations", "Settings animation", Style, boolean;
+    "/window_style", "Window style", Style, |v| matches!(v.as_str(), Some("cosmic" | "softer"));
     "/show_explanations", "Show explanations", Style, boolean;
     "/setup_dismissed", "Setup guide", Style, boolean;
     "/islands_offer_dismissed", "Islands panel setup reminder", Style, boolean;

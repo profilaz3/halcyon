@@ -145,7 +145,9 @@ fn back_from_setup_review_reaches_its_named_search_destination() {
             .any(|p| p.selection() == &profiles::Selection::Preset("paper"))
     );
     send_settings(&mut app, Message::SearchSettings(String::new()));
-    send_settings(&mut app, Message::SetupsTab(true));
+    send_settings(&mut app, Message::Page(Page::DesktopProfiles));
+    send_settings(&mut app, Message::BrowseSetups);
+    send_settings(&mut app, Message::Profiles(profiles::Message::Collection(true)));
     send_settings(&mut app, Message::Page(Page::Weather));
     send_settings(&mut app, Message::Back);
     assert_eq!(app.page, Page::DesktopProfiles);
@@ -500,11 +502,10 @@ fn structure_accessibility_and_app_settings_routes() {
     ) {
         return;
     }
-    use crate::settings::view::AppSettingsPage;
-    // Accessibility lives under Desktop. Older app settings links still work.
+    // Accessibility lives under Settings. Older app settings links still work.
     assert_eq!(Page::DesktopMotion.sidebar(), Page::DesktopMotion);
-    assert_eq!(Page::DesktopMotion.parent(), Some(Page::DesktopMenu));
-    assert_eq!(Page::General.nav_title(), "App settings");
+    assert_eq!(Page::DesktopMotion.parent(), Some(Page::General));
+    assert_eq!(Page::General.nav_title(), "Settings");
     assert_eq!(Page::parse("accessibility"), Page::DesktopMotion);
     assert_eq!(Page::parse("halcyon"), Page::General);
     assert_eq!(Page::parse("general"), Page::General);
@@ -513,8 +514,8 @@ fn structure_accessibility_and_app_settings_routes() {
         let size = Size::new(width, if width <= 820. { 600. } else { 800. });
         send_settings(&mut app, Message::Resized(size));
         let mut native = Native::new(Size::new(width, size.height - 48.));
-        click(&mut app, &mut native, "nav-desktop-controls");
-        click(&mut app, &mut native, "desktop-motion");
+        click(&mut app, &mut native, "nav-general");
+        click(&mut app, &mut native, "app-settings-desktop-motion");
         assert_eq!(app.page, Page::DesktopMotion);
         assert!(native.duplicate_ids(app.settings_view()).is_empty());
         for (theme, name) in [
@@ -530,15 +531,25 @@ fn structure_accessibility_and_app_settings_routes() {
         click(&mut app, &mut native, "nav-general");
         assert_eq!(app.page, Page::General);
         let viewport = native.bounds(app.settings_view(), "settings-viewport");
-        let last = native.bounds(app.settings_view(), "app-settings-help");
-        assert!(last.y + last.height <= viewport.y + viewport.height);
+        // Every row is in view without scrolling.
+        for id in ["app-settings-help", "app-settings-leave"] {
+            let last = native.bounds(app.settings_view(), id);
+            assert!(last.y + last.height <= viewport.y + viewport.height, "{id}: {last:?}");
+        }
+        // The version is named in both states, with and without news of it.
+        native.text_bounds(
+            app.settings_view(),
+            concat!("Updated to ", env!("CARGO_PKG_VERSION")),
+        );
+        click(&mut app, &mut native, "updated-dismiss");
         native.text_bounds(
             app.settings_view(),
             concat!("Halcyon ", env!("CARGO_PKG_VERSION")),
         );
+        app.notes_recorded = None;
         for (enabled, text) in [
-            (false, "Screen sharing mode · Usage reporting off"),
-            (true, "Screen sharing mode · Usage reporting on"),
+            (false, "Usage reports off"),
+            (true, "Usage reports on"),
         ] {
             app.usage_enabled = enabled;
             native.text_bounds(app.settings_view(), text);
@@ -549,12 +560,6 @@ fn structure_accessibility_and_app_settings_routes() {
             );
         }
         app.usage_enabled = false;
-        // The landing no longer repeats Accessibility.
-        assert!(
-            native
-                .try_bounds(app.settings_view(), "settings-accessibility")
-                .is_none()
-        );
         assert!(
             native
                 .try_bounds(app.settings_view(), "app-settings-interface")
@@ -571,8 +576,6 @@ fn structure_accessibility_and_app_settings_routes() {
             );
         }
         // Startup: no second Show widgets and no second setup entry.
-        click(&mut app, &mut native, "app-settings-operation");
-        assert_eq!(app.app_settings_page, AppSettingsPage::Operation);
         assert!(
             native
                 .text_all(app.settings_view(), "Show widgets on the desktop")
@@ -587,17 +590,6 @@ fn structure_accessibility_and_app_settings_routes() {
             native.text_all(app.settings_view(), "Set up again").len(),
             1
         );
-        for (theme, name) in [
-            (cosmic::Theme::light(), "light"),
-            (cosmic::Theme::dark(), "dark"),
-        ] {
-            native.capture(
-                app.settings_view(),
-                &theme,
-                &format!("structure-startup-{width}-{name}"),
-            );
-        }
-        send_settings(&mut app, Message::AppSettingsPage(AppSettingsPage::Home));
     }
     // Show widgets has one home: the Widgets page.
     send_settings(&mut app, Message::Page(Page::Widgets));
@@ -621,12 +613,12 @@ fn structure_accessibility_and_app_settings_routes() {
     }
 }
 
-/// ON-13: Running and startup opens with whether Halcyon is on, and the
-/// button that changes it.
+/// ON-13: Settings says whether Halcyon is on, beside the button that
+/// changes it.
 #[test]
-fn on13_running_and_startup_says_whether_halcyon_is_on() {
+fn on13_settings_says_whether_halcyon_is_on() {
     if isolated(
-        "settings::navigation::ux_regressions::on13_running_and_startup_says_whether_halcyon_is_on",
+        "settings::navigation::ux_regressions::on13_settings_says_whether_halcyon_is_on",
     ) {
         return;
     }
@@ -636,11 +628,8 @@ fn on13_running_and_startup_says_whether_halcyon_is_on() {
         send_settings(&mut app, Message::Resized(size));
         send_settings(&mut app, Message::AppSettingsPage(AppSettingsPage::Home));
         let mut native = Native::new(size);
-        native.text_bounds(app.settings_view(), "Running and startup");
-        click(&mut app, &mut native, "app-settings-operation");
-        assert_eq!(app.app_settings_page, AppSettingsPage::Operation);
         // A preview has no service to stop.
-        native.text_bounds(app.settings_view(), "Not available in this preview");
+        native.text_bounds(app.settings_view(), "Not in this preview");
         crate::settings::DRAW_REAL_SERVICE.with(|real| real.set(true));
         app.service_known = true;
         app.busy = false;
@@ -648,14 +637,14 @@ fn on13_running_and_startup_says_whether_halcyon_is_on() {
             (
                 true,
                 "Background service",
-                "Running · Manages widgets, colors and schedules",
+                "Running",
                 "Stop",
                 "running",
             ),
             (
                 false,
                 "Background service",
-                "Stopped · Start it to run widgets and schedules",
+                "Stopped",
                 "Start",
                 "stopped",
             ),
@@ -663,8 +652,6 @@ fn on13_running_and_startup_says_whether_halcyon_is_on() {
             app.service.running = running;
             let state = native.text_bounds(app.settings_view(), title);
             native.text_bounds(app.settings_view(), detail);
-            let startup = native.text_bounds(app.settings_view(), "Start when you sign in");
-            assert!(state.y < startup.y, "{name} comes first");
             let button = native.bounds(app.settings_view(), "service-running");
             assert!(
                 (button.y - state.y).abs() < 40.,
@@ -689,21 +676,16 @@ fn on13_running_and_startup_says_whether_halcyon_is_on() {
         }
         // Messages run with the preview's service, so nothing asks systemctl.
         crate::settings::DRAW_REAL_SERVICE.with(|real| real.set(false));
-        send_settings(&mut app, Message::AppSettingsPage(AppSettingsPage::Home));
-        app.service.running = false;
-        crate::settings::DRAW_REAL_SERVICE.with(|real| real.set(true));
-        native.text_bounds(app.settings_view(), "Stopped");
-        crate::settings::DRAW_REAL_SERVICE.with(|real| real.set(false));
     }
-    // Both ways to stop are on this page: the Stop button above, and Stop
-    // using Halcyon, which search lists first for these words.
+    // Search lists both ways to stop: leaving Halcyon first, then the
+    // button above.
     let hits = crate::settings::navigation::search("stop halcyon");
     assert_eq!(hits[0].page, Page::General);
-    assert_eq!(hits[0].app_destination(), AppSettingsPage::Operation);
+    assert_eq!(hits[0].app_destination(), AppSettingsPage::Leave);
     assert!(
         hits.iter()
             .take(3)
-            .any(|hit| hit.label == "Running and startup"),
+            .any(|hit| hit.label == "Background service"),
         "{hits:?}"
     );
 }
@@ -780,12 +762,12 @@ fn on16_sample_events_say_they_are_samples() {
         app.calendar.client_ready = false;
         app.calendar.subscription_form = false;
         let mut native = Native::new(size);
-        // The note sits right under the sample, above the ways to connect.
+        // The note sits right under the sample, beside the ways to connect.
         let scene = native.bounds(app.settings_view(), "desktop-scene");
         let label = native.text_bounds(app.settings_view(), note);
         let add = native.bounds(app.settings_view(), "calendar-add-open");
         assert!(scene.y + scene.height <= label.y, "{scene:?} {label:?}");
-        assert!(label.y + label.height <= add.y, "{label:?} {add:?}");
+        assert!(add.x + add.width <= scene.x, "{add:?} {scene:?}");
         // WID-14: one way to add a calendar, not a second button beside
         // the note that starts a different flow.
         assert!(
@@ -815,14 +797,14 @@ fn on16_sample_events_say_they_are_samples() {
         app.calendar.chooser = false;
         app.calendar.client_ready = false;
     }
-    // A connected calendar still uses fictional events in the editor.
+    // Without an event of your own to show, the editor keeps its examples.
     app.calendar.connection.backend = crate::calendar::Backend::Subscription;
     app.calendar.connection.account = "Calendar links".into();
     let size = Size::new(1280., 800.);
     let mut native = Native::new(size);
     native.text_bounds(
         app.settings_view(),
-        "Sample · your events appear on your desktop.",
+        "Sample · yours show here when there are any today or tomorrow.",
     );
     native.bounds(app.settings_view(), "calendar-sample-note");
 }

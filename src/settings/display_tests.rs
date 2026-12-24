@@ -119,11 +119,11 @@ fn monitor_pinning_native_selector_and_ambiguous_names() {
         app.config.setup_dismissed = true;
         let _ = app.update(Message::Resized(cosmic::iced::Size::new(width, height)));
         let mut full = crate::native_test::Native::new(cosmic::iced::Size::new(width, height));
-        let first = full.bounds(app.settings_view(), "monitor-preview-DP-1");
-        let second = full.bounds(app.settings_view(), "monitor-preview-DP-2");
+        let first = full.bounds(app.settings_view(), "home-display-1");
+        let second = full.bounds(app.settings_view(), "home-display-2");
         assert!(!first.intersects(&second), "{first:?} {second:?}");
         for target in [first, second] {
-            assert!(target.width > 40. && target.height >= 36. && target.x + target.width <= width);
+            assert!(target.width >= 30. && target.height >= 28. && target.x + target.width <= width);
         }
         let button = full.bounds(app.settings_view(), "widget-display-DP-2");
         assert!(
@@ -138,12 +138,6 @@ fn monitor_pinning_native_selector_and_ambiguous_names() {
             &theme,
             &format!("monitor-settings-{}", width as u32),
         );
-        app.sidebar_menu = Some(Page::Overview);
-        full.capture(
-            app.settings_view(),
-            &theme,
-            &format!("monitor-submenu-{}", width as u32),
-        );
         let automatic = full.bounds(app.settings_view(), "widget-display-auto");
         let numbered = full.bounds(app.settings_view(), "widget-display-DP-2");
         assert!(
@@ -153,17 +147,19 @@ fn monitor_pinning_native_selector_and_ambiguous_names() {
         let scene = full.bounds(app.settings_view(), "desktop-scene");
         let controls = full.bounds(app.settings_view(), "widgets-show-all");
         assert!(
-            scene.x + scene.width <= controls.x,
+            scene.y + scene.height <= controls.y,
             "{scene:?} {controls:?}"
         );
-        // The gallery comes first. Display selection and the first widget
-        // must both fit without scrolling, while global controls at the foot
-        // of the gallery have to scroll clear of Undo.
+        // Display selection, every widget and the shared controls all fit
+        // without scrolling.
         for id in [
-            "monitor-preview-DP-1",
-            "monitor-preview-DP-2",
+            "home-display-1",
+            "home-display-2",
             "widget-display-DP-2",
             "widget-toggle-weather",
+            "widget-pick-scratchpad",
+            "widgets-show-all",
+            "widgets-setup",
         ] {
             let b = full.bounds(app.settings_view(), id);
             assert!(
@@ -171,12 +167,6 @@ fn monitor_pinning_native_selector_and_ambiguous_names() {
                 "{id}: {b:?} must stay above the Undo bar in {width}x{height}"
             );
         }
-        for id in ["widgets-show-all", "widgets-setup"] {
-            super::tests::native_reveal(&app, &mut full, id);
-            let b = full.bounds(app.settings_view(), id);
-            assert!(b.y >= 0. && b.y + b.height <= height - 48., "{id}: {b:?}");
-        }
-        app.sidebar_menu = None;
     }
     let _ = app.update(Message::WidgetDisplay(Some("DP-2".into())));
     let _ = app.update(Message::DisplayOutput(OutputEvent::Removed, b.clone()));
@@ -421,7 +411,11 @@ fn home_switches_displays_without_changing_widget_assignments() {
         assert!(!app.placement.on_preview(Widget::Calendar));
         assert!(app.placement.on_preview(Widget::Weather));
         let _ = app.update(Message::DisplayOutput(OutputEvent::Removed, b.clone()));
-        assert!(app.preview_missing());
+        let note = format!(
+            "Display disconnected. Previewing on {}.",
+            app.current_preview().unwrap().1.display_name()
+        );
+        native.text_bounds(app.settings_view(), &note);
         assert!(app.placement.on_preview(Widget::Calendar));
         assert!(!app.placement.on_preview(Widget::Weather));
         let _ = app.update(Message::DisplayOutput(
@@ -431,7 +425,7 @@ fn home_switches_displays_without_changing_widget_assignments() {
         assert_eq!(app.current_preview().unwrap().0, 2);
         assert!(app.placement.on_preview(Widget::Weather));
         let _ = app.update(Message::MonitorPreview("eDP-1".into()));
-        assert!(!app.preview_missing());
+        assert!(native.text_all(app.settings_view(), &note).is_empty());
     }
     let after = Config::load();
     assert_eq!(after.widget_display, saved.widget_display);
@@ -572,9 +566,6 @@ fn multi_monitor_settings_assignment_preview_undo_and_layout() {
     // A hidden widget remains reachable from My widgets → Weather, even
     // though there is no card to click on the layout canvas.
     let _ = app.update(Message::Page(Page::Weather));
-    let _ = app.update(Message::ObjectTab(
-        crate::settings::navigation::ObjectTab::Position,
-    ));
     let bounds = native.bounds(app.settings_view(), "widget-monitor-weather-default");
     assert!(bounds.width > 0. && bounds.height > 0.);
     app.placement.select("weather");

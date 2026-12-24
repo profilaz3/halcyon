@@ -55,15 +55,13 @@ fn devices_widget_is_off_until_chosen_and_renders_full_and_empty() {
             app.settings_view(),
             "Sample · Bluetooth and wireless devices, plus phones via KDE Connect or GSConnect.",
         );
-        // Each name whole in the preview, on one line or broken onto two.
-        let shown = native.all_text(app.settings_view());
+        // Each name whole in the picture, on one line or broken onto two.
+        let shown = native.pictured_text(app.settings_view());
         for device in ["Sony WH-1000XM5", "MX Anywhere 3", "Pixel 8"] {
-            let drawn = shown
-                .iter()
-                .find(|text| text.replace('\n', " ") == device)
-                .unwrap_or_else(|| panic!("{device} in the preview: {shown:?}"));
-            let text = native.text_bounds(app.settings_view(), drawn);
-            assert!(text.width > 0., "{device} in the preview");
+            assert!(
+                shown.iter().any(|text| text.replace('\n', " ") == device),
+                "{device} in the picture: {shown:?}"
+            );
         }
         for (theme, shade) in [
             (cosmic::Theme::light(), "light"),
@@ -222,13 +220,14 @@ fn every_widget_page_has_a_row_on_the_widgets_page() {
     for glance in [false, true] {
         app.config.glance.enabled = glance;
         for widget in &widgets {
-            let id = format!("widget-open-{}", widget.key());
+            let id = format!("widget-pick-{}", widget.key());
             assert!(
                 native.try_bounds(app.settings_view(), &id).is_some(),
-                "{widget:?} has a row, Daily overview {glance}"
+                "{widget:?} has a tile, Daily overview {glance}"
             );
         }
     }
+    native_click(&mut app, &mut native, "widget-pick-devices");
     native_click(&mut app, &mut native, "widget-open-devices");
     assert_eq!(app.page, Page::Devices);
 }

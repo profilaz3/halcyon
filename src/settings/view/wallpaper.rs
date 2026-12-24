@@ -1,6 +1,7 @@
 //! Local wallpaper candidates, explicit display scope and a cached scene.
 //! The existing editor applies the wallpaper and linked colors together.
 use super::desktop::{ERROR, WARN, banner, conflict_banner, kept, line};
+use super::library::{pane_link, pane_rows};
 use super::pages::section;
 use super::system_appearance::fill;
 use super::windows::{recovery_banner, store_pill};
@@ -18,6 +19,15 @@ fn edit(message: Edit) -> Message {
 
 const TILE_W: f32 = 136.;
 const TILE_H: f32 = 77.;
+/// Between the parts of the pane that stays in view.
+const GAP: f32 = 8.;
+/// Between two pictures to choose from.
+const TILE_GAP: f32 = 6.;
+
+/// A setting among the pane's links, on the same margins.
+fn pane_row(content: Element<'_, Message>) -> Element<'_, Message> {
+    container(content).padding([8, 12]).into()
+}
 
 fn every_label(seconds: u64) -> String {
     match seconds {
@@ -235,12 +245,12 @@ impl Settings {
             editor.picture(screen)
         };
         let picture: Element<'_, Message> = match &handle {
-            Some(handle) => cosmic::widget::image(handle.clone())
-                .width(Length::Fill)
-                .height(height)
-                .content_fit(cosmic::iced::ContentFit::Fill)
-                .border_radius(12.)
-                .into(),
+            Some(handle) => super::crossfade::crossfade(
+                handle.clone(),
+                [width, height],
+                12.,
+                self.moves(),
+            ),
             // No picture: the soft wash every desktop preview falls back to,
             // with the reason quietly on it.
             None => container(label(
@@ -445,35 +455,50 @@ impl Settings {
         Some(rows)
     }
 
-    /// Theme mode and fonts are a separate System appearance draft, so they
-    /// are linked rather than mixed into this page's Apply.
-    fn wallpaper_related(&self) -> Element<'_, Message> {
-        group(
-            Some("Desktop"),
+    /// The page's title, with the way to a picture of your own. The store
+    /// note shows in fixture or preview mode only.
+    pub(super) fn wallpaper_title(&self) -> Element<'_, Message> {
+        self.title_row(
+            "Wallpaper",
             vec![
-                self.subpage_row(
-                    "Desktop icons",
-                    "Files, folders and drives on top of the wallpaper",
-                    Page::DesktopIcons,
-                    "desktop-open-desktop-icons",
-                ),
-                self.cosmic_link("wallpaper"),
+                store_pill(self.wallpaper.store(), self.wallpaper_accent()),
+                title_action("Choose picture…", "wallpaper-choose-picture")
+                    .on_press(edit(Edit::AddPicture))
+                    .into(),
             ],
         )
     }
 
-    fn wallpaper_choose(&self) -> Element<'_, Message> {
-        container(button::standard("Choose picture…").on_press(edit(Edit::AddPicture)))
-            .id(cosmic::widget::Id::new("wallpaper-choose-picture"))
-            .into()
+    pub(super) fn weather_effects_title(&self) -> Element<'_, Message> {
+        self.title_row(
+            if self.rain.glass_editor {
+                "Widget glass"
+            } else {
+                "Weather effects"
+            },
+            vec![store_pill(self.wallpaper.store(), self.wallpaper_accent())],
+        )
     }
 
-    /// Page title with the store note (fixture or preview mode only).
-    pub(super) fn wallpaper_header(&self) -> Element<'_, Message> {
-        // Choose picture… sits with the pictures, not up here.
-        split(
-            heading("Wallpaper", ""),
-            store_pill(self.wallpaper.store(), self.wallpaper_accent()),
+    /// The part that stays in view beside what scrolls: the wallpaper as this
+    /// display shows it, then `rest`.
+    fn wallpaper_sheet<'a>(
+        &'a self,
+        rest: Vec<Element<'a, Message>>,
+        choices: Vec<Element<'a, Message>>,
+    ) -> Element<'a, Message> {
+        let side = self.widget_side();
+        let picture = container(self.wallpaper_preview(side))
+            .id(cosmic::widget::Id::new("desktop-scene"))
+            .center_x(Length::Fill);
+        let pane = std::iter::once(picture.into()).chain(rest).map(slot);
+        adaptive::beside(
+            container(column::with_children(pane).spacing(GAP))
+                .id(cosmic::widget::Id::new("wallpaper-side"))
+                .width(Length::Fill)
+                .into(),
+            column::with_children(choices).spacing(16).into(),
+            side,
         )
     }
 
@@ -595,7 +620,7 @@ impl Settings {
 
     pub(super) fn wallpaper_page(&self) -> Element<'_, Message> {
         let editor = &self.wallpaper;
-        let mut items: Vec<Element<'_, Message>> = vec![self.wallpaper_header()];
+        let mut items: Vec<Element<'_, Message>> = Vec::new();
         if let Some(error) = editor.unavailable() {
             items.push(banner(
                 format!("Wallpaper settings are unavailable. {error}"),
@@ -693,55 +718,51 @@ impl Settings {
         items.extend(self.colors_conflicts());
 
         let enabled = blocked_target.is_none();
-        // A compact picture with its options beside it keeps the gallery,
-        // the page's main task, in view without scrolling.
-        let width = (self.content_width() * 0.4).clamp(220., 400.);
-        let preview: Element<'_, Message> = container(self.wallpaper_preview(width))
-            .id(cosmic::widget::Id::new("desktop-scene"))
-            .width(width)
-            .into();
-        let mut side = Vec::new();
-        let mut fit = Vec::new();
+        let mut rows = Vec::new();
         if let Some(Setting::Known(entry)) = editor.entry() {
             match &entry.source {
                 BgSource::Path(_) if editor.shown().folder => {
-                    side.push(self.wallpaper_slideshow(&entry, enabled))
+                    rows.push(self.wallpaper_slideshow(&entry, enabled))
                 }
-                BgSource::Path(_) => fit = self.wallpaper_fit(&entry, enabled),
+                BgSource::Path(_) => rows = self.wallpaper_fit(&entry, enabled),
                 BgSource::Color(_) => {}
             }
         }
-        // Picture size and displays share one card beside the preview.
-        if let Some(displays) = self.wallpaper_displays() {
-            fit.extend(displays);
-        }
-        if !fit.is_empty() {
-            side.push(group(None, fit));
-        }
-        // Effects have a page of their own; one row leads there.
-        side.push(group(
-            None,
-            vec![self.subpage_row(
+        rows.extend(self.wallpaper_displays().into_iter().flatten());
+        let mut rows: Vec<_> = rows.into_iter().map(pane_row).collect();
+        // Effects have a page of their own; one row says which one is on.
+        let effect = editor.effect().unwrap_or(&self.config.rain);
+        rows.extend([
+            pane_link(
                 "Weather effects",
-                "Rain, snow, fog and cloud shadows over the wallpaper",
-                Page::WeatherEffects,
-                "wallpaper-open-weather",
-            )],
-        ));
-        items.push(
-            row::with_children(vec![
-                preview,
-                container(column::with_children(side).spacing(12))
-                    .width(Length::Fill)
-                    .into(),
-            ])
-            .spacing(20)
-            .into(),
-        );
+                if effect.weather {
+                    "Match the weather"
+                } else if effect.enabled {
+                    effect.effect.title()
+                } else {
+                    "Off"
+                },
+                Message::Page(Page::WeatherEffects),
+                "wallpaper-open-weather".into(),
+                self.wallpaper_accent(),
+            ),
+            pane_link(
+                "Desktop icons",
+                "",
+                Message::Page(Page::DesktopIcons),
+                "desktop-open-desktop-icons".into(),
+                self.wallpaper_accent(),
+            ),
+        ]);
         // Pictures come first: choosing one is the main task here.
-        items.push(self.wallpaper_gallery(enabled, true));
-        items.push(self.wallpaper_related());
-        column::with_children(items).spacing(20).into()
+        items.push(self.wallpaper_sheet(
+            vec![pane_rows(rows)],
+            vec![
+                self.wallpaper_gallery(enabled),
+                group(None, vec![self.cosmic_link("wallpaper")]),
+            ],
+        ));
+        column::with_children(items).spacing(14).into()
     }
 
     /// Weather: rain, snow, fog and cloud shadows over the wallpaper. They
@@ -752,13 +773,7 @@ impl Settings {
             return self.widget_glass_editor();
         }
         let editor = &self.wallpaper;
-        let mut items: Vec<Element<'_, Message>> = vec![split(
-            heading(
-                "Weather effects",
-                "Animate your wallpaper or match the Weather widget.",
-            ),
-            store_pill(editor.store(), self.wallpaper_accent()),
-        )];
+        let mut items: Vec<Element<'_, Message>> = Vec::new();
         if let Some(error) = editor.unavailable() {
             items.push(banner(
                 format!("Weather effects are unavailable. {error}"),
@@ -771,29 +786,9 @@ impl Settings {
             items.push(label("Reading wallpaper settings…", 12., MUTED));
             return column::with_children(items).spacing(14).into();
         }
-        // Keep the picture in view and the picker under the pointer when
-        // selecting another effect adds or removes its adjustment controls.
-        let content = self.content_width();
-        let width = (content - (content * 0.4).clamp(366., 420.) - 24.).clamp(224., 640.);
-        let preview = container(self.wallpaper_preview(width))
-            .id(cosmic::widget::Id::new("desktop-scene"))
-            .center_x(Length::Fill);
-        let p = editor.effect().unwrap_or(&self.config.rain);
-        let related = group(
-            None,
-            vec![
-                super::rain::power_switch(p),
-                self.subpage_row(
-                    "Wallpaper",
-                    "The picture the weather plays over",
-                    Page::DesktopWallpaper,
-                    "weather-open-wallpaper",
-                ),
-            ],
-        );
-        let mut stage = vec![preview.into()];
+        let mut rest = Vec::new();
         if let Some(reason) = self.effect_paused() {
-            stage.push(
+            rest.push(
                 row::with_children(vec![
                     icon::from_name("media-playback-pause-symbolic")
                         .size(14)
@@ -806,28 +801,26 @@ impl Settings {
                 .into(),
             );
         }
-        stage.push(related);
-        items.push(adaptive::columns(
-            column::with_children(stage).spacing(12).into(),
-            self.rain_controls(),
-            [224., 366.],
-            true,
-        ));
-        column::with_children(items).spacing(20).into()
+        let p = editor.effect().unwrap_or(&self.config.rain);
+        rest.push(pane_rows(vec![
+            pane_row(super::rain::power_switch(p)),
+            pane_link(
+                "Wallpaper",
+                "",
+                Message::Page(Page::DesktopWallpaper),
+                "weather-open-wallpaper".into(),
+                self.wallpaper_accent(),
+            ),
+        ]));
+        items.push(self.wallpaper_sheet(rest, vec![self.rain_controls()]));
+        column::with_children(items).spacing(14).into()
     }
 
-    /// Wallpapers heading, sources, thumbnails and the options for what the
-    /// selected display shows.
-    fn wallpaper_gallery(&self, enabled: bool, choose: bool) -> Element<'_, Message> {
+    /// Where pictures come from, their thumbnails and what a source needs.
+    fn wallpaper_gallery(&self, enabled: bool) -> Element<'_, Message> {
         let accent = self.wallpaper_accent();
         let editor = &self.wallpaper;
         let mut items: Vec<Element<'_, Message>> = Vec::new();
-        let title: Element<'_, Message> = text::heading("Pictures").into();
-        items.push(if choose {
-            split(title, self.wallpaper_choose())
-        } else {
-            title
-        });
         let tab = editor.tab;
         items.push(segmented(
             [
@@ -863,19 +856,11 @@ impl Settings {
                 .into(),
             ));
         }
-        // Spread the tiles so the grid ends where the rows do. Past the
-        // widest gap, the tiles grow instead (narrow windows just short of
-        // one more column).
-        let available = self.content_width() - 2.;
-        let outer = TILE_W + 4.;
-        let columns = ((available + 6.) / (outer + 6.)).floor().max(2.);
-        let gap = ((available - columns * outer) / (columns - 1.))
-            .floor()
-            .clamp(6., 24.);
-        let outer = ((available - gap * (columns - 1.)) / columns)
-            .floor()
-            .max(outer);
-        let width = outer - 4.;
+        // As many as stay easy to tell apart, across the whole width.
+        let available = adaptive::rest(self.content_width(), self.widget_side());
+        let columns = (available / 110.).round().clamp(3., 6.);
+        let width =
+            ((available - TILE_GAP * (columns - 1.)) / columns - 4.).floor();
         let mut tiles: Vec<Element<'_, Message>> = Vec::new();
         if tab == Tab::Yours {
             tiles.push(self.add_tile("Add folder", "folder-new-symbolic", Edit::AddFolder, width));
@@ -900,7 +885,7 @@ impl Settings {
         }
         items.push(
             row::with_children(tiles)
-                .spacing(gap)
+                .spacing(TILE_GAP)
                 .wrap()
                 .vertical_spacing(10)
                 .into(),
@@ -1029,30 +1014,32 @@ impl Settings {
                 .map(String::from)
                 .unwrap_or_else(|| hex(color));
             let target = crate::settings::color_well::Target::Fit;
-            let controls: Vec<Element<'a, Message>> = vec![
-                self.color_button(
-                    "wallpaper-fit-color",
-                    target,
-                    crate::settings::wallpaper::parse_rgb(&text).or(Some(color)),
-                    enabled,
-                ),
-                button::text("Black")
-                    .on_press_maybe(enabled.then(|| edit(Edit::FitColor("#000000".into()))))
-                    .into(),
-                button::text("Palette background")
-                    .on_press_maybe(enabled.then(|| edit(Edit::FitColor(palette))))
-                    .into(),
-            ];
-            rows.push(split(
-                label("Letterbox color", 13., MUTED),
-                row::with_children(controls)
-                    .spacing(8)
-                    .align_y(Alignment::Center)
-                    .wrap()
-                    .into(),
-            ));
+            let well = self.color_button(
+                "wallpaper-fit-color",
+                target,
+                crate::settings::wallpaper::parse_rgb(&text).or(Some(color)),
+                enabled,
+            );
+            rows.push(split(label("Letterbox color", 14., FG), well));
+            // The picker brings the two likely colors with it.
             if let Some(panel) = self.color_panel(target, &[]) {
-                rows.push(panel);
+                let likely = [
+                    ("Black", "#000000".to_owned()),
+                    ("Palette background", palette),
+                ]
+                .map(|(title, color)| {
+                    button::text(title)
+                        .on_press_maybe(enabled.then(|| edit(Edit::FitColor(color))))
+                        .into()
+                });
+                rows.push(
+                    column::with_children(vec![
+                        row::with_children(likely).spacing(8).wrap().into(),
+                        panel,
+                    ])
+                    .spacing(8)
+                    .into(),
+                );
             }
         }
         rows
@@ -1145,7 +1132,7 @@ impl Settings {
                 accent,
             ),
         ));
-        section(rows)
+        column::with_children(rows).spacing(8).into()
     }
 
     fn wallpaper_custom(&self, enabled: bool) -> Element<'_, Message> {

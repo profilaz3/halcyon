@@ -420,7 +420,7 @@ fn widget_stack_canvas_drag_switch_move_reopen_and_separate() {
     send_settings(&mut app, AppMessage::Resized(size));
     send(&mut app, Message::Start);
     let mut ui = Native::new(size);
-    let theme = crate::settings::controls_theme(&app.config);
+    let theme = crate::settings::window_style::current(&app.config);
     let point = |app: &Settings, key| {
         let at = app.placement.widget_position(key).unwrap();
         let size = app.placement.display_size(key).unwrap();

@@ -77,14 +77,14 @@ fn opening_setup_preserves_its_calling_page_and_section() {
     for page in [Page::Home, Page::General] {
         let _ = app.update(Message::Page(page));
         if page == Page::General {
-            let _ = app.update(Message::AppSettingsPage(AppSettingsPage::Operation));
+            let _ = app.update(Message::AppSettingsPage(AppSettingsPage::Updates));
         }
         let _ = app.update(Message::OpenWizard);
         let _ = app.update(Message::Wizard(wizard::Message::Leave));
         assert!(app.wizard.is_none());
         assert_eq!(app.page, page);
         if page == Page::General {
-            assert_eq!(app.app_settings_page, AppSettingsPage::Operation);
+            assert_eq!(app.app_settings_page, AppSettingsPage::Updates);
         }
     }
     let _ = app.update(Message::OpenWizard);
@@ -92,7 +92,7 @@ fn opening_setup_preserves_its_calling_page_and_section() {
     let _ = app.update(Message::Wizard(wizard::Message::KeepForLater));
     assert!(app.wizard.is_none() && app.setup_kept);
     assert_eq!(app.page, Page::General);
-    assert_eq!(app.app_settings_page, AppSettingsPage::Operation);
+    assert_eq!(app.app_settings_page, AppSettingsPage::Updates);
 }
 
 #[test]
@@ -162,7 +162,7 @@ fn fresh_user_home_offers_setup_once_and_says_when_widgets_are_stopped() {
         let mut native = Native::new(size);
         native.capture(
             app.settings_view(),
-            &controls_theme(&app.config),
+            &window_style::current(&app.config),
             &format!("new-user-home-{}", size.width),
         );
         // One card, no checklist, and no banner while the widgets run.
@@ -190,7 +190,7 @@ fn fresh_user_home_offers_setup_once_and_says_when_widgets_are_stopped() {
         let setup = native.bounds(app.settings_view(), "setup-open");
         let canvas = native.bounds(app.settings_view(), "desktop-scene");
         assert!(setup.y >= 0. && setup.y + setup.height <= first.y);
-        assert!(first.y + 120. <= size.height && first.y < canvas.y);
+        assert!(first.y + first.height <= size.height && first.x + first.width <= canvas.x);
         assert!(!app.placement_active());
 
         // The setup card offers both actions together when widgets are stopped.
@@ -201,7 +201,7 @@ fn fresh_user_home_offers_setup_once_and_says_when_widgets_are_stopped() {
         })));
         native.capture(
             app.settings_view(),
-            &controls_theme(&app.config),
+            &window_style::current(&app.config),
             &format!("new-user-stopped-{}", size.width),
         );
         assert!(
@@ -249,7 +249,7 @@ fn fresh_user_home_offers_setup_once_and_says_when_widgets_are_stopped() {
         let _ = app.update(Message::Page(Page::Calendar));
         native.capture(
             app.settings_view(),
-            &controls_theme(&app.config),
+            &window_style::current(&app.config),
             &format!("new-user-unconfigured-{}", size.width),
         );
         std::fs::write(
@@ -260,7 +260,7 @@ fn fresh_user_home_offers_setup_once_and_says_when_widgets_are_stopped() {
         app.calendar.client_ready = true;
         native.capture(
             app.settings_view(),
-            &controls_theme(&app.config),
+            &window_style::current(&app.config),
             &format!("new-user-connect-{}", size.width),
         );
         // The preview is always shown; the connect button is reached by scrolling.
@@ -311,7 +311,7 @@ fn fresh_user_home_offers_setup_once_and_says_when_widgets_are_stopped() {
         // starts their widgets and wants to go through setup after all.
         let _ = app.update(Message::Page(Page::Overview));
         assert!(!app.widgets_stopped());
-        native.text_bounds(app.settings_view(), "Open guided setup");
+        native.text_bounds(app.settings_view(), "Guided setup");
         native.bounds(app.settings_view(), "guided-setup");
         click(&mut app, &mut native, "widgets-setup");
         assert!(app.wizard.is_some());
@@ -490,7 +490,7 @@ fn connected_account_selector_and_errors_fit_and_reject_old_responses() {
         let mut native = Native::new(size);
         native.capture(
             app.settings_view(),
-            &controls_theme(&app.config),
+            &window_style::current(&app.config),
             &format!("new-user-connected-{}", size.width),
         );
         // The preview is always shown; account options are reached by scrolling.
@@ -510,7 +510,7 @@ fn connected_account_selector_and_errors_fit_and_reject_old_responses() {
         )));
         native.capture(
             app.settings_view(),
-            &controls_theme(&app.config),
+            &window_style::current(&app.config),
             &format!("new-user-reconnect-{}", size.width),
         );
         assert!(
@@ -578,16 +578,7 @@ fn upgrade_home_names_whats_new_since_the_last_version_seen() {
             card.y >= 0. && card.y + card.height <= size.height,
             "{card:?}"
         );
-        native.text_bounds(
-            app.settings_view(),
-            &format!("Halcyon was updated to {running}"),
-        );
-        let notes = crate::settings::release_notes::current().unwrap().notes;
-        let summary = match notes.len() - 1 {
-            0 => notes[0].title.to_string(),
-            more => format!("{} · {more} more", notes[0].title),
-        };
-        native.text_bounds(app.settings_view(), &summary);
+        native.text_bounds(app.settings_view(), &format!("Updated to {running}"));
         for (theme, name) in [
             (cosmic::Theme::light(), "light"),
             (cosmic::Theme::dark(), "dark"),
@@ -595,7 +586,7 @@ fn upgrade_home_names_whats_new_since_the_last_version_seen() {
             native.capture(
                 app.settings_view(),
                 &theme,
-                &format!("on05-updated-card-{}-{name}", size.width),
+                &format!("on05-updated-{}-{name}", size.width),
             );
         }
         click(&mut app, &mut native, "updated-whats-new");
@@ -619,12 +610,7 @@ fn upgrade_home_names_whats_new_since_the_last_version_seen() {
     let _ = app.update(Message::AppSettingsPage(AppSettingsPage::Home));
     let all = crate::settings::release_notes::since(Some("0.5.0"));
     assert!(all.len() >= 2);
-    let count: usize = all.iter().map(|release| release.notes.len()).sum();
-    native.text_bounds(
-        app.settings_view(),
-        &format!("{} · {} more", all[0].notes[0].title, count - 1),
-    );
-    let _ = app.update(Message::AppSettingsPage(AppSettingsPage::WhatsNew));
+    click(&mut app, &mut native, "updated-whats-new");
     let mut tops = Vec::new();
     for release in &all {
         let heading = format!("Halcyon {}", release.version);
@@ -667,7 +653,7 @@ fn upgrade_home_names_whats_new_since_the_last_version_seen() {
             .try_bounds(app.settings_view(), "updated-whats-new")
             .is_none()
     );
-    // Already seen: no news in App settings.
+    // Already seen: no news in Settings.
     let mut app = open(Some(running), size);
     let _ = app.update(Message::AppSettingsPage(AppSettingsPage::Home));
     let mut native = Native::new(size);
@@ -709,7 +695,7 @@ fn polish050_saved_selection_survives_hiding_and_restart() {
     assert!(native.duplicate_ids(app.settings_view()).is_empty());
     native.capture(
         app.settings_view(),
-        &controls_theme(&app.config),
+        &window_style::current(&app.config),
         "polish050-widget-followups-820",
     );
     let (mut app, _) = Settings::init(Core::default(), Page::Widgets);
@@ -724,7 +710,7 @@ fn polish050_saved_selection_survives_hiding_and_restart() {
     assert_eq!(raw["notes"]["text"], "keep my note");
     native.capture(
         app.settings_view(),
-        &controls_theme(&app.config),
+        &window_style::current(&app.config),
         "polish050-widgets-hidden-820",
     );
     let _ = app.update(Message::Widget(Widget::Calendar, false));

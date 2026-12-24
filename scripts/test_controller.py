@@ -130,7 +130,7 @@ class ControllerTests(unittest.TestCase):
             controller.main()
 
     def test_desktop_subpage_deep_links_and_old_desktop_page_all_route(self):
-        for page in ('home', 'appearance-menu', 'desktop-controls', 'desktop-panel', 'activity-island', 'effects', 'looks',
+        for page in ('home', 'appearance-menu', 'desktop-panel', 'activity-island', 'effects', 'looks',
                      'desktop-dock', 'weather-effects', 'desktop-appearance', 'desktop-wallpaper', 'desktop-icons',
                      'desktop-profiles', 'desktop-windows', 'desktop-motion',
                      'desktop-workspaces', 'desktop-window-rules', 'desktop-shortcuts',

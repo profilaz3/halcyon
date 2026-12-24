@@ -83,20 +83,22 @@ impl Settings {
         self.config.clock.format_24h
     }
 
+    /// The active form owns the page title. Repeating a title inside the card
+    /// pushes its primary action below compact viewports.
+    pub(super) fn automation_title(&self) -> Element<'_, Message> {
+        let editor = &self.automation;
+        self.title_row(
+            editor
+                .draft
+                .as_ref()
+                .map_or(Page::DesktopAutomation.title(), rule_editor_title),
+            vec![store_pill(editor.store(), self.settings_accent())],
+        )
+    }
+
     pub(super) fn automation_page(&self) -> Element<'_, Message> {
         let editor = &self.automation;
-        let accent = self.settings_accent();
-        let title = if let Some(draft) = &editor.draft {
-            // The active form owns the page title. Repeating a title inside
-            // the card pushes its primary action below compact viewports.
-            heading(rule_editor_title(draft), "")
-        } else {
-            heading(
-                "Time of day",
-                "Switch looks or widget styles on a schedule or when a display connects.",
-            )
-        };
-        let mut items = vec![split(title, store_pill(editor.store(), accent))];
+        let mut items = Vec::new();
         if let Some(problem) = editor.unavailable() {
             items.push(banner(
                 format!("Desktop settings unavailable: {problem}"),

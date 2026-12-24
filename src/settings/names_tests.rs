@@ -38,10 +38,10 @@ fn back_goes_where_alt_left_goes_and_links_open_their_setting() {
     assert_eq!(app.page, Page::Overview);
 
     // From the sidebar: no Back link on the sidebar page itself.
-    send_settings(&mut app, Message::OpenRoot(Page::DesktopMenu));
+    send_settings(&mut app, Message::OpenRoot(Page::General));
     assert_eq!(back_link(&app), None);
     send_settings(&mut app, Message::Page(Page::DesktopMotion));
-    assert_eq!(back_link(&app).as_deref(), Some("Desktop"));
+    assert_eq!(back_link(&app).as_deref(), Some("Settings"));
     // A subpage opened from there names Accessibility, not its parent,
     // and Back and Alt+← both return there.
     send_settings(&mut app, Message::Page(Page::Appearance));
@@ -90,11 +90,11 @@ fn back_goes_where_alt_left_goes_and_links_open_their_setting() {
     );
 }
 
-/// Page intros and live state are on screen without "?"; the "?" is easy
+/// Page titles and live state are on screen without "?"; the "?" is easy
 /// to point at, and Show explanations is on Accessibility too.
 #[test]
-fn explanations_keep_intros_and_state_in_view() {
-    let name = "explanations_keep_intros_and_state_in_view";
+fn explanations_keep_titles_and_state_in_view() {
+    let name = "explanations_keep_titles_and_state_in_view";
     if desktop_test_child(
         name,
         DesktopEnv {
@@ -112,7 +112,7 @@ fn explanations_keep_intros_and_state_in_view() {
     assert!(!app.config.show_explanations, "the default stays off");
     let mut native = crate::native_test::Native::new(size);
     send_settings(&mut app, Message::OpenRoot(Page::DesktopMotion));
-    native.text_bounds(app.settings_view(), "Calmer motion and easier reading.");
+    native.text_bounds(app.settings_view(), Page::DesktopMotion.title());
     // The "?" is at least 24 px square.
     let key = view::explain::key("Easier-to-read widgets");
     let mark = native.bounds(app.settings_view(), &format!("explain-{key:016x}"));
@@ -246,15 +246,6 @@ fn move_or_resize_opens_the_desktop_editor_with_the_widget_picked() {
         })),
     );
     native_reveal(&app, &mut native, "clock-arrange");
-    // Its explanation says where it opens.
-    send_settings(
-        &mut app,
-        Message::Explain(view::explain::key("Move or resize")),
-    );
-    native.text_bounds(
-        app.settings_view(),
-        "Opens Arrange widgets on your desktop, with this widget picked",
-    );
     native.bounds(app.settings_view(), "clock-stage");
     // The request names the widget; Settings opens no editor of its own.
     let task = app.update(Message::ArrangeWidget(Widget::Clock));
@@ -284,10 +275,14 @@ fn move_or_resize_opens_the_desktop_editor_with_the_widget_picked() {
             .text_all(app.settings_view(), "Arrange with keyboard")
             .is_empty()
     );
-    // A widget that is off says how to show it first.
+    // A widget that is off has only its switch: there is nothing to move.
     send_settings(&mut app, Message::Page(Page::Music));
-    native_reveal(&app, &mut native, "music-show");
-    native.text_bounds(app.settings_view(), "Show it on your desktop first");
+    native.bounds(app.settings_view(), "widget-shown-music");
+    assert!(
+        native
+            .try_bounds(app.settings_view(), "music-arrange")
+            .is_none()
+    );
 }
 
 /// The applet is the Activity island everywhere, and the panel's Islands
@@ -379,7 +374,7 @@ fn previews_leave_the_first_controls_in_view() {
     send_settings(&mut app, Message::Resized(size));
     assert_eq!(app.preview_cap(), 200.);
     for (page, picture, first) in [
-        (Page::Overview, "desktop-scene", "widget-open-clock"),
+        (Page::Overview, "desktop-scene", "widget-pick-clock"),
         (
             Page::DesktopWindows,
             "desktop-scene",
@@ -482,6 +477,7 @@ fn home_and_setup_use_the_pages_words() {
         wizard::Message::Start,
         wizard::Message::Look("calm"),
         wizard::Message::Next,
+        wizard::Message::Show(wizard::Step::Bars),
     ] {
         send_settings(&mut app, Message::Wizard(step));
     }
@@ -505,6 +501,9 @@ fn home_and_setup_use_the_pages_words() {
     send_settings(&mut app, Message::Wizard(wizard::Message::Next));
     assert_eq!(app.wizard.as_ref().unwrap().step, wizard::Step::Widgets);
     let text = native.all_text(app.settings_view());
-    assert!(text.iter().any(|t| t == "Daily"), "{text:?}");
+    assert!(
+        text.iter().any(|t| t == "Combine into a Daily overview"),
+        "{text:?}"
+    );
     assert!(!text.iter().any(|t| t == "Everyday"), "{text:?}");
 }

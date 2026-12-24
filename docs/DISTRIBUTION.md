@@ -99,7 +99,7 @@ AppStream metadata and icons are provided, but a native Store search trial has n
 been claimed by this deployment work.
 
 Since 0.5, the main package includes Islands and Penumbra. To use floating
-groups, [switch to the Islands panel](#the-islands-panel) at your next sign-in.
+groups, [switch to the Islands panel](#the-islands-panel).
 The switch needs no additional download or administrator prompt.
 
 Existing split installations migrate automatically through an empty transition
@@ -223,21 +223,22 @@ the desktop for the current session and leaves the sign-in preference alone.
 For floating groups, open **Panel** or **Dock**. Select **Islands** under
 **Shape** and choose **Turn on**. A theme can save the shape, and the panel
 itself switches only on request. **Activity island** also has the switch.
-Home and the last step of setup offer it when appropriate.
+**Looks** and the last step of setup offer it when appropriate.
 
 Halcyon checks package ownership, compatibility and previous failures.
-Sign out and back in when ready. **Turn off** returns to the standard COSMIC
-panel on the next sign-in, keeping the bar layouts. Until that sign-in,
-**Undo switch** cancels a pending change in either direction.
+The panel then restarts, and open windows stay open. **Turn off** returns to
+the standard COSMIC panel the same way, keeping the bar layouts. After an
+update, **Switch now** starts the new panel. A session that can't switch says
+why and changes at the next sign-in; until then **Undo switch** cancels it.
 
 If the panel is missing, select **Islands…** under **Shape**. Reinstall
 the main Halcyon package from the original source and select **Check again**.
-**App settings → Updates** includes diagnostics.
+**Settings → Updates** includes diagnostics.
 
 ### Separate companion in earlier releases
 
 Earlier releases, starting with 0.4.0, offered the companion as a separate
-verified download from **App settings → Updates → Get Islands…**. That page and
+verified download from **Settings → Updates → Get Islands…**. That page and
 button are gone in current releases; the notes below describe those releases only.
 
 This path works from a verified system package with the same version as the

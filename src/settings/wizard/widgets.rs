@@ -33,6 +33,35 @@ pub const CHOICES: [Widget; 23] = [
     Widget::Scratchpad,
 ];
 const DAILY: [Widget; 3] = [Widget::Clock, Widget::Weather, Widget::Calendar];
+
+/// Shortcuts to ordinary widget choices. No mode or preset is saved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Set {
+    Today,
+    Focus,
+    System,
+}
+
+impl Set {
+    pub const ALL: [Self; 3] = [Self::Today, Self::Focus, Self::System];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Today => "Today",
+            Self::Focus => "Focus",
+            Self::System => "System",
+        }
+    }
+
+    pub fn widgets(self) -> [Widget; 3] {
+        match self {
+            Self::Today => DAILY,
+            Self::Focus => [Widget::Clock, Widget::Focus, Widget::Notes],
+            Self::System => [Widget::Devbox, Widget::Storage, Widget::Network],
+        }
+    }
+}
+
 const VISIBILITY: [&str; 25] = [
     "/widgets_visible",
     "/enabled_widgets",
@@ -77,7 +106,10 @@ pub struct Draft {
     /// Derived from the saved look on resume. Keep the original boolean on disk
     /// so old drafts still restore their manual choices when switched off.
     #[serde(skip)]
-    arrangement: signature::Arrangement,
+    cover: Option<&'static str>,
+    /// Keep the pictured slots when the user adds or removes a widget.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    placement_theme: Option<String>,
     pub arranged: bool,
     #[serde(default)]
     pub arranged_on: Vec<String>,
@@ -97,7 +129,7 @@ pub struct Draft {
     #[serde(skip)]
     pub over: Option<String>,
     #[serde(skip)]
-    undo: Option<(Vec<String>, bool, bool, Vec<String>)>,
+    undo: Option<Box<Draft>>,
 }
 
 #[derive(Clone)]
@@ -240,7 +272,8 @@ impl Draft {
             customized: false,
             pending: false,
             signature: false,
-            arrangement: Default::default(),
+            cover: None,
+            placement_theme: None,
             arranged: false,
             arranged_on: Vec::new(),
             target: String::new(),
@@ -263,6 +296,9 @@ impl Draft {
                     .all(|s| Widget::parse(s).is_some_and(|w| !choices || CHOICES.contains(&w)))
         };
         keys(&self.selected, true)
+            && self.placement_theme.as_deref().is_none_or(|id| {
+                self.customized && self.pending && signature::Arrangement::for_theme(id).is_some()
+            })
             && keys(&self.order, false)
             && keys(&self.setup_order, false)
             && self
@@ -296,22 +332,71 @@ impl Draft {
             self.move_here = false;
         }
     }
-    pub(super) fn set_arrangement(&mut self, layout: Option<signature::Arrangement>) {
-        self.arrangement = layout.unwrap_or_default();
-        self.signature = layout.is_some();
+    pub(super) fn set_cover(&mut self, theme: Option<&'static str>) {
+        self.undo = None;
+        self.change_cover(theme);
+    }
+    pub(super) fn toggle_cover(&mut self, theme: Option<&'static str>) {
+        self.remember();
+        self.change_cover(theme);
+    }
+    fn change_cover(&mut self, theme: Option<&'static str>) {
+        self.cover = theme.filter(|id| signature::Arrangement::for_theme(id).is_some());
+        self.signature = self.cover.is_some();
+        self.cancel_drag();
+    }
+    fn cover_layout(&self) -> Option<signature::Arrangement> {
+        self.cover.and_then(signature::Arrangement::for_theme)
+    }
+    pub(super) fn theme_layout(&self) -> Option<signature::Arrangement> {
+        self.cover_layout().or_else(|| {
+            self.placement_theme
+                .as_deref()
+                .and_then(signature::Arrangement::for_theme)
+        })
+    }
+    pub fn grouped(&self) -> bool {
+        !self.signature && self.grouped
+    }
+    fn take_cover(&mut self) {
+        if let Some(layout) = self.cover_layout() {
+            self.selected = layout
+                .widgets()
+                .iter()
+                .map(|w| w.key().to_owned())
+                .collect();
+            self.order.clone_from(&self.selected);
+            self.setup_order.clone_from(&self.selected);
+            self.grouped = false;
+            self.arranged = false;
+            self.arranged_on.clear();
+            self.placement_theme = self.cover.take().map(str::to_owned);
+            self.signature = false;
+        }
+    }
+    fn remember(&mut self) {
+        // Bound history to the last action, including the transition from
+        // an exact match to a personalized copy of that match.
+        self.cancel_drag();
+        self.undo = None;
+        self.undo = Some(Box::new(self.clone()));
+    }
+    fn begin_edit(&mut self) {
+        self.remember();
+        self.take_cover();
     }
     pub fn has_changes(&self) -> bool {
         self.pending || self.signature
     }
     pub fn selected(&self, widget: Widget) -> bool {
-        if self.signature {
-            return self.arrangement.widgets().contains(&widget);
+        if let Some(layout) = self.cover_layout() {
+            return layout.widgets().contains(&widget);
         }
         self.selected.iter().any(|k| k == widget.key())
     }
     pub fn active(&self) -> Vec<Widget> {
-        if self.signature {
-            return self.arrangement.widgets().to_vec();
+        if let Some(layout) = self.cover_layout() {
+            return layout.widgets().to_vec();
         }
         let mut active: Vec<_> = CHOICES
             .into_iter()
@@ -362,7 +447,7 @@ impl Draft {
         if !CHOICES.contains(&w) {
             return;
         }
-        self.undo = None;
+        self.begin_edit();
         if self.selected(w) {
             self.selected.retain(|s| s != w.key());
         } else {
@@ -376,11 +461,45 @@ impl Draft {
         self.cancel_drag();
     }
     pub fn group(&mut self, on: bool) {
-        if self.grouped != on {
-            self.undo = None;
+        if self.grouped() != on {
+            self.begin_edit();
             self.grouped = on;
             self.edit();
         }
+    }
+    pub fn clear(&mut self) {
+        if !self.active().is_empty() {
+            self.begin_edit();
+            self.selected.clear();
+            self.grouped = false;
+            self.edit();
+        }
+    }
+    pub fn matches_set(&self, set: Set) -> bool {
+        !self.signature
+            && self.selected.len() == set.widgets().len()
+            && self.grouped == (set == Set::Today)
+            && set.widgets().into_iter().all(|w| self.selected(w))
+    }
+    pub fn choose_set(&mut self, set: Set) {
+        if self.matches_set(set) {
+            return;
+        }
+        self.begin_edit();
+        self.selected = set
+            .widgets()
+            .into_iter()
+            .map(|w| w.key().to_owned())
+            .collect();
+        self.grouped = set == Set::Today;
+        self.order = if self.grouped {
+            vec![Widget::Glance.key().to_owned()]
+        } else {
+            self.selected.clone()
+        };
+        self.setup_order.clone_from(&self.order);
+        self.focused = None;
+        self.edit();
     }
     pub fn cancel_drag(&mut self) {
         self.dragging = None;
@@ -400,12 +519,7 @@ impl Draft {
         let Some(to) = order.iter().position(|s| s == target) else {
             return;
         };
-        self.undo = Some((
-            self.order.clone(),
-            self.arranged,
-            self.pending,
-            self.arranged_on.clone(),
-        ));
+        self.begin_edit();
         let item = order.remove(from);
         order.insert(to, item);
         self.order = order;
@@ -426,13 +540,22 @@ impl Draft {
         }
     }
 
+    pub(super) fn restore_start(&mut self, draft: Self) {
+        let mut previous = std::mem::replace(self, draft);
+        // Selecting a new look also loads its defaults. Only the explicit
+        // Reset action in a customized layout should create an undo entry.
+        if previous.customized {
+            previous.cancel_drag();
+            previous.undo = None;
+            self.undo = Some(Box::new(previous));
+        }
+    }
+
     pub fn reset_order(&mut self, visible: &[Widget]) {
-        self.undo = Some((
-            self.order.clone(),
-            self.arranged,
-            self.pending,
-            self.arranged_on.clone(),
-        ));
+        if self.signature {
+            return;
+        }
+        self.begin_edit();
         // Replace only this display's subsequence, including newly enabled cards.
         let mut order: Vec<_> = self.active().iter().map(|w| w.key().to_owned()).collect();
         let local = |key: &String| visible.iter().any(|w| w.key() == key);
@@ -454,16 +577,18 @@ impl Draft {
             }
         }
         self.order = order;
-        self.arrange_target();
+        if self.placement_theme.is_some() {
+            // Recover the original anchors on this display only.
+            self.arranged_on.retain(|target| *target != self.target);
+            self.arranged = !self.arranged_on.is_empty();
+        } else {
+            self.arrange_target();
+        }
         self.edit();
     }
     pub fn undo(&mut self) {
-        if let Some((order, arranged, pending, arranged_on)) = self.undo.take() {
-            self.order = order;
-            self.arranged = arranged;
-            self.pending = pending;
-            self.arranged_on = arranged_on;
-            self.cancel_drag();
+        if let Some(previous) = self.undo.take() {
+            *self = *previous;
         }
     }
     fn arrange_target(&mut self) {
@@ -490,17 +615,8 @@ impl Draft {
     }
     pub fn committed(&mut self, raw: &Value) {
         self.baseline = baseline(raw);
-        if self.signature {
-            self.selected = self
-                .arrangement
-                .widgets()
-                .iter()
-                .map(|w| w.key().to_owned())
-                .collect();
-            self.order = self.selected.clone();
-            self.grouped = false;
-            self.signature = false;
-        }
+        self.take_cover();
+        self.placement_theme = None;
         self.pending = false;
         self.arranged = false;
         self.arranged_on.clear();
@@ -515,7 +631,7 @@ impl Draft {
         self.undo = None;
     }
     pub fn move_here(&mut self) {
-        self.undo = None;
+        self.remember();
         // Capture both the set and the actual destination, independently of preview.
         let destination = (!self.target.is_empty()).then(|| self.target.clone());
         for w in self.active() {
@@ -531,8 +647,8 @@ impl Draft {
             return config;
         }
         config.widgets_visible = self.signature || !self.selected.is_empty();
-        config.enabled_widgets = if self.signature {
-            self.arrangement
+        config.enabled_widgets = if let Some(layout) = self.cover_layout() {
+            layout
                 .widgets()
                 .iter()
                 .filter(|w| !w.is_tool())
@@ -580,6 +696,16 @@ impl Draft {
         }
         config
     }
+    fn arranged_here(&self, snapshot: &Snapshot, displays: &Registry) -> bool {
+        let output = snapshot.display.as_ref().and_then(|d| d.output.as_deref());
+        !self.signature
+            && self.arranged
+            && self.arranged_on.iter().any(|d| {
+                d == output.unwrap_or("")
+                    || (!d.is_empty() && displays.same_choice(Some(d), output))
+            })
+    }
+
     pub fn plan(
         &self,
         current: &Config,
@@ -594,18 +720,10 @@ impl Draft {
             displays.placements(&config)
         };
         let output = snapshot.display.as_ref().and_then(|d| d.output.as_ref());
-        let arranged = self.arranged
-            && self.arranged_on.iter().any(|d| {
-                d == output.map(String::as_str).unwrap_or("")
-                    || (!d.is_empty() && displays.same_choice(Some(d), output.map(String::as_str)))
-            });
+        let arranged = self.arranged_here(&snapshot, displays);
         let on_display = |w: &Widget| contexts.is_empty() || contexts.get(w.key()) == output;
-        let visible: Vec<_> = self.active().into_iter().filter(on_display).collect();
-        let elsewhere: Vec<_> = self
-            .active()
-            .into_iter()
-            .filter(|w| !on_display(w))
-            .collect();
+        let (visible, elsewhere): (Vec<_>, Vec<_>) =
+            self.active().into_iter().partition(on_display);
         snapshot.widget_displays = contexts.clone();
         let effective = if displays.outputs().is_empty() {
             config.on_displays(&contexts)
@@ -613,40 +731,53 @@ impl Draft {
             displays.effective_config(&config)
         };
         snapshot = crate::layout_state::project(snapshot, &effective);
-        if !self.has_changes() || self.signature {
-            let mut plan = Plan {
+        let mut positions = BTreeMap::new();
+        let mut sizes = BTreeMap::new();
+        let mut error = None;
+        // Match and customized previews use the same coordinates. Widgets that
+        // remain in their original slots are obstacles for any additions.
+        let area = self
+            .theme_layout()
+            .filter(|_| !visible.is_empty())
+            .map(|layout| {
+                let area = signature::Area::new(&snapshot, insets);
+                snapshot.screen = area.size;
+                if let Some(rects) = layout.placements(area.size) {
+                    for (widget, point, size) in rects {
+                        if !visible.contains(&widget) {
+                            continue;
+                        }
+                        let key = widget.key();
+                        if !arranged {
+                            positions
+                                .insert(key.into(), crate::layout::encode(point, size, area.size));
+                        }
+                        sizes.insert(key.into(), size);
+                        if let Some(g) = snapshot.widgets.iter_mut().find(|g| g.key == key) {
+                            g.position = point;
+                            g.size = size;
+                        }
+                    }
+                } else if self.signature {
+                    error = Some("This layout needs more room.".into());
+                }
+                area
+            });
+        if !self.has_changes() || self.signature || visible.is_empty() {
+            if let Some(area) = area {
+                area.preview(&mut snapshot);
+            }
+            return Plan {
                 config,
                 snapshot,
                 visible,
                 elsewhere,
-                positions: BTreeMap::new(),
-                sizes: BTreeMap::new(),
-                error: None,
+                positions,
+                sizes,
+                error,
             };
-            if self.signature && !plan.visible.is_empty() {
-                let area = signature::Area::new(&plan.snapshot, insets);
-                let screen = area.size;
-                let Some(rects) = self.arrangement.placements(screen) else {
-                    plan.error = Some("This layout needs more room.".into());
-                    return plan;
-                };
-                for (widget, point, size) in rects {
-                    if !plan.visible.contains(&widget) {
-                        continue;
-                    }
-                    let key = widget.key();
-                    let position = crate::layout::encode(point, size, screen);
-                    plan.positions.insert(key.into(), position);
-                    plan.sizes.insert(key.into(), size);
-                    if let Some(g) = plan.snapshot.widgets.iter_mut().find(|g| g.key == key) {
-                        g.position = point;
-                        g.size = size;
-                    }
-                }
-                area.preview(&mut plan.snapshot);
-            }
-            return plan;
         }
+        let insets = if area.is_some() { [0.; 4] } else { insets };
         // Even with hidden bars, normalized runtime positions reserve these
         // desktop edges. Pack inside the same bounds before encoding positions.
         let [horizontal, vertical] = crate::layout::EDGE_GAPS;
@@ -660,16 +791,15 @@ impl Draft {
             snapshot.screen[0] - left - right,
             snapshot.screen[1] - top - bottom,
         ];
-        let mut positions = BTreeMap::new();
-        let mut error = None;
         let mut occupied = Vec::new();
         // Only additions to a manual layout need the old visibility and bounds.
-        let prior: Option<Config> =
-            (!arranged).then(|| serde_json::from_value(self.baseline.clone()).unwrap_or_default());
-        let fixed = |w| {
-            prior
-                .as_ref()
-                .is_some_and(|config| config.widget_visible(w))
+        let prior: Option<Config> = (!arranged && area.is_none())
+            .then(|| serde_json::from_value(self.baseline.clone()).unwrap_or_default());
+        let fixed = |w: Widget| {
+            (!arranged && sizes.contains_key(w.key()))
+                || prior
+                    .as_ref()
+                    .is_some_and(|config| config.widget_visible(w))
         };
         if !arranged {
             for g in &snapshot.widgets {
@@ -709,13 +839,16 @@ impl Draft {
                 w, g.position, g.size, snapshot.screen,
             ));
         }
+        if let Some(area) = area {
+            area.preview(&mut snapshot);
+        }
         Plan {
             config,
             snapshot,
             visible,
             elsewhere,
             positions,
-            sizes: BTreeMap::new(),
+            sizes,
             error,
         }
     }
@@ -1008,6 +1141,104 @@ mod tests {
         let d = Draft::new(&c, &raw, &s);
         (c, raw, s, d)
     }
+    #[test]
+    fn every_theme_keeps_its_slots_while_editing_and_resuming() {
+        let displays = Registry::default();
+        for id in crate::desktop::profiles::STARTER_THEMES {
+            let (config, raw, snapshot, mut draft) = fixture();
+            let plan = |d: &Draft| d.plan(&config, snapshot.clone(), &displays, [0., 32., 0., 48.]);
+            let own = draft.active();
+            draft.set_cover(Some(id));
+            let original = plan(&draft);
+            assert!(original.error.is_none(), "{id}");
+            draft.toggle(Widget::QuickLaunch);
+            let edited = plan(&draft);
+            assert!(edited.error.is_none(), "{id}: {:?}", edited.error);
+            assert!(edited.visible.contains(&Widget::QuickLaunch));
+            assert_eq!(edited.sizes, original.sizes);
+            for (key, point) in &original.positions {
+                assert_eq!(edited.positions[key], *point, "{id} {key}");
+            }
+            let geometry = |w: Widget| {
+                edited
+                    .snapshot
+                    .widgets
+                    .iter()
+                    .find(|g| g.key == w.key())
+                    .unwrap()
+            };
+            let extra = geometry(Widget::QuickLaunch);
+            for &w in &original.visible {
+                let fixed = geometry(w);
+                assert!(
+                    (0..2).any(|i| {
+                        fixed.position[i] + fixed.size[i] <= extra.position[i]
+                            || extra.position[i] + extra.size[i] <= fixed.position[i]
+                    }),
+                    "{id} {w:?} overlaps Quick Launch"
+                );
+            }
+            let saved = serde_json::to_value(&draft).unwrap();
+            assert_eq!(saved["placement_theme"], id);
+            assert!(saved.get("undo").is_none());
+            let mut restored: Draft = serde_json::from_value(saved).unwrap();
+            assert!(restored.valid());
+            assert_eq!(plan(&restored).positions, edited.positions);
+            let removed = original.visible[0];
+            restored.toggle(removed);
+            let reduced = plan(&restored);
+            assert!(!reduced.visible.contains(&removed));
+            assert!(!reduced.sizes.contains_key(removed.key()));
+            assert!(!reduced.positions.contains_key(removed.key()));
+            let patch = restored.patch(&reduced, &displays).unwrap();
+            let mut applied = raw;
+            for (pointer, entry) in patch.changes() {
+                widget::put(&mut applied, pointer, entry.desired.clone()).unwrap();
+            }
+            let actual: Config = serde_json::from_value(applied).unwrap();
+            assert!(actual.widget_visible(Widget::QuickLaunch));
+            assert!(!actual.widget_visible(removed));
+            draft.undo();
+            assert!(draft.signature && !draft.can_undo());
+            assert_eq!(draft.active(), original.visible);
+            draft.set_cover(None);
+            assert_eq!(draft.active(), own);
+        }
+    }
+
+    #[test]
+    fn editing_a_pictured_order_and_grouping_can_be_undone() {
+        let (c, _, s, mut draft) = fixture();
+        let plan = |d: &Draft| d.plan(&c, s.clone(), &Registry::default(), [0.; 4]);
+        draft.set_cover(Some("sunwake"));
+        let before = plan(&draft);
+        draft.move_to("clock", "calendar", &before.visible);
+        assert_eq!(draft.active(), [Widget::Calendar, Widget::Clock]);
+        assert_eq!(plan(&draft).sizes, before.sizes);
+        assert_ne!(plan(&draft).positions, before.positions);
+        draft.reset_order(&before.visible);
+        assert_eq!(plan(&draft).positions, before.positions);
+        draft.undo();
+        assert_eq!(draft.active(), [Widget::Calendar, Widget::Clock]);
+        draft.reset_order(&before.visible);
+        assert_eq!(plan(&draft).positions, before.positions);
+        draft.group(true);
+        assert_eq!(draft.active(), [Widget::Glance]);
+        let overview = plan(&draft);
+        assert_eq!(overview.positions.len(), 1);
+        assert!(overview.positions.contains_key("glance"));
+        assert!(overview.config.glance.show_clock && overview.config.glance.show_calendar);
+        assert!(!overview.config.glance.show_weather);
+        let mut saved = serde_json::to_value(&draft).unwrap();
+        saved["placement_theme"] = serde_json::json!("unrecognized");
+        assert!(!serde_json::from_value::<Draft>(saved).unwrap().valid());
+        draft.undo();
+        assert_eq!(plan(&draft).positions, before.positions);
+        draft.clear();
+        assert!(draft.active().is_empty() && !draft.config(&c).widgets_visible);
+        assert!(plan(&draft).positions.is_empty());
+    }
+
     #[test]
     fn grouped_sections_and_every_tool_preserve_content() {
         let (c, raw, s, mut d) = fixture();

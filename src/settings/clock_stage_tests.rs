@@ -203,7 +203,7 @@ fn clock_stage_drag_saves_one_undo_step_and_relights() {
     let mut native = Native::new(size);
 
     // One Undo puts it back, on the desktop and on the stage.
-    assert!(app.page_undo_button().is_some());
+    assert!(app.page_undo().is_some());
     native_click(&mut app, &mut native, "settings-undo");
     assert!(!app.error, "{}", app.status);
     assert!(near(app.clock_stage_place().unwrap().0, start));
@@ -1038,15 +1038,17 @@ fn clock_stage_corner_resizes_the_clock_as_one_undo_step() {
             native_reveal(&app, &mut native, "clock-stage-reset");
             assert!(native.overflowing_text(app.settings_view()).is_empty());
             assert!(native.duplicate_ids(app.settings_view()).is_empty());
-            assert_eq!(
-                native
-                    .text_all(
-                        app.settings_view(),
-                        "Drag the clock to move it or its bottom-right corner to resize. Esc cancels a drag.\n\
-                         Tab selects the clock. Arrow keys move it. + and − resize it."
-                    )
-                    .len(),
-                1
+            // How to handle the clock, unless it is hard to read there.
+            let hard = app
+                .clock_stage_contrast()
+                .is_some_and(|ratio| ratio < stage::LOW_CONTRAST);
+            native.bounds(
+                app.settings_view(),
+                if hard {
+                    "clock-stage-contrast"
+                } else {
+                    "clock-stage-hint"
+                },
             );
             native.capture(
                 app.settings_view(),

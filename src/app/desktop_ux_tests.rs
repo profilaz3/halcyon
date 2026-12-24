@@ -2046,6 +2046,169 @@ fn peek_reuses_data_and_closes_every_overlay() {
     }
 }
 
+#[test]
+fn look_switcher_browses_without_applying_and_closes_every_way() {
+    if isolated("look_switcher_browses_without_applying_and_closes_every_way") {
+        return;
+    }
+    use super::look_switcher::MIDDLE;
+    use iced_accessibility::accesskit::Role;
+    let mut cards = cards();
+    let before = serde_json::to_value(&cards.config).unwrap();
+    let key = |cards: &mut Cards, id, key| {
+        let _ = cards.update(Message::KeyInput(id, Key::Named(key), Modifiers::empty()));
+    };
+    let open = |cards: &mut Cards| {
+        let _ = cards.update(Message::LookSwitcher);
+        cards.look_switcher.as_ref().unwrap().id
+    };
+    let name = |cards: &Cards| {
+        let s = cards.look_switcher.as_ref().unwrap();
+        s.selected().unwrap().name.clone()
+    };
+    let id = open(&mut cards);
+    let count = crate::desktop::profiles::STARTER_THEMES.len();
+    assert_eq!(cards.look_switcher.as_ref().unwrap().choices.len(), count);
+    key(&mut cards, id, Named::Home);
+    let first = name(&cards);
+    assert_eq!(first, "Halcyon");
+    // The row has no ends, and Home and End take the shorter way round.
+    key(&mut cards, id, Named::ArrowLeft);
+    assert_eq!(name(&cards), "Violet Hour");
+    let at = cards.look_switcher.as_ref().unwrap().at;
+    key(&mut cards, id, Named::Home);
+    assert_eq!(cards.look_switcher.as_ref().unwrap().at, at + 1);
+    for _ in 0..count {
+        key(&mut cards, id, Named::ArrowRight);
+    }
+    assert_eq!(name(&cards), first);
+
+    // A neighbor comes to the middle. Only the middle cover applies.
+    let mut ui = Native::new(Size::new(1280., 800.));
+    let _ = cards.update(Message::SurfaceResized(id, Size::new(1280., 800.)));
+    key(&mut cards, id, Named::ArrowRight);
+    let s = cards.look_switcher.as_mut().unwrap();
+    let at = s.at;
+    s.advance(Instant::now() + Duration::from_secs(2));
+    assert!(!s.active(), "a settled row requests no frames");
+    let middle = ui.bounds(cards.view_window(id), &format!("look-switcher-{MIDDLE}"));
+    assert!((middle.center_x() - 640.).abs() < 1., "{middle:?}");
+    let names: Vec<_> = ui
+        .a11y(cards.view_window(id))
+        .into_iter()
+        .filter(|(role, ..)| *role == Role::Button)
+        .filter_map(|(_, name, _)| name)
+        .collect();
+    for expected in ["Apply Sunwake", "Halcyon", "Folio", "Cancel"] {
+        assert!(names.iter().any(|n| n == expected), "{expected}: {names:?}");
+    }
+    if std::env::var_os("HALCYON_CUSTOMIZATION_EVIDENCE").is_some() {
+        ui.capture(
+            cards.view_window(id),
+            &cosmic::Theme::dark(),
+            "look-switcher",
+        );
+    }
+    let to = ui
+        .bounds(
+            cards.view_window(id),
+            &format!("look-switcher-{}", MIDDLE + 1),
+        )
+        .center();
+    let (_, pressed, _) = ui.sweep_clicks(cards.view_window(id), vec![to]).remove(0);
+    assert!(
+        matches!(&pressed[..], [Message::LookSwitcherPress(to)] if *to == at + 1),
+        "{pressed:?}"
+    );
+    let _ = cards.update(Message::LookSwitcherPress(at + 1));
+    assert_eq!(name(&cards), "Folio");
+
+    // Saved Looks join the end without moving the current one.
+    let saved = cards.look_switcher.as_ref().unwrap().choices[0].clone();
+    let _ = cards.update(Message::LookSwitcherSaved(
+        window::Id::unique(),
+        vec![saved.clone()],
+    ));
+    assert_eq!(cards.look_switcher.as_ref().unwrap().choices.len(), count);
+    let _ = cards.update(Message::LookSwitcherSaved(id, vec![saved]));
+    assert_eq!(
+        cards.look_switcher.as_ref().unwrap().choices.len(),
+        count + 1
+    );
+    assert_eq!(name(&cards), "Folio");
+    assert_eq!(serde_json::to_value(&cards.config).unwrap(), before);
+
+    // Enter closes the overlay first, then hands over to the Look engine.
+    key(&mut cards, id, Named::Enter);
+    assert!(cards.look_switcher.is_none());
+    for close in 0..5 {
+        let id = open(&mut cards);
+        let _ = cards.update(match close {
+            0 => Message::KeyInput(id, Key::Named(Named::Escape), Modifiers::empty()),
+            1 => Message::PeekEscape(id),
+            2 => Message::Unfocused(id),
+            3 => Message::Peek(Some(("Desk check".into(), vec![Widget::Music]))),
+            _ => Message::LookSwitcher,
+        });
+        assert!(cards.look_switcher.is_none(), "{close}");
+        let _ = cards.close_peek();
+    }
+    assert!(matches!(
+        Cards::command(&serde_json::json!({"action": "look-switcher"})),
+        Some(Message::LookSwitcher)
+    ));
+}
+
+#[test]
+fn look_switcher_row_stays_centered_while_it_moves() {
+    if isolated("look_switcher_row_stays_centered_while_it_moves") {
+        return;
+    }
+    use super::look_switcher::MIDDLE;
+    let mut cards = cards();
+    cards.config.settings_animations = true;
+    let _ = cards.update(Message::LookSwitcher);
+    let id = cards.look_switcher.as_ref().unwrap().id;
+    let mut ui = Native::new(Size::new(1920., 1080.));
+    let _ = cards.update(Message::SurfaceResized(id, Size::new(1920., 1080.)));
+    let start = Instant::now() + Duration::from_secs(1);
+    let s = cards.look_switcher.as_mut().unwrap();
+    s.advance(start);
+    let from = s.at;
+    for (to, way) in [(from + 1, 1.), (from, -1.)] {
+        let s = cards.look_switcher.as_mut().unwrap();
+        s.go(to, true, start);
+        assert!(s.active());
+        // The incoming cover only ever travels toward the middle, through
+        // every change of slots, and the row stays inside the display.
+        let mut last = f32::INFINITY;
+        for step in 0..=60 {
+            let now = start + Duration::from_millis(5 * step);
+            let s = cards.look_switcher.as_ref().unwrap();
+            let slot = to - s.position(now).floor() as i32 + MIDDLE as i32;
+            let cover = ui.bounds(
+                cards.look_switcher_view(s, now),
+                &format!("look-switcher-{slot}"),
+            );
+            let distance = (cover.center_x() - 960.) * way;
+            assert!(
+                distance <= last + 0.5 && distance >= -0.5,
+                "{distance} after {last}"
+            );
+            last = distance;
+            for text in ui.overflowing_text(cards.look_switcher_view(s, now)) {
+                panic!("{text:?}");
+            }
+        }
+        assert!(last.abs() < 1., "{last}");
+        cards
+            .look_switcher
+            .as_mut()
+            .unwrap()
+            .advance(start + Duration::from_secs(1));
+    }
+}
+
 /// `halcyon --look` reaches the running widgets as the edge menu's Look item.
 #[test]
 fn a_look_command_switches_like_the_edge_menu() {

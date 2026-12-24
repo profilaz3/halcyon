@@ -8,6 +8,12 @@ use cosmic::iced::advanced::{
 use cosmic::iced::runtime::user_interface::{Cache, UserInterface};
 use cosmic::iced::{Event, Point, Rectangle, Size, mouse};
 
+thread_local! {
+    /// Set while [`Native::pictured_text`] reads: scaled-down cards then
+    /// report what they say.
+    pub static IN_PICTURES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 pub struct Native {
     renderer: cosmic::Renderer,
     cache: Cache,
@@ -536,6 +542,14 @@ impl Native {
     /// Every text drawn in the real widget tree.
     pub fn all_text<M>(&mut self, view: cosmic::Element<'_, M>) -> Vec<String> {
         self.texts(view).into_iter().map(|found| found.0).collect()
+    }
+    /// [`all_text`](Self::all_text) with the words on scaled-down cards too.
+    /// A picture's words are part of the drawing, not of the page around it.
+    pub fn pictured_text<M>(&mut self, view: cosmic::Element<'_, M>) -> Vec<String> {
+        IN_PICTURES.set(true);
+        let words = self.all_text(view);
+        IN_PICTURES.set(false);
+        words
     }
     /// Text that runs past the window's right edge, outside any area that
     /// scrolls sideways.

@@ -2,7 +2,7 @@
 //! then Navigation, Multiple displays and Overview.
 use super::desktop::{ERROR, WARN, banner, conflict_banner, kept};
 use super::system_appearance::fill;
-use super::windows::{recovery_banner, store_pill};
+use super::windows::recovery_banner;
 use super::*;
 use crate::desktop::panels::Setting;
 use crate::desktop::workspaces::{TypingAction, WorkspaceConfig, WorkspaceLayout, WorkspaceMode};
@@ -44,10 +44,9 @@ impl Settings {
         let editor = &self.workspaces;
         let mut items: Vec<Element<'_, Message>> = Vec::new();
         if let Some(error) = editor.unavailable() {
-            items.push(split(
-                heading("Workspaces", ""),
-                store_pill(editor.store(), accent),
-            ));
+            if embedded {
+                items.push(text::heading("Workspaces").into());
+            }
             items.push(banner(
                 format!("Workspace settings are unavailable. {error}"),
                 ERROR,
@@ -57,10 +56,9 @@ impl Settings {
             return column::with_children(items).spacing(14).into();
         }
         let Some(draft) = editor.draft() else {
-            items.push(split(
-                heading("Workspaces", ""),
-                store_pill(editor.store(), accent),
-            ));
+            if embedded {
+                items.push(text::heading("Workspaces").into());
+            }
             items.push(label("Reading workspace settings…", 12., MUTED));
             items.push(self.identity_controls());
             return column::with_children(items).spacing(14).into();
@@ -68,10 +66,6 @@ impl Settings {
         let config = draft.config();
         let known = config.known().copied();
         if !embedded {
-            items.push(split(
-                heading("Workspaces", ""),
-                store_pill(editor.store(), accent),
-            ));
             let height = (self.window.height * 0.15).clamp(76., 104.);
             items.push(
                 container(workspace_diagram(known.unwrap_or_default(), accent, height))

@@ -75,12 +75,9 @@ impl Settings {
                 .add_stop(1., bottom),
         ));
         let background: Element<'_, Message> = match self.home_preview() {
-            Some(handle) => cosmic::widget::image(handle.clone())
-                .width(size[0])
-                .height(size[1])
-                .content_fit(cosmic::iced::ContentFit::Cover)
-                .border_radius(10.)
-                .into(),
+            Some(handle) => {
+                super::crossfade::crossfade(handle.clone(), size, 10., self.moves())
+            }
             None => container(text::body(""))
                 .width(size[0])
                 .height(size[1])

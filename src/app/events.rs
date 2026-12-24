@@ -17,7 +17,11 @@ impl Cards {
             self.note_typing_surface(),
             self.interacting_tool.map(|widget| self.surface_of(widget)),
             self.reading_window.map(|(id, _)| id),
-            self.peek.as_ref().map(|p| p.id),
+            // Never open together, and they take the same input.
+            self.peek
+                .as_ref()
+                .map(|p| p.id)
+                .or(self.look_switcher.as_ref().map(|s| s.id)),
             self.floating_shelf.as_ref().map(|s| s.id),
         );
         let input = event::listen_with(input)

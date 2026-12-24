@@ -1,11 +1,12 @@
-//! The Dock and panel page's picture: a close-up of the selected bar on the
-//! band of wallpaper where it really sits. Bars draw near their real size so
+//! The Dock and panel page's picture: a close-up of both bars, each on its
+//! own edge of a band of wallpaper. Bars draw near their real size so
 //! applets read; whole-desktop miniatures stay in `preview`. The setup
 //! wizard draws every bar this way, each with its name.
 use super::*;
 use crate::activity_island::{APPLET_ID as ACTIVITY, COMPACT_WIDTH};
+use crate::desktop::applets::clock::TIME_APPLET;
 use super::paint::{self, Bars, Paint};
-use cosmic::iced::Point;
+use cosmic::iced::{Point, Rectangle};
 use cosmic::iced::widget::{pin, stack};
 use cosmic::widget::responsive;
 use dock_islands_core::{Section, Span};
@@ -17,8 +18,6 @@ use editing::Editing;
 /// land near 29 px. Small bars zoom a little more so their icons stay at
 /// 18 px or more; the largest stop at 32 px.
 const ZOOM: f32 = 0.6;
-/// Stands in for the clock applet's icon: the panel shows the time as text.
-const CLOCK: &str = "com.system76.CosmicAppletTime";
 /// How far the wallpaper band zooms past fitting the screen's width.
 const WALLPAPER_ZOOM: f32 = 1.6;
 
@@ -127,15 +126,23 @@ fn caption(draft: &PanelDraft) -> Option<&'static str> {
     }
 }
 
-/// How faint a bar draws: hidden and turned-off bars are see-through.
-/// A bar that is turned off is only a faint shape, like the other bar. A
-/// hidden bar is drawn whole: its note says when it shows.
-fn presence(draft: &PanelDraft, subject: bool) -> f32 {
-    let base = if subject { 1. } else { 0.4 };
-    if draft.listed() { base } else { base * 0.35 }
+/// A bar that is turned off is only a faint shape. A hidden bar is drawn
+/// whole: its note says when it shows.
+fn presence(draft: &PanelDraft) -> f32 {
+    if draft.listed() { 1. } else { 0.35 }
 }
 
-fn applet_icons(draft: &PanelDraft, catalog: &AppletCatalog, region: Region) -> Vec<String> {
+/// One drawn piece of a bar.
+#[derive(Clone, Debug, PartialEq)]
+enum Item {
+    Icon(String),
+    /// The panel shows the time as text.
+    Clock(String),
+    Activity,
+}
+
+fn applet_items(draft: &PanelDraft, catalog: &AppletCatalog, region: Region) -> Vec<Item> {
+    let horizontal = draft.anchor().known().is_none_or(|anchor| anchor.horizontal());
     draft
         .applets()
         .known()
@@ -143,12 +150,12 @@ fn applet_icons(draft: &PanelDraft, catalog: &AppletCatalog, region: Region) -> 
             regions
                 .list(region)
                 .iter()
-                .flat_map(|id| {
-                    if id == CLOCK || id == ACTIVITY {
-                        vec![id.to_string()]
-                    } else {
-                        catalog.icons(id)
+                .flat_map(|id| match id.as_str() {
+                    TIME_APPLET => {
+                        vec![Item::Clock(catalog.clock.words(chrono::Local::now(), horizontal))]
                     }
+                    ACTIVITY => vec![Item::Activity],
+                    _ => catalog.icons(id).into_iter().map(Item::Icon).collect(),
                 })
                 .collect()
         })
@@ -157,29 +164,30 @@ fn applet_icons(draft: &PanelDraft, catalog: &AppletCatalog, region: Region) -> 
 
 /// Only show a "more" icon if even the last title won't fit.
 fn icon_run<'a>(
-    names: &[String],
+    items: &[Item],
     look: &Look,
     room: f32,
     editing: Option<Editing<'_>>,
     region: Region,
 ) -> (Element<'a, Message>, f32) {
-    let (count, overflow, used) = fit_run(look, names, room);
-    let icons: Vec<Element<'a, Message>> = names
+    let (count, overflow, used) = fit_run(look, items, room);
+    let more = Item::Icon("view-more-symbolic".into());
+    let icons: Vec<Element<'a, Message>> = items
         .iter()
         .take(count)
-        .map(String::as_str)
-        .chain(overflow.then_some("view-more-symbolic"))
-        .map(|name| {
-            if name == CLOCK {
-                return clock(look);
-            }
-            if name == ACTIVITY {
-                return super::super::home_picture::island_pill(
-                    [item_length(look, name).min(used), look.cell],
-                    look.paint.activity,
-                    look.ink,
-                );
-            }
+        .chain(overflow.then_some(&more))
+        .map(|item| {
+            let name = match item {
+                Item::Clock(words) => return clock(look, words),
+                Item::Activity => {
+                    return super::super::home_picture::island_pill(
+                        [item_length(look, item).min(used), look.cell],
+                        look.paint.activity,
+                        look.ink,
+                    );
+                }
+                Item::Icon(name) => name.as_str(),
+            };
             let ink = look.ink;
             let mut glyph = icon::from_name(name).size(look.icon as u16).icon();
             // Symbolic icons take the bar's ink, as on the desktop; app
@@ -218,17 +226,14 @@ fn along_bar<'a>(icons: Vec<Element<'a, Message>>, look: &Look) -> Element<'a, M
     }
 }
 
-/// The clock applet: the date and time as the panel writes them, upright on
-/// a side bar.
-fn clock<'a>(look: &Look) -> Element<'a, Message> {
-    let now = chrono::Local::now();
-    let size = (look.icon * 0.62).clamp(11., 16.);
-    let words = if look.horizontal() {
-        now.format("%b %-d %H:%M").to_string()
-    } else {
-        now.format("%H\n%M").to_string()
-    };
-    let slot = container(label(words, size, look.ink))
+/// Clock text on this bar.
+fn clock_size(look: &Look) -> f32 {
+    (look.icon * 0.62).clamp(11., 16.)
+}
+
+/// The clock applet's words, upright on a side bar.
+fn clock<'a>(look: &Look, words: &str) -> Element<'a, Message> {
+    let slot = container(label(words.to_owned(), clock_size(look), look.ink))
         .align_x(Alignment::Center)
         .align_y(Alignment::Center);
     if look.horizontal() {
@@ -238,26 +243,26 @@ fn clock<'a>(look: &Look) -> Element<'a, Message> {
     }
 }
 
-/// Length of the clock along the bar; one slot on a side bar.
-fn clock_length(look: &Look) -> f32 {
-    if look.horizontal() {
-        let size = (look.icon * 0.62).clamp(11., 16.);
-        ("Nov 12 22:32".len() as f32 * size * 0.58 + look.cell * 0.4).max(look.cell)
+/// Length of the clock along the bar.
+fn clock_length(look: &Look, words: &str) -> f32 {
+    let text = if look.horizontal() {
+        words.chars().count() as f32 * 0.58
     } else {
-        look.cell
-    }
+        words.lines().count() as f32 * 1.4
+    };
+    (text * clock_size(look) + look.cell * 0.4).max(look.cell)
 }
 
-fn item_length(look: &Look, name: &str) -> f32 {
-    match name {
-        CLOCK => clock_length(look),
-        ACTIVITY if look.horizontal() => (COMPACT_WIDTH * look.zoom).max(look.cell),
+fn item_length(look: &Look, item: &Item) -> f32 {
+    match item {
+        Item::Clock(words) => clock_length(look, words),
+        Item::Activity if look.horizontal() => (COMPACT_WIDTH * look.zoom).max(look.cell),
         _ => look.cell,
     }
 }
 
 /// Length of a run of applets along the bar.
-fn run_length(look: &Look, names: &[String]) -> f32 {
+fn run_length(look: &Look, names: &[Item]) -> f32 {
     if names.is_empty() {
         return 0.;
     }
@@ -270,13 +275,13 @@ fn run_length(look: &Look, names: &[String]) -> f32 {
 
 /// Visible prefix, overflow and occupied pixels. The applet can collapse
 /// its title into a meter when it is the only item in a narrow island.
-fn fit_run(look: &Look, names: &[String], room: f32) -> (usize, bool, f32) {
+fn fit_run(look: &Look, names: &[Item], room: f32) -> (usize, bool, f32) {
     let full = run_length(look, names);
     // Scaling a measured span back into pixels can lose a fraction of a pixel.
     if full <= room + 0.5 {
         return (names.len(), false, full);
     }
-    if matches!(names, [name] if name == ACTIVITY) {
+    if matches!(names, [Item::Activity]) {
         return (1, false, room.max(look.cell).min(full));
     }
     let mut used = look.cell;
@@ -380,7 +385,7 @@ fn whole_bar<'a>(
         if alpha < 0.5 {
             Vec::new()
         } else {
-            applet_icons(draft, catalog, region)
+            applet_items(draft, catalog, region)
         }
     });
     let natural = |look: &Look| {
@@ -510,7 +515,7 @@ fn islands<'a>(
             )
         })
     });
-    let groups = Region::ALL.map(|region| applet_icons(draft, catalog, region));
+    let groups = Region::ALL.map(|region| applet_items(draft, catalog, region));
     let natural = measured
         .filter(|l| l.spans.iter().any(Option::is_some))
         .map_or_else(
@@ -549,7 +554,7 @@ fn islands<'a>(
         } else {
             [look.thickness, length]
         };
-        let names: &[String] = if alpha < 0.5 { &[] } else { &groups[i] };
+        let names: &[Item] = if alpha < 0.5 { &[] } else { &groups[i] };
         let room = length - look.padding * 2.;
         let (run, _) = icon_run(names, &look, room, editing, Region::ALL[i]);
         let outline = (selected == Some(Section::ALL[i])).then_some(accent);
@@ -571,12 +576,10 @@ fn islands<'a>(
     layers
 }
 
-/// The part of the wallpaper behind `frame`: a band along `anchor`, zoomed
-/// past the screen's width so the bar and the desktop share one scale.
-/// Without an anchor, the middle of the screen.
+/// The part of the wallpaper behind `frame`: a band across the middle of the
+/// screen, zoomed past its width so the bars and the desktop share one scale.
 fn wallpaper_band(
     handle: &cosmic::widget::image::Handle,
-    anchor: Option<Anchor>,
     screen: [f32; 2],
     frame: [f32; 2],
 ) -> Option<cosmic::iced::Rectangle<u32>> {
@@ -596,13 +599,7 @@ fn wallpaper_band(
     if seen[0] > sw {
         seen = [sw, sw * frame[1] / frame[0]];
     }
-    let corner = match anchor {
-        Some(Anchor::Top) => [(sw - seen[0]) / 2., 0.],
-        Some(Anchor::Bottom) => [(sw - seen[0]) / 2., sh - seen[1]],
-        Some(Anchor::Left) => [0., (sh - seen[1]) / 2.],
-        Some(Anchor::Right) => [sw - seen[0], (sh - seen[1]) / 2.],
-        None => [(sw - seen[0]) / 2., (sh - seen[1]) / 2.],
-    };
+    let corner = [(sw - seen[0]) / 2., (sh - seen[1]) / 2.];
     // The desktop covers the screen with the wallpaper, centred.
     let cover = (sw / image[0]).max(sh / image[1]);
     let shift = [(image[0] * cover - sw) / 2., (image[1] * cover - sh) / 2.];
@@ -628,19 +625,11 @@ impl Settings {
         .draft(draft)
     }
 
-    /// Keep the edge buttons under the pointer when the bar turns. Allow
-    /// for both bars even before they share an edge, so moving one to the
-    /// other never shifts the controls behind the Undo bar.
+    /// The same for every shape, size and edge, so a change never moves the
+    /// control that made it.
     fn bar_closeup_height(&self) -> f32 {
-        let depth: f32 = PanelKind::ALL
-            .into_iter()
-            .filter_map(|kind| self.desktop.draft(kind))
-            .filter(|bar| bar.listed())
-            .map(|bar| Look::of(bar).depth())
-            .sum();
-        (self.window.height * 0.21)
-            .clamp(112., 192.)
-            .max((depth + 10.).min(168.))
+        (self.window.height * 0.24)
+            .clamp(120., 192.)
             .min(self.preview_cap())
     }
 
@@ -651,10 +640,8 @@ impl Settings {
         let height = self.bar_closeup_height();
         responsive(move |available| {
             let frame = [available.width.max(1.), height];
-            let Some(subject) = editor.current() else {
-                return cosmic::widget::space().into();
-            };
-            let look = Look::of(subject);
+            // The bar this page is about; the page of both has none.
+            let subject = editor.current().filter(|_| self.page.bar().is_some());
             let mut layers: Vec<Element<'_, Message>> = vec![
                 cosmic::widget::space()
                     .width(frame[0])
@@ -662,12 +649,9 @@ impl Settings {
                     .into(),
             ];
             // The already decoded wallpaper: no image work starts here.
-            let band = self.home_preview().and_then(|handle| {
-                Some((
-                    handle,
-                    wallpaper_band(handle, Some(look.anchor), screen, frame)?,
-                ))
-            });
+            let band = self
+                .home_preview()
+                .and_then(|handle| Some((handle, wallpaper_band(handle, screen, frame)?)));
             match band {
                 Some((handle, crop)) => layers.push(
                     cosmic::widget::image(handle.clone())
@@ -681,14 +665,16 @@ impl Settings {
                 None => layers.extend(self.home_backdrop(frame)),
             }
             // On a shared edge the bar nearer the screen edge has priority,
-            // like cosmic-panel. The other bar only shows when it is there.
-            let applets = subject.applets();
+            // like cosmic-panel.
+            let applets = subject
+                .filter(|draft| draft.listed())
+                .map(|draft| draft.applets());
             let editing = applets
-                .known()
+                .as_ref()
+                .and_then(|applets| applets.known())
                 .filter(|_| {
                     !self.native_busy
                         && !editor.arranging()
-                        && subject.listed()
                         && editor.writable()
                         && editor.recovery().is_none()
                 })
@@ -700,28 +686,42 @@ impl Settings {
             let mut bars: Vec<&PanelDraft> = PanelKind::ALL
                 .into_iter()
                 .filter_map(|kind| editor.draft(kind))
-                .filter(|draft| {
-                    draft.kind() == editor.selected
-                        || (draft.listed() && Look::of(draft).anchor == look.anchor)
-                })
+                .filter(|draft| draft.installed())
                 .collect();
             bars.sort_by_key(|draft| std::cmp::Reverse(super::preview::bar_priority(draft)));
-            let mut inset = 0.;
+            let mut insets: Vec<(Anchor, f32)> = Vec::new();
             let mut drawn: Vec<Element<'_, Message>> = Vec::new();
             for draft in bars {
-                let subject = draft.kind() == editor.selected;
-                let alpha = presence(draft, subject);
+                let subject = subject.is_some_and(|subject| subject.kind() == draft.kind());
+                let alpha = presence(draft);
+                let other = Look::of(draft);
+                let inset: f32 = insets
+                    .iter()
+                    .filter(|(edge, _)| *edge == other.anchor)
+                    .map(|(_, depth)| depth)
+                    .sum();
                 let islands_on = editor.islands.installation.installed()
                     && draft.islands().known().is_some_and(|s| s.enabled);
-                // The other bar has its own page: here it is drawn only,
-                // never a way there.
-                let on_press = (!subject && self.page.owns(Page::of_bar(draft.kind())))
-                    .then(|| edit(Edit::Select(draft.kind())));
+                // Where both show side by side each opens its own page. On a
+                // bar's page the other one is drawn only, never a way there.
+                let on_press = (self.page == Page::Bars)
+                    .then(|| Message::Page(Page::of_bar(draft.kind())));
+                // A bar on another edge with priority shortens this one.
+                let across: Vec<_> = insets
+                    .iter()
+                    .copied()
+                    .filter(|(edge, _)| {
+                        matches!(edge, Anchor::Top | Anchor::Bottom) != other.horizontal()
+                    })
+                    .collect();
+                let area = free(frame, &across);
+                let room = [area.width, area.height];
+                let mut bar: Vec<Element<'_, Message>> = Vec::new();
                 if islands_on {
-                    drawn.extend(islands(
+                    bar.extend(islands(
                         draft,
                         &editor.catalog,
-                        frame,
+                        room,
                         inset,
                         alpha,
                         self.bar_paint(draft),
@@ -736,10 +736,10 @@ impl Settings {
                         editing.filter(|_| subject),
                     ));
                 } else {
-                    drawn.push(whole_bar(
+                    bar.push(whole_bar(
                         draft,
                         &editor.catalog,
-                        frame,
+                        room,
                         inset,
                         alpha,
                         self.bar_paint(draft),
@@ -748,23 +748,34 @@ impl Settings {
                         editing.filter(|_| subject),
                     ));
                 }
-                let other = Look::of(draft);
+                drawn.push(
+                    pin(stack(bar).width(room[0]).height(room[1]))
+                        .position(area.position())
+                        .into(),
+                );
                 if draft.listed() {
-                    inset += other.depth();
+                    insets.push((other.anchor, other.depth()));
                 }
             }
-            // The subject draws above the faint bar it shares an edge with.
+            // Where two edges meet, the bar with priority is on top.
             drawn.reverse();
             layers.extend(drawn);
-            let hint = caption(subject).or_else(|| {
-                subject.applets().known()
-                    .is_some_and(|regions| editor.catalog.unpinned_list(regions))
-                    .then_some("Open and pinned apps appear here")
-            });
-            if let Some(editor) = editing {
-                layers.push(editor.controls(&look, frame, hint));
-            } else if let Some(words) = hint {
-                layers.push(note(words, &look, frame));
+            // The page of both says this in its table instead.
+            if let Some(subject) = subject {
+                let look = Look::of(subject);
+                let free = free(frame, &insets);
+                let hint = caption(subject).or_else(|| {
+                    subject
+                        .applets()
+                        .known()
+                        .is_some_and(|regions| editor.catalog.unpinned_list(regions))
+                        .then_some("Open and pinned apps appear here")
+                });
+                if let Some(editor) = editing {
+                    layers.push(editor.controls(&look, free, hint));
+                } else if let Some(words) = hint {
+                    layers.push(note(words, &look, free));
+                }
             }
             container(stack(layers).width(frame[0]).height(frame[1]).clip(true))
                 .width(Length::Fill)
@@ -802,14 +813,28 @@ fn chip<'a>(words: impl Into<String>) -> cosmic::widget::Container<'a, Message, 
         }))
 }
 
+/// The part of the picture no bar covers.
+fn free(frame: [f32; 2], insets: &[(Anchor, f32)]) -> Rectangle {
+    let mut free = Rectangle::with_size(cosmic::iced::Size::new(frame[0], frame[1]));
+    for &(edge, depth) in insets {
+        match edge {
+            Anchor::Top => free.y += depth,
+            Anchor::Left => free.x += depth,
+            Anchor::Bottom | Anchor::Right => {}
+        }
+        if matches!(edge, Anchor::Top | Anchor::Bottom) {
+            free.height = (free.height - depth).max(0.);
+        } else {
+            free.width = (free.width - depth).max(0.);
+        }
+    }
+    free
+}
+
 /// A small chip on the far side from the bar.
-fn note<'a>(words: &'static str, look: &Look, frame: [f32; 2]) -> Element<'a, Message> {
+fn note<'a>(words: &'static str, look: &Look, free: Rectangle) -> Element<'a, Message> {
     let chip = chip(words);
-    let at = match look.anchor {
-        Anchor::Top => Point::new(12., frame[1] - 36.),
-        Anchor::Bottom | Anchor::Left => Point::new(frame[0] - 12. - 260., 12.),
-        Anchor::Right => Point::new(12., 12.),
-    };
+    let at = editing::opposite(look.anchor, free, 260., CHIP_HEIGHT);
     pin(container(chip).width(260.).align_x(match look.anchor {
         Anchor::Bottom | Anchor::Left => Alignment::End,
         _ => Alignment::Start,
@@ -866,7 +891,7 @@ impl Settings {
             ];
             let band = wallpaper
                 .as_ref()
-                .and_then(|handle| Some((handle, wallpaper_band(handle, None, screen, frame)?)));
+                .and_then(|handle| Some((handle, wallpaper_band(handle, screen, frame)?)));
             match band {
                 Some((handle, crop)) => layers.push(
                     cosmic::widget::image(handle.clone())
@@ -889,7 +914,7 @@ impl Settings {
                 let look = Look::of(draft);
                 let at = insets.iter().position(|(edge, _, _)| *edge == look.anchor);
                 let (inset, shared) = at.map_or((0., 0), |i| (insets[i].1, insets[i].2));
-                let alpha = presence(draft, true);
+                let alpha = presence(draft);
                 let islands_on = installed && draft.islands().known().is_some_and(|s| s.enabled);
                 if islands_on {
                     layers.extend(islands(
@@ -998,17 +1023,21 @@ mod tests {
         );
         let mut look = Look::of(&draft);
         look.anchor = Anchor::Top;
-        let items = [ACTIVITY.to_owned(), "icon".to_owned(), CLOCK.to_owned()];
+        let items = [
+            Item::Activity,
+            Item::Icon("icon".into()),
+            Item::Clock("Dec 23, 1:05 PM".into()),
+        ];
         let full = run_length(&look, &items);
         assert_eq!(fit_run(&look, &items, full - 0.1), (3, false, full));
         let short = look.cell * 2. + look.spacing;
         assert_eq!(fit_run(&look, &items[..1], short), (1, false, short));
         assert_eq!(fit_run(&look, &items, short), (0, true, look.cell));
-        let room = item_length(&look, ACTIVITY) + look.spacing + look.cell;
+        let room = item_length(&look, &Item::Activity) + look.spacing + look.cell;
         let (visible, overflow, used) = fit_run(&look, &items, room + 0.1);
         assert_eq!((visible, overflow), (1, true));
         assert!((used - room).abs() < 0.1);
         look.anchor = Anchor::Left;
-        assert_eq!(item_length(&look, ACTIVITY), look.cell);
+        assert_eq!(item_length(&look, &Item::Activity), look.cell);
     }
 }

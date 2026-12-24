@@ -1,7 +1,7 @@
-//! Changes: every recorded change on one page, pinned at the bottom of the
-//! sidebar. Your changes offer Undo while their record is kept (older ones
-//! undo only themselves); every entry opens the setting it changed. Older
-//! setups to go back to, and work left unfinished by an update, live here too.
+//! Changes: every recorded change on one page, under Settings. Your changes
+//! offer Undo while their record is kept (older ones undo only themselves);
+//! every entry opens the setting it changed. Older setups to go back to, and
+//! work left unfinished by an update, live here too.
 use super::desktop::{WARN, banner};
 use super::*;
 use crate::desktop::store::activity::{Action, Cause, LookSample, Summary};
@@ -105,116 +105,16 @@ impl Settings {
             .count()
     }
 
-    /// The newest change in a few words, for the sidebar's tooltip.
-    pub(in crate::settings) fn latest_change_line(&self) -> Option<String> {
-        let (time, row) = self.change_timeline().into_iter().next()?;
-        let what = match row {
-            Row::Change(entry) => entry.title(),
-            Row::Automation(outcome) => {
-                crate::automation::status::outcome_line(outcome, self.config.clock.format_24h).what
-            }
+    pub(super) fn changes_title(&self) -> Element<'_, Message> {
+        let today = match self.changes_today() {
+            0 => Vec::new(),
+            today => vec![label(format!("{today} today"), CAPTION, MUTED)],
         };
-        Some(match local(time) {
-            Some(d) => format!(
-                "Latest: {what} · {} {}",
-                day_title(Some(d)),
-                clock(d, self.config.clock.format_24h)
-            ),
-            None => format!("Latest: {what}"),
-        })
-    }
-
-    /// Only unresolved decisions deserve a sidebar indicator.
-    pub(super) fn changes_entry(&self, rail: bool) -> Element<'_, Message> {
-        let active = self.page.sidebar() == Page::Changes;
-        let unfinished = !self.recovery_sheet.rows.is_empty();
-        let waiting_count = self.recovery_sheet.rows.len() + self.kept_previews().len();
-        let waiting = waiting_count != 0;
-        let accent = self.settings_accent();
-        let title = text::body("Changes")
-            .size(if rail { 12 } else { 15 })
-            .line_height(cosmic::iced::widget::text::LineHeight::Absolute(
-                (if rail { 14. } else { 21. }).into(),
-            ))
-            .class(if active {
-                cosmic::theme::Text::Custom(|theme| cosmic::iced::widget::text::Style {
-                    color: Some(theme.cosmic().accent_text_color().into()),
-                    ..Default::default()
-                })
-            } else {
-                cosmic::theme::Text::Default
-            });
-        let icon: Element<'_, Message> = icon::from_name(Page::Changes.nav_icon())
-            .size(18)
-            .icon()
-            .into();
-        // Use a single trailing label. Showing both counts alongside the
-        // title runs into "Changes" even at the widest sidebar setting.
-        let status: Element<'_, Message> = match (waiting, rail) {
-            (true, true) => dot(WARN, 7.),
-            (true, false) => label(format!("{waiting_count} waiting"), CAPTION, WARN),
-            _ => cosmic::iced::widget::space().width(0).into(),
-        };
-        let content: Element<'_, Message> = if rail {
-            column::with_children(vec![
-                row::with_children(vec![icon, status])
-                    .spacing(2)
-                    .align_y(Alignment::Start)
-                    .into(),
-                title.into(),
-            ])
-            .spacing(2)
-            .width(Length::Fill)
-            .align_x(Alignment::Center)
-            .into()
-        } else {
-            row::with_children(vec![
-                icon,
-                container(title).width(Length::Fill).into(),
-                status,
-            ])
-            .spacing(12)
-            .align_y(Alignment::Center)
-            .into()
-        };
-        let entry = button::custom(content)
-            .id(cosmic::widget::Id::new("nav-changes"))
-            .class(nav_style(active, accent))
-            .selected(active)
-            .padding(if rail { [3, 2] } else { [9, 12] })
-            .width(Length::Fill)
-            .on_press(Message::OpenRoot(Page::Changes));
-        let tip = if unfinished {
-            Some("Review unfinished changes from the last update".to_owned())
-        } else if waiting {
-            Some("Apply or discard your preview".to_owned())
-        } else {
-            self.latest_change_line()
-        };
-        match tip {
-            Some(tip) => cosmic::widget::tooltip(
-                entry,
-                container(text::body(tip).size(12)).max_width(280),
-                cosmic::widget::tooltip::Position::Top,
-            )
-            .padding(8)
-            .gap(4)
-            .into(),
-            None => entry.into(),
-        }
+        self.title_row(Page::Changes.title(), today)
     }
 
     pub(super) fn changes_page(&self) -> Element<'_, Message> {
-        let today = self.changes_today();
-        let heading = heading(
-            "Changes",
-            "Review recent changes and undo individual edits.",
-        );
-        let mut items = vec![if today == 0 {
-            heading
-        } else {
-            split(heading, label(format!("{today} today"), CAPTION, MUTED))
-        }];
+        let mut items = Vec::new();
         let unfinished = self.recovery_sheet.rows.len();
         if unfinished > 0 {
             items.push(banner(

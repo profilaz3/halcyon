@@ -61,6 +61,9 @@ impl Cards {
             p.entering = self.config.settings_animations
                 && now.saturating_duration_since(p.started) < PEEK;
         }
+        if let Some(s) = &mut self.look_switcher {
+            s.advance(now);
+        }
         let glass = self.motion.look().is_some();
         self.motion.advance(now);
         if glass {

@@ -331,7 +331,7 @@ impl Editor {
                 let path = Config::path().ok_or("No settings directory")?;
                 if !crate::design::storage::managed(&path) {
                     return Err(
-                        "Choose Review update under App settings › Updates › Custom widget designs."
+                        "Choose Review update under Settings › Updates › Custom widget designs."
                             .into(),
                     );
                 }

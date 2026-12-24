@@ -39,23 +39,17 @@ impl Settings {
         let mut cfg = self.config.clone();
         cfg.folder.path = Some(sample.source.clone());
         cfg.folder.show_hidden = false;
-        let preview = cards::folder(
-            &sample,
-            &cfg,
-            self.tool_preview_size(Widget::Folder),
-            |_| None,
-            None,
-        );
+        let size = self.real_size(Widget::Folder);
+        let card = self.scaled_card(cards::folder(&sample, &cfg, size, |_| None, None), size);
         let chosen = self.config.folder.path.as_deref().map_or_else(
             || "Shows recently changed files and folders.".to_string(),
             |p| p.display().to_string(),
         );
         self.widget_template(
             Widget::Folder,
-            "Folder",
-            Some(preview),
+            card,
+            Some(self.sample_note("folder-sample", None)),
             vec![
-                self.sample_note("folder-sample", None),
                 group(
                     None,
                     vec![
@@ -125,11 +119,10 @@ impl Settings {
 
     pub(super) fn markets_page(&self) -> Element<'_, Message> {
         let editor = &self.tools;
-        let preview = cards::markets(
-            &editor.market_preview,
-            &self.config,
-            None,
-            Some(self.tool_preview_size(Widget::Markets)),
+        let size = self.real_size(Widget::Markets);
+        let card = self.scaled_card(
+            cards::markets(&editor.market_preview, &self.config, None, Some(size)),
+            size,
         );
         use crate::markets::Provider;
         let provider = self.config.markets.provider;
@@ -316,49 +309,8 @@ impl Settings {
         if let Some(status) = &editor.market_status {
             controls.push(label(status, 13., FG));
         }
-        let preview = column::with_children(vec![
-            container(label("Example prices", 13., FG))
-                .id("markets-sample").width(Length::Fill).into(),
-            self.widget_preview_stage(Widget::Markets, preview),
-        ]).spacing(6);
-        let editor = adaptive::columns(
-            column::with_children(controls).spacing(12).into(),
-            preview.into(),
-            [320., 300.],
-            false,
-        );
-        self.widget_template(Widget::Markets, "Markets", None, vec![editor])
-    }
-
-    pub(super) fn tool_preview_size(&self, widget: Widget) -> [f32; 2] {
-        let [width, height] = self
-            .config
-            .widget_sizes
-            .get(widget.key())
-            .copied()
-            .map(|size| {
-                crate::layout::fitted_size(
-                    widget,
-                    size,
-                    self.placement.screen(),
-                    self.config.markets.height_limit(),
-                )
-            })
-            .unwrap_or_else(|| cards::size(widget, &self.config));
-        [
-            width.min(if self.window.width >= 990. {
-                320.
-            } else {
-                360.
-            }),
-            height.min(400.),
-        ]
-    }
-
-    // COSMIC may open Settings at 854 × 480 on a 1280 × 800 desktop.
-    // Use the spare width so the Undo bar never covers the transport.
-    pub(super) fn music_beside_controls(&self) -> bool {
-        self.window.height < 590. && self.content_width() >= 646. && !self.canvas_visible()
+        let note = self.sample_note("markets-sample", Some("not today’s prices."));
+        self.widget_template(Widget::Markets, card, Some(note), controls)
     }
 
     pub(super) fn music_page(&self) -> Element<'_, Message> {
@@ -371,15 +323,7 @@ impl Settings {
         let example = player.is_none()
             && !matches!(tools.feed, Some(crate::tools::music::Feed::Unavailable(_)));
         let circle = self.config.music.visualizer.circle;
-        let mut size = self.tool_preview_size(Widget::Music);
-        let beside = self.music_beside_controls();
-        if beside {
-            size[1] = size[1].min((self.window.height - 280.).clamp(180., 270.));
-        } else if circle != crate::tools::visualizer::Circle::Off {
-            // Keep the entire example and its controls in the short window.
-            size[1] = size[1].min((self.window.height - 400.).clamp(200., 300.));
-        }
-        let preview = cards::music_visualized(
+        let card = cards::music_visualized(
             cards::MusicView {
                 feed: if example { Some(&sample.0) } else { tools.feed.as_ref() },
                 player: if example { Some(&sample.1) } else { player },
@@ -396,7 +340,7 @@ impl Settings {
             &self.config,
             // The example's buttons do nothing.
             (!example).then_some(on_preview as fn(cards::Action) -> Message),
-            Some(size),
+            Some(self.live_size(Widget::Music)),
             if example {
                 player_bins(circle)
             } else {
@@ -471,11 +415,9 @@ impl Settings {
             }
             choices
         };
-        let mut own = Vec::new();
-        if example && !beside {
-            own.push(self.sample_note("music-sample-note", None));
-        }
-        own.extend([
+        let note = example.then(|| self.sample_note("music-sample-note", None));
+        let mut own = vec![
+            self.search_target("music-visualizers", self.player_style()),
             group(Some("Player"), follow),
             self.visualizer_controls(),
             if let Some(recipe) = &self.config.recipes.music {
@@ -504,7 +446,7 @@ impl Settings {
                     ],
                 )
             },
-        ]);
+        ];
         own.push(self.search_target("music-album-light", group(
             Some("Album lighting"),
             vec![switch(
@@ -514,27 +456,7 @@ impl Settings {
                 |value| option(Widget::Music, "album_light", value),
             )],
         )));
-        let picker = self.search_target("music-visualizers", self.player_style(beside));
-        let (setup, preview) = if beside {
-            let mut stage =
-                column::with_children(vec![self.widget_preview_stage(Widget::Music, preview)])
-                    .spacing(6);
-            if example {
-                stage = stage.push(self.sample_note("music-sample-note", None));
-            }
-            let split = row::with_children(vec![
-                container(picker).width(274.).into(),
-                container(stage)
-                    .width(Length::Fill)
-                    .id("desktop-scene")
-                    .into(),
-            ])
-            .spacing(14);
-            (split.into(), None)
-        } else {
-            (picker, Some(preview))
-        };
-        self.widget_template_with_setup(Widget::Music, "Music", Some(setup), preview, own)
+        self.widget_template(Widget::Music, card, note, own)
     }
 
     fn player_row(
@@ -716,7 +638,7 @@ impl Settings {
         } else {
             tools.note.as_ref().map_err(String::as_str)
         };
-        let preview = cards::notes(
+        let card = cards::notes(
             cards::NotesView {
                 note: shown,
                 editing: None,
@@ -728,7 +650,7 @@ impl Settings {
             &self.config,
             (!dirty && !tools.saving() && !example)
                 .then_some(on_preview as fn(cards::Action) -> Message),
-            Some(self.tool_preview_size(Widget::Notes)),
+            Some(self.live_size(Widget::Notes)),
         );
         let document = group(Some("Your note"), note);
         let sizes = segmented(
@@ -766,26 +688,20 @@ impl Settings {
                 |value| option(Widget::Notes, "pages", value),
             ))],
         );
-        // The card as it looks on the desktop leads, like every widget page;
-        // the editor for its text follows.
-        let mut sections = Vec::new();
-        if example {
-            sections.push(self.sample_note("notes-sample-note", None));
-        }
-        sections.extend([document, items]);
-        self.widget_template(Widget::Notes, "Notes", Some(preview), sections)
+        let note = example.then(|| self.sample_note("notes-sample-note", None));
+        self.widget_template(Widget::Notes, card, note, vec![document, items])
     }
 
     pub(super) fn focus_page(&self) -> Element<'_, Message> {
         let accent = self.settings_accent();
         let prefs = &self.config.focus;
-        let preview = cards::focus(
+        let card = cards::focus(
             &self.tools.focus,
             &self.config,
             focus::now_ms(),
             &focus::today(),
             Some(on_preview as fn(cards::Action) -> Message),
-            Some(self.tool_preview_size(Widget::Focus)),
+            Some(self.live_size(Widget::Focus)),
         );
         let minutes = |key: &'static str, choices: &[u16], current: u16| {
             let mut choices = choices.to_vec();
@@ -875,19 +791,24 @@ impl Settings {
                 ],
             ),
         ];
-        self.widget_template(Widget::Focus, "Focus timer", Some(preview), items)
+        self.widget_template(Widget::Focus, card, None, items)
     }
 
-    /// Devices has nothing to set besides on and off: the card shows three
-    /// example devices so the look can be judged, and says they are samples.
+    /// Devices has nothing to set besides on and off: the card shows what is
+    /// connected, or three example devices so the look can be judged.
     pub(super) fn devices_page(&self) -> Element<'_, Message> {
-        let preview = cards::devices(
-            &cards::sample_devices(),
-            &self.config,
-            None,
-            Some(self.tool_preview_size(Widget::Devices)),
+        let own = !self.devices.is_empty();
+        let sample = cards::sample_devices();
+        let size = self.real_size(Widget::Devices);
+        let card = self.scaled_card(
+            cards::devices(
+                if own { &self.devices } else { &sample },
+                &self.config,
+                None,
+                Some(size),
+            ),
+            size,
         );
-        let note = self.sample_note("devices-sample-note", Some(DEVICES_SAMPLE));
         let privacy = self.search_target(
             "devices-hide-names",
             group(None, vec![switch(
@@ -897,17 +818,17 @@ impl Settings {
                 |value| option(Widget::Devices, "hide_names", value),
             )]),
         );
-        self.widget_template(Widget::Devices, "Devices", Some(preview), vec![note, privacy])
+        let note = (!own).then(|| self.sample_note("devices-sample-note", Some(DEVICES_SAMPLE)));
+        self.widget_template(Widget::Devices, card, note, vec![privacy])
     }
 
     /// Messages: the card with example conversations, whether it shows
     /// their text, and how to connect a phone through KDE Connect.
     pub(super) fn messages_page(&self) -> Element<'_, Message> {
-        let preview = cards::messages(
-            &cards::sample_messages(),
-            &self.config,
-            None,
-            Some(self.tool_preview_size(Widget::Messages)),
+        let size = self.real_size(Widget::Messages);
+        let card = self.scaled_card(
+            cards::messages(&cards::sample_messages(), &self.config, None, Some(size)),
+            size,
         );
         let note = self.sample_note("messages-sample-note", Some(MESSAGES_SAMPLE));
         let installed = crate::app::desktop_entry("org.kde.kdeconnect.app").is_some();
@@ -919,7 +840,6 @@ impl Settings {
             cosmic::iced::widget::space().into()
         };
         let items = vec![
-            note,
             group(
                 None,
                 vec![
@@ -962,11 +882,11 @@ impl Settings {
                 ],
             ),
         ];
-        self.widget_template(Widget::Messages, "Messages", Some(preview), items)
+        self.widget_template(Widget::Messages, card, Some(note), items)
     }
 }
 
-// Both previews use example data, including when a phone is paired.
+// Example texts always, including when a phone is paired.
 const MESSAGES_SAMPLE: &str = "your texts never appear in this preview.";
 const DEVICES_SAMPLE: &str =
     "Bluetooth and wireless devices, plus phones via KDE Connect or GSConnect.";
@@ -1050,7 +970,7 @@ fn player_sample<'a>(
 }
 
 impl Settings {
-    fn player_style(&self, beside: bool) -> Element<'_, Message> {
+    fn player_style(&self) -> Element<'_, Message> {
         use crate::tools::visualizer::Circle;
         let p = self
             .tools
@@ -1063,7 +983,7 @@ impl Settings {
             (Circle::Dots, "Orbit dots", "music-style-dots"),
             (Circle::Rings, "Pulse rings", "music-style-rings"),
         ];
-        let choices = choices::strip(styles.map(|(circle, title, id)| {
+        let choices = styles.map(|(circle, title, id)| {
             let mut next = p.clone();
             next.circle = circle;
             choices::tile(
@@ -1075,31 +995,27 @@ impl Settings {
                     "visualizer",
                     serde_json::to_value(next).unwrap(),
                 )),
-                player_sample(
-                    circle,
-                    self.settings_accent(),
-                    if beside { 46. } else { 68. },
-                ),
-                108.,
+                player_sample(circle, self.settings_accent(), 46.),
+                Length::Fill,
             )
-        }));
+        });
         let hint = if p.circle == Circle::Off {
             "Circular players react to sound. Nothing is recorded."
         } else {
             "Choose Card for album art and progress."
         };
-        let picker = if beside {
-            column::with_children(vec![
-                label("Player style", BODY, FG),
-                choices,
-                label(hint, CAPTION, MUTED),
-            ])
-            .spacing(7)
-            .into()
-        } else {
-            group_row_state("Player style", hint, choices)
-        };
-        group(None, vec![picker])
+        group(
+            None,
+            vec![
+                column::with_children(vec![
+                    label("Player style", BODY, FG),
+                    row::with_children(choices).spacing(6).into(),
+                    label(hint, CAPTION, MUTED),
+                ])
+                .spacing(7)
+                .into(),
+            ],
+        )
     }
 
     fn visualizer_controls(&self) -> Element<'_, Message> {

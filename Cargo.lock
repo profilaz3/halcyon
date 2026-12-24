@@ -1047,7 +1047,7 @@ dependencies = [
 
 [[package]]
 name = "cosmic-ext-halcyon"
-version = "0.9.5"
+version = "0.9.7"
 dependencies = [
  "base64",
  "chrono",
@@ -1082,6 +1082,7 @@ dependencies = [
  "tract-linalg",
  "tract-onnx",
  "unicode-segmentation",
+ "wayland-backend",
  "wayland-protocols-wlr",
  "xkbcommon 0.8.0",
  "zbus",
@@ -6445,6 +6446,7 @@ checksum = "38a91b4eaddff87b1cd1074985e3713da4af2c49742d1b356b2c01670a67a078"
 dependencies = [
  "cc",
  "downcast-rs 1.2.1",
+ "log",
  "rustix 1.1.4",
  "scoped-tls",
  "smallvec",

@@ -192,7 +192,7 @@ fn task2r2_style_toggle_defers_while_helper_holds_transaction_locks() {
     }
     native.size = Size::new(1024., 1800.);
     send_settings(&mut app, Message::Resized(native.size));
-    let _ = native.render(app.settings_view(), &controls_theme(&app.config));
+    let _ = native.render(app.settings_view(), &window_style::current(&app.config));
     let before = Config::load().appearance.sync_colors;
     assert!(app.profiles.can_apply(), "{:?}", app.profiles.notice);
     assert!(
@@ -265,15 +265,9 @@ fn task2r2_style_toggle_defers_while_helper_holds_transaction_locks() {
     // Dismissing setup navigates to Home once the queue drains.
     assert_eq!(app.page, Page::Home);
     assert!(!app.native_busy && app.native_deferred.is_empty());
-    // Dismissing setup left Appearance before the queued switch could
-    // apply, so it waits as a kept Appearance change and is not lost.
-    assert_eq!(Config::load().appearance.sync_colors, before);
-    assert_eq!(app.profiles.parked().len(), 1);
-    // The queued switch is an Appearance choice, which applies by itself:
-    // back on Appearance it finishes without an Apply button.
-    send_settings(&mut app, Message::Page(Page::Themes));
-    assert!(native.try_bounds(app.settings_view(), "profiles-confirm").is_none());
-    assert_eq!(app.profiles.color_preferences(&app.config).sync_colors, !before);
+    // The queued switch reaches Looks with that page, where every choice
+    // applies by itself, so nothing is left waiting.
+    assert_eq!(app.profiles.parked().len(), 0);
     assert_eq!(Config::load().appearance.sync_colors, !before);
     let applied = raw_preferences();
     assert_eq!(applied["setup_dismissed"], true);
@@ -321,7 +315,7 @@ fn appearance_choice_applies_once_its_last_conflict_is_settled() {
         .id
         .clone();
     assert!(!app.profiles.can_apply());
-    let _ = native.render(app.settings_view(), &controls_theme(&app.config));
+    let _ = native.render(app.settings_view(), &window_style::current(&app.config));
     // Appearance has no Apply button: settling the conflict finishes it.
     native_click(&mut app, &mut native, &format!("conflict-preview-{conflict}"));
     assert!(app.profiles.conflict_values().is_empty());

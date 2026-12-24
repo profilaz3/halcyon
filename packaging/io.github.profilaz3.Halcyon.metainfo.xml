@@ -21,7 +21,7 @@
       modified update sources are preserved.</li>
     </ul>
     <p>No account is needed. Halcyon shares usage data by default. You can turn
-    off “Help improve Halcyon” during setup or under Privacy in App settings.</p>
+    off “Help improve Halcyon” during setup or under Privacy in Settings.</p>
     <p>While enabled, Halcyon sends a daily report to its collector on Cloudflare.
     Reports include a random installation ID, usage and error counts, setup progress,
     system information and approximate country. Country.is estimates the country
@@ -45,6 +45,14 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.9.7" date="2026-12-23">
+      <description><ul>
+        <li>Find looks, widgets, dock and panel, and wallpaper in a simpler Settings, with a picture of your desktop beside each choice.</li>
+        <li>Turn Islands on or off without signing out. If Islands stops, the standard panel returns and you can try again.</li>
+        <li>See your next event of the day in the Activity Island beside the quick actions.</li>
+        <li>Read and send a short report if Halcyon stops unexpectedly. Nothing is sent unless you choose to.</li>
+      </ul></description>
+    </release>
     <release version="0.9.5" date="2026-12-21">
       <description><ul>
         <li>Hide private Halcyon details while presenting. Use Ctrl+Shift+S in Settings to switch the mode on or off.</li>
@@ -211,20 +219,20 @@
       <image>https://raw.githubusercontent.com/profilaz3/halcyon/main/docs/screenshots/095/welcome.png</image>
     </screenshot>
     <screenshot>
-      <caption>Choose a desktop setup and review its included parts</caption>
-      <image>https://raw.githubusercontent.com/profilaz3/halcyon/main/docs/screenshots/030/setups.png</image>
+      <caption>Try a look on a picture of your desktop</caption>
+      <image>https://raw.githubusercontent.com/profilaz3/halcyon/main/docs/screenshots/097/looks.png</image>
     </screenshot>
     <screenshot>
-      <caption>Help and local component status</caption>
-      <image>https://raw.githubusercontent.com/profilaz3/halcyon/main/docs/screenshots/030/help.png</image>
+      <caption>Turn widgets on or off from one page</caption>
+      <image>https://raw.githubusercontent.com/profilaz3/halcyon/main/docs/screenshots/097/widgets.png</image>
     </screenshot>
     <screenshot>
-      <caption>Colors and theme with automatic wallpaper colors</caption>
-      <image>https://raw.githubusercontent.com/profilaz3/halcyon/main/docs/screenshots/030/appearance.png</image>
+      <caption>Choose a wallpaper while its preview stays in view</caption>
+      <image>https://raw.githubusercontent.com/profilaz3/halcyon/main/docs/screenshots/097/wallpaper.png</image>
     </screenshot>
     <screenshot>
-      <caption>Dock and panel appearance, placement and Islands controls</caption>
-      <image>https://raw.githubusercontent.com/profilaz3/halcyon/main/docs/screenshots/030/dock-panel.png</image>
+      <caption>Set the dock and the panel side by side</caption>
+      <image>https://raw.githubusercontent.com/profilaz3/halcyon/main/docs/screenshots/097/dock-and-panel.png</image>
     </screenshot>
   </screenshots>
   <branding>

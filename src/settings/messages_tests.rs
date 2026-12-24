@@ -67,7 +67,12 @@ fn messages_widget_is_off_until_chosen_and_says_what_to_do() {
             scope.y + scope.height <= size.height,
             "privacy scope {scope:?} at {size:?}"
         );
-        native.text_bounds(app.settings_view(), "Sam Rivera");
+        assert!(
+            native
+                .pictured_text(app.settings_view())
+                .iter()
+                .any(|t| t == "Sam Rivera")
+        );
         for (theme, shade) in [
             (cosmic::Theme::light(), "light"),
             (cosmic::Theme::dark(), "dark"),
@@ -98,7 +103,7 @@ fn messages_widget_is_off_until_chosen_and_says_what_to_do() {
     assert!(!Config::load().messages.show_text);
     // With the text hidden, the preview names who wrote but not what.
     let hidden =
-        crate::native_test::Native::new(Size::new(1280., 800.)).all_text(app.settings_view());
+        crate::native_test::Native::new(Size::new(1280., 800.)).pictured_text(app.settings_view());
     assert!(hidden.iter().any(|t| t == "Sam Rivera"), "{hidden:?}");
     assert!(
         !hidden.iter().any(|t| t.contains("save me a seat")),

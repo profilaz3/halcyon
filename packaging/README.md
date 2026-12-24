@@ -119,7 +119,7 @@ package with the development package; review that transaction explicitly.
 Returning to releases likewise replaces the development package explicitly.
 Per-user builds can coexist, so launch the intended executable explicitly.
 
-For the 0.9.5 DEB, build the main executable with Rust 1.93.0 and the
+For the release DEB, build the main executable with Rust 1.93.0 and the
 following flags before running release assembly. The size optimization
 applies to Halcyon itself. Dependencies keep Cargo's standard release
 settings for this project. Install the mold linker before building.

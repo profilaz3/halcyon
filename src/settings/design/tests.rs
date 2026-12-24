@@ -110,13 +110,12 @@ fn fb16_native_migration_review_keyboard_apply_and_recovery_fit() {
     let size = Size::new(1280., 800.);
     send_settings(&mut app, super::super::Message::Resized(size));
     let mut native = crate::native_test::Native::new(size);
-    let nav = format!("nav-{}", Page::AppearanceMenu.key());
-    assert!(native.try_bounds(app.settings_view(), &nav).is_some());
-    crate::settings::tests::native_click(&mut app, &mut native, &nav);
+    crate::settings::tests::native_click(&mut app, &mut native, "nav-home");
+    crate::settings::tests::native_click(&mut app, &mut native, "looks-appearance");
     assert_eq!(app.page, Page::AppearanceMenu);
     assert!(native.try_bounds(app.settings_view(), "design-banner-restore").is_some());
     assert!(native.try_bounds(app.settings_view(), "visual-tabs").is_none());
-    crate::settings::tests::native_click(&mut app, &mut native, Page::DesktopWallpaper.key());
+    crate::settings::tests::native_click(&mut app, &mut native, "nav-desktop-wallpaper");
     assert_eq!(app.page, Page::DesktopWallpaper);
     assert!(
         !native
@@ -128,7 +127,11 @@ fn fb16_native_migration_review_keyboard_apply_and_recovery_fit() {
             .try_bounds(app.settings_view(), "design-recheck")
             .is_some()
     );
-    send_settings(&mut app, super::super::Message::Page(Page::DesktopWindows));
+    // Settings leads to what still works, and only to that.
+    crate::settings::tests::native_click(&mut app, &mut native, "nav-general");
+    assert!(native.try_bounds(app.settings_view(), "service-running").is_none());
+    assert!(native.try_bounds(app.settings_view(), "app-settings-desktop-shortcuts").is_some());
+    crate::settings::tests::native_click(&mut app, &mut native, "app-settings-desktop-windows");
     assert_eq!(app.page, Page::DesktopWindows);
     assert!(
         native

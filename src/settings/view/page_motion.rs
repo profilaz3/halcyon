@@ -1,6 +1,9 @@
 //! A navigation change keeps one live, interactive page. Never cache old
 //! pixels or retain the previous page's controls, focus or accessibility tree.
+use super::paced::Paced;
+use super::pages::AppSettingsPage;
 use super::{Message, Page, Settings};
+use crate::settings::wizard::Step;
 use crate::transition::easing::{Curve, Segment};
 use cosmic::iced::advanced::Renderer as _;
 use cosmic::iced::advanced::widget::{Operation, Tree, tree};
@@ -14,8 +17,10 @@ use std::time::{Duration, Instant};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Route {
     page: Page,
+    section: AppSettingsPage,
     depth: usize,
     searching: bool,
+    setup: Option<Step>,
 }
 #[derive(Clone, Copy, Debug)]
 struct Motion {
@@ -25,7 +30,7 @@ struct Motion {
     center: Option<Point>,
     scale: f32,
     offset: Vector,
-    fade: Option<Segment>,
+    fade: Option<Paced>,
     shown: f32,
 }
 impl Motion {
@@ -40,6 +45,13 @@ impl Motion {
             fade: None,
             shown: 0.,
         }
+    }
+    /// Call for every frame, before it is drawn.
+    fn frame(&mut self, now: Instant) {
+        if let Some(fade) = &mut self.fade {
+            fade.frame(now);
+        }
+        self.advance(now);
     }
     fn advance(&mut self, now: Instant) {
         if let Some(fade) = self.fade {
@@ -59,7 +71,8 @@ impl Motion {
             self.origin = None;
             return;
         }
-        if (previous.page, previous.searching) == (next.page, next.searching) {
+        let place = |route: Route| (route.page, route.section, route.searching, route.setup);
+        if place(previous) == place(next) {
             return;
         }
         self.advance(now);
@@ -77,7 +90,9 @@ impl Motion {
             self.shown = 1.;
             let back = next.depth < previous.depth || previous.searching;
             self.center = (opening || closing).then_some(self.origin).flatten();
-            (self.scale, self.offset) = if opening {
+            (self.scale, self.offset) = if next.setup.is_some() {
+                (0., Vector::new(if back { -8. } else { 8. }, 0.))
+            } else if opening {
                 (-0.054, Vector::ZERO)
             } else if closing {
                 (0.032, Vector::ZERO)
@@ -88,12 +103,15 @@ impl Motion {
             };
         }
         let ms = if opening || closing { 190 } else { 157 };
-        self.fade = Some(Segment::new(
+        self.fade = Some(Paced::new(
             self.shown,
-            0.,
-            now,
-            Duration::from_millis(ms).mul_f32(self.shown.sqrt()),
-            Curve::Open,
+            Segment::new(
+                self.shown,
+                0.,
+                now,
+                Duration::from_millis(ms).mul_f32(self.shown.sqrt()),
+                Curve::Open,
+            ),
         ));
     }
     fn transform(&self, bounds: Rectangle) -> Transformation {
@@ -118,6 +136,21 @@ struct PageContent<'a> {
     animate: bool,
 }
 impl Settings {
+    /// Whether changes on screen are animated.
+    pub(in crate::settings) fn moves(&self) -> bool {
+        self.config.settings_animations && self.system_animations && !self.system_reduce_motion
+    }
+
+    /// The section Settings shows. Other pages have none, so what was open
+    /// there last does not matter to them.
+    fn section(&self) -> AppSettingsPage {
+        if self.page == Page::General {
+            self.app_settings_page
+        } else {
+            AppSettingsPage::default()
+        }
+    }
+
     pub(super) fn moving_page<'a>(
         &self,
         child: Element<'a, Message>,
@@ -127,12 +160,32 @@ impl Settings {
             child,
             route: Route {
                 page: self.page,
+                section: self.section(),
                 depth: self.history.len(),
                 searching,
+                setup: None,
             },
-            animate: self.config.settings_animations
-                && self.system_animations
-                && !self.system_reduce_motion,
+            animate: self.moves(),
+        })
+    }
+
+    /// Keep navigation and the primary action stationary. A change to a
+    /// widget, its preview or the window size stays within the same step.
+    pub(super) fn moving_setup<'a>(
+        &self,
+        child: Element<'a, Message>,
+        step: Step,
+    ) -> Element<'a, Message> {
+        Element::new(PageContent {
+            child,
+            route: Route {
+                page: self.page,
+                section: self.section(),
+                depth: step.index() * 2 + usize::from(matches!(step, Step::Bars | Step::Arrange)),
+                searching: false,
+                setup: Some(step),
+            },
+            animate: self.moves(),
         })
     }
 }
@@ -169,10 +222,15 @@ impl Widget<Message, Theme, Renderer> for PageContent<'_> {
         vec![Tree::new(&self.child)]
     }
     fn diff(&mut self, tree: &mut Tree) {
-        tree.state
-            .downcast_mut::<Motion>()
-            .change(self.route, self.animate, Instant::now());
-        tree.children[0].diff(&mut self.child);
+        let motion = tree.state.downcast_mut::<Motion>();
+        let changed_step = motion.route.setup != self.route.setup;
+        motion.change(self.route, self.animate, Instant::now());
+        if changed_step {
+            // A long widget list must not leave Review scrolled halfway down.
+            tree.children[0] = Tree::new(&self.child);
+        } else {
+            tree.children[0].diff(&mut self.child);
+        }
     }
     fn size(&self) -> Size<Length> {
         self.child.as_widget().size()
@@ -221,8 +279,8 @@ impl Widget<Message, Theme, Renderer> for PageContent<'_> {
     ) {
         let motion = tree.state.downcast_mut::<Motion>();
         match event {
-            Event::Window(window::Event::RedrawRequested(_)) if motion.fade.is_some() => {
-                motion.advance(Instant::now());
+            Event::Window(window::Event::RedrawRequested(now)) if motion.fade.is_some() => {
+                motion.frame(*now);
                 if motion.fade.is_some() {
                     shell.request_redraw();
                 }
@@ -336,9 +394,63 @@ mod tests {
     fn route(page: Page, depth: usize) -> Route {
         Route {
             page,
+            section: AppSettingsPage::default(),
             depth,
             searching: false,
+            setup: None,
         }
+    }
+
+    /// The first frame of a change was drawn just before `now`.
+    fn on_screen(motion: &mut Motion, now: Instant) {
+        motion.frame(now - Duration::from_millis(1));
+        motion.frame(now);
+    }
+
+    #[test]
+    fn setup_moves_between_steps_only_and_stops_for_reduced_motion() {
+        let setup = |step: Step| Route {
+            setup: Some(step),
+            ..route(Page::Overview, step.index())
+        };
+        let now = Instant::now();
+        let mut m = Motion::new(setup(Step::Look));
+        m.change(setup(Step::Widgets), true, now);
+        assert!(m.offset.x > 0. && m.scale == 0.);
+        on_screen(&mut m, now);
+        let mut last = 1.;
+        for ms in [18, 50, 90, 120, 160] {
+            let t = now + Duration::from_millis(ms);
+            m.change(setup(Step::Widgets), true, t);
+            m.advance(t);
+            assert!((0.0..last).contains(&m.shown));
+            last = m.shown;
+        }
+        assert!(m.fade.is_none());
+        let later = now + Duration::from_millis(200);
+        m.change(setup(Step::Look), true, later);
+        assert!(m.offset.x < 0.);
+        m.change(setup(Step::Look), false, later);
+        assert!(m.fade.is_none() && m.shown == 0.);
+    }
+
+    #[test]
+    fn a_section_of_settings_moves_in_and_back_out_like_a_page() {
+        let now = Instant::now();
+        let home = route(Page::General, 0);
+        let updates = Route {
+            section: AppSettingsPage::Updates,
+            ..route(Page::General, 1)
+        };
+        let mut motion = Motion::new(home);
+        motion.change(updates, true, now);
+        assert!(motion.offset.x > 0. && motion.fade.is_some());
+        on_screen(&mut motion, now);
+        let later = now + Duration::from_millis(400);
+        motion.advance(later);
+        assert!(motion.fade.is_none());
+        motion.change(home, true, later);
+        assert!(motion.offset.x < 0. && motion.fade.is_some());
     }
 
     #[test]
@@ -356,6 +468,7 @@ mod tests {
         let mut motion = Motion::new(first);
         motion.press = Some(anchor);
         motion.change(next, true, start);
+        on_screen(&mut motion, start);
         let initial = motion.transform(bounds);
         assert!(initial.scale_factor() < 1.);
         let near = |a: Point, b: Point| (a.x - b.x).abs() + (a.y - b.y).abs() < 0.001;
@@ -366,6 +479,7 @@ mod tests {
         assert!(initial.scale_factor() < interrupted.scale_factor());
         motion.change(first, true, mid);
         assert_eq!(motion.transform(bounds), interrupted);
+        on_screen(&mut motion, mid);
         motion.advance(mid + Duration::from_millis(190));
         assert!(motion.fade.is_none());
         assert_eq!(motion.transform(bounds), Transformation::IDENTITY);

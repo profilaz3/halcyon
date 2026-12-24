@@ -1,7 +1,7 @@
 //! Native inspector with direct completed controls and local form validation.
 use super::desktop::{ERROR, WARN, banner, conflict_banner, line};
 use super::system_appearance::fill;
-use super::windows::{recovery_banner, store_pill};
+use super::windows::recovery_banner;
 use super::*;
 use crate::desktop::window_rules::{ListState, Match, RuleRow, WindowRulesDraft, classify};
 use crate::settings::window_rules::{Message as Edit, RuleForm};
@@ -73,10 +73,6 @@ impl Settings {
         let editor = &self.window_rules;
         let mut items: Vec<Element<'_, Message>> = Vec::new();
         if let Some(error) = editor.unavailable() {
-            items.push(split(
-                heading("Apps that don’t tile", ""),
-                store_pill(editor.store(), accent),
-            ));
             items.push(banner(
                 format!("Floating-app rules are unavailable. {error}"),
                 ERROR,
@@ -85,29 +81,13 @@ impl Settings {
             return column::with_children(items).spacing(14).into();
         }
         let Some(draft) = editor.draft() else {
-            items.push(split(
-                heading("Apps that don’t tile", ""),
-                store_pill(editor.store(), accent),
-            ));
             items.push(label("Reading floating-app rules…", 12., MUTED));
             return column::with_children(items).spacing(14).into();
         };
         let rows = draft.rows();
-        items.push(
-            column::with_children(vec![
-                split(
-                    heading("Apps that don’t tile", ""),
-                    store_pill(editor.store(), accent),
-                ),
-                label(
-                    "These apps open in movable windows even when tiling is on.",
-                    13.,
-                    MUTED,
-                ),
-            ])
-            .spacing(4)
-            .into(),
-        );
+        items.push(page_note(
+            "These apps open in movable windows even when tiling is on.",
+        ));
         // The rules only matter with tiling on; say so, with the way there.
         if self
             .windows

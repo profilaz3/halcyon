@@ -11,6 +11,7 @@ mod clock_gallery;
 mod clock_stage;
 mod color_well;
 mod colors;
+mod crossfade;
 mod design;
 mod desktop;
 pub(super) use desktop::host::Host;
@@ -29,6 +30,7 @@ pub(super) mod inspect;
 mod island;
 mod layered;
 mod library;
+mod looks_page;
 mod materials;
 mod moments;
 mod motion;
@@ -41,6 +43,7 @@ mod project_apps;
 #[cfg(test)]
 pub(super) use privacy::{USAGE_CHOICE, USAGE_SHARED};
 mod page_motion;
+mod paced;
 pub(super) mod profiles;
 mod rain;
 mod recipes;
@@ -48,6 +51,7 @@ mod recovery;
 mod reveal;
 mod sample;
 mod scene;
+mod settings_home;
 mod setup;
 pub(super) mod sharing;
 mod shortcuts;
@@ -74,6 +78,7 @@ mod wizard;
 mod workspaces;
 mod wrap;
 
+use super::window_style;
 use super::*;
 use crate::config::Palette;
 pub(super) use automation::time_id as automation_time_id;
@@ -166,7 +171,7 @@ pub(super) fn text_style(color: Color) -> cosmic::theme::Text {
 }
 fn surface_color(theme: &cosmic::Theme, color: Color) -> Color {
     if color == SURFACE {
-        theme.current_container().component.base.into()
+        window_style::card(theme)
     } else if color == BASE {
         theme.cosmic().primary(theme.transparent).base.into()
     } else if color == LINE {
@@ -290,18 +295,21 @@ fn switch_state<'a>(
         toggler(value).on_toggle(message).into(),
     )
 }
-/// A page title with an optional, always-visible line for context or next steps.
-fn heading<'a>(title: &'static str, description: &str) -> Element<'a, Message> {
+/// A part of a page that needs a line of explanation under its name.
+fn section_title<'a>(title: &'static str, description: &'static str) -> Element<'a, Message> {
     #[cfg(test)]
     drawn::note(title);
-    let mut lines = vec![text::title3(title).size(28).into()];
-    if !description.is_empty() {
-        lines.push(label(description, 13., MUTED));
-    }
-    column::with_children(lines)
-        .spacing(4)
-        .width(Length::Fill)
-        .into()
+    column::with_children(vec![
+        text::heading(title).into(),
+        label(description, 13., MUTED),
+    ])
+    .spacing(4)
+    .width(Length::Fill)
+    .into()
+}
+/// One line at the top of a page, for what its controls cannot say.
+fn page_note<'a>(note: &'static str) -> Element<'a, Message> {
+    label(note, 13., MUTED)
 }
 fn separator() -> Element<'static, Message> {
     container(text::body(""))
@@ -514,8 +522,30 @@ fn tactile_button(
             background: Some(Background::Color(theme.current_container().component.pressed.into())),
             ..style(theme, focused)
         }),
-        disabled: Box::new(move |theme| style(theme, false)),
+        disabled: Box::new(move |theme| {
+            let style = style(theme, false);
+            cosmic::widget::button::Style {
+                text_color: style.text_color.map(|color| Color { a: color.a * 0.5, ..color }),
+                ..style
+            }
+        }),
     }
+}
+
+/// An action in a page title: plain text in COSMIC, a tinted pill in Softer.
+fn title_action(title: &'static str, id: &'static str) -> cosmic::widget::Button<'static, Message> {
+    button::custom(text::body(title))
+        .name(title)
+        .id(cosmic::widget::Id::new(id))
+        .padding([6, 14])
+        .class(tactile_button(|theme, focused| cosmic::widget::button::Style {
+            text_color: Some(theme.cosmic().accent_text_color().into()),
+            background: window_style::is_softer(theme).then(|| surfaces::selected(theme)),
+            border_radius: theme.cosmic().corner_radii.radius_xl.into(),
+            outline_width: if focused { 2. } else { 0. },
+            outline_color: theme.cosmic().accent.base.into(),
+            ..Default::default()
+        }))
 }
 
 pub(super) fn nav_style(selected: bool, _accent: Color) -> cosmic::theme::Button {
@@ -618,7 +648,7 @@ impl Settings {
                 reveal::reveal(
                     container(content).padding([10, 0, 0, 0]).into(),
                     open,
-                    self.config.settings_animations && self.system_animations,
+                    self.moves(),
                 ),
             ])
             .into(),
@@ -628,14 +658,9 @@ impl Settings {
     pub(super) fn rail(&self) -> bool {
         self.window.width < 960.
     }
-    /// Opening a submenu brings the full sidebar back even at compact widths.
-    /// Only the collapsed rail needs a search field in the content pane.
-    pub(super) fn collapsed_rail(&self) -> bool {
-        self.rail() && self.sidebar_menu.is_none()
-    }
     pub(in crate::settings) fn sidebar_width(&self) -> f32 {
         if self.rail() {
-            if self.sidebar_menu.is_some() { 196. } else { 84. }
+            84.
         } else {
             (self.window.width * 0.2).clamp(176., 196.)
         }
@@ -800,26 +825,9 @@ impl Settings {
             Page::General => self.general_page(),
             Page::Home => self.home_page(),
             Page::AppearanceMenu => self.appearance_editor(),
-            Page::DesktopMenu => self.settings_directory(),
-            Page::DesktopDock | Page::DesktopPanel => {
-                let (header, gap) = if self.inline_bar_title() {
-                    (cosmic::iced::widget::space().height(0).into(), 6)
-                } else {
-                    (self.desktop_dock_header(), 20)
-                };
-                column::with_children(vec![header, self.dock_workspace()])
-                    .spacing(gap)
-                    .into()
-            }
+            Page::Bars => self.bars_page(),
+            Page::DesktopDock | Page::DesktopPanel => self.desktop_dock_page(),
             Page::ActivityIsland => self.activity_island_page(),
-            // On a short viewport the sample window scrolls with the controls
-            // so the basic controls stay visible.
-            Page::DesktopAppearance if !self.appearance_pinned() => column::with_children(vec![
-                self.system_appearance_header(),
-                self.system_appearance_page(),
-            ])
-            .spacing(20)
-            .into(),
             Page::DesktopAppearance => self.system_appearance_page(),
             // Like System appearance: the header scrolls with the content
             // on a short viewport.
@@ -861,25 +869,38 @@ impl Settings {
         // An unreadable widget design pauses only the pages that could
         // write it; navigation and COSMIC-only pages keep working.
         let design_problem = self.config.design_problem.is_some();
-        let page = if design_problem && !Self::design_safe(self.page) {
+        let page = if design_problem && !self.design_safe(self.page) {
             self.design_recovery_view()
         } else {
             page
         };
-        let pinned = !searching && self.page == Page::DesktopAppearance && self.appearance_pinned();
+        // What stays in view while its settings scroll.
+        let pinned: Option<Element<'_, Message>> = if searching {
+            None
+        } else if self.page.pins_bars() {
+            self.bars_picture().map(|picture| {
+                container(picture)
+                    .width(Length::Fill)
+                    .padding([6, 20, 8, 20])
+                    .into()
+            })
+        } else {
+            None
+        };
         // Text fields in the pinned libcosmic can paint beyond the top of
         // the scrolling layer. Back and tabs already contribute an opaque
-        // header, so only reserve the full guard on pages without either.
-        let strip = !searching && !pinned;
-        let guard = if self.up_link().is_some() || !self.page.destinations().is_empty() {
+        // header, as the title does on pages with Undo beside it, so only
+        // reserve the full guard on pages without any.
+        let strip = !searching && pinned.is_none();
+        let guard = if !self.canvas_visible() {
+            12
+        } else if self.up_link().is_some() {
             6
-        } else if matches!(self.page, Page::Home | Page::AppearanceMenu | Page::DesktopMenu) {
-            14
         } else {
             36
         };
         let mut page_parts = Vec::new();
-        if design_problem && Self::design_safe(self.page) {
+        if design_problem && self.design_safe(self.page) {
             page_parts.push(self.design_banner());
         }
         if let Some(hit) = self.search_selected {
@@ -899,7 +920,11 @@ impl Settings {
         if !searching
             && matches!(
                 self.page,
-                Page::AppearanceMenu | Page::Themes | Page::DesktopProfiles | Page::AdaptiveLooks
+                Page::Home
+                    | Page::AppearanceMenu
+                    | Page::Themes
+                    | Page::DesktopProfiles
+                    | Page::AdaptiveLooks
             )
             && !self.profiles.conflicts().is_empty()
         {
@@ -923,7 +948,9 @@ impl Settings {
         } else {
             column::with_children(page_parts).spacing(12).into()
         };
-        let scrolling = scrollable(container(page).width(Length::Fill).padding(if pinned {
+        let scrolling = scrollable(container(page).width(Length::Fill).padding(if self.page.pins_bars() && pinned.is_some() {
+            [2, 20, 8, 20]
+        } else if pinned.is_some() {
             [16, 22, 24, 22]
         } else if strip {
             [0, 20, 20, 20]
@@ -938,18 +965,11 @@ impl Settings {
             .id(cosmic::widget::Id::new("settings-viewport"))
             .width(Length::Fill)
             .height(Length::Fill);
-        // Keep the appearance preview in view while editing.
         // Fixed parts are drawn over the scroll area (see `layered`).
-        let content: Element<'_, Message> = if pinned {
+        let content: Element<'_, Message> = if let Some(pinned) = pinned {
             layered::layered(
                 vec![
-                    layered::opaque(column::with_children(vec![
-                        container(self.system_appearance_header())
-                            .width(Length::Fill)
-                            .padding([14, 22, 12, 22])
-                            .into(),
-                        separator(),
-                    ])),
+                    layered::opaque(column::with_children(vec![pinned])),
                     scrolling.into(),
                 ],
                 1,
@@ -977,7 +997,7 @@ impl Settings {
             self.wallpaper_actions()
         } else if matches!(
             self.page,
-            Page::AppearanceMenu | Page::DesktopProfiles | Page::Themes
+            Page::Home | Page::AppearanceMenu | Page::DesktopProfiles | Page::Themes
         ) {
             self.profiles_actions()
         } else {
@@ -1033,7 +1053,8 @@ impl Settings {
             self.profiles.conflicts().len(),
             self.profiles.mix.as_ref().is_some_and(|mix| mix.choosing),
             self.profiles.saved_collection,
-            self.desktop.selected,
+            // Both bars share one screen there, so an edit keeps its tree.
+            (self.page != Page::Bars).then_some(self.desktop.selected),
         )
     }
     fn status_key(&self) -> String {
@@ -1048,23 +1069,22 @@ impl Settings {
         )
     }
 
-    /// Four stable roots. Everything else stays within its owning root.
-    /// Entries come from the shared nav model so selection, search and Back
+    /// Five entries; every other page is linked from the one it belongs to.
+    /// They come from the shared nav model so selection, search and Back
     /// keep one source of truth.
     fn sidebar(&self, _accent: Color) -> Element<'_, Message> {
         // Keep the icon and label together in the compact navigation.
         const RAIL_LINE: f32 = 14.;
-        let rail = self.collapsed_rail();
+        let rail = self.rail();
         let kept = self.kept_previews();
         let entry = |id: cosmic::widget::segmented_button::Entity| -> Element<'_, Message> {
-            // The Changes entry has no place in the model.
-            let active = self.nav_model.is_active(id) && self.page.sidebar() != Page::PINNED;
+            let active = self.nav_model.is_active(id);
             let page = self.nav_model.data::<Page>(id).copied();
-            let waiting = page.is_some_and(|page| kept.iter().any(|item| item.root.menu() == page));
-            let name = match page {
-                Some(page) if rail => page.rail_title(),
-                _ => self.nav_model.text(id).unwrap_or_default(),
-            };
+            let waiting = page.is_some_and(|page| {
+                kept.iter().any(|item| item.root.menu() == page)
+                    || page == Page::General && !self.recovery_sheet.rows.is_empty()
+            });
+            let name = self.nav_model.text(id).unwrap_or_default();
             let title = text::body(name.to_owned())
                 .size(if rail { 12 } else { 15 })
                 .line_height(cosmic::iced::widget::text::LineHeight::Absolute(
@@ -1078,6 +1098,12 @@ impl Settings {
                 } else {
                     cosmic::theme::Text::Default
                 });
+            // A name of two words takes two lines in the rail.
+            let title = if rail {
+                title.width(Length::Fill).align_x(Alignment::Center)
+            } else {
+                title
+            };
             let mark: Element<'_, Message> = if waiting {
                 dot(self.settings_accent(), 7.)
             } else {
@@ -1109,13 +1135,8 @@ impl Settings {
                 .align_y(Alignment::Center)
                 .into()
             };
-            let entry = button::custom(content).name(name);
-            let entry = if page.is_some_and(Page::has_submenu) {
-                entry.description(if self.sidebar_menu == page { "Collapse submenu" } else { "Open submenu" })
-            } else {
-                entry
-            };
-            entry
+            button::custom(content)
+                .name(name)
                 .id(cosmic::widget::Id::new(format!(
                     "nav-{}",
                     page.map(Page::key).unwrap_or_default()
@@ -1168,50 +1189,11 @@ impl Settings {
                 container(search).padding([0, 2, 12, 2]).into(),
             ]
         };
-        let mut submenu_ids = Vec::new();
-        for (_, pages) in Page::SIDEBAR {
-            let items: Vec<Element<'_, Message>> = pages
-                .iter()
-                .filter_map(|page| {
-                    self.nav_model
-                        .iter()
-                        .find(|&id| self.nav_model.data::<Page>(id) == Some(page))
-                        .map(|id| {
-                            let mut rows = vec![entry(id)];
-                            if self.sidebar_menu == Some(*page) {
-                                let mut children = Vec::new();
-                                for (key, title, selected, message) in self.sidebar_links(*page) {
-                                    let id = cosmic::widget::Id::new(format!("submenu-{key}"));
-                                    submenu_ids.push(id.clone());
-                                    children.push(
-                                        button::custom(text::body(title).size(14))
-                                            .id(id)
-                                            .name(title)
-                                            .selected(selected)
-                                            .class(nav_style(selected, self.settings_accent()))
-                                            .width(Length::Fill)
-                                            .padding([6, 9])
-                                            .on_press(message)
-                                            .into(),
-                                    );
-                                }
-                                rows.push(
-                                    container(column::with_children(children).spacing(2))
-                                        .padding([2, 0, 6, 32])
-                                        .width(Length::Fill)
-                                        .into(),
-                                );
-                            }
-                            column::with_children(rows).into()
-                        })
-                })
-                .collect();
-            groups.push(
-                column::with_children(items)
-                    .spacing(if rail { 0 } else { 4 })
-                    .into(),
-            );
-        }
+        groups.push(
+            column::with_children(self.nav_model.iter().map(entry).collect::<Vec<_>>())
+                .spacing(4)
+                .into(),
+        );
         if !kept.is_empty() {
             groups.push(if rail {
                 button::custom(
@@ -1263,16 +1245,7 @@ impl Settings {
                 column::with_children(rows).spacing(2).into()
             });
         }
-        // Changes comes last in the same list, so at large scaling it
-        // scrolls with the rest instead of covering the selected entry. The
-        // rail keeps every root and Changes inside an 820×600 window.
-        let list = column::with_children(vec![
-            column::with_children(groups)
-                .spacing(if rail { 4 } else { 14 })
-                .into(),
-            self.changes_entry(rail),
-        ])
-        .spacing(if rail { 4 } else { 14 });
+        let list = column::with_children(groups).spacing(if rail { 4 } else { 14 });
         let content = container(
             scrollable(
                 container(list)
@@ -1286,7 +1259,7 @@ impl Settings {
         .height(Length::Fill)
         .class(surfaces::sidebar())
         .into();
-        let mut entries: Vec<_> = self
+        let entries = self
             .nav_model
             .iter()
             .filter_map(|entity| {
@@ -1298,18 +1271,7 @@ impl Settings {
                 })
             })
             .collect();
-        // Arrows continue from the last group into Changes.
-        entries.push((
-            cosmic::widget::Id::new("nav-changes"),
-            Message::OpenRoot(Page::PINNED),
-        ));
-        sidebar::navigation(content, entries, submenu_ids, self.sidebar_menu)
-    }
-
-    /// The System appearance header stays pinned only while it leaves room
-    /// for the first controls below it.
-    pub(super) fn appearance_pinned(&self) -> bool {
-        false // Visual previews scroll with their controls at every window size.
+        sidebar::navigation(content, entries)
     }
 
     /// Without glass, a widget card is a plain fill: how solid it is and

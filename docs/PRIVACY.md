@@ -19,7 +19,7 @@ upgrade are not reconstructed, so historical counts remain incomplete.
 ## Your reporting choice
 
 **Help improve Halcyon** is on by default in first-run setup and under
-**App settings → Privacy**. The description reads **Share usage data**.
+**Settings → Privacy**. The description reads **Share usage data**.
 Select the information button beside the switch to see what a report contains.
 Older versions call the switch **Share usage data**.
 
@@ -360,7 +360,7 @@ source file and line, and how often it happened. The crash message isn't kept
 there, because it can hold names or paths. The file holds the last eight crashes,
 and you can delete it at any time.
 
-Halcyon shows one notification for a new crash, and a card on Home and Help.
+Halcyon shows one notification for a new crash, and a card on Looks and Help.
 Nothing is sent unless you press **Send report**. **What’s in it?** shows every value
 first:
 
@@ -378,7 +378,7 @@ means Halcyon won't ask about that crash again.
 
 ## Support reports
 
-**App settings → Help → Preview report** shows a local snapshot regardless of
+**Settings → Help → Preview report** shows a local snapshot regardless of
 your usage sharing preference. You can review the app and system versions,
 update source, service status and display sizes before sharing anything.
 **Copy report** puts that snapshot on the clipboard. **Save report…** writes
@@ -533,7 +533,7 @@ model row, deletes the model and those results.
 
 ## System update checks
 
-App settings reads installation and package-source information locally. It does
+Settings reads installation and package-source information locally. It does
 not poll for updates. **Check for updates**, available only for a verified system
 installation, asks PackageKit to refresh the system's configured package sources
 and then checks for a newer Halcyon package. Those sources receive the usual

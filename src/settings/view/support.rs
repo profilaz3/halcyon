@@ -16,7 +16,7 @@ fn with_account_note<'a>(link: Element<'a, Message>) -> Element<'a, Message> {
 }
 
 impl Settings {
-    /// Offered once after a crash, on Home and Help, until it's answered.
+    /// Offered once after a crash, on Looks and Help, until it's answered.
     pub(super) fn crash_card(&self) -> Option<Element<'_, Message>> {
         let card = &self.support.crash;
         let report = card.report.as_ref()?;

@@ -2021,7 +2021,7 @@ mod tests {
                 assert!(profile.panel.as_ref().unwrap().islands.is_none());
                 assert!(
                     missing(preset, &dir, false).is_none(),
-                    "absent add-ons have one link in App settings"
+                    "absent add-ons have one link in Settings"
                 );
             }
             let selected: BTreeSet<Domain> = profile.domains().into_iter().collect();

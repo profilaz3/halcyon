@@ -1030,7 +1030,7 @@ pub(in crate::settings) const GESTURES: [(&str, &str); 5] = [
 
 /// The words both bars’ item editors use, kept in one place so they match.
 mod items {
-    pub(super) const HEADING: &str = "Items";
+    pub(super) const HEADING: &str = "Applets";
     pub(super) const ADD: &str = "Add";
     pub(super) const CLOSE: &str = "Close";
     pub(super) const EMPTY: &str = "Empty. Drag an item here or use Add";

@@ -137,10 +137,13 @@ sys.exit(entry['main']())
                         if case=='retired_orphan':
                             env['TEST_RETIRED_SELECTOR']=hashlib.sha256(b'retired').hexdigest()
                     run=subprocess.run([sys.executable,str(harness),str(cli),str(library),catalog['cohorts'][0]['runtime_target']['id']],env=env,text=True,capture_output=True,timeout=20)
-                    if case in ('normal','held','unused_default_failed','orphan','retired_orphan'):
+                    if case in ('normal','held','custom_failed','unused_default_failed','orphan','retired_orphan'):
                         self.assertEqual(run.returncode,0,run.stderr)
                         self.assertEqual(json.loads(run.stdout)['state'],'staged')
                         self.assertEqual((home/'.local/bin/cosmic-panel').read_bytes(),(library/'selector.py').read_bytes())
+                        # Another try forgets the failure this session would read, and only that one.
+                        if case in ('custom_failed','unused_default_failed'):
+                            self.assertEqual(failed.exists(),case=='unused_default_failed')
                     elif case=='foreign':
                         self.assertNotEqual(run.returncode,0)
                         self.assertEqual(json.loads(run.stdout)['reason'],'unowned_selector')
@@ -149,11 +152,6 @@ sys.exit(entry['main']())
                         self.assertNotEqual(run.returncode,0)
                         self.assertEqual(json.loads(run.stdout)['reason'],'package_absent')
                         self.assertFalse((home/'.local/bin/cosmic-panel').exists())
-                    elif case=='custom_failed':
-                        self.assertNotEqual(run.returncode,0)
-                        self.assertIn('previous Islands failure',run.stderr)
-                        self.assertFalse((home/'.local/bin/cosmic-panel').exists())
-                        self.assertTrue(failed.exists())
                     else:
                         self.assertNotEqual(run.returncode,0)
                         self.assertIn('PATH must put ~/.local/bin before /usr/bin',run.stderr)

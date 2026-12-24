@@ -40,27 +40,21 @@ impl Settings {
     pub(super) fn tiles_page(&self) -> Element<'_, Message> {
         let editor = &self.tools.tiles;
         let saved = &self.config.tiles.tiles;
-        let size = Some(self.tool_preview_size(Widget::Tiles));
-        let mut sections = Vec::new();
-        let preview = if saved.is_empty() {
+        let (card, note) = if saved.is_empty() {
             static SAMPLE: std::sync::OnceLock<(Vec<crate::tiles::Tile>, crate::tiles::State)> =
                 std::sync::OnceLock::new();
             let (tiles, state) = SAMPLE.get_or_init(crate::tiles::sample);
-            sections
-                .push(self.sample_note("tiles-sample", Some("choose a JSON file or enter a URL.")));
             let mut cfg = self.config.clone();
             cfg.tiles.tiles = tiles.clone();
-            // Leave space for the first source even on a short screen. Keep
-            // the live preview at its actual size once there is data.
-            let sample_size = cards::size(Widget::Tiles, &cfg);
-            let card = cards::tiles(state, tiles, &cfg, Some(sample_size), None);
-            super::sample::fit_sized(
-                card,
-                sample_size,
-                (self.window.height - 410.).clamp(164., 290.),
+            let size = cards::size(Widget::Tiles, &cfg);
+            (
+                self.scaled_card(cards::tiles(state, tiles, &cfg, Some(size), None), size),
+                Some(self.sample_note("tiles-sample", Some("choose a JSON file or enter a URL."))),
             )
         } else {
-            cards::tiles(&editor.preview, saved, &self.config, size, None)
+            let size = self.real_size(Widget::Tiles);
+            let card = cards::tiles(&editor.preview, saved, &self.config, Some(size), None);
+            (self.scaled_card(card, size), None)
         };
         let accent = self.settings_accent();
 
@@ -128,15 +122,17 @@ impl Settings {
                 accent,
             ),
         )];
-        form.push(group_row_state(
-            "Source",
-            "Use JSON without sign-in. Keep keys and passwords out of URLs.",
+        form.push(column::with_children(vec![
+            detail_state(
+                "Source",
+                "Use JSON without sign-in. Keep keys and passwords out of URLs.",
+            ),
             row::with_children(vec![
                 text_input("File path or URL", &draft.source)
                     .id("tile-source".into())
                     .on_input(|s| edit(Tile::Source(s)))
                     .on_submit(|_| edit(Tile::ReadSource))
-                    .width(Length::Fixed(240.))
+                    .width(Length::Fill)
                     .into(),
                 button::text("Read")
                     .id("tile-read".into())
@@ -151,7 +147,9 @@ impl Settings {
             .spacing(6)
             .align_y(Alignment::Center)
             .into(),
-        ));
+        ])
+        .spacing(6)
+        .into());
         match &editor.fields {
             Some((_, Err(problem))) => form.push(label(problem.clone(), 13., WARN)),
             Some((_, Ok(fields))) if fields.is_empty() => {
@@ -278,11 +276,11 @@ impl Settings {
         );
         let add = self.search_target("tiles-add", group(Some("Add a tile"), form));
         // New users need a source first. Once populated, lead with saved tiles.
-        sections.extend(if saved.is_empty() {
-            [add, list]
+        let sections = if saved.is_empty() {
+            vec![add, list]
         } else {
-            [list, add]
-        });
-        self.widget_template(Widget::Tiles, "Data tiles", Some(preview), sections)
+            vec![list, add]
+        };
+        self.widget_template(Widget::Tiles, card, note, sections)
     }
 }

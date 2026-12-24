@@ -121,7 +121,11 @@ fn place(file: &str, line: u32) -> Option<String> {
         let rest = &file[file.rfind(marker)? + marker.len()..];
         rest.splitn(skip + 1, '/').nth(skip)
     };
-    let inside = if ["src/", "vendor/"].iter().any(|own| file.starts_with(own)) {
+    // Rust's own files are named `library/…` when the compiler ships their source.
+    let inside = if ["src/", "vendor/", "library/"]
+        .iter()
+        .any(|own| file.starts_with(own))
+    {
         file.to_string()
     } else if let Some(rest) = after("/vendor/", 0) {
         format!("vendor/{rest}")
@@ -412,6 +416,10 @@ mod tests {
             (
                 "/rustc/4a4ef493e3a1488c6e321570238084b7bbe8/library/core/src/option.rs",
                 Some("library/core/src/option.rs:7"),
+            ),
+            (
+                "library/std/src/io/stdio.rs",
+                Some("library/std/src/io/stdio.rs:7"),
             ),
             ("/home/ana/secret/main.rs", None),
             ("/home/ana/vendor/my file.rs", None),

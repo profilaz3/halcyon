@@ -16,10 +16,13 @@ on 1.12 covered the native probe and a nested desktop. Full hardware login
 on 1.12 remains unverified.
 
 Open **Panel** or **Dock**. Choose **Islands** under **Shape**, select
-**Turn on**, then sign out and back in when convenient. **Turn off** restores
-the standard COSMIC panel at the next sign-in and keeps your saved bar styles
-and layouts. **Undo switch** cancels a pending change before you sign out.
-The same controls appear on **Activity island** and in **App settings → Updates**.
+**Turn on**. The panel restarts for a moment and your windows stay open.
+**Turn off** restores the standard COSMIC panel the same way and keeps your
+saved bar styles and layouts. If this session can't switch, Halcyon says why
+and switches at the next sign-in; **Undo switch** cancels that. The first
+switch after updating from 0.9.5 or earlier with Islands running needs one
+sign-in.
+The same controls appear on **Activity island** and in **Settings → Updates**.
 Activity island itself works on the standard top panel. On **Activity island**,
 use **Add Activity island** or **Remove from panel** to change the applet alone.
 
