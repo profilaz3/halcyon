@@ -8,6 +8,7 @@ pub(super) use summary::Summary;
 #[cfg(test)]
 mod tests;
 
+use super::desktop::{Message as Edit, PanelStyle};
 use super::{Message as SettingsMessage, Settings, Task};
 pub(super) use identity::{Enrollment, Identity, UpdateChannel};
 use std::time::Duration;
@@ -187,7 +188,18 @@ impl Updates {
 impl Settings {
     pub(super) fn update_updates(&mut self, message: Message) -> Task<SettingsMessage> {
         match message {
-            Message::Islands(message) => return islands::update(self, message),
+            Message::Islands(message) => {
+                // "Turn on" promises floating groups. Without any, choose them:
+                // saving that starts Islands (ADR 0060).
+                if matches!(message, islands::Message::Enable)
+                    && self.panel_host() == super::view::Host::Switch
+                    && let Some(bar) = self.desktop.bar_to_float()
+                {
+                    let islands = Edit::PanelStyle(PanelStyle::Islands);
+                    return cosmic::task::message(SettingsMessage::DesktopEditor(islands.on(bar)));
+                }
+                return islands::update(self, message);
+            }
             Message::Inspect => {
                 // Focus changes during PolicyKit authentication must not cancel
                 // the check or start another local measurement.

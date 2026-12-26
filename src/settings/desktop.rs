@@ -323,6 +323,8 @@ pub struct DesktopEditor {
     /// Read for a picture elsewhere (setup), so the page's first visit
     /// still checks for Islands.
     unchecked: bool,
+    /// The Islands shape was just chosen. Its panel starts once that is saved.
+    islands_chosen: bool,
 }
 
 /// What one item edit did, from the bar's items before and after it: one
@@ -411,7 +413,35 @@ impl DesktopEditor {
             items_due: self.items_due,
             items_from: self.items_from.clone(),
             unchecked: self.unchecked,
+            islands_chosen: self.islands_chosen,
         }
+    }
+    /// Whether the Islands shape was chosen since the last call, and why it
+    /// isn't saved if it isn't.
+    pub(super) fn take_chosen_islands(&mut self) -> Option<Result<(), String>> {
+        std::mem::take(&mut self.islands_chosen).then(|| match &self.notice {
+            Some(Notice::Error(error)) => Err(error.clone()),
+            _ => Ok(()),
+        })
+    }
+    /// The bar that gets floating groups when Islands is turned on: the panel,
+    /// or the dock without one. None while a bar already uses what only
+    /// Islands draws.
+    pub(super) fn bar_to_float(&mut self) -> Option<PanelKind> {
+        self.read_for_preview();
+        let bars: Vec<_> = [PanelKind::Panel, PanelKind::Dock]
+            .into_iter()
+            .filter_map(|kind| Some((kind, self.load(kind).ok()?)))
+            .filter(|(_, bar)| bar.installed())
+            .collect();
+        let plain = |bar: &PanelDraft| {
+            bar.islands().known().is_some_and(|groups| !groups.enabled)
+                && bar.penumbra().known() == Some(&None)
+        };
+        bars.iter()
+            .all(|(_, bar)| plain(bar))
+            .then(|| bars.first().map(|(kind, _)| *kind))
+            .flatten()
     }
     /// First visit: choose the store and read current values. Later visits
     /// refresh untouched values and keep the drafts. Reads only.
@@ -1050,6 +1080,7 @@ impl DesktopEditor {
                         }
                     }
                 });
+                self.islands_chosen = want;
             }
             Message::Search(text) => self.applet_query = text.chars().take(64).collect(),
             Message::Overview(open) => {

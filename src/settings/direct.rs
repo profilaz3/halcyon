@@ -62,7 +62,10 @@ pub(super) fn completion(message: &Message) -> Option<Message> {
                     )
             ) =>
         {
-            Some(Message::DesktopEditor(Dock::Apply))
+            Some(Message::DesktopEditor(match edit.bar() {
+                Some(kind) => Dock::Apply.on(kind),
+                None => Dock::Apply,
+            }))
         }
         Message::SystemAppearance(edit)
             if matches!(
@@ -253,7 +256,27 @@ impl Settings {
         let Some(message) = message else {
             return Task::none();
         };
-        self.handle(message)
+        let saved = self.handle(message);
+        Task::batch([saved, self.start_chosen_islands()])
+    }
+
+    /// Choosing the Islands shape is asking for the panel that draws it
+    /// (ADR 0060).
+    pub(super) fn start_chosen_islands(&mut self) -> Task<Message> {
+        match self.desktop.take_chosen_islands() {
+            Some(Ok(())) if !preview() => return updates::islands::want(self, true),
+            // The bars' own pages show the layout's notice themselves.
+            Some(Err(error))
+                if !matches!(
+                    self.page,
+                    Page::Bars | Page::DesktopDock | Page::DesktopPanel | Page::ActivityIsland
+                ) =>
+            {
+                self.failed(error)
+            }
+            _ => {}
+        }
+        Task::none()
     }
 }
 

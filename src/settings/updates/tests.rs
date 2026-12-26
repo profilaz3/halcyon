@@ -1630,6 +1630,17 @@ fn setup_finishes_with_verified_islands_activation() {
     use cosmic::{Application, app::Core, iced::Size};
     let (mut app, init) = Settings::init(Core::default(), Page::Home);
     drop(init);
+    // Setup saved floating groups before its last page.
+    use crate::settings::desktop::{Message as Edit, PanelStyle};
+    app.desktop.open();
+    let store = app.desktop.store().unwrap().fixture_root().unwrap();
+    crate::desktop::islands::fixture_installed(store);
+    let panel = crate::desktop::panels::PanelKind::Panel;
+    assert_eq!(app.desktop.bar_to_float(), Some(panel));
+    app.desktop
+        .update(Edit::PanelStyle(PanelStyle::Islands).on(panel));
+    app.desktop.update(Edit::Apply);
+    assert_eq!(app.desktop.bar_to_float(), None);
     app.window = Size::new(820., 600.);
     app.updates.identity = Some(apt());
     app.installation_busy = false;
