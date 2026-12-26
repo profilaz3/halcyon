@@ -379,14 +379,6 @@ impl Settings {
             Host::Switch => {
                 let hint = if activity_page {
                     "Optional. Separates the panel into groups. Activity Island works on either panel."
-                } else if self.page.bar().is_some()
-                    && self
-                        .desktop
-                        .current()
-                        .and_then(|d| d.islands().known().map(|s| !s.enabled))
-                        == Some(true)
-                {
-                    "Turn it on, then choose Islands under Shape."
                 } else if self.page == Page::Home && self.wizard.is_none() {
                     "Split the panel into floating groups. Your windows stay open."
                 } else {

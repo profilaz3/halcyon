@@ -315,7 +315,7 @@ impl Settings {
             return None;
         }
         match message {
-            Message::DesktopEditor(edit) if self.page.edits_bars() => {
+            Message::DesktopEditor(edit) if self.page.edits_bars() || edit.bar().is_some() => {
                 let display = self.desktop.display_snapshot();
                 let mut editor = std::mem::replace(&mut self.desktop, display);
                 let edit = edit.clone();
@@ -552,6 +552,7 @@ impl Settings {
                 };
                 Task::batch([
                     refresh,
+                    self.start_chosen_islands(),
                     focus
                         .map(cosmic::widget::button::focus)
                         .unwrap_or_else(Task::none),

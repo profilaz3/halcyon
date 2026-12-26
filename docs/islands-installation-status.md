@@ -38,8 +38,9 @@ return to COSMIC dismisses the Home offer automatically. An explicit
 Workers handle probes and native edits. Read-only planning uses the cached
 capability. Before writing Islands settings, the store rechecks eligibility
 under transaction locks. Imported and scheduled looks leave existing
-Islands values alone when the module is absent. A selected shape never
-enrolls the user's session. If the module is missing, reinstall Halcyon
+Islands values alone when the module is absent, and never start the panel.
+Choosing Islands under Dock and panel, in setup or with a look does
+([ADR 0060](adr/0060-choosing-islands-starts-it.md)). If the module is missing, reinstall Halcyon
 from the original source, choose **Check again**, then **Turn on**.
 
 Tests use an explicit root. The CLI `--root` path never queries host packages or

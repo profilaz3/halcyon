@@ -1727,6 +1727,151 @@ fn islands_shape_shows_one_step_then_layout_controls() {
     );
 }
 
+/// Choosing Islands as a shape, or with its switch on Dock and panel, starts
+/// the panel that draws it, and "Turn on" elsewhere also gives the panel its
+/// groups. No second button has to be found (ADR 0060).
+#[test]
+fn choosing_the_islands_shape_starts_its_panel() {
+    let name = "choosing_the_islands_shape_starts_its_panel";
+    if desktop_test_child(
+        name,
+        DesktopEnv {
+            app_config: true,
+            fixture: true,
+            ..Default::default()
+        },
+    ) {
+        return;
+    }
+    use crate::desktop::islands::{CompatibilityStatus, Installation, Provenance};
+    use crate::desktop::panels::PanelKind;
+    use crate::settings::updates::{Identity, UpdateChannel, islands::Phase};
+    use cosmic::iced::futures::StreamExt;
+    use desktop::{Message as Edit, PanelStyle};
+    let mut app = open_isolated_editor(&isolated_root());
+    let store = app.desktop.store().unwrap();
+    let root = store.fixture_root().unwrap().to_path_buf();
+    let registration = root.join("islands-installation.json");
+    let disabled = br#"{"format":"halcyon-islands-installation","version":1,"installation":"installed","provenance":"package","enabled":false,"compatible":null,"status_version":2,"status":"Islands disabled"}"#;
+    std::fs::write(&registration, disabled).unwrap();
+    // Nothing here runs a switch: that task is dropped, the phase shows what
+    // was asked for.
+    let send = |app: &mut Settings, message: Message| {
+        app.desktop.islands.installation = Installation::Installed {
+            provenance: Provenance::Package,
+            enabled: false,
+            compatible: None,
+            status: Some(CompatibilityStatus::Disabled),
+            diagnostics: String::new(),
+        };
+        app.desktop.islands.compatible = false;
+        app.installation_busy = false;
+        app.updates.islands.phase = Phase::Idle;
+        app.updates.identity = Some(Identity {
+            channel: UpdateChannel::Apt,
+            architecture: Some("amd64".into()),
+            installed_version: Some(env!("CARGO_PKG_VERSION").into()),
+            evidence: Some("verified".into()),
+            islands_match: crate::installation::IslandsMatch::Ready,
+            ..Identity::default()
+        });
+        DRAW_REAL_SERVICE.with(|real| real.set(true));
+        let turned_on = matches!(message, Message::Updates(_));
+        let mut task = app.update(message);
+        let mut asks = turned_on && app.updates.islands.phase == Phase::Idle;
+        while asks || app.native_busy {
+            // "Turn on" asks for the shape. The live app saves that on a
+            // worker and hears back from it.
+            asks = false;
+            let next = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap()
+                .block_on(async {
+                    let mut stream = cosmic::iced::runtime::task::into_stream(task).unwrap();
+                    while let Some(action) = stream.next().await {
+                        if let cosmic::iced::runtime::Action::Output(cosmic::Action::App(
+                            message @ (Message::NativeDone(_) | Message::DesktopEditor(_)),
+                        )) = action
+                        {
+                            return message;
+                        }
+                    }
+                    panic!("nothing answered");
+                });
+            task = app.update(next);
+        }
+        drop(task);
+        DRAW_REAL_SERVICE.with(|real| real.set(false));
+    };
+    let choose = |app: &mut Settings, edit| send(app, Message::DesktopEditor(edit));
+    let turn_on = || {
+        use crate::settings::updates::{Message as Update, islands::Message as Panel};
+        Message::Updates(Update::Islands(Panel::Enable))
+    };
+    let floats = |app: &Settings, kind| {
+        let draft = app.desktop.draft(kind).unwrap();
+        draft.islands().known().is_some_and(|groups| groups.enabled)
+    };
+    for worker in [false, true] {
+        if worker {
+            std::fs::write(root.join("status-islands-probe.py"), "import pathlib\nprint((pathlib.Path(__file__).parent/'islands-installation.json').read_text())\n").unwrap();
+            crate::test_env::native_worker(&root, true);
+        }
+        for (page, kind) in [
+            (Page::DesktopPanel, PanelKind::Panel),
+            (Page::Bars, PanelKind::Panel),
+            (Page::Bars, PanelKind::Dock),
+        ] {
+            app.page = page;
+            let style = |style| Edit::PanelStyle(style).on(kind);
+            choose(&mut app, style(PanelStyle::Compact));
+            assert!(!floats(&app, kind), "{page:?} {kind:?}");
+            assert_eq!(app.updates.islands.phase, Phase::Idle);
+            choose(&mut app, style(PanelStyle::Islands));
+            assert!(floats(&app, kind), "{page:?} {kind:?}");
+            assert_eq!(app.updates.islands.phase, Phase::Enabling);
+            // Turned off since, and chosen again: the shape is saved already.
+            choose(&mut app, style(PanelStyle::Islands));
+            assert_eq!(app.updates.islands.phase, Phase::Enabling);
+            choose(&mut app, style(PanelStyle::Compact));
+        }
+        // "Turn on" in Settings and on Home. Nothing floats, so the panel does.
+        for page in [Page::General, Page::Home] {
+            app.page = page;
+            send(&mut app, turn_on());
+            assert!(floats(&app, PanelKind::Panel), "{page:?}");
+            assert!(!floats(&app, PanelKind::Dock), "{page:?}");
+            assert_eq!(app.updates.islands.phase, Phase::Enabling, "{page:?}");
+            // A dock with groups is enough: the panel stays as it is.
+            app.page = Page::Bars;
+            for (kind, style) in [
+                (PanelKind::Panel, PanelStyle::Compact),
+                (PanelKind::Dock, PanelStyle::Islands),
+            ] {
+                choose(&mut app, Edit::PanelStyle(style).on(kind));
+            }
+            app.page = page;
+            send(&mut app, turn_on());
+            assert!(!floats(&app, PanelKind::Panel), "{page:?}");
+            assert_eq!(app.updates.islands.phase, Phase::Enabling, "{page:?}");
+            app.page = Page::Bars;
+            choose(
+                &mut app,
+                Edit::PanelStyle(PanelStyle::Compact).on(PanelKind::Dock),
+            );
+        }
+    }
+    // A choice that isn't saved asks for nothing.
+    std::fs::remove_file(&registration).unwrap();
+    std::fs::remove_file(root.join("status-islands-probe.py")).unwrap();
+    choose(
+        &mut app,
+        Edit::PanelStyle(PanelStyle::Islands).on(PanelKind::Dock),
+    );
+    assert_eq!(app.updates.islands.phase, Phase::Idle);
+}
+
 #[test]
 fn centered_islands_action_keeps_the_personal_order_and_applies_once() {
     let name = "centered_islands_action_keeps_the_personal_order_and_applies_once";

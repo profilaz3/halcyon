@@ -3806,7 +3806,8 @@ impl Settings {
                 {
                     return self.handle(Message::Page(Page::of_bar(kind)));
                 }
-                let bar = matches!(message, desktop::Message::Select(_));
+                // Elsewhere an edit has to say which bar it means.
+                let bar = message.bar().is_some() || matches!(message, desktop::Message::Select(_));
                 if (self.page.edits_bars() || bar)
                     && let Some(id) = self.desktop.update(message)
                 {
