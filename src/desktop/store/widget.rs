@@ -298,8 +298,8 @@ pub static FIELDS: &[WidgetField] = &fields![
     "/clipboard/enabled", "Clipboard", Layout, boolean;
     "/countdown/enabled", "Countdown", Layout, boolean;
     "/habits/enabled", "Habits", Layout, boolean;
-    "/briefing/enabled", "Daily Briefing", Layout, boolean;
-    "/quick_launch/enabled", "Quick Launch", Layout, boolean;
+    "/briefing/enabled", "Daily briefing", Layout, boolean;
+    "/quick_launch/enabled", "Quick launch", Layout, boolean;
     "/scratchpad/enabled", "Scratchpad", Layout, boolean;
     "/widget_positions/music", "Music position", Layout, position;
     "/widget_positions/notes", "Notes position", Layout, position;
@@ -316,8 +316,8 @@ pub static FIELDS: &[WidgetField] = &fields![
     "/widget_positions/clipboard", "Clipboard position", Layout, position;
     "/widget_positions/countdown", "Countdown position", Layout, position;
     "/widget_positions/habits", "Habits position", Layout, position;
-    "/widget_positions/briefing", "Daily Briefing position", Layout, position;
-    "/widget_positions/quick_launch", "Quick Launch position", Layout, position;
+    "/widget_positions/briefing", "Daily briefing position", Layout, position;
+    "/widget_positions/quick_launch", "Quick launch position", Layout, position;
     "/widget_positions/scratchpad", "Scratchpad position", Layout, position;
     "/widget_sizes/clock", "Clock size", Layout, size;
     "/widget_sizes/weather", "Weather size", Layout, size;
@@ -340,15 +340,15 @@ pub static FIELDS: &[WidgetField] = &fields![
     "/widget_sizes/clipboard", "Clipboard size", Layout, size;
     "/widget_sizes/countdown", "Countdown size", Layout, size;
     "/widget_sizes/habits", "Habits size", Layout, size;
-    "/widget_sizes/briefing", "Daily Briefing size", Layout, size;
-    "/widget_sizes/quick_launch", "Quick Launch size", Layout, size;
+    "/widget_sizes/briefing", "Daily briefing size", Layout, size;
+    "/widget_sizes/quick_launch", "Quick launch size", Layout, size;
     "/widget_sizes/scratchpad", "Scratchpad size", Layout, size;
 ];
 
 // Local preferences participate in transactions and Undo but are never
 // captured or exported by the profile library.
 pub static LOCAL_FIELDS: &[WidgetField] = &fields![
-    "/workspace_identities", "Workspace identities", Layout, crate::config::workspaces::valid_value;
+    "/workspace_identities", "Widgets for each workspace", Layout, crate::config::workspaces::valid_value;
     "/appearance/evening_warmth", "Evening warmth", Style, boolean;
     "/appearance/pointer_highlight", "Pointer highlight", Style, boolean;
     "/clock/click_through", "Clock click-through", Layout, boolean;
@@ -362,10 +362,10 @@ pub static LOCAL_FIELDS: &[WidgetField] = &fields![
     "/clipboard/capture", "Clipboard history", Style, boolean;
     "/github/repository", "GitHub repository", Style, crate::widgets::github::valid;
     "/countdown/event", "Countdown event", Style, crate::widgets::countdown::valid;
-    "/quick_launch/items", "Quick Launch targets", Style, crate::widgets::desk::valid;
-    "/quick_launch/show_labels", "Quick Launch labels", Style, boolean;
+    "/quick_launch/items", "Quick launch targets", Style, crate::widgets::desk::valid;
+    "/quick_launch/show_labels", "Quick launch labels", Style, boolean;
     "/scratchpad/show_preview", "Scratchpad previews", Style, boolean;
-    "/briefing/show_agenda", "Daily Briefing agenda", Style, boolean;
+    "/briefing/show_agenda", "Daily briefing agenda", Style, boolean;
     "/habits/items", "Habits", Style, crate::widgets::habits::valid;
     "/clipboard/show_preview", "Clipboard · Show previews", Style, boolean;
     "/countdown/show_progress", "Countdown · Progress bar", Style, boolean;

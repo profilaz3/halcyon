@@ -186,7 +186,7 @@ impl Cards {
         let tab = self.finish_menu.tab;
         let nested = matches!(tab, Tab::Tune | Tab::Share);
         let title = match tab {
-            Tab::Share => "Copy finish",
+            Tab::Share => "Copy glass",
             Tab::Tune => "Fine-tune glass",
             _ => widget.title(),
         };
@@ -218,7 +218,7 @@ impl Cards {
             Tab::Share => {
                 let mut targets = column::with_capacity(Widget::ALL.len()).spacing(9);
                 targets = targets.push(text::caption(format!(
-                    "Copy {}’s current finish to the widgets you choose.",
+                    "Give the widgets you choose the same glass as {}.",
                     widget.title()
                 )));
                 for w in self.finish_targets(widget) {
@@ -248,7 +248,7 @@ impl Cards {
                     follows.to_string()
                 };
                 body = body.push(text::caption(if let Some(glass) = local {
-                    format!("{} · This widget only", glass.mode.title())
+                    format!("{} · this widget only", glass.mode.title())
                 } else {
                     format!("Following {follows}")
                 }));
@@ -318,7 +318,7 @@ impl Cards {
             let count = self.finish_menu.targets.len();
             footer = footer.push(
                 button::suggested(if count == 0 {
-                    "Copy finish".into()
+                    "Copy glass".into()
                 } else {
                     format!("Copy to {count}")
                 })

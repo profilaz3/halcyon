@@ -118,7 +118,7 @@ impl Pane<'_> {
             } else {
                 format!("{count} shortcuts")
             };
-            let idle = self.heading("Quick Launch", vec![line(title, 12., p.muted)]);
+            let idle = self.heading("Quick launch", vec![line(title, 12., p.muted)]);
             let edit = identified(
                 quiet_tool(
                     "edit-symbolic",
@@ -133,7 +133,7 @@ impl Pane<'_> {
             let header =
                 |content: Card| -> Card { container(content).padding([0, 5]).center_y(28.).into() };
             vec![
-                reveal(header(idle), header(self.heading("Quick Launch", actions))),
+                reveal(header(idle), header(self.heading("Quick launch", actions))),
                 grid,
             ]
         };

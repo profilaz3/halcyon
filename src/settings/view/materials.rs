@@ -25,7 +25,7 @@ impl Settings {
             config
                 .appearance
                 .family
-                .map_or("Style default", |family| family.title())
+                .map_or(looks_page::FROM_STYLE, |family| family.title())
         });
         let _base = crate::widget_style::for_glass_preview(None);
         let opacity = (100. * config.palette().background.a).round() as u8;
@@ -37,7 +37,7 @@ impl Settings {
     pub(super) fn finish_owner(&self, widget: Widget) -> Option<String> {
         let prefs = &self.config.rain;
         if let Some(local) = prefs.finishes.individual(widget) {
-            return Some(format!("{} · This widget only", local.mode.title()));
+            return Some(format!("{} · this widget only", local.mode.title()));
         }
         if prefs.enabled && prefs.effect == crate::rain::Effect::Lens {
             return prefs
@@ -53,45 +53,15 @@ impl Settings {
             let rain = &self.config.rain;
             if rain.enabled && rain.effect == crate::rain::Effect::Lens {
                 format!(
-                    "Follows shared glass · {}",
+                    "{} · all widgets",
                     rain.glass.map_or("Classic", |g| g.mode.title())
                 )
             } else if let Some(finish) = self.config.materials.widgets() {
-                let scope = if self.config.materials.widgets.is_some() {
-                    "widget"
-                } else {
-                    "shared"
-                };
-                format!("Follows {scope} material · {}", finish.kind.title())
+                format!("{} · all widgets", finish.kind.title())
             } else {
-                "Follows the theme".to_owned()
+                looks_page::FROM_STYLE.to_owned()
             }
         })
-    }
-
-    fn glass_reach(&self) -> String {
-        let mut separate = Vec::new();
-        let mut shared = Vec::new();
-        for w in Widget::ALL
-            .into_iter()
-            .filter(|w| self.config.widget_visible(*w))
-        {
-            if self.finish_owner(w).is_some() {
-                separate.push(w.title());
-            } else {
-                shared.push(w.title());
-            }
-        }
-        match (shared.is_empty(), separate.is_empty()) {
-            (true, true) => "New widgets follow the shared finish.".to_owned(),
-            (false, true) => "All visible widgets follow the shared finish.".to_owned(),
-            (true, false) => "All visible widgets use their own or a linked finish.".to_owned(),
-            _ => format!(
-                "Shared by {}. Separate finishes on {}.",
-                shared.join(", "),
-                separate.join(", ")
-            ),
-        }
     }
 
     pub(super) fn appearance_page(&self) -> Element<'_, Message> {
@@ -110,7 +80,6 @@ impl Settings {
         let sample = self.material_sample(&preview, target, installed);
         let mut tiles = vec![];
         let mut actual = None;
-        let mut adjusted = false;
         for choice in std::iter::once(None).chain(Kind::ALL.into_iter().map(Some)) {
             let chosen = choice == own.map(|finish| finish.kind);
             let candidate = choice.map(|kind| {
@@ -121,13 +90,12 @@ impl Settings {
             let title = choice
                 .map(Kind::title)
                 .unwrap_or(if target == Target::Shared {
-                    "Style default"
+                    looks_page::FROM_STYLE
                 } else {
-                    "Use shared"
+                    "Same as the rest"
                 });
             preview.materials.set(target, candidate);
             let (plate, amount) = self.material_specimen(&mut preview, target, installed);
-            adjusted |= amount.base != amount.visible;
             if chosen {
                 actual = Some(amount.visible);
             }
@@ -163,14 +131,7 @@ impl Settings {
                 })
                 .map(|t| {
                     (
-                        match t {
-                            Target::Shared if installed => "Widgets, dock and panel",
-                            Target::Shared => "Shared",
-                            Target::Widgets => "Widgets only",
-                            Target::Dock => "Dock only",
-                            Target::Panel => "Panel only",
-                        }
-                        .to_owned(),
+                        t.title().to_owned(),
                         target == t,
                         Some(Message::MaterialTarget(t)),
                     )
@@ -180,7 +141,7 @@ impl Settings {
         );
         let state = if target == Target::Shared {
             let materials = self.config.materials;
-            let independent = [
+            let own = [
                 (materials.widgets, "Widgets"),
                 (materials.dock, "Dock"),
                 (materials.panel, "Panel"),
@@ -188,22 +149,15 @@ impl Settings {
             .into_iter()
             .filter_map(|(finish, name)| finish.map(|_| name))
             .collect::<Vec<_>>();
-            if independent.is_empty() {
-                "Shared base material".to_owned()
+            if own.is_empty() {
+                String::new()
             } else {
-                format!("Separate choices · {}", independent.join(", "))
+                format!("Set separately: {}", own.join(", "))
             }
-        } else if matches!(target, Target::Dock | Target::Panel) {
-            if own.is_some() {
-                "Independent material"
-            } else {
-                "Follows shared"
-            }
-            .to_owned()
         } else if own.is_some() {
-            format!("Independent · {}", self.finish_summary(selected))
+            "Set separately".to_owned()
         } else {
-            format!("Follows shared · {}", self.finish_summary(selected))
+            "Same as everything else".to_owned()
         };
         // Without the panel add-on, glass reaches the widgets only, so a
         // choice of where to use it would offer nothing real.
@@ -234,44 +188,42 @@ impl Settings {
         if available {
             rows.push(chooser.into());
         }
-        if !bar_only && installed {
-            rows.push(group(None, vec![self.material_glass_link()]));
-        }
         if let Some(finish) = selected.filter(|_| available) {
             let limit = see_through_limit(target, self.config.appearance.family);
             let through = (100 - finish.opacity()).min(limit);
-            let mut controls = vec![
-                if limit == 0 {
-                    detail_state(
-                        "Solid bar material",
-                        "Change the bar’s own transparency under Other surfaces.",
-                    )
-                } else {
-                    self.material_slider(
-                        "See-through",
-                        match (target, actual) {
-                            (_, Some(visible)) if through == visible => format!("{through}%"),
-                            (Target::Dock | Target::Panel, Some(visible)) => {
-                                format!("{through}% · {visible}% with bar opacity")
-                            }
-                            (_, Some(100)) => format!("{through}% · No card background"),
-                            (_, Some(visible)) => {
-                                format!("{through}% · {visible}% for text contrast")
-                            }
-                            _ => format!("{through}%"),
-                        },
-                        0..=limit,
-                        through,
-                        true,
-                    )
-                },
+            let see_through = if limit == 0 {
+                detail_state("Solid", "Its own see-through setting is on its page.")
+            } else {
                 self.material_slider(
-                    "Color tint",
-                    format!("{}%", finish.tint),
-                    0..=100,
-                    finish.tint,
-                    false,
-                ),
+                    "See-through",
+                    match (target, actual) {
+                        (_, Some(visible)) if through == visible => format!("{through}%"),
+                        (Target::Dock | Target::Panel, Some(visible)) => {
+                            format!("{through}% · {visible}% with its own setting")
+                        }
+                        (_, Some(100)) => format!("{through}% · no card"),
+                        (_, Some(visible)) => format!("{through}% · {visible}% to keep text clear"),
+                        _ => format!("{through}%"),
+                    },
+                    0..=limit,
+                    through,
+                    true,
+                )
+            };
+            let tint = self.material_slider(
+                "Tint",
+                format!("{}%", finish.tint),
+                0..=100,
+                finish.tint,
+                false,
+            );
+            let mut controls = vec![
+                row::with_children(vec![
+                    container(see_through).width(Length::FillPortion(1)).into(),
+                    container(tint).width(Length::FillPortion(1)).into(),
+                ])
+                .spacing(24)
+                .into(),
             ];
             if finish.kind == Kind::Liquid && !bar_only {
                 controls.push(
@@ -286,26 +238,9 @@ impl Settings {
                     .into(),
                 );
             }
-            if self.config.materials.get(target).is_some() {
-                let shared = target == Target::Shared;
-                controls.push(group_row_state(
-                    if shared {
-                        "Return to the style default"
-                    } else {
-                        "Follow the shared material"
-                    },
-                    "",
-                    container(
-                        button::text(if shared { "Reset" } else { "Use shared" })
-                            .on_press(Message::MaterialChoose(None)),
-                    )
-                    .id("material-reset")
-                    .into(),
-                ));
-            }
-            rows.push(group(Some("Fine-tune"), controls));
+            rows.push(group(None, controls));
         }
-        if (bar_only || (target == Target::Shared && installed))
+        if bar_only
             && let Some(status) = self.desktop.islands.availability_message()
         {
             rows.push(desktop::banner(
@@ -328,112 +263,42 @@ impl Settings {
                 ],
             ));
         }
-        if matches!(target, Target::Shared | Target::Widgets) {
-            rows.push(group(
-                None,
-                vec![field(
-                    Some("Easier to read".into()),
-                    Some(self.config.appearance.contrast_assist),
-                    detail_state(
-                        "Easier to read",
-                        "Strengthens the background behind widget text.",
-                    ),
-                    container(
-                        self.search_target(
-                            "contrast-assist",
-                            container(
-                                toggler(self.config.appearance.contrast_assist)
-                                    .on_toggle(Message::ContrastAssist),
-                            )
-                            .id("material-readability")
-                            .into(),
-                        ),
-                    )
-                    .width(52)
-                    .into(),
-                )],
-            ));
-        }
-        // Keep older style controls and their search targets available.
-        let mut advanced = vec![self.widget_corners()];
-        if self.config.materials.effective(Target::Widgets).is_none() {
-            advanced.push(self.legacy_widget_style());
-        }
-        rows.push(self.page_settings_advanced(Page::Appearance, advanced));
-        // Native opacity remains a separate control on each bar.
+        // The bars and windows also have a see-through setting of their own.
         let elsewhere = |place: &'static str, id: &'static str, hit| {
-            self.link_row_state(place, "", Message::SearchResult(hit), id.to_owned())
+            button::text(place)
+                .id(id.into())
+                .on_press(Message::SearchResult(hit))
+                .into()
         };
         rows.push(group(
-            Some("Other surfaces"),
-            vec![
-                elsewhere(
-                    "Dock › See-through",
-                    "material-open-dock",
-                    crate::settings::navigation::DOCK_SEE_THROUGH,
-                ),
-                elsewhere(
-                    "Panel › See-through",
-                    "material-open-panel",
-                    crate::settings::navigation::PANEL_SEE_THROUGH,
-                ),
-                elsewhere(
-                    "Windows › Frosted surfaces and blur",
-                    "material-open-windows",
-                    crate::settings::navigation::WINDOW_BLUR,
-                ),
-            ],
-        ));
-        let controls = column::with_children(rows).spacing(12).into();
-        column::with_children(vec![
-            // Without the panel add-on, glass reaches the widgets only.
-            page_note(
-                if bar_only {
-                    "This bar’s transparency also affects its finish."
-                } else if installed && adjusted {
-                    "Islands match their bar. The widget preview boosts contrast for readability."
-                } else if adjusted {
-                    "The preview adds opacity to keep text readable."
-                } else if installed {
-                    "Islands use the same finish as their dock or panel."
-                } else {
-                    "Use Widget glass to adjust blur, tint and refraction."
-                },
-            ),
-            controls,
-        ])
-        .spacing(16)
-        .width(Length::Fill)
-        .into()
-    }
-    /// Widget cards' corners alone, in the steps Appearance's Corners uses.
-    /// A size set some other way is kept and shown as Custom.
-    fn widget_corners(&self) -> Element<'_, Message> {
-        use crate::settings::corners::Step;
-        let radius = self.config.appearance.corner_radius;
-        let mut steps: Vec<(String, bool, Option<Message>)> = Step::ALL
-            .into_iter()
-            .map(|step| {
-                (
-                    step.title().to_string(),
-                    radius == step.widget(),
-                    Some(Message::WidgetCorners(step.widget())),
-                )
-            })
-            .collect();
-        if !Step::ALL.iter().any(|step| step.widget() == radius) {
-            steps.push((format!("Custom · {radius} px"), true, None));
-        }
-        container(group_row(
-            "Widget corners",
-            "",
-            row::with_children(vec![segmented(steps, self.settings_accent())])
-                .wrap()
+            None,
+            vec![group_row(
+                "More see-through settings",
+                "",
+                row::with_children(vec![
+                    elsewhere(
+                        "Dock",
+                        "material-open-dock",
+                        crate::settings::navigation::DOCK_SEE_THROUGH,
+                    ),
+                    elsewhere(
+                        "Panel",
+                        "material-open-panel",
+                        crate::settings::navigation::PANEL_SEE_THROUGH,
+                    ),
+                    elsewhere(
+                        "Windows",
+                        "material-open-windows",
+                        crate::settings::navigation::WINDOW_BLUR,
+                    ),
+                ])
                 .into(),
-        ))
-        .id(cosmic::widget::Id::new("widget-corners"))
-        .width(Length::Fill)
-        .into()
+            )],
+        ));
+        column::with_children(rows)
+            .spacing(12)
+            .width(Length::Fill)
+            .into()
     }
     pub(super) fn material_slider(
         &self,
@@ -467,24 +332,6 @@ impl Settings {
         .spacing(5)
         .into()
     }
-    fn material_glass_link(&self) -> Element<'_, Message> {
-        let glass = self.config.rain.active_glass();
-        let state = match glass {
-            Some(g) => format!(
-                "{} sets widget opacity. {}",
-                g.mode.title(),
-                self.glass_reach()
-            ),
-            None => format!("Blur, tint and refraction. {}", self.glass_reach()),
-        };
-        self.link_row_state(
-            "Widget glass",
-            state,
-            Message::Rain(crate::settings::rain::Edit::OpenGlass),
-            "material-glass-editor".into(),
-        )
-    }
-
     fn material_sample(
         &self,
         config: &Config,
@@ -552,7 +399,7 @@ impl Settings {
                     )
                 })
                 .collect();
-            let mut controls = vec![
+            let controls = vec![
                 value_text(
                     self.finish_summary(config.materials.effective(target)),
                     BODY,
@@ -560,9 +407,6 @@ impl Settings {
                 ),
                 segmented(choices, self.settings_accent()),
             ];
-            if !installed {
-                controls.push(group(None, vec![self.material_glass_link()]));
-            }
             parts.push(
                 column::with_children(controls)
                     .spacing(9)

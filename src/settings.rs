@@ -127,7 +127,7 @@ pub enum Page {
     DesktopPanel,
     /// The Activity island's options, from the panel's applet.
     ActivityIsland,
-    /// Colors & typography: interface and fixed-width fonts and the icon
+    /// Colors & fonts: interface and fixed-width fonts and the icon
     /// theme, a root of its own right after Appearance.
     DesktopAppearance,
     /// Backgrounds, slideshows and colors, a subpage of Pop!_OS.
@@ -249,10 +249,10 @@ impl Page {
     }
     /// Pages where a style, color or look applies as soon as it is chosen.
     fn edits_style(self) -> bool {
-        matches!(self, Self::Home | Self::Themes)
+        matches!(self, Self::Home | Self::AppearanceMenu | Self::Themes)
     }
     fn look_editor(self) -> bool {
-        matches!(self, Self::AppearanceMenu | Self::DesktopProfiles)
+        self == Self::DesktopProfiles
     }
     /// The navigation destination highlighted while an editor is open.
     fn menu(self) -> Self {
@@ -298,7 +298,7 @@ impl Page {
         self.sidebar() == part.sidebar()
     }
     /// Who undoes whose changes: the root as it was before Looks left
-    /// the sidebar, the bars split and Colors & typography got its own root,
+    /// the sidebar, the bars split and Colors & fonts got its own root,
     /// since one record covers each.
     fn undo_group(self) -> Self {
         match self.canonical() {
@@ -321,8 +321,8 @@ impl Page {
             Self::Overview => "Widgets",
             Self::Widgets => "Widgets",
             Self::WidgetLayout => "Layout",
-            Self::Appearance => "Materials",
-            Self::DesktopAppearance => "Colors & type",
+            Self::Appearance => "Backgrounds",
+            Self::DesktopAppearance => "Colors & fonts",
             Self::DesktopWallpaper => "Wallpaper",
             Self::WeatherEffects => "Weather effects",
             Self::Themes => "Themes",
@@ -448,8 +448,8 @@ impl Page {
             Self::AppearanceMenu => "Appearance",
             Self::Overview => "Widgets",
             Self::WidgetLayout => "Arrange widgets",
-            Self::PendingChanges => "Recover unfinished work",
-            Self::Appearance => "Materials",
+            Self::PendingChanges => "Unfinished changes",
+            Self::Appearance => "Backgrounds",
             Self::Widgets => "Widgets",
             Self::Glance => "Daily overview",
             Self::Calendar => "Calendar",
@@ -472,8 +472,8 @@ impl Page {
             Self::Clipboard => "Clipboard",
             Self::Countdown => "Countdown",
             Self::Habits => "Habits",
-            Self::Briefing => "Daily Briefing",
-            Self::QuickLaunch => "Quick Launch",
+            Self::Briefing => "Daily briefing",
+            Self::QuickLaunch => "Quick launch",
             Self::Scratchpad => "Scratchpad",
             Self::General => "Settings",
             Self::Desktop => "Desktop",
@@ -481,7 +481,7 @@ impl Page {
             Self::DesktopDock => "Dock",
             Self::DesktopPanel => "Panel",
             Self::ActivityIsland => "Activity Island",
-            Self::DesktopAppearance => "Colors & typography",
+            Self::DesktopAppearance => "Colors & fonts",
             Self::DesktopWallpaper => "Wallpaper",
             Self::WeatherEffects => "Weather effects",
             Self::DesktopIcons => "Desktop icons",
@@ -1025,7 +1025,6 @@ pub enum Message {
     AppearancePreview(Widget),
     MaterialTarget(crate::materials::Target),
     MaterialChoose(Option<crate::materials::Kind>),
-    MaterialAdjust(bool),
     MaterialValue(bool, u8),
     MaterialSave,
     /// Window tone while the slider is held: view state only, drawn in the
@@ -1040,6 +1039,7 @@ pub enum Message {
     ContrastAssist(bool),
     LivingTheme(crate::config::living::Effect, bool),
     WidgetSurface(Option<crate::desktop_theme::Surface>),
+    WidgetShadow(Option<crate::desktop_theme::Shadow>),
     ResetThemeSurface(crate::desktop::profiles::Domain),
     SaveAppearance,
     CommitEdits(u64),
@@ -1326,7 +1326,6 @@ pub struct Settings {
     notice: u16,
     notice_editing: bool,
     material_target: crate::materials::Target,
-    material_adjust: bool,
     material_draft: Option<crate::materials::Finish>,
     /// The Window tone the slider is held at, before it applies.
     window_tone_drag: Option<i8>,
@@ -1672,7 +1671,6 @@ impl cosmic::Application for Settings {
             native_tasks: Vec::new(),
             notice: config.meeting_notice_minutes.clamp(1, 60) as u16,
             material_target: Default::default(),
-            material_adjust: false,
             material_draft: None,
             window_tone_drag: None,
             corner_step: None,
@@ -1810,7 +1808,11 @@ impl cosmic::Application for Settings {
         // Home and the island's page draw that window too.
         if matches!(
             page,
-            Page::DesktopAppearance | Page::DesktopWindows | Page::Home | Page::ActivityIsland
+            Page::DesktopAppearance
+                | Page::DesktopWindows
+                | Page::Home
+                | Page::AppearanceMenu
+                | Page::ActivityIsland
         ) {
             app.system_appearance.open();
         }
@@ -5261,7 +5263,6 @@ impl Settings {
                         .unwrap_or_else(|| crate::materials::Finish::new(kind))
                 }));
             }
-            Message::MaterialAdjust(open) => self.material_adjust = open,
             Message::MaterialValue(opacity, value) => {
                 if self.material_draft.is_none() {
                     self.material_baseline = Some(self.config.materials);
@@ -5486,6 +5487,7 @@ impl Settings {
             Message::MaterialMotion(on) => self.save(json!({"material_motion":on})),
             Message::AppearancePreview(widget) => self.appearance_preview = widget,
             Message::WidgetSurface(value) => self.save_appearance(json!({"surface":value})),
+            Message::WidgetShadow(value) => self.save_appearance(json!({"widget_shadow":value})),
             Message::ResetThemeSurface(domain) => {
                 self.profiles.open();
                 self.profiles
@@ -6298,7 +6300,6 @@ impl Settings {
                 {
                     self.material_target = crate::materials::Target::Widgets;
                     self.material_draft = None;
-                    self.material_adjust = false;
                 }
                 if let Some(wizard) = &mut self.wizard {
                     wizard.installation_changed(self.desktop.islands.installation.installed());
@@ -6583,14 +6584,12 @@ impl Settings {
     fn update_profiles(&mut self, message: profiles::Message) -> Task<Message> {
         use profiles::Message as Edit;
         use profiles::studio::Edit as Studio;
-        if self.visual.open || self.page == Page::AppearanceMenu {
+        if self.visual.open {
             match message {
                 Edit::Studio(Studio::Close | Studio::Delete(true))
+                | Edit::Studio(Studio::Start(_))
                 | Edit::Apply
                 | Edit::MixStart => self.visual = visual::State::default(),
-                Edit::Studio(Studio::Start(_)) if self.page != Page::AppearanceMenu => {
-                    self.visual = visual::State::default()
-                }
                 Edit::Studio(
                     Studio::Undo
                     | Studio::Redo
@@ -7122,15 +7121,15 @@ impl Settings {
                 .is_ok_and(|s| crate::desktop::materials::native_support(&s));
         }
         match page {
-            // Home names the state of every part, and draws the bars.
-            Page::Home => {
+            // Home names the state of every part, and both draw the bars.
+            Page::Home | Page::AppearanceMenu => {
                 self.wallpaper.open();
                 self.windows.open();
                 self.motion.open();
                 self.desktop.open();
             }
             // Going directly to a look should use the same local pins as Home.
-            Page::AppearanceMenu | Page::DesktopProfiles | Page::Themes | Page::AdaptiveLooks => {
+            Page::DesktopProfiles | Page::Themes | Page::AdaptiveLooks => {
                 if let Some(store) = self.profiles.store() {
                     self.desktop.preview_icons(store);
                 }
@@ -15151,7 +15150,6 @@ mod tests {
                     | "setup-save-current"
                     | "looks-make"
                     | "looks-more"
-                    | "appearance-looks"
                     | "studio-save"
                     | "studio-more"
                     | "edge-menu-open"

@@ -366,7 +366,7 @@ impl Settings {
             );
             controls.push(
                 row::with_children(vec![
-                    container(words("Combine into a Daily overview", 13., INK))
+                    container(words("Show these as one card", 13., INK))
                         .width(Length::Fill)
                         .into(),
                     container(
@@ -446,7 +446,7 @@ impl Settings {
                 None,
                 vec![
                     row::with_children(vec![
-                        container(detail_state("Theme widgets", layout.names(" and ")))
+                        container(detail_state("Widgets from this look", layout.names(" and ")))
                             .width(Length::Fill)
                             .into(),
                         container(

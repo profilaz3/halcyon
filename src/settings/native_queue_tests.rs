@@ -445,18 +445,14 @@ fn task2r3_rendered_undo_refuses_unfinished_keyboard_gesture() {
     ) {
         return;
     }
-    let (store, mut app, mut native) = queue_fixture(Page::Appearance);
-    native.size = Size::new(1280., 1800.);
-    send_settings(&mut app, Message::Resized(native.size));
-    send_settings(&mut app, Message::ToggleAdvanced(Page::Appearance));
+    let (store, mut app, mut native) = queue_fixture(Page::AppearanceMenu);
     let before = Config::load();
     send_settings(&mut app, Message::ClockDate(!before.clock.show_date));
     let a = store.latest_change().unwrap().unwrap().id;
     assert!(!app.native_busy);
-    // Widget corners are now a three-way choice on Appearance; the older
-    // card opacity slider is the held keyboard gesture under test.
-    let bounds = native.text_bounds(app.settings_view(), "Opacity");
-    let point = cosmic::iced::Point::new(bounds.x + 100., bounds.y + bounds.height + 12.);
+    // The outline slider is the held keyboard gesture under test.
+    let bounds = native.bounds(app.settings_view(), "appearance-outline");
+    let point = cosmic::iced::Point::new(bounds.x + bounds.width * 0.6, bounds.center_y());
     assert!(point.y < native.size.height, "keyboard slider is visible");
     let messages = r2_native_event(
         &mut app,
@@ -467,15 +463,15 @@ fn task2r3_rendered_undo_refuses_unfinished_keyboard_gesture() {
     assert!(
         messages
             .iter()
-            .any(|m| matches!(m, Message::AppearanceValue(AppearanceControl::Opacity, _))),
-        "actual widget opacity slider receives held arrow: {messages:?}"
+            .any(|m| matches!(m, Message::AppearanceValue(AppearanceControl::Border, _))),
+        "actual widget outline slider receives held arrow: {messages:?}"
     );
     assert!(app.appearance_editing && !app.appearance_pending.is_empty());
-    let draft = app.appearance_draft.opacity;
-    assert_ne!(draft, before.appearance.opacity);
+    let draft = app.appearance_draft.border_opacity;
+    assert_ne!(draft, before.appearance.border_opacity);
     assert_eq!(
-        Config::load().appearance.opacity,
-        before.appearance.opacity
+        Config::load().appearance.border_opacity,
+        before.appearance.border_opacity
     );
     assert_eq!(store.latest_change().unwrap().unwrap().id, a);
 
@@ -494,8 +490,8 @@ fn task2r3_rendered_undo_refuses_unfinished_keyboard_gesture() {
     );
     assert!(app.appearance_editing && !app.appearance_pending.is_empty());
     assert_eq!(
-        Config::load().appearance.opacity,
-        before.appearance.opacity
+        Config::load().appearance.border_opacity,
+        before.appearance.border_opacity
     );
 
     // Refusal did not claim to undo B. Releasing completes B normally; only
@@ -513,7 +509,7 @@ fn task2r3_rendered_undo_refuses_unfinished_keyboard_gesture() {
             .any(|m| matches!(m, Message::SaveAppearance))
     );
     assert!(!app.appearance_editing && app.appearance_pending.is_empty());
-    assert_eq!(Config::load().appearance.opacity, draft);
+    assert_eq!(Config::load().appearance.border_opacity, draft);
     assert_eq!(Config::load().clock.show_date, !before.clock.show_date);
     let b = store.latest_change().unwrap().unwrap().id;
     assert_ne!(a, b);
@@ -521,8 +517,8 @@ fn task2r3_rendered_undo_refuses_unfinished_keyboard_gesture() {
     settle_settings(&mut app, request);
     assert!(!app.error, "completed B Undo: {}", app.status);
     assert_eq!(
-        Config::load().appearance.opacity,
-        before.appearance.opacity
+        Config::load().appearance.border_opacity,
+        before.appearance.border_opacity
     );
     assert_eq!(Config::load().clock.show_date, !before.clock.show_date);
     let undone = raw_preferences();
@@ -545,6 +541,6 @@ fn task2r3_rendered_undo_refuses_unfinished_keyboard_gesture() {
     );
     assert_eq!(store.latest_change().unwrap().map(|c| c.id), history);
     println!(
-        "Actual held opacity gesture: Undo A={a} refused; release committed B={b}; rendered Undo B preserved Clock; late release saved nothing"
+        "Actual held outline gesture: Undo A={a} refused; release committed B={b}; rendered Undo B preserved Clock; late release saved nothing"
     );
 }

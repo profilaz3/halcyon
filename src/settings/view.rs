@@ -1,5 +1,6 @@
 mod activate;
 mod adaptive;
+mod appearance;
 mod assisted;
 mod automation;
 mod calendar;
@@ -824,7 +825,7 @@ impl Settings {
             Page::Scratchpad => self.personal_page(Widget::Scratchpad),
             Page::General => self.general_page(),
             Page::Home => self.home_page(),
-            Page::AppearanceMenu => self.appearance_editor(),
+            Page::AppearanceMenu => self.appearance_menu(),
             Page::Bars => self.bars_page(),
             Page::DesktopDock | Page::DesktopPanel => self.desktop_dock_page(),
             Page::ActivityIsland => self.activity_island_page(),
@@ -1274,27 +1275,6 @@ impl Settings {
         sidebar::navigation(content, entries)
     }
 
-    /// Without glass, a widget card is a plain fill: how solid it is and
-    /// how strong its outline. Corners and fonts have their own homes.
-    fn legacy_widget_style(&self) -> Element<'_, Message> {
-        let appearance = &self.appearance_draft;
-        pages::section(vec![
-            self.style_slider(
-                "Opacity",
-                format!("{}%", appearance.opacity),
-                crate::config::MIN_CARD_OPACITY as u16..=100,
-                appearance.opacity as u16,
-                AppearanceControl::Opacity,
-            ),
-            self.style_slider(
-                "Outline",
-                format!("{}%", appearance.border_opacity),
-                0..=50,
-                appearance.border_opacity as u16,
-                AppearanceControl::Border,
-            ),
-        ])
-    }
     fn style_slider(
         &self,
         title: &'static str,

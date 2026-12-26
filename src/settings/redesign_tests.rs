@@ -186,7 +186,6 @@ fn auditfix_readability_search_reveals_active_widget_finish_from_any_surface() {
     let mut native = crate::native_test::Native::new(Size::new(820., 600.));
     for target in [Target::Shared, Target::Widgets, Target::Dock, Target::Panel] {
         app.material_target = target;
-        app.material_adjust = false;
         native_send(
             &mut app,
             &mut native,
@@ -197,9 +196,8 @@ fn auditfix_readability_search_reveals_active_widget_finish_from_any_surface() {
             &mut native,
             Message::RevealSearch(navigation::WIDGET_READABILITY),
         );
-        assert_eq!(app.material_target, Target::Widgets);
-        assert!(app.material_adjust);
-        let bounds = native.bounds(app.settings_view(), "material-readability");
+        assert_eq!(app.page, Page::AppearanceMenu);
+        let bounds = native.bounds(app.settings_view(), "contrast-assist");
         assert!(
             bounds.y >= 0. && bounds.y + bounds.height <= 600.,
             "{bounds:?}"
@@ -676,8 +674,7 @@ fn polish_accessibility_readability_opens_the_actual_hidden_control() {
     send_settings(&mut app, Message::Page(Page::DesktopMotion));
     let mut native = crate::native_test::Native::new(Size::new(820., 600.));
     native_click(&mut app, &mut native, "accessibility-readability");
-    assert_eq!(app.page, Page::Appearance);
-    assert!(app.advanced_open(Page::Appearance));
+    assert_eq!(app.page, Page::AppearanceMenu);
     assert_eq!(
         app.search_selected.map(|h| h.anchor()),
         Some("contrast-assist")
@@ -752,7 +749,6 @@ fn comfort_navigation_and_scene_shortcuts_are_reachable_without_writes() {
     assert_eq!(app.page, Page::Themes);
     native_click(&mut app, &mut native, "nav-home");
     native_click(&mut app, &mut native, "looks-appearance");
-    native_click(&mut app, &mut native, "visual-tab-more");
     native_click(&mut app, &mut native, "desktop-appearance");
     assert_eq!(app.page, Page::DesktopAppearance);
     assert_eq!(std::fs::read(Config::path().unwrap()).unwrap(), before);
@@ -1676,10 +1672,7 @@ fn islands_shape_shows_one_step_then_layout_controls() {
         app.settings_view(),
         "Adds floating groups and wallpaper blending. The panel restarts; your windows stay open.",
     );
-    native.text_bounds(
-        app.settings_view(),
-        "Wallpaper blending uses the Islands panel.",
-    );
+    native.text_bounds(app.settings_view(), "Needs Islands");
     assert!(native.duplicate_ids(app.settings_view()).is_empty());
     assert!(
         native

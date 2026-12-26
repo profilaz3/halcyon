@@ -620,61 +620,25 @@ impl Settings {
         };
         let has_parts = !draft.profile.domains().is_empty();
         let can_save = writable && has_parts && (draft.dirty() || draft.saved().is_none());
-        let arranging = self.page == Page::AppearanceMenu && !draft.reviewing;
-        let naming = arranging && !draft.menu && draft.saved().is_none();
         let actions = vec![
-            if arranging {
-                self.look_library_link()
-            } else {
-                label(state, 13., MUTED)
-            },
-            if naming {
-                button::standard("Save as…")
-            } else if (draft.dirty() || draft.saved().is_none()) && !arranging {
+            label(state, 13., MUTED),
+            if draft.dirty() || draft.saved().is_none() {
                 button::suggested(save_label)
             } else {
                 button::standard(save_label)
             }
             .id(cosmic::widget::Id::new("studio-save"))
-            .on_press_maybe(can_save.then(|| {
-                studio(if naming {
-                    Studio::Menu(true)
-                } else {
-                    Studio::Save
-                })
-            }))
+            .on_press_maybe(can_save.then(|| studio(Studio::Save)))
             .into(),
-            if naming {
-                cosmic::widget::space().width(0).into()
-            } else {
-                button::icon(
-                    icon::from_name(if arranging && draft.menu {
-                        "window-close-symbolic"
-                    } else {
-                        "view-more-symbolic"
-                    })
-                    .size(18),
-                )
+            button::icon(icon::from_name("view-more-symbolic").size(18))
                 .id(cosmic::widget::Id::new("studio-more"))
                 .selected(draft.menu)
                 .on_press(studio(Studio::Menu(!draft.menu)))
-                .apply(|control| {
-                    super::super::tip::tip(
-                        control,
-                        if arranging && draft.menu {
-                            "Close"
-                        } else {
-                            "More"
-                        },
-                    )
-                })
-            },
+                .apply(|control| super::super::tip::tip(control, "More")),
         ];
         self.title_row(
             if draft.reviewing {
                 "Review your look"
-            } else if self.painting() {
-                Page::AppearanceMenu.title()
             } else {
                 "Look studio"
             },
@@ -713,8 +677,7 @@ impl Settings {
         .id(cosmic::widget::Id::new("studio-description"))
         .on_input(|text| studio(Studio::Description(text)));
         let has_parts = !draft.profile.domains().is_empty();
-        let arranging = self.page == Page::AppearanceMenu && !draft.reviewing;
-        if !self.painting() {
+        if !self.visual.open {
             items.push(page_note(if draft.reviewing {
                 "Choose what to apply. Undo restores your previous desktop."
             } else if !has_parts {
@@ -723,16 +686,7 @@ impl Settings {
                 "Try changes here before applying them to your desktop."
             }));
         }
-        if arranging && draft.menu {
-            items.push(
-                text_input("Name this look", &draft.profile.name)
-                    .id("studio-name".into())
-                    .size(16)
-                    .on_input(|text| studio(Studio::Name(text)))
-                    .into(),
-            );
-        }
-        if draft.menu && (!arranging || draft.saved().is_some()) {
+        if draft.menu {
             items.push(self.studio_menu(writable));
         }
         if draft.confirm_delete {
@@ -812,7 +766,7 @@ impl Settings {
         } else if let Some(part) = draft.picking {
             let height = self.preview_cap().clamp(124., 156.);
             items.push(self.studio_picker(part, picture(height)));
-        } else if self.painting() {
+        } else if self.visual.open {
             items.push(self.visual_editor(Some(name.into()), available));
         } else {
             // The identity fields take up the space under the preview. The
@@ -1044,7 +998,7 @@ impl Settings {
                 .into(),
         )];
         if part == Part::Weather {
-            controls.push(label("Use one effect at a time. Glass follows your accent. Personal widget finishes take priority.", 13., MUTED));
+            controls.push(label("One effect at a time. Glass follows your accent. A widget with its own glass keeps it.", 13., MUTED));
         }
         if part == Part::Panel
             && let Some(grouped) = self.profiles.studio_panel_grouped()

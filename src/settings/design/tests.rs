@@ -114,7 +114,10 @@ fn fb16_native_migration_review_keyboard_apply_and_recovery_fit() {
     crate::settings::tests::native_click(&mut app, &mut native, "looks-appearance");
     assert_eq!(app.page, Page::AppearanceMenu);
     assert!(native.try_bounds(app.settings_view(), "design-banner-restore").is_some());
-    assert!(native.try_bounds(app.settings_view(), "visual-tabs").is_none());
+    // Only the pages that work without the design are offered.
+    assert!(native.try_bounds(app.settings_view(), "appearance-picture").is_none());
+    assert!(native.try_bounds(app.settings_view(), "appearance-glass").is_none());
+    native.bounds(app.settings_view(), Page::DesktopAppearance.key());
     crate::settings::tests::native_click(&mut app, &mut native, "nav-desktop-wallpaper");
     assert_eq!(app.page, Page::DesktopWallpaper);
     assert!(

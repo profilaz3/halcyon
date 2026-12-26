@@ -906,7 +906,7 @@ fn desktop_content_switches_are_named_and_undoable_from_settings() {
     for (page, title, widget, key) in [
         (
             Page::Clock,
-            "Pass clicks through clock faces",
+            "Click through the clock",
             Widget::Clock,
             "click_through",
         ),
@@ -978,7 +978,7 @@ fn living_theme_switches_support_search_keyboard_clicks_and_undo() {
     send_settings(&mut app, Message::Resized(SIZE));
     let mut ui = Native::new(SIZE);
     assert_eq!(
-        navigation::search("Living themes")[0].target(),
+        navigation::search("Live effects")[0].target(),
         Page::Themes
     );
     for (effect, anchor) in [

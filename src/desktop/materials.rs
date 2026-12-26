@@ -111,9 +111,9 @@ pub fn apply_from(
         Some(&widgets),
         Owner::Preferences,
         if finish.is_some() {
-            "Glass material"
+            "Background"
         } else {
-            "Reset material"
+            "Background from the style"
         },
         Source::Manual,
     )

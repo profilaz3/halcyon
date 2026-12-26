@@ -94,7 +94,7 @@ impl Editor {
                 Some(cosmic::task::future(async {
                     use cosmic::dialog::file_chooser::{self, open::Dialog};
                     let result = match Dialog::new()
-                        .title("Choose a Quick Launch folder")
+                        .title("Choose a Quick launch folder")
                         .open_folder()
                         .await
                     {
@@ -158,7 +158,7 @@ impl Editor {
                     return Err("Remove a shortcut to make room.");
                 }
                 if items.iter().any(|i| i.same_destination(&item)) {
-                    return Err("Already in Quick Launch.");
+                    return Err("Already in Quick launch.");
                 }
                 if !item.valid() {
                     return Err("Choose a valid shortcut.");

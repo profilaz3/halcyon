@@ -1717,8 +1717,7 @@ fn windows_rows_match_the_other_pages() {
     for size in [Size::new(820., 600.), Size::new(1280., 800.)] {
         send_settings(&mut app, Message::Resized(size));
         let mut native = crate::native_test::Native::new(size);
-        for title in ["Workspaces", "Snap distance", "Delay"] {
-            // "Workspaces" is also a section title further down; the row is first.
+        for title in ["Tile on", "Snap distance", "Delay"] {
             let found = native.text_all(app.settings_view(), title)[0];
             assert_eq!(found.height, floating, "{title} uses the same title size");
         }

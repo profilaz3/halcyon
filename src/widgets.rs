@@ -62,7 +62,7 @@ pub fn validate(config: &Config) -> Result<(), String> {
         return Err("Check the countdown title, date and time.".into());
     }
     if !desk::valid(&serde_json::json!(config.quick_launch.items)) {
-        return Err("Check your Quick Launch shortcuts.".into());
+        return Err("Check your Quick launch shortcuts.".into());
     }
     if !habits::valid(&serde_json::json!(config.habits.items)) {
         return Err("Check your list of habits.".into());

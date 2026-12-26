@@ -85,51 +85,6 @@ fn select<'a>(title: &'static str, options: Element<'a, Message>) -> Element<'a,
 }
 
 impl Settings {
-    pub(in crate::settings::view) fn appearance_title(&self) -> Element<'_, Message> {
-        if let Some(draft) = &self.profiles.studio {
-            return self.studio_title(draft);
-        }
-        self.title_row(Page::AppearanceMenu.title(), vec![self.look_library_link()])
-    }
-
-    pub(in crate::settings::view) fn appearance_editor(&self) -> Element<'_, Message> {
-        // Recovery allows navigation but blocks design edits, including
-        // the editor's tab switches. Keep the page links directly reachable.
-        if self.config.design_problem.is_some() {
-            let mut links = Vec::new();
-            self.visual_more(&mut links);
-            return column::with_children(links).spacing(12).width(Length::Fill).into();
-        }
-        let editor = &self.profiles;
-        if editor.studio.is_some() {
-            return self.studio_page();
-        }
-        let mut items = Vec::new();
-        if editor.unavailable().is_some() {
-            items.push(unreadable_banner("looks-retry", edit(Edit::Retry)));
-        }
-        items.extend(super::super::windows::recovery_banner(
-            editor.recovery(),
-            editor.writable(),
-            edit(Edit::Recover),
-            edit(Edit::KeepRecovery),
-        ));
-        if let Some(notice) = &editor.notice {
-            items.push(label(notice.text().to_string(), 13., MUTED));
-        }
-        items.push(self.visual_editor(None, (self.content_width() - 12.).max(220.)));
-        column::with_children(items)
-            .spacing(12)
-            .width(Length::Fill)
-            .into()
-    }
-
-    pub(in crate::settings::view) fn look_library_link(&self) -> Element<'static, Message> {
-        title_action("All looks", "appearance-looks")
-            .on_press(Message::Page(Page::DesktopProfiles))
-            .into()
-    }
-
     pub(super) fn visual_editor<'a>(
         &'a self,
         name: Option<Element<'a, Message>>,
@@ -166,7 +121,7 @@ impl Settings {
                 .into(),
         ];
         let scope = match self.visual.tab {
-            Tab::Wallpaper | Tab::More => "Whole desktop",
+            Tab::Wallpaper => "Whole desktop",
             Tab::Glass if self.visual.target.is_some() => "This widget",
             _ => "All widgets",
         };
@@ -182,15 +137,13 @@ impl Settings {
                     .align_y(Alignment::Center)
                     .into(),
             );
-            if self.page != Page::AppearanceMenu {
-                scene.push(name);
-                scene.push(
-                    button::text("All parts")
-                        .id("visual-close".into())
-                        .on_press(action(Action::Close))
-                        .into(),
-                );
-            }
+            scene.push(name);
+            scene.push(
+                button::text("All parts")
+                    .id("visual-close".into())
+                    .on_press(action(Action::Close))
+                    .into(),
+            );
         } else {
             scene.push(split(status, label("Preview", 13., MUTED)));
             if wide {
@@ -240,7 +193,6 @@ impl Settings {
                 ));
             }
             Tab::Type => self.visual_type(&config, &mut controls),
-            Tab::More => self.visual_more(&mut controls),
         };
         let right = column::with_children(controls)
             .spacing(10)
@@ -372,31 +324,6 @@ impl Settings {
             });
             controls.push(row::with_children(entries).spacing(8).into());
         }
-    }
-
-    fn visual_more(&self, controls: &mut Vec<Element<'static, Message>>) {
-        controls.push(label("Desktop settings", 15., FG));
-        for &(page, caption) in crate::settings::navigation::APPEARANCE_PAGES {
-            let title = page.title();
-            controls.push(
-                button::custom(split(
-                    detail_state(title, caption),
-                    icon::from_name("go-next-symbolic").size(14).icon().into(),
-                ))
-                .id(page.key().into())
-                .name(title)
-                .width(Length::Fill)
-                .class(tile_style(false, self.settings_accent()))
-                .on_press(Message::Page(page))
-                .into(),
-            );
-        }
-        controls.push(
-            button::text("Quick themes and system colors")
-                .id(Page::Themes.key().into())
-                .on_press(Message::Page(Page::Themes))
-                .into(),
-        );
     }
 
     fn visual_colors(&self, c: &Config) -> Element<'static, Message> {
@@ -667,7 +594,7 @@ impl Settings {
             Some(Shadow::Glow),
         ];
         let choice = dropdown(
-            vec!["Style default", "None", "Soft", "Hard", "Glow"],
+            vec!["From the style", "None", "Soft", "Hard", "Glow"],
             shadows.iter().position(|s| *s == a.widget_shadow),
             move |i| set(Change::Shadow(shadows[i])),
         );
@@ -695,7 +622,7 @@ impl Settings {
             }
             let names: Vec<_> = options
                 .iter()
-                .map(|o| o.clone().unwrap_or_else(|| "Style default".into()))
+                .map(|o| o.clone().unwrap_or_else(|| "From the style".into()))
                 .collect();
             let choice = dropdown(
                 names,

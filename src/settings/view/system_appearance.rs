@@ -724,7 +724,7 @@ impl Settings {
         let islands = &self.desktop.islands;
         if islands.installation.running() && islands.availability_message().is_none() {
             (
-                "Your dock and panel can be frosted with Islands. Choose Frosted in Materials.",
+                "Your dock and panel can be frosted with Islands. Choose Frosted in Backgrounds.",
                 "Choose",
                 Message::SearchResult(crate::settings::navigation::SEE_THROUGH),
             )
@@ -873,7 +873,7 @@ fn type_specimen<'a>(preview: Preview, draft: &AppearanceDraft) -> Element<'a, M
             .into()
     };
     let mut rows = vec![
-        line("Make yourself at home", 24., FontRole::Interface),
+        line("Your fonts and icons", 24., FontRole::Interface),
         line(
             "The quick brown fox jumps over the lazy dog.",
             15.,

@@ -198,6 +198,29 @@ fn legacy_selection_migrates_into_retained_preview() {
     assert!(reopened.park(PreviewKind::Setup).is_some());
 }
 
+/// Until ADR 0061 an edit on Appearance was kept as a draft of its own kind.
+#[test]
+fn an_unfinished_appearance_draft_opens_as_a_look_to_finish() {
+    let (_fixture, store) = fixture("ux-preview-old-appearance");
+    let mut editor = review(&store);
+    editor.park(PreviewKind::Setup);
+    let saved = ron::to_string(&editor.saved_previews()).unwrap();
+    let old = saved.replace("kind:Setup", "kind:Appearance");
+    assert_ne!(old, saved);
+    let mut reopened = ProfilesEditor::with_store(store);
+    reopened
+        .restore_previews(ron::from_str(&old).unwrap())
+        .unwrap();
+    assert!(
+        reopened
+            .parked()
+            .iter()
+            .any(|p| p.kind == PreviewKind::Setup)
+    );
+    reopened.enter(PreviewKind::Setup);
+    assert_eq!(reopened.selection(), editor.parked()[0].selection());
+}
+
 #[test]
 fn another_kept_selection_does_not_overwrite_the_live_review() {
     let (_fixture, store) = fixture("ux-preview-resume-other");

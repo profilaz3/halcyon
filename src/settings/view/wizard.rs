@@ -229,7 +229,7 @@ impl Settings {
     fn wizard_host_summary(&self, applied: bool) -> &'static str {
         match self.panel_host() {
             Host::Running => {
-                "The Islands panel is running. Your floating groups can appear in this session."
+                "Islands is running. Your floating groups show right away."
             }
             Host::SignIn if !self.can_switch_panel() => {
                 "Sign out and back in once to see your floating panel groups."
@@ -412,7 +412,7 @@ impl Settings {
                     None,
                     super::home_picture::Picks::Current,
                 ),
-                words("Layout preview · Sample content", 12., SOFT),
+                words("Sample content", 12., SOFT),
             ])
             .spacing(8)
             .align_x(Alignment::Center)
@@ -428,7 +428,7 @@ impl Settings {
             || (step.index() == Screen::Widgets.index() && self.wizard_inner_height() < 520.);
         let title = heading(
             match step {
-                Screen::Look => "Choose a theme",
+                Screen::Look => "Choose a look",
                 Screen::Bars => "Dock and panel",
                 Screen::Widgets | Screen::Arrange | Screen::Weather => "Your widgets",
                 Screen::Ready => "Review",
@@ -798,7 +798,7 @@ impl Settings {
                         "wizard-layout-keep".into(),
                     ),
                     (
-                        "Use full theme",
+                        "Use the full look",
                         matching,
                         Some(go(Step::MatchTheme(true))),
                         "wizard-layout-match".into(),
@@ -976,9 +976,9 @@ impl Settings {
         let accent = self.settings_accent();
         let config = self.wizard_preview_config(wizard);
         let custom = if wizard.offers_cover_bars() {
-            "Match theme bars"
+            "Match look bars"
         } else if starter {
-            "Match theme colors"
+            "Match look colors"
         } else if source.is_some() {
             "Use look and edit"
         } else {
@@ -1420,15 +1420,15 @@ impl Settings {
             .min((self.window.height - 366.).max(152.));
         let mut preview = vec![
             self.wizard_planned_preview(wizard, plan, height),
-            words("Layout preview · Sample content", 12., SOFT),
+            words("Sample content", 12., SOFT),
         ];
         if applied.is_some_and(|applied| applied.changed) {
             // Keep the way back in view even after a long list of changes.
             preview.push(group(
                 None,
                 vec![group_row(
-                    "Changed your mind later?",
-                    "Use Changes to undo setup or restore your desktop from before Halcyon.",
+                    "Changed your mind?",
+                    "You can undo setup at any time, in Settings under Changes.",
                     button::standard("Show Changes")
                         .id("wizard-done-changes".into())
                         .on_press_maybe(
@@ -1466,8 +1466,8 @@ impl Settings {
             && !self.config.workspace_identities.enabled
         {
             pending.push(group_row(
-                "Workspace identities",
-                "Give Work and Personal their own layouts or hide widgets while gaming.",
+                "Widgets for each workspace",
+                "Different widgets for work and home, or none while gaming.",
                 button::standard("Workspaces")
                     .id("wizard-done-workspaces".into())
                     .on_press_maybe(
@@ -1542,7 +1542,7 @@ impl Settings {
             )
         };
         let mut choices = vec![
-            summary(wizard.look_label(), look, Screen::Look),
+            summary("Look", look, Screen::Look),
             summary(
                 "Widgets",
                 if wizard.widgets.active().is_empty() {
@@ -1575,11 +1575,11 @@ impl Settings {
         ));
         if crate::settings::wizard::new_edge_menu(&self.config) {
             choices.push(group_row(
-                "Show edge menu handle",
-                "Open shortcuts from the right edge",
+                "Edge menu",
+                "A handle on the right edge",
                 container(
                     toggler(wizard.show_edge_handle)
-                        .name("Show edge menu handle")
+                        .name("Edge menu")
                         .on_toggle(|on| go(Step::ShowEdgeHandle(on))),
                 )
                 .id(cosmic::widget::Id::new("wizard-edge-handle"))

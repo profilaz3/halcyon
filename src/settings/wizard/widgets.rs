@@ -1175,7 +1175,7 @@ mod tests {
                         fixed.position[i] + fixed.size[i] <= extra.position[i]
                             || extra.position[i] + extra.size[i] <= fixed.position[i]
                     }),
-                    "{id} {w:?} overlaps Quick Launch"
+                    "{id} {w:?} overlaps Quick launch"
                 );
             }
             let saved = serde_json::to_value(&draft).unwrap();

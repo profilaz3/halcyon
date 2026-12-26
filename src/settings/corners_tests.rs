@@ -151,10 +151,10 @@ fn a_size_set_elsewhere_shows_as_custom_in_its_own_setting() {
     native_reveal(&app, &mut native, "dock-corners");
     native.text_bounds(app.settings_view(), "Dock corners");
     native.text_bounds(app.settings_view(), "Custom · 8 px");
-    send_settings(&mut app, Message::Page(Page::Appearance));
-    send_settings(&mut app, Message::ToggleAdvanced(Page::Appearance));
-    native_reveal(&app, &mut native, "widget-corners");
-    native.text_bounds(app.settings_view(), "Custom · 24 px");
+    // Appearance shows a size of its own too, and opening it saves nothing.
+    send_settings(&mut app, Message::Page(Page::AppearanceMenu));
+    native.bounds(app.settings_view(), "widget-corners");
+    assert_eq!(Config::load().appearance.corner_radius, 24);
     // The dock has no corner slider and no apologetic notes any more.
     send_settings(&mut app, Message::Page(Page::DesktopDock));
     assert!(
@@ -235,7 +235,7 @@ fn match_style_follows_the_look_and_keeps_its_values() {
     native_reveal(&app, &mut native, "dock-background");
     native.text_bounds(
         app.settings_view(),
-        "Choosing a style leaves the dock and panel as they are",
+        "Stays as it is when you choose a style",
     );
 
     // Match style: one change brings back styles restyling the bars and
@@ -269,7 +269,7 @@ fn match_style_follows_the_look_and_keeps_its_values() {
         native
             .text_all(
                 app.settings_view(),
-                "Choosing a style leaves the dock and panel as they are"
+                "Stays as it is when you choose a style"
             )
             .is_empty()
     );

@@ -1901,19 +1901,11 @@ impl Wizard {
         }
     }
 
-    pub fn look_label(&self) -> &'static str {
-        if self.arrangement().is_some() {
-            "Theme"
-        } else {
-            "Look"
-        }
-    }
-
     /// One short line per choice that Apply would change.
     pub fn summary_lines(&self, config: &crate::config::Config) -> Vec<String> {
         let mut lines = Vec::new();
         if let Some(preset) = self.look.and_then(profiles::preset) {
-            lines.push(format!("{}: {}", self.look_label(), preset.profile.name));
+            lines.push(format!("Look: {}", preset.profile.name));
             lines.extend(profiles::colors_line(preset.id));
         }
         if self.center_panel() || self.touched.any() || self.bars != self.applied_bars {

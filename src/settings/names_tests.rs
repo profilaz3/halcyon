@@ -268,7 +268,7 @@ fn move_or_resize_opens_the_desktop_editor_with_the_widget_picked() {
     send_settings(&mut app, Message::Canvas(canvas::Message::Cancel));
     // The shorter header still exposes both editors as separate controls.
     send_settings(&mut app, Message::OpenRoot(Page::Overview));
-    native.text_bounds(app.settings_view(), "Edit layout");
+    native.text_bounds(app.settings_view(), "Arrange here");
     native.bounds(app.settings_view(), "canvas-start");
     assert!(
         native
@@ -455,18 +455,18 @@ fn home_and_setup_use_the_pages_words() {
     );
     assert!(
         !native
-            .text_all(app.settings_view(), "This restarts the dock")
+            .text_all(app.settings_view(), "Most changes here restart the dock for a moment")
             .is_empty()
     );
     assert!(
         native
-            .text_all(app.settings_view(), "This restarts the panel")
+            .text_all(app.settings_view(), "Most changes here restart the panel for a moment")
             .is_empty()
     );
     send_settings(&mut app, Message::OpenBar(PanelKind::Panel));
     assert!(
         !native
-            .text_all(app.settings_view(), "This restarts the panel")
+            .text_all(app.settings_view(), "Most changes here restart the panel for a moment")
             .is_empty()
     );
     // Uptime is called what the card calls it.
@@ -502,7 +502,7 @@ fn home_and_setup_use_the_pages_words() {
     assert_eq!(app.wizard.as_ref().unwrap().step, wizard::Step::Widgets);
     let text = native.all_text(app.settings_view());
     assert!(
-        text.iter().any(|t| t == "Combine into a Daily overview"),
+        text.iter().any(|t| t == "Show these as one card"),
         "{text:?}"
     );
     assert!(!text.iter().any(|t| t == "Everyday"), "{text:?}");

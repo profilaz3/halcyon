@@ -128,6 +128,7 @@ fn message_scope(config: &Config, message: &Message) -> Vec<String> {
         Message::ContrastAssist(_) => add(&["appearance", "contrast_assist"]),
         Message::LivingTheme(effect, _) => add(&["appearance", effect.key()]),
         Message::WidgetSurface(_) => add(&["appearance", "surface"]),
+        Message::WidgetShadow(_) => add(&["appearance", "widget_shadow"]),
         Message::AppearancePreset(..) => {
             for key in ["opacity", "corner_radius", "border_opacity"] {
                 add(&["appearance", key]);
@@ -211,6 +212,7 @@ impl Settings {
             | Message::ContrastAssist(_)
             | Message::LivingTheme(..)
             | Message::WidgetSurface(_)
+            | Message::WidgetShadow(_)
             | Message::SaveAppearance
             | Message::FlushEdits
             | Message::Page(_)

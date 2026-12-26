@@ -713,7 +713,7 @@ impl Settings {
         // the parts list points at.
         let looks = self.page.look_editor();
         let painting = looks
-            && self.painting()
+            && self.visual.open
             && !self.inspection_active()
             && editor
                 .studio
@@ -997,7 +997,7 @@ impl Settings {
             if looks
                 && !painting
                 && (self.sample_windows
-                    || (self.page != Page::AppearanceMenu && !self.previewing_starter_theme()))
+                    || !self.previewing_starter_theme())
                 && let Some((pair, area)) = looks::window_pair(
                     &preview,
                     insets,
@@ -3274,13 +3274,13 @@ impl Settings {
         };
         column::with_children(vec![
             section(
-                "Desktop themes",
-                "Wallpaper and style · Optional widgets and bar shapes",
+                "Looks",
+                "A new wallpaper and style. Your layout can stay",
             ),
             gallery(vec![signature]),
             gallery(others.to_vec()),
             cosmic::widget::space().height(4).into(),
-            section("Desktop setups", "Can rearrange widgets, dock and panel"),
+            section("Whole desktops", "Also moves your widgets, dock and panel"),
             gallery(layout_ids()),
         ])
         .spacing(8)
@@ -3377,7 +3377,7 @@ impl Settings {
         }
         // Appearance applies as you choose; the footer only asks for a
         // decision when the change cannot apply on its own.
-        if self.page == Page::Themes
+        if matches!(self.page, Page::AppearanceMenu | Page::Themes)
             && editor.conflicts().is_empty()
             && editor.theme_problem().is_none()
             && editor

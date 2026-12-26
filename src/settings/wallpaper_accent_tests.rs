@@ -75,21 +75,12 @@ fn wallpaper_suggestions_distinguish_following_from_a_fixed_color() {
             continue;
         }
         let id = "theme-color-hue-0";
-        // Both the big and small window keep the desktop sample and the
-        // palette tiles together. Neither bar link creates a third row.
+        // Both the big and small window keep the desktop sample beside the
+        // palette tiles.
         let scene = native_reveal(&app, &mut native, "desktop-scene");
         let palette = native.bounds(app.settings_view(), "preset-theme-deep-purple");
-        let dock = native.bounds(app.settings_view(), "style-dock-layout");
-        let panel = native.bounds(app.settings_view(), "style-panel-layout");
         assert!(scene.x + scene.width <= palette.x);
-        assert!(palette.y + palette.height <= dock.y);
-        assert!(
-            dock.y - (scene.y + scene.height) < 90.,
-            "{scene:?} to {dock:?}"
-        );
-        assert_eq!(dock.y, panel.y);
-        assert!(dock.x + dock.width <= panel.x);
-        let _ = native_reveal(&app, &mut native, "style-panel-layout");
+        let _ = native_reveal(&app, &mut native, "preset-theme-deep-purple");
         // The color palettes above the control are lazily drawn on the
         // first real redraw after scrolling into view.
         let redraw = Event::Window(cosmic::iced::window::Event::RedrawRequested(

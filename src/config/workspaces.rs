@@ -351,7 +351,7 @@ impl Config {
             let mut prefs = current.workspace_identities.clone();
             if prefs != self.workspace_identities {
                 return Err(
-                    "Workspace identities changed elsewhere. Refresh before editing them.".into(),
+                    "Your workspaces changed elsewhere. Refresh before editing them.".into(),
                 );
             }
             prefs.validate()?;

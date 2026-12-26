@@ -230,20 +230,15 @@ fn home_picture_picks_parts_and_opens_their_pages() {
     for size in HOME_SIZES {
         send_settings(&mut app, Message::Resized(size));
         let mut native = crate::native_test::Native::new(size);
-        send_settings(&mut app, Message::Page(Page::AppearanceMenu));
-        native_click(&mut app, &mut native, "appearance-looks");
-        assert_eq!(app.page, Page::DesktopProfiles);
-        send_settings(&mut app, Message::Back);
-        assert_eq!(app.page, Page::AppearanceMenu);
         for (root, page) in [
             (Page::General, Page::DesktopMotion),
             (Page::General, Page::DesktopWindows),
+            (Page::AppearanceMenu, Page::Themes),
             (Page::AppearanceMenu, Page::DesktopAppearance),
             (Page::AppearanceMenu, Page::Appearance),
         ] {
             send_settings(&mut app, Message::Page(root));
             let id = if root == Page::AppearanceMenu {
-                native_click(&mut app, &mut native, "visual-tab-more");
                 page.key().to_owned()
             } else {
                 format!("app-settings-{}", page.key())
@@ -897,10 +892,10 @@ fn appearance_previews_a_desktop_theme_without_applying_or_losing_the_way_back()
             );
         }
         for id in [
-            "visual-tab-wallpaper",
-            "studio-preview",
-            "visual-style-soft",
-            "appearance-looks",
+            "appearance-picture",
+            "contrast-assist",
+            Page::Themes.key(),
+            Page::Appearance.key(),
         ] {
             let b = frame.bounds(app.settings_view(), id);
             assert!(
@@ -911,7 +906,7 @@ fn appearance_previews_a_desktop_theme_without_applying_or_losing_the_way_back()
     }
     let mut frame = crate::native_test::Native::new(HOME_SIZES[0]);
     send_settings(&mut app, Message::Resized(HOME_SIZES[0]));
-    native_click(&mut app, &mut frame, "appearance-looks");
+    send_settings(&mut app, Message::Page(Page::DesktopProfiles));
     native_click(&mut app, &mut frame, "preset-sunwake");
     assert_eq!(app.page, Page::DesktopProfiles);
     assert_eq!(
@@ -977,11 +972,13 @@ fn fonts_and_icons_opens_from_appearance_and_search() {
     for size in HOME_SIZES {
         send_settings(&mut app, Message::Resized(size));
         let mut frame = crate::native_test::Native::new(size);
-        native_click(&mut app, &mut frame, "visual-tab-more");
-        let tabs = frame.bounds(app.settings_view(), "visual-tabs");
-        let first = frame.bounds(app.settings_view(), Page::Appearance.key());
-        let colors = frame.bounds(app.settings_view(), Page::DesktopAppearance.key());
-        assert!(first.y > tabs.y + tabs.height && colors.y > first.y);
+        let picture = frame.bounds(app.settings_view(), "appearance-picture");
+        let mut above = picture.y + picture.height;
+        for (page, _) in navigation::APPEARANCE_PAGES {
+            let link = frame.bounds(app.settings_view(), page.key());
+            assert!(link.y >= above, "{page:?}: {link:?}");
+            above = link.y + link.height;
+        }
         let name = if app.rail() {
             "appearance-directory-compact"
         } else {
@@ -1004,22 +1001,9 @@ fn fonts_and_icons_opens_from_appearance_and_search() {
     send_settings(&mut app, Message::Back);
     assert_eq!(app.page, Page::AppearanceMenu);
 
-    // The editor leads to the shared material settings.
-    native_click(&mut app, &mut native, "visual-tab-more");
+    // Appearance leads to the shared backgrounds.
     native_click(&mut app, &mut native, Page::Appearance.key());
     assert_eq!(app.page, Page::Appearance);
-    let original = app.config.clone();
-    app.config.enabled_widgets = vec!["weather".into(), "calendar".into(), "clock".into()];
-    app.config.rain.finishes.set_individual(Widget::Weather, Some(crate::rain::Glass::default()));
-    let id = app.config.rain.finishes.insert("Morning", None, 50).unwrap();
-    app.config.rain.finishes.links.insert(Widget::Calendar, id);
-    app.config.rain.enabled = true;
-    app.config.rain.effect = crate::rain::Effect::Lens;
-    let description = native.all_text(app.settings_view()).join(" ");
-    assert!(description.contains("Shared by Clock") && description.contains("Separate finishes on")
-        && description.contains("Weather") && description.contains("Calendar"), "{description}");
-    native.capture(app.settings_view(), &theme, "appearance-inheritance");
-    app.config = original;
 
     // Search for icons or fonts lands on it, with its entry lit.
     for query in ["icons", "font", "fonts"] {
@@ -1758,7 +1742,7 @@ fn island_playground_uses_local_actions_and_scoped_profiles() {
     let viewport = native.bounds(app.settings_view(), "settings-viewport");
     assert!(sample.y + sample.height <= viewport.y + viewport.height);
     assert!(sample.y + sample.height <= presets.y);
-    native.text_bounds(app.settings_view(), "Saves immediately");
+    native.text_bounds(app.settings_view(), "How much to show");
     native.capture(
         app.settings_view(),
         &cosmic::Theme::dark(),
@@ -1864,7 +1848,7 @@ fn island_playground_uses_local_actions_and_scoped_profiles() {
             );
             native_click(&mut app, &mut native, "island-enable-source");
             assert!(Config::load().activity_island.calendar);
-            native.text_bounds(app.settings_view(), "Custom sources");
+            native.text_bounds(app.settings_view(), "Your own choice");
             send_settings(&mut app, Message::UndoDesktop);
             assert!(profile.matches(&Config::load().activity_island));
         }

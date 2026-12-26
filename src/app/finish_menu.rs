@@ -102,7 +102,7 @@ impl Change {
                         };
                         if library.individual(widget) != expected {
                             return Err(format!(
-                                "The finish on {} changed elsewhere.",
+                                "The glass on {} changed elsewhere.",
                                 widget.title()
                             ));
                         }
@@ -263,7 +263,7 @@ impl Cards {
         let label = if matches!(change.update, Update::Field { .. }) {
             "Widget content"
         } else {
-            "Widget finish"
+            "Widget glass"
         };
         self.save_config_later(
             label,

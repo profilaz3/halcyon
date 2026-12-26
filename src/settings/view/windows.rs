@@ -251,7 +251,7 @@ impl Settings {
             let scope = draft.scope();
             let mut choice = vec![segmented(
                 [
-                    ("All", TileBehavior::Global),
+                    ("All workspaces", TileBehavior::Global),
                     ("Each on its own", TileBehavior::PerWorkspace),
                 ]
                 .into_iter()
@@ -269,7 +269,7 @@ impl Settings {
                 choice.push(kept(raw));
             }
             items.push(group_row(
-                "Workspaces",
+                "Tile on",
                 match scope {
                     Setting::Known(TileBehavior::PerWorkspace) => {
                         "Each workspace remembers its own choice"

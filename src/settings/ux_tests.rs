@@ -141,7 +141,6 @@ fn ux_native_shared_finish_sets_scope_and_busy_status_is_visible() {
     let saved = Finish::new(Kind::Frosted);
     app.config.materials.panel = Some(saved);
     let _ = app.update(Message::MaterialTarget(Target::Panel));
-    app.material_adjust = true;
     let _ = app.update(Message::MaterialValue(false, 45));
     let draft = app.material_draft;
     assert!(draft.is_some());
@@ -151,7 +150,6 @@ fn ux_native_shared_finish_sets_scope_and_busy_status_is_visible() {
     ));
     assert_eq!(app.material_target, Target::Panel);
     assert_eq!(app.material_draft, draft);
-    assert!(app.material_adjust);
     let size = Size::new(820., 600.);
     let _ = app.update(Message::Resized(size));
     let mut native = Native::new(size);
@@ -582,8 +580,12 @@ fn native_task_navigation_and_widget_switches_keep_layout_drafts() {
         // Appearance opens from Looks, which stays lit in the menu.
         click(&mut app, &mut native, "nav-home");
         click(&mut app, &mut native, "looks-appearance");
-        click(&mut app, &mut native, "appearance-looks");
-        assert_eq!(app.page, Page::DesktopProfiles);
+        assert_eq!(app.page, Page::AppearanceMenu);
+        assert_eq!(
+            app.nav_model.active_data::<Page>(),
+            Some(&Page::Home)
+        );
+        let _ = app.update(Message::Page(Page::DesktopProfiles));
         click(&mut app, &mut native, "presets-schedules");
         assert_eq!(app.page, Page::DesktopAutomation);
         assert_eq!(
@@ -875,10 +877,15 @@ fn visual_preview_selection_reorder_and_readability_have_separate_effects() {
             before,
             "Inspecting samples saves nothing"
         );
-        // Reach Advanced through the same disclosure and scrolling as a user.
+        // The switch at the end of its row on Appearance.
         app.system_animations = false;
-        reveal_click(&mut app, &mut native, "settings-advanced");
-        reveal_click(&mut app, &mut native, "contrast-assist");
+        let _ = app.update(Message::Page(Page::AppearanceMenu));
+        let row = native.bounds(app.settings_view(), "contrast-assist");
+        click_at(
+            &mut app,
+            &mut native,
+            Point::new(row.x + row.width - 34., row.center_y()),
+        );
         assert!(Config::load().appearance.contrast_assist);
         assert_eq!(Config::load().appearance.opacity, 70);
         click(&mut app, &mut native, "settings-undo");

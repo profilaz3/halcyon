@@ -404,16 +404,15 @@ impl Settings {
             None if theme.path.starts_with(dirs::home_dir().unwrap_or_default()) => {
                 "In your icons folder".to_string()
             }
-            None => "Comes with the system".to_string(),
+            None => String::new(),
         };
+        let mut words = vec![line(theme.name.clone(), BODY, FG)];
+        if !origin.is_empty() {
+            words.push(line(origin, CAPTION, MUTED));
+        }
         let face = column::with_children(vec![
             tray.into(),
-            column::with_children(vec![
-                line(theme.name.clone(), BODY, FG),
-                line(origin, CAPTION, MUTED),
-            ])
-            .spacing(2)
-            .into(),
+            column::with_children(words).spacing(2).into(),
         ])
         .spacing(10);
         let pick = button::custom(face)
@@ -433,8 +432,6 @@ impl Settings {
         // While a remove is being confirmed its two buttons get the room.
         if selected {
             footer.push(pill("In use", accent));
-        } else if !confirming {
-            footer.push(label("Choose to use", CAPTION, MUTED));
         }
         footer.push(cosmic::widget::space().width(Length::Fill).into());
         let removing = packs.removing.as_deref() == Some(theme.id.as_str());

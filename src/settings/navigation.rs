@@ -13,13 +13,11 @@ mod ux_regressions;
 pub(super) enum SearchOpen {
     StarterLook(&'static str),
     WidgetGlass,
-    WidgetThemes,
     #[default]
     None,
     City,
     Effects,
     Styles,
-    Readability,
     /// The widget material's see-through control.
     Transparency,
     Metric(crate::config::DevboxSection),
@@ -147,16 +145,11 @@ impl Settings {
                 self.home_edit.tab = super::home_edit::Tab::Looks;
                 self.point_at_look(Some(id));
             }
-            SearchOpen::WidgetThemes => {
-                self.visual.cancel_gesture();
-                self.visual.tab = super::visual::Tab::Style;
-            }
             SearchOpen::WidgetGlass if hit.anchor() == EFFECT_POWER.anchor() => {
                 self.open_sections.insert("customize-widget-glass");
             }
-            SearchOpen::Readability | SearchOpen::Transparency => {
+            SearchOpen::Transparency => {
                 self.material_target = crate::materials::Target::Widgets;
-                self.material_adjust = true;
             }
             _ => {}
         }
@@ -320,13 +313,12 @@ const WINDOW_DETAILS: &str = "Corners, outline color and shadows";
 // Every label is the name its screen shows for the row or heading a result
 // opens; other words people may use belong in the terms.
 pub(super) const WIDGET_READABILITY: SearchHit = hit(
-    Page::Appearance,
+    Page::AppearanceMenu,
     "Easier to read",
     "widget readability contrast readable bright wallpaper small text on busy wallpapers daily overview",
-    true,
+    false,
 )
-.at("contrast-assist")
-.open(SearchOpen::Readability);
+.at("contrast-assist");
 
 /// The Weather page's city, ready to type; Time of day links here.
 pub(super) const WEATHER_LOCATION: SearchHit = hit(
@@ -336,7 +328,7 @@ pub(super) const WEATHER_LOCATION: SearchHit = hit(
     false,
 )
 .open(SearchOpen::City);
-/// The folded theme colors on Colors & typography, where a style's window
+/// The folded theme colors on Colors & fonts, where a style's window
 /// background can be set by hand. Appearance's Window tone links here. It
 /// stays out of the search index: its toggle's name carries an arrow.
 pub(super) const ADVANCED_THEME_COLORS: SearchHit =
@@ -395,10 +387,11 @@ pub(super) const BEFORE_HALCYON: SearchHit = hit(
     false,
 )
 .at("changes-earlier");
-/// The editors that Appearance leads to under More.
+/// The pages Appearance leads to.
 pub(super) const APPEARANCE_PAGES: &[(Page, &str)] = &[
-    (Page::Appearance, "Glass, tint and corners"),
-    (Page::DesktopAppearance, "Accent, fonts and icons"),
+    (Page::Themes, "Ready-made styles and colors"),
+    (Page::DesktopAppearance, "Fonts, icons and window colors"),
+    (Page::Appearance, "Dock and panel too"),
 ];
 
 pub(super) const fn bar_shape(bar: PanelKind) -> SearchHit {
@@ -430,8 +423,8 @@ pub(super) const fn wallpaper_blend(bar: PanelKind) -> SearchHit {
 }
 pub(super) const WORKSPACE_IDENTITIES: SearchHit = hit(
     Page::DesktopWindows,
-    "Workspace identities",
-    "work personal gaming switch widget layout and style by workspace",
+    "Widgets for each workspace",
+    "workspace identities work personal gaming switch widget layout and style by workspace",
     false,
 )
 .at("workspace-identities");
@@ -475,14 +468,14 @@ pub(super) const WIDGET_STYLE: SearchHit = hit(
 .at("widget-style-picker");
 pub(super) const SEE_THROUGH: SearchHit = hit(
     Page::Appearance,
-    "Materials",
-    "glass and transparency see-through widgets widget finish transparent transparency see through opacity clear glass frosted materials",
+    "Backgrounds",
+    "materials glass and transparency see-through widgets widget finish transparent transparency see through opacity clear glass frosted materials",
     false,
 )
 .names_page()
 .at("material-scope")
 .open(SearchOpen::Transparency);
-/// The dock’s own see-through slider, which Materials links to.
+/// The dock’s own see-through slider, which Backgrounds links to.
 pub(super) const DOCK_SEE_THROUGH: SearchHit = hit(
     Page::DesktopDock,
     "See-through",
@@ -499,7 +492,7 @@ pub(super) const PANEL_SEE_THROUGH: SearchHit = hit(
 )
 .at("native-bar-opacity")
 .bar(crate::desktop::panels::PanelKind::Panel);
-/// Blur behind frosted windows, which Materials links to.
+/// Blur behind frosted windows, which Backgrounds links to.
 pub(super) const WINDOW_BLUR: SearchHit = hit(
     Page::DesktopWindows,
     "Frosted surfaces and blur",
@@ -520,14 +513,14 @@ pub(super) const SCREEN_SHARING: SearchHit = hit(
 .at("sharing-options");
 pub(super) const DAILY_BRIEFING: SearchHit = hit(
     Page::Briefing,
-    "Daily Briefing",
+    "Daily briefing",
     "morning today agenda weather countdown reminders",
     false,
 )
 .names_page();
 pub(super) const QUICK_LAUNCH: SearchHit = hit(
     Page::QuickLaunch,
-    "Quick Launch",
+    "Quick launch",
     "launch open apps shortcuts favorites files folder link bookmark drag reorder",
     false,
 )
@@ -578,7 +571,7 @@ pub(super) const WIDGET_FONT: SearchHit =
 pub(super) const DAY_AND_NIGHT_STYLES: SearchHit =
     hit(Page::Moments, "Showing now", "", false).at("moment-preview");
 pub(super) const SCENE_COVERS_CLOCK: SearchHit =
-    hit(Page::Clock, "Let the scene cover the clock", "", false);
+    hit(Page::Clock, "Wallpaper in front of the clock", "let the scene cover the clock behind", false);
 pub(super) const MATCH_WEATHER: SearchHit =
     hit(Page::WeatherEffects, "Match the weather", "", false);
 pub(super) const DEVICES: SearchHit = hit(
@@ -707,7 +700,7 @@ const SEARCH: &[SearchHit] = &[
         false,
     )
     .at("appearance-mode"),
-    hit(Page::Themes, "Living themes", "widget lighting displays", false)
+    hit(Page::Themes, "Live effects", "living themes widget lighting displays", false)
         .at("living-themes"),
     hit(Page::Themes, "Evening warmth", "night daytime warm widget backgrounds", false)
         .at("living-warmth"),
@@ -730,7 +723,7 @@ const SEARCH: &[SearchHit] = &[
     VISUAL_EDITOR,
     hit(Page::Themes, "Create a look…", "look studio start design your own theme make custom looks resume", false)
         .at("theme-create-look"),
-    hit(Page::Home, "Finish", "frosted clear smoked liquid glass material surface widgets", false).at("looks-finish"),
+    hit(Page::Home, "Background", "finish frosted clear smoked liquid glass material surface widgets", false).at("looks-finish"),
     hit(Page::Home, "See-through", "opacity widgets looks", false).at("looks-see-through"),
     hit(Page::Home, "Tint", "color amount widgets looks", false).at("looks-tint"),
     hit(Page::Home, "Halcyon", "starter theme look wallpaper halcyon wing feather violet midnight lilac glass crystal dark signature indigo github readme", false).at("appearance-look-halcyon-wing").open(SearchOpen::StarterLook("halcyon-wing")),
@@ -906,12 +899,35 @@ const SEARCH: &[SearchHit] = &[
     // Before the widget corners: transparency is what someone searching it wants.
     SEE_THROUGH,
     hit(
-        Page::Appearance,
-        "Widget corners",
-        "appearance widget card corners radius rounded square opacity border outline style finish",
-        true,
+        Page::AppearanceMenu,
+        "Corners",
+        "appearance widget corners card radius rounded square",
+        false,
     )
     .at("widget-corners"),
+    hit(
+        Page::AppearanceMenu,
+        "Cards",
+        "widget cards show hide borderless bare no background",
+        false,
+    )
+    .at("appearance-cards"),
+    hit(Page::AppearanceMenu, "See-through", "", false).at("looks-see-through"),
+    hit(Page::AppearanceMenu, "Tint", "", false).at("looks-tint"),
+    hit(
+        Page::AppearanceMenu,
+        "Outline",
+        "widget card border edge line",
+        false,
+    )
+    .at("appearance-outline"),
+    hit(
+        Page::AppearanceMenu,
+        "Shadow",
+        "widget card shadow glow soft hard",
+        false,
+    )
+    .at("appearance-shadow"),
     hit(
         Page::Overview,
         "Arrange on the desktop",
@@ -922,9 +938,10 @@ const SEARCH: &[SearchHit] = &[
     .open(SearchOpen::Arrange),
     hit(
         Page::Overview,
-        "Edit layout",
-        // It was Arrange with keyboard; those words still find it.
-        "arrange in this window with keyboard arrow keys list accessible layout here settings window add to stack widgets",
+        "Arrange here",
+        // It was Edit layout and Arrange with keyboard; those words still
+        // find it.
+        "edit layout arrange in this window with keyboard arrow keys list accessible layout here settings window add to stack widgets",
         false,
     )
     .at("canvas-start"),
@@ -1053,6 +1070,8 @@ const SEARCH: &[SearchHit] = &[
     hit(Page::Tiles, "Read every", "data tile refresh interval how often", false)
         .at("tiles-add"),
     hit(Page::WeatherEffects, "Rain on widget glass", "raindrops wallpaper widgets only", false),
+    // The glass all widgets share, before the choice on each widget's page.
+    WIDGET_GLASS,
     finish_hit(Page::Calendar),
     finish_hit(Page::Clock),
     finish_hit(Page::Devbox),
@@ -1110,7 +1129,7 @@ const SEARCH: &[SearchHit] = &[
     ),
     hit(
         Page::DesktopAppearance,
-        "Colors & typography",
+        "Colors & fonts",
         // No singular "font": typed, it matches this page's own name, so it
         // opens the page before rows that say Font.
         "desktop colors colours fonts and icons typeface typography interface fixed width icons icon theme",
@@ -1183,7 +1202,6 @@ const SEARCH: &[SearchHit] = &[
     .bar(crate::desktop::panels::PanelKind::Panel)
     .section(BAR_ADVANCED),
     WEATHER_EFFECTS,
-    WIDGET_GLASS,
     EFFECT_POWER,
     HOME,
     hit(
@@ -1318,11 +1336,11 @@ const SEARCH: &[SearchHit] = &[
 /// names. `search_finds_every_title_the_pages_draw` fails when a page draws
 /// a title that neither this table nor the results above hold.
 const ROWS: &[SearchHit] = &[
-    hit(Page::ActivityIsland, "Activity presets", "Essential Balanced Everything sources", false).at("island-profiles"),
+    hit(Page::ActivityIsland, "How much to show", "activity presets Essential Balanced Everything sources", false).at("island-profiles"),
     hit(Page::ActivityIsland, "Try Activity Island", "try the island playground demo preview music meeting notification file transfer", false).at("island-playground"),
     hit(Page::ActivityIsland, "Battery", "", false).at("island-row-battery"),
     hit(Page::ActivityIsland, "Bluetooth devices", "", false).at("island-row-bluetooth"),
-    hit(Page::ActivityIsland, "Brief automatic reveals", "", false).at("island-row-reveals"),
+    hit(Page::ActivityIsland, "Open for news", "brief automatic reveals", false).at("island-row-reveals"),
     hit(Page::ActivityIsland, "Camera in use", "", false).at("island-row-camera"),
     hit(Page::ActivityIsland, "Device connected", "", false).at("island-row-device_banners"),
     hit(Page::ActivityIsland, "File shelf", "", false).at("island-row-shelf"),
@@ -1351,7 +1369,7 @@ const ROWS: &[SearchHit] = &[
     hit(Page::ActivityIsland, "Show message text", "", false).at("island-row-notification_text"),
     hit(Page::ActivityIsland, "Software updates", "", false).at("island-row-updates"),
     hit(Page::ActivityIsland, "Sound output", "", false).at("island-row-sound"),
-    hit(Page::ActivityIsland, "System activities", "", false).at("island-row-system"),
+    hit(Page::ActivityIsland, "This computer", "system activities sources", false).at("island-row-system"),
     hit(Page::ActivityIsland, "Upcoming meetings", "", false).at("island-row-calendar"),
     hit(
         Page::ActivityIsland,
@@ -1370,9 +1388,8 @@ const ROWS: &[SearchHit] = &[
     hit(Page::Appearance, "Clear glass", "", false),
     hit(Page::Appearance, "Frosted", "", false),
     hit(Page::Appearance, "Liquid", "", false),
-    hit(Page::Appearance, "Other surfaces", "", false),
+    hit(Page::Appearance, "More see-through settings", "dock panel window opacity transparency", false),
     hit(Page::Appearance, "Smoked glass", "", false),
-    hit(Page::Appearance, "Widget corners, opacity and outline", "", false),
     hit(Page::Builder, "Add a part", "", false),
     hit(Page::Builder, "Clock face", "", false),
     hit(Page::Builder, "Date", "", false),
@@ -1394,7 +1411,7 @@ const ROWS: &[SearchHit] = &[
     hit(Page::Calendar, "Sync and sign-in setup", "", false),
     hit(Page::Calendar, "Tomorrow", "", false),
     hit(Page::Clock, "24-hour time", "clock format 12-hour", false).at("clock-time-format"),
-    hit(Page::Clock, "Pass clicks through clock faces", "click-through right click edit menu pointer mouse glance", false)
+    hit(Page::Clock, "Click through the clock", "pass clicks through clock faces click-through right click edit menu pointer mouse glance", false)
         .at("clock-click-through"),
     hit(Page::Clock, "Alignment", "", false),
     hit(Page::Clock, "Font", "typeface clock font", false),
@@ -1619,11 +1636,8 @@ const ROWS: &[SearchHit] = &[
     hit(Page::Projects, "Open with", "project checkout launcher editor VS Code VSCodium Zed Cursor Sublime COSMIC Text Editor Neovim Lazygit terminal custom command file manager", false).at("project-open-with"),
     hit(Page::Projects, "Add a folder", "", false),
     hit(Page::Projects, "How often it updates", "", false),
-    hit(Page::Themes, "Dock layout", "dock size position behavior", false).at("style-dock-layout"),
-    hit(Page::Themes, "Panel layout", "panel position spacing applets", false).at("style-panel-layout"),
     hit(Page::Themes, "Color", "", false),
-    hit(Page::Themes, "Surfaces", "", false),
-    hit(Page::Themes, "Apps", "", false),
+    hit(Page::Themes, "Shape", "surfaces apps corners density", false),
     hit(Page::Weather, "Dew point and how often it updates", "", false),
     hit(
         Page::Clock,
@@ -1632,8 +1646,6 @@ const ROWS: &[SearchHit] = &[
         false,
     )
     .at("clock-widget-font"),
-    hit(Page::AppearanceMenu, "Widget theme", "choose themes appearance styles", false)
-        .at("visual-widget-theme").open(SearchOpen::WidgetThemes),
     hit(Page::ActivityIsland, "Timer", "pin edge menu", false).at("island-pin-timer"),
     hit(Page::ActivityIsland, "Do not disturb", "pin edge menu quiet", false).at("island-pin-quiet"),
     hit(Page::WeatherEffects, "Weather effect", "pin edge menu", false).at("effects-pin-edge"),
@@ -1655,7 +1667,7 @@ const ROWS: &[SearchHit] = &[
     hit(Page::QuickLaunch, "Shortcuts", "apps folders targets", false).at("personal-form"),
     hit(Page::Scratchpad, "Show previews", "privacy", false).at("widget-display-options"),
     hit(Page::Storage, "Used space", "disk", false).at("widget-display-options"),
-    hit(Page::EdgeMenu, "Toggle edge menu", "global keyboard shortcut", false).at("edge-menu-strip"),
+    hit(Page::EdgeMenu, "Keyboard shortcut", "toggle edge menu global keys", false).at("edge-menu-strip"),
     hit(Page::EdgeMenu, "Appearance", "", false).at("edge-menu-appearance"),
     hit(Page::EdgeMenu, "Style", "icons only grid list", false).at("edge-menu-appearance"),
     hit(Page::EdgeMenu, "List", "menu style", false).at("edge-menu-appearance"),
@@ -1663,6 +1675,7 @@ const ROWS: &[SearchHit] = &[
     hit(Page::EdgeMenu, "Grid", "menu style columns", false).at("edge-menu-appearance"),
     hit(Page::EdgeMenu, "Icon size", "", false).at("edge-menu-appearance"),
     hit(Page::EdgeMenu, "Section titles", "headings", false).at("edge-menu-appearance"),
+    hit(Page::EdgeMenu, "Background", "panel plain like widgets match", false).at("edge-menu-appearance"),
     hit(Page::EdgeMenu, "Background opacity", "transparent", false).at("edge-menu-appearance"),
     hit(Page::EdgeMenu, "Corner roundness", "radius", false).at("edge-menu-appearance"),
     hit(Page::EdgeMenu, "Handle", "strip", false).at("edge-menu-strip"),
@@ -1726,32 +1739,16 @@ pub(super) const NOT_INDEXED: &[(&str, &str)] = &[
         "opens the Panel page, which search finds by name",
     ),
     (
-        "Add to stack",
-        "a shortcut shown only for an eligible widget. Search finds Edit layout for stack actions",
+        "Stack with",
+        "a shortcut shown only for an eligible widget. Search finds Arrange here for stack actions",
     ),
     (
         "Edit stack",
-        "only shown for a widget that already belongs to a stack. Search finds Edit layout",
+        "only shown for a widget that already belongs to a stack. Search finds Arrange here",
     ),
     (
         "Accent color",
         "the type page shortcut opens the indexed accent palette on Themes",
-    ),
-    (
-        "Choose widget style",
-        "cross-page shortcut to the indexed Widget style picker",
-    ),
-    (
-        "Dock › See-through",
-        "Materials links to DOCK_SEE_THROUGH, indexed at the slider",
-    ),
-    (
-        "Panel › See-through",
-        "Materials links to PANEL_SEE_THROUGH, indexed at the slider",
-    ),
-    (
-        "Windows › Frosted surfaces and blur",
-        "Materials links to WINDOW_BLUR, indexed in Windows",
     ),
     ("Bars and menus", "desktop directory heading"),
     (
@@ -1787,12 +1784,8 @@ pub(super) const NOT_INDEXED: &[(&str, &str)] = &[
         "a part of the day’s own value; search opens the Clock setting",
     ),
     (
-        "Widget look",
-        "a part of the day’s own value; search opens Materials",
-    ),
-    (
-        "Style default",
-        "a choice in the glass picker; “glass” finds it",
+        "From the style",
+        "a choice in the background picker; “glass” finds it",
     ),
     (
         "Layout",
@@ -1820,11 +1813,11 @@ pub(super) const NOT_INDEXED: &[(&str, &str)] = &[
     ),
     (
         "Widget style",
-        "also the Widgets page's link to the style picker, which search opens",
+        "also a link on Widgets and every widget page, and a part of the day’s own value; search opens the picker",
     ),
     (
         "Widget font",
-        "also the Widgets page's link to the row on Colors & typography, which search opens",
+        "also the Widgets page's link to the row on Colors & fonts, which search opens",
     ),
     (
         "Day and night styles",
@@ -1832,11 +1825,11 @@ pub(super) const NOT_INDEXED: &[(&str, &str)] = &[
     ),
     (
         "Widget glass",
-        "the Widgets page's link to the glass editor, which search opens",
+        "also a link on Widgets and Appearance to the glass editor, which search opens",
     ),
     (
         "Text on busy wallpapers",
-        "Daily overview links to Easier to read in Materials. Search opens that switch directly.",
+        "Daily overview links to Easier to read in Appearance. Search opens that switch directly.",
     ),
     (
         "Make your own design",
@@ -1908,6 +1901,11 @@ pub(super) const NOT_INDEXED: &[(&str, &str)] = &[
 #[cfg(test)]
 pub(super) const UNCHECKED_LABELS: &[(&str, &str)] = &[
     (
+        "Cards",
+        "on Appearance, shown once a style is applied; \
+         appearance_fits_one_screen_and_applies_each_choice_at_once reveals it",
+    ),
+    (
         "Smallest value",
         "in Data tiles' Add a tile, shown once Gauge is chosen",
     ),
@@ -1937,8 +1935,8 @@ pub(super) const UNCHECKED_LABELS: &[(&str, &str)] = &[
 const fn finish_hit(page: Page) -> SearchHit {
     hit(
         page,
-        "Widget finish",
-        "saved shared glass finish crystal refraction material",
+        "Widget glass",
+        "widget finish saved shared glass finish crystal refraction material",
         false,
     )
     .at("widget-glass-finish")
@@ -2109,7 +2107,7 @@ pub fn find(query: &str) -> Matches {
             }
         }
         // A word in a category title should not crowd out actual controls.
-        // For example, every font row now also belongs to Colors & typography.
+        // For example, every font row now also belongs to Colors & fonts.
         let category_only = !named && !entry.names_page && page.len() > 1
             && !query.iter().any(|word| terms.contains(word));
         let rank = (
@@ -2334,7 +2332,7 @@ impl Page {
     }
     pub(super) fn save_hint(self) -> &'static str {
         match self {
-            Self::Overview => "Edit layout to preview changes before applying",
+            Self::Overview => "Arrange widgets to preview changes before applying",
             Self::Themes => "Choose a style to preview it here",
             Self::DesktopWallpaper => "Choose a wallpaper to preview it here",
             Self::DesktopProfiles => "Choose a look to see what it includes",
@@ -2610,14 +2608,10 @@ mod tests {
                     assert_eq!(app.home_edit.look.as_ref().map(|look| look.id), Some(id));
                 }
                 SearchOpen::WidgetGlass => assert!(app.rain.glass_editor),
-                SearchOpen::WidgetThemes => {
-                    assert_eq!(app.visual.tab, super::super::visual::Tab::Style)
-                }
                 SearchOpen::City => assert!(app.city_editing),
                 SearchOpen::Effects => assert!(app.system_appearance.effects),
                 SearchOpen::Styles => assert!(app.open_sections.contains("appearance-all-styles")),
-                SearchOpen::Readability | SearchOpen::Transparency => {
-                    assert!(app.material_adjust);
+                SearchOpen::Transparency => {
                     assert_eq!(app.material_target, crate::materials::Target::Widgets);
                 }
                 SearchOpen::Metric(metric) => assert!(app.devbox_details.contains(&metric)),
@@ -3188,8 +3182,7 @@ pub(super) enum UndoTarget {
 pub(super) fn preview_kind(page: Page) -> Option<super::profiles::previews::PreviewKind> {
     use super::profiles::previews::PreviewKind;
     match page {
-        Page::AppearanceMenu => Some(PreviewKind::Appearance),
-        Page::Home | Page::Themes => Some(PreviewKind::Theme),
+        Page::Home | Page::AppearanceMenu | Page::Themes => Some(PreviewKind::Theme),
         Page::DesktopProfiles => Some(PreviewKind::Setup),
         Page::AdaptiveLooks => Some(PreviewKind::Adaptive),
         _ => None,
@@ -3520,7 +3513,6 @@ impl Settings {
             if let Some(title) = self.profiles.park(kind) {
                 use super::profiles::previews::PreviewKind;
                 let target = match kind {
-                    PreviewKind::Appearance => KeptTarget::Page(Page::AppearanceMenu),
                     PreviewKind::Theme => KeptTarget::Colors,
                     PreviewKind::Setup => KeptTarget::Setup(selection),
                     PreviewKind::Adaptive => KeptTarget::Adaptive,
@@ -3637,11 +3629,6 @@ impl Settings {
         // The review on screen counts too, so the list does not jump on leaving.
         if preview_kind(self.page).is_some() && self.profiles.keeps_intent(self.profiles.owner()) {
             let (title, root, target) = match self.profiles.owner() {
-                PreviewKind::Appearance => (
-                    "Appearance",
-                    Page::AppearanceMenu,
-                    KeptTarget::Page(Page::AppearanceMenu),
-                ),
                 PreviewKind::Theme => ("Theme", Page::Themes, KeptTarget::Colors),
                 PreviewKind::Setup => (
                     self.profiles.profile().map_or("Look", |p| p.name.as_str()),
@@ -3656,11 +3643,6 @@ impl Settings {
         }
         for parked in self.profiles.parked() {
             let (title, root, target) = match parked.kind {
-                PreviewKind::Appearance => (
-                    "Appearance",
-                    Page::AppearanceMenu,
-                    KeptTarget::Page(Page::AppearanceMenu),
-                ),
                 PreviewKind::Theme => ("Theme", Page::Themes, KeptTarget::Colors),
                 PreviewKind::Setup => (
                     parked.title.as_str(),
@@ -3683,7 +3665,7 @@ impl Settings {
         }
         if self.system_appearance.dirty() {
             push(
-                "Colors & typography",
+                "Colors & fonts",
                 Page::Themes,
                 false,
                 KeptTarget::Page(Page::DesktopAppearance),

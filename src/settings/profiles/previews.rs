@@ -19,16 +19,17 @@ const MAX_STEPS: usize = 32;
     serde::Deserialize,
 )]
 pub enum PreviewKind {
-    Appearance,
     Theme,
+    /// Appearance used to keep a look of its own before it applied (ADR
+    /// 0061). One left unfinished opens as a look to finish.
     #[default]
+    #[serde(alias = "Appearance")]
     Setup,
     Adaptive,
 }
 impl PreviewKind {
     pub fn title(self) -> &'static str {
         match self {
-            Self::Appearance => "Appearance",
             Self::Theme => "Theme",
             Self::Setup => "Look",
             Self::Adaptive => "Adaptive look",
@@ -192,10 +193,6 @@ impl ProfilesEditor {
                             || self.session_review
                     })
             }
-            PreviewKind::Appearance => self
-                .studio
-                .as_ref()
-                .is_some_and(|draft| draft.dirty() || draft.saved().is_some()),
             PreviewKind::Setup | PreviewKind::Adaptive => self.touched,
         }
     }

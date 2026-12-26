@@ -1193,9 +1193,9 @@ impl Settings {
             appearance.push(self.link_row_state(
                 "Text on busy wallpapers",
                 if self.config.appearance.contrast_assist {
-                    "Easier to read is on for all widgets. Change it in Materials."
+                    "Easier to read is on for every widget"
                 } else {
-                    "Open Materials to strengthen the background behind text on all widgets."
+                    "Turn on Easier to read for a stronger background behind text"
                 },
                 Message::SearchResult(crate::settings::navigation::WIDGET_READABILITY),
                 "glance-readability".into(),
@@ -1553,7 +1553,7 @@ impl Settings {
             self.search_target(
                 "clock-click-through",
                 switch(
-                    "Pass clicks through clock faces",
+                    "Click through the clock",
                     "Send clicks to the desktop. You can still edit the clock from Home.",
                     clock.click_through,
                     Message::ClockClickThrough,
@@ -1592,7 +1592,7 @@ impl Settings {
             // Once it's on, a blocked switch says why and offers the one fix.
             let block = clock.depth.then(|| self.depth_block()).flatten();
             let lighting = clock.depth && block.is_none();
-            const TITLE: &str = "Let the scene cover the clock";
+            const TITLE: &str = "Wallpaper in front of the clock";
             face_rows.push(match block {
                 // Two ways out get a row of their own under the switch.
                 Some(super::depth::Block {

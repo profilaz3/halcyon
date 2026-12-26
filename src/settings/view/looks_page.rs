@@ -14,12 +14,18 @@ use crate::settings::profiles::{Message as Edit, Selection};
 
 /// Title bar and the paddings around the page and its title.
 pub(super) const AROUND: f32 = 92.;
-const GAP: f32 = 12.;
+pub(super) const GAP: f32 = 12.;
 const TILE_GAP: f32 = 8.;
 pub(super) const TITLE: f32 = 36.;
 const TABS: f32 = 38.;
+/// A control's line: the space at its ends, its name and the gap after it.
+const SIDE: f32 = 14.;
+const NAME: f32 = 108.;
+const BESIDE: f32 = 8.;
 /// A row that only some desktops show above the picture.
 pub(super) const NOTE: f32 = 40.;
+/// The choice that leaves a setting to the widget style in use.
+pub(super) const FROM_STYLE: &str = "From the style";
 
 /// The fewest columns, so the largest tiles, that fit without scrolling.
 fn columns(count: usize, width: f32, room: f32, aspect: f32) -> usize {
@@ -39,17 +45,44 @@ fn choose(id: &'static str) -> Message {
     edit(Edit::Select(Selection::Preset(id)))
 }
 
-fn looks_slider<'a>(
+/// One setting on a card: its search anchor, its name and its control.
+pub(super) type Control<'a> = (&'static str, &'static str, Element<'a, Message>);
+
+/// The settings of a card, one line each, with their names in one column.
+pub(super) fn controls<'a>(rows: Vec<Control<'a>>, line: f32) -> Element<'a, Message> {
+    let mut body = Vec::new();
+    for (index, (id, title, control)) in rows.into_iter().enumerate() {
+        if index > 0 {
+            body.push(separator());
+        }
+        body.push(
+            container(
+                row::with_children(vec![
+                    container(label(title, BODY, FG)).width(NAME).into(),
+                    container(control).align_right(Length::Fill).into(),
+                ])
+                .spacing(BESIDE)
+                .align_y(Alignment::Center),
+            )
+            .id(cosmic::widget::Id::new(id))
+            .padding([0., SIDE])
+            .center_y(line)
+            .into(),
+        );
+    }
+    frame(column::with_children(body).into(), SURFACE, LINE, 0)
+}
+
+pub(super) fn percent<'a>(
     name: &'static str,
+    range: std::ops::RangeInclusive<u8>,
     value: u8,
     save: Message,
-    change: impl Fn(u8) -> Input + 'static,
+    change: impl Fn(u8) -> Message + 'static,
 ) -> Element<'a, Message> {
     use cosmic::Apply;
     row::with_children(vec![
-        cosmic::widget::slider(0..=100u8, value, move |value| {
-            Message::HomeEdit(change(value))
-        })
+        cosmic::widget::slider(range, value, change)
         .name(name)
         .on_release(save.clone())
         .width(Length::Fill)
@@ -107,7 +140,7 @@ impl Settings {
                 .id(cosmic::widget::Id::new("home-picture"))
                 .width(picture)
                 .into(),
-                container(self.look_controls(height))
+                container(self.look_controls(width - picture - GAP - 2., height))
                     .width(Length::Fill)
                     .into(),
             ])
@@ -152,7 +185,6 @@ impl Settings {
         }
         let store = match self.page {
             Page::Home => return Some(self.looks_title()),
-            Page::AppearanceMenu => return Some(self.appearance_title()),
             Page::Themes => return Some(self.themes_title()),
             Page::DesktopProfiles => return Some(self.profiles_title()),
             Page::DesktopAutomation | Page::Moments | Page::AdaptiveLooks => {
@@ -259,7 +291,23 @@ impl Settings {
     }
 
     /// The four settings that change every look, in the picture's height.
-    fn look_controls(&self, height: f32) -> Element<'_, Message> {
+    fn look_controls(&self, width: f32, height: f32) -> Element<'_, Message> {
+        let rows = std::iter::once(self.accent_control(width))
+            .chain(self.background_controls())
+            .collect::<Vec<_>>();
+        let line = (height / rows.len() as f32).floor() - 1.;
+        controls(rows, line)
+    }
+
+    /// The accent, for a list of controls this wide.
+    pub(super) fn accent_control(&self, width: f32) -> Control<'_> {
+        let room = width - 2. * SIDE - NAME - BESIDE;
+        ("looks-accent", "Accent color", self.accent_dots(room))
+    }
+
+    /// What is behind the widgets' text, how much shows through it and how
+    /// much of the accent it takes.
+    pub(super) fn background_controls(&self) -> [Control<'_>; 3] {
         use crate::materials::Kind;
         let finish = self.material_draft.or(self.config.materials.widgets());
         let draft = &self.appearance_draft;
@@ -271,17 +319,16 @@ impl Settings {
         } else {
             Message::SaveAppearance
         };
-        let names = std::iter::once("Style default")
+        let names = std::iter::once(FROM_STYLE)
             .chain(Kind::ALL.into_iter().map(Kind::title))
             .collect::<Vec<_>>();
         let chosen = finish
             .and_then(|finish| Kind::ALL.iter().position(|kind| *kind == finish.kind))
             .map_or(0, |index| index + 1);
-        let rows: [(&'static str, &'static str, Element<'_, Message>); 4] = [
-            ("looks-accent", "Accent color", self.accent_dots()),
+        [
             (
                 "looks-finish",
-                "Finish",
+                "Background",
                 cosmic::widget::dropdown(names, Some(chosen), |index| {
                     Message::HomeEdit(Input::Finish(
                         index
@@ -294,38 +341,18 @@ impl Settings {
             (
                 "looks-see-through",
                 "See-through",
-                looks_slider("See-through", 100 - opacity, save.clone(), |value| {
-                    Input::Opacity(100 - value)
+                percent("See-through", 0..=100, 100 - opacity, save.clone(), |value| {
+                    Message::HomeEdit(Input::Opacity(100 - value))
                 }),
             ),
             (
                 "looks-tint",
                 "Tint",
-                looks_slider("Tint", tint, save, Input::Tint),
+                percent("Tint", 0..=100, tint, save, |value| {
+                    Message::HomeEdit(Input::Tint(value))
+                }),
             ),
-        ];
-        let line = (height / rows.len() as f32).floor() - 1.;
-        let mut body = Vec::new();
-        for (index, (id, title, control)) in rows.into_iter().enumerate() {
-            if index > 0 {
-                body.push(separator());
-            }
-            body.push(
-                container(
-                    row::with_children(vec![
-                        container(label(title, BODY, FG)).width(108.).into(),
-                        container(control).align_right(Length::Fill).into(),
-                    ])
-                    .spacing(8)
-                    .align_y(Alignment::Center),
-                )
-                .id(cosmic::widget::Id::new(id))
-                .padding([0, 14])
-                .center_y(line)
-                .into(),
-            );
-        }
-        frame(column::with_children(body).into(), SURFACE, LINE, 0)
+        ]
     }
 
     fn looks_tabs(&self) -> Element<'_, Message> {
