@@ -2,7 +2,7 @@
 
 [All 14 themes](../README.md) · [Five more layouts](../presets/README.md)
 
-These captures document an earlier version of Settings. The [current first-launch chooser](../README.md#first-launch) offers **Keep my layout** and **Match cover**.
+These captures document an earlier version of Settings. The [current first-launch chooser](../README.md#first-launch) offers **Keep my layout** and **Use the full look**.
 
 [Using Settings](../../DEVELOPMENT.md#getting-started) · [Making a look](../../HANDCRAFTED-LOOKS.md) · [Earlier design review](../../DESIGN-AUDIT.md) · [Wallpaper sources](../../brand/wallpapers/studio-prompts.md)
 
@@ -30,7 +30,7 @@ The cards stack at the right edge. Short desktops use two rows if the stack woul
 
 ### Set it up on first launch
 
-From the [welcome screen](../095/welcome.png), choose **Browse themes → Halcyon → Match cover**. Adjust the bars and widgets in the next steps. Music appears once a track is loaded.
+From the [welcome screen](../098/welcome.png), choose **Choose a look → Halcyon → Use the full look**. Adjust the bars and widgets in the next steps. Music appears once a track is loaded.
 
 [0.9.0 welcome](../090/welcome.png) · [Earlier welcome](halcyon-welcome.png) · [Earlier widget selection](halcyon-setup.png)
 

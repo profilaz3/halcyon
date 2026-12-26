@@ -798,7 +798,7 @@ impl Settings {
                         "wizard-layout-keep".into(),
                     ),
                     (
-                        "Use the full look",
+                        super::profiles::FULL_LOOK,
                         matching,
                         Some(go(Step::MatchTheme(true))),
                         "wizard-layout-match".into(),

@@ -141,7 +141,7 @@ Give each wallpaper a quiet area for text, a thumbnail and a light or dark
 classification. Check the latter against the real image. Use the
 [native cover renderer](../src/settings/view/profiles/cover_capture.rs)
 to draw the arrangement. Keep sample content and pins inside the example.
-**Keep my layout** should show the user’s arrangement. **Match cover**
+**Keep my layout** should show the user’s arrangement. **Use the full look**
 should preview the proposed widgets and shapes with the user’s applets.
 Test the result with Islands both on and off.
 

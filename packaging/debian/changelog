@@ -1,3 +1,14 @@
+cosmic-ext-halcyon (0.9.8) unstable; urgency=medium
+
+  * Apply each Appearance choice at once, on one page with Undo.
+  * Open the visual editor from Themes, and keep unfinished changes as a look.
+  * Start Islands when it is chosen in setup, a look or the panel's shape.
+  * Start Islands after COSMIC was updated during the session.
+  * Say when Islands needs a new sign-in, and offer to sign out.
+  * Use plainer words and fewer repeats in Settings and setup.
+
+ -- profilaz3 <261673162+profilaz3@users.noreply.github.com>  Sat, 26 Dec 2026 20:30:00 +0100
+
 cosmic-ext-halcyon (0.9.7) unstable; urgency=medium
 
   * Redraw Settings around Looks, Widgets, Dock and panel, and Wallpaper.

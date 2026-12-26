@@ -19,6 +19,35 @@ pub(super) struct Release {
 
 pub(super) const RELEASES: &[Release] = &[
     Release {
+        version: "0.9.8",
+        notes: &[
+            Note {
+                title: "Appearance changes right away",
+                body: "Colors, corners and see-through are on one page. Undo takes a choice back.",
+                place: Some(navigation::APPEARANCE),
+                link: None,
+            },
+            Note {
+                title: "Choosing Islands starts it",
+                body: "Pick it in setup, a look or Dock and panel. Your windows stay open.",
+                place: Some(navigation::ISLANDS_PANEL),
+                link: None,
+            },
+            Note {
+                title: "Islands after a COSMIC update",
+                body: "It starts again. If you need to sign out first, Settings says so.",
+                place: None,
+                link: None,
+            },
+            Note {
+                title: "Plainer words",
+                body: "Settings and setup use everyday words. Search still finds the old names.",
+                place: None,
+                link: None,
+            },
+        ],
+    },
+    Release {
         version: "0.9.7",
         notes: &[
             Note {

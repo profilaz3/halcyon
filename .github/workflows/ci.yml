@@ -74,6 +74,9 @@ jobs:
           python3 -m unittest discover -s scripts/usage -p 'test_*.py'
       - name: Test Python helpers and packaging
         run: |
+          # The updates from the public 0.2.0 package skip themselves without it.
+          export HALCYON_RELEASED_020="$RUNNER_TEMP/cosmic-ext-halcyon-islands_0.2.0_amd64.deb"
+          python3 scripts/compatibility/fetch_released_fixture.py --out "$HALCYON_RELEASED_020"
           HALCYON_TEST_BINARY="$GITHUB_WORKSPACE/target/release/halcyon" \
             python3 -m unittest discover -s scripts -p 'test_*.py'
           python3 -m unittest discover -s packaging -p 'test_*.py'

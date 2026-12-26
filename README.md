@@ -24,7 +24,7 @@ Start with the [violet wing desktop](docs/screenshots/README.md#one-theme-two-pa
 
 *Sunwake, Treeline, B Side and Folio.* Open a theme preview to see a real COSMIC desktop.
 
-In **Looks**, choose **Match cover** for the pictured widgets, dock and panel. **Keep my layout** changes the finish while leaving everything in place. Compare with your desktop before applying, then use **Undo** if you change your mind.
+In **Looks**, choose **Use the full look** for the pictured widgets, dock and panel. **Keep my layout** changes the finish while leaving everything in place. Compare with your desktop before applying, then use **Undo** if you change your mind.
 
 Open **Themes → Compare styles** to preview all 27 widget styles with **My wallpaper**, choose a suggested pairing, or pick one picture to use across styles. Try Orbit for a watch dial and monitor gauges, Signal for an LED display, or Air for open lettering over the picture.
 

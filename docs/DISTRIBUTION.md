@@ -144,7 +144,7 @@ theme or applet, its preview tells you what’s missing. Install the component
 and choose **Check again** to refresh the preview without losing your choices.
 
 In **Looks → Desktop themes**, **Keep my layout** is the default. Choose
-**Match cover** to preview the suggested widgets and bar shapes, or pick either
+**Use the full look** to preview the suggested widgets and bar shapes, or pick either
 part separately. Applying the widgets replaces the layout on all saved displays.
 **Undo** restores it. Hidden widgets stay hidden until you choose **Show widgets**.
 Switching to the [Islands panel](#the-islands-panel) is a separate choice.
@@ -220,8 +220,9 @@ preferences and the choice of panel stay as they were.
 If activities are paused, choose **Start Halcyon** on that page. This starts
 the desktop for the current session and leaves the sign-in preference alone.
 
-For floating groups, open **Panel** or **Dock**. Select **Islands** under
-**Shape** and choose **Turn on**. **Activity island** also has the switch.
+For floating groups, open **Dock and panel** and switch on **Islands**, or
+select it under **Shape** on the **Panel** or **Dock** page. **Activity island**
+also has the switch.
 Applying setup or a look with floating groups turns it on for you. A look
 doesn't if you went back to the standard panel before, and looks that change on
 a schedule never switch the panel.

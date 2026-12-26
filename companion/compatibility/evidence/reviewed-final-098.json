@@ -1,0 +1,58 @@
+{
+  "format": "halcyon-final-package-review",
+  "version": 1,
+  "decision": "approve-release",
+  "release": "0.9.8",
+  "policy_sha256": "94c93a18f74ba826a35d6b35124b93353c10d1f7e765f4392724de08542a4c62",
+  "bindings": {
+    "packages": {
+      "main": {
+        "sha256": "ff8442275b5912c29d9b5609f6013c30243d47ff20d3f62d3e44401efae26e37",
+        "elf_sha256": "e61cae72f701c9464378d0ac48181d43888ed57715a9c0bdb52b44c7fe00349a"
+      },
+      "islands": {
+        "sha256": "ff8442275b5912c29d9b5609f6013c30243d47ff20d3f62d3e44401efae26e37",
+        "elf_sha256": "9da8f2e5b579ad303a562a86eab1336c59a87e05f975c337e906aa87b38aea72"
+      }
+    },
+    "payload_sha256": "7b16688a9489280d7a7567b1ba7999b3c227e5ac4f4b02df33af7a07ea6f6e95",
+    "catalog_sha256": "349b52bd71516025a4067a69f4a9021184ed2d4a5d1339647245810f45dd0d61",
+    "helpers": {
+      "panel_launcher.py": "bee00aee4193497e08e7c4dab5e2c5eea21c1ff57db660016de8b82d4cbae442",
+      "bundle_contract.py": "9c12ad65e86ede6f1ad68c95c3ac15702d053e46e8aaa7399cd08a506f81b05d",
+      "runtime_identity.py": "b562a12417638f39a8cd86087f296ca7f9d035daab2575946e90648c98a659b2",
+      "install_status.py": "a351c7f9049fb81b88344a8d6211d6e9236f5580bd5a8bb78f662a27f1b7d4a0",
+      "journal.py": "62b17c2765d3af1dccd1927a9e4d9f40b8c45b600b5f7831c416e7816d99608a",
+      "install.py": "db8735fef7aedc9c75ce65d0af1384f2ad9359f6220a188335c52f1b328642f4",
+      "refresh.py": "5613cfdee06a5f1acd070a8424e3a9927c5a2375376bcc9d09868be5bbd4cd6d",
+      "selector.py": "1210a9872cde8d08c8b577497c470addc8a268332085d34825a8f4b84b319fe6",
+      "panel_configuration.py": "bd0fd9b1457a5dacccfa779c8df69e0d21602e44bd64aa9d506a1f72078f3b4a",
+      "runtime_target.py": "38e3252a3aba45c18c29c88cfbdc8beebcc1073468e67c4c73d28ac84debf931",
+      "verification.py": "370f5a6975d7ab48ebbdeb357fbe0c1d427bd45958f0352891cb4f4b47f422fe",
+      "runtime_compatibility.py": "f45791714476b935e3838cdb186418631a929508b9c0e239943157302cb74077"
+    },
+    "activation_cli_sha256": "ad90bc4a6599f19ec16134593a09d2a729780b8399d2fe68362a67e0676452ba"
+  },
+  "limitations": [
+    "physical-hardware-not-qualified",
+    "cosmic-1.10-not-native-qualified",
+    "not-full-native-matrix"
+  ],
+  "observations": {
+    "installation": "passed",
+    "settings": "passed",
+    "panel": "passed",
+    "penumbra": "passed",
+    "cleanup": "passed"
+  },
+  "scope": {
+    "environment": "private-cosmic-and-isolated-package-upgrade",
+    "cosmic_family": "1.11",
+    "compositor_sha256": "90ec0c17f342d2ff1d7f4fbc435a738a8ac6b31218e33cc21e200475fb80dfd8"
+  },
+  "evidence": {
+    "file": "halcyon-0.9.8-validation-evidence.zip",
+    "sha256": "073ff6b0b3d43ca79575c8679259b4d5becc225526ca693ad15f1cd49d8f361a"
+  },
+  "review_reference": "docs/releases/0.9.8-acceptance.md"
+}
