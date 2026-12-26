@@ -3929,7 +3929,7 @@ fn theme_picker_stages_resumes_and_undoes_bars_and_widgets_together() {
     assert!(app.wizard.as_ref().unwrap().uses_cover_bars());
     click(&mut app, &mut frame, "wizard-bars-keep");
     assert!(app.wizard.as_ref().unwrap().keep_bars);
-    frame.text_bounds(app.settings_view(), "Match theme bars");
+    frame.text_bounds(app.settings_view(), "Match look bars");
     click(&mut app, &mut frame, "wizard-bars-custom");
     let setup = app.wizard.as_mut().unwrap();
     assert!(setup.uses_cover_bars() && setup.widgets.signature);
@@ -4465,7 +4465,7 @@ fn first_use_surfaces_themes_that_preserve_layout_and_names_the_bar_source() {
     click(&mut app, &mut native, "wizard-next");
     click(&mut app, &mut native, "wizard-customize-bars");
     assert!(app.wizard.as_ref().unwrap().keep_bars);
-    native.text_bounds(app.settings_view(), "Match theme colors");
+    native.text_bounds(app.settings_view(), "Match look colors");
     click(&mut app, &mut native, "wizard-bars-custom");
     native.text_bounds(
         app.settings_view(),

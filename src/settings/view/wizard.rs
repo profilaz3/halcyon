@@ -976,9 +976,9 @@ impl Settings {
         let accent = self.settings_accent();
         let config = self.wizard_preview_config(wizard);
         let custom = if wizard.offers_cover_bars() {
-            "Match theme bars"
+            "Match look bars"
         } else if starter {
-            "Match theme colors"
+            "Match look colors"
         } else if source.is_some() {
             "Use look and edit"
         } else {
@@ -1542,7 +1542,7 @@ impl Settings {
             )
         };
         let mut choices = vec![
-            summary(wizard.look_label(), look, Screen::Look),
+            summary("Look", look, Screen::Look),
             summary(
                 "Widgets",
                 if wizard.widgets.active().is_empty() {
