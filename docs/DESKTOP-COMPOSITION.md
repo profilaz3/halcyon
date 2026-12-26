@@ -32,7 +32,7 @@ These examples suggest useful patterns. They do not measure how common a layout 
 
 ## How the choice works
 
-**Keep my layout** is the default. **Match cover** selects **Widgets** and **Bar shapes** together in Looks. Choose either part independently. A widget arrangement can replace positions on all saved displays, so check the preview before applying it. Hidden widgets stay hidden.
+**Keep my layout** is the default. **Use the full look** selects **Widgets** and **Bar shapes** together in Looks. Choose either part independently. A widget arrangement can replace positions on all saved displays, so check the preview before applying it. Hidden widgets stay hidden.
 
 With **Bar shapes** selected, the included horizontal bars float. On a system with Islands available, the panel groups sit together in the center. Display-specific overrides, spacing and applet order stay intact. Unchecking **Panel** keeps the current panel. [Turning on Islands](DISTRIBUTION.md#the-islands-panel) is a separate choice. Side bars stay on their existing edges. With the Islands panel running, maximizing a window keeps the corners, margins and gaps of both bars. Fullscreen apps can still hide the bars.
 

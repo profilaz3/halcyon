@@ -144,7 +144,7 @@ theme or applet, its preview tells you what’s missing. Install the component
 and choose **Check again** to refresh the preview without losing your choices.
 
 In **Looks → Desktop themes**, **Keep my layout** is the default. Choose
-**Match cover** to preview the suggested widgets and bar shapes, or pick either
+**Use the full look** to preview the suggested widgets and bar shapes, or pick either
 part separately. Applying the widgets replaces the layout on all saved displays.
 **Undo** restores it. Hidden widgets stay hidden until you choose **Show widgets**.
 Switching to the [Islands panel](#the-islands-panel) is a separate choice.

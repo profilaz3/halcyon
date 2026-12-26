@@ -114,7 +114,7 @@ Islands sign-ins with the rebuilt application.
 
 **Welcome and privacy follow-up**
 
-- The [welcome screen](screenshots/095/welcome.png) shows only
+- The [welcome screen](screenshots/098/welcome.png) shows only
   **Welcome to Halcyon** and the three setup actions over the purple wallpaper.
   Setup and Privacy show **Help improve Halcyon** with
   **Share usage data** beneath it. The information button explains the
