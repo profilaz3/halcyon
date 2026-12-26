@@ -33,6 +33,10 @@ pub enum CompatibilityStatus {
     /// Derived from the helper's failure marker, never a wire status.
     #[serde(skip)]
     PreviousFailure,
+    /// COSMIC moved to another release while signed in, so only a new sign-in
+    /// starts Islands. Derived from the helper's reason, never a wire status.
+    #[serde(skip)]
+    ReleaseChanged,
     #[serde(rename = "Checking compatibility")]
     Checking,
     #[serde(rename = "Islands disabled")]
@@ -42,7 +46,7 @@ impl CompatibilityStatus {
     pub fn label(self) -> &'static str {
         match self {
             Self::Ready => "Ready",
-            Self::LogoutRequired => "Log out to activate",
+            Self::LogoutRequired | Self::ReleaseChanged => "Log out to activate",
             Self::Standard => "Using standard panel",
             Self::UpdateNeeded => "Compatibility update needed",
             Self::PreviousFailure => "Using standard panel",
@@ -290,6 +294,9 @@ impl Installation {
                     (Some(CompatibilityStatus::UpdateNeeded), Some("previous_failure")) => {
                         Some(CompatibilityStatus::PreviousFailure)
                     }
+                    (Some(CompatibilityStatus::LogoutRequired), Some("cosmic_release_changed")) => {
+                        Some(CompatibilityStatus::ReleaseChanged)
+                    }
                     (other, _) => other,
                 },
                 diagnostics,
@@ -486,6 +493,14 @@ mod tests {
             assert_eq!(diagnostics["status"], report["status"]);
             assert_eq!(diagnostics["reason"], "previous_failure");
 
+            report["status"] = "Log out to activate".into();
+            report["reason"] = "cosmic_release_changed".into();
+            let Installation::Installed { status, .. } = parse(&report) else {
+                panic!("the release change hides an installed panel");
+            };
+            assert_eq!(status, Some(CompatibilityStatus::ReleaseChanged));
+
+            report["status"] = "Compatibility update needed".into();
             report["reason"] = "unsupported_cosmic_family".into();
             assert_eq!(parse(&report).status_label(), "Compatibility update needed");
             report["status"] = "PreviousFailure".into();

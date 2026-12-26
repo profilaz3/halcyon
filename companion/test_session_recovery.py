@@ -63,6 +63,12 @@ class SessionRecovery(unittest.TestCase):
         regular.touch()
         self.assertEqual(self.recover({**self.env, 'WAYLAND_DISPLAY': regular.name}), {})
 
+    def test_a_compositor_that_an_update_replaced_still_names_its_session(self):
+        for gone, expected in ((self.compositor, {'XDG_SESSION_ID': 'c42'}), (self.root/'other', {})):
+            (self.process/'exe').unlink()
+            (self.process/'exe').symlink_to(f'{gone} (deleted)')
+            self.assertEqual(self.recover(), expected)
+
     def test_unrelated_executable_is_rejected(self):
         other = self.root/'other-compositor'
         other.touch()

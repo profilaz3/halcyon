@@ -220,17 +220,31 @@ fn wizard_dock_summary(bars: Bars) -> String {
 }
 
 impl Settings {
-    fn wizard_host_summary(&self) -> &'static str {
+    /// Whether applying this setup starts the Islands panel (ADR 0060).
+    pub(super) fn setup_starts_islands(&self) -> bool {
+        self.wizard.as_ref().is_some_and(Wizard::chose_islands)
+    }
+
+    /// What the floating groups still need, before applying and after it.
+    fn wizard_host_summary(&self, applied: bool) -> &'static str {
         match self.panel_host() {
             Host::Running => {
                 "The Islands panel is running. Your floating groups can appear in this session."
             }
-            Host::SignIn => "Your floating panel groups appear once Islands starts.",
-            Host::Restoring => "The standard panel returns at your next sign-in.",
-            Host::Switch => {
-                "Turn on floating panel groups in the last step."
+            Host::SignIn if !self.can_switch_panel() => {
+                "Sign out and back in once to see your floating panel groups."
             }
-            Host::Stopped => "Islands stopped earlier. Try it again on the Panel page.",
+            Host::SignIn if applied => "Islands is ready. Switch to it on this page.",
+            Host::Restoring => "The standard panel returns at your next sign-in.",
+            Host::Switch | Host::Stopped if applied => {
+                "Islands isn’t running. Start it on this page."
+            }
+            Host::SignIn | Host::Switch | Host::Stopped if self.setup_starts_islands() => {
+                "Applying starts Islands. Your windows stay open."
+            }
+            Host::SignIn | Host::Switch | Host::Stopped => {
+                "Islands isn’t running. You can start it after setup."
+            }
             Host::Checking => "Checking whether the Islands panel is ready…",
             Host::Switching => "Switching the panel…",
             Host::Failed(_) | Host::Unavailable(_) => {
@@ -513,7 +527,7 @@ impl Settings {
                                 && wizard.bars.islands
                                 && self.panel_host() != Host::Running =>
                         {
-                            self.wizard_host_summary()
+                            self.wizard_host_summary(true)
                         }
                         Screen::Done => "Undo setup restores your previous desktop.",
                         Screen::Welcome => "Make yourself at home.",
@@ -1098,7 +1112,7 @@ impl Settings {
                 ],
             ));
             if bars.islands {
-                controls.push(words(self.wizard_host_summary(), 12., SOFT));
+                controls.push(words(self.wizard_host_summary(false), 12., SOFT));
             }
         }
         super::adaptive::columns(
@@ -1388,9 +1402,17 @@ impl Settings {
         } else {
             vec![words("Your desktop stays as it was.", 14., INK)]
         };
-        parts.push(group(Some("What changed"), lines));
+        let changes = group(Some("What changed"), lines);
         if applied.is_some() && wizard.bars.islands && !wizard.undone {
-            parts.push(self.islands_activation_card());
+            // A panel that still needs a step comes before what is done.
+            let card = self.islands_activation_card();
+            parts.extend(if self.panel_host() == Host::Running {
+                [changes, card]
+            } else {
+                [card, changes]
+            });
+        } else {
+            parts.push(changes);
         }
         let plan = wizard.widget_plan(&self.config);
         let height = self
@@ -1565,12 +1587,9 @@ impl Settings {
             ));
         }
         let mut parts = vec![group(Some("Your choices"), choices)];
-        if wizard.bars.islands
-            && (wizard.bar_choices().islands || wizard.uses_cover_bars())
-            && self.panel_host() != Host::Running
-        {
+        if wizard.chose_islands() && self.panel_host() != Host::Running {
             parts.push(
-                container(words(self.wizard_host_summary(), 12., SOFT))
+                container(words(self.wizard_host_summary(false), 12., SOFT))
                     .id("wizard-review-host")
                     .into(),
             );

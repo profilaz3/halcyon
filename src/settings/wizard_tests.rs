@@ -3575,6 +3575,128 @@ fn edge_handle_is_a_previewed_first_run_choice_and_can_be_left_alone() {
 }
 
 #[test]
+fn applying_setup_starts_islands_and_undo_returns_the_earlier_panel() {
+    if child("applying_setup_starts_islands_and_undo_returns_the_earlier_panel") {
+        return;
+    }
+    use crate::desktop::islands::{CompatibilityStatus, Installation, Provenance};
+    use crate::settings::updates::{Identity, UpdateChannel, islands::Phase};
+    use wizard::{Message as Edit, Step, service::Change};
+    seed_desktop();
+    crate::desktop::islands::fixture_installed(&desktop_root());
+    let store = crate::desktop::DesktopStore::from_env().unwrap();
+    let package = |status: CompatibilityStatus| Installation::Installed {
+        provenance: Provenance::Package,
+        enabled: status != CompatibilityStatus::Disabled,
+        compatible: (status == CompatibilityStatus::Ready).then_some(true),
+        status: Some(status),
+        diagnostics: String::new(),
+    };
+    let size = Size::new(820., 552.);
+    // Nothing here runs a switch: the tasks are dropped, the phase shows
+    // what was asked for.
+    let apply = |status: CompatibilityStatus, match_bars: bool| {
+        wizard::Wizard::forget(&store);
+        let (mut app, mut native) = open(size);
+        app.updates.identity = Some(Identity {
+            channel: UpdateChannel::Apt,
+            architecture: Some("amd64".into()),
+            installed_version: Some(env!("CARGO_PKG_VERSION").into()),
+            evidence: Some("verified".into()),
+            islands_match: crate::installation::IslandsMatch::Ready,
+            ..Identity::default()
+        });
+        app.installation_busy = false;
+        app.desktop.islands.compatible = status == CompatibilityStatus::Ready;
+        app.desktop.islands.installation = package(status);
+        click(&mut app, &mut native, "wizard-start");
+        click(&mut app, &mut native, "wizard-look-halcyon-wing");
+        click(
+            &mut app,
+            &mut native,
+            if match_bars {
+                "wizard-layout-match"
+            } else {
+                "wizard-layout-keep"
+            },
+        );
+        assert_eq!(app.wizard.as_ref().unwrap().chose_islands(), match_bars);
+        DRAW_REAL_SERVICE.with(|real| real.set(true));
+        drop(app.update(Message::Wizard(Edit::ApplyAll)));
+        DRAW_REAL_SERVICE.with(|real| real.set(false));
+        let wizard = app.wizard.as_ref().unwrap();
+        assert_eq!(wizard.step, Step::Done, "{:?}", wizard.error);
+        // Undo waits until the widgets have started.
+        let Change::Pending(request) = wizard.service_change else {
+            panic!("setup did not start the widgets");
+        };
+        drop(app.update(Message::SetupServiceDone(request, Ok(()))));
+        app
+    };
+    let undo = |app: &mut Settings| {
+        DRAW_REAL_SERVICE.with(|real| real.set(true));
+        drop(app.update(Message::Wizard(Edit::UndoSetup)));
+        DRAW_REAL_SERVICE.with(|real| real.set(false));
+        assert!(app.wizard.as_ref().unwrap().undone);
+    };
+    let started = |app: &Settings| {
+        let wizard = app.wizard.as_ref().unwrap();
+        wizard.applied.as_ref().unwrap().started_islands
+    };
+
+    // Keeping the bars leaves the panel alone.
+    let mut app = apply(CompatibilityStatus::Disabled, false);
+    assert!(!started(&app));
+    assert_eq!(app.updates.islands.phase, Phase::Idle);
+    undo(&mut app);
+    drop(app);
+
+    // Choosing floating groups starts the panel that draws them.
+    let mut app = apply(CompatibilityStatus::Disabled, true);
+    assert!(started(&app));
+    assert_eq!(app.updates.islands.phase, Phase::Enabling);
+    // Undo waits for the switch in progress, then goes back.
+    undo(&mut app);
+    assert_eq!(app.updates.islands.phase, Phase::Enabling);
+    app.updates.islands.phase = Phase::Idle;
+    app.desktop.islands.compatible = true;
+    app.desktop.islands.installation = package(CompatibilityStatus::Ready);
+    drop(crate::settings::updates::islands::follow(&mut app));
+    assert_eq!(app.updates.islands.phase, Phase::Disabling);
+    drop(app);
+
+    // After a new COSMIC release only a sign-in starts it. The last page says
+    // so first, above the list of what is done, and never offers a switch.
+    let mut app = apply(CompatibilityStatus::Disabled, true);
+    app.updates.islands.phase = Phase::Idle;
+    app.desktop.islands.installation = package(CompatibilityStatus::ReleaseChanged);
+    let mut native = Native::new(size);
+    native.text_bounds(
+        app.settings_view(),
+        "Sign out and back in once to see your floating panel groups.",
+    );
+    let card = native.bounds(app.settings_view(), "islands-activation");
+    let changes = native.text_bounds(app.settings_view(), "What changed");
+    assert!(card.y + card.height <= changes.y, "{card:?} vs {changes:?}");
+    native.bounds(app.settings_view(), "sign-out-islands");
+    assert!(
+        native
+            .try_bounds(app.settings_view(), "switch-islands")
+            .is_none()
+    );
+    undo(&mut app);
+    assert_eq!(app.updates.islands.phase, Phase::Disabling);
+    drop(app);
+
+    // Islands from before setup stays when setup is undone.
+    let mut app = apply(CompatibilityStatus::Ready, true);
+    assert!(!started(&app));
+    assert_eq!(app.updates.islands.phase, Phase::Idle);
+    undo(&mut app);
+    assert_eq!(app.updates.islands.phase, Phase::Idle);
+}
+
+#[test]
 fn compact_setup_fits_the_last_dock_choice_and_explains_islands() {
     if child("compact_setup_fits_the_last_dock_choice_and_explains_islands") {
         return;

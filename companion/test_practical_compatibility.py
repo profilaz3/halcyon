@@ -136,6 +136,7 @@ class Processes(config_fixture.Configuration):
     def setUp(self):
         super().setUp()
         self.env['XDG_SESSION_ID']='halcyon-policy-fixture-'+str(os.getpid())
+        self.env['COSMIC_VERSION']='1.11.0'
         self.bin=self.root/'usr/bin';self.bin.mkdir(parents=True)
         self.actors=[];self.sessions=[];self.groups=[]
         self.addCleanup(self.cleanup_actors)
@@ -193,6 +194,32 @@ class Processes(config_fixture.Configuration):
         with self.assertRaises(ValueError):s.check()
         s2=self.observation();path=self.center();raw=path.read_bytes();path.write_bytes(b'Some([])');path.write_bytes(raw)
         with self.assertRaises(ValueError):s2.check()
+    def update(self,*names):
+        # What a package update does: a new file takes the name, the old
+        # program keeps running from the file that is gone.
+        for name in names:
+            new=self.bin/(name+'.new');shutil.copy2('/usr/bin/sleep',new);os.replace(new,self.bin/name)
+    def test_cosmic_updated_within_its_release_still_starts_islands(self):
+        self.update(*c.CORE)
+        for actor,name in zip(self.actors,c.CORE):
+            self.assertEqual(os.readlink(f'/proc/{actor.pid}/exe'),str(self.bin/name)+' (deleted)')
+        s=self.observation();self.assertTrue(s.inventory());self.assertTrue(s.inventory(self.host(1)))
+    def test_a_session_of_another_or_unknown_release_waits_for_sign_in(self):
+        self.update('cosmic-comp')
+        for version in ('1.10.9','1.12.0','2.11.0',''):
+            daemon=self.actors.pop();daemon.kill();daemon.wait(timeout=2)
+            self.actors.append(subprocess.Popen([str(self.bin/c.CORE[2]),'60'],env={**self.env,'COSMIC_VERSION':version}))
+            with self.subTest(version=version),self.assertRaisesRegex(ValueError,'^'+c.RELEASE_CHANGED+'$'):
+                self.observation().inventory()
+    def test_a_core_program_moved_aside_or_started_elsewhere_is_refused(self):
+        # Its file still exists under another name, so no update replaced it.
+        path=self.bin/'cosmic-comp';path.rename(self.bin/'elsewhere');shutil.copy2('/usr/bin/sleep',path)
+        with self.assertRaisesRegex(ValueError,'required_process_unavailable'):self.observation().inventory()
+        other=self.root/'opt';other.mkdir();shutil.copy2('/usr/bin/sleep',other/'cosmic-comp')
+        comp=self.actors.pop(0);comp.kill();comp.wait(timeout=2)
+        self.actors.insert(0,subprocess.Popen([str(other/'cosmic-comp'),'60'],env=self.env))
+        (other/'cosmic-comp').unlink()
+        with self.assertRaisesRegex(ValueError,'required_process_unavailable'):self.observation().inventory()
     def test_supported_aliases_need_not_be_multiplex(self):
         (self.bin/'cosmic-applet-audio').unlink();shutil.copy2('/usr/bin/sleep',self.bin/'cosmic-applet-audio')
         s=self.observation();self.assertEqual(s.configuration.counts,{'com.system76.CosmicAppletAudio':1});self.assertTrue(s.inventory())

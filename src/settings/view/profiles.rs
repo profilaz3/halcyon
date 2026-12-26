@@ -1816,12 +1816,18 @@ impl Settings {
     pub(super) fn islands_preview_hint(&self) -> Option<&'static str> {
         Some(match self.panel_host() {
             Host::Running => return None,
+            Host::SignIn if !self.can_switch_panel() => {
+                "Sign out and back in to see your floating groups."
+            }
+            Host::Switch | Host::Stopped | Host::SignIn if self.setup_starts_islands() => {
+                "Applying setup starts Islands, which shows these groups."
+            }
             Host::Switch if self.wizard.is_some() => {
                 "Turn on Islands after setup to see these panel groups."
             }
             Host::Switch => "Islands is off. Your groups will be saved.",
             Host::Restoring => "COSMIC starts at your next sign-in. Your Islands layout stays saved.",
-            Host::SignIn => "Your floating groups appear once Islands starts.",
+            Host::SignIn => "Islands is ready. Your groups appear once you switch to it.",
             Host::Stopped => "Islands stopped. Your groups appear once it runs again.",
             Host::Checking => "Checking whether the Islands panel is available…",
             Host::Switching => "Switching the panel…",
@@ -3039,7 +3045,7 @@ impl Settings {
         {
             match self.panel_host() {
                 Host::Running => "Islands layout · your applet groups",
-                Host::SignIn => "Islands at next sign-in",
+                Host::SignIn if !self.can_switch_panel() => "Islands at next sign-in",
                 Host::Restoring => "Standard panel at next sign-in",
                 _ => "Saved Islands layout",
             }

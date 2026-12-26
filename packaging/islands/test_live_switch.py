@@ -170,7 +170,7 @@ class LiveSwitchTests(unittest.TestCase):
         until((self.runtime / 'starting').exists)
         self.assertFalse((self.runtime / 'desktop-cards-panel.lock').exists())
         (self.local / 'cosmic-panel').unlink()
-        with mock.patch.object(cli, 'islands_running', lambda _: True):
+        with mock.patch.object(cli, 'runs', lambda launcher, name: name == 'cosmic-panel-islands'):
             self.assertIsNone(cli.switch_now(self.home, panel_launcher, enable=False))
         self.assertNotEqual(cli.session_panel(panel_launcher), panel)
 

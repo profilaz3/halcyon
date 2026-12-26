@@ -88,7 +88,9 @@ impl Settings {
             installation,
             Installation::Installed {
                 enabled: true,
-                status: Some(CompatibilityStatus::LogoutRequired),
+                status: Some(
+                    CompatibilityStatus::LogoutRequired | CompatibilityStatus::ReleaseChanged
+                ),
                 ..
             }
         ) {
@@ -120,7 +122,7 @@ impl Settings {
                 provenance: Provenance::Package,
                 enabled: true,
                 compatible: Some(true),
-                status: Some(CompatibilityStatus::Ready | CompatibilityStatus::Standard),
+                status: Some(CompatibilityStatus::Ready),
                 ..
             }
         ) {
@@ -192,11 +194,27 @@ impl Settings {
 
     /// Whether the prepared Islands panel can start in this session, as far as
     /// anyone knows before trying.
-    fn can_switch_panel(&self) -> bool {
+    pub(in crate::settings) fn can_switch_panel(&self) -> bool {
         self.panel_verified()
             && !self.installation_busy
             && self.updates.islands.waiting.is_none()
             && islands::can_switch(&self.desktop.islands.installation)
+    }
+
+    /// Why the panel can only change with the next sign-in, if that is known.
+    fn islands_waiting(&self) -> Option<&'static str> {
+        let release_changed = matches!(
+            self.desktop.islands.installation,
+            Installation::Installed {
+                enabled: true,
+                status: Some(CompatibilityStatus::ReleaseChanged),
+                ..
+            }
+        );
+        self.updates
+            .islands
+            .waiting
+            .or(release_changed.then_some(islands::RELEASE_CHANGED))
     }
 
     pub(in crate::settings) fn islands_panel_switch(&self) -> Element<'_, Message> {
@@ -375,14 +393,10 @@ impl Settings {
                     "Adds floating groups and wallpaper blending. The panel restarts; your windows stay open."
                 };
                 let mut buttons = vec![
-                    (if self.wizard.is_some() {
-                        button::suggested("Finish and turn on")
-                    } else {
-                        button::standard("Turn on")
-                    })
-                    .id("enable-islands".into())
-                    .on_press(update(Panel::Enable))
-                    .into(),
+                    button::standard("Turn on")
+                        .id("enable-islands".into())
+                        .on_press(update(Panel::Enable))
+                        .into(),
                 ];
                 if self.page == Page::Home && self.wizard.is_none() {
                     buttons.push(
@@ -434,7 +448,7 @@ impl Settings {
                 }
                 let hint = if switch {
                     "Islands is ready. The panel restarts; your windows stay open."
-                } else if let Some(reason) = self.updates.islands.waiting {
+                } else if let Some(reason) = self.islands_waiting() {
                     reason
                 } else if restoring {
                     "Islands is still running. COSMIC returns at your next sign-in."
@@ -455,7 +469,7 @@ impl Settings {
                 }
                 split(
                     label(
-                        "Islands stopped unexpectedly, so COSMIC’s panel is running. Your groups stay saved.",
+                        "Islands stopped or couldn’t start, so COSMIC’s panel is running. Your groups stay saved.",
                         12.,
                         FG,
                     ),

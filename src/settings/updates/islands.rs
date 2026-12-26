@@ -2,6 +2,7 @@
 //! when it can, and otherwise the next one (ADR 0043).
 use super::{Failure, Identity, Settings, SettingsMessage, Task, identity, packagekit};
 use crate::desktop::islands::{CompatibilityStatus, Installation, Provenance};
+use crate::settings::view::Host;
 use std::{process::Stdio, time::Duration};
 use tokio::sync::watch;
 
@@ -19,6 +20,9 @@ pub struct State {
     pub phase: Phase,
     /// Why the last change waits for a sign-in, if it does.
     pub waiting: Option<&'static str>,
+    /// Whether the last choice needs Islands or COSMIC's own panel, until the
+    /// package check has answered and nothing is switching.
+    wanted: Option<bool>,
     generation: u64,
     cancellation: Option<watch::Sender<bool>>,
 }
@@ -51,6 +55,29 @@ pub enum Message {
 }
 fn message(value: Message) -> SettingsMessage {
     SettingsMessage::Updates(super::Message::Islands(value))
+}
+/// Choosing floating groups is asking for the panel that draws them, and
+/// undoing that choice for the panel from before (ADR 0060).
+pub(in crate::settings) fn want(settings: &mut Settings, on: bool) -> Task<SettingsMessage> {
+    settings.updates.islands.wanted = Some(on);
+    follow(settings)
+}
+/// Starts the wanted panel as soon as that can be decided.
+pub(in crate::settings) fn follow(settings: &mut Settings) -> Task<SettingsMessage> {
+    let host = settings.panel_host();
+    if matches!(host, Host::Checking | Host::Switching) {
+        return Task::none();
+    }
+    // `update` refuses what this installation can't do. The row then says why.
+    let task = match settings.updates.islands.wanted.take() {
+        Some(true) if host != Host::Running => update(settings, Message::Enable),
+        Some(false) => update(settings, Message::Disable),
+        _ => return Task::none(),
+    };
+    if settings.updates.islands.phase == Phase::Enabling {
+        settings.profiles.islands_starting();
+    }
+    task
 }
 pub(super) fn update(settings: &mut Settings, value: Message) -> Task<SettingsMessage> {
     let state = &mut settings.updates.islands;
@@ -157,8 +184,8 @@ pub fn can_enable(installation: &Installation) -> bool {
             )
     )
 }
-/// Turned on, but it stopped, so the standard panel runs until someone asks
-/// for another try.
+/// Turned on, but it stopped or never started, so the standard panel runs
+/// until someone asks for another try.
 pub fn can_retry(installation: &Installation) -> bool {
     matches!(
         installation,
@@ -166,7 +193,7 @@ pub fn can_retry(installation: &Installation) -> bool {
             provenance: Provenance::Package,
             enabled: true,
             compatible: None | Some(true),
-            status: Some(CompatibilityStatus::PreviousFailure),
+            status: Some(CompatibilityStatus::PreviousFailure | CompatibilityStatus::Standard),
             ..
         }
     )
@@ -264,7 +291,11 @@ fn activation_result(
                 Installation::Installed {
                     provenance: Provenance::Package,
                     enabled: true,
-                    status: Some(CompatibilityStatus::Ready | CompatibilityStatus::LogoutRequired),
+                    status: Some(
+                        CompatibilityStatus::Ready
+                            | CompatibilityStatus::LogoutRequired
+                            | CompatibilityStatus::ReleaseChanged
+                    ),
                     ..
                 }
             );
@@ -300,14 +331,16 @@ async fn run_activation(
             .stderr(Stdio::piped())
             .spawn()
             .map_err(|_| Failure::Failed)?;
-        let stdout = tokio::spawn(bounded_output(child.stdout.take()));
-        let stderr = tokio::spawn(bounded_output(child.stderr.take()));
+        let (running, ended) = watch::channel(());
+        let stdout = tokio::spawn(bounded_output(child.stdout.take(), ended.clone()));
+        let stderr = tokio::spawn(bounded_output(child.stderr.take(), ended));
         let status = tokio::select! {
             biased;
             _ = packagekit::cancelled(&mut cancel) => Err(Failure::Cancelled),
             _ = tokio::time::sleep(limit) => Err(Failure::Timeout),
             result = child.wait() => result.map_err(|_| Failure::Failed),
         };
+        drop(running);
         match status {
             Ok(status) if status.success() => Ok(waiting(&stdout.await.unwrap_or_default())),
             Ok(_) => {
@@ -324,17 +357,29 @@ async fn run_activation(
     .await
     .map_err(|_| Failure::Activation)?
 }
-/// Reads at most 64 KiB, and gives up if a stray descendant keeps the pipe open.
-async fn bounded_output<R: tokio::io::AsyncRead + Unpin>(pipe: Option<R>) -> String {
+/// Reads at most 64 KiB while the helper runs. Once it has ended, a stray
+/// descendant that keeps the pipe open is waited for no longer than a second.
+async fn bounded_output<R: tokio::io::AsyncRead + Unpin>(
+    pipe: Option<R>,
+    mut ended: watch::Receiver<()>,
+) -> String {
     use tokio::io::AsyncReadExt;
     let Some(pipe) = pipe else {
         return String::new();
     };
     let mut bytes = Vec::new();
     let mut pipe = pipe.take(64 * 1024);
-    let _ = tokio::time::timeout(Duration::from_secs(1), pipe.read_to_end(&mut bytes)).await;
+    tokio::select! {
+        _ = pipe.read_to_end(&mut bytes) => {}
+        // Nothing is ever sent: the channel closes when the helper has ended.
+        _ = async {
+            let _ = ended.changed().await;
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        } => {}
+    }
     String::from_utf8_lossy(&bytes).into_owned()
 }
+pub const RELEASE_CHANGED: &str = "COSMIC was updated to a new release while you were signed in. Sign out and back in once to use Islands.";
 /// Why the helper left a change for the next sign-in, or `None` when the
 /// running session already took it.
 fn waiting(stdout: &str) -> Option<&'static str> {
@@ -343,6 +388,8 @@ fn waiting(stdout: &str) -> Option<&'static str> {
         "This panel started before Halcyon was updated. Sign out and back in once. After that, switching is instant."
     } else if waits("session_path") {
         "This session started before Halcyon’s panel was set up. Sign out and back in once. After that, switching is instant."
+    } else if waits("cosmic_release_changed") {
+        RELEASE_CHANGED
     } else if waits("switch_limit") {
         "You’ve switched panels many times since signing in. Sign out and back in to use this change."
     } else if waits(r#""next_login": true"#) || waits("Sign out and back in") {
@@ -442,8 +489,14 @@ mod tests {
     #[test]
     fn a_change_that_waits_for_sign_in_says_why() {
         let helper = include_str!("../../../packaging/islands/halcyon-islands");
-        for reason in ["panel_predates_switching", "session_path", "switch_limit"] {
-            assert!(helper.contains(&format!("'{reason}'")), "{reason}");
+        let session = include_str!("../../../companion/runtime_compatibility.py");
+        for (source, reason) in [
+            (helper, "panel_predates_switching"),
+            (helper, "session_path"),
+            (helper, "switch_limit"),
+            (session, "cosmic_release_changed"),
+        ] {
+            assert!(source.contains(&format!("'{reason}'")), "{reason}");
             for stdout in [
                 format!(r#"{{"state": "staged", "reason": "{reason}", "next_login": true}}"#),
                 format!(
@@ -481,7 +534,7 @@ mod tests {
             status: Some(status),
             diagnostics: String::new(),
         };
-        use CompatibilityStatus::{LogoutRequired, Ready, Standard};
+        use CompatibilityStatus::{LogoutRequired, Ready, ReleaseChanged, Standard};
         assert!(can_switch(&installation(
             Provenance::Package,
             true,
@@ -492,6 +545,7 @@ mod tests {
             installation(Provenance::Package, false, LogoutRequired),
             installation(Provenance::Package, true, Ready),
             installation(Provenance::Package, true, Standard),
+            installation(Provenance::Package, true, ReleaseChanged),
             Installation::Absent,
         ] {
             assert!(!can_switch(&other), "{other:?}");
@@ -633,6 +687,30 @@ mod tests {
                 "Islands is already being changed. Try again in a moment."
             ))
         );
+    }
+    /// Switching the panel takes the helper two or three seconds, and it answers last.
+    #[tokio::test]
+    async fn an_answer_that_takes_seconds_is_still_heard() {
+        let (_sender, cancel) = watch::channel(false);
+        let helper = |script: &str| {
+            let mut command = tokio::process::Command::new("/bin/sh");
+            command.arg("-c").arg(script);
+            run_activation(command, cancel.clone(), Duration::from_secs(20))
+        };
+        let (waits, refused, stray) = tokio::join!(
+            helper(r#"sleep 1.5; echo '{"state": "staged", "reason": "cosmic_release_changed"}'"#),
+            helper(r#"sleep 1.5; echo '{"state": "blocked", "reason": "busy"}'; exit 1"#),
+            // Something it started may keep the pipe open for good.
+            helper(r#"echo '{"state": "staged", "reason": "switch_limit"}'; sleep 15 &"#),
+        );
+        assert_eq!(waits, Ok(Some(RELEASE_CHANGED)));
+        assert_eq!(
+            refused,
+            Err(Failure::IslandsRefused(
+                "Islands is already being changed. Try again in a moment."
+            ))
+        );
+        assert!(stray.unwrap().unwrap().contains("many times"));
     }
     #[test]
     fn activation_completion_uses_observed_state_after_interruption() {

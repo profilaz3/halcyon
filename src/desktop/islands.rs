@@ -93,13 +93,19 @@ fn source_revision<'a>(package: &str, version: &'a str) -> Option<&'a str> {
     Some(captures.get(2)?.as_str())
 }
 
+/// `packaged`: this computer's Halcyon package brought the panel along.
 fn inactive_reason(
+    packaged: bool,
     bundle: &std::path::Path,
     state: &std::path::Path,
     installed_version: impl Fn(&str) -> Option<String>,
 ) -> InactiveReason {
+    // Turning Islands on copies it into the person's own folders first.
     if !bundle.join("manifest.json").is_file() || !bundle.join("cosmic-panel-islands").is_file() {
-        return InactiveReason::NotInstalled;
+        return match packaged {
+            true => InactiveReason::Disabled,
+            false => InactiveReason::NotInstalled,
+        };
     }
     let selection = read_record(&bundle.join("selection.json"));
     if selection.as_ref().and_then(|v| v["enabled"].as_bool()) == Some(false) {
@@ -152,6 +158,8 @@ fn inactive_message(store: &DesktopStore) -> String {
         return InactiveReason::NotRunning.message().into();
     };
     inactive_reason(
+        std::path::Path::new("/usr/lib/cosmic-ext-halcyon-islands/companion-manifest.json")
+            .is_file(),
         &data.join("cosmic-desktop-cards/companion"),
         &state.join("desktop-cards-panel"),
         |package| {
@@ -563,7 +571,7 @@ mod tests {
         std::fs::write(bundle.join("cosmic-panel-islands"), "fixture").unwrap();
         std::fs::write(state.join("failed"), "crashed").unwrap();
         let result = Client::connect_at(&socket, || {
-            inactive_reason(&bundle, &state, |_| {
+            inactive_reason(true, &bundle, &state, |_| {
                 panic!("failure needs no package query")
             })
             .message()
@@ -578,7 +586,7 @@ mod tests {
         );
         std::fs::remove_file(state.join("failed")).unwrap();
         assert_eq!(
-            Client::connect_at(&socket, || inactive_reason(&bundle, &state, |_| None)
+            Client::connect_at(&socket, || inactive_reason(true, &bundle, &state, |_| None)
                 .message()
                 .into())
             .err()
@@ -606,8 +614,14 @@ mod tests {
         let bundle = fixture.0.join("bundle");
         let state = fixture.0.join("state");
         assert_eq!(
-            inactive_reason(&bundle, &state, |_| None),
+            inactive_reason(false, &bundle, &state, |_| None),
             InactiveReason::NotInstalled
+        );
+        // Installed with Halcyon and never turned on: there is nothing to
+        // reinstall.
+        assert_eq!(
+            inactive_reason(true, &bundle, &state, |_| None),
+            InactiveReason::Disabled
         );
         std::fs::create_dir_all(&bundle).unwrap();
         std::fs::write(bundle.join("cosmic-panel-islands"), "fixture").unwrap();
@@ -618,14 +632,14 @@ mod tests {
         .unwrap();
         std::fs::write(bundle.join("selection.json"), r#"{"enabled":false}"#).unwrap();
         assert_eq!(
-            inactive_reason(&bundle, &state, |_| panic!(
+            inactive_reason(true, &bundle, &state, |_| panic!(
                 "disabled must not query packages"
             )),
             InactiveReason::Disabled
         );
         std::fs::write(bundle.join("selection.json"), r#"{"enabled":true}"#).unwrap();
         for changed in ["cosmic-panel", "cosmic-comp", "cosmic-session"] {
-            let status = inactive_reason(&bundle, &state, |name| {
+            let status = inactive_reason(true, &bundle, &state, |name| {
                 Some(
                     if name == changed {
                         "new"
@@ -642,7 +656,7 @@ mod tests {
             assert_eq!(status, InactiveReason::CosmicChanged);
         }
         assert_eq!(
-            inactive_reason(&bundle, &state, |name| Some(
+            inactive_reason(true, &bundle, &state, |name| Some(
                 match name {
                     "cosmic-panel" => "1.11",
                     "cosmic-comp" => "2",
@@ -655,7 +669,7 @@ mod tests {
         std::fs::create_dir_all(&state).unwrap();
         std::fs::write(state.join("failed"), "previous crash").unwrap();
         assert_eq!(
-            inactive_reason(&bundle, &state, |_| panic!("failure has priority")),
+            inactive_reason(true, &bundle, &state, |_| panic!("failure has priority")),
             InactiveReason::Failed
         );
     }
@@ -685,11 +699,11 @@ mod tests {
             )
         };
         assert_eq!(
-            inactive_reason(bundle, bundle, actual),
+            inactive_reason(true, bundle, bundle, actual),
             InactiveReason::NotRunning
         );
         assert_eq!(
-            inactive_reason(bundle, bundle, |name| {
+            inactive_reason(true, bundle, bundle, |name| {
                 if name == "cosmic-comp" {
                     Some("0.1~2~26.04~abcdef0".into())
                 } else {
@@ -775,7 +789,7 @@ mod tests {
             ("1.12", "newer", "1.12", InactiveReason::CosmicChanged),
         ] {
             assert_eq!(
-                inactive_reason(bundle, &bundle.join("state"), |name| Some(
+                inactive_reason(true, bundle, &bundle.join("state"), |name| Some(
                     match name {
                         "cosmic-panel" => panel,
                         "cosmic-comp" => compositor,
@@ -797,7 +811,7 @@ mod tests {
         for manifest in ["{}", "invalid", r#"{"packages":{"cosmic-panel":"1.11"}}"#] {
             std::fs::write(bundle.join("manifest.json"), manifest).unwrap();
             assert_eq!(
-                inactive_reason(bundle, &fixture.0.join("state"), |_| None),
+                inactive_reason(true, bundle, &fixture.0.join("state"), |_| None),
                 InactiveReason::NotRunning
             );
         }
