@@ -3581,9 +3581,10 @@ fn applying_setup_starts_islands_and_undo_returns_the_earlier_panel() {
     }
     use crate::desktop::islands::{CompatibilityStatus, Installation, Provenance};
     use crate::settings::updates::{Identity, UpdateChannel, islands::Phase};
-    use wizard::{Message as Edit, Step};
+    use wizard::{Message as Edit, Step, service::Change};
     seed_desktop();
     crate::desktop::islands::fixture_installed(&desktop_root());
+    let store = crate::desktop::DesktopStore::from_env().unwrap();
     let package = |status: CompatibilityStatus| Installation::Installed {
         provenance: Provenance::Package,
         enabled: status != CompatibilityStatus::Disabled,
@@ -3595,6 +3596,7 @@ fn applying_setup_starts_islands_and_undo_returns_the_earlier_panel() {
     // Nothing here runs a switch: the tasks are dropped, the phase shows
     // what was asked for.
     let apply = |status: CompatibilityStatus, match_bars: bool| {
+        wizard::Wizard::forget(&store);
         let (mut app, mut native) = open(size);
         app.updates.identity = Some(Identity {
             channel: UpdateChannel::Apt,
@@ -3607,17 +3609,7 @@ fn applying_setup_starts_islands_and_undo_returns_the_earlier_panel() {
         app.installation_busy = false;
         app.desktop.islands.compatible = status == CompatibilityStatus::Ready;
         app.desktop.islands.installation = package(status);
-        if step(&app) == Step::Done {
-            click(&mut app, &mut native, "wizard-back");
-        }
-        while step(&app) != Step::Look {
-            let id = if step(&app) == Step::Welcome {
-                "wizard-start"
-            } else {
-                "wizard-back"
-            };
-            click(&mut app, &mut native, id);
-        }
+        click(&mut app, &mut native, "wizard-start");
         click(&mut app, &mut native, "wizard-look-halcyon-wing");
         click(
             &mut app,
@@ -3634,6 +3626,11 @@ fn applying_setup_starts_islands_and_undo_returns_the_earlier_panel() {
         DRAW_REAL_SERVICE.with(|real| real.set(false));
         let wizard = app.wizard.as_ref().unwrap();
         assert_eq!(wizard.step, Step::Done, "{:?}", wizard.error);
+        // Undo waits until the widgets have started.
+        let Change::Pending(request) = wizard.service_change else {
+            panic!("setup did not start the widgets");
+        };
+        drop(app.update(Message::SetupServiceDone(request, Ok(()))));
         app
     };
     let undo = |app: &mut Settings| {
@@ -3687,6 +3684,8 @@ fn applying_setup_starts_islands_and_undo_returns_the_earlier_panel() {
             .try_bounds(app.settings_view(), "switch-islands")
             .is_none()
     );
+    undo(&mut app);
+    assert_eq!(app.updates.islands.phase, Phase::Disabling);
     drop(app);
 
     // Islands from before setup stays when setup is undone.

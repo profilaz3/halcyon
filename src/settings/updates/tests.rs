@@ -1682,8 +1682,8 @@ fn setup_finishes_with_verified_islands_activation() {
     for message in ui_click(&app, &mut native, "enable-islands") {
         drop(app.update(message));
     }
-    assert!(app.wizard.is_none());
-    assert_eq!(app.page, Page::Home);
+    // The last page stays and shows the switch, with Undo setup beside it.
+    assert_eq!(app.wizard.as_ref().unwrap().step, Step::Done);
     assert!(app.updates.islands.busy());
     native.text_bounds(app.settings_view(), "Switching to the Islands panel…");
 }
