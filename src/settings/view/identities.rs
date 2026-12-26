@@ -168,11 +168,11 @@ impl Settings {
         let prefs = &self.config.workspace_identities;
         let current = self.workspace_frame.current(&self.config, &self.displays);
         let mut rows = vec![field(
-            Some("Workspace identities".into()),
+            Some("Widgets for each workspace".into()),
             Some(prefs.enabled),
             detail_state(
-                "Workspace identities",
-                "Give each workspace its own widget layout and style.",
+                "Widgets for each workspace",
+                "Each workspace keeps its own widgets, layout and style.",
             ),
             toggler(prefs.enabled)
                 .on_toggle(|on| Message::Identity(Edit::Enabled(on)))
@@ -392,7 +392,7 @@ mod tests {
             assert!(ui.duplicate_ids(stage(&app)).is_empty());
             let nodes = ui.a11y(stage(&app));
             for (kind, name) in [
-                (AccessibleRole::Switch, "Workspace identities"),
+                (AccessibleRole::Switch, "Widgets for each workspace"),
                 (AccessibleRole::ComboBox, "Workspace number for Work"),
                 (AccessibleRole::ComboBox, "Widget style for Work"),
                 (AccessibleRole::Switch, "Show widgets on this workspace"),

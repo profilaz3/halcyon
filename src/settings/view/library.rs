@@ -199,7 +199,7 @@ impl Settings {
 
     pub(super) fn widgets_title(&self) -> Element<'_, Message> {
         let mut actions = vec![
-            title_action("Edit layout", "canvas-start")
+            title_action("Arrange here", "canvas-start")
                 .name("Arrange in this window")
                 .on_press(Message::Canvas(crate::settings::canvas::Message::Start))
                 .into(),
@@ -427,7 +427,7 @@ impl Settings {
                 "widgets-choose-style",
             ),
             link(
-                "Materials",
+                "Backgrounds",
                 self.config
                     .materials
                     .widgets()
@@ -480,7 +480,7 @@ impl Settings {
                 .width(width)
                 .height(height)
                 .into(),
-            self.sample_note("home-sample-note", Some("uses your layout")),
+            self.sample_note("home-sample-note", None),
             container(pane_rows(rows)).id("desktop-widgets").into(),
         ])
         .spacing(6)

@@ -82,7 +82,7 @@ impl Settings {
             ("Close setup", "wizard-close", Step::KeepForLater)
         } else {
             (
-                if resumed { "Continue" } else { "Browse themes" },
+                if resumed { "Continue" } else { "Choose a look" },
                 "wizard-start",
                 Step::Start,
             )

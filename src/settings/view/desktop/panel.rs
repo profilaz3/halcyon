@@ -137,7 +137,6 @@ impl Settings {
         let mut parts = vec![
             heading("Screen edge", None),
             row::with_children(edges).spacing(6).into(),
-            label(restarts(draft.kind()), 12., MUTED),
         ];
         if let Setting::Unsupported(raw) = anchor {
             parts.push(kept(&raw));

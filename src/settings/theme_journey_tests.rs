@@ -730,11 +730,6 @@ fn material_native_chooser_adjust_reset_and_undo() {
             motion.y >= viewport.y && motion.y + motion.height <= viewport.y + viewport.height,
             "Liquid widget motion fits above the footer: {motion:?}"
         );
-        let readability = super::tests::native_reveal(&app, &mut native, "material-readability");
-        assert!(
-            readability.y + readability.height <= viewport.y + viewport.height,
-            "Adjust fits above the footer: {readability:?}"
-        );
         let b = super::tests::native_reveal(&app, &mut native, "material-transparency");
         let p = cosmic::iced::Point::new(b.x + b.width * 0.4, b.center_y());
         let (messages, _) = native.event(
@@ -804,14 +799,18 @@ fn material_native_chooser_adjust_reset_and_undo() {
             &cosmic::Theme::dark(),
             &format!("materials-adjust-{}", size.width),
         );
-        click(&mut native, &mut app, "material-reset");
+        click(&mut native, &mut app, "material-none");
         assert_eq!(Config::load().materials.shared, None);
         let _ = app.update(Message::UndoPreferences);
         assert!(Config::load().materials.shared.unwrap().opacity.is_some());
         // Real scope tabs, real chooser; a new shared choice keeps the Dock override.
-        super::tests::native_reveal(&app, &mut native, "material-scope");
-        let bounds = native.text_bounds(app.settings_view(), "Dock only");
-        let p = bounds.center();
+        let scope = super::tests::native_reveal(&app, &mut native, "material-scope");
+        let p = native
+            .text_all(app.settings_view(), "Dock")
+            .into_iter()
+            .find(|text| scope.contains(text.center()))
+            .expect("the dock can be set separately")
+            .center();
         let _ = native.event(
             app.settings_view(),
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
@@ -835,7 +834,7 @@ fn material_native_chooser_adjust_reset_and_undo() {
         assert!(native.try_bounds(app.settings_view(), "material-widget-preview").is_none());
         super::tests::native_reveal(&app, &mut native, "material-bars-preview");
         native.capture(app.settings_view(), &cosmic::Theme::dark(), &format!("materials-dock-{}", size.width));
-        click(&mut native, &mut app, "material-reset");
+        click(&mut native, &mut app, "material-none");
         assert!(Config::load().materials.dock.is_none());
         // A style may increase opacity for legibility. Keep the requested
         // amount, but explain why it looks less transparent on this card.
@@ -848,7 +847,7 @@ fn material_native_chooser_adjust_reset_and_undo() {
         assert!(visible < 90);
         native.text_bounds(
             app.settings_view(),
-            &format!("90% · {visible}% for text contrast"),
+            &format!("90% · {visible}% to keep text clear"),
         );
     }
 }

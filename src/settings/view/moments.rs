@@ -2,7 +2,7 @@ use super::*;
 use crate::moments::Phase;
 use crate::settings::moments::Message as Edit;
 static FAMILIES: std::sync::LazyLock<Vec<&'static str>> = std::sync::LazyLock::new(|| {
-    std::iter::once("Same as Appearance")
+    std::iter::once("No change")
         .chain(crate::desktop_theme::Family::ALL.map(|family| family.title()))
         .collect()
 });
@@ -104,7 +104,7 @@ impl Settings {
                       current: serde_json::Value,
                       choices: &[(&'static str, serde_json::Value)]| {
             let mut items = vec![(
-                "Same as Appearance".into(),
+                "No change".into(),
                 current.is_null(),
                 Some(edit(Edit::Style(phase, key, serde_json::Value::Null))),
             )];
@@ -191,7 +191,7 @@ impl Settings {
                 None,
                 vec![
                     group_row(
-                        "Widget look",
+                        "Widget style",
                         "",
                         cosmic::widget::dropdown(&FAMILIES[..], Some(family_index), move |i| {
                             edit(Edit::Family(

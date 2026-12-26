@@ -11,7 +11,7 @@
 
 <!-- Stable product overview. See .github/README-MAINTENANCE.md. -->
 
-Start with the [violet wing desktop](docs/screenshots/README.md#one-theme-two-panels) from the banner. On first launch, choose **Browse themes** and select **Halcyon**. Choose **Use full theme** or keep your layout, then [pick widgets](docs/ONBOARDING-WIDGETS.md) and review the desktop.
+Start with the [violet wing desktop](docs/screenshots/README.md#one-theme-two-panels) from the banner. On first launch, open the looks and select **Halcyon**. Use the full look or keep your layout, then [pick widgets](docs/ONBOARDING-WIDGETS.md) and review the desktop.
 
 ## 1. Desktop appearance
 
@@ -26,7 +26,7 @@ Start with the [violet wing desktop](docs/screenshots/README.md#one-theme-two-pa
 
 In **Looks**, choose **Match cover** for the pictured widgets, dock and panel. **Keep my layout** changes the finish while leaving everything in place. Compare with your desktop before applying, then use **Undo** if you change your mind.
 
-Open **Looks → Appearance → Edit theme → Compare styles** to preview all 27 widget styles with **My wallpaper**, choose a suggested pairing, or pick one picture to use across styles. Try Orbit for a watch dial and monitor gauges, Signal for an LED display, or Air for open lettering over the picture.
+Open **Themes → Compare styles** to preview all 27 widget styles with **My wallpaper**, choose a suggested pairing, or pick one picture to use across styles. Try Orbit for a watch dial and monitor gauges, Signal for an LED display, or Air for open lettering over the picture.
 
 Choose **Wallpaper** under **Accent** to follow picture changes. **Tint** adjusts how much color shows through on widgets. If you have customized your cards, **Keep mine** retains their background, opacity, corners and outline. **Style defaults** uses the design's own settings. Apply once to save these choices together. **Undo** restores the previous look.
 
@@ -38,8 +38,8 @@ Resize a widget and the contents adapt. Music picks up the colors of the album c
 
 [![Illustration of Music, Weather and Focus on violet glass](docs/presentation/078-readme/widgets.webp)](docs/screenshots/078/README.md#desktop-widgets)
 
-- **Daily Briefing** brings together the weather, upcoming appointments and your countdown.
-- **Quick Launch** opens your favorite apps, files, folders and links. Drag a shortcut to move it.
+- **Daily briefing** brings together the weather, upcoming appointments and your countdown.
+- **Quick launch** opens your favorite apps, files, folders and links. Drag a shortcut to move it.
 - **Scratchpad** holds text, links and pictures temporarily. Select an entry to copy it.
 - **Projects** opens a checkout in an editor. Enable **Resume work** for a button that opens the editor and a terminal together.
 - **Markets** tracks stocks or currency pairs with charts and price alerts.
@@ -121,7 +121,7 @@ sudo dnf install ./cosmic-ext-halcyon-*.x86_64.rpm
 
 </details>
 
-Open **Halcyon** from the application launcher. Choose **Browse themes** to preview a desktop. A fresh installation sets up signed updates through COSMIC Store, APT or DNF. Halcyon respects disabled or modified update sources.
+Open **Halcyon** from the application launcher. Setup starts with a choice of looks to preview. A fresh installation sets up signed updates through COSMIC Store, APT or DNF. Halcyon respects disabled or modified update sources.
 
 [Installation and updates](docs/DISTRIBUTION.md) · [Fedora packages](docs/FEDORA-PACKAGING.md)
 

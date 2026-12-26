@@ -169,7 +169,7 @@ pub(super) fn completion(message: &Message) -> Option<Message> {
 pub(super) fn label(message: &Message) -> String {
     match message {
         Message::ActivityProfile(_) => "Activity Island sources",
-        Message::Identity(_) => "Workspace identities",
+        Message::Identity(_) => "Widgets for each workspace",
         Message::HomeEdit(super::home_edit::Input::Release(_)) => "Move widget",
         Message::Rain(_) => "Wallpaper effect",
         Message::EdgeMenu(_) => "Edge menu",
@@ -219,7 +219,7 @@ pub(super) fn label(message: &Message) -> String {
             system_appearance::Message::Glass(_) => "Glass opacity",
             _ => "Appearance",
         },
-        Message::MaterialChoose(_) | Message::MaterialSave => "Glass material",
+        Message::MaterialChoose(_) | Message::MaterialSave => "Background",
         Message::MaterialMotion(_) => "Liquid widget motion",
         Message::LivingTheme(effect, _) => effect.label(),
         // Only when turning it off also brings back the clock and weather;

@@ -102,18 +102,7 @@ fn ia06_glass_lists_every_surface_and_opens_its_control() {
         let mut native = crate::native_test::Native::new(size);
         send_settings(&mut app, Message::Page(Page::Appearance));
         native_reveal(&app, &mut native, "material-open-windows");
-        for text in [
-            "Other surfaces",
-            "Dock › See-through",
-            "Panel › See-through",
-            "Windows › Frosted surfaces and blur",
-        ] {
-            assert_eq!(
-                native.text_all(app.settings_view(), text).len(),
-                1,
-                "{text}"
-            );
-        }
+        native.text_bounds(app.settings_view(), "More see-through settings");
         assert!(native.duplicate_ids(app.settings_view()).is_empty());
         structure_captures(&app, &mut native, &format!("ia06-glass-{width}"));
 

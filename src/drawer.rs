@@ -190,8 +190,8 @@ impl Widget {
             Self::Clipboard => "Clipboard",
             Self::Countdown => "Countdown",
             Self::Habits => "Habits",
-            Self::Briefing => "Daily Briefing",
-            Self::QuickLaunch => "Quick Launch",
+            Self::Briefing => "Daily briefing",
+            Self::QuickLaunch => "Quick launch",
             Self::Scratchpad => "Scratchpad",
         }
     }

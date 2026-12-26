@@ -44,30 +44,14 @@ pub(super) fn line<'a>(value: impl Into<String>, size: f32, color: Color) -> Ele
 }
 
 /// Label left, control right; the control wraps under at compact widths.
-/// Said under controls whose change makes COSMIC rebuild the bar, which
-/// restarts every item on it. Only the bar being changed is rebuilt.
-pub(super) fn restarts(kind: PanelKind) -> &'static str {
+/// Said once on a bar's page. COSMIC rebuilds a bar for its edge, display,
+/// size, background, spacing and items, which restarts every item on it.
+/// Only the bar being changed is rebuilt.
+fn restarts(kind: PanelKind) -> &'static str {
     match kind {
-        PanelKind::Dock => "This restarts the dock",
-        PanelKind::Panel => "This restarts the panel",
+        PanelKind::Dock => "Most changes here restart the dock for a moment",
+        PanelKind::Panel => "Most changes here restart the panel for a moment",
     }
-}
-
-/// A [`field`] whose change restarts its bar, and says so.
-fn restarting<'a>(
-    kind: PanelKind,
-    title: &'static str,
-    control: Element<'a, Message>,
-) -> Element<'a, Message> {
-    super::field(
-        Some(title.to_owned()),
-        None,
-        detail_state(title, restarts(kind)),
-        row::with_children(vec![control])
-            .align_y(Alignment::Center)
-            .wrap()
-            .into(),
-    )
 }
 
 fn field<'a>(title: &'static str, control: Element<'a, Message>) -> Element<'a, Message> {
@@ -411,6 +395,7 @@ impl Settings {
             },
             false,
         ));
+        rows.push(label(restarts(draft.kind()), CAPTION, MUTED));
         // Keep setup beside the choice that needs it. A missing optional
         // host is normal when a standard shape is selected.
         if draft.islands().known().is_some_and(|s| s.enabled)
@@ -423,8 +408,7 @@ impl Settings {
         }
         // Don't push the switch down when another monitor connects.
         if self.desktop.outputs.len() > 1 || draft.output().known() != Some(&Output::All) {
-            rows.push(restarting(
-                draft.kind(),
+            rows.push(field(
                 "Show on display",
                 choice(&draft.output(), outputs, Edit::Output, accent),
             ));
@@ -483,8 +467,7 @@ impl Settings {
             .into(),
         ];
         let mut style: Vec<Element<'_, Message>> = Vec::new();
-        style.push(restarting(
-            draft.kind(),
+        style.push(field(
             "Size",
             choice(&draft.size(), sizes, Edit::Size, accent),
         ));
@@ -540,20 +523,14 @@ impl Settings {
         style.push(self.search_target(
             "dock-background",
             split(
-                if following {
-                    detail_state("Background", restarts(draft.kind()))
-                } else {
-                    column::with_children(vec![
-                        detail_state(
-                            "Background",
-                            "Choosing a style leaves the dock and panel as they are",
-                        ),
-                        label(restarts(draft.kind()), CAPTION, MUTED),
-                    ])
-                    .spacing(3)
-                    .width(Length::Fill)
-                    .into()
-                },
+                detail_state(
+                    "Background",
+                    if following {
+                        ""
+                    } else {
+                        "Stays as it is when you choose a style"
+                    },
+                ),
                 row::with_children(control)
                     .spacing(8)
                     .align_y(Alignment::Center)
@@ -657,12 +634,6 @@ impl Settings {
         ));
         items.push(separator());
         items.push(label("Spacing", 13., FG));
-        // Padding is drawn inside the bar; only the gap between items rebuilds it.
-        items.push(label(
-            format!("Between items: {}", restarts(draft.kind()).to_lowercase()),
-            CAPTION,
-            MUTED,
-        ));
         let number = |setting: Setting<u32>,
                       title: &'static str,
                       max: u32,

@@ -122,8 +122,8 @@ impl Settings {
         }
         let alerts = controls;
         let mut controls = options("Devices and system").push(toggle(
-            "System activities",
-            "Changes on this computer, chosen below.",
+            "This computer",
+            "Battery, sound, network and devices, chosen below.",
             "system",
             p.system,
             false,
@@ -131,9 +131,9 @@ impl Settings {
         let expanded = self.open_sections.contains("island-system-sources");
         controls = controls.push(slot(
             button::text(if expanded {
-                "Hide system sources"
+                "Show fewer"
             } else {
-                "Choose system sources…"
+                "Choose which…"
             })
             .id("island-system-disclosure".into())
             .on_press(Message::ToggleSection("island-system-sources"))
@@ -142,7 +142,7 @@ impl Settings {
         if expanded {
             if !p.system {
                 controls = controls.push(label(
-                    "These sources appear when System activities is on.",
+                    "These appear when This computer is on.",
                     13.,
                     MUTED,
                 ));
@@ -215,7 +215,7 @@ impl Settings {
             false,
         ));
         controls = controls.push(toggle(
-            "Brief automatic reveals",
+            "Open for news",
             "Opens by itself for a few seconds when something new happens.",
             "reveals",
             p.reveals,
@@ -227,7 +227,7 @@ impl Settings {
                 split(
                     detail("Island style", "Follow the panel’s theme, or always dark."),
                     container(cosmic::widget::dropdown(
-                        &["Follow the theme", "Dark"],
+                        &["Same as the panel", "Dark"],
                         Some(p.style.index()),
                         Message::ActivityStyle,
                     ))
@@ -380,7 +380,7 @@ impl Settings {
                 if editor.items_held() {
                     items::held(draft.kind())
                 } else {
-                    items::restarts(draft.kind())
+                    items::PAUSE
                 },
                 CAPTION,
                 MUTED,
@@ -1047,17 +1047,8 @@ mod items {
         }
     }
 
-    /// Under the heading: what an item edit does to the bar.
-    pub(super) fn restarts(kind: crate::desktop::panels::PanelKind) -> &'static str {
-        match kind {
-            crate::desktop::panels::PanelKind::Dock => {
-                "Changes apply after a short pause. This restarts the dock."
-            }
-            crate::desktop::panels::PanelKind::Panel => {
-                "Changes apply after a short pause. This restarts the panel."
-            }
-        }
-    }
+    /// Under the heading: when an item edit reaches the bar.
+    pub(super) const PAUSE: &str = "Changes apply after a short pause";
     /// The same while edits wait for that pause.
     pub(super) fn held(kind: crate::desktop::panels::PanelKind) -> &'static str {
         match kind {

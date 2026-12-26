@@ -104,7 +104,7 @@ impl Settings {
             format!("Daily overview · {}", self.inherited_finish(host))
         };
         let finish = group_row_state(
-            "Widget finish",
+            "Widget glass",
             finish_name,
             button::text("Choose…")
                 .id(cosmic::widget::Id::new("choose-widget-finish"))
@@ -264,7 +264,7 @@ impl Settings {
                     })
                     .placeholder("Choose widget…");
                     rows.push(split(
-                        detail("Add to stack", "Choose another widget, then review the shared position before applying."),
+                        detail("Stack with", "Put this widget and another one in the same place, and flip between them."),
                         container(picker).id(format!("{key}-stack")).into(),
                     ));
                 } else if self

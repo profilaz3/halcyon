@@ -90,8 +90,8 @@ impl Settings {
             );
         }
         split(
-            note("Wallpaper blending uses the Islands panel."),
-            button::text("Open panel setup")
+            note("Needs Islands"),
+            button::text("Set up Islands")
                 .on_press(Message::SearchResult(
                     crate::settings::navigation::ISLANDS_PANEL,
                 ))

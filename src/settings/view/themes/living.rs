@@ -88,7 +88,7 @@ impl Settings {
             )
         };
         let controls = group(
-            Some("Living themes"),
+            Some("Live effects"),
             vec![
                 row(
                     Effect::Warmth,

@@ -24,16 +24,15 @@ widget keeps its own choice to move or hide while its display is away.
 
 ## Preview and edit
 
-* **Appearance** keeps the desktop in view while you change the theme,
-  wallpaper, surface, accent or type. Select **Color → Match wallpaper**
-  to follow the picture. Select a widget in the preview to adjust its
-  lens separately. Check the scope below the picture. **Hold to compare**
-  shows the original. Review the selected parts before applying them.
-  Use **Save as…** to keep a reusable Look. **More** links to the detailed
-  desktop controls.
+* **Appearance** sets the accent, background, corners and outline of all
+  widgets beside a picture of your desktop. Each change applies right away
+  and **Undo** takes it back.
+* **Themes → Visual editor** is for a look of your own. Select a widget in
+  the picture to adjust its glass separately. **Hold to compare** shows the
+  original. Nothing changes until you review and apply it.
 * **Countdown** previews the event as you type. An invalid date keeps
   the last valid preview. Correct the highlighted field or cancel the edit.
-* **Quick Launch** lets you drag shortcuts inside the preview. The outline
+* **Quick launch** lets you drag shortcuts inside the preview. The outline
   follows the selected tile. **Shortcut 3 of 8**, for example, means the
   move and remove buttons act on the third tile. Selecting a tile here
   never launches the shortcut.
@@ -55,13 +54,13 @@ widget keeps its own choice to move or hide while its display is away.
 | Clipboard | Enable **Remember new copies** separately. | Select an item to copy it again. Previews are optional. **Pause** stops collection. **Clear** forgets all entries. Pause before copying secrets. See [Clipboard privacy](PRIVACY.md#personal-widgets). |
 | Countdown | Give the event a name and date. Add a local time if the hour matters. | An all-day event shows **Today** on its date. A timed event counts down to the chosen minute. Use the pencil to edit it. |
 | Habits | Add up to eight daily goals. Click a row to mark it done, then click again to undo. | An unfinished day breaks a streak only after local midnight. A rename keeps the streak. |
-| Daily Briefing | Choose **Weather**, **Calendar** or **Countdown** to set up a source. | Today's forecast, upcoming appointments and your active countdown share one card. You can use it with just one source. |
-| Quick Launch | Pick **Add app**, **Folder…** or **Link or path**. | Give each shortcut a short label. Click a tile on the desktop to open it. The grid holds up to 16 shortcuts. |
+| Daily briefing | Choose **Weather**, **Calendar** or **Countdown** to set up a source. | Today's forecast, upcoming appointments and your active countdown share one card. You can use it with just one source. |
+| Quick launch | Pick **Add app**, **Folder…** or **Link or path**. | Give each shortcut a short label. Click a tile on the desktop to open it. The grid holds up to 16 shortcuts. |
 | Scratchpad | Write a note or drop a link, text or a picture onto the card. **Paste** takes the current clipboard item. | Click an entry to copy it. The last ten entries stay in memory until you clear them, turn off Scratchpad or quit Halcyon. |
 
 ## Work directly on the desktop
 
-Drag a **Quick Launch** shortcut onto another visible slot to move it.
+Drag a **Quick launch** shortcut onto another visible slot to move it.
 Press Escape or drop outside the grid to cancel. For keyboard control,
 right-click the title, select **Use widget controls**, then Tab to a
 shortcut and press Alt with an arrow key. In **Arrange**, make the widget
@@ -105,9 +104,9 @@ parts. New data sources and executable code are outside the format.
 
 ## Share a space
 
-From a widget's settings, use **Add to stack**, choose another widget,
+From a widget's settings, use **Stack with**, choose another widget,
 then review their shared position and apply or cancel the layout. Use
-**Pin to edge menu** to make a widget reachable from the edge of the screen.
+**Edge menu → Pin** to make a widget reachable from the edge of the screen.
 
 In **Arrange**, drag a widget onto the middle of another one on the same
 display. Wait for **Release to stack**, release, then choose **Done**.
@@ -123,10 +122,10 @@ ends, the saved page returns. Hiding Clipboard, including by changing
 stack pages, erases its history.
 
 To keep different arrangements for work and play, search Settings for
-**Workspace identities**. Assign Work, Personal and Gaming to COSMIC
+**Widgets for each workspace**. Assign Work, Personal and Gaming to COSMIC
 workspace numbers. Turn off **Show widgets** on any one of them for a
 clear desktop. Assignments follow workspace numbers, including after a
-reorder. Turning identities off restores the default layout.
+reorder. Turning this off restores the default layout.
 
 ## Match widgets to your wallpaper
 
@@ -134,8 +133,8 @@ Open **Looks → Appearance → Themes** and try **Aurora**. In **Color**, selec
 **Match wallpaper** to follow the colors of each new picture. Choose a
 swatch for a fixed accent.
 
-To compare several styles side by side, open **Looks → Appearance → More →
-Quick themes and system colors → Compare styles**. Choose **My wallpaper**.
+To compare several styles side by side, open **Looks → Appearance →
+Themes → Compare styles**. Choose **My wallpaper**.
 Set **Accent** to **Wallpaper** and drag **Tint** to change how much
 color reaches the widgets without changing their opacity.
 
@@ -155,14 +154,14 @@ overrides still take priority.
 both together. **Undo** restores the previous choices. Press Escape to
 leave a comparison without applying it.
 
-Search for **Living themes** to try **Evening warmth** or **Pointer
+Search for **Live effects** to try **Evening warmth** or **Pointer
 highlight**. Warmth follows an active Day or Night choice, otherwise
 19:00 to 07:00 local time. Contrast and motion preferences take priority.
 
 ## Edit the desktop in the picture
 
-In **Appearance**, select a widget in the desktop picture to open
-**Lens**. Try **Smoked Glass** or **Frosted Silk**.
+In **Themes → Visual editor**, select a widget in the desktop picture to
+open **Lens**. Try **Smoked Glass** or **Frosted Silk**.
 Each finish samples the part of the wallpaper under that widget. Move it
 from sky to shadow in Arrange to see the difference. **Use shared** removes
 the individual finish. Older Liquid Glass designs open as Smoked Glass

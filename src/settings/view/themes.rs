@@ -162,8 +162,8 @@ impl Settings {
             row::with_children(vec![
                 sample.into(),
                 detail_state(
-                    "Choose widget style",
-                    format!("{name} · Shared across widgets"),
+                    "Widget style",
+                    format!("{name} · the same for every widget"),
                 ),
                 icon::from_name("go-next-symbolic").size(16).icon().into(),
             ])
@@ -277,32 +277,12 @@ impl Settings {
             }
         }
 
-        let mut bars = vec![
-            self.subpage_row(
-                "Dock layout",
-                "Size, position and behavior",
-                Page::DesktopDock,
-                "style-dock-layout",
-            ),
-            self.subpage_row(
-                "Panel layout",
-                "Position, spacing and applets",
-                Page::DesktopPanel,
-                "style-panel-layout",
-            ),
-        ];
-        if wide {
-            bars = vec![row::with_children(bars).spacing(32).into()];
-        }
         if let Some(row) = self.style_bars_row() {
-            bars.insert(0, row);
+            rows.push(group(Some("Dock and panel"), vec![row]));
         }
-        rows.push(group(Some("Dock and panel"), bars));
         rows.push(self.appearance_color(&look));
         rows.push(self.living_themes());
-        rows.push(self.appearance_surfaces());
-        rows.push(self.appearance_windows());
-        rows.push(self.appearance_looks());
+        rows.push(self.appearance_shape());
         rows.push(self.library_section());
         if let Some(p) = editor.profile().filter(|p| !p.appearance_only) {
             rows.push(banner(
@@ -348,75 +328,6 @@ impl Settings {
         let columns = (((content + 10.) / 178.).floor() as usize).clamp(2, 6);
         let tile = ((content - 10. * (columns - 1) as f32) / columns as f32).floor();
         (columns, tile)
-    }
-
-    /// Whole-desktop alternatives to the shared style.
-    fn appearance_looks(&self) -> Element<'_, Message> {
-        let (columns, tile) = self.tile_grid();
-        let presets = self.profiles.presets();
-        let tiles: Vec<Element<'_, Message>> =
-            ["halcyon", "rain", "carbon", "paper", "snow", "fog"]
-                .into_iter()
-                .filter_map(|id| presets.iter().find(|preset| preset.id == id))
-                .take(columns)
-                .map(|preset| self.look_tile(preset, tile))
-                .collect();
-        column::with_children(vec![
-            split(
-                section_title(
-                    "Looks",
-                    "A whole new desktop at once: wallpaper, style, widgets, dock and panel",
-                ),
-                button::text("See all looks")
-                    .id(cosmic::widget::Id::new("appearance-looks"))
-                    .on_press(Message::Page(Page::DesktopProfiles))
-                    .into(),
-            ),
-            row::with_children(tiles)
-                .spacing(10)
-                .wrap()
-                .vertical_spacing(10)
-                .into(),
-        ])
-        .spacing(10)
-        .into()
-    }
-
-    /// A look as a small picture and its name; choosing it opens it in
-    /// Looks, where it is reviewed before it applies.
-    pub(super) fn look_action(&self, id: &'static str) -> Message {
-        Message::TryPreset(id)
-    }
-
-    fn look_tile<'a>(
-        &'a self,
-        preset: &'a crate::desktop::profiles::Preset,
-        width: f32,
-    ) -> Element<'a, Message> {
-        let height = ((width - 16.) * 9. / 16.).round();
-        let mut parts = vec![
-            self.gallery_tile(preset.id, width - 16., height, move || {
-                self.preset_thumbnail(preset, height)
-            }),
-            line(preset.profile.name.clone(), 14., FG),
-        ];
-        if self.profiles.picture_missing(preset.id) {
-            parts.push(line(super::profiles::PICTURE_MISSING, 12., MUTED));
-        }
-        container(
-            button::custom(column::with_children(parts).spacing(6))
-                .name(format!("Preview {}", preset.profile.name))
-                .class(tile_style(self.home_edit.look.as_ref().is_some_and(|look| look.id == preset.id), self.settings_accent()))
-                .padding(8)
-                .width(Length::Fill)
-                .on_press(self.look_action(preset.id)),
-        )
-        .id(cosmic::widget::Id::new(format!(
-            "appearance-look-{}",
-            preset.id
-        )))
-        .width(width)
-        .into()
     }
 
     /// The ready-made themes: a style in its own colors. Choosing one
@@ -477,7 +388,7 @@ impl Settings {
                 split(
                     section_title(
                         "Widget style",
-                        "Styles change widget shapes, fonts and finishes. Your layout stays in place.",
+                        "A style sets the shape, font and background of your widgets. They stay where they are.",
                     ),
                     button::text(if all {
                         "Show fewer".to_string()
@@ -700,7 +611,7 @@ impl Settings {
         let (low, high) = family.tone_range(dark);
         let tone = self.shown_tone(family).clamp(low, high);
         let value = match tone {
-            0 => "Style default".to_string(),
+            0 => "From the style".to_string(),
             1 => "1 step lighter".into(),
             -1 => "1 step darker".into(),
             t if t > 0 => format!("{t} steps lighter"),
@@ -763,21 +674,9 @@ impl Settings {
         Some(column::with_children(items).spacing(6).into())
     }
 
-    /// The shared material and corners; details open on a subpage.
-    fn appearance_surfaces(&self) -> Element<'_, Message> {
-        use crate::materials::Target;
+    /// Shape settings that every surface shares.
+    fn appearance_shape(&self) -> Element<'_, Message> {
         let accent = self.settings_accent();
-        let shared = self.config.materials.effective(Target::Shared);
-        let finish = self
-            .material_draft
-            .filter(|_| self.material_target == Target::Shared)
-            .or(shared);
-        let mut rows = vec![self.link_row_state(
-            "Materials",
-            self.finish_summary(finish),
-            Message::Page(Page::Appearance),
-            "appearance-surfaces".into(),
-        )];
         // One choice for every surface. Each surface's own corners wait in
         // its advanced settings; when they differ, Mixed says so.
         let shown = self.corner_step;
@@ -788,33 +687,14 @@ impl Settings {
         if shown.is_none() {
             steps.push(("Mixed".into(), true, None));
         }
-        rows.push(self.search_target(
+        let mut rows = vec![self.search_target(
             "appearance-corners",
             group_row(
                 "Corners",
                 "Windows, widgets, the dock and the panel. Windows can’t be pill-shaped, so Pill makes them very round",
                 choice_row(segmented(steps, accent)),
             ),
-        ));
-        // A day or night widget style overrides the style above, so while
-        // one shows, say so. Time of day, which also switches whole looks,
-        // opens from here, by the name it has everywhere.
-        rows.push(self.link_row_state(
-            "Time of day",
-            match self.config.moments.active {
-                Some(phase) => format!("Showing the {} style", phase.title().to_lowercase()),
-                None => "Day and night styles for widgets, or whole looks".into(),
-            },
-            Message::Page(Page::Moments),
-            "appearance-moments".into(),
-        ));
-        group(Some("Surfaces"), rows)
-    }
-
-    /// Density in apps. Colors & typography have their own sidebar entry.
-    fn appearance_windows(&self) -> Element<'_, Message> {
-        let accent = self.settings_accent();
-        let mut rows = Vec::new();
+        )];
         if let Some(draft) = self.system_appearance.draft() {
             rows.push(self.search_target(
                 "appearance-density",
@@ -834,7 +714,17 @@ impl Settings {
                 ),
             ));
         }
-        group(Some("Apps"), rows)
+        // A day or night widget style overrides the style above, so while
+        // one shows, say so and open the page that sets it.
+        if let Some(phase) = self.config.moments.active {
+            rows.push(self.link_row_state(
+                "Time of day",
+                format!("Showing the {} style", phase.title().to_lowercase()),
+                Message::Page(Page::Moments),
+                "appearance-moments".into(),
+            ));
+        }
+        group(Some("Shape"), rows)
     }
 
     /// A row that opens a detail page.

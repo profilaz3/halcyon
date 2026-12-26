@@ -18,7 +18,7 @@ The settings scroll at the left. The title and Undo sit beside Back.
 
 The picture has the same size for every widget, so the switch never moves. A
 card is drawn as large as on the desktop and scaled to fit. Notes, Focus timer,
-Music and Quick Launch can be used in the picture, so they keep their real text
+Music and Quick launch can be used in the picture, so they keep their real text
 size and get less room instead. Clock has a wider picture of the whole screen,
 where the clock is dragged and resized.
 

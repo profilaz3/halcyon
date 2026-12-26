@@ -235,7 +235,7 @@ impl Settings {
         } else if desktop_command_path().is_none() {
             state.action("arrange-here", "Arrange", Message::EditWidgetLayout(host))
         } else {
-            let action = if group.is_some() { "Locate stack" } else { "Locate" };
+            let action = if group.is_some() { "Find stack" } else { "Find it" };
             state.action("locate", action, Message::LocateWidget(widget))
         }
     }

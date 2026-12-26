@@ -248,13 +248,9 @@ impl Settings {
             column::with_children(cards).spacing(6).into()
         };
         let header = split(
-            label("Activity presets", 16., FG),
+            label("How much to show", 16., FG),
             label(
-                if current.is_none() {
-                    "Custom sources"
-                } else {
-                    "Saves immediately"
-                },
+                if current.is_none() { "Your own choice" } else { "" },
                 12.,
                 MUTED,
             ),
@@ -264,11 +260,6 @@ impl Settings {
             column::with_children(vec![
                 header,
                 tiles,
-                label(
-                    "Phone access, privacy settings and app rules stay the same.",
-                    12.,
-                    MUTED,
-                ),
             ])
             .spacing(7)
             .into(),

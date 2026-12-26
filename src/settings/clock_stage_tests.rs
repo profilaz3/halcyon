@@ -460,7 +460,7 @@ fn own_wallpaper_clock_page_walks_every_scene_state() {
         reason(&app).as_deref(),
         Some("Download the scene model to use this on your own pictures")
     );
-    assert!(has(&app, "Let the scene cover the clock"));
+    assert!(has(&app, "Wallpaper in front of the clock"));
     assert!(has(
         &app,
         "Downloads a 99 MB model from Hugging Face once. Your pictures are analyzed only on this computer, and nothing is uploaded."

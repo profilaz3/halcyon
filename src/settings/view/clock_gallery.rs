@@ -194,8 +194,8 @@ impl Settings {
                 .width(Length::Fill)
                 .into(),
             self.link_row_state(
-                "Same as widgets",
-                format!("Uses the widget font: {widget_font}"),
+                "Widget font",
+                widget_font,
                 Message::SearchResult(crate::settings::navigation::WIDGET_FONT),
                 "clock-widget-font".into(),
             ),

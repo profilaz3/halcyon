@@ -1,13 +1,13 @@
-# Choose a theme and widgets
+# Choose a look and widgets
 
-On first launch, choose **Browse themes**. To keep your current desktop and
+On first launch, choose **Choose a look**. To keep your current desktop and
 go straight to the widget library, choose **Keep my desktop**. You can reopen
 guided setup from **Widgets**.
 
 ## The three steps
 
-1. **Choose a theme.** Pick **My desktop** or a theme. **Keep my layout**
-   keeps the arrangement you already have. **Use full theme** starts with
+1. **Choose a look.** Pick **My desktop** or a look. **Keep my layout**
+   keeps the arrangement you already have. **Use the full look** starts with
    the pictured widgets, dock and panel. Other setups below the gallery
    include their own starting widgets.
 2. **Your widgets.** Select a tile to add or remove a widget. The checkmark
@@ -37,7 +37,7 @@ stay as you chose them. Edit any set by selecting more tiles.
   return to your previous selection. Adding or removing a widget while the
   switch is on creates an editable copy. The remaining pictured widgets
   keep their places when there is room.
-- **Combine into a Daily overview** groups the selected parts of Clock,
+- **Show these as one card** joins the selected parts of Clock,
   Weather and Calendar. A weather city is optional and can be added in Review.
 - **Order** shows numbered widgets. Drag a row, use its arrows or press
   Alt+Up or Alt+Down. **Reset order** affects only the previewed display.

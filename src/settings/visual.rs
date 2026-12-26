@@ -16,17 +16,15 @@ pub enum Tab {
     Colors,
     Type,
     Glass,
-    More,
 }
 impl Tab {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 6] = [
         Self::Style,
         Self::Wallpaper,
         Self::Surface,
         Self::Colors,
         Self::Type,
         Self::Glass,
-        Self::More,
     ];
     pub fn label(self) -> &'static str {
         match self {
@@ -36,7 +34,6 @@ impl Tab {
             Self::Colors => "Color",
             Self::Type => "Type",
             Self::Glass => "Lens",
-            Self::More => "More",
         }
     }
 }
@@ -292,17 +289,7 @@ impl Change {
 }
 
 impl Settings {
-    pub(super) fn painting(&self) -> bool {
-        self.page == Page::AppearanceMenu || self.visual.open
-    }
-
     fn paint_draft(&mut self, edit: Edit) -> Task<Message> {
-        if self.page == Page::AppearanceMenu && self.profiles.studio.is_none() {
-            // Create the sparse draft only on the first edit. Never capture
-            // the user's other desktop domains as a side effect of browsing.
-            self.profiles
-                .update(profiles::Message::Studio(Edit::Start(Start::Appearance)));
-        }
         self.update_profiles(profiles::Message::Studio(edit))
     }
 
@@ -328,10 +315,9 @@ impl Settings {
             }
             return task;
         }
-        if self.page != Page::AppearanceMenu
-            && (self.page != Page::DesktopProfiles
-                || !self.visual.open
-                || self.profiles.studio.is_none())
+        if self.page != Page::DesktopProfiles
+            || !self.visual.open
+            || self.profiles.studio.is_none()
         {
             return Task::none();
         }

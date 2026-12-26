@@ -823,7 +823,7 @@ fn every_screen_fits_and_cancel_puts_the_desktop_back() {
         let actions = native.a11y(app.settings_view());
         for label in [
             "Start Halcyon at sign-in",
-            "Show edge menu handle",
+            "Edge menu",
             "Help improve Halcyon",
         ] {
             assert!(
@@ -952,7 +952,7 @@ fn finishing_keeps_the_look_and_skip_leaves_the_desktop_alone() {
         [
             "Welcome to",
             "Halcyon",
-            "Browse themes",
+            "Choose a look",
             "Keep my desktop",
             "Set up later",
         ],
@@ -961,7 +961,7 @@ fn finishing_keeps_the_look_and_skip_leaves_the_desktop_alone() {
     check_setup_actions(
         &app,
         &mut native,
-        &["Browse themes", "Keep my desktop", "Set up later"],
+        &["Choose a look", "Keep my desktop", "Set up later"],
     );
     click(&mut app, &mut native, "wizard-leave");
     assert!(app.wizard.is_none());
@@ -2796,7 +2796,7 @@ fn on03_look_names_style_and_accent(size: Size) {
     let (mut app, mut native) = open(size);
     click(&mut app, &mut native, "wizard-start");
     assert_eq!(step(&app), wizard::Step::Look);
-    native.text_bounds(app.settings_view(), "Choose a theme");
+    native.text_bounds(app.settings_view(), "Choose a look");
     native.text_bounds(
         app.settings_view(),
         "Choose colors and a wallpaper. You'll pick your widgets next.",
@@ -3081,10 +3081,10 @@ fn on04_done_points_to_changes(size: Size) {
     let _ = app.update(Message::Wizard(wizard::Message::Show(wizard::Step::Ready)));
     click(&mut app, &mut native, "wizard-apply");
     assert_eq!(step(&app), wizard::Step::Done);
-    native.text_bounds(app.settings_view(), "Changed your mind later?");
+    native.text_bounds(app.settings_view(), "Changed your mind?");
     native.text_bounds(
         app.settings_view(),
-        "Use Changes to undo setup or restore your desktop from before Halcyon.",
+        "You can undo setup at any time, in Settings under Changes.",
     );
     // Done has Finish where the other steps have Next.
     native.scroll(app.settings_view(), "wizard-body", 0.);
@@ -5090,7 +5090,7 @@ fn keep_desktop_opens_widgets_without_applying_any_setup_choices() {
     check_setup_actions(
         &app,
         &mut native,
-        &["Keep my desktop", "Browse themes", "Set up later"],
+        &["Keep my desktop", "Choose a look", "Set up later"],
     );
     click(&mut app, &mut native, "wizard-keep-desktop");
     assert!(app.wizard.is_none() && app.config.onboarded && !open_setup_at_launch());

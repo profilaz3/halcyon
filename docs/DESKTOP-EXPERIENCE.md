@@ -18,11 +18,11 @@ The [follow-up design audit](DESIGN-AUDIT.md) covers first launch, displays, Set
 Start with a visible Clock. If it is missing, use the action beside it in **Widgets**.
 
 1. **Edit in place.** Right-click the time and choose **Edit widget…**. Pick **Polished**, then **Undo**. Under **Content**, toggle **Date** and choose **Undo content**.
-2. **Check who shares a finish.** Open **Appearance → Materials**. Check which widgets follow the shared finish. Open Weather’s own glass controls to see the difference in scope.
+2. **Check who shares a finish.** Open **Appearance → Backgrounds**. Check which widgets follow the shared background. Open Weather’s own glass controls to see the difference in scope.
 3. **Try a theme.** On **Home**, drag Clock and undo the move. Select **Racing Orange**, use **Hold to compare**, then cancel. Neither preview should change your saved theme.
 4. **Try the island.** In **Activity island**, pause the sample song or join the sample meeting. Both are local. Choosing a different preset saves it immediately. Use **Undo** to restore your sources.
-5. **Find a widget.** In **Widgets**, click Clock and choose **Locate**. The clock should appear briefly over Settings, then return to its original layer. If Weather needs a city, click it, choose **Set up** and start typing.
-6. **Check motion and colors.** On a widget, open **Edit widget… → Size & move**, try a size and undo it in Arrange. With reduced motion the size should change immediately. In **Colors & typography**, open **Accent color** to follow the wallpaper or keep one of its colors.
+5. **Find a widget.** In **Widgets**, click Clock and choose **Find it**. The clock should appear briefly over Settings, then return to its original layer. If Weather needs a city, click it, choose **Set up** and start typing.
+6. **Check motion and colors.** On a widget, open **Edit widget… → Size & move**, try a size and undo it in Arrange. With reduced motion the size should change immediately. In **Colors & fonts**, open **Accent color** to follow the wallpaper or keep one of its colors.
 
 The captures use Halcyon’s own renderer with sample data. The COSMIC captures use an isolated desktop and temporary preferences. The app windows, widgets and controls in those images are running instances.
 
@@ -173,7 +173,7 @@ With Clock and unconfigured Weather visible and Materials idle, the widgets proc
 - [ ] On a physical two-display setup, open the editor near a screen edge. Check focus and dismissal, unplug the assigned display, recover the widget and reconnect the display.
 - [ ] With a screen reader, verify that keyboard focus announces each widget’s name, setting state and recovery action.
 - [ ] On a hardware GPU, interrupt a theme change and resize a widget. Check frame pacing, reduced motion and that idle rendering stops.
-- [ ] When this ships, update the released instructions in README section 7 to point to **Appearance → Materials** and **Edit widget…** on any widget.
+- [ ] When this ships, update the released instructions in README section 7 to point to **Appearance → Backgrounds** and **Edit widget…** on any widget.
 
 ### Reproduce the main checks
 

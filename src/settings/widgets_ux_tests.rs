@@ -101,14 +101,9 @@ fn wid07_the_widgets_page_links_to_how_widgets_look() {
     assert!(!app.page_scroll.contains_key(Page::Themes.key()));
     native.bounds(app.settings_view(), "preset-theme-soft");
     capture(&app, &mut native, "shared-widget-style");
-    for (id, page) in [("style-dock-layout", Page::DesktopDock), ("style-panel-layout", Page::DesktopPanel)] {
-        click(&mut app, &mut native, id);
-        assert_eq!(app.page, page);
-        super::tests::send_settings(&mut app, Message::Page(Page::Themes));
-    }
     super::tests::send_settings(&mut app, Message::Page(Page::Overview));
     for (id, title, value) in [
-        ("widgets-look-glass", "Materials", "Match style"),
+        ("widgets-look-glass", "Backgrounds", "Match style"),
         ("widgets-look-font", "Widget font", "Match style"),
         ("widgets-look-styles", "Time of day", "Off"),
     ] {
@@ -123,20 +118,21 @@ fn wid07_the_widgets_page_links_to_how_widgets_look() {
         assert!(value.width > 0.);
     }
     capture(&app, &mut native, "wid07-widgets-look");
-    // The font opens Colors & typography at the widget font.
+    // The font opens Colors & fonts at the widget font.
     click(&mut app, &mut native, "widgets-look-font");
     assert_eq!(app.page, Page::DesktopAppearance);
     assert_eq!(
         app.search_selected.map(|hit| hit.anchor()),
         Some("widget-font")
     );
-    // Glass opens Appearance with widgets picked.
+    // Backgrounds opens with widgets picked.
     super::tests::send_settings(&mut app, Message::Page(Page::Overview));
     click(&mut app, &mut native, "widgets-look-glass");
     assert_eq!(app.page, Page::Appearance);
     assert_eq!(app.material_target, crate::materials::Target::Widgets);
-    // A single Materials row leads to glass without a second competing destination.
-    click(&mut app, &mut native, "material-glass-editor");
+    // Glass has one way in, on Appearance.
+    super::tests::send_settings(&mut app, Message::Page(Page::AppearanceMenu));
+    click(&mut app, &mut native, "appearance-glass");
     assert_eq!(app.page, Page::WeatherEffects);
     assert!(app.rain.glass_editor);
     // The styles open Time of day ready for widget styles.
@@ -154,7 +150,14 @@ fn wid07_the_widgets_page_links_to_how_widgets_look() {
     app.config.widget_font = Some("Inter".into());
     super::tests::send_settings(&mut app, Message::Page(Page::Clock));
     super::tests::native_reveal(&app, &mut native, "clock-widget-font");
-    native.text_bounds(app.settings_view(), "Uses the widget font: Inter");
+    let row = native.bounds(app.settings_view(), "clock-widget-font");
+    assert!(
+        native
+            .text_all(app.settings_view(), "Inter")
+            .iter()
+            .any(|font| row.contains(font.center())),
+        "the row names the font"
+    );
     click(&mut app, &mut native, "clock-widget-font");
     assert_eq!(app.page, Page::DesktopAppearance);
     assert_eq!(

@@ -453,8 +453,8 @@ impl Settings {
             2,
         ));
         rows.push(group_row(
-            "Panel",
-            "Match your widgets' colors, material and border, or keep a plain panel",
+            "Background",
+            "Plain, or the same colors and border as your widgets",
             choice(vec![
                 (
                     "Plain".into(),
@@ -462,7 +462,7 @@ impl Settings {
                     Edit::Frame(Frame::Plain),
                 ),
                 (
-                    "Widget style".into(),
+                    "Like widgets".into(),
                     menu.frame == Frame::Widget,
                     Edit::Frame(Frame::Widget),
                 ),
@@ -487,7 +487,7 @@ impl Settings {
                 |on| edit(Edit::Enabled(on)),
             ),
             group_row_state(
-                "Toggle edge menu",
+                "Keyboard shortcut",
                 "Open or close the menu from any app",
                 self.action_shortcut(ShortcutAction::EdgeMenu),
             ),
@@ -658,7 +658,7 @@ impl Settings {
             segmented(
                 [
                     ("Never", Close::Never),
-                    ("After actions", Close::Actions),
+                    ("Except switches", Close::Actions),
                     ("Always", Close::Always),
                 ]
                 .into_iter()
@@ -1064,20 +1064,23 @@ impl Settings {
                 .on_press(Message::Page(Page::EdgeMenu))
                 .into()
         } else {
-            button::standard("Pin to edge menu")
+            button::standard("Pin")
                 .id(id.into())
                 .name(format!("Pin {title} to edge menu"))
                 .on_press_maybe((!self.native_busy).then(|| edit(Edit::Add(item))))
                 .into()
         };
-        let copy = match (pinned, self.config.edge_menu.enabled) {
-            (true, true) => "Pinned to edge menu",
-            (true, false) => "Pinned · Edge menu off",
-            (false, false) => "Edge menu off",
-            (false, true) => "Edge menu",
-        };
-        let state = keys.map_or_else(|| copy.to_string(), |keys| format!("{copy} · {keys}"));
-        split(detail_state(title, state), action)
+        let mut state = title;
+        if pinned {
+            state.push_str(" is pinned");
+        }
+        if !self.config.edge_menu.enabled {
+            state.push_str(" · menu off");
+        }
+        if let Some(keys) = keys {
+            state = format!("{state} · {keys}");
+        }
+        split(detail_state("Edge menu", state), action)
     }
 
     fn edge_picker(&self) -> Element<'_, Message> {

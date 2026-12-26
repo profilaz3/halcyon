@@ -455,7 +455,7 @@ The preview tells you which will happen. You decide whether to post the issue.
 ### Personal widgets
 
 The ten [V1 widgets](WIDGETS.md) are off by default. Gallery previews use
-sample data. Editors can show the draft Countdown, Quick Launch shortcuts
+sample data. Editors can show the draft Countdown, Quick launch shortcuts
 and Habits. The app leaves their names and individual Settings visits out
 of usage reports. A shared look can carry visibility, placement, size and
 stack membership. It cannot carry permission to collect copies, repository
@@ -484,9 +484,9 @@ choices, widget contents or workspace assignments.
   file sizes on request. It skips symlinks and other mounts. **Countdown**
   keeps the event in local settings. **Habits** keeps names there and
   stores daily checkmarks separately in an owner-only file.
-- **Daily Briefing** reuses weather, calendar and countdown sources. It
+- **Daily briefing** reuses weather, calendar and countdown sources. It
   follows your calendar privacy setting.
-- **Quick Launch** keeps app identifiers, paths and links in your local
+- **Quick launch** keeps app identifiers, paths and links in your local
   settings. Opening a link hands it to the default browser.
 - **Scratchpad** reads only what you type, drop or choose to paste. It
   holds up to ten entries in memory. Disabling the widget or exiting
@@ -523,7 +523,7 @@ service.
 
 ## Scene model
 
-“Let the scene cover the clock” on your own pictures needs a scene model. It
+“Wallpaper in front of the clock” on your own pictures needs a scene model. It
 downloads only when you choose Download: one 99 MB file from Hugging Face, fetched
 once over HTTPS, checked against a pinned fingerprint and kept in
 `~/.local/share/halcyon/models`. Hugging Face receives a normal download request

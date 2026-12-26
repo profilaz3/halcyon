@@ -48,7 +48,7 @@ fn desktop_finish_opens_in_settings_without_changing_other_widgets() {
         crate::native_test::Native::new(size)
     };
     let status = native_reveal(&app, &mut native, "choose-widget-finish");
-    let name = native.text_bounds(app.settings_view(), "Smoked · This widget only");
+    let name = native.text_bounds(app.settings_view(), "Smoked · this widget only");
     assert!(name.y < status.y + status.height + 10.);
     native_click(&mut app, &mut native, "choose-widget-finish");
     drive_wallpaper(&mut app);
@@ -532,7 +532,7 @@ fn daily_sections_edit_the_glass_of_the_visible_card_and_restore_standalone_choi
                 .set_individual(widget, Some(Glass::default().preset(GlassMode::Frosted)));
             app.samples.update(&app.config);
             let expected = if grouped { Widget::Glance } else { widget };
-            native.text_bounds(app.settings_view(), "Widget finish");
+            native.text_bounds(app.settings_view(), "Widget glass");
             if grouped {
                 native.text_bounds(app.settings_view(), "Daily overview · Prism");
                 app.config
@@ -544,10 +544,10 @@ fn daily_sections_edit_the_glass_of_the_visible_card_and_restore_standalone_choi
                 app.config.rain.glass = Some(Glass::default().preset(GlassMode::Crystal));
                 native.text_bounds(
                     app.settings_view(),
-                    "Daily overview · Follows shared glass · Crystal",
+                    "Daily overview · Crystal · all widgets",
                 );
             } else {
-                native.text_bounds(app.settings_view(), "Frosted · This widget only");
+                native.text_bounds(app.settings_view(), "Frosted · this widget only");
             }
             native_click(&mut app, &mut native, "choose-widget-finish");
             assert_eq!(
@@ -566,7 +566,7 @@ fn daily_sections_edit_the_glass_of_the_visible_card_and_restore_standalone_choi
     assert_eq!(navigation::search(title)[0], target);
     native_click(&mut app, &mut native, "glance-readability");
     assert_eq!(app.search_selected, Some(target));
-    assert_eq!(app.page, Page::Appearance);
+    assert_eq!(app.page, Page::AppearanceMenu);
     native.text_bounds(app.settings_view(), target.label);
     assert_eq!(std::fs::read(Config::path().unwrap()).unwrap(), original);
 }

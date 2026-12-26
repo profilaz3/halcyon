@@ -2119,8 +2119,8 @@ fn appearance_navigation_preserves_valid_widget_state() {
 /// change, calls the time of day page by its name, and on a fresh install
 /// marks Soft, the style the widgets are drawn in, as Current.
 #[test]
-fn appearance_starts_with_widget_styles_and_keeps_whole_looks_reachable() {
-    let name = "appearance_starts_with_widget_styles_and_keeps_whole_looks_reachable";
+fn themes_starts_with_widget_styles_and_leaves_whole_looks_to_looks() {
+    let name = "themes_starts_with_widget_styles_and_leaves_whole_looks_to_looks";
     if desktop_test_child(
         name,
         DesktopEnv {
@@ -2139,20 +2139,19 @@ fn appearance_starts_with_widget_styles_and_keeps_whole_looks_reachable() {
     send_settings(&mut app, Message::Page(Page::Themes));
     looks_drive(&mut app);
     let mut native = crate::native_test::Native::new(size);
-    // A style is visible immediately. The native bar editors follow the
-    // preview, and whole-desktop replacements are still available below.
+    // A style is visible immediately. Whole looks and the bars have pages of
+    // their own, so nothing here repeats them.
     let viewport = native.bounds(app.settings_view(), "settings-viewport");
     let soft = native.bounds(app.settings_view(), "preset-theme-soft");
     assert!(soft.y >= viewport.y && soft.y + soft.height <= viewport.y + viewport.height);
-    let dock = native.bounds(app.settings_view(), "style-dock-layout");
-    let look = native.bounds(app.settings_view(), "appearance-look-halcyon");
-    assert!(soft.y < dock.y && dock.y < look.y);
+    for id in ["style-dock-layout", "style-panel-layout", "appearance-look-halcyon"] {
+        assert!(native.try_bounds(app.settings_view(), id).is_none(), "{id}");
+    }
     let text = native.all_text(app.settings_view());
     for line in [
-        "A whole new desktop at once: wallpaper, style, widgets, dock and panel",
         "Colors for widgets, windows, the dock and panel",
-        "Styles change widget shapes, fonts and finishes. Your layout stays in place.",
-        "Time of day",
+        "A style sets the shape, font and background of your widgets. They stay where they are.",
+        "Shape",
     ] {
         assert!(text.iter().any(|t| t == line), "{line}: {text:?}");
     }
@@ -2198,13 +2197,6 @@ fn appearance_starts_with_widget_styles_and_keeps_whole_looks_reachable() {
         native
             .try_bounds(app.settings_view(), "appearance-style-bars")
             .is_none()
-    );
-    // A look's picture opens it in Looks.
-    native_click(&mut app, &mut native, "appearance-look-halcyon");
-    assert_eq!(app.page, Page::DesktopProfiles);
-    assert_eq!(
-        app.profiles.selection(),
-        &profiles::Selection::Preset("halcyon")
     );
     // Search keeps them apart: a theme is a set of colors.
     let hits = navigation::search("theme");
@@ -2426,13 +2418,17 @@ fn visual_editor_edits_the_picture_and_keeps_the_desktop_until_review() {
     assert_eq!(std::fs::read(Config::path().unwrap()).unwrap(), disk);
 }
 
+/// Appearance shows every setting of the style in use on one screen, applies
+/// each at once and takes it back with Undo. A look being made elsewhere is
+/// left alone.
 #[test]
-fn appearance_edits_only_touched_fields_and_keeps_its_own_draft() {
+fn appearance_fits_one_screen_and_applies_each_choice_at_once() {
+    use crate::desktop_theme::{Family, Shadow, Surface};
     use profiles::studio::{Edit as Studio, Start};
-    use visual::{Action as V, Change as Paint};
 
+    let name = "appearance_fits_one_screen_and_applies_each_choice_at_once";
     if desktop_test_child(
-        "appearance_edits_only_touched_fields_and_keeps_its_own_draft",
+        name,
         DesktopEnv {
             app_config: true,
             fixture: true,
@@ -2443,93 +2439,53 @@ fn appearance_edits_only_touched_fields_and_keeps_its_own_draft() {
     }
     let root = isolated_root();
     let mut app = looks_desktop(&root);
+    app.config = Config::save_appearance(json!({"family": Family::Soft})).unwrap();
     studio_send(&mut app, Studio::Start(Start::Plain));
     studio_send(&mut app, Studio::Name("A separate Look".into()));
-    let original = fixture_files(&root.join("cosmic-root"));
-    let disk = std::fs::read(Config::path().unwrap()).unwrap();
-    let size = Size::new(644., 484.);
-    send_settings(&mut app, Message::Resized(size));
-    send_settings(&mut app, Message::Page(Page::AppearanceMenu));
-    looks_drive(&mut app);
-    assert!(app.profiles.studio.is_none());
-    let mut frame = crate::native_test::Native::new(size);
-    let tab = |app: &mut Settings, frame: &mut crate::native_test::Native, tab: &str| {
-        native_click(app, frame, &format!("visual-tab-{tab}"));
-        frame.bounds(app.settings_view(), "studio-preview");
-    };
-    for name in ["wallpaper", "surface", "colors", "glass", "more", "style"] {
-        tab(&mut app, &mut frame, name);
+    for size in [Size::new(1024., 690.), Size::new(820., 600.)] {
+        send_settings(&mut app, Message::Resized(size));
+        send_settings(&mut app, Message::Page(Page::AppearanceMenu));
+        let mut native = crate::native_test::Native::new(Size::new(size.width, size.height - 48.));
+        for id in [
+            "appearance-picture",
+            "appearance-cards",
+            "widget-corners",
+            "appearance-outline",
+            "appearance-shadow",
+            "contrast-assist",
+            Page::Themes.key(),
+            Page::Appearance.key(),
+        ] {
+            let at = native.bounds(app.settings_view(), id);
+            assert!(
+                at.y >= 0. && at.y + at.height <= native.size.height,
+                "{id} needs scrolling at {size:?}: {at:?}"
+            );
+        }
+        assert!(native.text_all(app.settings_view(), "NOT APPLIED").is_empty());
     }
-    assert!(app.profiles.studio.is_none(), "Browsing must be read-only");
-    native_click(&mut app, &mut frame, "visual-style-outline");
-    looks_drive(&mut app);
-    assert_eq!(
-        app.profiles
-            .preview()
-            .unwrap()
-            .config
-            .as_ref()
-            .unwrap()
-            .appearance
-            .family,
-        Some(crate::desktop_theme::Family::Outline),
-        "{:?}",
-        app.profiles.notice
-    );
-    let look = app.profiles.profile().unwrap();
-    assert_eq!(look.name, "Desktop appearance");
-    assert_eq!(look.domains().len(), 1);
-    let style = look.widget_style.as_ref().unwrap();
-    assert_eq!(style.as_object().unwrap().len(), 1);
-    assert!(style.get("appearance").is_some());
-    frame.capture(
-        app.settings_view(),
-        &cosmic::Theme::dark(),
-        "appearance-compact-draft",
-    );
-    tab(&mut app, &mut frame, "surface");
-    let material = crate::materials::Kind::Liquid;
+    let mut native = crate::native_test::Native::new(app.window);
+    let before = Config::load().appearance;
+    for message in [
+        Message::WidgetShadow(Some(Shadow::Glow)),
+        Message::WidgetSurface(Some(Surface::Panel)),
+        Message::ContrastAssist(true),
+    ] {
+        let label = format!("{message:?}");
+        send_settings(&mut app, message);
+        assert_ne!(Config::load().appearance, before, "{label} applies at once");
+        native_click(&mut app, &mut native, "settings-undo");
+        assert_eq!(Config::load().appearance, before, "Undo takes back {label}");
+    }
+    // Cards that show nothing leave out the settings nobody would see.
     send_settings(
         &mut app,
-        Message::Visual(V::Set(Paint::Material(Some(material)))),
+        Message::WidgetSurface(Some(Surface::Transparent)),
     );
-    looks_drive(&mut app);
-    let config = app.profiles.preview().unwrap().config.as_ref().unwrap();
-    assert_eq!(config.materials.widgets.unwrap().kind, material);
-    assert!(
-        app.profiles
-            .profile()
-            .unwrap()
-            .widget_style
-            .as_ref()
-            .unwrap()
-            .pointer("/materials/shared")
-            .is_none()
-    );
-    tab(&mut app, &mut frame, "wallpaper");
-    native_click(&mut app, &mut frame, "visual-wallpaper-halcyon-ridge");
-    looks_drive(&mut app);
-    assert!(app.profiles.profile().unwrap().wallpaper.is_some());
-    native_click(&mut app, &mut frame, "preview-undo");
-    looks_drive(&mut app);
-    assert!(app.profiles.profile().unwrap().wallpaper.is_none());
-    let saved = app.profiles.profile().unwrap().clone();
+    for id in ["widget-corners", "appearance-outline", "appearance-shadow"] {
+        assert!(native.try_bounds(app.settings_view(), id).is_none(), "{id}");
+    }
+    native.bounds(app.settings_view(), "appearance-cards");
     send_settings(&mut app, Message::Page(Page::DesktopProfiles));
     assert_eq!(app.profiles.profile().unwrap().name, "A separate Look");
-    send_settings(&mut app, Message::Page(Page::AppearanceMenu));
-    looks_drive(&mut app);
-    assert_eq!(app.profiles.profile(), Some(&saved));
-    native_click(&mut app, &mut frame, "studio-review");
-    assert!(app.profiles.studio.as_ref().unwrap().reviewing);
-    assert!(
-        frame
-            .try_bounds(app.settings_view(), "looks-sample-windows")
-            .is_none()
-    );
-    send_settings(&mut app, Message::Back);
-    assert!(!app.profiles.studio.as_ref().unwrap().reviewing);
-    native_click(&mut app, &mut frame, "studio-close");
-    assert!(app.profiles.studio.is_none());
-    assert_eq!(std::fs::read(Config::path().unwrap()).unwrap(), disk);
-    assert_eq!(fixture_files(&root.join("cosmic-root")), original);
 }
