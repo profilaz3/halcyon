@@ -74,7 +74,11 @@ impl Settings {
             (_, Host::Switching) => return label("Preparing the panel…", 12., MUTED),
             (_, Host::SignIn) => {
                 return label(
-                    "Islands is ready. Switch to it above to see this.",
+                    if self.can_switch_panel() {
+                        "Islands is ready. Switch to it above to see this."
+                    } else {
+                        "Sign out and back in to see this."
+                    },
                     12.,
                     MUTED,
                 );

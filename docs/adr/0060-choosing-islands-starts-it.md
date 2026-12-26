@@ -18,6 +18,8 @@ Choosing floating groups is asking for the panel that draws them.
 - **Setup.** Applying setup with Islands among the choices starts Islands with
   the same guarded `halcyon-islands enable` as the switch. The last page shows
   it happening, and the reason with **Try again** if it can't.
+  When only a new sign-in can start it ([ADR 0059](0059-islands-after-a-cosmic-update.md)),
+  that comes first on the page, with **Sign out…**.
 - **Looks.** Applying a look whose groups can't show does the same, unless the
   person went back to COSMIC's panel before (`islands_offer_dismissed`).
 - **When it is decided.** Settings waits for its package check, so a fast click

@@ -444,7 +444,10 @@ impl Settings {
                 "COSMIC starts at your next sign-in. Your layout stays saved",
                 Attention,
             ),
-            Host::SignIn => ("Ready. Open Panel to switch to it", Attention),
+            Host::SignIn if self.can_switch_panel() => {
+                ("Ready. Open Panel to switch to it", Attention)
+            }
+            Host::SignIn => ("Starts at your next sign-in", Attention),
             Host::Stopped => (
                 "Stopped. Open Panel to try again. COSMIC’s panel is running",
                 Attention,

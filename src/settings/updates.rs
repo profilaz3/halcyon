@@ -332,7 +332,7 @@ pub(super) fn pending_islands(installation: &crate::desktop::islands::Installati
     let Installation::Installed {
         enabled: true,
         compatible: Some(true),
-        status: Some(CompatibilityStatus::LogoutRequired),
+        status: Some(CompatibilityStatus::LogoutRequired | CompatibilityStatus::ReleaseChanged),
         diagnostics,
         ..
     } = installation

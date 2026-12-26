@@ -3668,6 +3668,27 @@ fn applying_setup_starts_islands_and_undo_returns_the_earlier_panel() {
     assert_eq!(app.updates.islands.phase, Phase::Disabling);
     drop(app);
 
+    // After a new COSMIC release only a sign-in starts it. The last page says
+    // so first, above the list of what is done, and never offers a switch.
+    let mut app = apply(CompatibilityStatus::Disabled, true);
+    app.updates.islands.phase = Phase::Idle;
+    app.desktop.islands.installation = package(CompatibilityStatus::ReleaseChanged);
+    let mut native = Native::new(size);
+    native.text_bounds(
+        app.settings_view(),
+        "Sign out and back in once to see your floating panel groups.",
+    );
+    let card = native.bounds(app.settings_view(), "islands-activation");
+    let changes = native.text_bounds(app.settings_view(), "What changed");
+    assert!(card.y + card.height <= changes.y, "{card:?} vs {changes:?}");
+    native.bounds(app.settings_view(), "sign-out-islands");
+    assert!(
+        native
+            .try_bounds(app.settings_view(), "switch-islands")
+            .is_none()
+    );
+    drop(app);
+
     // Islands from before setup stays when setup is undone.
     let mut app = apply(CompatibilityStatus::Ready, true);
     assert!(!started(&app));

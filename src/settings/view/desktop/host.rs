@@ -88,7 +88,9 @@ impl Settings {
             installation,
             Installation::Installed {
                 enabled: true,
-                status: Some(CompatibilityStatus::LogoutRequired),
+                status: Some(
+                    CompatibilityStatus::LogoutRequired | CompatibilityStatus::ReleaseChanged
+                ),
                 ..
             }
         ) {
@@ -192,11 +194,27 @@ impl Settings {
 
     /// Whether the prepared Islands panel can start in this session, as far as
     /// anyone knows before trying.
-    fn can_switch_panel(&self) -> bool {
+    pub(in crate::settings) fn can_switch_panel(&self) -> bool {
         self.panel_verified()
             && !self.installation_busy
             && self.updates.islands.waiting.is_none()
             && islands::can_switch(&self.desktop.islands.installation)
+    }
+
+    /// Why the panel can only change with the next sign-in, if that is known.
+    fn islands_waiting(&self) -> Option<&'static str> {
+        let release_changed = matches!(
+            self.desktop.islands.installation,
+            Installation::Installed {
+                enabled: true,
+                status: Some(CompatibilityStatus::ReleaseChanged),
+                ..
+            }
+        );
+        self.updates
+            .islands
+            .waiting
+            .or(release_changed.then_some(islands::RELEASE_CHANGED))
     }
 
     pub(in crate::settings) fn islands_panel_switch(&self) -> Element<'_, Message> {
@@ -430,7 +448,7 @@ impl Settings {
                 }
                 let hint = if switch {
                     "Islands is ready. The panel restarts; your windows stay open."
-                } else if let Some(reason) = self.updates.islands.waiting {
+                } else if let Some(reason) = self.islands_waiting() {
                     reason
                 } else if restoring {
                     "Islands is still running. COSMIC returns at your next sign-in."

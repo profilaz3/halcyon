@@ -727,7 +727,8 @@ impl State {
                 "The Islands panel is installed but disabled. Choose “Turn on” in panel setup.",
             ),
             Installation::Installed {
-                status: Some(CompatibilityStatus::LogoutRequired),
+                status:
+                    Some(CompatibilityStatus::LogoutRequired | CompatibilityStatus::ReleaseChanged),
                 ..
             } => Some("Islands start the next time you sign in."),
             Installation::Installed { .. } => self.status.as_deref(),
