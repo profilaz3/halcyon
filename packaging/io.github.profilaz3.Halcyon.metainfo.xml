@@ -45,6 +45,14 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.9.8" date="2026-12-26">
+      <description><ul>
+        <li>Change accent color, cards, see-through and corners on one Appearance page. Each choice shows on your desktop at once and can be undone.</li>
+        <li>Choose Islands in setup, a look or Dock and panel to start it. Your windows stay open.</li>
+        <li>Start Islands after a COSMIC update. If it needs a new sign-in, Settings says so.</li>
+        <li>Read plainer words in Settings and setup.</li>
+      </ul></description>
+    </release>
     <release version="0.9.7" date="2026-12-23">
       <description><ul>
         <li>Find looks, widgets, dock and panel, and wallpaper in a simpler Settings, with a picture of your desktop beside each choice.</li>

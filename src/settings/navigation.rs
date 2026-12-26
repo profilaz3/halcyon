@@ -388,6 +388,8 @@ pub(super) const BEFORE_HALCYON: SearchHit = hit(
 )
 .at("changes-earlier");
 /// The pages Appearance leads to.
+pub(super) const APPEARANCE: SearchHit =
+    hit(Page::AppearanceMenu, "Appearance", "", false).names_page();
 pub(super) const APPEARANCE_PAGES: &[(Page, &str)] = &[
     (Page::Themes, "Ready-made styles and colors"),
     (Page::DesktopAppearance, "Fonts, icons and window colors"),
@@ -898,6 +900,7 @@ const SEARCH: &[SearchHit] = &[
     .section("How often it updates"),
     // Before the widget corners: transparency is what someone searching it wants.
     SEE_THROUGH,
+    APPEARANCE,
     hit(
         Page::AppearanceMenu,
         "Corners",
