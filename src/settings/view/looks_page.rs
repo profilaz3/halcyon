@@ -18,6 +18,10 @@ pub(super) const GAP: f32 = 12.;
 const TILE_GAP: f32 = 8.;
 pub(super) const TITLE: f32 = 36.;
 const TABS: f32 = 38.;
+/// A control's line: the space at its ends, its name and the gap after it.
+const SIDE: f32 = 14.;
+const NAME: f32 = 108.;
+const BESIDE: f32 = 8.;
 /// A row that only some desktops show above the picture.
 pub(super) const NOTE: f32 = 40.;
 /// The choice that leaves a setting to the widget style in use.
@@ -54,14 +58,14 @@ pub(super) fn controls<'a>(rows: Vec<Control<'a>>, line: f32) -> Element<'a, Mes
         body.push(
             container(
                 row::with_children(vec![
-                    container(label(title, BODY, FG)).width(108.).into(),
+                    container(label(title, BODY, FG)).width(NAME).into(),
                     container(control).align_right(Length::Fill).into(),
                 ])
-                .spacing(8)
+                .spacing(BESIDE)
                 .align_y(Alignment::Center),
             )
             .id(cosmic::widget::Id::new(id))
-            .padding([0, 14])
+            .padding([0., SIDE])
             .center_y(line)
             .into(),
         );
@@ -136,7 +140,7 @@ impl Settings {
                 .id(cosmic::widget::Id::new("home-picture"))
                 .width(picture)
                 .into(),
-                container(self.look_controls(height))
+                container(self.look_controls(width - picture - GAP - 2., height))
                     .width(Length::Fill)
                     .into(),
             ])
@@ -287,16 +291,18 @@ impl Settings {
     }
 
     /// The four settings that change every look, in the picture's height.
-    fn look_controls(&self, height: f32) -> Element<'_, Message> {
-        let rows = std::iter::once(self.accent_control())
+    fn look_controls(&self, width: f32, height: f32) -> Element<'_, Message> {
+        let rows = std::iter::once(self.accent_control(width))
             .chain(self.background_controls())
             .collect::<Vec<_>>();
         let line = (height / rows.len() as f32).floor() - 1.;
         controls(rows, line)
     }
 
-    pub(super) fn accent_control(&self) -> Control<'_> {
-        ("looks-accent", "Accent color", self.accent_dots())
+    /// The accent, for a list of controls this wide.
+    pub(super) fn accent_control(&self, width: f32) -> Control<'_> {
+        let room = width - 2. * SIDE - NAME - BESIDE;
+        ("looks-accent", "Accent color", self.accent_dots(room))
     }
 
     /// What is behind the widgets' text, how much shows through it and how

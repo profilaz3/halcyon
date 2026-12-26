@@ -2463,6 +2463,18 @@ fn appearance_fits_one_screen_and_applies_each_choice_at_once() {
             );
         }
     }
+    // A narrow window drops some wallpaper colors, not the last choice.
+    for size in [Size::new(700., 520.), Size::new(640., 480.)] {
+        send_settings(&mut app, Message::Resized(size));
+        let mut native = crate::native_test::Native::new(Size::new(size.width, size.height - 48.));
+        let row = native.bounds(app.settings_view(), "looks-accent");
+        let own = native.bounds(app.settings_view(), "looks-color-custom");
+        assert!(
+            own.width >= 26. && own.x + own.width <= row.x + row.width,
+            "{size:?}: {own:?} in {row:?}"
+        );
+    }
+    send_settings(&mut app, Message::Resized(Size::new(1024., 690.)));
     let mut native = crate::native_test::Native::new(app.window);
     let before = Config::load().appearance;
     for message in [

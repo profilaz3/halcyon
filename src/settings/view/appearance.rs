@@ -41,7 +41,7 @@ impl Settings {
         let [w, h] = self.placement.whole_screen();
         let picture = (width * 0.46).round();
         let height = (picture * h.max(1.) / w.max(1.)).clamp(120., (room * 0.45).max(120.));
-        let rows = self.widget_controls();
+        let rows = self.widget_controls(width - picture - GAP - 2.);
         let line = (room / rows.len() as f32).clamp(36., LINE_HEIGHT).floor() - 1.;
         parts.push(
             row::with_children(vec![
@@ -66,9 +66,9 @@ impl Settings {
             .into()
     }
 
-    fn widget_controls(&self) -> Vec<Control<'_>> {
+    fn widget_controls(&self, width: f32) -> Vec<Control<'_>> {
         let appearance = &self.config.appearance;
-        let mut rows = vec![self.accent_control()];
+        let mut rows = vec![self.accent_control(width)];
         if appearance.family.is_some() {
             let cards = vec![
                 (None, FROM_STYLE.to_owned()),

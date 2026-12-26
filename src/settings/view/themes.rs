@@ -13,6 +13,10 @@ use crate::settings::profiles::{Message as Edit, NameAction, Selection};
 use cosmic::Apply;
 use cosmic::iced::widget::stack;
 
+/// An accent color's button and the space between two.
+const DOT: f32 = 26.;
+const DOT_GAP: f32 = 2.;
+
 mod compare;
 mod living;
 
@@ -1375,8 +1379,9 @@ impl Settings {
         (corners.radius_s[0] - 2.).max(0.)
     }
 
-    /// The same choices as `look_colors`, as dots for a single row.
-    pub(super) fn accent_dots(&self) -> Element<'_, Message> {
+    /// The same choices as `look_colors`, as dots for a single row this wide.
+    /// A narrow one has fewer of the wallpaper's colors, never fewer choices.
+    pub(super) fn accent_dots(&self, width: f32) -> Element<'_, Message> {
         let look = self.look();
         let choice = self.choice(&look);
         let accent = self.settings_accent();
@@ -1396,7 +1401,7 @@ impl Settings {
                 let light = 0.299 * fill.r + 0.587 * fill.g + 0.114 * fill.b;
                 if light > 0.55 { Color::BLACK } else { Color::WHITE }
             });
-            let content = container(mark).center(20.).class(cosmic::theme::Container::custom(
+            let content = container(mark).center(DOT - 6.).class(cosmic::theme::Container::custom(
                 move |theme| cosmic::iced::widget::container::Style {
                     icon_color: ink,
                     background: fill.map(Background::Color),
@@ -1442,7 +1447,16 @@ impl Settings {
             "looks-color-style".into(),
             edit(Edit::ThemeColors(false)),
         );
-        for (index, &hue) in self.wallpaper_hues().iter().take(5).enumerate() {
+        // The wallpaper, the style and a color of one's own come first.
+        let fit = (((width + DOT_GAP) / (DOT + DOT_GAP)) as usize).saturating_sub(3);
+        let hues = self.wallpaper_hues();
+        let mut shown: Vec<usize> = (0..hues.len().min(5)).collect();
+        shown.truncate(fit);
+        if let (Choice::Hue(chosen), Some(last)) = (&choice, shown.last_mut()) {
+            *last = (*last).max(*chosen);
+        }
+        for index in shown {
+            let hue = hues[index];
             add(
                 Some(hue),
                 None,
@@ -1461,7 +1475,7 @@ impl Settings {
             "looks-color-custom".into(),
             Message::SearchResult(crate::settings::navigation::ACCENT_COLOR),
         );
-        row::with_children(dots).spacing(2).into()
+        row::with_children(dots).spacing(DOT_GAP).into()
     }
 
     /// One color choice: from the wallpaper (it follows changes), one of
