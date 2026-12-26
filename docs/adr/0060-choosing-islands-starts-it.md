@@ -1,0 +1,43 @@
+# ADR 0060: Choosing Islands starts Islands
+
+## Context
+
+Floating groups are drawn only by the Islands panel. Setup and Looks could save
+a layout with groups while COSMIC's panel was running. The panel then stayed as
+it was, and a second control elsewhere had to be found: "Finish and turn on" on
+the last page of setup, or "Turn on" under Panel. People finished setup and
+reported that Islands can't be turned on.
+
+The second step dates from when a change needed a new sign-in. Since
+[ADR 0043](0043-islands-live-switch.md) the panel changes in about a second.
+
+## Decision
+
+Choosing floating groups is asking for the panel that draws them.
+
+- **Setup.** Applying setup with Islands among the choices starts Islands with
+  the same guarded `halcyon-islands enable` as the switch. The last page shows
+  it happening, and the reason with **Try again** if it can't.
+- **Looks.** Applying a look whose groups can't show does the same, unless the
+  person went back to COSMIC's panel before (`islands_offer_dismissed`).
+- **When it is decided.** Settings waits for its package check, so a fast click
+  is not lost. It never asks for what the check rules out.
+- **Undo.** Undoing or cancelling setup turns Islands off again if that setup
+  turned it on. Undoing a look only restores the layout.
+
+Looks that change by themselves, on a schedule or with a display, never restart
+the panel. "Keep mine" in setup doesn't either.
+
+If Islands is turned on but COSMIC's panel runs, because a start was refused or
+failed, Settings offers **Try again** and **Turn off**.
+
+## Alternatives
+
+- *Make the second step more visible.* It is still a step that nobody expects
+  after choosing Islands.
+- *Ask in a dialog.* The choice was already made, and Undo is on the same page.
+
+## Consequences
+
+The panel and dock are gone for about a second at the end of setup, and
+notifications on screen are dismissed.

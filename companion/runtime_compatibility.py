@@ -12,7 +12,7 @@ import subprocess
 
 from bundle_contract import CONFIGURATION_SOURCE, installed_package_status
 from panel_configuration import Snapshot, Watch
-from runtime_identity import (_proc_bytes, _stat, _owned_by_host, host_process, LOADER_ENV,
+from runtime_identity import (_proc_bytes, _stat, _owned_by_host, host_process, LOADER_ENV, REPLACED,
                               rpm_system, package_version, watch_package_database)
 
 # Keep the policy embedded in existing 0.6–0.8.5 generations byte-for-byte.
@@ -67,6 +67,9 @@ POLICIES = (POLICY, FEDORA43_POLICY, FEDORA44_POLICY,
             DEB_V6_POLICY, DEB_V5_POLICY, FEDORA43_V3_POLICY, FEDORA44_V3_POLICY, FEDORA44_V2_POLICY,
             PUBLISHED_POLICY, FEDORA_POLICY, PUBLISHED_FEDORA43_POLICY, PUBLISHED_FEDORA44_POLICY)
 CORE = ('cosmic-comp', 'cosmic-session', 'cosmic-settings-daemon')
+# COSMIC moved to another release while this session ran. The next sign-in
+# starts the installed one.
+RELEASE_CHANGED = 'cosmic_release_changed'
 
 
 def enabled(catalog):
@@ -203,6 +206,7 @@ class Session:
 
     def inventory(self, host=None):
         self.check(); found={n:[] for n in self.processes}; session=self.env['XDG_SESSION_ID'].encode()
+        replaced=False; release=None
         with os.scandir(self.proc) as entries:
             count=0
             for entry in entries:
@@ -218,7 +222,7 @@ class Session:
                     # live workers is not. Missing required counts still refuse.
                     fields=_proc_bytes(p/'stat').rsplit(b') ',1)[-1].split()
                     if len(fields)>17 and fields[0] in (b'Z',b'X') and int(fields[17])==1: continue
-                    name=Path(os.readlink(p/'exe').removesuffix(' (deleted)')).name
+                    link=os.readlink(p/'exe'); name=Path(link.removesuffix(REPLACED)).name
                     if name not in found and not possible: continue
                     possible=True
                     env=dict(v.split(b'=',1) for v in _proc_bytes(p/'environ',1024*1024).split(b'\0') if b'=' in v)
@@ -227,13 +231,21 @@ class Session:
                     before=_stat(p)
                     if any(env.get(k.encode()) for k in LOADER_ENV): raise ValueError('process_loader_environment')
                     actual=self.stamp((p/'exe').stat()); expected=self.files[Path(self.processes[name])][1]
-                    if actual != expected: raise ValueError('old_or_replaced_executable')
+                    if actual != expected:
+                        if link != self.processes[name]+REPLACED: raise ValueError('foreign_executable')
+                        replaced=True
+                    # cosmic-session gives its own version to all it starts.
+                    if name=='cosmic-settings-daemon': release=env.get(b'COSMIC_VERSION',b'').decode()
                     if _stat(p) != before: raise ValueError('process_changed')
                     found[name].append((int(entry.name),before))
                 except (OSError,ValueError,UnicodeError,IndexError):
                     if possible: raise ValueError('required_process_unavailable')
         for name,actors in found.items():
             if len(actors)!=1: return False
+        # An update within one COSMIC release leaves a session this host was
+        # made for (ADR 0059). The ABI probe still asks its compositor.
+        if replaced and '.'.join(release.split('.')[:2]) != self.observation['family']:
+            raise ValueError(RELEASE_CHANGED)
         core={n:found[n] for n in CORE}
         if self.core is None: self.core=core
         elif self.core!=core: return False

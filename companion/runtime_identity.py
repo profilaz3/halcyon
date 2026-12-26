@@ -606,6 +606,19 @@ def _display_session(process: Path, values: dict, uid: int, session: str) -> boo
     return _proc_bytes(process / 'cgroup').splitlines() == [scope]
 
 
+# The kernel alone writes this after the name of a program whose file is gone.
+REPLACED = ' (deleted)'
+
+
+def runs_program(process, installed):
+    """Whether this process runs the installed program, or an earlier copy of it.
+
+    An update replaces the file while the program keeps running until the next
+    sign-in. Its link still names the same path, marked by the kernel."""
+    link = os.readlink(process/'exe')
+    return link.removesuffix(REPLACED) == str(installed)
+
+
 def recover_session_environment(env=None, *, proc=Path('/proc'), compositor=Path('/usr/bin/cosmic-comp')):
     """Recover missing login metadata from this display's compositor peer.
 
@@ -641,7 +654,7 @@ def recover_session_environment(env=None, *, proc=Path('/proc'), compositor=Path
                 return {}
             process = proc/str(pid)
             before = _stat(process)
-            if process.stat().st_uid != uid or (process/'exe').resolve(strict=True) != compositor.resolve(strict=True):
+            if process.stat().st_uid != uid or not runs_program(process, compositor.resolve(strict=True)):
                 return {}
             values = dict(item.split(b'=', 1) for item in _proc_bytes(process/'environ', 1024*1024).split(b'\0') if b'=' in item)
             session = values.get(b'XDG_SESSION_ID', b'').decode('ascii')
@@ -650,7 +663,7 @@ def recover_session_environment(env=None, *, proc=Path('/proc'), compositor=Path
                     or not _display_session(process, values, uid, session)
                     or Path(os.fsdecode(values.get(b'XDG_RUNTIME_DIR', b''))).resolve(strict=True) != runtime
                     or _stat(process) != before
-                    or (process/'exe').resolve(strict=True) != compositor.resolve(strict=True)):
+                    or not runs_program(process, compositor.resolve(strict=True))):
                 return {}
             after = address.stat()
             if (info.st_dev, info.st_ino) != (after.st_dev, after.st_ino):

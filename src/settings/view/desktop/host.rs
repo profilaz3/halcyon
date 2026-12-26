@@ -120,7 +120,7 @@ impl Settings {
                 provenance: Provenance::Package,
                 enabled: true,
                 compatible: Some(true),
-                status: Some(CompatibilityStatus::Ready | CompatibilityStatus::Standard),
+                status: Some(CompatibilityStatus::Ready),
                 ..
             }
         ) {
@@ -375,14 +375,10 @@ impl Settings {
                     "Adds floating groups and wallpaper blending. The panel restarts; your windows stay open."
                 };
                 let mut buttons = vec![
-                    (if self.wizard.is_some() {
-                        button::suggested("Finish and turn on")
-                    } else {
-                        button::standard("Turn on")
-                    })
-                    .id("enable-islands".into())
-                    .on_press(update(Panel::Enable))
-                    .into(),
+                    button::standard("Turn on")
+                        .id("enable-islands".into())
+                        .on_press(update(Panel::Enable))
+                        .into(),
                 ];
                 if self.page == Page::Home && self.wizard.is_none() {
                     buttons.push(
@@ -455,7 +451,7 @@ impl Settings {
                 }
                 split(
                     label(
-                        "Islands stopped unexpectedly, so COSMIC’s panel is running. Your groups stay saved.",
+                        "Islands stopped or couldn’t start, so COSMIC’s panel is running. Your groups stay saved.",
                         12.,
                         FG,
                     ),

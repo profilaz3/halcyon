@@ -28,7 +28,10 @@ This policy trusts the ordinary system package installation for OS code, provide
 and resources. It does **not** attest their archive hashes, dependency closure,
 kernel or GPU. Core session executables and discovered configured applet commands
 are pinned to opened installed objects for one operation. A restarted core,
-replaced executable or configuration race invalidates that observation. Readiness
+an executable replaced during it or a configuration race invalidates that
+observation. Core programs that a system update replaced earlier in the session
+still count while the session's COSMIC release (major and minor version) is the
+installed one; see [ADR 0059](adr/0059-islands-after-a-cosmic-update.md). Readiness
 requires the expected core session and verified host-owned IPC; optional applet
 process counts do not decide whether the panel can run.
 

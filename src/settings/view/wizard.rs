@@ -227,10 +227,9 @@ impl Settings {
             }
             Host::SignIn => "Your floating panel groups appear once Islands starts.",
             Host::Restoring => "The standard panel returns at your next sign-in.",
-            Host::Switch => {
-                "Turn on floating panel groups in the last step."
+            Host::Switch | Host::Stopped => {
+                "Applying starts the Islands panel, which shows your floating groups. Your windows stay open."
             }
-            Host::Stopped => "Islands stopped earlier. Try it again on the Panel page.",
             Host::Checking => "Checking whether the Islands panel is ready…",
             Host::Switching => "Switching the panel…",
             Host::Failed(_) | Host::Unavailable(_) => {
@@ -1565,10 +1564,7 @@ impl Settings {
             ));
         }
         let mut parts = vec![group(Some("Your choices"), choices)];
-        if wizard.bars.islands
-            && (wizard.bar_choices().islands || wizard.uses_cover_bars())
-            && self.panel_host() != Host::Running
-        {
+        if wizard.chose_islands() && self.panel_host() != Host::Running {
             parts.push(
                 container(words(self.wizard_host_summary(), 12., SOFT))
                     .id("wizard-review-host")

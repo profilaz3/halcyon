@@ -122,7 +122,7 @@ def generation_status(result, home, library, installed=None, running=None, host=
     try:
         manifest, catalog = verify_bundle(library, 'companion-manifest.json', context=context)
         generation = digest(library / 'companion-manifest.json')
-        from runtime_compatibility import enabled as family_policy, state as family_state
+        from runtime_compatibility import enabled as family_policy, state as family_state, RELEASE_CHANGED
         if installed is None:
             state = dict(state='unknown', reason='not_measured', cohort=None)
             result['compatible'] = None
@@ -169,6 +169,8 @@ def generation_status(result, home, library, installed=None, running=None, host=
         label, reason = 'Compatibility update needed', state['reason']
     elif deferred or active_generation != generation or state['state'] == 'logout_required':
         label, reason = 'Log out to activate', state['reason']
+    elif (installed or {}).get('startup_error') == RELEASE_CHANGED:
+        label, reason = 'Log out to activate', RELEASE_CHANGED
     elif host is not True:
         label, reason = ('Using standard panel', (installed or {}).get('startup_error') or 'startup_not_ready') if state.get('policy') else ('Checking compatibility', 'host_not_verified')
     else:
@@ -218,6 +220,7 @@ def inspect(home, library, installed, versions, initial):
                 from runtime_identity import recover_session_environment
                 os.environ.update(recover_session_environment())
                 from runtime_compatibility import enabled as family_policy, family, Session, validate_platform
+                from runtime_identity import LOADER_ENV
                 if family_policy(catalog):
                     validate_platform(catalog)
                     measured = family(policy=catalog['startup_policy'])
@@ -225,10 +228,13 @@ def inspect(home, library, installed, versions, initial):
                     owner = host_identity(selected['binary_sha256'])
                     host = False
                     try:
-                        observation = Session(versions=measured['package_versions'], policy=catalog['startup_policy'])
+                        # A terminal's own library paths never reach the panel.
+                        env = {k: v for k, v in os.environ.items() if k not in LOADER_ENV}
+                        observation = Session(versions=measured['package_versions'], env=env, policy=catalog['startup_policy'])
                         try:
-                            if owner is not None and selected['payload_sha256'] == manifest['payload_sha256']:
-                                host = observation.inventory(owner)
+                            if selected['payload_sha256'] == manifest['payload_sha256']:
+                                # Without a host this still says why none may start.
+                                host = observation.inventory(owner) and owner is not None
                             measured['applet_issues'] = observation.applet_issues(owner if host else None)
                             observation.check()
                         finally: observation.close()

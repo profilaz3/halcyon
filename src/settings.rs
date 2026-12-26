@@ -2666,13 +2666,6 @@ impl cosmic::Application for Settings {
             .is_some_and(|wizard| wizard.step == wizard::Step::Done && !wizard.undone)
         {
             match message {
-                Message::Updates(action @ updates::Message::Islands(updates::islands::Message::Enable))
-                    if self.panel_host() == view::Host::Switch =>
-                {
-                    let stage = self.update_updates(action);
-                    let finish = self.update(Message::FinishSetupTo(Page::Home));
-                    return Task::batch([stage, finish]);
-                }
                 Message::AppSettingsPage(AppSettingsPage::Updates) => {
                     let finish = self.update(Message::FinishSetupTo(Page::General));
                     return Task::batch([finish, self.handle(message)]);
@@ -3373,6 +3366,7 @@ impl Settings {
                 let _ = self.handle(Message::InstallationReady(generation, state));
                 self.material_native = runtime.material;
                 self.desktop.accept_runtime(runtime);
+                return updates::islands::follow(self);
             }
             Message::Calendar(message) => return self.update_calendar(message),
             Message::Wizard(message) => return self.update_wizard(message),
@@ -6748,7 +6742,18 @@ impl Settings {
         use profiles::Outcome;
         let media = match outcome {
             Outcome::None => self.media_tasks(),
-            Outcome::Changed => self.after_desktop_change(),
+            Outcome::Changed => {
+                let refresh = self.after_desktop_change();
+                // Someone who went back to COSMIC's panel keeps it.
+                if self.profiles.waits_for_islands()
+                    && !self.config.islands_offer_dismissed
+                    && !preview()
+                {
+                    Task::batch([refresh, updates::islands::want(self, true)])
+                } else {
+                    refresh
+                }
+            }
             Outcome::FocusName => {
                 return Task::batch([
                     self.media_tasks(),
@@ -6878,9 +6883,17 @@ impl Settings {
                     running: self.service.running,
                     startup: self.service.startup,
                 });
+                let islands = !preview()
+                    && self
+                        .wizard
+                        .as_ref()
+                        .is_some_and(wizard::Wizard::chose_islands);
+                let on = self.desktop.islands.compatible
+                    || updates::islands::can_disable(&self.desktop.islands.installation);
                 if let Some(wizard) = self.wizard.as_mut() {
                     if let Some(applied) = wizard.applied.as_mut() {
                         applied.service_before = before;
+                        applied.started_islands = islands && !on;
                     }
                     if let Some(store) = &store {
                         wizard.remember(store);
@@ -6900,9 +6913,18 @@ impl Settings {
                 } else {
                     Task::none()
                 };
-                Task::batch([refresh, start])
+                let panel = if islands {
+                    updates::islands::want(self, true)
+                } else {
+                    Task::none()
+                };
+                Task::batch([refresh, start, panel])
             }
-            wizard::Outcome::Undone { changed, service } => {
+            wizard::Outcome::Undone {
+                changed,
+                service,
+                islands,
+            } => {
                 let refresh = if changed {
                     self.after_desktop_change()
                 } else {
@@ -6917,12 +6939,16 @@ impl Settings {
                 } else {
                     Task::none()
                 };
-                Task::batch([refresh, restore])
+                Task::batch([refresh, restore, self.restore_panel(islands)])
             }
-            wizard::Outcome::Done { service } => {
+            wizard::Outcome::Done { service, islands } => {
                 self.end_setup();
                 let refresh = self.after_desktop_change();
-                Task::batch([refresh, self.restore_service(service)])
+                Task::batch([
+                    refresh,
+                    self.restore_service(service),
+                    self.restore_panel(islands),
+                ])
             }
         }
     }
@@ -6955,6 +6981,14 @@ impl Settings {
             .is_some_and(|wizard| wizard.step == wizard::Step::Done && !wizard.undone)
         {
             self.end_setup();
+        }
+    }
+    /// Goes back to COSMIC's panel when setup had turned Islands on.
+    fn restore_panel(&mut self, started_islands: bool) -> Task<Message> {
+        if started_islands {
+            updates::islands::want(self, false)
+        } else {
+            Task::none()
         }
     }
     /// Puts the widgets back to how they ran before setup's Apply.

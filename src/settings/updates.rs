@@ -205,6 +205,7 @@ impl Settings {
             }
             Message::Inspected(token, value) if token == self.updates.generation => {
                 self.updates.identity = Some(value);
+                return islands::follow(self);
             }
             Message::Check => {
                 let Some(identity) = self.updates.identity.clone().filter(|i| i.can_check()) else {

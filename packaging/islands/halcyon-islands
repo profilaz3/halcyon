@@ -183,10 +183,22 @@ def count_switch(session, runtime):
     return True
 
 
+def runs(launcher, name):
+    """Whether this display's panel host is the program with this name."""
+    host = launcher.other_host()
+    try:
+        return host is not None and executable(host) == name
+    except OSError:
+        return False
+
+
 def islands_settled(home, launcher, deadline):
     """Wait until the new Islands host is ready; the reason when it is not."""
     state = launcher.state_directory(home)
     while time.monotonic() < deadline:
+        # The launcher starts COSMIC's own panel once it has decided against
+        # Islands, and records a failure before that.
+        declined = runs(launcher, 'cosmic-panel')
         if (state / 'failed').exists():
             return 'startup_failed'
         try:
@@ -197,17 +209,15 @@ def islands_settled(home, launcher, deadline):
         observed = subprocess.run([sys.executable, '-B', str(LIBRARY / 'install_status.py')],
                                   capture_output=True, text=True, timeout=8, check=False)
         try:
-            if json.loads(observed.stdout.splitlines()[-1]).get('status') == 'Ready':
-                return None
+            answer = json.loads(observed.stdout.splitlines()[-1])
         except (ValueError, IndexError):
-            pass
+            answer = {}
+        if answer.get('status') == 'Ready':
+            return None
+        if declined:
+            return answer.get('reason') or 'startup_not_ready'
         time.sleep(.2)
     return 'startup_not_ready'
-
-
-def islands_running(launcher):
-    host = launcher.other_host()
-    return host is not None and executable(host) == 'cosmic-panel-islands'
 
 
 def switch_now(home, launcher, enable):
@@ -221,7 +231,7 @@ def switch_now(home, launcher, enable):
     panel = session_panel(launcher)
     if panel is None:
         return 'panel_not_found'
-    if not enable and not islands_running(launcher):
+    if not enable and not runs(launcher, 'cosmic-panel-islands'):
         return None  # The standard panel is already running.
     next_panel = shutil.which('cosmic-panel', path=panel['path'])
     if next_panel is None or (next_panel == str(home / '.local/bin/cosmic-panel')) != enable:
@@ -370,7 +380,7 @@ def main():
                 if ready:
                     # Asking for Islands is asking for another try (ADR 0044).
                     launcher.forget_failure(home)
-                if ready and args.root is None and (refresh.deferred_locked(home) or not islands_running(launcher)):
+                if ready and args.root is None and (refresh.deferred_locked(home) or not runs(launcher, 'cosmic-panel-islands')):
                     waiting = switch_now(home, launcher, enable=True)
                     if waiting is None:
                         result.update(state='running', reason='switched', next_login=False)

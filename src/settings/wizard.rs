@@ -478,15 +478,18 @@ pub enum Outcome {
         startup: bool,
     },
     /// Undo setup put the desktop back. `service` is how the widgets ran
-    /// before Apply started them, to put back too.
+    /// before Apply started them, to put back too, and `islands` whether
+    /// Apply turned Islands on.
     Undone {
         changed: bool,
         service: Option<Service>,
+        islands: bool,
     },
     /// The wizard is over. Apply already started the widgets; `service`
-    /// puts them back as they were after Cancel.
+    /// and `islands` put things back as they were after Cancel.
     Done {
         service: Option<Service>,
+        islands: bool,
     },
 }
 
@@ -504,6 +507,8 @@ pub struct Applied {
     pub changed: bool,
     /// How the widgets ran before this Apply started them, when known.
     pub service_before: Option<Service>,
+    /// This Apply turned Islands on, so undoing it turns Islands off.
+    pub started_islands: bool,
 }
 
 #[derive(Clone)]
@@ -702,6 +707,7 @@ impl Wizard {
                         running: service.get("running").and_then(|v| v.as_bool()) == Some(true),
                         startup: service.get("startup").and_then(|v| v.as_bool()) == Some(true),
                     }),
+                started_islands: saved["applied"]["started_islands"] == true,
             });
         }
         wizard.undone = wizard.step == Step::Done && saved["undone"].as_bool() == Some(true);
@@ -761,6 +767,7 @@ impl Wizard {
                 "service_before": applied.service_before.map(|service| json!({
                     "running": service.running, "startup": service.startup,
                 })),
+                "started_islands": applied.started_islands,
             })),
             "undone": self.undone,
         });
@@ -1070,7 +1077,7 @@ impl Wizard {
                 let changed = self.undo_all(store);
                 if self.error.is_none() {
                     crate::usage::counts::setup("undone");
-                    let service = self.applied.take().and_then(|a| a.service_before);
+                    let (service, islands) = self.take_started();
                     if let Some(draft) = self.widgets_before_apply.take() {
                         self.widgets = *draft;
                     }
@@ -1078,6 +1085,7 @@ impl Wizard {
                     return Outcome::Undone {
                         changed: changed == Outcome::Changed,
                         service,
+                        islands,
                     };
                 }
                 return changed;
@@ -1267,14 +1275,16 @@ impl Wizard {
                     return changed;
                 }
                 crate::usage::counts::setup("cancelled");
-                return Outcome::Done {
-                    service: self.applied.take().and_then(|a| a.service_before),
-                };
+                let (service, islands) = self.take_started();
+                return Outcome::Done { service, islands };
             }
             // Apply already started the widgets: Done only closes.
             Message::Finish => {
                 crate::usage::counts::setup("finished");
-                return Outcome::Done { service: None };
+                return Outcome::Done {
+                    service: None,
+                    islands: false,
+                };
             }
         }
         Outcome::None
@@ -1381,6 +1391,20 @@ impl Wizard {
             && !self.keep_bars
             && self.islands_available
             && self.bars.islands
+    }
+
+    /// The bars someone chose here, not ones that already were like that,
+    /// float in groups that only the Islands panel draws.
+    pub fn chose_islands(&self) -> bool {
+        self.bars.islands && !self.keep_bars && (self.touched.islands || self.uses_cover_bars())
+    }
+
+    /// What the last Apply started besides the settings it wrote.
+    fn take_started(&mut self) -> (Option<Service>, bool) {
+        self.applied
+            .take()
+            .map(|applied| (applied.service_before, applied.started_islands))
+            .unwrap_or_default()
     }
 
     fn center_panel(&self) -> bool {
@@ -1862,6 +1886,7 @@ impl Wizard {
                     lines,
                     changed,
                     service_before: None,
+                    started_islands: false,
                 });
                 self.go(Step::Done);
                 Outcome::Applied {

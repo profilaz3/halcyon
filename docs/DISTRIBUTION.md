@@ -221,9 +221,10 @@ If activities are paused, choose **Start Halcyon** on that page. This starts
 the desktop for the current session and leaves the sign-in preference alone.
 
 For floating groups, open **Panel** or **Dock**. Select **Islands** under
-**Shape** and choose **Turn on**. A theme can save the shape, and the panel
-itself switches only on request. **Activity island** also has the switch.
-**Looks** and the last step of setup offer it when appropriate.
+**Shape** and choose **Turn on**. **Activity island** also has the switch.
+Applying setup or a look with floating groups turns it on for you. A look
+doesn't if you went back to the standard panel before, and looks that change on
+a schedule never switch the panel.
 
 Halcyon checks package ownership, compatibility and previous failures.
 The panel then restarts, and open windows stay open. **Turn off** returns to

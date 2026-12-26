@@ -2,6 +2,7 @@
 //! when it can, and otherwise the next one (ADR 0043).
 use super::{Failure, Identity, Settings, SettingsMessage, Task, identity, packagekit};
 use crate::desktop::islands::{CompatibilityStatus, Installation, Provenance};
+use crate::settings::view::Host;
 use std::{process::Stdio, time::Duration};
 use tokio::sync::watch;
 
@@ -19,6 +20,9 @@ pub struct State {
     pub phase: Phase,
     /// Why the last change waits for a sign-in, if it does.
     pub waiting: Option<&'static str>,
+    /// Whether the last choice needs Islands or COSMIC's own panel, until the
+    /// package check has answered and nothing is switching.
+    wanted: Option<bool>,
     generation: u64,
     cancellation: Option<watch::Sender<bool>>,
 }
@@ -51,6 +55,29 @@ pub enum Message {
 }
 fn message(value: Message) -> SettingsMessage {
     SettingsMessage::Updates(super::Message::Islands(value))
+}
+/// Choosing floating groups is asking for the panel that draws them, and
+/// undoing that choice for the panel from before (ADR 0060).
+pub(in crate::settings) fn want(settings: &mut Settings, on: bool) -> Task<SettingsMessage> {
+    settings.updates.islands.wanted = Some(on);
+    follow(settings)
+}
+/// Starts the wanted panel as soon as that can be decided.
+pub(in crate::settings) fn follow(settings: &mut Settings) -> Task<SettingsMessage> {
+    let host = settings.panel_host();
+    if matches!(host, Host::Checking | Host::Switching) {
+        return Task::none();
+    }
+    // `update` refuses what this installation can't do. The row then says why.
+    let task = match settings.updates.islands.wanted.take() {
+        Some(true) if host != Host::Running => update(settings, Message::Enable),
+        Some(false) => update(settings, Message::Disable),
+        _ => return Task::none(),
+    };
+    if settings.updates.islands.phase == Phase::Enabling {
+        settings.profiles.islands_starting();
+    }
+    task
 }
 pub(super) fn update(settings: &mut Settings, value: Message) -> Task<SettingsMessage> {
     let state = &mut settings.updates.islands;
@@ -157,8 +184,8 @@ pub fn can_enable(installation: &Installation) -> bool {
             )
     )
 }
-/// Turned on, but it stopped, so the standard panel runs until someone asks
-/// for another try.
+/// Turned on, but it stopped or never started, so the standard panel runs
+/// until someone asks for another try.
 pub fn can_retry(installation: &Installation) -> bool {
     matches!(
         installation,
@@ -166,7 +193,7 @@ pub fn can_retry(installation: &Installation) -> bool {
             provenance: Provenance::Package,
             enabled: true,
             compatible: None | Some(true),
-            status: Some(CompatibilityStatus::PreviousFailure),
+            status: Some(CompatibilityStatus::PreviousFailure | CompatibilityStatus::Standard),
             ..
         }
     )
@@ -343,6 +370,8 @@ fn waiting(stdout: &str) -> Option<&'static str> {
         "This panel started before Halcyon was updated. Sign out and back in once. After that, switching is instant."
     } else if waits("session_path") {
         "This session started before Halcyon’s panel was set up. Sign out and back in once. After that, switching is instant."
+    } else if waits("cosmic_release_changed") {
+        "COSMIC was updated to a new release while you were signed in. Sign out and back in once to use Islands."
     } else if waits("switch_limit") {
         "You’ve switched panels many times since signing in. Sign out and back in to use this change."
     } else if waits(r#""next_login": true"#) || waits("Sign out and back in") {
@@ -442,8 +471,14 @@ mod tests {
     #[test]
     fn a_change_that_waits_for_sign_in_says_why() {
         let helper = include_str!("../../../packaging/islands/halcyon-islands");
-        for reason in ["panel_predates_switching", "session_path", "switch_limit"] {
-            assert!(helper.contains(&format!("'{reason}'")), "{reason}");
+        let session = include_str!("../../../companion/runtime_compatibility.py");
+        for (source, reason) in [
+            (helper, "panel_predates_switching"),
+            (helper, "session_path"),
+            (helper, "switch_limit"),
+            (session, "cosmic_release_changed"),
+        ] {
+            assert!(source.contains(&format!("'{reason}'")), "{reason}");
             for stdout in [
                 format!(r#"{{"state": "staged", "reason": "{reason}", "next_login": true}}"#),
                 format!(

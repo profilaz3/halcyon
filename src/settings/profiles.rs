@@ -2791,6 +2791,18 @@ impl ProfilesEditor {
         })
     }
 
+    /// The applied look's groups show only on the Islands panel, which isn't
+    /// running.
+    pub(super) fn waits_for_islands(&self) -> bool {
+        matches!(&self.notice, Some(Notice::Warning(note)) if note == profiles::ISLANDS_LATER)
+    }
+    /// The panel's own row reports from here.
+    pub(super) fn islands_starting(&mut self) {
+        if self.waits_for_islands() {
+            self.notice = None;
+        }
+    }
+
     /// Applies the displayed plan exactly; a stale plan conflicts instead
     /// of being replaced.
     fn apply(&mut self) -> Outcome {

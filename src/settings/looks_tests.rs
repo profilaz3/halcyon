@@ -662,7 +662,7 @@ fn looks_match_cover_respects_later_panel_edits_until_the_cover_is_chosen_again(
 fn looks_match_cover_keeps_applets_displays_and_host_independent() {
     looks_match_cover_and_undo(
         "looks_match_cover_keeps_applets_displays_and_host_independent",
-        true,
+        Then::OpenSetup,
     );
 }
 
@@ -670,11 +670,28 @@ fn looks_match_cover_keeps_applets_displays_and_host_independent() {
 fn looks_match_cover_undo_dismisses_panel_setup_without_leaving_the_gallery() {
     looks_match_cover_and_undo(
         "looks_match_cover_undo_dismisses_panel_setup_without_leaving_the_gallery",
-        false,
+        Then::Undo,
     );
 }
 
-fn looks_match_cover_and_undo(name: &str, open_setup: bool) {
+#[test]
+fn looks_match_cover_starts_the_islands_panel_unless_someone_went_back() {
+    looks_match_cover_and_undo(
+        "looks_match_cover_starts_the_islands_panel_unless_someone_went_back",
+        Then::Start,
+    );
+}
+
+/// What follows a look whose floating groups the running panel can't show.
+#[derive(Clone, Copy, PartialEq)]
+enum Then {
+    OpenSetup,
+    Undo,
+    Start,
+}
+
+fn looks_match_cover_and_undo(name: &str, then: Then) {
+    use crate::settings::updates::islands::Phase;
     use crate::desktop::islands::{CompatibilityStatus, Installation, Provenance};
     use crate::desktop::panels::{PanelDraft, PanelKind};
     use crate::settings::updates::{Identity, UpdateChannel};
@@ -819,7 +836,23 @@ fn looks_match_cover_and_undo(name: &str, open_setup: bool) {
     assert_eq!(std::fs::read(&registration).unwrap(), disabled);
     assert_eq!(Config::load().enabled_widgets, ["weather"]);
     native.bounds(app.settings_view(), "saved-islands-setup");
-    if open_setup {
+    if then == Then::Start {
+        // The switch itself is dropped; the phase shows what was asked for.
+        let mut changed = |dismissed| {
+            app.save(serde_json::json!({"islands_offer_dismissed": dismissed}));
+            DRAW_REAL_SERVICE.with(|real| real.set(true));
+            drop(app.profile_outcome(profiles::Outcome::Changed));
+            DRAW_REAL_SERVICE.with(|real| real.set(false));
+            (
+                app.updates.islands.phase.clone(),
+                app.profiles.waits_for_islands(),
+            )
+        };
+        assert_eq!(changed(true), (Phase::Idle, true));
+        assert_eq!(changed(false), (Phase::Enabling, false));
+        return;
+    }
+    if then == Then::OpenSetup {
         looks_capture(&app, &mut native, "cover-saved");
         click(&mut app, &mut native, "saved-islands-setup");
         assert_eq!(app.page, Page::ActivityIsland);
@@ -834,7 +867,7 @@ fn looks_match_cover_and_undo(name: &str, open_setup: bool) {
     assert!(!app.error, "{}", app.status);
     assert_eq!(std::fs::read(&registration).unwrap(), disabled);
     let restored = std::fs::read(&app_config).unwrap();
-    if open_setup {
+    if then == Then::OpenSetup {
         let mut expected: serde_json::Value = serde_json::from_slice(&original).unwrap();
         expected["islands_offer_dismissed"] = true.into();
         assert_eq!(
