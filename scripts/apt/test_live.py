@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
 """Distribution/workflow boundary tests; all signing secrets are disposable fixtures."""
+import hashlib
+from http.client import IncompleteRead
+from http.server import BaseHTTPRequestHandler, HTTPServer
 import io
 import json
 import os
@@ -8,6 +11,7 @@ import re
 import shutil
 import sys
 import tarfile
+import threading
 import unittest
 from unittest.mock import patch
 from urllib.error import HTTPError
@@ -16,6 +20,10 @@ import archive
 import live
 import smoke
 import test_archive as fixtures
+
+
+class Complete(io.BytesIO):
+    length = 0
 
 
 class LiveDistribution(unittest.TestCase):
@@ -241,7 +249,7 @@ class LiveDistribution(unittest.TestCase):
         uri = self.f.server.uri
         name = 'releases/distribution-example/release-assets.json'
         error = HTTPError(uri+'/'+name, 503, 'Unavailable', {}, None)
-        with patch.object(live, 'urlopen', side_effect=[error, io.BytesIO(b'changed')]) as fetch, \
+        with patch.object(live, 'urlopen', side_effect=[error, Complete(b'changed')]) as fetch, \
                 patch.object(live.time, 'sleep') as wait, \
                 self.assertRaisesRegex(ValueError, 'release_or_archive_asset_changed'):
             live._fetch_previous_file(uri, self.root, name, 1000, '0'*64)
@@ -250,6 +258,47 @@ class LiveDistribution(unittest.TestCase):
         self.assertIsNone(fetch.call_args.args[0].get_header('Cache-control'))
         self.assertFalse((self.root/name).exists())
         self.assertFalse((self.root/(name+'.partial')).exists())
+
+    def cut_off_server(self, body, cuts):
+        """Announces the whole body, and hangs up halfway for the first `cuts` requests."""
+        asked = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                asked.append(self.path)
+                self.send_response(200)
+                self.send_header('Content-Length', str(len(body)))
+                self.end_headers()
+                self.wfile.write(body[:len(body)//2] if len(asked) <= cuts else body)
+
+            def log_message(self, *_):
+                pass
+
+        server = HTTPServer(('127.0.0.1', 0), Handler)
+        self.addCleanup(server.server_close)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.shutdown)
+        return f'http://127.0.0.1:{server.server_port}/', asked
+
+    def test_a_release_file_that_was_cut_off_is_fetched_again(self):
+        body = b'package' * 1000
+        record = dict(kind='main-deb', sha256=hashlib.sha256(body).hexdigest(), bytes=len(body))
+        release = dict(tag='fixture', assets={'package.deb': record})
+        base, asked = self.cut_off_server(body, cuts=1)
+        with patch.object(live, 'RELEASE_BASE', base), patch.object(live.time, 'sleep') as wait:
+            live.fetch_assets(release, self.root/'assets')
+        self.assertEqual((self.root/'assets/package.deb').read_bytes(), body)
+        self.assertEqual(asked, ['/fixture/package.deb'] * 2)
+        wait.assert_called_once_with(1)
+
+    def test_a_file_that_is_always_cut_off_is_not_reported_as_changed(self):
+        base, asked = self.cut_off_server(b'package' * 1000, cuts=9)
+        with patch.object(live.time, 'sleep') as wait, self.assertRaises(IncompleteRead):
+            live._fetch(base+'package.deb', self.root/'package.deb', 10000)
+        self.assertEqual(len(asked), 3)
+        self.assertEqual([call.args[0] for call in wait.call_args_list], [1, 3])
+        self.assertFalse((self.root/'package.deb').exists())
+        self.assertFalse((self.root/'package.deb.partial').exists())
 
     def test_previous_archive_respects_http_date_without_unbounded_waits(self):
         with patch.object(live.time, 'time', return_value=0):

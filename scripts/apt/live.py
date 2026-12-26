@@ -4,6 +4,7 @@ import argparse
 from email.utils import parsedate_to_datetime
 import hashlib
 import html
+from http.client import IncompleteRead
 import json
 import os
 from pathlib import Path
@@ -26,7 +27,7 @@ INPUTS = ROOT/'scripts/apt/distribution.json'
 RELEASE_BASE = 'https://github.com/profilaz3/halcyon/releases/download/'
 MAX_SITE = 900_000_000
 PACKAGE_KINDS = ('main-deb', 'islands-deb', 'transition-deb', 'enrollment-deb')
-ARCHIVE_BACKOFF_SECONDS = (1, 3)
+GET_BACKOFF_SECONDS = (1, 3)
 MAX_RETRY_AFTER_SECONDS = 30
 
 
@@ -66,8 +67,11 @@ def download(url, target, limit, expected=None, size=None, *, immutable=False) -
                 if total > limit or time.monotonic()-started > 600:
                     raise ValueError('download_bound_exceeded')
                 stream.write(chunk)
+            # `read` ends a transfer that was cut off like a complete one.
+            if response.length:
+                raise IncompleteRead(b'', response.length)
         if (size is not None and total != size) or (expected and archive.sha(temporary) != expected):
-            raise ValueError('release_or_archive_asset_changed')
+            raise ValueError(f'release_or_archive_asset_changed: {target.name} ({total} bytes)')
         os.replace(temporary, target)
     finally:
         temporary.unlink(missing_ok=True)
@@ -100,7 +104,7 @@ def fetch_assets(release, out, cache=None):
                 raise ValueError('local_release_asset_changed')
             archive.copy_file(cached, out/name)
         else:
-            download(asset_url(release['tag'], name), out/name, record['bytes'], record['sha256'], record['bytes'])
+            _fetch(asset_url(release['tag'], name), out/name, record['bytes'], record['sha256'], record['bytes'])
 
 
 def descriptor_proof(proof, public):
@@ -146,24 +150,28 @@ def _retry_delay(value: str | None, backoff: int) -> float | None:
     return max(backoff, seconds) if seconds <= MAX_RETRY_AFTER_SECONDS else None
 
 
-def _fetch_previous_file(uri, out, name, limit, digest=None) -> None:
-    """Keep transient service outages local to the affected archive GET."""
-    url = uri+'/'+quote(name, safe='/')
-    for attempt in range(len(ARCHIVE_BACKOFF_SECONDS)+1):
+def _fetch(url, target, limit, expected=None, size=None, *, immutable=False) -> None:
+    """Keep a service outage or a cut-off transfer local to the affected GET."""
+    for attempt in range(len(GET_BACKOFF_SECONDS)+1):
         try:
-            download(url, out/name, limit, digest, immutable=retained_path(name))
+            download(url, target, limit, expected, size, immutable=immutable)
             return
-        except HTTPError as error:
-            if error.code != 503 or attempt == len(ARCHIVE_BACKOFF_SECONDS):
+        except (HTTPError, IncompleteRead, ConnectionError) as error:
+            outage = isinstance(error, HTTPError)
+            if (outage and error.code != 503) or attempt == len(GET_BACKOFF_SECONDS):
                 raise
-            retry_after = error.headers.get('Retry-After') if error.headers else None
-            delay = _retry_delay(retry_after, ARCHIVE_BACKOFF_SECONDS[attempt])
+            retry_after = error.headers.get('Retry-After') if outage and error.headers else None
+            delay = _retry_delay(retry_after, GET_BACKOFF_SECONDS[attempt])
             if delay is None:
                 raise
-            error.close()
-            print(f'HTTP 503 fetching previous archive file {name!r}. Retrying in {delay:g}s.',
-                  file=sys.stderr, flush=True)
+            if outage:
+                error.close()
+            print(f'{error} fetching {url}. Retrying in {delay:g}s.', file=sys.stderr, flush=True)
             time.sleep(delay)
+
+
+def _fetch_previous_file(uri, out, name, limit, digest=None) -> None:
+    _fetch(uri+'/'+quote(name, safe='/'), out/name, limit, digest, immutable=retained_path(name))
 
 
 def fetch_previous(uri, out, public, limit):
