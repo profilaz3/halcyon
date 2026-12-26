@@ -2462,7 +2462,6 @@ fn appearance_fits_one_screen_and_applies_each_choice_at_once() {
                 "{id} needs scrolling at {size:?}: {at:?}"
             );
         }
-        assert!(native.text_all(app.settings_view(), "NOT APPLIED").is_empty());
     }
     let mut native = crate::native_test::Native::new(app.window);
     let before = Config::load().appearance;

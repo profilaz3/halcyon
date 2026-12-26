@@ -5000,7 +5000,7 @@ fn ending_retries_only_widget_service_and_keeps_the_original_undo() {
     assert_eq!(pending(&app), initial);
     fail(&mut app, initial);
     native.text_bounds(app.settings_view(), "Your layout is saved");
-    native.text_bounds(app.settings_view(), "Layout preview · Sample content");
+    native.text_bounds(app.settings_view(), "Sample content");
     assert!(
         native
             .text_all(app.settings_view(), "Your desktop is ready")

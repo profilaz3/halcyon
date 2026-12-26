@@ -412,7 +412,7 @@ impl Settings {
                     None,
                     super::home_picture::Picks::Current,
                 ),
-                words("Layout preview · Sample content", 12., SOFT),
+                words("Sample content", 12., SOFT),
             ])
             .spacing(8)
             .align_x(Alignment::Center)
@@ -1576,7 +1576,7 @@ impl Settings {
         if crate::settings::wizard::new_edge_menu(&self.config) {
             choices.push(group_row(
                 "Edge menu",
-                "A handle on the right edge opens your shortcuts",
+                "A handle on the right edge",
                 container(
                     toggler(wizard.show_edge_handle)
                         .name("Edge menu")

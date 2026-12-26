@@ -395,7 +395,6 @@ impl Settings {
             },
             false,
         ));
-        rows.push(label(restarts(draft.kind()), CAPTION, MUTED));
         // Keep setup beside the choice that needs it. A missing optional
         // host is normal when a standard shape is selected.
         if draft.islands().known().is_some_and(|s| s.enabled)
@@ -440,6 +439,7 @@ impl Settings {
                 ),
             ),
         );
+        rows.push(label(restarts(draft.kind()), CAPTION, MUTED));
         group((self.window.height >= 560.).then_some("Position"), rows)
     }
 

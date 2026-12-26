@@ -912,6 +912,8 @@ const SEARCH: &[SearchHit] = &[
         false,
     )
     .at("appearance-cards"),
+    hit(Page::AppearanceMenu, "See-through", "", false).at("looks-see-through"),
+    hit(Page::AppearanceMenu, "Tint", "", false).at("looks-tint"),
     hit(
         Page::AppearanceMenu,
         "Outline",
@@ -1068,6 +1070,8 @@ const SEARCH: &[SearchHit] = &[
     hit(Page::Tiles, "Read every", "data tile refresh interval how often", false)
         .at("tiles-add"),
     hit(Page::WeatherEffects, "Rain on widget glass", "raindrops wallpaper widgets only", false),
+    // The glass all widgets share, before the choice on each widget's page.
+    WIDGET_GLASS,
     finish_hit(Page::Calendar),
     finish_hit(Page::Clock),
     finish_hit(Page::Devbox),
@@ -1198,7 +1202,6 @@ const SEARCH: &[SearchHit] = &[
     .bar(crate::desktop::panels::PanelKind::Panel)
     .section(BAR_ADVANCED),
     WEATHER_EFFECTS,
-    WIDGET_GLASS,
     EFFECT_POWER,
     HOME,
     hit(
@@ -1897,6 +1900,11 @@ pub(super) const NOT_INDEXED: &[(&str, &str)] = &[
 /// Labels the screen draws only in a state the test fixture lacks, and why.
 #[cfg(test)]
 pub(super) const UNCHECKED_LABELS: &[(&str, &str)] = &[
+    (
+        "Cards",
+        "on Appearance, shown once a style is applied; \
+         appearance_fits_one_screen_and_applies_each_choice_at_once reveals it",
+    ),
     (
         "Smallest value",
         "in Data tiles' Add a tile, shown once Gauge is chosen",

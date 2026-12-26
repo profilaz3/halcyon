@@ -516,6 +516,8 @@ fn daily_sections_edit_the_glass_of_the_visible_card_and_restore_standalone_choi
     for page in [Page::Calendar, Page::Weather, Page::Clock] {
         let widget = navigation::widget_of(page).unwrap();
         for grouped in [true, false] {
+            // From the list, so Back doesn't name the glass editor.
+            send_settings(&mut app, Message::Page(Page::Overview));
             send_settings(&mut app, Message::Page(page));
             app.config.glance.enabled = grouped;
             app.config.glance.show_clock = true;

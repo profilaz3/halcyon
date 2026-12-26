@@ -877,10 +877,15 @@ fn visual_preview_selection_reorder_and_readability_have_separate_effects() {
             before,
             "Inspecting samples saves nothing"
         );
-        // Reach Advanced through the same disclosure and scrolling as a user.
+        // The switch at the end of its row on Appearance.
         app.system_animations = false;
-        reveal_click(&mut app, &mut native, "settings-advanced");
-        reveal_click(&mut app, &mut native, "contrast-assist");
+        let _ = app.update(Message::Page(Page::AppearanceMenu));
+        let row = native.bounds(app.settings_view(), "contrast-assist");
+        click_at(
+            &mut app,
+            &mut native,
+            Point::new(row.x + row.width - 34., row.center_y()),
+        );
         assert!(Config::load().appearance.contrast_assist);
         assert_eq!(Config::load().appearance.opacity, 70);
         click(&mut app, &mut native, "settings-undo");
