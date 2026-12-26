@@ -104,10 +104,11 @@ Preparation fetches every file listed in the signed inventory. The CDN may
 serve immutable pool, release and by-hash files from cache. Each file must
 still match its signed SHA256. Inventory, signature and current index requests
 require revalidation. If a request for an archive or release file returns HTTP
-503, or the connection ends before the announced length, the publisher retries
-only that file twice, waiting at least one and then three seconds.
-It honors a longer `Retry-After` up to 30 seconds. A longer or malformed delay,
-a third failure, any other HTTP failure or a digest mismatch stops publication.
+503, the connection fails or ends before the announced length, or the server
+stays silent for 30 seconds, the publisher retries only that file twice, waiting
+at least one and then three seconds. It honors a longer `Retry-After` up to 30
+seconds. A longer or malformed delay, a third failure, any other HTTP failure or
+a digest mismatch stops publication.
 
 Packages live at immutable SHA256 pool paths. App versions from `oldest_kept` in
 `distribution.json` on, all source/review references and by-hash objects remain
