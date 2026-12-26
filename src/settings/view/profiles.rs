@@ -30,6 +30,8 @@ mod packages;
 mod studio;
 
 const SHORT: usize = 3;
+/// Taking a look with its widgets and bars, here and in setup.
+pub(super) const FULL_LOOK: &str = "Use the full look";
 
 /// Built-in looks that can also rearrange widgets, the dock and the panel.
 pub(super) fn layout_ids() -> Vec<&'static str> {
@@ -1780,7 +1782,7 @@ impl Settings {
                 true,
             ),
             super::choices::illustrated(
-                "Match cover",
+                FULL_LOOK,
                 "cover-match",
                 matching,
                 (!matching && !proposed.is_empty())
