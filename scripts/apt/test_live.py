@@ -2,7 +2,7 @@
 """Distribution/workflow boundary tests; all signing secrets are disposable fixtures."""
 import hashlib
 from http.client import IncompleteRead
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import io
 import json
 import os
@@ -14,7 +14,7 @@ import tarfile
 import threading
 import unittest
 from unittest.mock import patch
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 
 import archive
 import live
@@ -259,32 +259,38 @@ class LiveDistribution(unittest.TestCase):
         self.assertFalse((self.root/name).exists())
         self.assertFalse((self.root/(name+'.partial')).exists())
 
-    def cut_off_server(self, body, cuts):
-        """Announces the whole body, and hangs up halfway for the first `cuts` requests."""
+    def failing_server(self, body, failures, silent=False):
+        """Hangs up halfway through the body, or says nothing, for the first `failures` requests."""
         asked = []
+        closing = threading.Event()
 
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self):
                 asked.append(self.path)
+                failing = len(asked) <= failures
+                if failing and silent:
+                    closing.wait(10)
+                    return
                 self.send_response(200)
                 self.send_header('Content-Length', str(len(body)))
                 self.end_headers()
-                self.wfile.write(body[:len(body)//2] if len(asked) <= cuts else body)
+                self.wfile.write(body[:len(body)//2] if failing else body)
 
             def log_message(self, *_):
                 pass
 
-        server = HTTPServer(('127.0.0.1', 0), Handler)
+        server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
         self.addCleanup(server.server_close)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.shutdown)
+        self.addCleanup(closing.set)
         return f'http://127.0.0.1:{server.server_port}/', asked
 
     def test_a_release_file_that_was_cut_off_is_fetched_again(self):
         body = b'package' * 1000
         record = dict(kind='main-deb', sha256=hashlib.sha256(body).hexdigest(), bytes=len(body))
         release = dict(tag='fixture', assets={'package.deb': record})
-        base, asked = self.cut_off_server(body, cuts=1)
+        base, asked = self.failing_server(body, failures=1)
         with patch.object(live, 'RELEASE_BASE', base), patch.object(live.time, 'sleep') as wait:
             live.fetch_assets(release, self.root/'assets')
         self.assertEqual((self.root/'assets/package.deb').read_bytes(), body)
@@ -292,13 +298,38 @@ class LiveDistribution(unittest.TestCase):
         wait.assert_called_once_with(1)
 
     def test_a_file_that_is_always_cut_off_is_not_reported_as_changed(self):
-        base, asked = self.cut_off_server(b'package' * 1000, cuts=9)
+        base, asked = self.failing_server(b'package' * 1000, failures=9)
         with patch.object(live.time, 'sleep') as wait, self.assertRaises(IncompleteRead):
             live._fetch(base+'package.deb', self.root/'package.deb', 10000)
         self.assertEqual(len(asked), 3)
         self.assertEqual([call.args[0] for call in wait.call_args_list], [1, 3])
         self.assertFalse((self.root/'package.deb').exists())
         self.assertFalse((self.root/'package.deb.partial').exists())
+
+    def test_a_file_is_fetched_again_when_the_server_says_nothing(self):
+        base, asked = self.failing_server(b'package', failures=1, silent=True)
+        with patch.object(live, 'SILENCE_SECONDS', .2), patch.object(live.time, 'sleep') as wait:
+            live._fetch(base+'package.deb', self.root/'package.deb', 10000)
+        self.assertEqual((self.root/'package.deb').read_bytes(), b'package')
+        self.assertEqual(len(asked), 2)
+        wait.assert_called_once_with(1)
+
+    def test_a_server_that_stays_silent_stops_publication(self):
+        base, asked = self.failing_server(b'package', failures=9, silent=True)
+        with patch.object(live, 'SILENCE_SECONDS', .2), patch.object(live.time, 'sleep') as wait, \
+                self.assertRaises(TimeoutError):
+            live._fetch(base+'package.deb', self.root/'package.deb', 10000)
+        self.assertEqual(len(asked), 3)
+        self.assertEqual([call.args[0] for call in wait.call_args_list], [1, 3])
+        self.assertFalse((self.root/'package.deb').exists())
+
+    def test_only_a_failed_connection_is_worth_another_try(self):
+        for reason, tries in ((TimeoutError(), 3), (ConnectionRefusedError(), 3), (ValueError('certificate'), 1)):
+            with self.subTest(reason=reason), patch.object(live.time, 'sleep'), \
+                    patch.object(live, 'urlopen', side_effect=URLError(reason)) as fetch, \
+                    self.assertRaises(URLError):
+                live._fetch('https://example.invalid/package.deb', self.root/'package.deb', 10000)
+            self.assertEqual(fetch.call_count, tries)
 
     def test_previous_archive_respects_http_date_without_unbounded_waits(self):
         with patch.object(live.time, 'time', return_value=0):

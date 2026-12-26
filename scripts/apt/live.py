@@ -16,7 +16,7 @@ import tempfile
 import time
 from urllib.parse import quote, urlsplit
 from urllib.request import Request, urlopen
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 
 import archive
 from build_archive import release_gate
@@ -28,6 +28,7 @@ RELEASE_BASE = 'https://github.com/profilaz3/halcyon/releases/download/'
 MAX_SITE = 900_000_000
 PACKAGE_KINDS = ('main-deb', 'islands-deb', 'transition-deb', 'enrollment-deb')
 GET_BACKOFF_SECONDS = (1, 3)
+SILENCE_SECONDS = 30
 MAX_RETRY_AFTER_SECONDS = 30
 
 
@@ -58,7 +59,7 @@ def download(url, target, limit, expected=None, size=None, *, immutable=False) -
             headers['Cache-Control'] = 'no-cache'
         request = Request(url, headers=headers)
         started = time.monotonic()
-        with urlopen(request, timeout=30) as response, temporary.open('wb') as stream:
+        with urlopen(request, timeout=SILENCE_SECONDS) as response, temporary.open('wb') as stream:
             if parsed.scheme == 'https' and not response.geturl().startswith('https://'):
                 raise ValueError('https_redirect_required')
             total = 0
@@ -150,15 +151,20 @@ def _retry_delay(value: str | None, backoff: int) -> float | None:
     return max(backoff, seconds) if seconds <= MAX_RETRY_AFTER_SECONDS else None
 
 
+def _connection_failed(error) -> bool:
+    """`urlopen` wraps what fails before the request is sent, and nothing after it."""
+    return isinstance(getattr(error, 'reason', error), (IncompleteRead, ConnectionError, TimeoutError))
+
+
 def _fetch(url, target, limit, expected=None, size=None, *, immutable=False) -> None:
-    """Keep a service outage or a cut-off transfer local to the affected GET."""
+    """Keep a service outage, a cut-off transfer or a silent server local to the affected GET."""
     for attempt in range(len(GET_BACKOFF_SECONDS)+1):
         try:
             download(url, target, limit, expected, size, immutable=immutable)
             return
-        except (HTTPError, IncompleteRead, ConnectionError) as error:
-            outage = isinstance(error, HTTPError)
-            if (outage and error.code != 503) or attempt == len(GET_BACKOFF_SECONDS):
+        except (URLError, IncompleteRead, ConnectionError, TimeoutError) as error:
+            outage = isinstance(error, HTTPError) and error.code == 503
+            if not (outage or _connection_failed(error)) or attempt == len(GET_BACKOFF_SECONDS):
                 raise
             retry_after = error.headers.get('Retry-After') if outage and error.headers else None
             delay = _retry_delay(retry_after, GET_BACKOFF_SECONDS[attempt])
