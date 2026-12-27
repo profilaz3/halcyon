@@ -71,8 +71,8 @@ ownership and disabled, deleted, renamed or administrator-edited sources. It doe
 not enable unattended upgrades or install/activate Islands.
 
 The public installation receipt is `/var/lib/halcyon/updates/default-source.json`.
-Package removal disables only its unchanged generated source; purge removes only
-unchanged generated trust/pin files when safe. [Ownership, opt-out and recovery](../docs/DISTRIBUTION.md#default-enrollment-ownership).
+Package removal deletes only its unchanged generated files, so a reinstall enables
+updates again. A source edited or deleted by hand keeps its state. [Ownership, opt-out and recovery](../docs/DISTRIBUTION.md#default-enrollment-ownership).
 
 ## Build mode
 

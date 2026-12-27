@@ -203,11 +203,15 @@ configuration and dpkg enrollment records. Interrupted creation can resume only
 when already-written files still match. A completed installation never silently
 recreates a source, key or pin deleted or edited later.
 
-Removing the main package disables an unchanged source it generated, retaining
-an ignored recovery copy and its key. Reinstallation preserves the disabled state.
-Purge removes unchanged generated pins/key and the receipt when no active source
-needs them. Administrator changes and bootstrap-owned files are retained. Recovery
-of a removed installation can use the explicit bootstrap above. If Python itself
+Removing the main package deletes an unchanged source it generated, with its
+unchanged pins, key and receipt, so installing Halcyon again sets up updates again.
+A source that was edited or deleted by hand is a decision: removal records it and
+reinstallation keeps it. Pins and key stay while another Halcyon source exists;
+purge removes them unless an active source needs them, and forgets the receipt.
+Administrator changes and bootstrap-owned files are retained. Versions up to 0.9.8
+left a `halcyon.sources.removed.*` copy that kept updates off after a reinstall;
+the next installed package recognizes its own copy and sets up updates again
+([ADR 0062](adr/0062-updates-after-coming-back.md)). If Python itself
 has already been removed, the removal script leaves the public configuration
 intact rather than leaving an active source without its key.
 

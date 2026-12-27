@@ -95,13 +95,148 @@ class DefaultsTests(unittest.TestCase):
             self.assertEqual(d.path(self.root,d.STATE).read_bytes(),value)
             self.assertFalse(d.path(self.root,d.SOURCE).exists())
 
-    def test_remove_disables_owned_source_and_reinstall_keeps_it_disabled(self):
-        self.configure();d.remove(self.root)
-        self.assertFalse(d.path(self.root,d.SOURCE).exists())
-        self.assertEqual(len(list(d.path(self.root,d.SOURCE).parent.glob('halcyon.sources.removed.*'))),1)
-        self.configure();self.assertFalse(d.path(self.root,d.SOURCE).exists())
-        d.remove(self.root,purge=True)
-        for target in [d.KEY,d.PREFS,d.STATE]:self.assertFalse(d.path(self.root,target).exists())
+    def phase(self):
+        file = d.path(self.root, d.STATE)
+        return json.loads(file.read_bytes())['phase'] if file.exists() else None
+
+    def updates_on(self):
+        return self.phase() == 'complete' and all(
+            d.path(self.root, target).read_bytes() == self.payload[name] for name, target in d.TARGETS.items())
+
+    def leftovers(self):
+        """Everything enrollment could leave behind, apart from the packaged originals."""
+        base = d.path(self.root, d.BASE)
+        return sorted(str(p.relative_to(self.root)) for p in self.root.rglob('*')
+                      if p.is_file() and base not in p.parents)
+
+    def removed_by_098(self, purge=False):
+        """What 0.3.0 to 0.9.8 left: the renamed source, and without purge the rest."""
+        self.configure()
+        source = d.path(self.root, d.SOURCE)
+        copy = source.with_name('halcyon.sources.removed.6q1u7kgf')
+        source.rename(copy)
+        state = json.loads(d.path(self.root, d.STATE).read_bytes())
+        d.receipt(self.root, dict(state, phase='disabled'))
+        if purge:
+            for target in (d.PREFS, d.KEY, d.STATE):
+                d.path(self.root, target).unlink()
+        return copy
+
+    def test_remove_and_reinstall_turns_updates_on_again(self):
+        for purge in (False, True):
+            with self.subTest(purge=purge):
+                self.configure()
+                d.remove(self.root)
+                if purge:
+                    d.remove(self.root, purge=True)
+                self.assertEqual(self.leftovers(), [])
+                self.configure()
+                self.assertTrue(self.updates_on())
+
+    def test_source_turned_off_before_removal_stays_off_after_reinstall(self):
+        source = d.path(self.root, d.SOURCE)
+        for edit in ('disabled', 'deleted', 'renamed'):
+            with self.subTest(edit=edit):
+                for name in self.leftovers():
+                    (self.root / name).unlink()
+                self.configure()
+                if edit == 'disabled':
+                    source.write_bytes(source.read_bytes() + b'Enabled: no\n')
+                elif edit == 'renamed':
+                    source.rename(source.with_name('halcyon.sources.off'))
+                else:
+                    source.unlink()
+                before = source.read_bytes() if source.exists() else None
+                d.remove(self.root)
+                self.configure()
+                self.assertEqual(self.phase(), 'disabled')
+                self.assertEqual(source.read_bytes() if source.exists() else None, before)
+
+    def test_interrupted_removal_is_finished_and_reinstall_turns_updates_on(self):
+        unlink = Path.unlink
+        for stop in (d.PREFS, d.KEY, d.STATE):
+            with self.subTest(stop=stop):
+                self.configure()
+                def interrupted(file, missing_ok=False):
+                    if file == d.path(self.root, stop):
+                        raise OSError('killed during removal')
+                    unlink(file, missing_ok)
+                with patch.object(Path, 'unlink', interrupted), self.assertRaises(OSError):
+                    d.remove(self.root)
+                self.assertFalse(d.path(self.root, d.SOURCE).exists())
+                self.assertEqual(self.phase(), 'pending')
+                d.remove(self.root)
+                self.assertEqual(self.leftovers(), [])
+                self.configure()
+                self.assertTrue(self.updates_on())
+
+    def test_install_after_an_earlier_version_was_removed_turns_updates_on(self):
+        hashes = {d.TARGETS[name]: hashlib.sha256(data).hexdigest() for name, data in self.payload.items()}
+        for case in ('removed', 'purged', 'purged and installed again'):
+            with self.subTest(case=case):
+                for name in self.leftovers():
+                    (self.root / name).unlink()
+                copy = self.removed_by_098(purge=case != 'removed')
+                if case == 'purged and installed again':
+                    # 0.9.8 found its own copy and took it for an administrator's.
+                    d.receipt(self.root, dict(format=d.FORMAT, version=1, phase='preserved', files=hashes))
+                self.configure()
+                self.assertTrue(self.updates_on())
+                self.assertFalse(copy.exists())
+
+    def test_copies_that_do_not_prove_our_removal_change_nothing(self):
+        source = d.path(self.root, d.SOURCE)
+        original = self.payload['source.sources']
+        cases = {
+            'edited copy': ('halcyon.sources.removed.6q1u7kgf', original + b'Enabled: no\n'),
+            'copy of the separate bootstrap package': ('halcyon.sources.removed.a1B2c3', original),
+            'renamed by an administrator': ('halcyon.sources.off', original),
+        }
+        for case, (name, data) in cases.items():
+            for purge in (False, True):
+                with self.subTest(case=case, purge=purge):
+                    for left in self.leftovers():
+                        (self.root / left).unlink()
+                    self.removed_by_098(purge).unlink()
+                    source.with_name(name).write_bytes(data)
+                    self.configure()
+                    self.assertFalse(source.exists())
+                    self.assertEqual(source.with_name(name).read_bytes(), data)
+                    self.assertEqual(self.phase(), 'preserved' if purge else 'disabled')
+
+    def test_administrator_source_wins_over_our_removal_copy(self):
+        source = d.path(self.root, d.SOURCE)
+        copy = self.removed_by_098()
+        source.write_bytes(b'admin source')
+        self.configure()
+        self.assertEqual(source.read_bytes(), b'admin source')
+        self.assertTrue(copy.exists())
+        source.unlink()
+        other = source.with_name('administrator.sources')
+        other.write_bytes(self.payload['source.sources'])
+        self.configure()
+        self.assertFalse(source.exists())
+        self.assertEqual(other.read_bytes(), self.payload['source.sources'])
+        for target in (d.PREFS, d.KEY):
+            self.assertTrue(d.path(self.root, target).exists())
+
+    def test_remove_keeps_what_another_source_or_an_edit_needs(self):
+        source = d.path(self.root, d.SOURCE)
+        self.configure()
+        other = source.with_name('administrator.sources')
+        other.write_bytes(self.payload['source.sources'] + b'Enabled: no\n')
+        d.remove(self.root)
+        self.assertFalse(source.exists())
+        self.assertTrue(d.path(self.root, d.KEY).exists())
+        self.assertEqual(self.phase(), 'disabled')
+        d.remove(self.root, purge=True)
+        self.assertFalse(d.path(self.root, d.KEY).exists())
+        other.unlink()
+        self.configure()
+        self.put(d.PREFS, b'admin pins')
+        d.remove(self.root)
+        self.assertEqual(d.path(self.root, d.PREFS).read_bytes(), b'admin pins')
+        self.assertEqual(self.phase(), 'disabled')
 
     def test_remove_preserves_admin_files_and_later_bootstrap_adoption(self):
         self.configure();self.put(d.SOURCE,b'admin source')
