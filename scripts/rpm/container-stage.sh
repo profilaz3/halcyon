@@ -213,6 +213,7 @@ PY
 fresh() {
   "${dnf[@]}" install python3
   repository
+  snapshot >/tmp/before-install.json
   check install "${dnf[@]}" "${acceptance[@]}" install "$PACKAGE"
   installed install
   check install-enrolls-source cmp -s /etc/yum.repos.d/halcyon.repo "/usr/share/$PACKAGE/updates-rpm/source.repo"
@@ -220,6 +221,9 @@ fresh() {
   check install-receipt-complete test "$(phase)" = complete
 
   snapshot >/tmp/before-reinstall.json
+  cp /etc/yum.repos.d/halcyon.repo /tmp/source-enrolled
+  cp /etc/pki/rpm-gpg/RPM-GPG-KEY-halcyon /tmp/key-enrolled
+  cp /var/lib/halcyon/updates/rpm-source.json /tmp/receipt-enrolled
   # Enrollment just added the live source; offer only the build under test.
   check reinstall "${dnf[@]}" "${acceptance[@]}" --setopt=halcyon.enabled=0 reinstall "$PACKAGE"
   installed reinstall
@@ -227,13 +231,29 @@ fresh() {
   check reinstall-keeps-enrollment cmp -s /tmp/before-reinstall.json /tmp/after-reinstall.json
 
   check remove "${dnf[@]}" --setopt=clean_requirements_on_remove=False remove "$PACKAGE"
-  check remove-disables-source test ! -e /etc/yum.repos.d/halcyon.repo
-  check remove-keeps-recovery-copy compgen -G '/etc/yum.repos.d/halcyon.repo.removed.*'
-  check remove-keeps-public-key test -f /etc/pki/rpm-gpg/RPM-GPG-KEY-halcyon
-  check remove-records-decision test "$(phase)" = disabled
+  snapshot >/tmp/after-remove.json
+  check remove-leaves-no-enrollment cmp -s /tmp/before-install.json /tmp/after-remove.json
   check install-after-remove "${dnf[@]}" "${acceptance[@]}" install "$PACKAGE"
-  check install-after-remove-keeps-source-off test ! -e /etc/yum.repos.d/halcyon.repo
-  check install-after-remove-keeps-decision test "$(phase)" = disabled
+  snapshot >/tmp/after-return.json
+  check install-after-remove-enrolls-again cmp -s /tmp/before-reinstall.json /tmp/after-return.json
+
+  # What removing 0.9.8 left: its own source renamed, and a receipt that calls it a choice.
+  check remove-again "${dnf[@]}" --setopt=clean_requirements_on_remove=False remove "$PACKAGE"
+  mkdir -p /var/lib/halcyon/updates
+  cp /tmp/source-enrolled /etc/yum.repos.d/halcyon.repo.removed.6q1u7kgf
+  cp /tmp/key-enrolled /etc/pki/rpm-gpg/RPM-GPG-KEY-halcyon
+  sed 's/"complete"/"disabled"/' /tmp/receipt-enrolled >/var/lib/halcyon/updates/rpm-source.json
+  check install-after-remove-098 "${dnf[@]}" "${acceptance[@]}" install "$PACKAGE"
+  snapshot >/tmp/after-098.json
+  check install-after-remove-098-enrolls-again cmp -s /tmp/before-reinstall.json /tmp/after-098.json
+
+  # A source somebody turned off stays off after they come back.
+  sed -i 's/^enabled=1$/enabled=0/' /etc/yum.repos.d/halcyon.repo
+  cp /etc/yum.repos.d/halcyon.repo /tmp/source-off
+  check remove-with-source-off "${dnf[@]}" --setopt=clean_requirements_on_remove=False remove "$PACKAGE"
+  check install-with-source-off "${dnf[@]}" "${acceptance[@]}" install "$PACKAGE"
+  check install-keeps-source-off cmp -s /tmp/source-off /etc/yum.repos.d/halcyon.repo
+  check install-keeps-decision test "$(phase)" = disabled
 
   negative
 }

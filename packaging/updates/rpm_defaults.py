@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import stat
 import tempfile
 
@@ -13,6 +14,8 @@ SOURCE = '/etc/yum.repos.d/halcyon.repo'
 KEY = '/etc/pki/rpm-gpg/RPM-GPG-KEY-halcyon'
 TARGETS = {'archive-key.asc': KEY, 'source.repo': SOURCE}
 FORMAT = 'halcyon-rpm-updates'
+# Removing a version up to 0.9.8 renamed the source to this.
+REMOVAL_COPY = re.compile(r'halcyon\.repo\.removed\.[a-z0-9_]{8}')
 
 
 def path(root, name):
@@ -75,6 +78,37 @@ def existing(root, allowed=()):
     return False
 
 
+def unchanged(file, expected):
+    try:
+        data = read(file)
+        return data is not None and hashlib.sha256(data).hexdigest() == expected
+    except (OSError, ValueError): return False
+
+
+def removal_copies(root, expected):
+    folder = path(root, SOURCE).parent
+    return [file for file in (folder.iterdir() if folder.is_dir() else ())
+            if REMOVAL_COPY.fullmatch(file.name) and unchanged(file, expected)]
+
+
+def withdraw(root, state, copies=()):
+    """Take back what enrollment wrote. With nothing left, a later install enrolls again."""
+    # Pending until done: a retry must not read our own removal as an administrator's.
+    state['phase'] = 'pending'; receipt(root, state)
+    # The source goes first, so that no active source is ever without its key.
+    source, key = path(root, SOURCE), path(root, KEY)
+    for file in (source, *copies): file.unlink(missing_ok=True)
+    if source.parent.is_dir(): sync_directory(source.parent)
+    # Any other Halcyon source may need the key, enabled or not.
+    if not existing(root, TARGETS.values()) and unchanged(key, state.get('files',{}).get(KEY)):
+        key.unlink()
+    if os.path.lexists(key):
+        state['phase'] = 'disabled'; receipt(root, state)
+        return state
+    path(root, STATE).unlink()
+    return None
+
+
 def configure(root):
     try:
         raw = read(path(root, STATE))
@@ -82,7 +116,8 @@ def configure(root):
     except (OSError, ValueError): return
     if state is not None and (not isinstance(state, dict) or
             state.get('format') != FORMAT or state.get('version') != 1): return
-    if state is not None and state.get('phase') not in ('pending','complete','key-update'): return
+    if state is not None and state.get('phase') not in (
+            'pending','complete','key-update','disabled','preserved'): return
     payload = {name: read(path(root, BASE+'/'+name)) for name in TARGETS}
     if any(not data for data in payload.values()): raise ValueError('Missing packaged enrollment files')
     hashes = {TARGETS[name]: hashlib.sha256(data).hexdigest() for name, data in payload.items()}
@@ -104,6 +139,15 @@ def configure(root):
         state['phase']='key-update';receipt(root,state)
         if current[KEY]!=hashes[KEY]:write(path(root,KEY),payload['archive-key.asc'],replace=True)
         state.update(phase='complete',files=hashes);receipt(root,state);return
+    # Updates were on when an earlier version was removed: its copy is the proof.
+    # Nobody turned them off, so this install starts fresh. See ADR 0062.
+    ours = state or dict(format=FORMAT, version=1, files=hashes)
+    expected = ours.get('files',{}).get(SOURCE)
+    copies = removal_copies(root, expected)
+    source = path(root, SOURCE)
+    if copies and (not os.path.lexists(source) or unchanged(source, expected)):
+        state = withdraw(root, ours, copies)
+    if state is not None and state['phase'] != 'pending': return
     if state is None:
         state = dict(format=FORMAT, version=1, phase='preserved' if existing(root) else 'pending', files=hashes)
         receipt(root, state)
@@ -130,16 +174,14 @@ def remove(root):
     try:
         state = json.loads(read(path(root, STATE)) or b'null')
         if not isinstance(state,dict) or state.get('format') != FORMAT or state.get('version') != 1: return
+        if state.get('phase') not in ('pending','complete','key-update','disabled'): return
         source = path(root, SOURCE)
-        data = read(source)
-        if data is not None and hashlib.sha256(data).hexdigest() == state.get('files',{}).get(SOURCE):
-            fd, saved = tempfile.mkstemp(prefix='halcyon.repo.removed.', dir=source.parent)
-            os.close(fd)
-            os.replace(source, saved)
-            sync_directory(source.parent)
-        # Keep trust material: an administrator may have another active source.
-        # The receipt prevents a later reinstall undoing the disabled decision.
-        state['phase'] = 'disabled'; receipt(root, state)
+        if (unchanged(source, state.get('files',{}).get(SOURCE)) or
+                (state['phase'] == 'pending' and not os.path.lexists(source))):
+            withdraw(root, state)
+        else:
+            # The administrator edited or deleted the source. A later install keeps that.
+            state['phase'] = 'disabled'; receipt(root, state)
     except (OSError, ValueError): return
 
 
