@@ -355,6 +355,8 @@ impl Strip {
 
 enum Item {
     Icon(String),
+    /// The time, or the name on a menu button, and the icons it is as long as.
+    Words(String, usize),
     Activity,
 }
 
@@ -362,12 +364,18 @@ impl Item {
     fn cells(&self, horizontal: bool) -> usize {
         // A title and a small meter in a horizontal bar. Side bars
         // show just the meter in a square, like the applet.
-        if horizontal && matches!(self, Self::Activity) {
-            5
-        } else {
-            1
+        match self {
+            Self::Activity if horizontal => 5,
+            Self::Words(_, cells) => *cells,
+            _ => 1,
         }
     }
+}
+
+/// Only words, such as the menu buttons or the time. They share the whole
+/// length by their letters, so nothing of them is left out.
+fn only_words(items: &[Item]) -> bool {
+    !items.is_empty() && items.iter().all(|item| matches!(item, Item::Words(..)))
 }
 
 fn cells(items: &[Item], horizontal: bool) -> usize {
@@ -390,7 +398,7 @@ pub(in crate::settings) fn find_bar_icons(editor: &crate::settings::desktop::Des
         .flatten()
         .filter_map(|item| match item {
             Item::Icon(name) => Some(name),
-            Item::Activity => None,
+            Item::Words(..) | Item::Activity => None,
         })
         .collect();
     std::thread::spawn(move || {
@@ -402,12 +410,17 @@ pub(in crate::settings) fn find_bar_icons(editor: &crate::settings::desktop::Des
 
 fn preview_icons(draft: &PanelDraft, catalog: &AppletCatalog) -> [Vec<Item>; 3] {
     let regions = draft.applets();
+    let horizontal = draft.anchor().known().is_none_or(|a| a.horizontal());
+    let size = draft.size().known().cloned().unwrap_or(PanelSize::M);
     Region::ALL.map(|region| {
         let mut group = Vec::new();
         if let Some(regions) = regions.known() {
             for id in regions.list(region) {
                 if id == crate::activity_island::APPLET_ID {
                     group.push(Item::Activity);
+                } else if horizontal && let Some(words) = catalog.words(id, &size, true) {
+                    let cells = crate::settings::desktop::islands::words_length(&words) / size.thickness() as f64;
+                    group.push(Item::Words(words, cells.round().max(1.) as usize));
                 } else {
                     group.extend(catalog.icons(id).into_iter().map(Item::Icon));
                 }
@@ -440,6 +453,21 @@ impl Run {
         let mut remaining = self.capacity;
         let mut start = 0.;
         let cell = f32::from(self.icon);
+        let run = |cells: usize| (cell + self.spacing) * cells as f32 - self.spacing;
+        let letters = |item: &Item| match item {
+            Item::Words(words, _) => words.chars().count() as f32,
+            _ => 0.,
+        };
+        let shared = only_words(items).then(|| {
+            let gaps = self.spacing * (items.len() - 1) as f32;
+            (self.length - gaps).max(1.) / items.iter().map(letters).sum::<f32>().max(1.)
+        });
+        // All words of a bar's group have one size, the one that fits them all.
+        let letter = shared.unwrap_or_else(|| {
+            let fits = |item: &Item| run(item.cells(self.horizontal)) / letters(item);
+            items.iter().filter(|item| letters(item) > 0.).map(fits).fold(f32::MAX, f32::min)
+        });
+        let words_size = (letter / 0.58).min(self.thickness * 0.55).max(1.);
         for (index, item) in items.iter().enumerate() {
             if remaining == 0 {
                 break;
@@ -457,15 +485,25 @@ impl Run {
             let count = item
                 .cells(self.horizontal)
                 .min(remaining - usize::from(more));
-            let length = (cell + self.spacing) * count as f32 - self.spacing;
+            let length = shared.map_or(run(count), |letter| letter * letters(item));
+            let along = if items.len() == 1 {
+                self.length
+            } else {
+                length
+            };
             let content = match item {
                 Item::Icon(name) => bar_icon(name).icon().size(self.icon).into(),
+                Item::Words(words, _) => {
+                    container(label(
+                        words.clone(),
+                        words_size,
+                        crate::desktop_theme::ink(Color::WHITE, paint.color),
+                    ))
+                    .width(along)
+                    .align_x(Alignment::Center)
+                    .into()
+                }
                 Item::Activity => {
-                    let along = if items.len() == 1 {
-                        self.length
-                    } else {
-                        length
-                    };
                     let (x, y, w, h) = if self.horizontal {
                         (start, 0., along, self.thickness)
                     } else {
@@ -716,8 +754,12 @@ fn preview_islands<'a>(
         };
         let items = &groups[i];
         let count = cells(items, horizontal);
-        let (icon, capacity) = island_icons(major_length, thickness, spacing, count);
-        let length = if matches!(items.as_slice(), [Item::Activity]) {
+        let (icon, mut capacity) = island_icons(major_length, thickness, spacing, count);
+        let words = only_words(items);
+        if words {
+            capacity = count;
+        }
+        let length = if words || matches!(items.as_slice(), [Item::Activity]) {
             (major_length - 4.).max(1.)
         } else {
             ((f32::from(icon) + spacing) * count.min(capacity) as f32 - spacing).max(0.)
@@ -1073,6 +1115,44 @@ mod tests {
         let (size, capacity) = super::island_icons(65., 20., 1., 24);
         assert_eq!(size, 7);
         assert!(capacity < 24);
+    }
+
+    /// A floating group of menu buttons is as long as the words in it. Counted
+    /// as icons, it was drawn at a third of its length.
+    #[test]
+    fn floating_groups_make_room_for_words() {
+        use crate::desktop::applets::AppletCatalog;
+        use crate::desktop::panels::{PanelSize, Regions};
+        let catalog = AppletCatalog::default();
+        let mut panel = crate::settings::view::sharing::bar(
+            PanelKind::Panel,
+            &Default::default(),
+            cosmic::iced::Color::BLACK,
+        );
+        panel.set_applets(&Regions {
+            start: vec![
+                "com.system76.CosmicPanelWorkspacesButton".into(),
+                "com.system76.CosmicPanelAppButton".into(),
+            ],
+            center: vec![],
+            end: vec!["com.system76.CosmicAppletAudio".into()],
+        });
+        let lengths = |panel: &_| crate::settings::desktop::islands::preview_lengths(panel, &catalog);
+        panel.set_anchor(Anchor::Top);
+        panel.set_size(PanelSize::XS);
+        let [words, empty, icon] = lengths(&panel);
+        assert_eq!(empty, 0.);
+        assert!(words > 5. * f64::from(PanelSize::XS.thickness()), "{words}");
+        let drawn = super::preview_icons(&panel, &catalog);
+        assert_eq!(drawn[0].len(), 2);
+        assert_eq!(super::cells(&drawn[0], true), 6);
+        assert_eq!(super::cells(&drawn[2], true), 1);
+        // At the side, each button is a square again.
+        panel.set_anchor(Anchor::Left);
+        let [buttons, _, same] = lengths(&panel);
+        assert_eq!(same, icon);
+        assert!(buttons < words);
+        assert_eq!(super::cells(&super::preview_icons(&panel, &catalog)[0], false), 2);
     }
 
     #[test]

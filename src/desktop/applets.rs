@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 
 pub mod clock;
-use clock::Clock;
+use clock::{Clock, TIME_APPLET};
 
 pub const FALLBACK_ICON: &str = "application-x-addon-symbolic";
 
@@ -101,7 +101,7 @@ impl AppletInfo {
     }
 }
 
-use super::panels::{Region, Regions};
+use super::panels::{PanelSize, Region, Regions};
 const STARTER: [(Region, &str); 10] = [
     (Region::Start, "com.system76.CosmicPanelWorkspacesButton"),
     (Region::Start, "com.system76.CosmicPanelLauncherButton"),
@@ -236,6 +236,23 @@ impl AppletCatalog {
             STOCK_APP_LIST | MAGNIFYING_APP_LIST => self.pinned.len().max(1),
             _ => 1,
         }
+    }
+
+    /// What an applet writes in its bar where others show an icon. COSMIC
+    /// always writes the time. Its menu buttons are words in a horizontal bar,
+    /// unless the bar has one of the sizes from small to extra large.
+    pub(crate) fn words(&self, id: &str, size: &PanelSize, horizontal: bool) -> Option<String> {
+        let button = match id {
+            TIME_APPLET => {
+                return Some(self.clock.words(chrono::Local::now(), horizontal));
+            }
+            "com.system76.CosmicPanelWorkspacesButton" => "Workspaces",
+            "com.system76.CosmicPanelAppButton" => "Applications",
+            "com.system76.CosmicPanelLauncherButton" => "Launcher",
+            _ => return None,
+        };
+        (horizontal && matches!(size, PanelSize::XS | PanelSize::Custom(_)))
+            .then(|| button.to_owned())
     }
 
     /// Local previews keep an empty app list honest. The public covers use a
@@ -432,6 +449,23 @@ mod tests {
         assert_eq!(catalog.icons(clock), ["preferences-system-time-symbolic"]);
         assert_eq!(catalog.icon(clock), FALLBACK_ICON);
         assert_eq!(catalog.icons("unrecognized"), [FALLBACK_ICON]);
+    }
+
+    /// COSMIC's own rule for its menu buttons: words in a horizontal bar that
+    /// is extra small or of a size of its own, an icon everywhere else.
+    #[test]
+    fn menu_buttons_are_words_only_where_cosmic_writes_them() {
+        let catalog = AppletCatalog::default();
+        let button = "com.system76.CosmicPanelAppButton";
+        for size in [PanelSize::XS, PanelSize::Custom(28)] {
+            assert_eq!(catalog.words(button, &size, true).as_deref(), Some("Applications"));
+            assert_eq!(catalog.words(button, &size, false), None);
+        }
+        for size in [PanelSize::S, PanelSize::M, PanelSize::L, PanelSize::XL] {
+            assert_eq!(catalog.words(button, &size, true), None);
+            assert!(catalog.words(TIME_APPLET, &size, true).is_some());
+        }
+        assert_eq!(catalog.words("com.system76.CosmicAppletAudio", &PanelSize::XS, true), None);
     }
 
     fn entry(dir: &Path, name: &str, body: &str) {
