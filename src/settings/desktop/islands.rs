@@ -588,43 +588,40 @@ pub fn preview_lengths(draft: &PanelDraft, catalog: &AppletCatalog) -> [f64; 3] 
     let Some(regions) = applets.known() else {
         return [0.; 3];
     };
-    let size = draft
-        .size()
-        .known()
-        .cloned()
-        .unwrap_or(PanelSize::M)
-        .thickness() as f64;
+    let bar = draft.size().known().cloned().unwrap_or(PanelSize::M);
+    let size = bar.thickness() as f64;
     let padding = draft.padding().known().copied().unwrap_or(4) as f64;
     let spacing = draft.spacing().known().copied().unwrap_or(4) as f64;
     let horizontal = draft
         .anchor()
         .known()
         .is_none_or(|anchor| anchor.horizontal());
-    Region::ALL.map(|r| {
-        let n: usize = regions
-            .list(r)
-            .iter()
-            .map(|id| catalog.preview_slots(id))
-            .sum();
-        if n == 0 {
-            0.
+    // A resting Activity island fills a track title, and the time and the menu
+    // buttons are words. Everything else is a square, or one for each app.
+    let applet = |id: &String| {
+        if horizontal && id == crate::activity_island::APPLET_ID {
+            f64::from(crate::activity_island::COMPACT_WIDTH)
+        } else if horizontal && let Some(words) = catalog.words(id, &bar, true) {
+            words_length(&words)
         } else {
-            // A resting Activity island fills a track title, not one square.
-            let activity = if horizontal {
-                regions
-                    .list(r)
-                    .iter()
-                    .filter(|id| *id == crate::activity_island::APPLET_ID)
-                    .count()
-            } else {
-                0
-            };
-            (n - activity) as f64 * size
-                + activity as f64 * f64::from(crate::activity_island::COMPACT_WIDTH)
-                + (n - 1) as f64 * spacing
-                + padding * 2.
+            let slots = catalog.preview_slots(id) as f64;
+            slots * size + (slots - 1.) * spacing
         }
+    };
+    Region::ALL.map(|r| {
+        let applets = regions.list(r);
+        if applets.is_empty() {
+            return 0.;
+        }
+        applets.iter().map(applet).sum::<f64>()
+            + (applets.len() - 1) as f64 * spacing
+            + padding * 2.
     })
+}
+
+/// About how long COSMIC draws an applet's words, with the space around them.
+pub(in crate::settings) fn words_length(words: &str) -> f64 {
+    words.chars().count() as f64 * 7. + 24.
 }
 
 #[derive(Clone, Debug, Default)]

@@ -4,7 +4,6 @@
 //! wizard draws every bar this way, each with its name.
 use super::*;
 use crate::activity_island::{APPLET_ID as ACTIVITY, COMPACT_WIDTH};
-use crate::desktop::applets::clock::TIME_APPLET;
 use super::paint::{self, Bars, Paint};
 use cosmic::iced::{Point, Rectangle};
 use cosmic::iced::widget::{pin, stack};
@@ -137,12 +136,14 @@ fn presence(draft: &PanelDraft) -> f32 {
 enum Item {
     Icon(String),
     /// The panel shows the time as text.
-    Clock(String),
+    /// The time, or the name on a menu button.
+    Words(String),
     Activity,
 }
 
 fn applet_items(draft: &PanelDraft, catalog: &AppletCatalog, region: Region) -> Vec<Item> {
     let horizontal = draft.anchor().known().is_none_or(|anchor| anchor.horizontal());
+    let size = draft.size().known().cloned().unwrap_or(PanelSize::M);
     draft
         .applets()
         .known()
@@ -151,11 +152,11 @@ fn applet_items(draft: &PanelDraft, catalog: &AppletCatalog, region: Region) -> 
                 .list(region)
                 .iter()
                 .flat_map(|id| match id.as_str() {
-                    TIME_APPLET => {
-                        vec![Item::Clock(catalog.clock.words(chrono::Local::now(), horizontal))]
-                    }
                     ACTIVITY => vec![Item::Activity],
-                    _ => catalog.icons(id).into_iter().map(Item::Icon).collect(),
+                    _ => match catalog.words(id, &size, horizontal) {
+                        Some(words) => vec![Item::Words(words)],
+                        None => catalog.icons(id).into_iter().map(Item::Icon).collect(),
+                    },
                 })
                 .collect()
         })
@@ -178,7 +179,7 @@ fn icon_run<'a>(
         .chain(overflow.then_some(&more))
         .map(|item| {
             let name = match item {
-                Item::Clock(words) => return clock(look, words),
+                Item::Words(words) => return clock(look, words),
                 Item::Activity => {
                     return super::super::home_picture::island_pill(
                         [item_length(look, item).min(used), look.cell],
@@ -255,7 +256,7 @@ fn clock_length(look: &Look, words: &str) -> f32 {
 
 fn item_length(look: &Look, item: &Item) -> f32 {
     match item {
-        Item::Clock(words) => clock_length(look, words),
+        Item::Words(words) => clock_length(look, words),
         Item::Activity if look.horizontal() => (COMPACT_WIDTH * look.zoom).max(look.cell),
         _ => look.cell,
     }
@@ -1026,7 +1027,7 @@ mod tests {
         let items = [
             Item::Activity,
             Item::Icon("icon".into()),
-            Item::Clock("Dec 23, 1:05 PM".into()),
+            Item::Words("Dec 23, 1:05 PM".into()),
         ];
         let full = run_length(&look, &items);
         assert_eq!(fit_run(&look, &items, full - 0.1), (3, false, full));
