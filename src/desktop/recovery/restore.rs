@@ -351,13 +351,46 @@ pub(crate) fn read_native(
     store: &DesktopStore,
     key: &ConfigKey,
 ) -> Result<Option<RawValue>, DesktopError> {
-    read_path(&store.user_path(key), MAX_FILE_BYTES)?
-        .map(|(bytes, _)| {
-            String::from_utf8(bytes)
-                .map(RawValue::from_disk)
-                .map_err(failed)
-        })
-        .transpose()
+    NativeReader::default().read(store, key)
+}
+
+/// Reads many keys and keeps each folder open between them: a page asks for
+/// up to a hundred keys of one folder, and the checked walk to it costs more
+/// than the read.
+#[derive(Default)]
+pub(crate) struct NativeReader {
+    folders: Vec<(std::path::PathBuf, Option<Directory>)>,
+}
+impl NativeReader {
+    pub(crate) fn read(
+        &mut self,
+        store: &DesktopStore,
+        key: &ConfigKey,
+    ) -> Result<Option<RawValue>, DesktopError> {
+        let path = store.user_path(key);
+        let parent = path.parent().ok_or_else(|| failed("missing parent"))?;
+        let name = path.file_name().ok_or_else(|| failed("missing filename"))?;
+        let index = match self.folders.iter().position(|(at, _)| at == parent) {
+            Some(index) => index,
+            None => {
+                let folder = Directory::open(parent, false).map_err(failed)?;
+                self.folders.push((parent.to_path_buf(), folder));
+                self.folders.len() - 1
+            }
+        };
+        let Some(folder) = &self.folders[index].1 else {
+            return Ok(None);
+        };
+        folder
+            .read(name, MAX_FILE_BYTES)
+            .map_err(failed)?
+            .map(|(bytes, _)| {
+                String::from_utf8(bytes)
+                    .map(RawValue::from_disk)
+                    .map_err(failed)
+            })
+            .transpose()
+    }
 }
 
 pub(crate) fn write_scoped(path: &Path, bytes: Option<&[u8]>) -> io::Result<()> {

@@ -107,6 +107,20 @@ fn large_picture_is_reduced_to_the_thumbnail_bounds() {
     assert_eq!((pixels.width, pixels.height), (240, 180));
 }
 
+/// A shared look can use any wallpaper that comes with Halcyon.
+#[test]
+fn every_bundled_wallpaper_has_a_picture_for_shared_previews() {
+    for (name, _) in crate::desktop::wallpaper::BUNDLED {
+        let scene = bundled_scene(name).unwrap_or_else(|| panic!("{name} has no picture"));
+        let size = (scene.width, scene.height);
+        assert!(
+            size.0 <= SCENE.0 && size.1 <= SCENE.1 && (size.0 == SCENE.0 || size.1 == SCENE.1),
+            "{name}: {size:?}"
+        );
+    }
+    assert!(bundled_scene("not-ours").is_none());
+}
+
 #[test]
 fn folder_scan_is_bounded_and_counts_non_images() {
     let fixture = Fixture::new("media-scan");

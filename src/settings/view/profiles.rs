@@ -146,6 +146,9 @@ pub(super) fn look_image(id: &str) -> Option<cosmic::widget::image::Handle> {
 pub(in crate::settings) fn starter_cover(id: &str) -> Option<cosmic::widget::image::Handle> {
     images::starter_cover(id)
 }
+pub(super) fn starter_tile(id: &str, width: f32) -> Option<cosmic::widget::image::Handle> {
+    images::starter_tile(id, width)
+}
 pub(in crate::settings) fn bundled_handle(name: &str) -> Option<cosmic::widget::image::Handle> {
     images::bundled(name)
 }
@@ -1104,7 +1107,7 @@ impl Settings {
         preset: &Preset,
         height: f32,
     ) -> Element<'static, Message> {
-        if let Some(cover) = images::starter_cover(preset.id) {
+        if let Some(cover) = images::starter_tile(preset.id, height * 16. / 9.) {
             return cosmic::widget::image(cover)
                 .width(Length::Fill)
                 .height(height)

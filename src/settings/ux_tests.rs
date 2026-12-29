@@ -126,6 +126,38 @@ fn ux_native_notes_undo_is_document_local_and_controls_fit() {
     assert_eq!(before, std::fs::read(Config::path().unwrap()).unwrap());
 }
 
+/// Each time the window gets focus, a quick look at the Islands panel comes
+/// before the full check. The pages read everything again only for news.
+#[test]
+fn a_quick_installation_answer_without_news_leaves_the_pages_alone() {
+    if child("a_quick_installation_answer_without_news_leaves_the_pages_alone") {
+        return;
+    }
+    use crate::desktop::islands::{CompatibilityStatus, Installation, Provenance};
+    let (mut app, _) = Settings::init(Core::default(), Page::Clock);
+    let answer = |enabled, status, diagnostics: &str| Installation::Installed {
+        provenance: Provenance::Package,
+        enabled,
+        compatible: None,
+        status: Some(status),
+        diagnostics: diagnostics.into(),
+    };
+    let known = answer(true, CompatibilityStatus::Ready, "checked before").checking();
+    app.desktop.islands.installation = known.clone();
+    let generation = app.installation_generation;
+    let same = answer(true, CompatibilityStatus::Checking, "same as before");
+    let _ = app.update(Message::InstallationPresence(generation, same));
+    assert_eq!(app.desktop.islands.installation, known);
+    let news = answer(false, CompatibilityStatus::Checking, "turned off elsewhere");
+    let _ = app.update(Message::InstallationPresence(generation, news.clone()));
+    assert_eq!(app.desktop.islands.installation, news);
+    let _ = app.update(Message::InstallationPresence(
+        generation,
+        Installation::Pending,
+    ));
+    assert_eq!(app.desktop.islands.installation, news);
+}
+
 #[test]
 fn ux_native_shared_finish_sets_scope_and_busy_status_is_visible() {
     if child("ux_native_shared_finish_sets_scope_and_busy_status_is_visible") {

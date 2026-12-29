@@ -41,6 +41,17 @@ pub(super) fn starter_cover(id: &str) -> Option<Handle> {
     })
 }
 
+/// A starter theme's cover for a tile this wide. The rows of small tiles draw
+/// every cover at once, and decoding them all held the first frame back.
+pub(super) fn starter_tile(id: &str, width: f32) -> Option<Handle> {
+    const SMALL: f32 = 200.;
+    if width <= SMALL {
+        compiled("cover", id)
+    } else {
+        starter_cover(id)
+    }
+}
+
 pub(super) fn look(id: &str) -> Option<Handle> {
     match id {
         "tidal" => bundled("teal"),
@@ -76,6 +87,21 @@ mod tests {
             assert_eq!((pixels.width(), pixels.height()), (960, 540), "{id}");
         }
         assert!(starter_cover("calm").is_none());
+    }
+
+    #[test]
+    fn small_tiles_draw_starter_covers_without_decoding_them() {
+        for id in crate::desktop::profiles::STARTER_THEMES {
+            let tile = starter_tile(id, 140.).unwrap();
+            assert_eq!(tile.id(), starter_tile(id, 200.).unwrap().id());
+            let Handle::Rgba { width, height, .. } = tile else {
+                panic!("expected ready pixels for {id}")
+            };
+            assert_eq!((width, height), (384, 216), "{id}");
+            let large = starter_tile(id, 320.).unwrap();
+            assert_eq!(large.id(), starter_cover(id).unwrap().id());
+        }
+        assert!(starter_tile("calm", 140.).is_none());
     }
 
     #[test]

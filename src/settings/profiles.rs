@@ -3131,9 +3131,9 @@ fn preview(store: &DesktopStore, plan: Option<&ProfilePlan>, fit_layout: bool) -
             })
         })
         .collect();
-    let appearance = store
-        .load(&AppearanceDraft::keys())
-        .ok()
+    let applied = store.load(&AppearanceDraft::keys()).ok();
+    let appearance = applied
+        .clone()
         .map(|snapshot| AppearanceDraft::from_snapshot(overlay(snapshot, patch)));
     let config = store.app_config().and_then(|path| {
         let mut value = config::read_config_text(path)
@@ -3160,14 +3160,11 @@ fn preview(store: &DesktopStore, plan: Option<&ProfilePlan>, fit_layout: bool) -
         .map(|snapshot| {
             crate::desktop::windows::WindowsDraft::from_snapshot(overlay(snapshot, patch))
         });
-    let icons_now = store
-        .load(&crate::desktop::appearance::AppearanceDraft::keys())
-        .ok()
-        .and_then(|snapshot| {
-            let draft = crate::desktop::appearance::AppearanceDraft::from_snapshot(snapshot);
-            let theme = draft.icon_theme().known().cloned()?;
-            Some(profiles::icon_style(store, &theme))
-        });
+    let icons_now = applied.and_then(|snapshot| {
+        let draft = AppearanceDraft::from_snapshot(snapshot);
+        let theme = draft.icon_theme().known().cloned()?;
+        Some(profiles::icon_style(store, &theme))
+    });
     // The plan's icon style, or what the desktop shows for its theme.
     let icons = plan.and_then(ProfilePlan::icon_style).cloned().or_else(|| {
         let theme = appearance.as_ref()?.icon_theme().known().cloned()?;

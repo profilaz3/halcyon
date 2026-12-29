@@ -374,6 +374,32 @@ fn cells(items: &[Item], horizontal: bool) -> usize {
     items.iter().map(|item| item.cells(horizontal)).sum()
 }
 
+/// One search for each icon, whatever size the picture draws it at: a search
+/// reads the folders of every icon theme, and the found path is kept by size.
+fn bar_icon(name: &str) -> icon::Named {
+    const FOUND_AT: u16 = 48;
+    icon::from_name(name).size(FOUND_AT)
+}
+
+/// Finds the icons of both bars before the first picture asks for them.
+pub(in crate::settings) fn find_bar_icons(editor: &crate::settings::desktop::DesktopEditor) {
+    let names: std::collections::BTreeSet<String> = PanelKind::ALL
+        .into_iter()
+        .filter_map(|kind| editor.draft(kind))
+        .flat_map(|draft| preview_icons(draft, &editor.catalog))
+        .flatten()
+        .filter_map(|item| match item {
+            Item::Icon(name) => Some(name),
+            Item::Activity => None,
+        })
+        .collect();
+    std::thread::spawn(move || {
+        for name in names {
+            let _ = bar_icon(&name).path();
+        }
+    });
+}
+
 fn preview_icons(draft: &PanelDraft, catalog: &AppletCatalog) -> [Vec<Item>; 3] {
     let regions = draft.applets();
     Region::ALL.map(|region| {
@@ -433,7 +459,7 @@ impl Run {
                 .min(remaining - usize::from(more));
             let length = (cell + self.spacing) * count as f32 - self.spacing;
             let content = match item {
-                Item::Icon(name) => icon::from_name(name.clone()).size(self.icon).icon().into(),
+                Item::Icon(name) => bar_icon(name).icon().size(self.icon).into(),
                 Item::Activity => {
                     let along = if items.len() == 1 {
                         self.length

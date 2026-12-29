@@ -16,6 +16,7 @@ mod crossfade;
 mod design;
 mod desktop;
 pub(super) use desktop::host::Host;
+pub(in crate::settings) use desktop::preview::find_bar_icons;
 #[cfg(test)]
 pub(in crate::settings) use desktop::{GESTURES, POPUPS_NOTE};
 mod desktop_icons;

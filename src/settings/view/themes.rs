@@ -1306,7 +1306,7 @@ impl Settings {
                 self.style_specimen(family, &look, width)
             }));
         }
-        if let Some(cover) = super::profiles::starter_cover(id) {
+        if let Some(cover) = super::profiles::starter_tile(id, width) {
             return Some(super::gallery::cover(cover, Length::Fill, height, self.picture_radius()));
         }
         let preset = self.profiles.presets().iter().find(|preset| preset.id == id)?;

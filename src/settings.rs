@@ -1856,6 +1856,9 @@ impl cosmic::Application for Settings {
         let page_editor = app.open_page_editor(page);
         app.sync_activity_demo();
         app.sync_home_picture(page, true);
+        // The graphics start takes longer than the search, so the first
+        // picture of the desktop finds its icons ready.
+        view::find_bar_icons(&app.desktop);
         let media = app.media_tasks();
         let icons = if page == Page::DesktopAppearance {
             app.open_icon_packs()
@@ -6219,7 +6222,11 @@ impl Settings {
                 if generation != self.installation_generation {
                     return Task::none();
                 }
-                if !matches!(state, crate::desktop::islands::Installation::Pending) {
+                // The full check below reads everything again. The quick one
+                // only has to say what it found out sooner.
+                if !matches!(state, crate::desktop::islands::Installation::Pending)
+                    && self.desktop.islands.installation.checking() != state.checking()
+                {
                     let _ = self.handle(Message::InstallationReady(generation, state));
                 }
                 let panel = self.desktop.selected;
