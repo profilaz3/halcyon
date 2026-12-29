@@ -329,13 +329,12 @@ fn visual_choices_islands_setup_explains_a_missing_panel_without_applying_it() {
     );
     assert_eq!(std::fs::read(&path).ok(), before);
     capture_both(&app, &mut ui, "visual-islands-setup");
-    // Opening the applet on a standard panel is a healthy state. Keep
-    // installation diagnostics behind its optional panel setup action.
+    // Opening the applet on a standard panel is a healthy state. Only the
+    // choice that needs the panel shows how its installation is doing.
     app.search_selected = None;
-    assert!(ui.try_bounds(app.settings_view(), "islands-help").is_none());
-    native_click(&mut app, &mut ui, "activity-panel-setup");
-    assert_eq!(app.search_selected, Some(navigation::ISLANDS_PANEL));
-    native_reveal(&app, &mut ui, "islands-check-setup");
+    for id in ["islands-activation", "islands-help"] {
+        assert!(ui.try_bounds(app.settings_view(), id).is_none(), "{id}");
+    }
     assert_eq!(std::fs::read(&path).ok(), before);
 }
 

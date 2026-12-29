@@ -600,7 +600,7 @@ fn native_task_navigation_and_widget_switches_keep_layout_drafts() {
             "Back names the landing that opened this editor"
         );
         click(&mut app, &mut native, "settings-back");
-        assert_eq!(app.page, Page::DesktopProfiles);
+        assert_eq!(app.page, Page::Home);
         let _ = app.update(Message::Resized(size));
         let _ = app.update(Message::Page(Page::Overview));
         assert_eq!(

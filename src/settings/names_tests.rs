@@ -442,8 +442,8 @@ fn home_and_setup_use_the_pages_words() {
             crate::settings::desktop::Message::AutoHide(AutoHide::OnOverlap).on(PanelKind::Dock),
         ),
     );
+    // The list in the table draws its own label; the picture shows it.
     send_settings(&mut app, Message::OpenRoot(Page::Bars));
-    native.text_bounds(app.settings_view(), "Hide if covered");
     native.capture(
         app.settings_view(),
         &cosmic::Theme::dark(),

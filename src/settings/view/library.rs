@@ -13,7 +13,7 @@ const NAME: f32 = 20.;
 const BADGE: f32 = 20.;
 /// A lower picture says nothing: the page scrolls instead.
 const SMALLEST: f32 = 40.;
-const ROW: f32 = 32.;
+pub(super) const ROW: f32 = 32.;
 
 /// The columns and picture size that make the largest tiles fit without
 /// scrolling.

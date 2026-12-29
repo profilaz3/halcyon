@@ -15111,6 +15111,8 @@ mod tests {
                     || id.starts_with("bar-shift-")))
             || id.starts_with("rail-")
             || id.starts_with("canvas-")
+            // Looks has it in its title while the design can't be read.
+            || (id == "looks-appearance" && app.config.design_problem.is_some())
             || matches!(
                 id,
                 "settings-search"

@@ -700,7 +700,7 @@ fn ax11_accessibility_lists_the_keys_that_work_everywhere() {
     send_settings(&mut app, Message::Page(Page::DesktopMotion));
     send_settings(&mut app, Message::Resized(size));
     let mut native = Native::new(size);
-    let group = native.text_bounds(app.settings_view(), "Keyboard");
+    let group = native.text_bounds(app.settings_view(), "Keys in this window");
     for title in [
         "Search settings",
         "Undo",
@@ -709,7 +709,7 @@ fn ax11_accessibility_lists_the_keys_that_work_everywhere() {
         "Close",
     ] {
         let row = native.text_bounds(app.settings_view(), title);
-        assert!(row.y > group.y, "{title:?} sits under Keyboard");
+        assert!(row.y > group.y, "{title:?} sits under Keys in this window");
     }
     for cap in ["Ctrl", "F", "Z", "Alt", "←", "Tab", "Esc"] {
         assert!(

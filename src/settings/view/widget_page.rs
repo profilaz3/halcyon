@@ -1,14 +1,14 @@
 //! One template for every widget page. At the right, and always in view: the
 //! widget on your wallpaper, its on/off switch, how it is doing, and the ways
 //! to place it and change its look. Its own settings scroll at the left.
-use super::library::{pane_link, pane_rows};
+use super::library::{ROW, pane_link, pane_rows};
 use super::looks_page::{AROUND, TITLE};
 use super::*;
 
 const GAP: f32 = 8.;
-/// The lines under the picture of a widget that is on: its switch, how it is
-/// doing, its place and its look.
-const ROWS: f32 = 152.;
+/// The five lines under the picture of a widget that is on: its switch, how
+/// it is doing, its place, its style and its glass.
+const ROWS: f32 = 5. * (ROW + 1.) + 1.;
 /// Two lines about the picture.
 const CAPTIONS: f32 = 32.;
 

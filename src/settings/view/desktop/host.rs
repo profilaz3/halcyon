@@ -234,7 +234,6 @@ impl Settings {
                     ("Unavailable", WARN)
                 }
             }
-            Host::Unavailable(_) if self.optional_islands_panel() => ("Optional", MUTED),
             Host::Stopped => ("Stopped", WARN),
             Host::Failed(_) | Host::Unavailable(_) => ("Needs attention", WARN),
         };
@@ -297,22 +296,6 @@ impl Settings {
     fn opened_islands_setup(&self) -> bool {
         self.page == Page::ActivityIsland
             && self.search_selected == Some(crate::settings::navigation::ISLANDS_PANEL)
-    }
-
-    fn optional_islands_panel(&self) -> bool {
-        if self.page != Page::ActivityIsland || self.opened_islands_setup() {
-            return false;
-        }
-        let installation = &self.desktop.islands.installation;
-        // A source build can't change the packaged panel. That doesn't
-        // stop the applet working on the standard panel.
-        matches!(installation, Installation::Absent)
-            || (islands::can_enable(installation)
-                && self
-                    .updates
-                    .identity
-                    .as_ref()
-                    .is_some_and(|id| !id.can_manage_islands()))
     }
 
     fn host_instructions(&self, host: Host) -> Element<'_, Message> {
@@ -486,19 +469,6 @@ impl Settings {
                     banner(reason, WARN, buttons)
                 }
             }
-            Host::Unavailable(_) if self.optional_islands_panel() => split(
-                label(
-                    "Optional layout. Activity Island works on the standard panel.",
-                    13.,
-                    MUTED,
-                ),
-                button::text("Panel setup")
-                    .id("activity-panel-setup".into())
-                    .on_press(Message::SearchResult(
-                        crate::settings::navigation::ISLANDS_PANEL,
-                    ))
-                    .into(),
-            ),
             Host::Unavailable(reason) => {
                 let mut buttons = vec![];
                 if self.opened_islands_setup() {

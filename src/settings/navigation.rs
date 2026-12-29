@@ -1516,7 +1516,6 @@ const ROWS: &[SearchHit] = &[
     hit(Page::DesktopIcons, "Show on the desktop", "", false),
     hit(Page::DesktopIcons, "Size", "", false),
     hit(Page::DesktopMotion, "Easier-to-read widgets", "", false),
-    hit(Page::DesktopMotion, "Keyboard", "", false),
     hit(
         Page::DesktopMotion,
         "Keys in this window",
@@ -1619,8 +1618,6 @@ const ROWS: &[SearchHit] = &[
         false,
     )
     .at("clock-widget-font"),
-    hit(Page::ActivityIsland, "Timer", "pin edge menu", false).at("island-pin-timer"),
-    hit(Page::ActivityIsland, "Do not disturb", "pin edge menu quiet", false).at("island-pin-quiet"),
     hit(Page::General, "Keyboard shortcut", "share sharing screen toggle", false)
         .destination(AppSettingsPage::Privacy).at("sharing-options"),
     hit(Page::Briefing, "Calendar agenda", "events", false).at("widget-display-options"),
@@ -1821,7 +1818,7 @@ pub(super) const NOT_INDEXED: &[(&str, &str)] = &[
         "the Activity Island page's empty state; “island” finds the page",
     ),
     (
-        "Point or click",
+        "Click",
         "a line under Using the island, which search finds",
     ),
     (

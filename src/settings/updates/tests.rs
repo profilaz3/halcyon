@@ -1052,11 +1052,6 @@ fn islands_switch_works_both_ways_from_either_bar_and_activity() {
         assert_eq!(app.page, Page::ActivityIsland);
         app.updates.identity = Some(Identity::default());
         app.search_selected = None;
-        let actions = ui_click(&app, &mut native, "activity-panel-setup");
-        assert!(actions.iter().any(|message| matches!(
-            message,
-            SettingsMessage::SearchResult(hit) if *hit == crate::settings::navigation::ISLANDS_PANEL
-        )));
         assert!(
             native
                 .try_bounds(app.settings_view(), "enable-islands")
