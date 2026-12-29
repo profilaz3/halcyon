@@ -639,6 +639,14 @@ pub(super) const DATA_TILES: SearchHit = hit(
     false,
 )
 .names_page();
+pub(super) const EXPLANATIONS: SearchHit = hit(
+    Page::General,
+    "Show explanations",
+    "show explanations help descriptions hints question mark tooltips text",
+    false,
+)
+.at("settings-explanations")
+.destination(AppSettingsPage::Interface);
 pub(super) const BACKGROUND_SERVICES: SearchHit = hit(
     Page::Devbox,
     "Background services",
@@ -801,14 +809,7 @@ const SEARCH: &[SearchHit] = &[
     )
     .at("settings-window-style")
     .destination(AppSettingsPage::Interface),
-    hit(
-        Page::General,
-        "Show explanations",
-        "show explanations help descriptions hints question mark tooltips text",
-        false,
-    )
-    .at("settings-explanations")
-    .destination(AppSettingsPage::Interface),
+    EXPLANATIONS,
     hit(
         Page::Devbox,
         "Reorder",

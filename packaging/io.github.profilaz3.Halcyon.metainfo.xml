@@ -45,6 +45,14 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.9.9" date="2026-12-29">
+      <description><ul>
+        <li>Get updates again after removing Halcyon and installing it again. Install this version by hand once if yours stopped updating.</li>
+        <li>Find each setting in one place, on shorter pages. Point at a title to read what it does.</li>
+        <li>Open Settings and its pages sooner.</li>
+        <li>See the panel in Settings the way COSMIC draws it.</li>
+      </ul></description>
+    </release>
     <release version="0.9.8" date="2026-12-26">
       <description><ul>
         <li>Change accent color, cards, see-through and corners on one Appearance page. Each choice shows on your desktop at once and can be undone.</li>
@@ -228,19 +236,19 @@
     </screenshot>
     <screenshot>
       <caption>Try a look on a picture of your desktop</caption>
-      <image>https://raw.githubusercontent.com/profilaz3/halcyon/main/docs/screenshots/098/looks.png</image>
+      <image>https://raw.githubusercontent.com/profilaz3/halcyon/main/docs/screenshots/099/looks.png</image>
     </screenshot>
     <screenshot>
       <caption>Turn widgets on or off from one page</caption>
-      <image>https://raw.githubusercontent.com/profilaz3/halcyon/main/docs/screenshots/098/widgets.png</image>
+      <image>https://raw.githubusercontent.com/profilaz3/halcyon/main/docs/screenshots/099/widgets.png</image>
     </screenshot>
     <screenshot>
       <caption>Choose a wallpaper while its preview stays in view</caption>
-      <image>https://raw.githubusercontent.com/profilaz3/halcyon/main/docs/screenshots/097/wallpaper.png</image>
+      <image>https://raw.githubusercontent.com/profilaz3/halcyon/main/docs/screenshots/099/wallpaper.png</image>
     </screenshot>
     <screenshot>
       <caption>Set the dock and the panel side by side</caption>
-      <image>https://raw.githubusercontent.com/profilaz3/halcyon/main/docs/screenshots/097/dock-and-panel.png</image>
+      <image>https://raw.githubusercontent.com/profilaz3/halcyon/main/docs/screenshots/099/dock-and-panel.png</image>
     </screenshot>
   </screenshots>
   <branding>

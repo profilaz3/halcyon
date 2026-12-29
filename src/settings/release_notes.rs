@@ -19,6 +19,29 @@ pub(super) struct Release {
 
 pub(super) const RELEASES: &[Release] = &[
     Release {
+        version: "0.9.9",
+        notes: &[
+            Note {
+                title: "Less on every page",
+                body: "Each setting has one place. Point at a title to read what it does, or show it all.",
+                place: Some(navigation::EXPLANATIONS),
+                link: None,
+            },
+            Note {
+                title: "Settings opens sooner",
+                body: "The window and its pages are ready faster.",
+                place: None,
+                link: None,
+            },
+            Note {
+                title: "Updates after coming back",
+                body: "If you removed Halcyon and installed it again, new versions are offered again.",
+                place: None,
+                link: None,
+            },
+        ],
+    },
+    Release {
         version: "0.9.8",
         notes: &[
             Note {
