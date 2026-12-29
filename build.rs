@@ -9,6 +9,7 @@ fn main() {
     );
     println!("cargo:rerun-if-changed=build.rs");
     gallery(&out);
+    scenes(&out);
     embed(&out, "resources/looks", "built_in_looks.rs", "");
     embed(&out, "resources/themes", "built_in_themes.rs", "theme-");
 }
@@ -64,6 +65,46 @@ fn embed(out: &std::path::Path, folder: &str, file: &str, prefix: &str) {
     std::fs::write(out.join(file), code).unwrap();
 }
 
+/// The wallpapers behind a shared look's preview, at the size it is drawn.
+/// The full pictures are installed beside the program, but a preview must not
+/// depend on, or show, whatever files a computer has there.
+fn scenes(out: &std::path::Path) {
+    use std::{fmt::Write, fs};
+    let folder = "assets/wallpapers";
+    println!("cargo:rerun-if-changed={folder}");
+    let mut names: Vec<String> = fs::read_dir(folder)
+        .unwrap()
+        .filter_map(|entry| {
+            let name = entry.unwrap().file_name().into_string().unwrap();
+            name.strip_suffix(".jpg").map(str::to_owned)
+        })
+        .collect();
+    names.sort();
+    // A decoded wallpaper takes about 30 MB, so only a few at a time.
+    for some in names.chunks(4) {
+        std::thread::scope(|threads| {
+            for name in some {
+                threads.spawn(move || {
+                    let path = format!("{folder}/{name}.jpg");
+                    let image = image::open(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
+                    let mut jpeg = Vec::new();
+                    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 90)
+                        .encode_image(&image.thumbnail(1280, 720).to_rgb8())
+                        .unwrap();
+                    fs::write(out.join(format!("scene-{name}.jpg")), jpeg).unwrap();
+                });
+            }
+        });
+    }
+    let mut code =
+        String::from("fn scene(name: &str) -> Option<&'static [u8]> { Some(match name {\n");
+    for name in &names {
+        writeln!(code, "{name:?} => &include_bytes!(\"scene-{name}.jpg\")[..],").unwrap();
+    }
+    code.push_str("_ => return None, }) }");
+    fs::write(out.join("scenes.rs"), code).unwrap();
+}
+
 /// Resize the curated Settings gallery once per build. Referencing the static
 /// byte slices lets the OS page each preview in when a widget first shows it.
 fn gallery(out: &std::path::Path) {
@@ -80,6 +121,10 @@ fn gallery(out: &std::path::Path) {
             } else {
                 name.strip_suffix("-thumb.png")
                     .map(|id| ("bundled", id, (320, 180)))
+                    .or_else(|| {
+                        name.strip_suffix("-cover.jpg")
+                            .map(|id| ("cover", id, (384, 216)))
+                    })
             };
             if let Some((kind, id, bounds)) = spec {
                 files.push((kind, id.to_owned(), bounds, path));

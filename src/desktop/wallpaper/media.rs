@@ -371,40 +371,18 @@ pub fn bundled_thumbnail(name: &str) -> Option<Pixels> {
     }
 }
 
-/// Full bundled scenes are immutable public assets, decoded only in the child.
+include!(concat!(env!("OUT_DIR"), "/scenes.rs"));
+
+/// Bundled scenes are immutable public assets, decoded only in the child.
 pub(crate) fn bundled_scene(name: &str) -> Option<Pixels> {
-    if name == "halcyon-ridge" {
-        return match decode_at(crate::depth::PICTURE, SCENE) {
-            Preview::Ready(p) => Some(p),
-            _ => None,
-        };
-    }
-    macro_rules! scenes {
-        ($($id:literal),*) => { [$(($id, &include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/wallpapers/", $id, ".jpg"))[..])),*] };
-    }
-    let scenes = scenes!(
-        "halcyon-night",
-        "halcyon-calm",
-        "halcyon-evening",
-        "halcyon-focus",
-        "halcyon-workbench",
-        "halcyon-paper",
-        "halcyon-rose",
-        "halcyon-rain",
-        "halcyon-snow",
-        "halcyon-fog",
-        "lavender",
-        "amber",
-        "teal",
-        "ocean",
-        "rose",
-        "graphite",
-        "racing-orange"
-    );
-    let (_, bytes) = scenes.iter().find(|(id, _)| *id == name)?;
+    let bytes = if name == "halcyon-ridge" {
+        crate::depth::PICTURE
+    } else {
+        scene(name)?
+    };
     match decode_at(bytes, SCENE) {
         Preview::Ready(pixels) => Some(pixels),
-        _ => None,
+        Preview::None(_) => None,
     }
 }
 

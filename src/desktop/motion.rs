@@ -220,7 +220,8 @@ fn run(program: &Path, args: &[&str]) -> Result<String, String> {
                 let _ = child.wait();
                 return Err("gsettings didn’t answer.".into());
             }
-            None => std::thread::sleep(Duration::from_millis(10)),
+            // It answers within a few milliseconds, and pages wait for it.
+            None => std::thread::sleep(Duration::from_millis(1)),
         }
     }
     let output = child

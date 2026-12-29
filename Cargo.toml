@@ -98,6 +98,9 @@ rayon = "=1.12.0"
 # Generated DST gaps must be skipped before COUNT is consumed. See the patch
 # provenance and scope in vendor/rrule/HALCYON-PATCH.md.
 rrule = { path = "vendor/rrule" }
+# A text style reads each installed font once, not once per style. See
+# ADR 0064 and vendor/cosmic-text/HALCYON-PATCH.md.
+cosmic-text = { path = "vendor/cosmic-text" }
 
 [patch."https://github.com/pop-os/libcosmic"]
 # libcosmic builds iced from its own submodule. This swaps in the same iced
@@ -117,7 +120,8 @@ iced_program = { git = "https://github.com/profilaz3/iced", rev = "22c073b9e305d
 iced_renderer = { git = "https://github.com/profilaz3/iced", rev = "22c073b9e305d1d4738fd21547763cfcdf852b74" }
 iced_runtime = { git = "https://github.com/profilaz3/iced", rev = "22c073b9e305d1d4738fd21547763cfcdf852b74" }
 iced_tiny_skia = { git = "https://github.com/profilaz3/iced", rev = "22c073b9e305d1d4738fd21547763cfcdf852b74" }
-iced_wgpu = { git = "https://github.com/profilaz3/iced", rev = "22c073b9e305d1d4738fd21547763cfcdf852b74" }
+# Icons use the fonts the text renderer already loaded. See ADR 0064.
+iced_wgpu = { path = "vendor/iced_wgpu" }
 iced_widget = { git = "https://github.com/profilaz3/iced", rev = "22c073b9e305d1d4738fd21547763cfcdf852b74" }
 # Restore the window-to-AccessKit handoff in this same revision.
 # Both git sources must resolve to the same window runtime. See ADR 0026.
@@ -125,6 +129,7 @@ iced_winit = { path = "vendor/iced_winit" }
 
 [patch."https://github.com/profilaz3/iced"]
 iced_core = { path = "vendor/iced_core" }
+iced_wgpu = { path = "vendor/iced_wgpu" }
 iced_winit = { path = "vendor/iced_winit" }
 
 [profile.release]

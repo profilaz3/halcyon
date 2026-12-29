@@ -35,7 +35,7 @@
 //! `undo` never touch the record and still write version 1.
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::fs;
 use std::io::{self, Write};
@@ -957,10 +957,13 @@ impl DesktopStore {
     /// creates no directories.
     pub fn load(&self, keys: &[ConfigKey]) -> Result<Snapshot, DesktopError> {
         let mut snapshot = Snapshot::default();
+        let mut native = super::recovery::NativeReader::default();
+        let mut defaults = Defaults::new(&self.system_roots);
         for key in keys {
+            self.confine(&self.user_path(key))?;
             let entry = KeyEntry {
-                user: self.read_user(key)?,
-                system: self.read_system(key),
+                user: native.read(self, key)?,
+                system: defaults.read(key),
             };
             snapshot.insert(key.clone(), entry);
         }
@@ -969,13 +972,6 @@ impl DesktopStore {
     pub fn read_user(&self, key: &ConfigKey) -> Result<Option<RawValue>, DesktopError> {
         self.confine(&self.user_path(key))?;
         super::recovery::read_native(self, key)
-    }
-    fn read_system(&self, key: &ConfigKey) -> Option<RawValue> {
-        self.system_roots
-            .iter()
-            .map(|root| root.join(key.relative()))
-            .find(|path| path.is_file())
-            .and_then(|path| read_value(&path).ok().flatten())
     }
 
     pub fn apply(&self, patch: &DesktopPatch) -> Result<AppliedChange, DesktopError> {
@@ -2482,6 +2478,45 @@ fn exact_equal(a: &Option<RawValue>, b: &Option<RawValue>) -> bool {
     a.as_ref().map(RawValue::as_str) == b.as_ref().map(RawValue::as_str)
 }
 
+/// Reads the default layers. Each folder is listed once: most keys have no
+/// default in most layers, and asking the disk for each one took longer than
+/// reading those that do.
+struct Defaults<'a> {
+    roots: &'a [PathBuf],
+    folders: BTreeMap<PathBuf, BTreeSet<std::ffi::OsString>>,
+}
+impl<'a> Defaults<'a> {
+    fn new(roots: &'a [PathBuf]) -> Self {
+        Self {
+            roots,
+            folders: BTreeMap::new(),
+        }
+    }
+    fn read(&mut self, key: &ConfigKey) -> Option<RawValue> {
+        let roots = self.roots;
+        roots
+            .iter()
+            .map(|root| root.join(key.relative()))
+            .find(|path| self.has(path) && path.is_file())
+            .and_then(|path| read_value(&path).ok().flatten())
+    }
+    fn has(&mut self, path: &Path) -> bool {
+        let (Some(folder), Some(name)) = (path.parent(), path.file_name()) else {
+            return false;
+        };
+        if !self.folders.contains_key(folder) {
+            let names = fs::read_dir(folder)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|entry| entry.file_name())
+                .collect();
+            self.folders.insert(folder.to_path_buf(), names);
+        }
+        self.folders[folder].contains(name)
+    }
+}
+
 fn read_value(path: &Path) -> Result<Option<RawValue>, DesktopError> {
     match fs::metadata(path) {
         Ok(metadata) if metadata.is_file() => {
@@ -2775,6 +2810,42 @@ pub(crate) mod tests {
         // No state directory, namespace directory or lock file appears.
         assert_eq!(fixture.tree(), before);
         assert!(!fixture.0.join("state").exists());
+    }
+
+    /// Every folder is listed once for all of its keys. Each key still gets
+    /// the default of the first layer that has it, as when read alone.
+    #[test]
+    fn loading_many_keys_takes_each_default_from_the_first_layer_that_has_it() {
+        let fixture = seeded("layers");
+        let roots = ["first", "missing", "last"].map(|name| fixture.0.join(name));
+        let default = |root: usize, name: &str, value: &str| {
+            let path = roots[root].join(key(DOCK, name).relative());
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, value).unwrap();
+        };
+        default(0, "anchor", "Right");
+        default(2, "anchor", "Top");
+        default(2, "padding", "4");
+        default(2, "opacity", "0.5");
+        // A folder where a value should be is no value.
+        fs::create_dir_all(roots[0].join(key(DOCK, "opacity").relative())).unwrap();
+        let store = DesktopStore::with_roots(
+            fixture.0.join("config/cosmic"),
+            roots.to_vec(),
+            fixture.0.join("state"),
+            Access::Fixture(fixture.0.clone()),
+        );
+        let keys = ["anchor", "size", "padding", "opacity", "nowhere"].map(|name| key(DOCK, name));
+        let together = store.load(&keys).unwrap();
+        for (key, expected) in keys.iter().zip([Some("Right"), None, Some("4"), Some("0.5"), None])
+        {
+            let entry = together.entry(key).unwrap();
+            assert_eq!(entry.system, expected.map(raw), "{key:?}");
+            let alone = store.load(std::slice::from_ref(key)).unwrap();
+            assert_eq!(entry.system, alone.entry(key).unwrap().system, "{key:?}");
+            assert_eq!(entry.user, alone.entry(key).unwrap().user, "{key:?}");
+        }
+        assert_eq!(together.user(&keys[1]), Some(&raw("S")));
     }
 
     #[test]

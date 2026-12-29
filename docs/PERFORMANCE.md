@@ -1,3 +1,47 @@
+## Opening Settings, 2026-12-29
+
+From the start of the process to each point, in ms, on an NVIDIA
+card (local builds with the same options, a nested session at 1280x800, three
+to five starts each):
+
+| Point | Before | After |
+|---|---:|---:|
+| Settings read, window asked for | 209 | 161 |
+| First layout, duration | 215 | 8 |
+| First picture on the screen | 1529-1665 | 1128-1163 |
+| Each answer about the Islands panel, duration | 24-30 | 10-11 |
+
+The first start after a while took 1306 to 1350 ms after the change. About 450 ms
+of the total belong to the nested session, which a real desktop does not have,
+and about 176 ms to the graphics driver.
+
+The published 0.9.8 against a release build of this change and the simpler pages
+of ADR 0063, both with the flags in `packaging/README.md`, in the same session.
+"Seen" is the time from the command to the first changed pixel; medians of three
+starts and two rounds of pages:
+
+| | 0.9.8 | New |
+|---|---:|---:|
+| Settings seen, ms | 1715 | 1372 |
+| Processor time to open Settings, ms | 1500 | 1200 |
+| Processor time to show 12 pages one after another, ms | 1710 | 1280 |
+| Widgets seen after the service starts, ms | 1667 | 1585 |
+| Private memory, widgets / Settings, MB | 61 / 82 | 61 / 82 |
+| Processor use of the widgets at rest | under 1% | under 1% |
+
+At rest the widgets' own threads wake about 20 times a second. Another 140
+wake-ups come from a thread of the NVIDIA driver and take 0.2% of one core.
+
+Halcyon's own code compiled for speed instead of size (`opt-level=3`, not `z`)
+opened Settings with about 5% less processor time and showed the pages with 5%
+less, but the compressed program grew from 35.6 to 38.5 MB. The size matters for
+every version kept in the update archive, so the flag stays.
+
+What cost the time, and what it does now, is in
+[ADR 0064](adr/0064-settings-opens-sooner.md). Still open: the list of panel
+applets is read twice at the start (7 ms), and All looks decodes its large
+covers when it opens (about 4.5 ms each).
+
 ## Natural rain drops and the clock behind the glass, 2026-11-13
 
 Procedural rain now draws a trail of tiny beads behind each sliding drop,
