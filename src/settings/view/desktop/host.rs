@@ -234,7 +234,6 @@ impl Settings {
                     ("Unavailable", WARN)
                 }
             }
-            Host::Unavailable(_) if self.optional_islands_panel() => ("Optional", MUTED),
             Host::Stopped => ("Stopped", WARN),
             Host::Failed(_) | Host::Unavailable(_) => ("Needs attention", WARN),
         };
@@ -261,12 +260,7 @@ impl Settings {
         if self.short_bar_page() {
             // At 854 × 480 the window decorations take another 48 px.
             // Keep the action alongside the status, above the fold.
-            let name = if self.compact_bar_choices() {
-                "Panel groups"
-            } else {
-                "Floating panel groups"
-            };
-            let title = row::with_children(vec![mark.into(), label(name, 15., FG)])
+            let title = row::with_children(vec![mark.into(), label("Floating panel groups", 15., FG)])
                 .spacing(8)
                 .align_y(Alignment::Center);
             let heading = column::with_children(vec![title.into(), pill(status, tint)]).spacing(3);
@@ -302,22 +296,6 @@ impl Settings {
     fn opened_islands_setup(&self) -> bool {
         self.page == Page::ActivityIsland
             && self.search_selected == Some(crate::settings::navigation::ISLANDS_PANEL)
-    }
-
-    fn optional_islands_panel(&self) -> bool {
-        if self.page != Page::ActivityIsland || self.opened_islands_setup() {
-            return false;
-        }
-        let installation = &self.desktop.islands.installation;
-        // A source build can't change the packaged panel. That doesn't
-        // stop the applet working on the standard panel.
-        matches!(installation, Installation::Absent)
-            || (islands::can_enable(installation)
-                && self
-                    .updates
-                    .identity
-                    .as_ref()
-                    .is_some_and(|id| !id.can_manage_islands()))
     }
 
     fn host_instructions(&self, host: Host) -> Element<'_, Message> {
@@ -430,14 +408,6 @@ impl Settings {
                         .on_press(Message::SignOut)
                         .into()
                 });
-                // The adjacent status already says which panel will start
-                // at sign-in. Keep both actions together at minimum width.
-                if self.compact_bar_choices() {
-                    return container(actions(buttons))
-                        .width(Length::Fill)
-                        .align_x(Alignment::End)
-                        .into();
-                }
                 let hint = if switch {
                     "Islands is ready. The panel restarts; your windows stay open."
                 } else if let Some(reason) = self.islands_waiting() {
@@ -499,19 +469,6 @@ impl Settings {
                     banner(reason, WARN, buttons)
                 }
             }
-            Host::Unavailable(_) if self.optional_islands_panel() => split(
-                label(
-                    "Optional layout. Activity Island works on the standard panel.",
-                    13.,
-                    MUTED,
-                ),
-                button::text("Panel setup")
-                    .id("activity-panel-setup".into())
-                    .on_press(Message::SearchResult(
-                        crate::settings::navigation::ISLANDS_PANEL,
-                    ))
-                    .into(),
-            ),
             Host::Unavailable(reason) => {
                 let mut buttons = vec![];
                 if self.opened_islands_setup() {

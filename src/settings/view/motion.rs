@@ -19,7 +19,7 @@ impl Settings {
                 .into(),
             _ => label("Reading…", 13., MUTED),
         };
-        // Why it can't be used stays in view; what it does sits behind "?".
+        // Why it can't be used stays in view; what it does waits on the title.
         let mut motion = vec![if unavailable {
             group_row_state("Reduce motion", "Your system doesn't offer this yet", apps)
         } else {
@@ -70,15 +70,6 @@ impl Settings {
                     ),
                 ],
             ),
-            group(
-                Some("Keyboard"),
-                vec![self.subpage_row(
-                    "Keyboard shortcuts",
-                    "Keys for windows, workspaces and apps",
-                    Page::DesktopShortcuts,
-                    "accessibility-open-shortcuts",
-                )],
-            ),
             group(Some("Keys in this window"), keyboard_rows()),
             group(
                 None,
@@ -120,7 +111,7 @@ pub(super) const KEYS: [(&[&str], &str, &str); 5] = [
     (
         &["Esc"],
         "Close",
-        "Closes the open color panel, list, explanation or search",
+        "Closes the open color panel, list or search",
     ),
 ];
 

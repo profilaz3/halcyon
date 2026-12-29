@@ -326,11 +326,10 @@ fn time_of_day_one_page_switches_whole_look_or_widget_style() {
         also: Default::default(),
     });
     assert!(!app.automation.widget_style(&mixed), "daily looks decide the mode");
-    // Looks opens Time of day from a card at the top.
-    send_settings(&mut app, Message::Page(Page::DesktopProfiles));
+    // Looks opens Time of day from a row beside its picture.
+    send_settings(&mut app, Message::OpenRoot(Page::Home));
     let size = Size::new(1280., 800.);
     let mut native = crate::native_test::Native::new(size);
-    let card = native.bounds(app.settings_view(), "presets-schedules");
-    assert!(card.y < 300., "the card sits at the top: {card:?}");
-    native.capture(app.settings_view(), &cosmic::Theme::light(), "time-of-day-looks-card");
+    native_click(&mut app, &mut native, "looks-schedule");
+    assert_eq!(app.page, Page::DesktopAutomation);
 }

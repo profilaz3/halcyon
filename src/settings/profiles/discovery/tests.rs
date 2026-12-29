@@ -120,8 +120,8 @@ fn fb19_native_discovery_and_keyboard_remix_fit_compact_and_wide() {
         );
         app.open_sections.remove("setup-library-actions");
         let mut native = crate::native_test::Native::new(Size::new(w, h));
-        // Looks has no search field now; mixing is a starting point of
-        // Make a look….
+        // Looks has no search field now; mixing is one of the ways in
+        // Add a look….
         if app.help_open != Some("looks-make") {
             crate::settings::tests::send_settings(
                 &mut app,

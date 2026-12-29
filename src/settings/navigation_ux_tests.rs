@@ -372,17 +372,16 @@ fn preview_conflict_choices_render_and_resolve_at_compact_size() {
     assert_eq!(std::fs::read(Config::path().unwrap()).unwrap(), before);
 }
 
-/// Explanations sit behind a "?": hover shows a tooltip, a click shows the
-/// line under the title and a second click hides it. "Show explanations"
-/// brings every line back and is saved.
+/// What a setting does shows while the pointer rests on its title, and a
+/// screen reader reads it with the title. "Show explanations" puts every
+/// line under its title and is saved.
 #[test]
-fn explanations_open_from_question_mark_and_can_always_show() {
+fn explanations_wait_on_the_title_and_can_always_show() {
     if isolated(
-        "settings::navigation::ux_regressions::explanations_open_from_question_mark_and_can_always_show",
+        "settings::navigation::ux_regressions::explanations_wait_on_the_title_and_can_always_show",
     ) {
         return;
     }
-    use crate::settings::view::explain;
     let mut app = app(Page::General);
     send_settings(
         &mut app,
@@ -392,18 +391,18 @@ fn explanations_open_from_question_mark_and_can_always_show() {
         "Animate settings",
         "Sections slide open when you expand them",
     );
-    let key = explain::key(title);
-    let id = format!("explain-{key:016x}");
     for width in [820., 1280.] {
         let size = Size::new(width, 900.);
         send_settings(&mut app, Message::Resized(size));
         let mut native = Native::new(size);
         assert!(native.duplicate_ids(app.settings_view()).is_empty());
-        assert!(
-            native.text_all(app.settings_view(), line).is_empty(),
-            "hidden at first"
+        assert!(native.text_all(app.settings_view(), line).is_empty());
+        let title = native.text_bounds(app.settings_view(), title);
+        assert_eq!(
+            native.descriptions(app.settings_view(), line),
+            1,
+            "a screen reader hears it with the title"
         );
-        assert_eq!(native.text_all(app.settings_view(), title).len(), 1);
         for (theme, name) in [
             (cosmic::Theme::light(), "light"),
             (cosmic::Theme::dark(), "dark"),
@@ -413,61 +412,21 @@ fn explanations_open_from_question_mark_and_can_always_show() {
                 &theme,
                 &format!("explain-closed-{width}-{name}"),
             );
-            let mark = native.bounds(app.settings_view(), &id);
             native.capture_hover(
                 app.settings_view(),
                 &theme,
-                mark.center(),
+                title.center(),
                 &format!("explain-hover-{width}-{name}"),
             );
         }
-        click(&mut app, &mut native, &id);
-        assert_eq!(app.explained, Some((Page::General, key)));
-        assert_eq!(
-            native.text_all(app.settings_view(), line).len(),
-            1,
-            "shown after a click"
-        );
-        for (theme, name) in [
-            (cosmic::Theme::light(), "light"),
-            (cosmic::Theme::dark(), "dark"),
-        ] {
-            native.capture(
-                app.settings_view(),
-                &theme,
-                &format!("explain-open-{width}-{name}"),
-            );
-        }
-        click(&mut app, &mut native, &id);
-        assert_eq!(app.explained, None);
-        assert!(
-            native.text_all(app.settings_view(), line).is_empty(),
-            "hidden again"
-        );
     }
 
-    // Opening another section closes the open explanation.
     let mut native = Native::new(Size::new(1280., 900.));
-    click(&mut app, &mut native, &id);
-    assert!(app.explained.is_some());
-    send_settings(
-        &mut app,
-        Message::AppSettingsPage(crate::settings::view::AppSettingsPage::Help),
-    );
-    assert_eq!(app.explained, None);
-    send_settings(
-        &mut app,
-        Message::AppSettingsPage(crate::settings::view::AppSettingsPage::Interface),
-    );
-
     click(&mut app, &mut native, "settings-explanations-toggle");
     assert!(app.config.show_explanations);
-    assert_eq!(Config::load().show_explanations, true);
+    assert!(Config::load().show_explanations);
     assert_eq!(native.text_all(app.settings_view(), line).len(), 1);
-    assert!(
-        native.try_bounds(app.settings_view(), &id).is_none(),
-        "no ? when shown"
-    );
+    assert_eq!(native.descriptions(app.settings_view(), line), 0);
     assert!(native.duplicate_ids(app.settings_view()).is_empty());
     native.capture(
         app.settings_view(),
@@ -487,7 +446,7 @@ fn live_state_lines_stay_visible_without_explanations() {
     ) {
         return;
     }
-    let mut app = app(Page::General);
+    let app = app(Page::General);
     assert!(!app.config.show_explanations);
     let mut native = Native::new(Size::new(1280., 900.));
     let line = app.updates_summary_line();

@@ -40,9 +40,6 @@ impl Settings {
     /// Match the weather's state line: what the weather shows now, or why
     /// Moving effect (or nothing) plays instead.
     fn weather_state(&self, p: &Preferences, scene: &weather::Scene) -> String {
-        if !p.weather {
-            return "Rain, snow, fog and cloud shadows follow the Weather widget".into();
-        }
         match scene.source {
             Source::Weather { code, play } => {
                 let sky = crate::data::weather_description(code);
@@ -155,7 +152,14 @@ impl Settings {
         let mut rows = Vec::new();
         let next = p.clone();
         rows.push(split(
-            detail_state("Match the weather", self.weather_state(p, &scene)),
+            if p.weather {
+                detail_state("Match the weather", self.weather_state(p, &scene))
+            } else {
+                detail(
+                    "Match the weather",
+                    "Rain, snow, fog and cloud shadows follow the Weather widget",
+                )
+            },
             container(toggler(p.weather).on_toggle(move |on| {
                 let mut p = next.clone();
                 p.weather = on;
@@ -474,7 +478,7 @@ impl Settings {
                     .spacing(5)
                     .into(),
                 );
-                adjustments.push(self.help("rain-quality-help","Rendering","Eco renders at lower detail. Balanced is sharper at the same 30 fps. Smooth runs at 60 fps. All pause on lock, sleep or Reduce motion. Set speed to 0% to freeze snow, fog or clouds."));
+                adjustments.push(self.help("rain-quality-help","Rendering","Eco shows less detail to save power. Smooth moves at 60 frames a second, the others at 30."));
                 adjustments.push(segmented(
                     [
                         (Quality::Eco, "Eco"),
@@ -505,10 +509,6 @@ impl Settings {
                 column::with_children(adjustments).spacing(14).into(),
             ));
         }
-        rows.push(self.edge_pin_row(
-            crate::config::edge_menu::Item::action(crate::config::edge_menu::Action::WeatherEffect),
-            "effects-pin-edge".into(),
-        ));
         container(column::with_children(vec![choices.into(), group(None, rows)]).spacing(12))
             .id(cosmic::widget::Id::new("rain-controls"))
             .into()

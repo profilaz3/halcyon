@@ -827,7 +827,7 @@ impl Settings {
                 }
                 if metric == DevboxSection::Power {
                     details.push(label(
-                        "Shows battery charge, watts and time remaining when available. If the battery is idle or absent, AMD SoC shows chip power on supported machines. Neither reading measures power at the wall.",
+                        "Battery charge, watts and time left. Without a battery in use, some AMD computers show the chip’s power instead.",
                         12.,
                         MUTED,
                     ));
@@ -1811,7 +1811,7 @@ impl Settings {
                 )),
                 self.search_target("settings-explanations", group_row(
                     "Show explanations",
-                    "Keep help visible under each setting. When off, hover over or select ? for help.",
+                    "What each setting does, under its name. When off, point at a name to see it.",
                     container(toggler(self.config.show_explanations).on_toggle(Message::ShowExplanations))
                         .id(cosmic::widget::Id::new("settings-explanations-toggle"))
                         .into(),

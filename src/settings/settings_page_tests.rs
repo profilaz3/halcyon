@@ -55,7 +55,7 @@ fn settings_shows_every_section_without_scrolling() {
             .map(|section| row(section.key()))
             .into_iter()
             .chain(pages.map(|page| row(page.key())))
-            .chain([row("before"), row("setup")])
+            .chain([row("setup")])
             .chain(["service-startup".into(), "service-running".into()]);
         for id in ids {
             let at = native.bounds(view(), &id);
@@ -87,9 +87,9 @@ fn settings_shows_every_section_without_scrolling() {
             native_click(&mut app, &mut native, "settings-back");
             assert_eq!(app.page, Page::General);
         }
-        native_click(&mut app, &mut native, &row("before"));
-        assert_eq!(app.page, Page::Changes);
-        native.bounds(app.settings_view(), "restore-desktop");
+        // Changes also has the desktop from before Halcyon.
+        native_click(&mut app, &mut native, &row(Page::Changes.key()));
+        native.text_bounds(app.settings_view(), "Desktop from before Halcyon");
     }
 }
 

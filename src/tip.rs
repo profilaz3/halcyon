@@ -1,8 +1,8 @@
 //! Tooltips that also appear on keyboard focus. COSMIC's tooltips open only
-//! under the pointer, so a keyboard user never saw what an icon button or a
-//! "?" says, and they hide their control from screen readers. [`tip`] shows
-//! its words above the control while the pointer is over it or it has
-//! focus, and leaves the control in the accessibility tree.
+//! under the pointer, so a keyboard user never saw what an icon button says,
+//! and they hide their control from screen readers. [`tip`] shows its words
+//! above the control while the pointer is over it or it has focus, and
+//! leaves the control in the accessibility tree.
 use cosmic::iced::advanced::widget::{Operation, Tree, operation, tree};
 use cosmic::iced::advanced::{Clipboard, Layout, Shell, Widget, layout, overlay, renderer};
 use cosmic::iced::{Event, Length, Point, Rectangle, Size, Vector, mouse};
@@ -15,6 +15,9 @@ use std::time::{Duration, Instant};
 const MAX_WIDTH: f32 = 320.;
 /// The space between a control and its tooltip.
 const GAP: f32 = 4.;
+/// How long the pointer rests before a tooltip that would be in the way of
+/// one passing through.
+const REST: Duration = Duration::from_millis(320);
 
 fn label<'a, M: 'a>(words: &str) -> Element<'a, M> {
     container(text::body(words.to_owned()).size(12))
@@ -30,6 +33,21 @@ pub(crate) fn tip<'a, M: 'a>(content: impl Into<Element<'a, M>>, words: &str) ->
         content: content.into(),
         tip: label(words),
         delay: Duration::ZERO,
+        description: None,
+    })
+}
+
+/// A setting's title with `words` as its explanation: a tooltip once the
+/// pointer rests on it, and what a screen reader reads after the title.
+pub(crate) fn explained<'a, M: 'a>(
+    title: impl Into<Element<'a, M>>,
+    words: &str,
+) -> Element<'a, M> {
+    Element::new(Tip {
+        content: title.into(),
+        tip: label(words),
+        delay: REST,
+        description: Some(words.to_owned()),
     })
 }
 
@@ -42,7 +60,8 @@ pub(crate) fn widget_tip<'a, M: 'a>(
     Element::new(Tip {
         content: content.into(),
         tip: label(words),
-        delay: Duration::from_millis(320),
+        delay: REST,
+        description: None,
     })
 }
 
@@ -50,6 +69,8 @@ struct Tip<'a, M> {
     content: Element<'a, M>,
     tip: Element<'a, M>,
     delay: Duration,
+    /// The words for screen readers, when the content does not say them.
+    description: Option<String>,
 }
 
 /// Whether anything inside has keyboard focus.
@@ -209,9 +230,16 @@ impl<M> Widget<M, Theme, Renderer> for Tip<'_, M> {
             .drag_destinations(&tree.children[0], layout, renderer, rectangles);
     }
     fn a11y_nodes(&self, layout: Layout<'_>, tree: &Tree, cursor: mouse::Cursor) -> A11yTree {
-        self.content
+        let mut nodes = self
+            .content
             .as_widget()
-            .a11y_nodes(layout, &tree.children[0], cursor)
+            .a11y_nodes(layout, &tree.children[0], cursor);
+        if let Some(description) = &self.description {
+            for node in nodes.root_mut() {
+                node.node_mut().set_description(description.clone());
+            }
+        }
+        nodes
     }
     fn overlay<'b>(
         &'b mut self,

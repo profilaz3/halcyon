@@ -802,16 +802,7 @@ impl Settings {
             );
         }
         let p = editor.effect().unwrap_or(&self.config.rain);
-        rest.push(pane_rows(vec![
-            pane_row(super::rain::power_switch(p)),
-            pane_link(
-                "Wallpaper",
-                "",
-                Message::Page(Page::DesktopWallpaper),
-                "weather-open-wallpaper".into(),
-                self.wallpaper_accent(),
-            ),
-        ]));
+        rest.push(pane_rows(vec![pane_row(super::rain::power_switch(p))]));
         items.push(self.wallpaper_sheet(rest, vec![self.rain_controls()]));
         column::with_children(items).spacing(14).into()
     }

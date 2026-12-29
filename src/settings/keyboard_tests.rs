@@ -99,7 +99,7 @@ fn tab_to(app: &Settings, native: &mut Native, title: &str) -> Rectangle {
         };
         let text = native.text_bounds(app.settings_view(), title);
         let same_row = focus.y < text.y + text.height && text.y < focus.y + focus.height + 24.;
-        // The control sits at the row's end, past the title and its "?".
+        // The control sits at the row's end, past its title.
         if same_row && focus.x > text.x + text.width + 40. {
             return focus;
         }
@@ -485,7 +485,6 @@ fn ax10_escape_closes_one_thing_at_a_time_from_the_inside_out() {
     let (mut app, initial) = Settings::init(Core::default(), Page::DesktopMotion);
     settle_settings(&mut app, initial);
     app.search_query = "clock".into();
-    app.explained = Some((Page::DesktopMotion, 1));
     app.font_menu = Some(FontTarget::Clock);
     app.color_well = Some(color_well::Well::open(color_well::Target::Fit, None));
 
@@ -500,12 +499,11 @@ fn ax10_escape_closes_one_thing_at_a_time_from_the_inside_out() {
         [
             Closes::ColorPanel,
             Closes::FontList,
-            Closes::Explanation,
             Closes::Search
         ]
     );
     assert!(app.color_well.is_none() && app.font_menu.is_none());
-    assert!(app.explained.is_none() && app.search_query.is_empty());
+    assert!(app.search_query.is_empty());
 
     let _ = app.update(Message::Resized(Size::new(820., 600.)));
     let _ = app.update(Message::FocusSearch);
@@ -533,10 +531,6 @@ fn ax10_escape_closes_one_thing_at_a_time_from_the_inside_out() {
     let _ = app.update(Message::FocusSearch);
     let _ = app.update(Message::Resized(Size::new(1100., 720.)));
     assert!(!app.search_open);
-
-    // An explanation left open on another page isn't on screen to close.
-    app.explained = Some((Page::Clock, 1));
-    assert_eq!(app.escape_closes(), None);
 }
 
 #[test]
@@ -609,35 +603,15 @@ fn there_is_one_search_field_through_focus_results_and_resize() {
                 .is_some(),
             app.rail()
         );
-        native.text_bounds(app.settings_view(), "Guided setup");
+        native.text_bounds(app.settings_view(), "Set up again");
     }
     assert!(native.duplicate_ids(app.settings_view()).is_empty());
     native_send(&mut app, &mut native, Message::SearchFirst);
-    assert_eq!(app.page, Page::Overview);
-    let check_target = |app: &Settings, native: &mut Native, id: &str| {
-        let target = native.bounds(app.settings_view(), id);
-        let focused = native
-            .focused(app.settings_view())
-            .expect("setup action has focus");
-        assert!(
-            target.contains(focused.center()),
-            "{id} {target:?} {focused:?}"
-        );
-        assert!(target.y >= 0. && target.y + target.height <= SIZE.height);
-        assert!(app.wizard.is_none());
-    };
-    check_target(&app, &mut native, "widgets-setup");
+    assert_eq!(app.page, Page::General);
+    native.text_bounds(app.settings_view(), "Set up again");
     native_send(&mut app, &mut native, Message::Back);
     assert_eq!(app.search_query, "guided setup");
     assert!(app.search_open);
-    for (kept, id) in [(false, "setup-open"), (true, "setup-resume")] {
-        app.config.setup_dismissed = false;
-        app.config.onboarded = false;
-        app.setup_kept = kept;
-        native_send(&mut app, &mut native, Message::SearchFirst);
-        check_target(&app, &mut native, id);
-        native_send(&mut app, &mut native, Message::Back);
-    }
 }
 
 #[test]
@@ -726,7 +700,7 @@ fn ax11_accessibility_lists_the_keys_that_work_everywhere() {
     send_settings(&mut app, Message::Page(Page::DesktopMotion));
     send_settings(&mut app, Message::Resized(size));
     let mut native = Native::new(size);
-    let group = native.text_bounds(app.settings_view(), "Keyboard");
+    let group = native.text_bounds(app.settings_view(), "Keys in this window");
     for title in [
         "Search settings",
         "Undo",
@@ -735,7 +709,7 @@ fn ax11_accessibility_lists_the_keys_that_work_everywhere() {
         "Close",
     ] {
         let row = native.text_bounds(app.settings_view(), title);
-        assert!(row.y > group.y, "{title:?} sits under Keyboard");
+        assert!(row.y > group.y, "{title:?} sits under Keys in this window");
     }
     for cap in ["Ctrl", "F", "Z", "Alt", "←", "Tab", "Esc"] {
         assert!(

@@ -86,8 +86,8 @@ fn capture(app: &Settings, native: &mut Native, name: &str) {
 }
 
 /// WID-07: beside the grid, rows say how all widgets look now and open the
-/// section that sets each: Materials for widgets, the widget font with the other fonts, and the day and night
-/// styles on Time of day. The Clock's Same as widgets opens the font too.
+/// section that sets each: the style on Themes and the widget font with the
+/// other fonts. The Clock's Same as widgets opens the font too.
 #[test]
 fn wid07_the_widgets_page_links_to_how_widgets_look() {
     if child("wid07_the_widgets_page_links_to_how_widgets_look") {
@@ -103,9 +103,8 @@ fn wid07_the_widgets_page_links_to_how_widgets_look() {
     capture(&app, &mut native, "shared-widget-style");
     super::tests::send_settings(&mut app, Message::Page(Page::Overview));
     for (id, title, value) in [
-        ("widgets-look-glass", "Backgrounds", "Match style"),
+        ("widgets-choose-style", "Widget style", "Soft"),
         ("widgets-look-font", "Widget font", "Match style"),
-        ("widgets-look-styles", "Time of day", "Off"),
     ] {
         let row = native.bounds(app.settings_view(), id);
         let title = native.text_bounds(app.settings_view(), title);
@@ -125,27 +124,11 @@ fn wid07_the_widgets_page_links_to_how_widgets_look() {
         app.search_selected.map(|hit| hit.anchor()),
         Some("widget-font")
     );
-    // Backgrounds opens with widgets picked.
-    super::tests::send_settings(&mut app, Message::Page(Page::Overview));
-    click(&mut app, &mut native, "widgets-look-glass");
-    assert_eq!(app.page, Page::Appearance);
-    assert_eq!(app.material_target, crate::materials::Target::Widgets);
     // Glass has one way in, on Appearance.
     super::tests::send_settings(&mut app, Message::Page(Page::AppearanceMenu));
     click(&mut app, &mut native, "appearance-glass");
     assert_eq!(app.page, Page::WeatherEffects);
     assert!(app.rain.glass_editor);
-    // The styles open Time of day ready for widget styles.
-    super::tests::send_settings(&mut app, Message::Page(Page::Overview));
-    click(&mut app, &mut native, "widgets-look-styles");
-    assert_eq!(app.page, Page::Moments.canonical());
-    assert_eq!(app.automation.widget_mode, Some(true));
-    // The row says which style shows once one does.
-    app.config.moments.active = Some(crate::moments::Phase::Night);
-    super::tests::send_settings(&mut app, Message::Page(Page::Overview));
-    let row = native.bounds(app.settings_view(), "widgets-look-styles");
-    let night = native.text_bounds(app.settings_view(), "Night");
-    assert!(row.contains(night.center()), "{row:?} {night:?}");
     // The Clock's Same as widgets names the widget font and opens it.
     app.config.widget_font = Some("Inter".into());
     super::tests::send_settings(&mut app, Message::Page(Page::Clock));

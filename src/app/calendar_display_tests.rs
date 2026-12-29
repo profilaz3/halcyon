@@ -214,11 +214,7 @@ fn next_seven_days_cross_a_month_end_with_the_following_month_fetched() {
     assert_eq!(cards.calendar_ahead.as_ref().unwrap().month, "2027-01");
     assert_eq!(cards.calendar.as_ref().unwrap().month, "2026-12");
     let listed = |cards: &Cards, day| -> Vec<String> {
-        cards
-            .agenda_events(day)
-            .into_iter()
-            .map(|e| e.title.clone())
-            .collect()
+        titles(&cards.calendar_agenda_at(day, at(today, 9)))
     };
     assert_eq!(listed(&cards, date(2026, 12, 29)), ["Year review"]);
     assert_eq!(listed(&cards, date(2026, 12, 31)), ["New Year party"]);

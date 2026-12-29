@@ -3446,6 +3446,13 @@ impl Cards {
         self.calendar_agenda(day).events
     }
     fn calendar_agenda(&self, day: NaiveDate) -> data::CalendarAgenda<'_> {
+        self.calendar_agenda_at(day, Local::now())
+    }
+    fn calendar_agenda_at(
+        &self,
+        day: NaiveDate,
+        now: chrono::DateTime<Local>,
+    ) -> data::CalendarAgenda<'_> {
         // The browsed month's own days read its data, as always; a range
         // past its end reads the fetched month that holds the day.
         let browsed = day.with_day(1) == Some(self.month);
@@ -3453,7 +3460,7 @@ impl Cards {
             .then(|| self.calendar_month_data(day))
             .flatten()
             .or(self.calendar.as_ref())
-            .map(|calendar| calendar.agenda(day, Local::now(), self.agenda_filter()))
+            .map(|calendar| calendar.agenda(day, now, self.agenda_filter()))
             .unwrap_or_default()
     }
     fn earlier_control(&self, count: usize, p: Palette) -> Element<'_, Message> {

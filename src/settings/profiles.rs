@@ -2713,7 +2713,7 @@ impl ProfilesEditor {
                 .and_then(|package| {
                     if themes_only {
                         return Err(profiles::ProfileError::Invalid(
-                            "Import looks in Looks (⋯ › Import a look…).".into(),
+                            "Import looks on All looks (Add a look… › Import…).".into(),
                         ));
                     }
                     let name = package.profile.name.clone();

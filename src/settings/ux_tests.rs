@@ -585,8 +585,8 @@ fn native_task_navigation_and_widget_switches_keep_layout_drafts() {
             app.nav_model.active_data::<Page>(),
             Some(&Page::Home)
         );
-        let _ = app.update(Message::Page(Page::DesktopProfiles));
-        click(&mut app, &mut native, "presets-schedules");
+        let _ = app.update(Message::Page(Page::Home));
+        click(&mut app, &mut native, "looks-schedule");
         assert_eq!(app.page, Page::DesktopAutomation);
         assert_eq!(
             app.nav_model.active_data::<Page>(),
@@ -600,7 +600,7 @@ fn native_task_navigation_and_widget_switches_keep_layout_drafts() {
             "Back names the landing that opened this editor"
         );
         click(&mut app, &mut native, "settings-back");
-        assert_eq!(app.page, Page::DesktopProfiles);
+        assert_eq!(app.page, Page::Home);
         let _ = app.update(Message::Resized(size));
         let _ = app.update(Message::Page(Page::Overview));
         assert_eq!(
@@ -2879,8 +2879,8 @@ fn ux_three_screens_keep_primary_actions_reachable_and_state_local() {
     assert_eq!(saved["future_preference"], 37);
 }
 
-/// The gallery links to both layout editors. When the service stops or the
-/// desktop is hidden the person can still edit in this window.
+/// One way in to arranging from the title. Once open, the widgets themselves
+/// can be moved too while the service runs.
 #[test]
 fn ux_native_overview_leads_with_arrange_widgets() {
     if child("ux_native_overview_leads_with_arrange_widgets") {
@@ -2893,10 +2893,8 @@ fn ux_native_overview_leads_with_arrange_widgets() {
         app.service_known = true;
         app.service.running = true;
         let mut native = Native::new(size);
-        let arrange = native.bounds(app.settings_view(), "arrange-widgets");
+        let arrange = native.bounds(app.settings_view(), "canvas-start");
         assert!(arrange.width > 0. && arrange.x + arrange.width <= size.width);
-        let here = native.bounds(app.settings_view(), "canvas-start");
-        assert!(here.x + here.width <= arrange.x && here.y < arrange.y + arrange.height);
         let first = native.bounds(app.settings_view(), "widget-pick-clock");
         assert!(arrange.y + arrange.height <= first.y && first.y + first.height <= size.height);
         assert_eq!(native.overflowing_text(app.settings_view()), Vec::new());
@@ -2909,12 +2907,6 @@ fn ux_native_overview_leads_with_arrange_widgets() {
             app.service.running = running;
             app.service.standalone = false;
             app.config.widgets_visible = visible;
-            assert_eq!(
-                native
-                    .try_bounds(app.settings_view(), "arrange-widgets")
-                    .is_some(),
-                running
-            );
             assert_eq!(
                 native
                     .try_bounds(app.settings_view(), "library-show-all")

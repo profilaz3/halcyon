@@ -35,13 +35,18 @@ fn ia14_widget_behaviour_lives_on_widgets() {
         let size = Size::new(width, height);
         send_settings(&mut app, Message::Resized(size));
         let mut native = crate::native_test::Native::new(size);
-        send_settings(&mut app, Message::Page(Page::Widgets));
-        native.bounds(app.settings_view(), "widgets-edge-menu");
+        // One name for the menu, one way in and one place for its switches.
+        send_settings(&mut app, Message::Page(Page::Bars));
         assert_eq!(
             native.text_all(app.settings_view(), "Edge menu").len(),
             1
         );
-        // One name for the menu, and one place for its switches.
+        send_settings(&mut app, Message::Page(Page::Widgets));
+        assert!(
+            native
+                .text_all(app.settings_view(), "Edge menu")
+                .is_empty()
+        );
         for text in ["Widget controls", "Slide in", "Open now"] {
             assert!(
                 native.text_all(app.settings_view(), text).is_empty(),
@@ -106,14 +111,9 @@ fn ia06_glass_lists_every_surface_and_opens_its_control() {
         assert!(native.duplicate_ids(app.settings_view()).is_empty());
         structure_captures(&app, &mut native, &format!("ia06-glass-{width}"));
 
-        native_click(&mut app, &mut native, "material-open-dock");
-        assert_eq!(app.page, Page::DesktopDock);
-        assert_eq!(app.search_selected, Some(navigation::DOCK_SEE_THROUGH));
-
-        send_settings(&mut app, Message::Page(Page::Appearance));
-        native_click(&mut app, &mut native, "material-open-panel");
-        assert_eq!(app.page, Page::DesktopPanel);
-        assert_eq!(app.search_selected, Some(navigation::PANEL_SEE_THROUGH));
+        native_click(&mut app, &mut native, "material-open-bars");
+        assert_eq!(app.page, Page::Bars);
+        assert_eq!(app.search_selected, Some(navigation::BARS_SEE_THROUGH));
 
         send_settings(&mut app, Message::Page(Page::Appearance));
         native_click(&mut app, &mut native, "material-open-windows");
@@ -125,8 +125,8 @@ fn ia06_glass_lists_every_surface_and_opens_its_control() {
         );
     }
     for (query, expected) in [
-        ("dock transparency", navigation::DOCK_SEE_THROUGH),
-        ("panel transparency", navigation::PANEL_SEE_THROUGH),
+        ("dock transparency", navigation::BARS_SEE_THROUGH),
+        ("panel transparency", navigation::BARS_SEE_THROUGH),
         ("window blur", navigation::WINDOW_BLUR),
     ] {
         assert_eq!(navigation::search(query)[0], expected, "{query}");

@@ -4,6 +4,7 @@
 use super::activate::{activate, pointed};
 use super::desktop::line;
 use super::home_picture::Picks;
+use super::library::{link_line, pane_rows};
 use super::profiles::tile_style;
 use super::themes::edit;
 use super::*;
@@ -19,7 +20,7 @@ const TILE_GAP: f32 = 8.;
 pub(super) const TITLE: f32 = 36.;
 const TABS: f32 = 38.;
 /// A control's line: the space at its ends, its name and the gap after it.
-const SIDE: f32 = 14.;
+const SIDE: f32 = 12.;
 const NAME: f32 = 108.;
 const BESIDE: f32 = 8.;
 /// A row that only some desktops show above the picture.
@@ -50,27 +51,22 @@ pub(super) type Control<'a> = (&'static str, &'static str, Element<'a, Message>)
 
 /// The settings of a card, one line each, with their names in one column.
 pub(super) fn controls<'a>(rows: Vec<Control<'a>>, line: f32) -> Element<'a, Message> {
-    let mut body = Vec::new();
-    for (index, (id, title, control)) in rows.into_iter().enumerate() {
-        if index > 0 {
-            body.push(separator());
-        }
-        body.push(
-            container(
-                row::with_children(vec![
-                    container(label(title, BODY, FG)).width(NAME).into(),
-                    container(control).align_right(Length::Fill).into(),
-                ])
-                .spacing(BESIDE)
-                .align_y(Alignment::Center),
-            )
-            .id(cosmic::widget::Id::new(id))
-            .padding([0., SIDE])
-            .center_y(line)
-            .into(),
-        );
-    }
-    frame(column::with_children(body).into(), SURFACE, LINE, 0)
+    pane_rows(rows.into_iter().map(|row| control_line(row, line)).collect())
+}
+
+fn control_line<'a>((id, title, control): Control<'a>, line: f32) -> Element<'a, Message> {
+    container(
+        row::with_children(vec![
+            container(label(title, BODY, FG)).width(NAME).into(),
+            container(control).align_right(Length::Fill).into(),
+        ])
+        .spacing(BESIDE)
+        .align_y(Alignment::Center),
+    )
+    .id(cosmic::widget::Id::new(id))
+    .padding([0., SIDE])
+    .center_y(line)
+    .into()
 }
 
 pub(super) fn percent<'a>(
@@ -123,7 +119,7 @@ impl Settings {
             parts.push(note);
             room -= NOTE + GAP;
         }
-        let height = (room * 0.38).clamp(150., 216.);
+        let height = (room * 0.4).clamp(186., 216.);
         let [w, h] = self.placement.whole_screen();
         let picture = (height * w.max(1.) / h.max(1.)).min(width * 0.5).round();
         parts.push(
@@ -233,10 +229,6 @@ impl Settings {
         self.title_row(
             "Pick a look",
             vec![
-                appearance_link(),
-                title_action("Change by time of day", "looks-schedule")
-                    .on_press(Message::Page(Page::DesktopAutomation))
-                    .into(),
                 title_action("Save this look", "looks-save")
                     .on_press_maybe(
                         (self.profiles.writable() && !self.native_busy)
@@ -290,13 +282,43 @@ impl Settings {
         .into()
     }
 
-    /// The four settings that change every look, in the picture's height.
+    /// The settings most often changed on a look, then the pages with the
+    /// rest, in the picture's height.
     fn look_controls(&self, width: f32, height: f32) -> Element<'_, Message> {
-        let rows = std::iter::once(self.accent_control(width))
-            .chain(self.background_controls())
-            .collect::<Vec<_>>();
-        let line = (height / rows.len() as f32).floor() - 1.;
-        controls(rows, line)
+        const ROWS: f32 = 5.;
+        let line = (height / ROWS).floor() - 1.;
+        let [background, see_through, _] = self.background_controls();
+        let link = |title, value: &str, page, id: &str| {
+            link_line(
+                title,
+                value,
+                Message::Page(page),
+                id.into(),
+                self.settings_accent(),
+                line,
+            )
+        };
+        let daily = self
+            .automation
+            .settings()
+            .is_ok_and(|settings| settings.enabled && !settings.rules.is_empty());
+        pane_rows(vec![
+            control_line(self.accent_control(width), line),
+            control_line(background, line),
+            control_line(see_through, line),
+            link(
+                Page::DesktopAutomation.title(),
+                if daily { "On" } else { "Off" },
+                Page::DesktopAutomation,
+                "looks-schedule",
+            ),
+            link(
+                Page::AppearanceMenu.title(),
+                "Corners, outline, tint",
+                Page::AppearanceMenu,
+                "looks-appearance",
+            ),
+        ])
     }
 
     /// The accent, for a list of controls this wide.

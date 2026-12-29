@@ -2,7 +2,6 @@
 //! switches people come for are on the page; the rest is one click away.
 use super::library::pane_rows;
 use super::*;
-use crate::settings::navigation;
 
 /// Below this the cards stand under each other.
 const TWO: f32 = 560.;
@@ -155,7 +154,7 @@ impl Settings {
         );
         let waiting = self.recovery_sheet.rows.len() + self.kept_previews().len();
         let changes = match (waiting, self.changes_today()) {
-            (0, 0) => String::new(),
+            (0, 0) => "History and restore".into(),
             (0, today) => format!("{today} today"),
             (waiting, _) => format!("{waiting} waiting"),
         };
@@ -163,12 +162,6 @@ impl Settings {
             "Go back",
             vec![
                 page(Page::Changes, &changes),
-                link(
-                    navigation::BEFORE_HALCYON.label,
-                    String::new(),
-                    "before",
-                    Some(Message::SearchResult(navigation::BEFORE_HALCYON)),
-                ),
                 link(
                     "Set up again",
                     String::new(),

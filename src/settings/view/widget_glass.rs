@@ -393,11 +393,6 @@ impl Settings {
                 button::text("Base surfaces · widgets, dock and panel")
                     .on_press(Message::Page(Page::Appearance))
                     .into(),
-                button::text("Weather effects")
-                    .on_press(Message::SearchResult(
-                        crate::settings::navigation::WEATHER_EFFECTS,
-                    ))
-                    .into(),
             ])
             .spacing(8)
             .wrap()

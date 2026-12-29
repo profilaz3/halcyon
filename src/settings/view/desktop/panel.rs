@@ -20,41 +20,6 @@ fn heading<'a>(title: &'static str, action: Option<Element<'a, Message>>) -> Ele
 }
 
 impl Settings {
-    // On a short, narrow window the check goes on the picture. Adding
-    // it to the caption would wrap "Full width" and move the next row.
-    fn bar_tile<'a>(
-        &self,
-        title: &str,
-        id: &'static str,
-        selected: bool,
-        message: Message,
-        picture: Element<'a, Message>,
-    ) -> Element<'a, Message> {
-        if !self.compact_bar_choices() {
-            return choices::tile(title, id, selected, Some(message), picture, Length::Fill);
-        }
-        let mark = container(choices::picked(selected))
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .align_x(Alignment::End)
-            .align_y(Alignment::End);
-        let body = column::with_children(vec![
-            layered::illustrated(picture, mark.into(), PICTURE_HEIGHT),
-            container(label(title, 12., FG))
-                .center_x(Length::Fill)
-                .into(),
-        ])
-        .spacing(4);
-        choices::picture_button(
-            title,
-            id,
-            selected,
-            Some(message),
-            body.into(),
-            Length::Fill,
-        )
-    }
-
     /// A short window can end just below the pictures. If the shape was
     /// saved but the desktop still has the standard bar, explain it here.
     /// Opening setup only shows the next step. It never switches the panel.
@@ -112,53 +77,19 @@ impl Settings {
         .into()
     }
 
-    pub(super) fn bar_edge(&self, draft: &PanelDraft) -> Element<'_, Message> {
-        let anchor = draft.anchor();
-        let edges = Anchor::ALL.map(|edge| {
-            let id = match edge {
-                Anchor::Left => "native-edge-left",
-                Anchor::Right => "native-edge-right",
-                Anchor::Top => "native-edge-top",
-                Anchor::Bottom => "native-edge-bottom",
-            };
-            let selected = anchor.known() == Some(&edge);
-            let diagram = choices::edge(edge, selected);
-            self.bar_tile(
-                edge.title(),
-                id,
-                selected,
-                edit(Edit::Anchor(edge)),
-                container(diagram)
-                    .center_x(Length::Fill)
-                    .center_y(PICTURE_HEIGHT)
-                    .into(),
-            )
-        });
-        let mut parts = vec![
-            heading("Screen edge", None),
-            row::with_children(edges).spacing(6).into(),
-        ];
-        if let Setting::Unsupported(raw) = anchor {
-            parts.push(kept(&raw));
-        }
-        container(column::with_children(parts).spacing(5))
-            .max_width(510.)
-            .width(Length::Fill)
-            .into()
-    }
-
     pub(super) fn panel_style(&self, draft: &PanelDraft) -> Element<'_, Message> {
         let layout = draft.islands();
         let islands = layout.known().is_some_and(|s| s.enabled);
         let extend = draft.extend().known().copied();
         let current = miniature::Bar::current(self, draft);
         let option = |title, id, shape, selected| {
-            self.bar_tile(
+            choices::tile(
                 title,
                 id,
                 selected,
-                edit(Edit::PanelStyle(shape)),
+                Some(edit(Edit::PanelStyle(shape))),
                 current.picture(self, shape, PICTURE_HEIGHT),
+                Length::Fill,
             )
         };
         let mut options = vec![
@@ -191,22 +122,20 @@ impl Settings {
             } else {
                 // The preview stays discoverable on a fresh installation.
                 // Open setup instead of writing a setting the stock bar ignores.
-                options.push(self.bar_tile(
+                options.push(choices::tile(
                     "Islands…",
                     "native-islands-setup",
                     islands,
-                    Message::SearchResult(crate::settings::navigation::ISLANDS_PANEL),
+                    Some(Message::SearchResult(
+                        crate::settings::navigation::ISLANDS_PANEL,
+                    )),
                     current.picture(self, PanelStyle::Islands, PICTURE_HEIGHT),
+                    Length::Fill,
                 ));
             }
         }
         let action = (draft.kind() == PanelKind::Panel).then(|| {
-            button::text(if self.compact_bar_choices() {
-                "Activity Island"
-            } else {
-                "Activity Island settings"
-            })
-            .on_press(Message::Page(Page::ActivityIsland))
+            button::text("Activity Island settings").on_press(Message::Page(Page::ActivityIsland))
             .into()
         });
         let mut shape = vec![

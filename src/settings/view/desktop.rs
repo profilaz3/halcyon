@@ -205,13 +205,7 @@ impl Settings {
     /// Whether the panel add-on says its state and action on one line, so the
     /// switch stays in view on a short window.
     pub(super) fn short_bar_page(&self) -> bool {
-        self.page.bar().is_some() && (self.window.height < 600. || self.compact_bar_choices())
-    }
-
-    fn compact_bar_choices(&self) -> bool {
-        // Two 298 px pickers, a 16 px gap and the group's 48 px padding.
-        // With 800 px of height the full pickers fit one above the other.
-        self.page.bar().is_some() && self.content_width() < 660. && self.window.height < 800.
+        self.page.bar().is_some() && self.window.height < 600.
     }
 
     /// The dock and panel as they look together. It stays put while the
@@ -327,10 +321,10 @@ impl Settings {
         let Some(draft) = editor.current().filter(|draft| draft.installed()) else {
             return column::with_children(items).spacing(16).into();
         };
-        // One page, no tabs: its shape, how it looks, where it sits, what it
-        // holds. A missing or unhealthy host must not hide a saved Islands
-        // shape or the way back to the bar.
-        items.push(self.bar_position(draft));
+        // Only what the Dock and panel table has no room for: the shape, how
+        // it looks, what it holds. A missing or unhealthy host must not hide
+        // a saved Islands shape or the way back to the bar.
+        items.push(self.bar_layout(draft));
         items.push(self.bar_style(draft));
         if editor.selected == PanelKind::Dock {
             use crate::desktop::panels::{MAGNIFYING_APP_LIST, STOCK_APP_LIST};
@@ -364,7 +358,7 @@ impl Settings {
         column::with_children(items).spacing(16).into()
     }
 
-    fn bar_position(&self, draft: &PanelDraft) -> Element<'_, Message> {
+    fn bar_layout(&self, draft: &PanelDraft) -> Element<'_, Message> {
         let accent = self.settings_accent();
         let mut outputs: Vec<(String, Output)> = vec![("All displays".into(), Output::All)];
         outputs.extend(
@@ -382,19 +376,7 @@ impl Settings {
             }
             _ => {}
         }
-        let mut rows = Vec::new();
-        // Keep both pickers in the same slot. Switching to Islands only
-        // reveals the additional controls underneath.
-        rows.push(super::adaptive::columns(
-            self.panel_style(draft),
-            self.bar_edge(draft),
-            if self.compact_bar_choices() {
-                [224., 224.]
-            } else {
-                [298., 298.]
-            },
-            false,
-        ));
+        let mut rows = vec![self.panel_style(draft)];
         // Keep setup beside the choice that needs it. A missing optional
         // host is normal when a standard shape is selected.
         if draft.islands().known().is_some_and(|s| s.enabled)
@@ -413,86 +395,18 @@ impl Settings {
             ));
         }
         rows.extend(self.islands_controls(draft));
-        rows.push(
-            self.search_target(
-                "dock-visibility",
-                super::field(
-                    Some("Visibility".into()),
-                    None,
-                    detail(
-                        "Visibility",
-                        "Hide if covered makes room for overlapping windows. \
-                         With Auto-hide, point at the edge to bring it back.",
-                    ),
-                    row::with_children(vec![choice(
-                        &draft.autohide(),
-                        AutoHide::ALL
-                            .into_iter()
-                            .map(|mode| (mode.title().to_string(), mode))
-                            .collect(),
-                        Edit::AutoHide,
-                        accent,
-                    )])
-                    .align_y(Alignment::Center)
-                    .wrap()
-                    .into(),
-                ),
-            ),
-        );
         rows.push(label(restarts(draft.kind()), CAPTION, MUTED));
-        group((self.window.height >= 560.).then_some("Position"), rows)
+        group(None, rows)
     }
 
     fn bar_style(&self, draft: &PanelDraft) -> Element<'_, Message> {
         let accent = self.settings_accent();
-        let mut sizes: Vec<(String, PanelSize)> = PanelSize::CHOICES
-            .into_iter()
-            .map(|size| (size.title(), size))
-            .collect();
-        if let Setting::Known(custom @ PanelSize::Custom(_)) = draft.size() {
-            sizes.push((custom.title(), custom));
-        }
-        let opacity = draft.opacity();
-        let opacity_percent = opacity
-            .known()
-            .map(|value| (value * 100.).round().clamp(0., 100.) as u32);
-        let toggle_items: Vec<Element<'_, Message>> = vec![
-            container(self.desktop_switch(
-                "Floating",
-                "Gap from the screen edge",
-                draft.floating(),
-                Edit::Floating,
-            ))
-            .width(Length::FillPortion(1))
-            .into(),
-        ];
-        let mut style: Vec<Element<'_, Message>> = Vec::new();
-        style.push(field(
-            "Size",
-            choice(&draft.size(), sizes, Edit::Size, accent),
-        ));
-        style.push(match opacity_percent {
-            // Shown as how see-through it is, the opposite of the stored opacity.
-            Some(percent) => container(value_slider(
-                "See-through",
-                format!("{}%", 100 - percent),
-                0..=100,
-                100 - percent,
-                1,
-                accent,
-                |value| Edit::Opacity(100 - value.min(100) as u8),
-            ))
-            .id("native-bar-opacity")
-            .into(),
-            None => field(
-                "See-through",
-                kept(match &opacity {
-                    Setting::Unsupported(raw) => raw,
-                    Setting::Known(_) => "",
-                }),
-            ),
-        });
-        style.extend(toggle_items);
+        let mut style = vec![self.desktop_switch(
+            "Floating",
+            "Gap from the screen edge",
+            draft.floating(),
+            Edit::Floating,
+        )];
         // “Match style” is the bar following the look’s style; any other
         // background is the bar’s own. Only while bars follow styles at all
         // (the former switch) is the theme’s background “Match style”.
@@ -539,7 +453,6 @@ impl Settings {
             ),
         ));
         style.push(self.penumbra_controls(draft));
-        style.push(self.widget_style_link("bar-choose-widget-style"));
         group(Some("Style"), style)
     }
 

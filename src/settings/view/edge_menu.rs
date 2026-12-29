@@ -1048,41 +1048,6 @@ impl Settings {
     }
 
     /// Everything that can be added, as tiles grouped by kind.
-    /// Use the same list, duplicate check and undo boundary as the menu picker.
-    pub(super) fn edge_pin_row(&self, item: Item, id: String) -> Element<'_, Message> {
-        let pinned = listed(&self.config.edge_items(), &item);
-        let title = crate::app::edge_item_title(&item);
-        let keys = match &item.kind {
-            Kind::Widget { widget } => crate::drawer::Widget::parse(widget)
-                .and_then(|w| self.shortcuts.binding_label(ShortcutAction::Widget(w))),
-            _ => None,
-        };
-        let action = if pinned {
-            button::text("Manage")
-                .id(id.into())
-                .name(format!("Manage {title} in the edge menu"))
-                .on_press(Message::Page(Page::EdgeMenu))
-                .into()
-        } else {
-            button::standard("Pin")
-                .id(id.into())
-                .name(format!("Pin {title} to edge menu"))
-                .on_press_maybe((!self.native_busy).then(|| edit(Edit::Add(item))))
-                .into()
-        };
-        let mut state = title;
-        if pinned {
-            state.push_str(" is pinned");
-        }
-        if !self.config.edge_menu.enabled {
-            state.push_str(" · menu off");
-        }
-        if let Some(keys) = keys {
-            state = format!("{state} · {keys}");
-        }
-        split(detail_state("Edge menu", state), action)
-    }
-
     fn edge_picker(&self) -> Element<'_, Message> {
         let accent = self.settings_accent();
         let page = &self.edge_menu;

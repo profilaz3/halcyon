@@ -369,7 +369,7 @@ pub(super) const WIDGETS: SearchHit = hit(
 pub(super) const DOCK: SearchHit = hit(
     Page::DesktopDock,
     "Dock",
-    "dock applets position size autohide blend gradient shape compact full width floating",
+    "dock applets blend gradient shape compact full width floating",
     false,
 )
 .names_page();
@@ -477,23 +477,14 @@ pub(super) const SEE_THROUGH: SearchHit = hit(
 .names_page()
 .at("material-scope")
 .open(SearchOpen::Transparency);
-/// The dock’s own see-through slider, which Backgrounds links to.
-pub(super) const DOCK_SEE_THROUGH: SearchHit = hit(
-    Page::DesktopDock,
+/// How see-through the dock and the panel are, which Backgrounds links to.
+pub(super) const BARS_SEE_THROUGH: SearchHit = hit(
+    Page::Bars,
     "See-through",
-    "dock transparent transparency opacity glass see through",
+    "dock panel transparent transparency opacity glass see through",
     false,
 )
-.at("native-bar-opacity")
-.bar(crate::desktop::panels::PanelKind::Dock);
-pub(super) const PANEL_SEE_THROUGH: SearchHit = hit(
-    Page::DesktopPanel,
-    "See-through",
-    "panel transparent transparency opacity glass see through",
-    false,
-)
-.at("native-bar-opacity")
-.bar(crate::desktop::panels::PanelKind::Panel);
+.at("bars-table");
 /// Blur behind frosted windows, which Backgrounds links to.
 pub(super) const WINDOW_BLUR: SearchHit = hit(
     Page::DesktopWindows,
@@ -723,11 +714,10 @@ const SEARCH: &[SearchHit] = &[
     ).names_page(),
     WIDGET_STYLE,
     VISUAL_EDITOR,
-    hit(Page::Themes, "Create a look…", "look studio start design your own theme make custom looks resume", false)
-        .at("theme-create-look"),
+    hit(Page::DesktopProfiles, "Add a look…", "look studio create start design your own theme make custom looks import mix", false)
+        .at("looks-make"),
     hit(Page::Home, "Background", "finish frosted clear smoked liquid glass material surface widgets", false).at("looks-finish"),
     hit(Page::Home, "See-through", "opacity widgets looks", false).at("looks-see-through"),
-    hit(Page::Home, "Tint", "color amount widgets looks", false).at("looks-tint"),
     hit(Page::Home, "Halcyon", "starter theme look wallpaper halcyon wing feather violet midnight lilac glass crystal dark signature indigo github readme", false).at("appearance-look-halcyon-wing").open(SearchOpen::StarterLook("halcyon-wing")),
     hit(Page::Home, "Sunwake", "starter theme look wallpaper morning planning sunrise sailboat peach coral glass light calendar clock", false).at("appearance-look-sunwake").open(SearchOpen::StarterLook("sunwake")),
     hit(Page::Home, "Folio", "starter theme look wallpaper notes timer focus writing paper ivory sage olive light", false).at("appearance-look-folio").open(SearchOpen::StarterLook("folio")),
@@ -941,9 +931,9 @@ const SEARCH: &[SearchHit] = &[
     .open(SearchOpen::Arrange),
     hit(
         Page::Overview,
-        "Arrange here",
-        // It was Edit layout and Arrange with keyboard; those words still
-        // find it.
+        "Arrange",
+        // It was Edit layout, Arrange with keyboard and Arrange here; those
+        // words still find it.
         "edit layout arrange in this window with keyboard arrow keys list accessible layout here settings window add to stack widgets",
         false,
     )
@@ -1110,8 +1100,7 @@ const SEARCH: &[SearchHit] = &[
     hit(Page::Markets, "Source and chart details", "markets provider chart dates low high prices", false).at("markets-details"),
     MARKETS_WATCHLIST,
     hit(Page::Markets, "Twelve Data", "provider api key connection", false),
-    DOCK_SEE_THROUGH,
-    PANEL_SEE_THROUGH,
+    BARS_SEE_THROUGH,
     hit(
         Page::DesktopAppearance,
         "Text size",
@@ -1121,7 +1110,8 @@ const SEARCH: &[SearchHit] = &[
     hit(
         Page::General,
         "Set up again",
-        "setup setting up wizard onboarding first run start over welcome tour again",
+        // The Widgets page called it Guided setup; that name still finds it.
+        "setup setting up wizard guided setup onboarding first run start over welcome tour again",
         false,
     ),
     hit(
@@ -1232,7 +1222,7 @@ const SEARCH: &[SearchHit] = &[
     hit(
         Page::DesktopPanel,
         "Panel",
-        "top bar panel islands island order reset arrange applets position size autohide shape compact full width",
+        "top bar panel islands island order reset arrange applets shape compact full width",
         false,
     )
     .names_page(),
@@ -1253,21 +1243,12 @@ const SEARCH: &[SearchHit] = &[
     .at("dock-background")
     .bar(crate::desktop::panels::PanelKind::Panel),
     hit(
-        Page::DesktopDock,
+        Page::Bars,
         "Visibility",
-        "dock autohide auto-hide hide if covered when overlap behind windows always visible",
+        "dock panel autohide auto-hide hide if covered when overlap behind windows always visible",
         false,
     )
-    .at("dock-visibility")
-    .bar(crate::desktop::panels::PanelKind::Dock),
-    hit(
-        Page::DesktopPanel,
-        "Visibility",
-        "panel autohide auto-hide hide if covered when overlap behind windows always visible",
-        false,
-    )
-    .at("dock-visibility")
-    .bar(crate::desktop::panels::PanelKind::Panel),
+    .at("bars-table"),
     ACTIVITY_ISLAND,
     ISLANDS_PANEL,
     hit(
@@ -1458,10 +1439,8 @@ const ROWS: &[SearchHit] = &[
     hit(Page::DesktopAutomation, "Where you are", "", false),
     hit(Page::Bars, "Applets", "dock panel items add remove order", false),
     hit(Page::Bars, "Islands", "dock panel split separate groups", false),
-    hit(Page::Bars, "Screen edge", "", false),
-    hit(Page::Bars, "See-through", "", false),
-    hit(Page::Bars, "Size", "", false),
-    hit(Page::Bars, "Visibility", "", false),
+    hit(Page::Bars, "Screen edge", "dock panel position top bottom left right", false).at("bars-table"),
+    hit(Page::Bars, "Size", "dock panel thickness bigger smaller", false).at("bars-table"),
     hit(Page::DesktopDock, "Between items", "", true)
         .at("dock-advanced")
         .bar(PanelKind::Dock)
@@ -1484,19 +1463,15 @@ const ROWS: &[SearchHit] = &[
         .at("dock-advanced")
         .bar(PanelKind::Dock)
         .section(BAR_ADVANCED),
-    hit(Page::DesktopDock, "Position", "", false).bar(PanelKind::Dock),
     hit(Page::DesktopDock, "Reveal edge", "", true)
         .at("dock-timing")
         .bar(PanelKind::Dock)
         .section(BAR_ADVANCED),
-    hit(Page::DesktopDock, "Screen edge", "", false).bar(PanelKind::Dock),
-    hit(Page::DesktopDock, "See-through", "", false).bar(PanelKind::Dock),
     bar_shape(PanelKind::Dock),
     hit(Page::DesktopDock, "Show after", "", true)
         .at("dock-timing")
         .bar(PanelKind::Dock)
         .section(BAR_ADVANCED),
-    hit(Page::DesktopDock, "Size", "", false).bar(PanelKind::Dock),
     hit(Page::DesktopDock, "Slide duration", "", true)
         .at("dock-timing")
         .bar(PanelKind::Dock)
@@ -1524,19 +1499,15 @@ const ROWS: &[SearchHit] = &[
         .at("dock-advanced")
         .bar(PanelKind::Panel)
         .section(BAR_ADVANCED),
-    hit(Page::DesktopPanel, "Position", "", false).bar(PanelKind::Panel),
     hit(Page::DesktopPanel, "Reveal edge", "", true)
         .at("dock-timing")
         .bar(PanelKind::Panel)
         .section(BAR_ADVANCED),
-    hit(Page::DesktopPanel, "Screen edge", "", false).bar(PanelKind::Panel),
-    hit(Page::DesktopPanel, "See-through", "", false).bar(PanelKind::Panel),
     bar_shape(PanelKind::Panel),
     hit(Page::DesktopPanel, "Show after", "", true)
         .at("dock-timing")
         .bar(PanelKind::Panel)
         .section(BAR_ADVANCED),
-    hit(Page::DesktopPanel, "Size", "", false).bar(PanelKind::Panel),
     hit(Page::DesktopPanel, "Slide duration", "", true)
         .at("dock-timing")
         .bar(PanelKind::Panel)
@@ -1545,7 +1516,6 @@ const ROWS: &[SearchHit] = &[
     hit(Page::DesktopIcons, "Show on the desktop", "", false),
     hit(Page::DesktopIcons, "Size", "", false),
     hit(Page::DesktopMotion, "Easier-to-read widgets", "", false),
-    hit(Page::DesktopMotion, "Keyboard", "", false),
     hit(
         Page::DesktopMotion,
         "Keys in this window",
@@ -1631,7 +1601,6 @@ const ROWS: &[SearchHit] = &[
     hit(Page::Notes, "Card size", "", false),
     NOTE_PAGES,
     hit(Page::Notes, "Your note", "", false),
-    hit(Page::Overview, "Guided setup", "open your desktop", false).at("guided-setup"),
     hit(Page::Overview, "Show widgets", "find my widget locate missing hidden lost stopped", false).at("widgets-show-all"),
     hit(Page::PendingChanges, "Unfinished changes", "", false).names_page(),
     RESUME_WORK,
@@ -1649,9 +1618,6 @@ const ROWS: &[SearchHit] = &[
         false,
     )
     .at("clock-widget-font"),
-    hit(Page::ActivityIsland, "Timer", "pin edge menu", false).at("island-pin-timer"),
-    hit(Page::ActivityIsland, "Do not disturb", "pin edge menu quiet", false).at("island-pin-quiet"),
-    hit(Page::WeatherEffects, "Weather effect", "pin edge menu", false).at("effects-pin-edge"),
     hit(Page::General, "Keyboard shortcut", "share sharing screen toggle", false)
         .destination(AppSettingsPage::Privacy).at("sharing-options"),
     hit(Page::Briefing, "Calendar agenda", "events", false).at("widget-display-options"),
@@ -1743,11 +1709,11 @@ pub(super) const NOT_INDEXED: &[(&str, &str)] = &[
     ),
     (
         "Stack with",
-        "a shortcut shown only for an eligible widget. Search finds Arrange here for stack actions",
+        "a shortcut shown only for an eligible widget. Search finds Arrange for stack actions",
     ),
     (
         "Edit stack",
-        "only shown for a widget that already belongs to a stack. Search finds Arrange here",
+        "only shown for a widget that already belongs to a stack. Search finds Arrange",
     ),
     (
         "Accent color",
@@ -1852,7 +1818,7 @@ pub(super) const NOT_INDEXED: &[(&str, &str)] = &[
         "the Activity Island page's empty state; “island” finds the page",
     ),
     (
-        "Point or click",
+        "Click",
         "a line under Using the island, which search finds",
     ),
     (
@@ -1884,7 +1850,7 @@ pub(super) const NOT_INDEXED: &[(&str, &str)] = &[
     ("Islands panel", "a status row on Help that opens the setting it’s about; Updates has the group"),
     (
         "Desktop from before Halcyon",
-        "Settings links to it in Changes, where search opens it",
+        "a row on Changes, where search opens it",
     ),
     (
         "Stop using Halcyon",
@@ -1924,10 +1890,6 @@ pub(super) const UNCHECKED_LABELS: &[(&str, &str)] = &[
     ("Hide event details", "in Calendar, shown once a calendar is connected"),
     ("Calendar colors", "in Calendar, shown once a calendar is connected"),
     ("Highlight meetings", "in Calendar, shown once a calendar is connected"),
-    (
-        "Guided setup",
-        "on Widgets once setup is done; until then the line that offers it is there",
-    ),
     (
         "Window tone",
         "on Appearance under Mode, shown once a style is applied; \
@@ -2715,7 +2677,7 @@ mod tests {
     #[test]
     fn search_finds_starter_looks_time_rules_and_surface_controls() {
         for (query, anchor) in [
-            ("look studio", "theme-create-look"),
+            ("look studio", "looks-make"),
             ("borderless widgets", "theme-visual-editor"),
             ("visual editor", "theme-visual-editor"),
             ("halcyon", "appearance-look-halcyon-wing"),
@@ -2742,8 +2704,8 @@ mod tests {
         }
         assert_eq!(search("prism")[0].open, SearchOpen::WidgetGlass);
         for (query, hit) in [
-            ("Dock › See-through", DOCK_SEE_THROUGH),
-            ("Panel › See-through", PANEL_SEE_THROUGH),
+            ("Dock › See-through", BARS_SEE_THROUGH),
+            ("Panel › See-through", BARS_SEE_THROUGH),
             ("Windows › Frosted surfaces and blur", WINDOW_BLUR),
         ] {
             let first = search(query)[0];
@@ -2899,7 +2861,6 @@ mod tests {
     // see, reaches the page that has it.
     #[test]
     fn search_finds_what_people_type_on_the_right_page() {
-        use crate::desktop::panels::PanelKind;
         for (query, page, destination) in [
             ("Text size", Page::DesktopAppearance, None),
             ("font size", Page::DesktopAppearance, None),
@@ -2938,7 +2899,7 @@ mod tests {
                 Page::General,
                 Some(AppSettingsPage::Updates),
             ),
-            ("guided setup", Page::Overview, None),
+            ("guided setup", Page::General, Some(AppSettingsPage::Home)),
             ("Add a calendar", Page::Calendar, None),
             ("automatic player", Page::Music, None),
             ("check for updates", Page::General, Some(AppSettingsPage::Updates)),
@@ -2948,8 +2909,8 @@ mod tests {
             ("schedule", Page::DesktopAutomation, None),
             ("taskbar", Page::DesktopDock, None),
             ("second monitor", Page::Overview, None),
-            ("dock on left", Page::DesktopDock, None),
-            ("dock transparency", Page::DesktopDock, None),
+            ("dock on left", Page::Bars, None),
+            ("dock transparency", Page::Bars, None),
         ] {
             let found = find(query);
             assert!(!found.partial, "{query}");
@@ -2959,7 +2920,7 @@ mod tests {
                 assert_eq!(hit.app_destination(), destination, "{query}: {hit:?}");
             }
         }
-        assert_eq!(search("dock on left")[0].bar, Some(PanelKind::Dock));
+        assert_eq!(search("dock on left")[0].label, "Screen edge");
         assert_eq!(search("dock transparency")[0].label, "See-through");
         // Stop words never decide a result, and a typo needs five letters.
         assert_eq!(search("the dock"), search("dock"));

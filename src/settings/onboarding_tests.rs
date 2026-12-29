@@ -311,12 +311,12 @@ fn fresh_user_home_offers_setup_once_and_says_when_widgets_are_stopped() {
         // starts their widgets and wants to go through setup after all.
         let _ = app.update(Message::Page(Page::Overview));
         assert!(!app.widgets_stopped());
-        native.text_bounds(app.settings_view(), "Guided setup");
-        native.bounds(app.settings_view(), "guided-setup");
-        click(&mut app, &mut native, "widgets-setup");
+        let _ = app.update(Message::Page(Page::General));
+        click(&mut app, &mut native, "app-settings-setup");
         assert!(app.wizard.is_some());
         click(&mut app, &mut native, "wizard-leave");
-        assert_eq!(app.page, Page::Overview);
+        assert_eq!(app.page, Page::General);
+        let _ = app.update(Message::Page(Page::Overview));
         assert!(Config::load().setup_dismissed);
         let _ = app.update(Message::SetupDismissed(false));
         assert!(app.needs_setup());
@@ -560,12 +560,6 @@ fn upgrade_home_names_whats_new_since_the_last_version_seen() {
                     .try_bounds(app.settings_view(), "updated-whats-new")
                     .is_none()
             );
-            assert_eq!(
-                native
-                    .try_bounds(app.settings_view(), "arrange-widgets")
-                    .is_some(),
-                running
-            );
             assert!(
                 native
                     .try_bounds(app.settings_view(), "canvas-start")
@@ -755,6 +749,7 @@ fn arrange_widgets_opens_the_desktop_editor_and_falls_back_to_settings() {
         assert!(desktop_arrange_available(&app.config));
         // Arrange widgets asks the desktop for its editor; Settings opens
         // none of its own.
+        click(&mut app, &mut native, "canvas-start");
         click(&mut app, &mut native, "arrange-widgets");
         assert!(app.busy && app.canvas.is_none(), "{}", app.status);
         // The desktop couldn't open it: Settings' editor opens instead.

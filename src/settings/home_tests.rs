@@ -158,7 +158,7 @@ fn home_picture_picks_parts_and_opens_their_pages() {
                 "{tag} {id}: {b:?}"
             );
         }
-        for id in ["looks-accent", "looks-finish", "looks-see-through", "looks-tint"] {
+        for id in ["looks-accent", "looks-finish", "looks-see-through", "looks-schedule"] {
             let b = native.bounds(app.settings_view(), id);
             assert!(
                 b.height >= 36. && b.x + b.width <= size.width && b.y + b.height <= size.height,

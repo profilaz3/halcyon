@@ -2150,7 +2150,7 @@ fn themes_starts_with_widget_styles_and_leaves_whole_looks_to_looks() {
     let text = native.all_text(app.settings_view());
     for line in [
         "Colors for widgets, windows, the dock and panel",
-        "A style sets the shape, font and background of your widgets. They stay where they are.",
+        "The shape, font and background of your widgets",
         "Shape",
     ] {
         assert!(text.iter().any(|t| t == line), "{line}: {text:?}");

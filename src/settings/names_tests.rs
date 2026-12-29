@@ -90,8 +90,8 @@ fn back_goes_where_alt_left_goes_and_links_open_their_setting() {
     );
 }
 
-/// Page titles and live state are on screen without "?"; the "?" is easy
-/// to point at, and Show explanations is on Accessibility too.
+/// Page titles and live state are always on screen, and Show explanations is
+/// on Accessibility too.
 #[test]
 fn explanations_keep_titles_and_state_in_view() {
     let name = "explanations_keep_titles_and_state_in_view";
@@ -113,13 +113,6 @@ fn explanations_keep_titles_and_state_in_view() {
     let mut native = crate::native_test::Native::new(size);
     send_settings(&mut app, Message::OpenRoot(Page::DesktopMotion));
     native.text_bounds(app.settings_view(), Page::DesktopMotion.title());
-    // The "?" is at least 24 px square.
-    let key = view::explain::key("Easier-to-read widgets");
-    let mark = native.bounds(app.settings_view(), &format!("explain-{key:016x}"));
-    assert!(
-        mark.width >= view::explain::MARK && mark.height >= view::explain::MARK,
-        "{mark:?}"
-    );
     // Show explanations from Accessibility › Reading.
     native_click(&mut app, &mut native, "accessibility-explanations-toggle");
     assert!(app.config.show_explanations);
@@ -130,17 +123,12 @@ fn explanations_keep_titles_and_state_in_view() {
     );
     send_settings(&mut app, Message::ShowExplanations(false));
     assert!(!Config::load().show_explanations);
-    native_reveal(&app, &mut native, "accessibility-open-shortcuts");
+    native.text_bounds(app.settings_view(), "Keys in this window");
     native.capture(
         app.settings_view(),
         &cosmic::Theme::dark(),
         "accessibility-reading-keyboard",
     );
-    // Keyboard: the shortcuts page, then the keys of this window.
-    native.text_bounds(app.settings_view(), "Keys in this window");
-    native_click(&mut app, &mut native, "accessibility-open-shortcuts");
-    assert_eq!(app.page, Page::DesktopShortcuts);
-    assert_eq!(back_link(&app).as_deref(), Some("Accessibility"));
 
     // The wallpaper kept from before Halcyon says so, like the desktop row.
     send_settings(&mut app, Message::OpenRoot(Page::Changes));
@@ -183,17 +171,18 @@ fn edge_menu_has_one_name_and_one_page() {
     let size = Size::new(1280., 800.);
     send_settings(&mut app, Message::Resized(size));
     let mut native = crate::native_test::Native::new(size);
-    send_settings(&mut app, Message::OpenRoot(Page::Overview));
-    native_reveal(&app, &mut native, "widgets-edge-menu");
+    send_settings(&mut app, Message::OpenRoot(Page::Bars));
+    let link = format!("bars-{}", Page::EdgeMenu.key());
+    native_reveal(&app, &mut native, &link);
     for gone in ["Widget controls", "Slide in", "Open now"] {
         assert!(
             native.text_all(app.settings_view(), gone).is_empty(),
             "{gone}"
         );
     }
-    native_click(&mut app, &mut native, "widgets-edge-menu");
+    native_click(&mut app, &mut native, &link);
     assert_eq!(app.page, Page::EdgeMenu);
-    assert_eq!(back_link(&app).as_deref(), Some("Widgets"));
+    assert_eq!(back_link(&app).as_deref(), Some(Page::Bars.title()));
     native.text_bounds(app.settings_view(), "Open now");
     native_reveal(&app, &mut native, "edge-menu-behavior");
     native.text_bounds(app.settings_view(), "Animation");
@@ -266,9 +255,9 @@ fn move_or_resize_opens_the_desktop_editor_with_the_widget_picked() {
     native.text_bounds(app.settings_view(), "Fit content");
     native.text_bounds(app.settings_view(), "Resize with arrows");
     send_settings(&mut app, Message::Canvas(canvas::Message::Cancel));
-    // The shorter header still exposes both editors as separate controls.
+    // The title names the one way to arrange widgets.
     send_settings(&mut app, Message::OpenRoot(Page::Overview));
-    native.text_bounds(app.settings_view(), "Arrange here");
+    native.text_bounds(app.settings_view(), "Arrange");
     native.bounds(app.settings_view(), "canvas-start");
     assert!(
         native
@@ -378,7 +367,7 @@ fn previews_leave_the_first_controls_in_view() {
         (
             Page::DesktopWindows,
             "desktop-scene",
-            "windows-open-shortcuts",
+            "Tile windows automatically",
         ),
     ] {
         send_settings(&mut app, Message::OpenRoot(page));
@@ -387,7 +376,9 @@ fn previews_leave_the_first_controls_in_view() {
         let viewport = native.bounds(app.settings_view(), "settings-viewport");
         let scene = native.bounds(app.settings_view(), picture);
         assert!(scene.height <= size.height / 3. + 1., "{page:?}: {scene:?}");
-        let control = native.bounds(app.settings_view(), first);
+        let control = native
+            .try_bounds(app.settings_view(), first)
+            .unwrap_or_else(|| native.text_bounds(app.settings_view(), first));
         assert!(
             control.y + control.height <= viewport.y + viewport.height,
             "{page:?}: {first} {control:?} below {viewport:?}"
@@ -445,14 +436,20 @@ fn home_and_setup_use_the_pages_words() {
     }
     assert_eq!(AutoHide::OnOverlap.title(), "Hide if covered");
     let mut native = crate::native_test::Native::new(size);
-    send_settings(&mut app, Message::OpenBar(PanelKind::Dock));
-    native_reveal(&app, &mut native, "dock-visibility");
-    native.text_bounds(app.settings_view(), "Hide if covered");
+    send_settings(
+        &mut app,
+        Message::DesktopEditor(
+            crate::settings::desktop::Message::AutoHide(AutoHide::OnOverlap).on(PanelKind::Dock),
+        ),
+    );
+    // The list in the table draws its own label; the picture shows it.
+    send_settings(&mut app, Message::OpenRoot(Page::Bars));
     native.capture(
         app.settings_view(),
         &cosmic::Theme::dark(),
         "dock-visibility-words",
     );
+    send_settings(&mut app, Message::OpenBar(PanelKind::Dock));
     assert!(
         !native
             .text_all(app.settings_view(), "Most changes here restart the dock for a moment")

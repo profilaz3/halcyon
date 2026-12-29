@@ -926,8 +926,6 @@ pub enum Message {
     SettingsAnimations(bool),
     WindowStyle(crate::config::WindowStyle),
     ShowExplanations(bool),
-    /// Shows or hides one explanation under its title.
-    Explain(u64),
     ActivityPreference(&'static str, bool),
     ActivityProfile(crate::activity_island::playground::Profile),
     ActivitySample(crate::activity_island::playground::Input),
@@ -1262,8 +1260,6 @@ pub struct Settings {
     inspection: Option<view::inspect::Inspection>,
     search_query: String,
     search_selected: Option<navigation::SearchHit>,
-    /// The explanation opened with its "?", on the page it belongs to.
-    explained: Option<(Page, u64)>,
     advanced_pages: Vec<Page>,
     help_open: Option<&'static str>,
     open_sections: std::collections::BTreeSet<&'static str>,
@@ -1628,7 +1624,6 @@ impl cosmic::Application for Settings {
             inspection: None,
             search_query: String::new(),
             search_selected: None,
-            explained: None,
             advanced_pages: Vec::new(),
             help_open: None,
             // `--settings styles` opens Appearance with every style shown.
@@ -1826,7 +1821,7 @@ impl cosmic::Application for Settings {
             page,
             Page::DesktopAutomation
                 | Page::Desktop
-                | Page::DesktopProfiles
+                | Page::Home
                 | Page::AdaptiveLooks
                 | Page::Moments
         ) {
@@ -2722,7 +2717,6 @@ impl cosmic::Application for Settings {
                 | Message::RevealFocus
                 | Message::ToggleHelp(_)
                 | Message::ToggleSection(_)
-                | Message::Explain(_)
                 | Message::DisplayOutput(..)
                 | Message::Windows(_)
                 | Message::Workspaces(_)
@@ -3530,21 +3524,6 @@ impl Settings {
                     if let navigation::SearchOpen::StarterLook(id) = hit.open {
                         return Self::focus_button(format!("appearance-look-{id}"));
                     }
-                    if hit.anchor() == "guided-setup"
-                        && self.page == Page::Overview
-                        && self.wizard.is_none()
-                        && !self.search_open
-                    {
-                        // The card becomes a single link once setup has been
-                        // dismissed. Enter should work on whichever is there.
-                        return Self::focus_button(if self.setup_kept {
-                            "setup-resume"
-                        } else if self.needs_setup() {
-                            "setup-open"
-                        } else {
-                            "widgets-setup"
-                        });
-                    }
                     // The city search is typed into at once.
                     if hit.open == navigation::SearchOpen::City && self.page == Page::Weather {
                         return navigation::focus_city();
@@ -3727,7 +3706,6 @@ impl Settings {
             }
             Message::RecoveryOpen(index) => return self.open_recovered_form(index),
             Message::UndoPreferences => {
-                self.explained = None;
                 let id = self
                     .last_desktop_change
                     .as_ref()
@@ -3904,14 +3882,7 @@ impl Settings {
             }
             Message::SettingsAnimations(on) => self.save(json!({"settings_animations": on})),
             Message::WindowStyle(style) => self.save(json!({"window_style": style})),
-            Message::ShowExplanations(on) => {
-                self.explained = None;
-                self.save(json!({"show_explanations": on}))
-            }
-            Message::Explain(key) => {
-                self.explained = (self.explained != Some((self.page, key)))
-                    .then_some((self.page, key));
-            }
+            Message::ShowExplanations(on) => self.save(json!({"show_explanations": on})),
             Message::ReadSystemMotion => {
                 self.motion_generation = self.motion_generation.wrapping_add(1);
                 let generation = self.motion_generation;
@@ -4076,9 +4047,6 @@ impl Settings {
             }
             Message::Automation(message) => return self.update_automation(message),
             Message::AppSettingsPage(page) => {
-                if self.app_settings_page != page {
-                    self.explained = None;
-                }
                 // Opening a Settings section is a real step: Back returns here.
                 if self.page == Page::General && self.app_settings_page != page {
                     self.remember_route();
@@ -4739,7 +4707,7 @@ impl Settings {
                     Page::DesktopAutomation
                         | Page::Moments
                         | Page::Desktop
-                        | Page::DesktopProfiles
+                        | Page::Home
                         | Page::AdaptiveLooks
                 ) {
                     self.automation.open();
@@ -5126,19 +5094,27 @@ impl Settings {
                 );
             }
             Message::ArrangeWidgets => {
-                if self.busy || self.canvas.is_some() {
+                if self.busy || self.canvas_dirty() {
                     return Task::none();
                 }
                 if self.widgets_stopped() || !desktop_arrange_available(&self.config) {
                     return self.update(Message::Canvas(canvas::Message::Start));
                 }
+                let leave = if self.canvas.is_some() {
+                    self.update(Message::Canvas(canvas::Message::Cancel))
+                } else {
+                    Task::none()
+                };
                 self.working("Opening desktop arrangement…");
-                return desktop_command(
-                    "arrange",
-                    "Drag widgets, then save your layout",
-                    self.placement.display.clone(),
-                    true,
-                );
+                return Task::batch([
+                    leave,
+                    desktop_command(
+                        "arrange",
+                        "Drag widgets, then save your layout",
+                        self.placement.display.clone(),
+                        true,
+                    ),
+                ]);
             }
             Message::LocateWidget(widget) => {
                 if self.busy || self.canvas.is_some() || self.widgets_stopped()
@@ -13378,8 +13354,6 @@ mod tests {
             );
             send_settings(&mut app, Message::UndoDesktop);
             assert_eq!(Config::load().rain, before);
-            native_click(&mut app, &mut native, "weather-open-wallpaper");
-            assert_eq!(app.page, Page::DesktopWallpaper);
         }
     }
 
@@ -13415,9 +13389,12 @@ mod tests {
             let before = Config::load().rain;
             assert!(!before.weather && !before.enabled, "off by default");
             native_reveal(&app, &mut native, "rain-weather");
-            native.text_bounds(
-                app.settings_view(),
-                "Rain, snow, fog and cloud shadows follow the Weather widget",
+            assert_eq!(
+                native.descriptions(
+                    app.settings_view(),
+                    "Rain, snow, fog and cloud shadows follow the Weather widget",
+                ),
+                1
             );
             native.capture(
                 app.settings_view(),
@@ -15134,22 +15111,20 @@ mod tests {
                     || id.starts_with("bar-shift-")))
             || id.starts_with("rail-")
             || id.starts_with("canvas-")
+            // Looks has it in its title while the design can't be read.
+            || (id == "looks-appearance" && app.config.design_problem.is_some())
             || matches!(
                 id,
                 "settings-search"
                     | "wallpaper-choose-picture"
-                    | "looks-appearance"
                     | "updated-dismiss"
                     | "updated-whats-new"
                     | "shortcuts-add"
-                    | "theme-create-look"
+                    | "theme-resume-look"
                     | "theme-visual-editor"
-                    | "compare-styles"
                     | "compare-apply"
                     | "compare-close"
-                    | "setup-save-current"
                     | "looks-make"
-                    | "looks-more"
                     | "studio-save"
                     | "studio-more"
                     | "edge-menu-open"
@@ -16142,15 +16117,18 @@ mod tests {
                 );
             }
             let arrow = |pressed, repeat| repair_slider_event(pressed, repeat);
-            let bounds = native_reveal(&app, &mut native, "native-bar-opacity");
-            let point = Point::new(bounds.center_x(), bounds.y + bounds.height - 8.);
+            // See-through has a column for each bar on Dock and panel.
+            send_settings(&mut app, Message::Page(Page::Bars));
+            let column = Page::of_bar(kind).title().to_lowercase();
+            let point = native_reveal(&app, &mut native, &format!("bars-{column}-see-through"))
+                .center();
             let before = opacity(kind);
             for i in 0..3 {
                 let messages = r2_native_event(&mut app, &mut native, arrow(true, i > 0), point);
                 assert!(
                     messages
                         .iter()
-                        .any(|m| matches!(m, Message::DesktopEditor(desktop::Message::Opacity(_)))),
+                        .any(|m| matches!(m, Message::DesktopEditor(edit) if matches!(edit.plain(), desktop::Message::Opacity(_)))),
                     "actual opacity slider receives arrow at {point:?}: {messages:?}"
                 );
                 assert_eq!(opacity(kind), before, "repeat has not completed");

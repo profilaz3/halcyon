@@ -2696,8 +2696,8 @@ fn compact_choices_and_three_step_progress_with_optional_bars() {
     }
 }
 
-/// ON-07: a missing Islands panel says so on the Bars step, and Why? names
-/// the fix. ON-08: Review names a combined card once, with what it holds.
+/// ON-07: a missing Islands panel says so on the Bars step, with the way to
+/// get it. ON-08: Review names a combined card once, with what it holds.
 #[test]
 fn on07_on08_bars_and_review_at_820() {
     if child("on07_on08_bars_and_review_at_820") {
@@ -2729,12 +2729,10 @@ fn on07_on08_bars_and_review(size: Size) {
         click(&mut app, &mut native, "wizard-customize-bars");
         assert_eq!(step(&app), wizard::Step::Bars);
         let _ = app.update(Message::Wizard(wizard::Message::KeepBars(false)));
-        native.text_bounds(app.settings_view(), "The Islands panel isn’t installed.");
-        let missing = crate::settings::desktop::islands::MISSING;
-        assert!(native.text_all(app.settings_view(), missing).is_empty());
-        reveal(&mut app, &mut native, "wizard-islands-why");
-        click(&mut app, &mut native, "wizard-islands-why");
-        native.text_bounds(app.settings_view(), missing);
+        native.text_bounds(
+            app.settings_view(),
+            crate::settings::desktop::islands::MISSING,
+        );
         for (theme, name) in &themes {
             native.capture(
                 app.settings_view(),
@@ -3105,7 +3103,7 @@ fn on04_done_points_to_changes(size: Size) {
     assert!(app.wizard.is_none());
     assert_eq!(app.page, Page::Changes);
     assert!(Config::load().onboarded);
-    native.bounds(app.settings_view(), "restore-desktop");
+    native.bounds(app.settings_view(), "changes-earlier");
     for (theme, name) in &themes {
         native.capture(
             app.settings_view(),
@@ -3713,7 +3711,6 @@ fn compact_setup_fits_the_last_dock_choice_and_explains_islands() {
     let last = native.bounds(app.settings_view(), "wizard-dock-hides");
     let next = native.bounds(app.settings_view(), "wizard-next");
     assert!(last.y + last.height + 12. <= next.y, "{last:?} vs {next:?}");
-    click(&mut app, &mut native, "wizard-islands-why");
     native.text_bounds(
         app.settings_view(),
         crate::settings::desktop::islands::MISSING,

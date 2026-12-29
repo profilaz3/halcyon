@@ -4,17 +4,22 @@ impl Settings {
     /// confirmation folded into the same rows.
     pub(super) fn desktop_recovery_rows(&self) -> Vec<Element<'_, Message>> {
         let recovery = &self.desktop_recovery;
-        let mut rows = vec![group_row_state(
-            "Desktop from before Halcyon",
-            recovery.summary(),
-            button::standard("Restore…")
-                .id("restore-desktop".into())
-                .on_press_maybe(
-                    (recovery.info.is_some() && !recovery.busy && recovery.plan.is_none())
-                        .then_some(Message::DesktopRestorePreview),
-                )
-                .into(),
-        )];
+        const TITLE: &str = "Desktop from before Halcyon";
+        let mut rows = vec![if recovery.info.is_some() {
+            group_row_state(
+                TITLE,
+                recovery.summary(),
+                button::standard("Restore…")
+                    .id("restore-desktop".into())
+                    .on_press_maybe(
+                        (!recovery.busy && recovery.plan.is_none())
+                            .then_some(Message::DesktopRestorePreview),
+                    )
+                    .into(),
+            )
+        } else {
+            detail_state(TITLE, recovery.summary())
+        }];
         if let Some((crate::desktop::Owner::Recovery, _, id)) = &self.last_desktop_change {
             rows.push(group_row(
                 "Desktop restored",

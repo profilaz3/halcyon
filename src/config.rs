@@ -143,7 +143,7 @@ pub struct Config {
     pub settings_animations: bool,
     /// Colors, corners and movement of Halcyon's own windows.
     pub window_style: WindowStyle,
-    /// Explanations are shown under every setting instead of behind a "?".
+    /// Explanations are shown under every setting instead of on its title.
     pub show_explanations: bool,
     pub activity_island: crate::activity_island::preferences::Preferences,
     pub setup_dismissed: bool,

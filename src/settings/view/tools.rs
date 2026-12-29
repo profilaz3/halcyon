@@ -145,9 +145,9 @@ impl Settings {
         );
         let source_note = match provider {
             Provider::Public => {
-                "Yahoo supplies stock prices without signup. Currency pairs always use daily ECB reference rates."
+                "Stock prices need no sign-up. Currency rates come from the ECB on working days."
             }
-            Provider::TwelveData => "Twelve Data supplies stock prices. Currency pairs use the ECB and need no API key.",
+            Provider::TwelveData => "Stock prices need an API key. Currency rates come from the ECB on working days.",
         };
         let markets = &self.config.markets;
         let add = row::with_children(vec![
@@ -260,7 +260,7 @@ impl Settings {
             self.search_target("markets-alerts", self.market_alerts()),
             group(
                 Some("Data source"),
-                vec![source_controls, label(source_note, 13., FG)],
+                vec![source_controls, label(source_note, 13., MUTED)],
             ),
         ];
         if provider == Provider::TwelveData {
@@ -301,11 +301,6 @@ impl Settings {
                 ],
             ));
         }
-        controls.push(label(
-            "Checks every 15 minutes while visible. The ECB publishes rates on working days.",
-            12.,
-            MUTED,
-        ));
         if let Some(status) = &editor.market_status {
             controls.push(label(status, 13., FG));
         }
