@@ -38,7 +38,7 @@ These are the covers from Settings. Select one to see the theme running on COSMI
 
 1. Open **Halcyon** and press [**Choose a look**](098/welcome.png). Pick a look to preview it.
 2. Choose **Keep my layout** for colors and wallpaper, or **Use the full look** for its widgets, dock and panel too. Adjust the bars and [choose your widgets](090/widgets.png) in the next steps.
-3. Review the changes before applying. Later, open [**Looks**](098/looks.png) to try another one.
+3. Review the changes before applying. Later, open [**Looks**](099/looks.png) to try another one.
 
 [![First launch on COSMIC with the current desktop and all 14 themes in the chooser](090/themes.png)](090/themes.png)
 
@@ -48,11 +48,11 @@ These are the covers from Settings. Select one to see the theme running on COSMI
 | :---: | :---: |
 | [![Violet wing desktop with the standard panel, System monitor and Notes](090/desktop.png)](090/desktop.png) | [![Same desktop with three floating groups centered at the top](090/islands.png)](090/islands.png) |
 
-Choose the shape of your panel in setup. Islands starts when you apply, and your windows stay open. Later, use the **Islands** switch in [**Dock and panel**](097/dock-and-panel.png) to turn it on or off and keep your layout.
+Choose the shape of your panel in setup. Islands starts when you apply, and your windows stay open. Later, use the **Islands** switch in [**Dock and panel**](099/dock-and-panel.png) to turn it on or off and keep your layout.
 
 Music appears when a compatible player [loads a track](studio/halcyon.png). [See Treeline with Files open](presets/treeline-files.png).
 
-*The welcome screen shows Halcyon 0.9.5 on Pop!_OS 24.04. We captured the other setup steps and both desktops with 0.9.0 on a fresh Pop!_OS 26.04 live session. All captures are 1280 × 800. The standard panel is shown after switching back.*
+*The welcome screen shows Halcyon 0.9.8 on Pop!_OS 24.04. We captured the other setup steps and both desktops with 0.9.0 on a fresh Pop!_OS 26.04 live session. All captures are 1280 × 800. The standard panel is shown after switching back.*
 
 ## More examples
 

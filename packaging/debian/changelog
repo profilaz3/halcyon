@@ -1,3 +1,13 @@
+cosmic-ext-halcyon (0.9.9) unstable; urgency=medium
+
+  * Turn updates on again after Halcyon was removed and installed again.
+  * Keep each setting in one place, with its explanation on the title.
+  * Open Settings and its pages sooner.
+  * Show the panel's words in the pictures of the desktop.
+  * Fetch a file of the update feed again when the server says nothing.
+
+ -- profilaz3 <261673162+profilaz3@users.noreply.github.com>  Tue, 29 Dec 2026 17:15:00 +0100
+
 cosmic-ext-halcyon (0.9.8) unstable; urgency=medium
 
   * Apply each Appearance choice at once, on one page with Undo.
