@@ -40,6 +40,7 @@ FINAL_REVIEWS={
     '0.9.5': ROOT/'companion/compatibility/evidence/reviewed-final-095.json',
     '0.9.7': ROOT/'companion/compatibility/evidence/reviewed-final-097.json',
     '0.9.8': ROOT/'companion/compatibility/evidence/reviewed-final-098.json',
+    '0.9.9': ROOT/'companion/compatibility/evidence/reviewed-final-099.json',
 }
 LIMITATIONS=['physical-hardware-not-qualified','cosmic-1.10-not-native-qualified',
              'new-family-startup-helpers-not-native-qualified','not-full-native-matrix']
