@@ -1,5 +1,5 @@
 //! Escape closes the innermost open thing in Settings, one per press: a
-//! colour panel, then a font list, then an explanation, then the search.
+//! colour panel, then a font list, then the search.
 //! Drags, the canvas and the Clock stage listen for Escape themselves while
 //! they are active, so this steps aside for them.
 use super::{Message, Settings, color_well};
@@ -25,7 +25,6 @@ pub(super) fn captured_search_key(event: Event, status: Status, _: window::Id) -
 pub(super) enum Closes {
     ColorPanel,
     FontList,
-    Explanation,
     Search,
     ProjectCommand,
     ProjectApps,
@@ -53,8 +52,6 @@ impl Settings {
             Some(Closes::ColorPanel)
         } else if self.font_menu.is_some() {
             Some(Closes::FontList)
-        } else if self.explained.is_some_and(|(page, _)| page == self.page) {
-            Some(Closes::Explanation)
         } else if self.search_open || !self.search_query.is_empty() {
             Some(Closes::Search)
         } else if self.home_edit.grab.is_some() {
@@ -79,10 +76,6 @@ impl Settings {
                 color_well::Message::Picker(ColorPickerUpdate::Cancel),
             )),
             Some(Closes::FontList) => self.handle(Message::FontMenu(None)),
-            Some(Closes::Explanation) => {
-                self.explained = None;
-                Task::none()
-            }
             Some(Closes::Search) => {
                 self.search_open = false;
                 self.handle(Message::SearchSettings(String::new()))

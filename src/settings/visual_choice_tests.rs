@@ -53,7 +53,6 @@ fn visual_choices_music_and_bars_follow_the_active_setting() {
     for page in [Page::DesktopDock, Page::DesktopPanel] {
         send_settings(&mut app, Message::Page(page));
         let current = app.desktop.current().unwrap();
-        let top = current.anchor().known() == Some(&Anchor::Top);
         let full = current.extend().known() == Some(&true);
         assert_visual_choices(
             &app,
@@ -71,18 +70,18 @@ fn visual_choices_music_and_bars_follow_the_active_setting() {
                         "Full width"
                     },
                 ),
-                ("native-edge-top", if top { "Top, selected" } else { "Top" }),
-                ("native-edge-left", "Left"),
-                ("native-edge-right", "Right"),
             ],
         );
         capture_both(&app, &mut ui, &format!("visual-{}", page.key()));
-        native_click(&mut app, &mut ui, "native-edge-left");
+        // On a side edge the same choice reads as a height.
+        send_settings(
+            &mut app,
+            Message::DesktopEditor(desktop::Message::Anchor(Anchor::Left)),
+        );
         assert_eq!(
             app.desktop.current().unwrap().anchor().known(),
             Some(&Anchor::Left)
         );
-        assert_visual_choices(&app, &mut ui, &[("native-edge-left", "Left, selected")]);
         native_click(&mut app, &mut ui, "native-shape-full");
         assert_eq!(app.desktop.current().unwrap().extend().known(), Some(&true));
         assert_visual_choices(
@@ -194,7 +193,7 @@ fn visual_choices_weather_and_wallpaper_keep_the_picker_in_place() {
     native_click(&mut app, &mut ui, "rain-weather");
     native_click(&mut app, &mut ui, "weather-effect-fog");
     assert!(Config::load().rain.weather, "manual choice is a fallback");
-    native_click(&mut app, &mut ui, "weather-open-wallpaper");
+    send_settings(&mut app, Message::Page(Page::DesktopWallpaper));
     drive_wallpaper(&mut app);
     assert_eq!(app.page, Page::DesktopWallpaper);
     for (id, name) in [
@@ -520,7 +519,7 @@ fn visual_choices_only_the_weather_picture_renders_glass() {
 }
 
 /// A normal click does not scroll the page. Hit each original point again
-/// after changing orientation, sharing an edge, and expanding Islands.
+/// after changing the shape and expanding Islands, on both orientations.
 #[test]
 fn visual_choices_dock_and_panel_stay_under_the_pointer_after_saving() {
     if desktop_test_child(
@@ -544,19 +543,25 @@ fn visual_choices_dock_and_panel_stay_under_the_pointer_after_saving() {
         Size::new(1280., 800.),
     ] {
         send_settings(&mut app, Message::Resized(size));
-        for page in [Page::DesktopDock, Page::DesktopPanel] {
+        for (page, edge) in [
+            (Page::DesktopDock, Anchor::Bottom),
+            (Page::DesktopDock, Anchor::Left),
+            (Page::DesktopPanel, Anchor::Top),
+            (Page::DesktopPanel, Anchor::Right),
+        ] {
             send_settings(&mut app, Message::Page(page));
+            send_settings(
+                &mut app,
+                Message::DesktopEditor(desktop::Message::Anchor(edge)),
+            );
             let mut ui = crate::native_test::Native::new(Size::new(size.width, size.height - 48.));
-            let actions = [
-                ("native-edge-right", Some(Anchor::Right)),
-                ("native-islands-style", None),
-                ("native-edge-left", Some(Anchor::Left)),
-                ("native-edge-top", Some(Anchor::Top)),
-                ("native-edge-bottom", Some(Anchor::Bottom)),
-                ("native-shape-full", None),
-            ];
-            let targets = actions.map(|(id, edge)| (id, edge, ui.bounds(app.settings_view(), id)));
-            for &(id, edge, original) in &targets {
+            let targets = [
+                "native-islands-style",
+                "native-shape-full",
+                "native-shape-compact",
+            ]
+            .map(|id| (id, ui.bounds(app.settings_view(), id)));
+            for &(id, original) in &targets {
                 let at = original.center();
                 for event in [
                     mouse::Event::CursorMoved { position: at },
@@ -568,21 +573,14 @@ fn visual_choices_dock_and_panel_stay_under_the_pointer_after_saving() {
                     }
                 }
                 let draft = app.desktop.current().unwrap();
-                if let Some(edge) = edge {
-                    assert_eq!(
-                        draft.anchor().known(),
-                        Some(&edge),
-                        "{size:?} {page:?} {id}"
-                    );
-                } else {
-                    assert_eq!(
-                        draft.islands().known().unwrap().enabled,
-                        id == "native-islands-style",
-                        "{size:?} {page:?} {id}"
-                    );
-                }
+                assert_eq!(draft.anchor().known(), Some(&edge));
+                assert_eq!(
+                    draft.islands().known().unwrap().enabled,
+                    id == "native-islands-style",
+                    "{size:?} {page:?} {id}"
+                );
                 let viewport = ui.bounds(app.settings_view(), "settings-viewport");
-                for &(target, _, before) in &targets {
+                for &(target, before) in &targets {
                     let now = ui.bounds(app.settings_view(), target);
                     assert!(
                         now.contains(before.center())

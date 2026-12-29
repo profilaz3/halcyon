@@ -60,7 +60,8 @@ fn looks_shows_every_choice_without_scrolling() {
                 "looks-accent",
                 "looks-finish",
                 "looks-see-through",
-                "looks-tint",
+                "looks-schedule",
+                "looks-appearance",
                 "home",
             ] {
                 let b = native.bounds(app.settings_view(), id);

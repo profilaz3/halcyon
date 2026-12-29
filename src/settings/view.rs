@@ -235,12 +235,10 @@ fn frame<'a>(
         }))
         .into()
 }
-/// A setting's title with its explanation behind a "?" (see [`explain`]).
+/// A setting's title with its explanation out of the way (see [`explain`]).
 /// Only for text that explains; live state goes through [`detail_state`].
 fn detail<'a>(title: impl Into<String>, description: impl Into<String>) -> Element<'a, Message> {
-    let title = title.into();
-    let heading = label(title.clone(), 14., FG);
-    explain::titled(heading, &title, description.into(), CAPTION, 3)
+    explain::titled(label(title, 14., FG), description.into())
 }
 /// A title with a line under it that is always shown: current state,
 /// values, warnings and the next step.
@@ -771,14 +769,11 @@ impl Settings {
 
     fn settings_content(&self) -> Element<'_, Message> {
         // Setup and recovery explain every step in full.
-        explain::begin(explain::Frame {
-            show: self.config.show_explanations
+        explain::begin(
+            self.config.show_explanations
                 || self.wizard.is_some()
                 || self.config.design_problem.is_some(),
-            open: self
-                .explained
-                .and_then(|(page, key)| (page == self.page).then_some(key)),
-        });
+        );
         if let Some(viewer) = self.inspection_view() {
             return viewer;
         }
@@ -903,20 +898,6 @@ impl Settings {
         let mut page_parts = Vec::new();
         if design_problem && self.design_safe(self.page) {
             page_parts.push(self.design_banner());
-        }
-        if let Some(hit) = self.search_selected {
-            page_parts.push(pill(
-                format!(
-                    "Found: {}{}",
-                    hit.label,
-                    if hit.advanced {
-                        " · Advanced is open below"
-                    } else {
-                        ""
-                    }
-                ),
-                accent,
-            ));
         }
         if !searching
             && matches!(

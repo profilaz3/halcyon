@@ -94,6 +94,18 @@ pub(super) fn pane_link<'a>(
     id: String,
     accent: Color,
 ) -> Element<'a, Message> {
+    link_line(title, value, message, id, accent, ROW)
+}
+
+/// The same in a card whose lines have another height.
+pub(super) fn link_line<'a>(
+    title: &'static str,
+    value: impl Into<String>,
+    message: Message,
+    id: String,
+    accent: Color,
+    height: f32,
+) -> Element<'a, Message> {
     #[cfg(test)]
     super::drawn::note(title);
     button::custom(
@@ -112,7 +124,7 @@ pub(super) fn pane_link<'a>(
     .class(nav_style(false, accent))
     .padding([0, 12])
     .width(Length::Fill)
-    .height(ROW)
+    .height(height)
     .on_press(message)
     .into()
 }
@@ -198,20 +210,10 @@ impl Settings {
     }
 
     pub(super) fn widgets_title(&self) -> Element<'_, Message> {
-        let mut actions = vec![
-            title_action("Arrange here", "canvas-start")
-                .name("Arrange in this window")
-                .on_press(Message::Canvas(crate::settings::canvas::Message::Start))
-                .into(),
-        ];
-        if !self.widgets_stopped() {
-            actions.push(
-                title_action("Arrange on the desktop", "arrange-widgets")
-                    .on_press_maybe((!self.busy).then_some(Message::ArrangeWidgets))
-                    .into(),
-            );
-        }
-        self.title_row("Widgets", actions)
+        let arrange = title_action("Arrange", "canvas-start")
+            .name("Arrange widgets")
+            .on_press(Message::Canvas(crate::settings::canvas::Message::Start));
+        self.title_row("Widgets", vec![arrange.into()])
     }
 
     /// What keeps widgets off the desktop, and which display they go to.
@@ -220,7 +222,6 @@ impl Settings {
         if self.offers_setup() {
             notes.push(
                 container(self.setup_note())
-                    .id("guided-setup")
                     .center_y(NOTE)
                     .into(),
             );
@@ -363,7 +364,7 @@ impl Settings {
                     .align_y(Alignment::Center),
                 )
                 .padding([0, 4, 0, 12])
-                .center_y(ROW + 8.)
+                .center_y(ROW)
                 .into(),
             );
         }
@@ -402,7 +403,6 @@ impl Settings {
 
     /// Nothing picked: the layout now, and what every widget shares.
     fn shared_pane(&self, width: f32) -> Element<'_, Message> {
-        use crate::settings::navigation::{DAY_AND_NIGHT_STYLES, SEE_THROUGH, WIDGET_FONT};
         let [w, h] = self.placement.whole_screen();
         let height = (width * h.max(1.) / w.max(1.)).min(width * 0.62).floor();
         let scene = match self.profiles.preview() {
@@ -412,7 +412,7 @@ impl Settings {
         let link = |title, value: String, message, id: &str| {
             pane_link(title, value, message, id.into(), self.settings_accent())
         };
-        let mut rows = vec![
+        let rows = vec![
             pane_switch(
                 "Show widgets",
                 "Show widgets".into(),
@@ -427,53 +427,15 @@ impl Settings {
                 "widgets-choose-style",
             ),
             link(
-                "Backgrounds",
-                self.config
-                    .materials
-                    .widgets()
-                    .map_or("Match style", |finish| finish.kind.title())
-                    .into(),
-                Message::SearchResult(SEE_THROUGH),
-                "widgets-look-glass",
-            ),
-            link(
                 "Widget font",
                 self.config
                     .widget_font
                     .clone()
                     .unwrap_or_else(|| "Match style".into()),
-                Message::SearchResult(WIDGET_FONT),
+                Message::SearchResult(navigation::WIDGET_FONT),
                 "widgets-look-font",
             ),
-            link(
-                "Time of day",
-                self.config
-                    .moments
-                    .active
-                    .map_or("Off", crate::moments::Phase::title)
-                    .into(),
-                Message::SearchResult(DAY_AND_NIGHT_STYLES),
-                "widgets-look-styles",
-            ),
-            link(
-                "Edge menu",
-                String::new(),
-                Message::Page(Page::EdgeMenu),
-                "widgets-edge-menu",
-            ),
         ];
-        if !self.offers_setup() {
-            rows.push(
-                container(link(
-                    "Guided setup",
-                    String::new(),
-                    Message::OpenWizard,
-                    "widgets-setup",
-                ))
-                .id("guided-setup")
-                .into(),
-            );
-        }
         column::with_children(vec![
             container(scene)
                 .id("desktop-scene")

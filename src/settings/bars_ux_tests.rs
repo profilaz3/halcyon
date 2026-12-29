@@ -343,7 +343,7 @@ fn bar06_island_page_says_why_and_moves_the_panel_to_the_top() {
         native.text_bounds(app.settings_view(), effect);
     }
     bars_capture(&app, &mut native, "bar06-island-bottom-panel");
-    // Each option says what it does behind its "?".
+    // Each option says what it does on its title.
     send_settings(&mut app, Message::ShowExplanations(true));
     native.text_bounds(app.settings_view(), crate::settings::view::POPUPS_NOTE);
     native_click(&mut app, &mut native, "island-system-disclosure");

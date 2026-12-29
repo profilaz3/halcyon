@@ -85,27 +85,13 @@ fn flag_row<'a>(
             .into(),
         Setting::Unsupported(raw) => kept(&raw),
     };
-    // The same row as every other page: the note sits behind its "?".
+    // The same row as every other page: the note waits on its title.
     group_row(title, note, control)
 }
 
 impl Settings {
     fn windows_accent(&self) -> Color {
         self.settings_accent()
-    }
-
-    /// Keyboard shortcuts sit near the top, where people look for them,
-    /// whatever state the window settings are in.
-    fn windows_shortcuts(&self) -> Element<'_, Message> {
-        group(
-            None,
-            vec![self.subpage_row(
-                "Keyboard shortcuts",
-                "Keys for windows, workspaces and apps",
-                Page::DesktopShortcuts,
-                "windows-open-shortcuts",
-            )],
-        )
     }
 
     pub(super) fn windows_page(&self) -> Element<'_, Message> {
@@ -117,12 +103,10 @@ impl Settings {
                 ERROR,
                 Vec::new(),
             ));
-            items.push(self.windows_shortcuts());
             return column::with_children(items).spacing(14).into();
         }
         let Some(draft) = editor.draft() else {
             items.push(label("Reading window settings…", 12., MUTED));
-            items.push(self.windows_shortcuts());
             return column::with_children(items).spacing(14).into();
         };
         // The page's own picture shows its windows; Home's would repeat it.
@@ -174,7 +158,6 @@ impl Settings {
             ));
         }
         items.push(self.windows_header(draft));
-        items.push(self.windows_shortcuts());
         // Tiling and snapping are both about where windows go: one card.
         let mut arranging = self.windows_tiling(draft);
         arranging.extend(self.windows_snap(draft));

@@ -1174,16 +1174,16 @@ impl Settings {
         )
     }
 
-    /// Where Make a look… starts the studio on Looks.
+    /// Where Add a look… starts the studio on All looks.
     pub(super) fn studio_starts(&self) -> Vec<Element<'_, Message>> {
         let editor = &self.profiles;
         let ready = editor.writable() && !editor.busy() && !self.native_busy;
         vec![
-            button::standard("My desktop")
+            button::standard("Edit my desktop…")
                 .id(cosmic::widget::Id::new("studio-new-desktop"))
                 .on_press_maybe(ready.then(|| studio(Studio::Start(Start::Desktop))))
                 .into(),
-            button::standard("A blank look")
+            button::standard("Start blank…")
                 .id(cosmic::widget::Id::new("studio-new-plain"))
                 .on_press_maybe(ready.then(|| studio(Studio::Start(Start::Plain))))
                 .into(),

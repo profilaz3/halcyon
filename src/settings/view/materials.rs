@@ -277,14 +277,9 @@ impl Settings {
                 "",
                 row::with_children(vec![
                     elsewhere(
-                        "Dock",
-                        "material-open-dock",
-                        crate::settings::navigation::DOCK_SEE_THROUGH,
-                    ),
-                    elsewhere(
-                        "Panel",
-                        "material-open-panel",
-                        crate::settings::navigation::PANEL_SEE_THROUGH,
+                        "Dock and panel",
+                        "material-open-bars",
+                        crate::settings::navigation::BARS_SEE_THROUGH,
                     ),
                     elsewhere(
                         "Windows",

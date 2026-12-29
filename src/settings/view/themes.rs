@@ -138,89 +138,30 @@ impl Settings {
         )
     }
 
-    /// Shared entry point from Widgets and the individual bar inspectors.
-    pub(super) fn widget_style_link(&self, id: &'static str) -> Element<'_, Message> {
-        let name = self.shared_style_name();
-        let palette = self.config.palette();
-        let radius = crate::widget_style::corner_radius(&self.config).min(12.);
-        let sample = container(
-            text::body("Aa")
-                .size(20.)
-                .font(crate::widget_style::font())
-                .class(text_style(palette.foreground)),
-        )
-        .center_x(50.)
-        .center_y(40.)
-        .class(cosmic::theme::Container::custom(move |_| {
-            cosmic::iced::widget::container::Style {
-                background: Some(palette.background.into()),
-                border: Border {
-                    radius: radius.into(),
-                    width: 1.,
-                    color: palette.accent,
-                },
-                ..Default::default()
-            }
-        }));
-        button::custom(
-            row::with_children(vec![
-                sample.into(),
-                detail_state(
-                    "Widget style",
-                    format!("{name} · the same for every widget"),
-                ),
-                icon::from_name("go-next-symbolic").size(16).icon().into(),
-            ])
-            .spacing(12)
-            .align_y(Alignment::Center),
-        )
-        .id(cosmic::widget::Id::new(id))
-        .class(nav_style(false, self.settings_accent()))
-        .width(Length::Fill)
-        .padding([4, 0])
-        .on_press(Message::OpenWidgetStyle)
-        .into()
-    }
-
     pub(super) fn themes_title(&self) -> Element<'_, Message> {
         if let Some(trial) = self.style_trial {
             return self.compare_title(trial);
         }
         let editor = &self.profiles;
-        let resume = editor
+        // A look left unfinished comes first: the editor would replace it.
+        let look = if editor
             .parked()
             .iter()
-            .any(|draft| draft.kind == crate::settings::profiles::previews::PreviewKind::Setup);
-        let action = if resume {
-            Message::Page(Page::DesktopProfiles)
+            .any(|draft| draft.kind == crate::settings::profiles::previews::PreviewKind::Setup)
+        {
+            title_action("Resume look", "theme-resume-look")
+                .on_press(Message::Page(Page::DesktopProfiles))
         } else {
-            use crate::settings::profiles::studio::{Edit as Studio, Start};
-            edit(Edit::Studio(Studio::Start(Start::Desktop)))
+            title_action("Visual editor", "theme-visual-editor").on_press_maybe(
+                (!editor.busy() && !self.native_busy && editor.writable())
+                    .then_some(Message::Visual(crate::settings::visual::Action::Open)),
+            )
         };
-        let create = title_action(
-            if resume {
-                "Resume look"
-            } else {
-                "Create a look…"
-            },
-            "theme-create-look",
-        )
-        .on_press_maybe(
-            (!editor.busy() && !self.native_busy && (resume || editor.writable()))
-                .then_some(action),
-        );
         self.title_row(
             Page::Themes.title(),
             vec![
                 super::windows::store_pill(editor.store(), self.settings_accent()),
-                self.compare_button(&self.look()),
-                create.into(),
-                title_action("Visual editor", "theme-visual-editor")
-                    .on_press_maybe(
-                        (!editor.busy() && !self.native_busy && !resume && editor.writable())
-                            .then_some(Message::Visual(crate::settings::visual::Action::Open)),
-                    )
-                    .into(),
+                look.into(),
             ],
         )
     }
@@ -392,15 +333,19 @@ impl Settings {
                 split(
                     section_title(
                         "Widget style",
-                        "A style sets the shape, font and background of your widgets. They stay where they are.",
+                        "The shape, font and background of your widgets",
                     ),
-                    button::text(if all {
-                        "Show fewer".to_string()
-                    } else {
-                        format!("Show all {}", Family::ALL.len())
-                    })
-                    .id(cosmic::widget::Id::new("appearance-all-styles"))
-                    .on_press(Message::ToggleSection("appearance-all-styles"))
+                    row::with_children(vec![
+                        self.compare_button(look),
+                        button::text(if all {
+                            "Show fewer".to_string()
+                        } else {
+                            format!("Show all {}", Family::ALL.len())
+                        })
+                        .id(cosmic::widget::Id::new("appearance-all-styles"))
+                        .on_press(Message::ToggleSection("appearance-all-styles"))
+                        .into(),
+                    ])
                     .into(),
                 ),
             ),

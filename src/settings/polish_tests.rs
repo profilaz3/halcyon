@@ -374,12 +374,12 @@ fn polish050_setup_scope_exports_and_empty_library_fit_native_windows() {
             &mut app,
             Message::Profiles(Edit::Select(Selection::Current)),
         );
-        // Saving sits at the top of Looks; importing waits behind ⋯.
+        // Saving and importing are both under Add a look….
         let mut native = crate::native_test::Native::new(size);
-        if app.help_open != Some("looks-more") {
-            send_settings(&mut app, Message::ToggleHelp("looks-more"));
+        if app.help_open != Some("looks-make") {
+            send_settings(&mut app, Message::ToggleHelp("looks-make"));
         }
-        for id in ["setup-save-current", "looks-more", "discovery-import"] {
+        for id in ["looks-make", "setup-save-current", "discovery-import"] {
             native_reveal(&app, &mut native, id);
         }
         native.capture(
@@ -709,58 +709,31 @@ fn polish_e_dock_shape_follow_style_and_looks_header() {
     native_click(&mut app, &mut native, "clock-follow-style");
     assert_eq!(Config::load().clock.weight, None);
     assert!(native.text_all(app.settings_view(), "Weight").is_empty());
-    // Looks: two ways to a look of your own, Save my desktop as a look and
-    // Make a look…, whose starting points include parts of other looks.
-    // Import waits behind ⋯.
+    // Looks: Add a look… holds every way to a look of your own.
     send_settings(&mut app, Message::Page(Page::DesktopProfiles));
+    let ways = [
+        "setup-save-current",
+        "studio-new-desktop",
+        "studio-new-plain",
+        "mix-start",
+        "discovery-import",
+    ];
     for size in [Size::new(820., 600.), Size::new(1280., 800.)] {
         send_settings(&mut app, Message::Resized(size));
         let mut native = crate::native_test::Native::new(size);
-        assert!(
-            native
-                .try_bounds(app.settings_view(), "setup-save-current")
-                .is_some()
-        );
-        assert!(
-            native
-                .try_bounds(app.settings_view(), "looks-make")
-                .is_some()
-        );
-        assert!(
-            native
-                .try_bounds(app.settings_view(), "mix-start")
-                .is_none()
-        );
+        for id in ways {
+            assert!(native.try_bounds(app.settings_view(), id).is_none(), "{id}");
+        }
         native_click(&mut app, &mut native, "looks-make");
-        for id in ["studio-new-desktop", "studio-new-plain", "mix-start"] {
+        for id in ways {
             assert!(native.try_bounds(app.settings_view(), id).is_some(), "{id}");
         }
-        assert!(
-            native
-                .try_bounds(app.settings_view(), "discovery-import")
-                .is_none()
-        );
         assert!(native.duplicate_ids(app.settings_view()).is_empty());
         capture(&app, &mut native, "polish-e-looks-make");
         native_click(&mut app, &mut native, "looks-make");
-        assert!(
-            native
-                .try_bounds(app.settings_view(), "mix-start")
-                .is_none()
-        );
-        native_click(&mut app, &mut native, "looks-more");
-        assert!(
-            native
-                .try_bounds(app.settings_view(), "discovery-import")
-                .is_some()
-        );
-        assert!(
-            native
-                .try_bounds(app.settings_view(), "mix-start")
-                .is_none()
-        );
-        capture(&app, &mut native, "polish-e-looks-more");
-        native_click(&mut app, &mut native, "looks-more");
+        for id in ways {
+            assert!(native.try_bounds(app.settings_view(), id).is_none(), "{id}");
+        }
     }
     // The look applied last says so on its tile.
     let state = app.profiles.store().unwrap().state_dir().join("looks-last-applied");
@@ -1690,7 +1663,7 @@ fn windows_rows_match_the_other_pages() {
             let found = native.text_bounds(app.settings_view(), title);
             assert_eq!(found.height, floating, "{title} uses the same title size");
         }
-        // Notes sit behind "?", like every other page; the shortest is cut.
+        // Notes wait on the title, like every other page; the shortest is cut.
         for note in notes.into_iter().chain(["No click needed"]) {
             assert!(
                 native.text_all(app.settings_view(), note).is_empty(),
@@ -1742,19 +1715,13 @@ fn windows_rows_match_the_other_pages() {
             &format!("windows-rows-{}-on-lower", size.width),
         );
     }
-    send_settings(
-        &mut app,
-        Message::Explain(view::explain::key("Tile windows automatically")),
-    );
+    send_settings(&mut app, Message::ShowExplanations(true));
     let mut native = crate::native_test::Native::new(size);
     native.text_bounds(app.settings_view(), "Arrange windows side by side for you");
 
     // The folded corners, outline color and shadows section uses the same
     // rows, and its Effects disclosure the same title as the dock's.
-    send_settings(
-        &mut app,
-        Message::Explain(view::explain::key("Tile windows automatically")),
-    );
+    send_settings(&mut app, Message::ShowExplanations(false));
     send_settings(
         &mut app,
         Message::ToggleSection("appearance-window-details"),

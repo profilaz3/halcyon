@@ -719,7 +719,13 @@ fn before_halcyon_rows_say_what_can_be_restored_and_ask_first() {
     send_settings(&mut app, Message::Page(Page::Changes));
     let mut native = crate::native_test::Native::new(size);
     assert!(app.desktop_recovery.info.is_none(), "nothing saved yet");
-    native_reveal(&app, &mut native, "restore-desktop");
+    native_reveal(&app, &mut native, "changes-earlier");
+    assert!(
+        native
+            .try_bounds(app.settings_view(), "restore-desktop")
+            .is_none(),
+        "nothing to restore, no button"
+    );
     native.text_bounds(
         app.settings_view(),
         "No backup yet. Halcyon saves one before its first desktop change.",

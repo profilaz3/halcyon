@@ -31,17 +31,7 @@ pub(super) fn list<'a>() -> cosmic::theme::Container<'a> {
         let on = component.on.into();
         let high = theme.theme_type.is_high_contrast();
         Style {
-            background: Some(if high {
-                Background::Color(base)
-            } else {
-                // Keep every tile in a row against the same neutral ground.
-                wash(
-                    base,
-                    theme.cosmic().accent.base.into(),
-                    0.054,
-                    std::f32::consts::PI,
-                )
-            }),
+            background: Some(Background::Color(base)),
             text_color: Some(on),
             icon_color: Some(on),
             border: Border {

@@ -84,21 +84,28 @@ impl Settings {
         if self.error {
             parts.push(label(&self.status, 12., Color::from_rgb8(245, 149, 138)));
         }
+        // The widgets themselves can be moved too, until something changed here.
+        let first: Element<'_, Message> = if self.native_busy || self.canvas_dirty() {
+            label(
+                if self.native_busy {
+                    "Saving…"
+                } else {
+                    "Press Done to keep the new layout"
+                },
+                12.,
+                MUTED,
+            )
+        } else if self.widgets_stopped() {
+            cosmic::iced::widget::space().into()
+        } else {
+            button::text("Arrange on the desktop")
+                .id(cosmic::widget::Id::new("arrange-widgets"))
+                .on_press_maybe((!self.busy).then_some(Message::ArrangeWidgets))
+                .into()
+        };
         parts.push(
             row::with_children(vec![
-                container(label(
-                    if self.native_busy {
-                        "Saving…"
-                    } else if self.canvas_dirty() {
-                        "Press Done to keep the new layout"
-                    } else {
-                        ""
-                    },
-                    12.,
-                    MUTED,
-                ))
-                .width(Length::Fill)
-                .into(),
+                container(first).width(Length::Fill).into(),
                 button::text("Undo")
                     .id(cosmic::widget::Id::new("canvas-undo"))
                     .leading_icon(icon::from_name("edit-undo-symbolic").size(14))

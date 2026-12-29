@@ -222,7 +222,8 @@ impl Settings {
             .family
             .filter(|f| f.picture().is_some())
             .unwrap_or(Family::Orbit);
-        title_action("Compare styles", "compare-styles")
+        button::text("Compare styles")
+            .id(cosmic::widget::Id::new("compare-styles"))
             .on_press(choose(Trial::new(
                 family,
                 self.appearance_draft.widget_tint,

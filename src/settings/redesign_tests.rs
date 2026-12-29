@@ -870,27 +870,25 @@ fn setups_collection_comparison_and_keyboard_back_are_local_and_reachable() {
             &cosmic::Theme::dark(),
             &format!("setups-explore-{}", size.width),
         );
-        let [featured, first, second] = [0, 1, 2].map(|i| {
+        let [first, second, _] = [0, 1, 2].map(|i| {
             let id = crate::desktop::profiles::STARTER_THEMES[i];
             native.bounds(app.settings_view(), &format!("preset-{id}"))
         });
         assert!(
-            featured.width >= first.width + second.width
-                && featured.y >= 0.
-                && featured.y + featured.height < first.y,
-            "the signature card spans the alternatives: {featured:?}/{first:?}"
-        );
-        assert!(
             second.x > first.x + first.width
                 && first.y == second.y
-                && second.y + second.height <= size.height,
-            "two complete alternatives fit: {first:?}/{second:?}"
+                && first.width == second.width,
+            "looks sit side by side in one size: {first:?}/{second:?}"
         );
         assert!(
-            first.width >= 240. && first.y >= 0. && first.y + first.height <= size.height,
-            "the whole first choice fits without scrolling: {first:?}"
+            first.width >= 190. && first.y >= 0. && second.y + second.height <= size.height,
+            "the first looks fit without scrolling: {first:?}/{second:?}"
         );
-        assert!(second.y < native.bounds(app.settings_view(), "preset-tidal").y);
+        let tidal = native.bounds(app.settings_view(), "preset-tidal");
+        assert!(
+            (second.y, second.x) < (tidal.y, tidal.x),
+            "starter looks come first: {second:?}/{tidal:?}"
+        );
         assert!(native.duplicate_ids(app.settings_view()).is_empty());
         for id in crate::desktop::profiles::STARTER_THEMES
             .into_iter()

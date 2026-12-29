@@ -3105,7 +3105,7 @@ fn on04_done_points_to_changes(size: Size) {
     assert!(app.wizard.is_none());
     assert_eq!(app.page, Page::Changes);
     assert!(Config::load().onboarded);
-    native.bounds(app.settings_view(), "restore-desktop");
+    native.bounds(app.settings_view(), "changes-earlier");
     for (theme, name) in &themes {
         native.capture(
             app.settings_view(),

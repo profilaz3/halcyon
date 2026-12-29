@@ -65,7 +65,7 @@ impl Settings {
             Widget::Habits => sections.push(self.search_target("personal-form", self.habits_form())),
             Widget::QuickLaunch => sections.push(self.search_target("personal-form", self.shortcut_form())),
             Widget::Briefing => {
-                rows.push(label("See today's weather, your next appointments and your active countdown together. Uses the city, calendar and countdown you already set up.", 13., MUTED));
+                rows.push(label("Today’s weather, your next appointments and your countdown, from the pages where you set them up.", 13., MUTED));
                 rows.push(actions(vec![
                     button::standard("Weather").on_press(Message::Page(Page::Weather)).into(),
                     button::standard("Calendar").on_press(Message::Page(Page::Calendar)).into(),
@@ -73,51 +73,51 @@ impl Settings {
                 ]));
             }
             Widget::Scratchpad => rows.push(label(
-                "Drop text, links or pictures on the widget, or choose Paste. Click an item to copy it. Hover or use Tab to edit a single-line note or remove an item. Disabling Scratchpad or exiting Halcyon clears all ten slots.",
+                "Drop text, links or pictures on the widget, or choose Paste. Click an item to copy it. Hiding Scratchpad or quitting Halcyon clears it.",
                 13., MUTED,
             )),
             Widget::Clipboard => {
                 rows.push(group_row_state("Remember new copies",
-                    "Keep up to 10 texts, links or PNG images in memory while this widget is visible. Hiding the widget or quitting erases them.",
+                    "Keeps the last 10 in memory. Hiding the widget or quitting erases them.",
                     option(widget,"capture",self.config.clipboard.capture)));
-                rows.push(label("History pauses when the session is locked or an app is fullscreen. Sensitive formats are skipped, but unmarked passwords can still be copied. Pause before copying secrets.",13.,MUTED));
+                rows.push(label("It pauses while the screen is locked or an app is fullscreen. Some apps don’t mark passwords as secret, so turn it off before you copy one.",13.,MUTED));
             }
             _ => {}
         }
         let explanation = match widget {
             Widget::Mixer => {
-                "Show the input level and mute switch alongside playback volume. Apps appear while they have audio streams."
+                "The microphone level and its mute switch, beside the volume"
             }
             Widget::Storage => {
-                "Show how much of the selected disk is in use. Scan Home measures folders on request and opens them for inspection. It never deletes files."
+                "How much of the disk is in use. Scan Home measures folders when you ask and never deletes anything."
             }
             Widget::Github => {
-                "Show six weeks of repository commits or your personal contributions with GitHub CLI."
+                "Six weeks of commits, or of your own contributions"
             }
             Widget::Network => {
-                "Count traffic measured today while the widget is visible. Test router sends one ping to the local gateway only when you ask."
+                "Today’s traffic, counted while the widget is visible"
             }
             Widget::Clipboard => {
-                "Show text and thumbnails on the desktop. When off, each item shows only its type and position."
+                "When off, each item shows only what kind it is"
             }
             Widget::Countdown => {
-                "Count from the day you set the event. Dates follow your local time zone."
+                "Counts from the day you set the event"
             }
             Widget::QuickLaunch => {
-                "Show names below icons when there’s room. On the desktop, drag shortcuts to reorder them or use Alt and the arrow keys."
+                "Shown when there’s room. On the desktop, drag shortcuts to reorder them, or use Alt and the arrow keys."
             }
             Widget::Scratchpad => {
-                "Show text and thumbnails on the desktop. Turn off to show only item types. Scratchpad never listens for new copies."
+                "When off, each item shows only what kind it is"
             }
             Widget::Briefing => {
-                "Include upcoming events. Calendar privacy settings also apply here."
+                "Calendar’s privacy settings apply here too"
             }
             Widget::Habits => {
-                "Show consecutive days beside each habit. Missing today only ends the streak after midnight."
+                "Days in a row beside each habit. A missed day ends the streak after midnight."
             }
             _ => unreachable!(),
         };
-        rows.push(group_row_state(
+        rows.push(group_row(
             name,
             explanation,
             option(widget, key, value),

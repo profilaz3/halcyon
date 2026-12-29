@@ -71,7 +71,7 @@ fn edge_menu_strip_settings_save_and_reload() {
     // The description says how to reach the menu with the strip off.
     let mut native = crate::native_test::Native::new(Size::new(1280., 800.));
     send_settings(&mut app, Message::Resized(Size::new(1280., 800.)));
-    send_settings(&mut app, Message::Explain(view::explain::key("Edge menu")));
+    send_settings(&mut app, Message::ShowExplanations(true));
     let text = native.all_text(app.settings_view()).join(" ");
     assert!(text.contains("halcyon --toggle drawer"), "{text}");
     assert!(native.duplicate_ids(app.settings_view()).is_empty());

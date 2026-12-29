@@ -12,7 +12,7 @@ const SEARCH_FROM: usize = 8;
 impl Settings {
     pub(in crate::settings) fn activity_preferences(&self) -> Element<'_, Message> {
         let p = &self.config.activity_island;
-        // Each option says what it changes behind its "?", like every
+        // Each option says what it changes on its title, like every
         // other page.
         let toggle = |name: &'static str,
                       description: &'static str,
@@ -69,7 +69,7 @@ impl Settings {
             ))
             .push(toggle(
                 "File shelf",
-                "Drop files or folders on the island. Float Shelf supports outgoing drags. File tools can annotate images, convert, rename and pack files.",
+                "Drop files on the island to keep them at hand, convert, rename or pack them",
                 "shelf",
                 p.shelf,
                 false,
@@ -1016,16 +1016,16 @@ pub(in crate::settings) const POPUPS_NOTE: &str =
 /// How the island responds, as `activity_island` handles it.
 pub(in crate::settings) const GESTURES: [(&str, &str); 5] = [
     (
-        "Point or click",
-        "Pointing opens it when Open on hover is on. A click keeps it open, and another click closes it.",
+        "Click",
+        "Opens the island, and closes it again",
     ),
     (
         "Right-click",
-        "Closes a brief reveal, opens a notification’s app rules, or brings the playing app forward.",
+        "Opens a notification’s app rules, or brings the playing app forward",
     ),
-    ("Middle-click", "Plays or pauses what’s playing."),
-    ("Swipe on a touchpad", "Closes a brief reveal."),
-    ("Esc", "Goes back from a detail, or closes the island at the top level."),
+    ("Middle-click", "Plays or pauses"),
+    ("Swipe on a touchpad", "Closes news that opened by itself"),
+    ("Esc", "Goes back, then closes the island"),
 ];
 
 /// The words both bars’ item editors use, kept in one place so they match.

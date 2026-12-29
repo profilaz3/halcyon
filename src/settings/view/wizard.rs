@@ -57,9 +57,6 @@ pub(super) fn backdrop(welcome: bool) -> Option<Handle> {
         .clone()
 }
 
-/// The Bars step's Why? beside an unavailable Islands choice.
-const ISLANDS_WHY: u64 = 0x5157_4953_4c41_4e44;
-
 fn words<'a>(value: impl Into<String>, size: f32, color: Color) -> Element<'a, Message> {
     text::body(value.into())
         .size(size)
@@ -267,36 +264,20 @@ impl Settings {
         )
     }
 
-    /// Why Islands can't be picked here, in one line; Why? names the fix.
+    /// Why Islands can't be picked here, and the way to get it.
     fn wizard_islands_unavailable(&self) -> Element<'_, Message> {
-        use crate::desktop::islands::Installation;
+        use crate::desktop::islands::{Installation, MISSING};
         let installation = &self.desktop.islands.installation;
         let missing = !installation.installed() && !matches!(installation, Installation::Pending);
-        let caption = if missing {
-            "The Islands panel isn’t installed."
-        } else {
-            "Checking for the Islands panel…"
-        };
-        let mut line = vec![words(caption, 12., SOFT)];
-        if missing {
-            line.push(
-                button::text("Why?")
-                    .id(cosmic::widget::Id::new("wizard-islands-why"))
-                    .padding([2, 0])
-                    .on_press(Message::Explain(ISLANDS_WHY))
-                    .into(),
-            );
-        }
-        let mut parts = vec![
-            row::with_children(line)
-                .spacing(8)
-                .align_y(Alignment::Center)
-                .into(),
-        ];
-        if missing && self.explained == Some((self.page, ISLANDS_WHY)) {
-            parts.push(words(crate::settings::desktop::islands::MISSING, 12., SOFT));
-        }
-        column::with_children(parts).spacing(4).into()
+        words(
+            if missing {
+                MISSING
+            } else {
+                "Checking for the Islands panel…"
+            },
+            12.,
+            SOFT,
+        )
     }
 
     /// Keep the preview at the display aspect ratio as the sheet grows.

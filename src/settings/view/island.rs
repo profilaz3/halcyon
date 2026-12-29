@@ -112,7 +112,8 @@ impl Settings {
             parts.push(group(None, vec![self.island_way_on()]));
         }
         // An explicit panel setup link goes straight to its own action.
-        // Normal visits start with the applet and its interactive sample.
+        // Other visits are about the applet; the Dock and panel table offers
+        // the setup beside the switch that needs it.
         let setup = self.search_selected == Some(crate::settings::navigation::ISLANDS_PANEL);
         if setup {
             parts.push(self.islands_activation_card());
@@ -123,20 +124,6 @@ impl Settings {
         parts.push(self.island_profiles());
         parts.push(self.activity_preferences());
         parts.push(self.activity_gestures());
-        if !setup {
-            parts.push(self.islands_activation_card());
-        }
-        use crate::config::edge_menu::{Action, Item};
-        parts.push(group(
-            Some("Edge menu"),
-            vec![
-                self.edge_pin_row(Item::action(Action::Timer), "island-pin-timer".into()),
-                self.edge_pin_row(
-                    Item::action(Action::DoNotDisturb),
-                    "island-pin-quiet".into(),
-                ),
-            ],
-        ));
         container(column::with_children(parts).spacing(16))
             .id(cosmic::widget::Id::new("activity-island"))
             .width(Length::Fill)
@@ -414,7 +401,7 @@ impl Settings {
 
     /// The island isn't on the panel: the reason in plain words and what
     /// to do. A top panel adds it here; a panel on another edge moves to the
-    /// top here, with the Panel page's own Screen edge setting.
+    /// top here; an edge that can't be read is set in the Dock and panel table.
     fn island_way_on(&self) -> Element<'_, Message> {
         let idle = !self.native_busy && !self.desktop.drag.active();
         let open_panel = |state: &'static str| {
@@ -463,7 +450,12 @@ impl Settings {
             Some(_) => {
                 open_panel("The panel’s items can’t be edited here. See them on the Panel page.")
             }
-            None => open_panel("Set the panel’s Screen edge to Top, then add it."),
+            None => self.link_row_state(
+                "Not on your panel",
+                "Set the panel’s Screen edge to Top, then add it.",
+                Message::Page(Page::Bars),
+                "island-open-panel".into(),
+            ),
         }
     }
 }

@@ -264,16 +264,17 @@ impl Settings {
             }
             body.push(row);
         }
-        container(frame(
-            container(column::with_children(body))
-                .padding([2, 14])
-                .into(),
-            SURFACE,
-            LINE,
-            0,
-        ))
-        .id(cosmic::widget::Id::new("bars-table"))
-        .into()
+        self.search_target(
+            "bars-table",
+            frame(
+                container(column::with_children(body))
+                    .padding([2, 14])
+                    .into(),
+                SURFACE,
+                LINE,
+                0,
+            ),
+        )
     }
 
     /// Off goes back to the plain shape the bar had. Without the optional

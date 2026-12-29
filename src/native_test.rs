@@ -189,6 +189,24 @@ impl Native {
         self.cache = ui.into_cache();
         nodes
     }
+    /// How many nodes a screen reader describes with `words`.
+    pub fn descriptions<M>(&mut self, view: cosmic::Element<'_, M>, words: &str) -> usize {
+        let ui = UserInterface::build(
+            view,
+            self.size,
+            std::mem::take(&mut self.cache),
+            &mut self.renderer,
+        );
+        let tree = ui.a11y_nodes(mouse::Cursor::Unavailable);
+        let found = tree
+            .root()
+            .iter()
+            .chain(tree.children())
+            .filter(|node| node.node().description() == Some(words))
+            .count();
+        self.cache = ui.into_cache();
+        found
+    }
     pub fn operate<M>(&mut self, view: cosmic::Element<'_, M>, mut operation: Box<dyn Operation>) {
         let mut ui = UserInterface::build(
             view,

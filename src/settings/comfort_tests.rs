@@ -358,10 +358,10 @@ fn studio_matches_a_glass_look_and_groups_the_panel_without_moving_applets() {
 }
 
 #[test]
-fn themes_opens_studio_and_resumes_the_same_unsaved_look() {
+fn looks_open_the_studio_and_themes_resumes_the_same_unsaved_look() {
     use profiles::studio::Edit as Studio;
     if desktop_test_child(
-        "themes_opens_studio_and_resumes_the_same_unsaved_look",
+        "looks_open_the_studio_and_themes_resumes_the_same_unsaved_look",
         DesktopEnv {
             app_config: true,
             fixture: true,
@@ -376,27 +376,31 @@ fn themes_opens_studio_and_resumes_the_same_unsaved_look() {
     let file = std::fs::read(Config::path().unwrap()).unwrap();
     for (width, height) in [(820., 600.), (1280., 800.)] {
         send_settings(&mut app, Message::Resized(Size::new(width, height)));
-        send_settings(&mut app, Message::Page(Page::Themes));
-        looks_drive(&mut app);
         let size = Size::new(width, height - 48.);
         let mut native = crate::native_test::Native::new(size);
-        let b = native.bounds(app.settings_view(), "theme-create-look");
+        // A new look starts on All looks; one left unfinished is on Themes.
+        let start = if width == 820. {
+            send_settings(&mut app, Message::Page(Page::DesktopProfiles));
+            looks_drive(&mut app);
+            native_click(&mut app, &mut native, "looks-make");
+            "studio-new-desktop"
+        } else {
+            send_settings(&mut app, Message::Page(Page::Themes));
+            looks_drive(&mut app);
+            native.text_bounds(app.settings_view(), "Resume look");
+            "theme-resume-look"
+        };
+        let b = native.bounds(app.settings_view(), start);
         assert!(
-            b.x >= app.sidebar_width() && b.x + b.width <= width && b.y < 128.,
+            b.x >= app.sidebar_width() && b.x + b.width <= width,
             "{b:?}"
         );
-        let target = if width == 820. {
-            "Create a look…"
-        } else {
-            "Resume look"
-        };
-        native.text_bounds(app.settings_view(), target);
         native.capture(
             app.settings_view(),
             &cosmic::Theme::dark(),
             &format!("themes-build-{width}"),
         );
-        native_click(&mut app, &mut native, "theme-create-look");
+        native_click(&mut app, &mut native, start);
         assert_eq!(app.page, Page::DesktopProfiles);
         let draft = app.profiles.studio.as_ref().expect("studio should open");
         if width == 820. {

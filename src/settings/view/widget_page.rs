@@ -1,13 +1,14 @@
 //! One template for every widget page. At the right, and always in view: the
-//! widget on your wallpaper, its on/off switch, how it is doing and the way to
-//! place it. Its settings scroll at the left, the shared extras last.
+//! widget on your wallpaper, its on/off switch, how it is doing, and the ways
+//! to place it and change its look. Its own settings scroll at the left.
 use super::library::{pane_link, pane_rows};
 use super::looks_page::{AROUND, TITLE};
 use super::*;
 
 const GAP: f32 = 8.;
-/// A widget's switch, its state and where to place it, under the picture.
-const ROWS: f32 = 108.;
+/// The lines under the picture of a widget that is on: its switch, how it is
+/// doing, its place and its look.
+const ROWS: f32 = 152.;
 /// Two lines about the picture.
 const CAPTIONS: f32 = 32.;
 
@@ -93,31 +94,7 @@ impl Settings {
         );
         picture.push(self.widget_state(widget));
         picture.extend(more);
-        let host = self.config.widget_host(widget);
-        // Keep the same searchable label on every page. Describe the
-        // shared pane in the value instead of saying "This widget only".
-        let finish_name = if host == widget {
-            self.inherited_finish(host)
-        } else if let Some(glass) = self.config.rain.finishes.individual(host) {
-            format!("Daily overview · {}", glass.mode.title())
-        } else {
-            format!("Daily overview · {}", self.inherited_finish(host))
-        };
-        let finish = group_row_state(
-            "Widget glass",
-            finish_name,
-            button::text("Choose…")
-                .id(cosmic::widget::Id::new("choose-widget-finish"))
-                .on_press(Message::Rain(
-                    crate::settings::rain::Edit::OpenWidgetFinish(host),
-                ))
-                .into(),
-        );
-        sections.push(group(Some("Appearance"), vec![
-            self.widget_style_link("widget-shared-style"),
-            self.search_target("widget-glass-finish", finish),
-        ]));
-        sections.push(self.widget_extras(widget));
+        sections.extend(self.widget_extras(widget));
         self.search_target(
             "widget-design",
             adaptive::beside(
@@ -131,7 +108,8 @@ impl Settings {
         )
     }
 
-    /// Whether the widget is on, how it is doing and where to place it.
+    /// Whether the widget is on, how it is doing, where to place it and how
+    /// it looks.
     fn widget_state(&self, widget: Widget) -> Element<'_, Message> {
         let key = widget.key();
         let mut rows = self.widget_rows(widget);
@@ -152,9 +130,42 @@ impl Settings {
                 self.settings_accent(),
             ));
         }
+        rows.extend(self.widget_look(widget));
         container(pane_rows(rows))
             .id(cosmic::widget::Id::new("widget-state"))
             .into()
+    }
+
+    /// The style every widget shares, and this widget's glass.
+    fn widget_look(&self, widget: Widget) -> [Element<'_, Message>; 2] {
+        let host = self.config.widget_host(widget);
+        // Clock, Weather and Calendar in Daily overview share its glass.
+        let glass = if host == widget {
+            self.inherited_finish(host)
+        } else if let Some(glass) = self.config.rain.finishes.individual(host) {
+            format!("Daily overview · {}", glass.mode.title())
+        } else {
+            format!("Daily overview · {}", self.inherited_finish(host))
+        };
+        [
+            pane_link(
+                "Widget style",
+                self.shared_style_name(),
+                Message::OpenWidgetStyle,
+                "widget-shared-style".into(),
+                self.settings_accent(),
+            ),
+            self.search_target(
+                "widget-glass-finish",
+                pane_link(
+                    "Widget glass",
+                    glass,
+                    Message::Rain(crate::settings::rain::Edit::OpenWidgetFinish(host)),
+                    "choose-widget-finish".into(),
+                    self.settings_accent(),
+                ),
+            ),
+        ]
     }
 
     /// The caption right under a preview that shows made-up data, the same
@@ -251,7 +262,8 @@ impl Settings {
         .into()
     }
 
-    fn widget_extras(&self, widget: Widget) -> Element<'_, Message> {
+    /// Stacking, the display it is on and a design of its own.
+    fn widget_extras(&self, widget: Widget) -> Option<Element<'_, Message>> {
         let key = widget.key();
         let mut rows = Vec::new();
         if self.config.widget_host(widget) == widget {
@@ -305,10 +317,6 @@ impl Settings {
                 ),
             });
         }
-        rows.push(self.edge_pin_row(
-            crate::config::edge_menu::Item::widget(widget),
-            format!("{key}-pin-edge"),
-        ));
-        group(None, rows)
+        (!rows.is_empty()).then(|| group(None, rows))
     }
 }

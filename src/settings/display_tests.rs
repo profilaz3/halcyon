@@ -159,7 +159,7 @@ fn monitor_pinning_native_selector_and_ambiguous_names() {
             "widget-toggle-weather",
             "widget-pick-scratchpad",
             "widgets-show-all",
-            "widgets-setup",
+            "widgets-look-font",
         ] {
             let b = full.bounds(app.settings_view(), id);
             assert!(

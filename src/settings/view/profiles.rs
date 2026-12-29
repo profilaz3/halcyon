@@ -9,7 +9,6 @@ use crate::desktop::appearance::Preview;
 use crate::desktop::profiles::{Domain, Preset, ProfilePlan};
 use crate::drawer::Widget;
 use crate::settings::profiles::{Message as Edit, NameAction, Selection, name_id};
-use crate::settings::shortcuts::Action as ShortcutAction;
 use cosmic::Apply;
 use cosmic::iced::Point;
 use cosmic::iced::widget::{pin, stack};
@@ -595,15 +594,14 @@ pub(super) fn window_sample<'a>(
 
 impl Settings {
     /// Fit the tiles to the actual content width, including the sidebar,
-    /// padding, scrollbar allowance and gaps: four styles on Colors & theme,
-    /// two spacious desktop compositions on Setups.
+    /// padding, scrollbar allowance and gaps.
     fn tile_width(&self) -> f32 {
         // Rows are two pixels narrower than the content area.
         let available = self.content_width() - 2.;
         let minimum = if self.page == Page::Themes {
             168.
         } else {
-            248.
+            190.
         };
         let count = ((available + 16.) / (minimum + 16.)).floor().max(1.);
         ((available - (count - 1.) * 16.) / count).floor()
@@ -1314,71 +1312,22 @@ impl Settings {
 
     pub(super) fn preset_tile<'a>(&'a self, preset: &'a Preset) -> Element<'a, Message> {
         let selected = *self.profiles.selection() == Selection::Preset(preset.id);
-        if preset.id == crate::desktop::profiles::SIGNATURE
-            && self.page == Page::DesktopProfiles
-            && let Some(art) = bundled_name(&preset.profile).and_then(bundled_handle)
-        {
-            let missing = self.profiles.picture_missing(preset.id);
-            let note = if missing {
-                PICTURE_MISSING
-            } else if self.profiles.last_applied() == Some(Selection::Preset(preset.id)) {
-                "Last applied"
-            } else {
-                "Crystal glass and lilac accents"
-            };
-            let width = self.content_width() - 6.;
-            let picture = super::gallery::postcard(
-                preset,
-                art,
-                width,
-                (width * 0.16).clamp(96., 158.),
-                missing,
-                Some(note),
-            );
-            return button::custom(picture)
-                .name(format!("Preview {}", preset.profile.name))
-                .description(note)
-                .id(cosmic::widget::Id::new(format!("preset-{}", preset.id)))
-                .class(tile_style(selected, self.settings_accent()))
-                .selected(selected)
-                .padding(2)
-                .width(Length::Fill)
-                .on_press(edit(Edit::Select(Selection::Preset(preset.id))))
-                .into();
-        }
-        // On a short page keep a pair of complete alternatives under the
-        // featured look. Leave the full artwork intact beside its caption.
-        let compact = self.page == Page::DesktopProfiles
-            && self.window.height > 0.
-            && self.window.height < 720.
-            && crate::desktop::profiles::STARTER_THEMES.contains(&preset.id);
-        const CAPTION_GAP: f32 = 10.;
-        const CAPTION_WIDTH: f32 = 124.;
-        let inner_width = self.tile_width() - 24.;
-        let image_width = if compact {
-            // Leave room for “Racing Orange” and its caption even at the
-            // four-column breakpoint. Contain keeps the whole cover visible.
-            (inner_width / 2.).min((inner_width - CAPTION_GAP - CAPTION_WIDTH).max(80.))
-        } else {
-            inner_width
-        };
+        let small = self.page == Page::Themes;
+        let padding: u16 = if small { 8 } else { 10 };
+        let width = self.tile_width();
         let thumbnail = self.preset_thumbnail(
             preset,
-            if self.page == Page::Themes {
+            if small {
                 76.
             } else {
-                (image_width * 9. / 16.).round()
+                ((width - 2. * f32::from(padding)) * 9. / 16.).round()
             },
         );
-        let mut title = row::with_children(Vec::with_capacity(3))
+        let mut title = row::with_children(Vec::with_capacity(2))
             .push(
                 container(
                     text::body(preset.profile.name.clone())
-                        .size(if self.page == Page::Themes || compact {
-                            15
-                        } else {
-                            17
-                        })
+                        .size(15)
                         .font(cosmic::font::semibold()),
                 )
                 .width(Length::Fill),
@@ -1387,54 +1336,31 @@ impl Settings {
             .align_y(Alignment::Center);
         if selected {
             title = title.push(label("✓", 14., self.settings_accent()));
-        } else if !compact
-            && self.page != Page::Themes
-            && crate::desktop::profiles::STARTER_THEMES.contains(&preset.id)
-            && let Some(colors) = super::gallery::starter_palette(preset)
-        {
-            title = title.push(super::gallery::palette_dots(colors, 13));
         }
-        let mut parts = vec![title.into()];
-        if self.page != Page::Themes {
+        let mut words = vec![title.into()];
+        if !small {
             // The look applied last says so instead of its occasion, and
             // one whose picture isn't installed says that.
             let last = self.profiles.last_applied() == Some(Selection::Preset(preset.id));
-            parts.push(if last {
-                label("Last applied", 13., self.settings_accent())
+            words.push(if last {
+                label("Last applied", CAPTION, self.settings_accent())
             } else if self.profiles.picture_missing(preset.id) {
-                label(PICTURE_MISSING, 13., WARN)
+                label(PICTURE_MISSING, CAPTION, WARN)
             } else {
-                label(crate::desktop::profiles::occasion(preset.id), 13., MUTED)
+                label(crate::desktop::profiles::occasion(preset.id), CAPTION, MUTED)
             });
         }
-        let body: Element<'a, Message> = if compact {
-            if let Some(colors) = super::gallery::starter_palette(preset) {
-                parts.push(super::gallery::palette_dots(colors, 11));
-            }
-            row::with_children(vec![
-                container(thumbnail)
-                    .width(image_width)
-                    .height((inner_width / 2. * 9. / 16.).round())
-                    .align_y(Alignment::Center)
-                    .into(),
-                column::with_children(parts)
-                    .spacing(4)
-                    .width(Length::Fill)
-                    .into(),
-            ])
-            .spacing(CAPTION_GAP)
-            .align_y(Alignment::Center)
-            .into()
-        } else {
-            parts.insert(0, thumbnail);
-            column::with_children(parts).spacing(8).into()
-        };
+        let body = column::with_children(vec![
+            thumbnail,
+            column::with_children(words).spacing(2).into(),
+        ])
+        .spacing(8);
         button::custom(body)
             .id(cosmic::widget::Id::new(format!("preset-{}", preset.id)))
             .class(tile_style(selected, self.settings_accent()))
             .selected(selected)
-            .padding(if self.page == Page::Themes { 8 } else { 12 })
-            .width(self.tile_width())
+            .padding(padding)
+            .width(width)
             .on_press(edit(Edit::Select(Selection::Preset(preset.id))))
             .into()
     }
@@ -3080,27 +3006,47 @@ impl Settings {
         if self.reviewing_look() {
             return self.title_row("All looks", vec![store]);
         }
-        // Two ways to a look of your own: save the desktop as it is, or
-        // make one in the studio. Importing waits behind ⋯.
         self.title_row(
             "All looks",
             vec![
-                title_action("Save current desktop…", "setup-save-current")
-                    .on_press_maybe(
-                        (editor.writable() && !editor.busy())
-                            .then_some(edit(Edit::Name(Some(NameAction::Capture)))),
-                    )
-                    .into(),
-                title_action("Create a look…", "looks-make")
+                title_action("Add a look…", "looks-make")
                     .on_press(Message::ToggleHelp("looks-make"))
                     .into(),
-                button::icon(icon::from_name("view-more-symbolic").size(18))
-                    .id(cosmic::widget::Id::new("looks-more"))
-                    .selected(self.help_open == Some("looks-more"))
-                    .on_press(Message::ToggleHelp("looks-more"))
-                    .apply(|control| super::tip::tip(control, "Shortcut and import")),
             ],
         )
+    }
+
+    /// The ways to a look of your own.
+    fn look_starts(&self) -> Element<'_, Message> {
+        let editor = &self.profiles;
+        let ready = editor.writable() && !editor.busy();
+        let start = |title, id: &'static str, message: Option<Message>| {
+            button::standard(title)
+                .id(cosmic::widget::Id::new(id))
+                .on_press_maybe(message)
+                .into()
+        };
+        let mut starts = vec![start(
+            "Save my desktop…",
+            "setup-save-current",
+            ready.then(|| edit(Edit::Name(Some(NameAction::Capture)))),
+        )];
+        starts.extend(self.studio_starts());
+        starts.push(start(
+            "Mix other looks…",
+            "mix-start",
+            Some(edit(Edit::MixStart)),
+        ));
+        starts.push(start(
+            "Import…",
+            "discovery-import",
+            (editor.writable() && !self.native_busy).then(|| edit(Edit::Import)),
+        ));
+        row::with_children(starts)
+            .spacing(6)
+            .align_y(Alignment::Center)
+            .wrap()
+            .into()
     }
 
     pub(super) fn profiles_page(&self) -> Element<'_, Message> {
@@ -3119,56 +3065,8 @@ impl Settings {
         if !reviewing {
             items.extend(self.look_widgets_banner());
         }
-        // Make a look: the studio from your desktop or from a blank look,
-        // or a look put together from parts of others. A look of the
-        // gallery starts the studio from its own review.
         if !reviewing && self.help_open == Some("looks-make") {
-            items.push(
-                column::with_children(vec![
-                    row::with_children(
-                        [container(label("Start from", 13., MUTED))
-                            .width(Length::Fill)
-                            .into()]
-                        .into_iter()
-                        .chain(self.studio_starts())
-                        .chain([button::standard("Parts of other looks…")
-                            .id(cosmic::widget::Id::new("mix-start"))
-                            .on_press(edit(Edit::MixStart))
-                            .into()])
-                        .collect::<Vec<_>>(),
-                    )
-                    .spacing(6)
-                    .align_y(Alignment::Center)
-                    .wrap()
-                    .into(),
-                    label(
-                        "To start from a built-in look, open it and choose Make a look from this.",
-                        12.,
-                        MUTED,
-                    ),
-                ])
-                .spacing(6)
-                .into(),
-            );
-        }
-        if !reviewing && self.help_open == Some("looks-more") {
-            items.push(
-                row::with_children(vec![
-                    label("Browse and switch looks from any window", 12., MUTED).into(),
-                    self.action_shortcut(ShortcutAction::Looks),
-                    cosmic::iced::widget::space().width(Length::Fill).into(),
-                    button::standard("Import a look…")
-                        .id(cosmic::widget::Id::new("discovery-import"))
-                        .on_press_maybe(
-                            (editor.writable() && !self.native_busy).then_some(edit(Edit::Import)),
-                        )
-                        .into(),
-                ])
-                .spacing(6)
-                .align_y(Alignment::Center)
-                .wrap()
-                .into(),
-            );
+            items.push(self.look_starts());
         }
         // As on Dock and Panel: what is wrong and a way on; the footer
         // says why, with the technical text under Details.
@@ -3207,8 +3105,6 @@ impl Settings {
             {
                 items.push(self.name_field("Save"));
             }
-            // Time of day as a card on top, then the looks themselves.
-            items.push(self.looks_schedule());
             items.extend(self.your_looks());
             items.push(self.looks_gallery());
         }
@@ -3260,7 +3156,6 @@ impl Settings {
     fn looks_gallery(&self) -> Element<'_, Message> {
         let editor = &self.profiles;
         use crate::desktop::profiles::STARTER_THEMES;
-        let [signature, others @ ..] = STARTER_THEMES;
         let gallery = |ids: Vec<&str>| {
             let tiles = ids
                 .into_iter()
@@ -3279,62 +3174,13 @@ impl Settings {
                 "Looks",
                 "A new wallpaper and style. Your layout can stay",
             ),
-            gallery(vec![signature]),
-            gallery(others.to_vec()),
+            gallery(STARTER_THEMES.to_vec()),
             cosmic::widget::space().height(4).into(),
             section("Whole desktops", "Also moves your widgets, dock and panel"),
             gallery(layout_ids()),
         ])
         .spacing(8)
         .into()
-    }
-
-    /// Less frequent ways to use looks, as plain rows.
-    /// The time-of-day row, shown first on Looks.
-    fn looks_schedule(&self) -> Element<'_, Message> {
-        // What it does right now stays visible on the card.
-        let (schedule, line) = match self.automation.settings() {
-            Ok(settings) if settings.enabled && !settings.rules.is_empty() => (
-                "On",
-                crate::automation::status::status_with_solar(
-                    settings,
-                    &self.automation.state,
-                    &chrono::Local,
-                    chrono::Utc::now(),
-                    self.automation.manual_at,
-                    self.config.clock.format_24h,
-                    &self.automation.solar,
-                )
-                .headline,
-            ),
-            _ => (
-                "Off",
-                "Switch your look or widget style by morning, evening and night".into(),
-            ),
-        };
-        group(
-            None,
-            vec![
-                button::custom(
-                    row::with_children(vec![
-                        icon::from_name("alarm-symbolic").size(20).icon().into(),
-                        container(detail_state("Time of day", line))
-                            .width(Length::Fill)
-                            .into(),
-                        label(schedule, 13., MUTED),
-                        icon::from_name("go-next-symbolic").size(16).icon().into(),
-                    ])
-                    .spacing(12)
-                    .align_y(Alignment::Center),
-                )
-                .id(cosmic::widget::Id::new("presets-schedules"))
-                .class(nav_style(false, self.settings_accent()))
-                .padding([4, 0])
-                .width(Length::Fill)
-                .on_press(Message::Page(Page::DesktopAutomation))
-                .into(),
-            ],
-        )
     }
 
     /// "Apply 4 of 6 parts" on Looks, so the count of parts that change is
