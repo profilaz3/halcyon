@@ -286,37 +286,35 @@ impl Cards {
                 && matches!(widget, Widget::Clock | Widget::Weather | Widget::Calendar))
     }
     pub(super) fn next_wake(&self) -> Option<Instant> {
-        let visible = |widget| {
-            if widget == Widget::Calendar {
-                self.calendar_demand()
-            } else {
-                self.provider_visible(widget)
-            }
-        };
         let monitor = self.monitor_demand();
         [
             (self.provider_visible(Widget::Clock)).then_some(self.next_clock),
-            (visible(Widget::Calendar)).then_some(self.next_calendar_view),
+            (self.calendar_demand()).then_some(self.next_calendar_view),
             (monitor.readings && !self.metrics_fetching).then_some(self.next_metrics),
             (monitor.services && !self.service_fetching).then_some(self.next_service),
+            self.fetch_wake(),
+        ]
+        .into_iter()
+        .flatten()
+        .min()
+    }
+    /// The next moment weather, projects or a calendar month is fetched.
+    pub(super) fn fetch_wake(&self) -> Option<Instant> {
+        let calendar = self.calendar_demand() && self.calendar_connection.connected();
+        [
             self.provider_visible(Widget::Weather)
                 .then(|| self.weather_hub.deadline())
                 .flatten(),
-            (visible(Widget::Projects)
+            (self.provider_visible(Widget::Projects)
                 && !self.config.project_roots.is_empty()
                 && !self.projects_fetching)
                 .then_some(self.next_projects),
-            (visible(Widget::Calendar)
-                && self.calendar_connection.connected()
-                && self.calendar_can_start())
-            .then_some(self.next_calendar),
-            (visible(Widget::Calendar)
-                && self.calendar_connection.connected()
+            (calendar && self.calendar_can_start()).then_some(self.next_calendar),
+            (calendar
                 && self.month != Local::now().date_naive().with_day(1).unwrap()
                 && self.today_calendar_can_start(&Local::now().format("%Y-%m").to_string()))
             .then_some(self.next_today_calendar),
-            (visible(Widget::Calendar)
-                && self.calendar_connection.connected()
+            (calendar
                 && self
                     .calendar_ahead_month()
                     .is_some_and(|month| self.ahead_calendar_can_start(&month)))

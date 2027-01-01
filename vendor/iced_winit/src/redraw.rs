@@ -2,11 +2,11 @@
 use crate::core::window::Id;
 use std::cell::Cell;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Redraw {
     All,
-    One(Id),
-    None,
+    /// Only these windows, or none at all.
+    Only(Vec<Id>),
 }
 
 thread_local! {
@@ -15,16 +15,22 @@ thread_local! {
     static REQUEST: Cell<Option<Redraw>> = const { Cell::new(None) };
 }
 
-/// Limit this synchronous update's automatic repaint to one window.
-/// Pass None when the message has no visible effect. An unmarked message
-/// keeps the usual repaint of every window. This never cancels input,
-/// layout, animation or compositor requests.
+/// Limit this synchronous update's automatic repaint to one window. Call it
+/// once for each window the message changed, or pass None when the message
+/// has no visible effect. An unmarked message keeps the usual repaint of
+/// every window. This never cancels input, layout, animation or compositor
+/// requests.
 pub fn redraw_only(window: Option<Id>) {
-    let target = window.map_or(Redraw::None, Redraw::One);
-    REQUEST.set(Some(REQUEST.get().map_or(target, |r| r.merge(target))));
+    let target = Redraw::Only(window.into_iter().collect());
+    REQUEST.set(Some(match REQUEST.take() {
+        Some(request) => request.merge(target),
+        None => target,
+    }));
 }
 
 impl Redraw {
+    pub(crate) const NONE: Self = Self::Only(Vec::new());
+
     pub(crate) fn capture<T>(update: impl FnOnce() -> T) -> (T, Self) {
         let previous = REQUEST.take();
         let value = update();
@@ -34,14 +40,23 @@ impl Redraw {
 
     pub(crate) fn merge(self, other: Self) -> Self {
         match (self, other) {
-            (Self::None, r) | (r, Self::None) => r,
-            (Self::One(a), Self::One(b)) if a == b => self,
+            (Self::Only(mut windows), Self::Only(more)) => {
+                for id in more {
+                    if !windows.contains(&id) {
+                        windows.push(id);
+                    }
+                }
+                Self::Only(windows)
+            }
             _ => Self::All,
         }
     }
 
-    pub(crate) fn includes(self, id: Id) -> bool {
-        self == Self::All || self == Self::One(id)
+    pub(crate) fn includes(&self, id: Id) -> bool {
+        match self {
+            Self::All => true,
+            Self::Only(windows) => windows.contains(&id),
+        }
     }
 }
 
@@ -65,15 +80,29 @@ mod tests {
 
     #[test]
     fn shared_batches_preserve_every_requested_window() {
-        let a = Redraw::One(Id::unique());
-        let b = Redraw::One(Id::unique());
-        assert_eq!(a.merge(a), a);
-        assert_eq!(a.merge(Redraw::None), a);
-        assert_eq!(Redraw::None.merge(b), b);
-        assert_eq!(a.merge(b), Redraw::All);
-        for request in [a, b, Redraw::None] {
-            assert_eq!(Redraw::All.merge(request), Redraw::All);
+        let [first, second, third] = [(); 3].map(|()| Id::unique());
+        let (a, b) = (Redraw::Only(vec![first]), Redraw::Only(vec![second]));
+        assert_eq!(a.clone().merge(a.clone()), a);
+        assert_eq!(a.clone().merge(Redraw::NONE), a);
+        assert_eq!(Redraw::NONE.merge(b.clone()), b);
+        let both = a.clone().merge(b.clone());
+        assert!(both.includes(first) && both.includes(second));
+        assert!(!both.includes(third));
+        for request in [a, b, both, Redraw::NONE] {
+            assert_eq!(Redraw::All.merge(request.clone()), Redraw::All);
             assert_eq!(request.merge(Redraw::All), Redraw::All);
         }
+    }
+
+    #[test]
+    fn one_update_can_name_several_windows() {
+        let [first, second, third] = [(); 3].map(|()| Id::unique());
+        let (_, request) = Redraw::capture(|| {
+            redraw_only(None);
+            redraw_only(Some(first));
+            redraw_only(Some(second));
+        });
+        assert!(request.includes(first) && request.includes(second));
+        assert!(!request.includes(third));
     }
 }
