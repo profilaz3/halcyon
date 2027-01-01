@@ -66,7 +66,7 @@ fn briefing_keeps_saved_weather_labeled_at_every_size() {
     let w = Widget::Briefing;
     let state = samples::readings(w, &mut config);
     let _card = crate::widget_style::for_card(w);
-    let mut brief = crate::widgets::desk::Brief::example();
+    let mut brief = crate::widgets::desk::Brief::example(&config);
     let status = "Saved · 4h ago · Refresh failed";
     brief.weather_status = Some(status.into());
     for size in [
@@ -85,6 +85,36 @@ fn briefing_keeps_saved_weather_labeled_at_every_size() {
             );
         }
     }
+}
+
+#[test]
+fn samples_use_the_persons_own_place_and_plain_examples() {
+    let mut config = Config::default();
+    let texts = |w, config: &Config| -> Vec<String> {
+        let _card = crate::widget_style::for_card(w);
+        Native::new(Size::new(490., 290.))
+            .placed_text(sample(w, config, [490., 290.]))
+            .into_iter()
+            .map(|(text, _)| text)
+            .collect()
+    };
+    let has = |texts: &[String], text: &str| texts.iter().any(|t| t == text);
+
+    // Without a place the sample names none.
+    let shown = texts(Widget::Briefing, &config);
+    assert!(has(&shown, "Partly cloudy"), "{shown:?}");
+    assert!(has(&shown, "Weekend trip"), "{shown:?}");
+    config.location = Some(crate::config::Location {
+        name: "Lisbon".into(),
+        latitude: 38.7,
+        longitude: -9.1,
+        timezone: None,
+    });
+    let shown = texts(Widget::Briefing, &config);
+    assert!(has(&shown, "Lisbon · Partly cloudy"), "{shown:?}");
+
+    let shown = texts(Widget::Storage, &config);
+    assert!(has(&shown, "System disk"), "{shown:?}");
 }
 
 #[test]

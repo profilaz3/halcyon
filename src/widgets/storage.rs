@@ -112,7 +112,7 @@ pub fn volumes() -> Vec<Volume> {
             continue;
         }
         let name = match path.to_str() {
-            Some("/") => "System",
+            Some("/") => "System disk",
             Some("/home") => "Home",
             _ => path.file_name().and_then(|s| s.to_str()).unwrap_or("Drive"),
         };
@@ -240,5 +240,13 @@ mod tests {
             ]
         );
         assert!(capacity(Path::new("/"), "System").is_some_and(|d| d.used() <= 1.));
+    }
+
+    /// The card shows only this name, next to cards such as System monitor.
+    #[test]
+    fn storage_says_that_the_system_disk_is_a_disk() {
+        let volumes = volumes();
+        let system = volumes.iter().find(|d| d.root == Path::new("/")).unwrap();
+        assert_eq!(system.name, "System disk");
     }
 }
