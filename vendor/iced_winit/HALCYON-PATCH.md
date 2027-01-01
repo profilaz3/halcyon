@@ -32,7 +32,8 @@ the small preview mapped while its expanded popup receives a frame.
 Request a message-driven frame after updating the views. A second request
 before the update can race the Wayland worker. The opt-in redraw hint in
 `src/redraw.rs` only narrows that automatic repaint within a synchronous
-update. Unmarked messages and invalidated interfaces repaint every window.
+update to the windows it names, one or several. Unmarked messages and
+invalidated interfaces repaint every window.
 Keep independent input, animation and compositor redraws intact. See
 [ADR 0039](../../docs/adr/0039-desktop-redraws.md). Verify the number of
 Wayland buffer submissions on a desktop with multiple cards, including

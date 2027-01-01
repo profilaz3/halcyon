@@ -1,23 +1,31 @@
-//! A monitor reading or a clock tick belongs to one visible card. All
-//! other messages keep the normal repaint of every window (ADR 0039).
+//! A reading, a clock tick, a running timer and a song's time each belong
+//! to one visible card. All other messages keep the normal repaint of every
+//! window (ADR 0039).
 use super::*;
 
 #[derive(Debug, PartialEq)]
 enum Scope {
     All,
-    Card(Widget),
-    Quiet,
+    /// Only the windows of these cards, or none at all.
+    Cards(Vec<Widget>),
 }
 
 pub(super) enum Refresh {
     Monitor {
         height: f32,
     },
+    Network {
+        size: [f32; 2],
+    },
     Wake {
         clock: chrono::DateTime<Local>,
         calendar: Instant,
         day: NaiveDate,
         evening: bool,
+        focus: crate::tools::focus::Session,
+        /// When the next fetch, automatic switch or scene change is due.
+        /// What those touch has no single owner.
+        shared: Option<Instant>,
     },
 }
 
@@ -27,19 +35,27 @@ impl Refresh {
             Message::Metrics(_) | Message::Service(_) => Some(Self::Monitor {
                 height: cards.devbox_natural_height(),
             }),
-            // One timer drives all deadline-based work. A shared wake may
-            // also advance a focus timer, player, or weather-dependent scene.
-            Message::Woke(at, early)
-                if early.is_zero()
-                    && [cards.next_metrics, cards.next_service, cards.next_clock].contains(at)
-                    && cards.tools_wake().is_none()
-                    && !cards.config.rain.weather =>
-            {
+            Message::Personal((_, crate::widgets::runtime::Event::Network(_))) => {
+                Some(Self::Network {
+                    size: cards.widget_size(Widget::Network),
+                })
+            }
+            // One timer drives all deadline-based work, so a wake can find
+            // several things due. Time lost in suspend, or a scene that
+            // follows the weather, can change any of them.
+            Message::Woke(_, early) if early.is_zero() && !cards.config.rain.weather => {
                 Some(Self::Wake {
                     clock: cards.clock_at,
                     calendar: cards.next_calendar_view,
                     day: cards.last_today,
                     evening: cards.config.local_evening,
+                    focus: cards.tools.focus.clone(),
+                    shared: cards
+                        .fetch_wake()
+                        .into_iter()
+                        .chain(cards.automation_wake())
+                        .chain(cards.effect_wake())
+                        .min(),
                 })
             }
             _ => None,
@@ -49,10 +65,11 @@ impl Refresh {
     pub(super) fn finish(self, cards: &Cards) {
         use cosmic::iced::platform_specific::shell::redraw_only;
 
-        match self.scope(cards) {
-            Scope::All => {}
-            Scope::Card(widget) => redraw_only(cards.refresh_window(widget)),
-            Scope::Quiet => redraw_only(None),
+        if let Scope::Cards(changed) = self.scope(cards) {
+            redraw_only(None);
+            for widget in changed {
+                redraw_only(cards.refresh_window(widget));
+            }
         }
     }
 
@@ -69,43 +86,67 @@ impl Refresh {
         {
             return Scope::All;
         }
-        let widget = match self {
-            Self::Monitor { height } if height == cards.devbox_natural_height() => Widget::Devbox,
+        let changed = match self {
+            Self::Monitor { height } if height == cards.devbox_natural_height() => {
+                vec![Widget::Devbox]
+            }
+            Self::Network { size }
+                if size == cards.widget_size(Widget::Network) && !cards.rain.widget_glass() =>
+            {
+                vec![Widget::Network]
+            }
             Self::Wake {
                 clock,
                 calendar,
                 day,
                 evening,
+                focus,
+                shared,
             } if calendar == cards.next_calendar_view
                 && day == cards.last_today
-                && evening == cards.config.local_evening =>
+                && evening == cards.config.local_evening
+                && focus == cards.tools.focus
+                && shared.is_none_or(|due| due > Instant::now()) =>
             {
-                if clock == cards.clock_at {
-                    // The sampler just started. Its result will repaint the
-                    // monitor when there is a new reading to display.
-                    return Scope::Quiet;
-                }
-                if cards.rain.widget_glass() {
+                // None of them: the sampler just started. Its result will
+                // repaint the monitor when there is a new reading.
+                let moved = cards.moved_by_time(clock);
+                if !moved.is_empty() && cards.rain.widget_glass() {
                     return Scope::All;
                 }
-                if cards.config.glance.enabled {
-                    Widget::Glance
-                } else {
-                    Widget::Clock
-                }
+                moved
             }
             _ => return Scope::All,
         };
         if cards.sharing.enabled {
             // Private surfaces are blank. The public bar has its own clock.
-            Scope::Quiet
+            Scope::Cards(Vec::new())
         } else {
-            Scope::Card(widget)
+            Scope::Cards(changed)
         }
     }
 }
 
 impl Cards {
+    /// The cards on which a wake shows later times than before, when the
+    /// clock last read `clock`.
+    fn moved_by_time(&self, clock: chrono::DateTime<Local>) -> Vec<Widget> {
+        let time = if self.config.glance.enabled {
+            Widget::Glance
+        } else {
+            Widget::Clock
+        };
+        [
+            (clock != self.clock_at).then_some(time),
+            (self.tools.focus.running() && self.provider_visible(Widget::Focus))
+                .then_some(Widget::Focus),
+            self.timed_song().map(|_| Widget::Music),
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
+    }
+
     fn refresh_window(&self, widget: Widget) -> Option<window::Id> {
         if !self.config.widget_visible(widget) || !self.page_visible(widget) {
             return None;
@@ -236,15 +277,18 @@ mod tests {
             .is_none()
         );
         assert!(Refresh::before(&cards, &Message::Tick).is_none());
-        assert_eq!(wake(&cards).scope(&cards), Scope::Quiet);
-        assert_eq!(reading(&cards).scope(&cards), Scope::Card(Widget::Devbox));
+        assert_eq!(wake(&cards).scope(&cards), Scope::Cards(vec![]));
+        assert_eq!(
+            reading(&cards).scope(&cards),
+            Scope::Cards(vec![Widget::Devbox])
+        );
         let clock = wake(&cards);
         cards.clock_at += chrono::Duration::seconds(1);
-        assert_eq!(clock.scope(&cards), Scope::Card(Widget::Clock));
+        assert_eq!(clock.scope(&cards), Scope::Cards(vec![Widget::Clock]));
         cards.config.glance.enabled = true;
         let glance = wake(&cards);
         cards.clock_at += chrono::Duration::seconds(1);
-        assert_eq!(glance.scope(&cards), Scope::Card(Widget::Glance));
+        assert_eq!(glance.scope(&cards), Scope::Cards(vec![Widget::Glance]));
         let calendar = wake(&cards);
         cards.next_calendar_view += Duration::from_secs(60);
         assert_eq!(calendar.scope(&cards), Scope::All);
@@ -253,7 +297,7 @@ mod tests {
         assert_eq!(day.scope(&cards), Scope::All);
         assert_eq!(Refresh::Monitor { height: -1. }.scope(&cards), Scope::All);
         cards.sharing.enabled = true;
-        assert_eq!(reading(&cards).scope(&cards), Scope::Quiet);
+        assert_eq!(reading(&cards).scope(&cards), Scope::Cards(vec![]));
         cards.sharing.enabled = false;
         cards.reading_window = Some((window::Id::unique(), Widget::Devbox));
         assert_eq!(reading(&cards).scope(&cards), Scope::All);
@@ -268,8 +312,7 @@ mod tests {
         let _ = cards.update(message);
         match refresh?.scope(cards) {
             Scope::All => None,
-            Scope::Quiet => Some(Vec::new()),
-            Scope::Card(widget) => Some(vec![widget]),
+            Scope::Cards(changed) => Some(changed),
         }
     }
 

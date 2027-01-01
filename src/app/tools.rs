@@ -1248,16 +1248,22 @@ impl Cards {
             self.tools.focus.ends_at()
         }
         .map(|at| now + Duration::from_millis((at - wall).max(1) as u64));
-        let music = (self.music_demand() && self.provider_visible(Widget::Music))
-            .then_some(())
-            .filter(|_| {
-                self.config.music.show_progress
-                    && self.config.music.visualizer.circle == crate::tools::visualizer::Circle::Off
-            })
-            .and_then(|_| self.current_player())
+        let music = self
+            .timed_song()
             .and_then(|player| player.progress_delay(now))
             .map(|delay| now + delay);
         focus.into_iter().chain(music).min()
+    }
+
+    /// The playing song whose time the visible Music card shows.
+    pub(super) fn timed_song(&self) -> Option<&music::Player> {
+        (self.music_demand()
+            && self.provider_visible(Widget::Music)
+            && self.config.music.show_progress
+            && self.config.music.visualizer.circle == crate::tools::visualizer::Circle::Off)
+            .then(|| self.current_player())
+            .flatten()
+            .filter(|player| player.status == music::Playback::Playing)
     }
 
     /// The first available member keeps its native window. A tool can be

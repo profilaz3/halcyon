@@ -2140,7 +2140,7 @@ where
     use futures::futures;
 
     let mut actions = Vec::new();
-    let mut redraw = Redraw::None;
+    let mut redraw = Redraw::NONE;
 
     for message in messages.drain(..) {
         let (task, target) =

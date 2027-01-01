@@ -23,6 +23,13 @@ geometry on the normal path. Check actual submissions, current values
 and input on the affected and unaffected windows. The public sharing bar
 owns its timer. Starting or ending sharing always repaints every surface.
 
+A running focus timer and a playing song wake the widgets every second.
+Such a wake names the cards whose time moved on: the clock when it
+ticked, Focus while its round runs, Music while it shows the position. A
+network reading names the Network card. One batch can name several
+windows. A wake on which a fetch, an automatic switch or a scene change is
+due, or on which a round ends, still repaints every window.
+
 When a stack covers System Monitor or a sharing mask hides it, suspend
 unused sampling until its next visible frame. Keep collecting readings
 for enabled history graphs, and keep both readings and service status
