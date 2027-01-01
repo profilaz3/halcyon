@@ -453,6 +453,40 @@ mod tests {
     use crate::layout_state::{DisplayState, OutputFrame, Snapshot, WidgetGeometry};
 
     #[test]
+    fn the_preview_keeps_widgets_nobody_arranged_apart() {
+        let mut config = Config::default();
+        config.focus.enabled = true;
+        config.storage.enabled = true;
+        let widget = |key: &str| WidgetGeometry {
+            key: key.into(),
+            position: [490., 88.],
+            size: [300., 200.],
+            natural_size: None,
+            natural_height: None,
+            presence: None,
+        };
+        let mut layout = Snapshot {
+            estimated: false,
+            monitors: Default::default(),
+            widget_displays: Default::default(),
+            display: None,
+            screen: [1280., 860.],
+            widgets: vec![widget("focus"), widget("storage")],
+            output: None,
+        };
+        let expected = crate::layout::free_spot(
+            [490., 88.],
+            [300., 200.],
+            &[[490., 88., 300., 200.]],
+            layout.screen,
+        )
+        .unwrap();
+        on_display(&mut layout, &config);
+        assert_eq!(layout.widgets[0].position, [490., 88.]);
+        assert_eq!(layout.widgets[1].position, expected);
+    }
+
+    #[test]
     fn the_preview_moves_the_same_later_card_as_the_desktop() {
         let mut config = Config::default();
         config.enabled_widgets = vec!["clock".into(), "weather".into()];

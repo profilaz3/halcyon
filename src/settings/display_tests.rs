@@ -351,6 +351,103 @@ fn home_uses_the_desktop_collision_offsets_at_175_percent() {
     assert_eq!(Config::load().widget_positions, saved);
 }
 
+/// Opens Home with `config` on one display and returns where its picture
+/// draws each of `widgets`, or `None` for one it leaves out.
+fn home_cards(
+    config: serde_json::Value,
+    size: (i32, i32),
+    widgets: &[&str],
+) -> Vec<Option<[f32; 4]>> {
+    Config::save_changes(config).unwrap();
+    let wire = Wire::new();
+    let (mut app, _) = Settings::init(Core::default(), Page::Home);
+    let _ = app.update(Message::DisplayOutput(
+        OutputEvent::InfoUpdate(info(Some("DP-2"), size)),
+        wire.output(1),
+    ));
+    let cards = app.placement.home_offsets();
+    widgets
+        .iter()
+        .map(|key| {
+            let [x, y] = app.placement.home_position(key, &cards)?;
+            let [w, h] = app.placement.display_size(key).unwrap();
+            Some([x, y, w, h])
+        })
+        .collect()
+}
+
+fn assert_apart(cards: &[Option<[f32; 4]>]) {
+    let cards: Vec<_> = cards.iter().flatten().collect();
+    for (i, a) in cards.iter().enumerate() {
+        for b in &cards[i + 1..] {
+            assert!(
+                (0..2).any(|axis| a[axis] + a[axis + 2] <= b[axis] + 0.01
+                    || b[axis] + b[axis + 2] <= a[axis] + 0.01),
+                "{a:?} {b:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn home_draws_widgets_nobody_arranged_where_the_desktop_puts_them() {
+    if isolated(
+        "settings::display_tests::home_draws_widgets_nobody_arranged_where_the_desktop_puts_them",
+    ) {
+        return;
+    }
+    let widgets = ["weather", "devbox", "focus", "storage", "network"];
+    let cards = home_cards(
+        serde_json::json!({
+            "setup_dismissed":true, "glance":{"enabled":false},
+            "enabled_widgets":["weather","devbox"],
+            "focus":{"enabled":true}, "storage":{"enabled":true}, "network":{"enabled":true},
+        }),
+        (1920, 1080),
+        &widgets,
+    );
+    assert!(cards.iter().all(Option::is_some), "{cards:?}");
+    assert_apart(&cards);
+}
+
+#[test]
+fn home_leaves_out_widgets_the_desktop_has_no_room_for() {
+    if isolated("settings::display_tests::home_leaves_out_widgets_the_desktop_has_no_room_for") {
+        return;
+    }
+    let tools = [
+        "focus",
+        "devices",
+        "markets",
+        "folder",
+        "tiles",
+        "mixer",
+        "storage",
+        "github",
+        "network",
+        "clipboard",
+        "countdown",
+        "habits",
+    ];
+    let mut config = serde_json::json!({
+        "setup_dismissed":true, "glance":{"enabled":false}, "enabled_widgets":["weather","devbox"],
+    });
+    for tool in tools {
+        config[tool] = serde_json::json!({"enabled":true});
+    }
+    // Nothing arranged yet, then one widget put somewhere.
+    for positions in [
+        serde_json::json!({}),
+        serde_json::json!({"focus":[0.5,0.5]}),
+    ] {
+        config["widget_positions"] = positions;
+        let cards = home_cards(config.clone(), (1280, 720), &tools);
+        assert!(cards.iter().any(Option::is_some));
+        assert!(cards.iter().any(Option::is_none), "{cards:?}");
+        assert_apart(&cards);
+    }
+}
+
 #[test]
 fn home_switches_displays_without_changing_widget_assignments() {
     if isolated(

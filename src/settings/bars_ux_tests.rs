@@ -610,3 +610,42 @@ fn bar09_items_wait_for_a_pause_and_restart_the_bar_once() {
     pause_items(&mut app);
     assert!(dock().is_some_and(|text| text.contains("\"b\"")));
 }
+
+/// The picture of the desktop shows the dock and panel with their own icons
+/// on whichever page Settings opens.
+#[test]
+fn every_picture_of_the_desktop_knows_the_icons_of_the_bars() {
+    if desktop_test_child(
+        "every_picture_of_the_desktop_knows_the_icons_of_the_bars",
+        DesktopEnv {
+            app_config: true,
+            fixture: true,
+            ..Default::default()
+        },
+    ) {
+        return;
+    }
+    let root = isolated_root();
+    bars_app(
+        &root,
+        "org.example.Mixer",
+        "Name=Mixer\nIcon=mixer-symbolic\nX-CosmicApplet=true\n",
+    );
+    for page in [
+        Page::Home,
+        Page::Overview,
+        Page::Clock,
+        Page::EdgeMenu,
+        Page::Themes,
+        Page::DesktopDock,
+        Page::DesktopWallpaper,
+    ] {
+        assert!(page.shows_desktop());
+        let (app, _) = Settings::init(Core::default(), page);
+        assert_eq!(
+            app.desktop.catalog.icons("org.example.Mixer"),
+            ["mixer-symbolic"],
+            "{page:?}"
+        );
+    }
+}
