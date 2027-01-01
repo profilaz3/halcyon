@@ -656,8 +656,8 @@ fn polish_privacy_discloses_activity_and_opt_out_status_in_view() {
 }
 
 #[test]
-fn polish_accessibility_readability_opens_the_actual_hidden_control() {
-    let name = "polish_accessibility_readability_opens_the_actual_hidden_control";
+fn accessibility_switches_easier_to_read_widgets_on_the_spot() {
+    let name = "accessibility_switches_easier_to_read_widgets_on_the_spot";
     if desktop_test_child(
         name,
         DesktopEnv {
@@ -670,21 +670,14 @@ fn polish_accessibility_readability_opens_the_actual_hidden_control() {
     }
     let root = isolated_root();
     let mut app = open_isolated_editor(&root);
-    let before = std::fs::read(Config::path().unwrap()).unwrap();
     send_settings(&mut app, Message::Page(Page::DesktopMotion));
     let mut native = crate::native_test::Native::new(Size::new(820., 600.));
-    native_click(&mut app, &mut native, "accessibility-readability");
-    assert_eq!(app.page, Page::AppearanceMenu);
-    assert_eq!(
-        app.search_selected.map(|h| h.anchor()),
-        Some("contrast-assist")
-    );
-    assert!(
-        native
-            .try_bounds(app.settings_view(), "contrast-assist")
-            .is_some()
-    );
-    assert_eq!(std::fs::read(Config::path().unwrap()).unwrap(), before);
+    native.text_bounds(app.settings_view(), "Easier-to-read widgets");
+    for on in [true, false] {
+        native_click(&mut app, &mut native, "accessibility-readability-toggle");
+        assert_eq!(app.page, Page::DesktopMotion);
+        assert_eq!(Config::load().appearance.contrast_assist, on);
+    }
 }
 
 #[test]

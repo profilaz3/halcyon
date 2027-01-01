@@ -2621,6 +2621,8 @@ fn compact_choices_and_three_step_progress_with_optional_bars() {
         assert_eq!(step(&app), wizard::Step::Bars);
         native.text_bounds(app.settings_view(), "Step 2 of 3");
         let _ = app.update(Message::Wizard(wizard::Message::KeepBars(false)));
+        // The same name as on the Dock and panel pages.
+        native.text_bounds(app.settings_view(), "Islands");
         let baseline = wizard::widgets::raw().unwrap();
         let dock = user(DOCK, "border_radius");
         let footer = native.bounds(app.settings_view(), "wizard-next");
@@ -3671,7 +3673,7 @@ fn applying_setup_starts_islands_and_undo_returns_the_earlier_panel() {
     let mut native = Native::new(size);
     native.text_bounds(
         app.settings_view(),
-        "Sign out and back in once to see your floating panel groups.",
+        "Sign out and back in once to see Islands.",
     );
     let card = native.bounds(app.settings_view(), "islands-activation");
     let changes = native.text_bounds(app.settings_view(), "What changed");

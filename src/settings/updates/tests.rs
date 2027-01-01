@@ -901,6 +901,11 @@ fn penumbra_setup_actions(app: &mut Settings, native: &mut crate::native_test::N
     app.desktop.penumbra_supported = true;
     native.bounds(app.settings_view(), "penumbra-gradient");
     native.bounds(app.settings_view(), "panel-host");
+    assert!(
+        !native
+            .text_all(app.settings_view(), "Islands panel")
+            .is_empty()
+    );
     assert_eq!(app.desktop.current().unwrap().penumbra(), before);
     app.desktop.islands.compatible = false;
     app.desktop.penumbra_supported = false;

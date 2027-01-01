@@ -241,4 +241,12 @@ mod tests {
         );
         assert!(capacity(Path::new("/"), "System").is_some_and(|d| d.used() <= 1.));
     }
+
+    /// The card shows only this name, next to cards such as System monitor.
+    #[test]
+    fn storage_says_that_the_system_disk_is_a_disk() {
+        let volumes = volumes();
+        let system = volumes.iter().find(|d| d.root == Path::new("/")).unwrap();
+        assert_eq!(system.name, "System disk");
+    }
 }
