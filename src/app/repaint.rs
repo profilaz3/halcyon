@@ -168,6 +168,8 @@ mod tests {
     use crate::{config::stacks::WidgetStack, displays::test_support::isolated};
     use cosmic::Application;
 
+    /// A desktop that has done what every start has due at once: the first
+    /// look at the automatic switches and the first fetch of the weather.
     fn desktop() -> Cards {
         let mut config = Config {
             enabled_widgets: vec!["clock".into(), "weather".into(), "devbox".into()],
@@ -177,6 +179,7 @@ mod tests {
         config.devbox.services = true;
         let (mut cards, _) = Cards::init(Core::default(), config);
         cards.screen_size = [1920., 1080.];
+        let _ = cards.update(Message::Tick);
         cards
     }
 
