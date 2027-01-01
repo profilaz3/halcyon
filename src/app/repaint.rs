@@ -261,4 +261,101 @@ mod tests {
         cards.layout_editor.active = true;
         assert_eq!(wake(&cards).scope(&cards), Scope::All);
     }
+
+    /// The cards that `message` repaints, or `None` for every window.
+    fn repainted(cards: &mut Cards, message: Message) -> Option<Vec<Widget>> {
+        let refresh = Refresh::before(cards, &message);
+        let _ = cards.update(message);
+        match refresh?.scope(cards) {
+            Scope::All => None,
+            Scope::Quiet => Some(Vec::new()),
+            Scope::Card(widget) => Some(vec![widget]),
+        }
+    }
+
+    /// A desktop on which nothing but the tools is due soon.
+    fn with_tools() -> Cards {
+        let mut cards = desktop();
+        cards.config.enabled_widgets = vec!["clock".into()];
+        cards.config.focus.enabled = true;
+        cards.config.music.enabled = true;
+        cards.config.network.enabled = true;
+        cards.tools.focus = crate::tools::focus::Session::default();
+        let later = Instant::now() + Duration::from_secs(600);
+        cards.next_clock = later;
+        cards.next_metrics = later;
+        cards.next_service = later;
+        cards
+    }
+
+    fn second(cards: &mut Cards) -> Option<Vec<Widget>> {
+        let at = cards.wake_deadline().unwrap();
+        repainted(cards, Message::Woke(at, Duration::ZERO))
+    }
+
+    #[test]
+    fn a_running_timer_and_song_repaint_only_their_own_cards() {
+        if isolated("app::repaint::tests::a_running_timer_and_song_repaint_only_their_own_cards") {
+            return;
+        }
+        use crate::tools::{cards::recipe::sample_player, focus, music};
+        let mut cards = with_tools();
+        let _wire = cards.test_output_ready();
+        let prefs = cards.config.focus;
+        cards
+            .tools
+            .focus
+            .toggle(focus::now_ms(), &prefs, &focus::today());
+        assert_eq!(second(&mut cards), Some(vec![Widget::Focus]));
+
+        let song = music::Feed::Players(vec![sample_player(Instant::now())]);
+        let _ = cards.update(Message::MusicFeed(song));
+        assert_eq!(second(&mut cards), Some(vec![Widget::Focus, Widget::Music]));
+        cards.next_clock = Instant::now();
+        assert_eq!(
+            second(&mut cards),
+            Some(vec![Widget::Clock, Widget::Focus, Widget::Music])
+        );
+
+        cards
+            .tools
+            .focus
+            .toggle(focus::now_ms(), &prefs, &focus::today());
+        assert_eq!(second(&mut cards), Some(vec![Widget::Music]));
+    }
+
+    #[test]
+    fn a_round_that_ends_repaints_every_window() {
+        if isolated("app::repaint::tests::a_round_that_ends_repaints_every_window") {
+            return;
+        }
+        use crate::tools::focus;
+        let mut cards = with_tools();
+        let _wire = cards.test_output_ready();
+        let prefs = cards.config.focus;
+        cards
+            .tools
+            .focus
+            .toggle(focus::now_ms() - 86_400_000, &prefs, &focus::today());
+        assert_eq!(second(&mut cards), None);
+    }
+
+    #[test]
+    fn a_network_reading_repaints_only_the_network_card() {
+        if isolated("app::repaint::tests::a_network_reading_repaints_only_the_network_card") {
+            return;
+        }
+        use crate::widgets::runtime::Event;
+        let mut cards = with_tools();
+        let _wire = cards.test_output_ready();
+        cards.sync_personal();
+        let session = cards.tools.personal.session(Widget::Network).unwrap();
+        assert_eq!(
+            repainted(
+                &mut cards,
+                Message::Personal((session, Event::Network(None)))
+            ),
+            Some(vec![Widget::Network])
+        );
+    }
 }
