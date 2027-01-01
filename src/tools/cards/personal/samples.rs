@@ -79,7 +79,7 @@ pub(super) fn readings(widget: Widget, c: &mut Config) -> State {
             let gb = 1_000_000_000;
             s.disk.volumes = Some(vec![
                 storage::Volume {
-                    name: "System".into(),
+                    name: "System disk".into(),
                     root: "/".into(),
                     total: 512 * gb,
                     free: 183 * gb + 400_000_000,

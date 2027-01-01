@@ -112,7 +112,7 @@ pub fn volumes() -> Vec<Volume> {
             continue;
         }
         let name = match path.to_str() {
-            Some("/") => "System",
+            Some("/") => "System disk",
             Some("/home") => "Home",
             _ => path.file_name().and_then(|s| s.to_str()).unwrap_or("Drive"),
         };

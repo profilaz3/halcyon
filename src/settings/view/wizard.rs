@@ -229,7 +229,7 @@ impl Settings {
                 "Islands is running. Your floating groups show right away."
             }
             Host::SignIn if !self.can_switch_panel() => {
-                "Sign out and back in once to see your floating panel groups."
+                "Sign out and back in once to see Islands."
             }
             Host::SignIn if applied => "Islands is ready. Switch to it on this page.",
             Host::Restoring => "The standard panel returns at your next sign-in.",
@@ -256,7 +256,7 @@ impl Settings {
         format!(
             "{} · {} corners",
             if bars.islands {
-                "Floating panel groups"
+                "Islands"
             } else {
                 wizard.panel_span
             },
@@ -1018,7 +1018,7 @@ impl Settings {
                     group_row(
                         "Shape",
                         if islands_ready && self.panel_host() != Host::Running {
-                            "Floating groups need the Islands panel"
+                            "Islands uses its own panel"
                         } else {
                             ""
                         },
@@ -1031,7 +1031,7 @@ impl Settings {
                                     "wizard-panel-bar".into(),
                                 ),
                                 (
-                                    "Floating panel groups",
+                                    "Islands",
                                     bars.islands,
                                     islands_ready.then_some(go(Step::Islands(true))),
                                     "wizard-panel-islands".into(),

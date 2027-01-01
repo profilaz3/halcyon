@@ -66,7 +66,7 @@ fn briefing_keeps_saved_weather_labeled_at_every_size() {
     let w = Widget::Briefing;
     let state = samples::readings(w, &mut config);
     let _card = crate::widget_style::for_card(w);
-    let mut brief = crate::widgets::desk::Brief::example();
+    let mut brief = crate::widgets::desk::Brief::example(&config);
     let status = "Saved · 4h ago · Refresh failed";
     brief.weather_status = Some(status.into());
     for size in [
