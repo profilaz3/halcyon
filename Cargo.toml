@@ -101,6 +101,9 @@ rrule = { path = "vendor/rrule" }
 # A text style reads each installed font once, not once per style. See
 # ADR 0064 and vendor/cosmic-text/HALCYON-PATCH.md.
 cosmic-text = { path = "vendor/cosmic-text" }
+# A window never sleeps while an event for it is already waiting. See ADR
+# 0065 and vendor/wayland-client/HALCYON-PATCH.md.
+wayland-client = { path = "vendor/wayland-client" }
 
 [patch."https://github.com/pop-os/libcosmic"]
 # libcosmic builds iced from its own submodule. This swaps in the same iced
