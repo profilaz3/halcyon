@@ -1,5 +1,5 @@
 use super::*;
-use crate::layout::fit::{Card, PLACEMENT_ORDER};
+use crate::layout::fit::{Card, PLACEMENT_ORDER, Rule, place};
 mod controls;
 #[cfg(test)]
 #[path = "layout_foundation_tests.rs"]
@@ -337,11 +337,10 @@ impl Cards {
         })
     }
     pub(super) fn custom_layout(&self) -> bool {
-        self.config.has_custom_positions() || self.config.multi_monitor()
-            // The legacy columns have fixed widths. Small logical outputs use
-            // the same bounded individual geometry as arranged widgets.
-            || self.screen_size[0] < 800.
-            || self.screen_size[1] < 500.
+        self.placement_rule().custom
+    }
+    fn placement_rule(&self) -> Rule {
+        Rule::of(&self.config, self.screen_size)
     }
     pub(super) fn widget_id(&self, widget: Widget) -> window::Id {
         self.instance_window(&crate::design::InstanceId::legacy(widget))
@@ -579,47 +578,38 @@ impl Cards {
     /// where the column puts them; everything else can move.
     pub(super) fn placed_position(&self, widget: Widget) -> [f32; 2] {
         let widget = self.slot_owner(widget);
-        let mut placed: Vec<[f32; 4]> = Vec::new();
         if !self.widget_available(widget) {
             return OFF_DESKTOP;
         }
         if let Some(fit) = self.fitted_cards.get(&widget) {
             return fit.at;
         }
-        for candidate in PLACEMENT_ORDER {
-            if self.slot_owner(candidate) != candidate {
-                continue;
-            }
-            if !self.same_widget_display(candidate, widget) || !self.widget_available(candidate) {
-                continue;
-            }
-            let shown = if candidate.is_tool() && self.stack_for(candidate).is_none() {
-                self.tool_shown(candidate)
+        let own = |w: Widget| self.position_from(w, self.effective_positions());
+        let shown = |w: Widget| {
+            if w.is_tool() && self.stack_for(w).is_none() {
+                self.tool_shown(w)
             } else {
-                self.config.widget_visible(candidate)
-            };
-            if !shown && candidate != widget {
-                continue;
+                self.config.widget_visible(w)
             }
-            let size = self.widget_size(candidate);
-            let mut at = self.position_from(candidate, &self.effective_positions());
-            let movable =
-                self.custom_layout() || candidate.is_tool() || candidate == Widget::Glance;
-            if shown && movable {
-                match crate::layout::free_spot(at, size, &placed, self.widget_screen(widget)) {
-                    Some(free) => at = free,
-                    // No room left: off the desktop rather than on top of
-                    // another widget, until there is space again.
-                    None if candidate == widget => return OFF_DESKTOP,
-                    None => continue,
-                }
-            }
-            if candidate == widget {
-                return at;
-            }
-            placed.push([at[0], at[1], size[0], size[1]]);
+        };
+        if !shown(widget) {
+            return own(widget);
         }
-        self.position_from(widget, &self.effective_positions())
+        let cards = PLACEMENT_ORDER
+            .into_iter()
+            .filter(|&w| self.slot_owner(w) == w)
+            .filter(|&w| self.same_widget_display(w, widget) && self.widget_available(w))
+            .filter(|&w| shown(w))
+            .map(|w| Card {
+                widget: w,
+                at: own(w),
+                size: self.widget_size(w),
+            });
+        let rule = self.placement_rule();
+        place(cards, self.widget_screen(widget), |w| rule.moves(w))
+            .find(|(w, _)| *w == widget)
+            .and_then(|(_, at)| at)
+            .unwrap_or(OFF_DESKTOP)
     }
     /// Where Arrange draws a card placed at `position`: where its desktop
     /// surface puts it. Placed surfaces land on whole pixels; the default

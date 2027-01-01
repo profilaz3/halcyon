@@ -74,18 +74,21 @@ pub(super) fn on_display(layout: &mut crate::layout_state::Snapshot, config: &Co
             )
         });
     }
-    if config.has_custom_positions() {
-        let scene = crate::layout::fit::scene(layout, |w| config.widget_visible(w), &heights);
-        layout.widgets.retain_mut(|g| {
-            if let Some(card) = scene.iter().find(|card| card.widget.key() == g.key) {
-                g.position = card.at;
-                g.size = card.size;
-                true
-            } else {
-                Widget::parse(&g.key).is_none_or(|w| !config.widget_visible(w))
-            }
-        });
-    }
+    let scene = crate::layout::fit::scene(
+        layout,
+        |w| config.widget_visible(w),
+        &heights,
+        crate::layout::fit::Rule::of(config, layout.screen),
+    );
+    layout.widgets.retain_mut(|g| {
+        if let Some(card) = scene.iter().find(|card| card.widget.key() == g.key) {
+            g.position = card.at;
+            g.size = card.size;
+            true
+        } else {
+            Widget::parse(&g.key).is_none_or(|w| !config.widget_visible(w))
+        }
+    });
     if layout.output.is_some() {
         crate::settings::profiles::signature::Area::new(layout, [0.; 4]).preview(layout);
     }
@@ -451,6 +454,40 @@ impl Settings {
 mod tests {
     use super::*;
     use crate::layout_state::{DisplayState, OutputFrame, Snapshot, WidgetGeometry};
+
+    #[test]
+    fn the_preview_keeps_widgets_nobody_arranged_apart() {
+        let mut config = Config::default();
+        config.focus.enabled = true;
+        config.storage.enabled = true;
+        let widget = |key: &str| WidgetGeometry {
+            key: key.into(),
+            position: [490., 88.],
+            size: [300., 200.],
+            natural_size: None,
+            natural_height: None,
+            presence: None,
+        };
+        let mut layout = Snapshot {
+            estimated: false,
+            monitors: Default::default(),
+            widget_displays: Default::default(),
+            display: None,
+            screen: [1280., 860.],
+            widgets: vec![widget("focus"), widget("storage")],
+            output: None,
+        };
+        let expected = crate::layout::free_spot(
+            [490., 88.],
+            [300., 200.],
+            &[[490., 88., 300., 200.]],
+            layout.screen,
+        )
+        .unwrap();
+        on_display(&mut layout, &config);
+        assert_eq!(layout.widgets[0].position, [490., 88.]);
+        assert_eq!(layout.widgets[1].position, expected);
+    }
 
     #[test]
     fn the_preview_moves_the_same_later_card_as_the_desktop() {

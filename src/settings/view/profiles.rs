@@ -704,9 +704,7 @@ impl Settings {
         } else {
             scene_geometry(snapshot, &config)
         };
-        if self.page.look_editor() {
-            super::inspect::on_display(&mut layout, &config);
-        }
+        super::inspect::on_display(&mut layout, &config);
         let screen_size = layout.screen;
         // An active COSMIC window shows the planned window colors and its
         // outline, which a theme now coordinates too.
