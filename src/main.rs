@@ -44,6 +44,8 @@ mod transition;
 mod upgrade;
 mod usage;
 mod watch;
+#[cfg(test)]
+mod wayland_queue_tests;
 mod widget_presentation;
 #[cfg(test)]
 mod widget_state_tests;
