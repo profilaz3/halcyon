@@ -101,14 +101,20 @@ struct Geometry {
     visible: BTreeSet<String>,
     snapshot: Snapshot,
     defaults: Snapshot,
+    rule: crate::layout::fit::Rule,
 }
 
 impl Geometry {
+    /// The two crowded side stacks, when the desktop would form them. A
+    /// group in the draft counts as an arrangement before it is saved.
     fn fitted(
         &self,
         groups: &[WidgetStack],
         enabled: &BTreeSet<Widget>,
     ) -> Vec<crate::layout::fit::Card> {
+        if !self.rule.arranged && groups.is_empty() {
+            return Vec::new();
+        }
         let mut snapshot = std::borrow::Cow::Borrowed(&self.snapshot);
         let heights = if groups.is_empty() {
             BTreeMap::new()
@@ -146,6 +152,7 @@ impl Geometry {
                 .map(|widget| widget.key().into())
                 .collect(),
             defaults: crate::layout_state::for_display(config, display, true, displays),
+            rule: crate::layout::fit::Rule::of(config, snapshot.screen),
             snapshot,
         }
     }
@@ -156,6 +163,7 @@ pub(super) struct PlacementEditor {
     saved_stacks: Vec<WidgetStack>,
     stacks: Vec<WidgetStack>,
     fitted: Vec<crate::layout::fit::Card>,
+    rule: crate::layout::fit::Rule,
     markets_limit: Option<f32>,
     displays: crate::displays::Registry,
     // Preview choice belongs to this window. A temporary fallback while
@@ -287,11 +295,8 @@ impl PlacementEditor {
         Self {
             saved_stacks: config.widget_stacks.clone(),
             stacks: config.widget_stacks.clone(),
-            fitted: if config.has_custom_positions() {
-                geometry.fitted(&config.widget_stacks, &enabled)
-            } else {
-                Vec::new()
-            },
+            fitted: geometry.fitted(&config.widget_stacks, &enabled),
+            rule: geometry.rule,
             enabled,
             markets_limit: config.markets.height_limit(),
             displays: Default::default(),
@@ -470,14 +475,8 @@ impl PlacementEditor {
             self.pointer = None;
             self.inside = false;
         }
-        self.fitted = if self.saved_positions.is_empty()
-            && self.saved_sizes.is_empty()
-            && self.stacks.is_empty()
-        {
-            Vec::new()
-        } else {
-            next.fitted(&self.stacks, &self.enabled)
-        };
+        self.fitted = next.fitted(&self.stacks, &self.enabled);
+        self.rule = next.rule;
         self.visible = next.visible;
         self.snapshot = next.snapshot;
         self.defaults = next.defaults;
@@ -515,16 +514,23 @@ impl PlacementEditor {
         self.visible.contains(widget.key()) && self.stack_front(widget) == widget
     }
 
-    /// Home shows the result of resolving collisions on the desktop.
+    /// Every card Home draws: the desktop's own result of resolving
+    /// collisions, without the cards it has no room for. A draft shows each
+    /// card at the place it will be saved with.
     /// Keep the anchors in the placement editor untouched. Saving a resize
     /// must not permanently pin a neighbour at a temporary offset.
     pub(super) fn home_offsets(&self) -> Vec<crate::layout::fit::Card> {
-        if (self.dirty() && !self.dragging())
-            || (self.saved_positions.is_empty()
-                && self.saved_sizes.is_empty()
-                && self.saved_stacks.is_empty())
-        {
-            return Vec::new();
+        if self.dirty() && !self.dragging() {
+            return Widget::ALL
+                .into_iter()
+                .filter_map(|widget| {
+                    Some(crate::layout::fit::Card {
+                        widget,
+                        at: self.position(widget.key())?,
+                        size: self.size(widget.key())?,
+                    })
+                })
+                .collect();
         }
         let mut snapshot = std::borrow::Cow::Borrowed(&self.snapshot);
         let heights = if self.stacks.is_empty() {
@@ -534,20 +540,28 @@ impl PlacementEditor {
                 self.enabled.contains(&w)
             })
         };
-        crate::layout::fit::scene(&snapshot, |w| self.visible.contains(w.key()), &heights)
+        crate::layout::fit::scene(
+            &snapshot,
+            |w| self.visible.contains(w.key()),
+            &heights,
+            self.rule,
+        )
     }
 
+    /// Where Home draws a card: under the pointer while it is dragged, else
+    /// its place in `offsets`. `None` for a card Home leaves out.
     pub(super) fn home_position(
         &self,
         key: &str,
         offsets: &[crate::layout::fit::Card],
     ) -> Option<[f32; 2]> {
-        if self.drag.as_ref().is_none_or(|d| d.key != key)
-            && let Some(card) = offsets.iter().find(|c| c.widget.key() == key)
-        {
-            return Some(card.at);
+        if self.drag.as_ref().is_some_and(|d| d.key == key) {
+            return self.position(key);
         }
-        self.position(key)
+        offsets
+            .iter()
+            .find(|card| card.widget.key() == key)
+            .map(|card| card.at)
     }
 
     /// Where a visible card sits now, draft included.
@@ -2168,6 +2182,7 @@ mod tests {
                 visible: editor.visible.clone(),
                 snapshot: editor.snapshot.clone(),
                 defaults: editor.defaults.clone(),
+                rule: editor.rule,
             };
             // Data-only updates wait until release and never dirty preferences.
             next.snapshot
@@ -2545,6 +2560,7 @@ mod tests {
         defaults.widgets[0].position = [1518., 450.];
         Geometry {
             visible: BTreeSet::from(["weather".into()]),
+            rule: crate::layout::fit::Rule::of(&Config::default(), snapshot.screen),
             snapshot,
             defaults,
         }
@@ -2584,6 +2600,7 @@ mod tests {
         }
         config.enabled_widgets = geometry.visible.iter().cloned().collect();
         geometry.defaults = geometry.snapshot.clone();
+        geometry.rule = crate::layout::fit::Rule::of(&config, screen);
         let mut editor = PlacementEditor::from_geometry(&config, geometry);
         assert!(!editor.dirty());
         let calendar = editor.position("calendar").unwrap();
@@ -3406,6 +3423,10 @@ mod tests {
                 .collect(),
             snapshot: crate::layout_state::defaults(&config),
             defaults: crate::layout_state::defaults(&config),
+            rule: crate::layout::fit::Rule::of(
+                &config,
+                crate::layout_state::defaults(&config).screen,
+            ),
         };
         let mut editor = PlacementEditor::from_geometry(&config, geometry());
         editor.positions.insert("weather".into(), [0.5, 0.3]);

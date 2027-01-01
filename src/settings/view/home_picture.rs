@@ -421,19 +421,21 @@ impl Settings {
             scene_geometry(baseline, &applied)
         } else {
             let mut layout = scene_geometry(self.placement.preview_snapshot().clone(), config);
-            let offsets = if picks == Picks::Select {
-                self.placement.home_offsets()
-            } else {
-                Vec::new()
-            };
-            for g in &mut layout.widgets {
-                if let Some(at) = self.placement.home_position(&g.key, &offsets) {
+            let home = (picks == Picks::Select).then(|| self.placement.home_offsets());
+            layout.widgets.retain_mut(|g| {
+                let at = match &home {
+                    Some(cards) => self.placement.home_position(&g.key, cards),
+                    None => self.placement.widget_position(&g.key),
+                };
+                if let Some(at) = at {
                     g.position = at;
                 }
                 if let Some(size) = self.placement.display_size(&g.key) {
                     g.size = size;
                 }
-            }
+                // Home leaves out the cards the desktop has no room for.
+                home.is_none() || at.is_some()
+            });
             layout
         };
         // The bars keep their space on the whole display, in every picture.

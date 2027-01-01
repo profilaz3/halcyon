@@ -74,18 +74,21 @@ pub(super) fn on_display(layout: &mut crate::layout_state::Snapshot, config: &Co
             )
         });
     }
-    if config.has_custom_positions() {
-        let scene = crate::layout::fit::scene(layout, |w| config.widget_visible(w), &heights);
-        layout.widgets.retain_mut(|g| {
-            if let Some(card) = scene.iter().find(|card| card.widget.key() == g.key) {
-                g.position = card.at;
-                g.size = card.size;
-                true
-            } else {
-                Widget::parse(&g.key).is_none_or(|w| !config.widget_visible(w))
-            }
-        });
-    }
+    let scene = crate::layout::fit::scene(
+        layout,
+        |w| config.widget_visible(w),
+        &heights,
+        crate::layout::fit::Rule::of(config, layout.screen),
+    );
+    layout.widgets.retain_mut(|g| {
+        if let Some(card) = scene.iter().find(|card| card.widget.key() == g.key) {
+            g.position = card.at;
+            g.size = card.size;
+            true
+        } else {
+            Widget::parse(&g.key).is_none_or(|w| !config.widget_visible(w))
+        }
+    });
     if layout.output.is_some() {
         crate::settings::profiles::signature::Area::new(layout, [0.; 4]).preview(layout);
     }

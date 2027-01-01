@@ -4704,7 +4704,6 @@ impl Settings {
                         self.theme_instant = true;
                     }
                 }
-                self.sync_home_picture(page, true);
                 if matches!(
                     page,
                     Page::DesktopAutomation
@@ -4738,6 +4737,7 @@ impl Settings {
                     self.edge_menu.leave();
                 }
                 let page_editor = self.open_page_editor(page);
+                self.sync_home_picture(page, true);
                 if !self.error {
                     self.status = if matches!(page, Page::Overview | Page::WidgetLayout)
                         && self.placement.dirty()
@@ -7092,7 +7092,13 @@ impl Settings {
                     .output
                     .as_deref()
             });
-        self.profiles.show_home_output(output, reload)
+        let changed = self.profiles.show_home_output(output, reload);
+        // The bars in the picture carry their own icons, on pages that never
+        // open the bars themselves too. Read once.
+        if let Some(store) = self.profiles.store() {
+            self.desktop.preview_icons(store);
+        }
+        changed
     }
 
     fn open_page_editor(&mut self, page: Page) -> Task<Message> {
@@ -7110,12 +7116,6 @@ impl Settings {
                 self.windows.open();
                 self.motion.open();
                 self.desktop.open();
-            }
-            // Going directly to a look should use the same local pins as Home.
-            Page::DesktopProfiles | Page::Themes | Page::AdaptiveLooks => {
-                if let Some(store) = self.profiles.store() {
-                    self.desktop.preview_icons(store);
-                }
             }
             // Each bar page shows its own bar; the island lives on the panel.
             Page::DesktopDock | Page::DesktopPanel | Page::ActivityIsland => {

@@ -41,6 +41,56 @@ pub(crate) struct Card {
     pub size: Size,
 }
 
+/// Which cards give way when two would overlap. The desktop and every
+/// picture of it in Settings follow this one rule.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Rule {
+    /// Someone placed or sized a card, so crowded cards may form two stacks.
+    pub arranged: bool,
+    /// Every card has a surface of its own. Otherwise the default columns
+    /// hold theirs, and only the cards beside them move.
+    pub custom: bool,
+}
+
+impl Rule {
+    pub(crate) fn of(config: &crate::config::Config, screen: Size) -> Self {
+        let arranged = config.has_custom_positions();
+        Self {
+            arranged,
+            // The default columns have fixed widths. Small logical outputs
+            // use the same bounded individual geometry as arranged widgets.
+            custom: arranged || config.multi_monitor() || screen[0] < 800. || screen[1] < 500.,
+        }
+    }
+
+    pub(crate) fn moves(self, widget: Widget) -> bool {
+        self.custom || widget.floating()
+    }
+}
+
+/// Gives each card, in placement order, its spot on one display: its own, or
+/// the nearest free one when an earlier card is there. `None` keeps a card
+/// off the desktop until there is room again, rather than on top of another.
+/// A card that may not move stays where it is and only takes up space.
+pub(crate) fn place(
+    cards: impl IntoIterator<Item = Card>,
+    screen: Size,
+    moves: impl Fn(Widget) -> bool,
+) -> impl Iterator<Item = (Widget, Option<Point>)> {
+    let mut placed = Vec::new();
+    cards.into_iter().map(move |card| {
+        let at = if moves(card.widget) {
+            super::free_spot(card.at, card.size, &placed, screen)
+        } else {
+            Some(card.at)
+        };
+        if let Some([x, y]) = at {
+            placed.push([x, y, card.size[0], card.size[1]]);
+        }
+        (card.widget, at)
+    })
+}
+
 /// The visible geometry when editing began and the underlying preferences.
 /// Undo may run after several gestures have already written to disk.
 #[derive(Clone, Copy, Debug)]
@@ -106,14 +156,7 @@ impl Edit {
 }
 
 fn ordinary_placement_fits(cards: &[Card], screen: Size) -> bool {
-    let mut placed = Vec::with_capacity(cards.len());
-    for card in cards {
-        let Some(at) = super::free_spot(card.at, card.size, &placed, screen) else {
-            return false;
-        };
-        placed.push([at[0], at[1], card.size[0], card.size[1]]);
-    }
-    true
+    place(cards.iter().copied(), screen, |_| true).all(|(_, at)| at.is_some())
 }
 
 /// Use the existing height budgeter without ever crossing a card's minimum.
@@ -221,23 +264,27 @@ pub(crate) fn preview(
 
 /// Draw the same layout as the desktop. The placement editor only asks for
 /// the optional fit. A picture also needs the offsets ordinary placement
-/// chose for cards whose preferred locations are already taken.
+/// chose for cards whose preferred locations are already taken, and leaves
+/// out the cards the desktop has no room for.
 pub(crate) fn scene(
     snapshot: &crate::layout_state::Snapshot,
     visible: impl Fn(Widget) -> bool,
     group_heights: &BTreeMap<Widget, f32>,
+    rule: Rule,
 ) -> Vec<Card> {
     let cards = preview_cards(snapshot, visible);
     let screen = snapshot.screen;
-    if let Some(fitted) = side_stacks(cards.clone(), screen, |w| group_heights.get(&w).copied()) {
+    if rule.arranged
+        && let Some(fitted) = side_stacks(cards.clone(), screen, |w| group_heights.get(&w).copied())
+    {
         return fitted;
     }
-    let mut placed = Vec::with_capacity(cards.len());
-    cards.into_iter().filter_map(|mut card| {
-        card.at = super::free_spot(card.at, card.size, &placed, screen)?;
-        placed.push([card.at[0], card.at[1], card.size[0], card.size[1]]);
-        Some(card)
-    }).collect()
+    let spots = place(cards.iter().copied(), screen, |w| rule.moves(w));
+    cards
+        .iter()
+        .zip(spots)
+        .filter_map(|(card, (_, at))| Some(Card { at: at?, ..*card }))
+        .collect()
 }
 
 fn preview_cards(snapshot: &crate::layout_state::Snapshot, visible: impl Fn(Widget) -> bool) -> Vec<Card> {
