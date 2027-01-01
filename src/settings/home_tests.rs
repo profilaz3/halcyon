@@ -1422,6 +1422,90 @@ fn menu_entries_open_their_pages_and_keep_the_focus() {
     }
 }
 
+/// The small picture on Widgets has the cards the desktop shows: none lies on
+/// another, and the ones without room are left out, as on Home.
+#[test]
+fn the_picture_on_widgets_shows_the_cards_the_desktop_shows() {
+    use crate::displays::{
+        OutputEvent,
+        test_support::{Wire, info},
+    };
+    if desktop_test_child(
+        "the_picture_on_widgets_shows_the_cards_the_desktop_shows",
+        DesktopEnv {
+            app_config: true,
+            fixture: true,
+            ..Default::default()
+        },
+    ) {
+        return;
+    }
+    let root = isolated_root();
+    let mut config = serde_json::json!({
+        "onboarded":true, "glance":{"enabled":false}, "enabled_widgets":["weather","devbox"],
+    });
+    for tool in [
+        "focus",
+        "devices",
+        "markets",
+        "folder",
+        "tiles",
+        "mixer",
+        "storage",
+        "github",
+        "network",
+        "clipboard",
+        "countdown",
+        "habits",
+    ] {
+        config[tool] = serde_json::json!({"enabled":true});
+    }
+    Config::save_changes(config).unwrap();
+    let mut app = open_isolated_editor(&root);
+    let wire = Wire::new();
+    send_settings(
+        &mut app,
+        Message::DisplayOutput(
+            OutputEvent::InfoUpdate(info(Some("DP-2"), (1280, 720))),
+            wire.output(1),
+        ),
+    );
+    let size = Size::new(1280., 800.);
+    send_settings(&mut app, Message::Resized(size));
+    send_settings(&mut app, Message::Page(Page::Overview));
+    let mut native = crate::native_test::Native::new(size);
+    native.bounds(app.settings_view(), "profile-scene-current");
+
+    let home = app.placement.home_offsets();
+    let mut drawn: Vec<(Widget, cosmic::iced::Rectangle)> = Vec::new();
+    for widget in Widget::ALL {
+        let card = native.try_bounds(
+            app.settings_view(),
+            &format!("scene-widget-{}", widget.key()),
+        );
+        assert_eq!(
+            card.is_some(),
+            home.iter().any(|card| card.widget == widget),
+            "{}",
+            widget.key()
+        );
+        drawn.extend(card.map(|card| (widget, card)));
+    }
+    assert!(!drawn.is_empty() && drawn.len() < 14, "{drawn:?}");
+    for (i, (a, first)) in drawn.iter().enumerate() {
+        for (b, second) in &drawn[i + 1..] {
+            assert!(
+                first
+                    .intersection(second)
+                    .is_none_or(|area| area.width.min(area.height) < 0.5),
+                "{} lies on {}: {first:?} {second:?}",
+                a.key(),
+                b.key()
+            );
+        }
+    }
+}
+
 #[test]
 fn home_drag_and_pointing_at_a_look_use_the_actual_arrangement() {
     use cosmic::iced::{Event, Point, mouse};
