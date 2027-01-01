@@ -432,8 +432,8 @@ pub(super) const WORKSPACE_IDENTITIES: SearchHit = hit(
 .at("workspace-identities");
 pub(super) const ISLANDS_PANEL: SearchHit = hit(
     Page::ActivityIsland,
-    "Floating panel groups",
-    "islands panel floating groups enable disable islands turn on turn off activate reinstall setup switch back standard cosmic panel sign out sign in",
+    "Islands panel",
+    "floating panel groups enable disable islands turn on turn off activate reinstall setup switch back standard cosmic panel sign out sign in",
     false,
 )
 .at("islands-activation");
@@ -1578,7 +1578,7 @@ const ROWS: &[SearchHit] = &[
     hit(Page::General, "Privacy policy", "", false).destination(AppSettingsPage::Privacy),
     hit(Page::General, "Connected services", "widget contents and accounts calendar notes projects markets stocks weather privacy local data stays on computer outside usage reports", false).destination(AppSettingsPage::Privacy),
     hit(Page::General, "Custom widget designs", "get ready for your own designs review update builder", false).destination(AppSettingsPage::Updates),
-    hit(Page::General, "Floating panel groups", "islands panel troubleshooting updates", false).destination(AppSettingsPage::Updates).at("panel-host"),
+    hit(Page::General, "Islands panel", "floating panel groups troubleshooting updates", false).destination(AppSettingsPage::Updates).at("panel-host"),
     hit(Page::General, "Version", "this version more about", false).destination(AppSettingsPage::Updates),
     hit(Page::Glance, "Background", "", false),
     hit(Page::Glance, "Clock font", "", false),

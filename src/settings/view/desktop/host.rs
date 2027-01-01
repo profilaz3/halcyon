@@ -260,7 +260,7 @@ impl Settings {
         if self.short_bar_page() {
             // At 854 × 480 the window decorations take another 48 px.
             // Keep the action alongside the status, above the fold.
-            let title = row::with_children(vec![mark.into(), label("Floating panel groups", 15., FG)])
+            let title = row::with_children(vec![mark.into(), label("Islands panel", 15., FG)])
                 .spacing(8)
                 .align_y(Alignment::Center);
             let heading = column::with_children(vec![title.into(), pill(status, tint)]).spacing(3);
@@ -278,7 +278,7 @@ impl Settings {
         }
         let header = row::with_children(vec![
             mark.into(),
-            container(label("Floating panel groups", 17., FG))
+            container(label("Islands panel", 17., FG))
                 .width(Length::Fill)
                 .into(),
             pill(status, tint),

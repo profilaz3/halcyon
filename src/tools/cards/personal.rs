@@ -27,7 +27,8 @@ pub(crate) fn sample(widget: Widget, config: &Config, size: [f32; 2]) -> Card {
 }
 
 fn sample_view(widget: Widget, config: &Config, size: [f32; 2], state: &State) -> Card {
-    let example = (widget == Widget::Briefing).then(crate::widgets::desk::Brief::example);
+    let example =
+        (widget == Widget::Briefing).then(|| crate::widgets::desk::Brief::example(config));
     render(widget, config, size, state, example.as_ref())
 }
 

@@ -188,9 +188,9 @@ Open **Activity Island** in Settings and choose **Add Activity Island**.
 This works immediately on the standard COSMIC panel. If activities are
 paused, choose **Start Halcyon**. Hover for a glance, click to keep the
 island open, and click outside or press Escape to dismiss it. Use the
-activity list to switch tasks. **Floating panel groups** is a separate
-layout option. Turning it on or off restarts the panel for a moment and
-keeps your windows open.
+activity list to switch tasks. **Islands** is a separate layout option.
+Turning it on or off restarts the panel for a moment and keeps your windows
+open.
 
 With no activity in front, the open island shows the day and its weather
 beside buttons for a timer, a Focus session, the shelf and Do Not Disturb.

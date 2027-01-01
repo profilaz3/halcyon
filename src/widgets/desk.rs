@@ -230,7 +230,9 @@ pub struct Appointment {
 }
 
 impl Brief {
-    pub fn example() -> Self {
+    /// A day to show before there is one: the person's own place, if they
+    /// chose one, and plans anybody could have.
+    pub fn example(config: &crate::config::Config) -> Self {
         Self {
             weather: Some((
                 "21°".into(),
@@ -238,7 +240,7 @@ impl Brief {
                 "weather-few-clouds-symbolic",
             )),
             weather_status: None,
-            city: Some("Zagreb".into()),
+            city: config.location.as_ref().map(|place| place.name.clone()),
             events: vec![
                 Appointment {
                     time: "10:30".into(),
@@ -252,7 +254,7 @@ impl Brief {
                 },
             ],
             calendar_note: None,
-            reminder: Some(("Train to Split".into(), "2 days".into())),
+            reminder: Some(("Weekend trip".into(), "2 days".into())),
         }
     }
 }

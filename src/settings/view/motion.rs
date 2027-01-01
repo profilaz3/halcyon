@@ -44,11 +44,16 @@ impl Settings {
             group(
                 Some("Reading"),
                 vec![
-                    self.link_row(
+                    // The same switch as Appearance › Easier to read.
+                    group_row(
                         "Easier-to-read widgets",
                         "Stronger text contrast on widget cards",
-                        Message::SearchResult(crate::settings::navigation::WIDGET_READABILITY),
-                        "accessibility-readability".into(),
+                        container(
+                            toggler(self.config.appearance.contrast_assist)
+                                .on_toggle(Message::ContrastAssist),
+                        )
+                        .id(cosmic::widget::Id::new("accessibility-readability-toggle"))
+                        .into(),
                     ),
                     self.link_row(
                         "Colors & fonts",
