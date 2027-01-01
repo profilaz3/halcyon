@@ -294,15 +294,14 @@ fn clock_page_previews_the_daily_overview_clock() {
             .enumerate()
             .filter(|(i, (a, b))| {
                 let (x, y) = ((i % width) as f32, (i / width) as f32);
-                card.contains(cosmic::iced::Point::new(x, y))
-                    && a.iter().zip(b.iter()).any(|(a, b)| a.abs_diff(*b) > 24)
+                card.contains(cosmic::iced::Point::new(x, y)) && a != b
             })
             .count();
-        // A thin dial at the stage's scale changes fewer pixels, the fewer
-        // the closer its ink is to the picture under it.
-        let least = if face.dial() { 30 } else { 60 };
+        // Without the clock the two pictures are the same, so every other
+        // pixel is its ink. The Numbers dial has the least: about 70, most of
+        // them the date, and about 60 on a short one such as "Fri, Jan 1".
         assert!(
-            drawn > least,
+            drawn > 30,
             "{face:?}: the overview's clock is drawn ({drawn})"
         );
         assert!(native.overflowing_text(app.settings_view()).is_empty());
