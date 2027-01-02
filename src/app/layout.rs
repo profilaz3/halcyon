@@ -3817,6 +3817,8 @@ pub(super) fn set_input_zone<M>(id: window::Id, rects: &[[u32; 4]]) -> Task<M> {
 mod arrange_match_tests;
 #[cfg(test)]
 mod input_safety_tests;
+#[cfg(test)]
+mod new_widget_tests;
 
 #[cfg(test)]
 mod review030_tests {

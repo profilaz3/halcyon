@@ -29,7 +29,8 @@ fn widget_recovery_tracks_runtime_and_recovers_on_a_second_display() {
         g.presence = Some(match g.key.as_str() {
             "music" => Presence::WaitingForMusic,
             "messages" => Presence::NeedsSetup,
-            "notes" => Presence::NoRoom,
+            // Weather has no city yet, and no room either.
+            "notes" | "weather" => Presence::NoRoom,
             _ => Presence::Shown,
         });
     }
@@ -81,6 +82,9 @@ fn widget_recovery_tracks_runtime_and_recovers_on_a_second_display() {
     // Entering Overview checks the service again. Restore the simulated
     // running service after that isolated check, as on initial entry.
     running(&mut app, true);
+    // A widget without room says so on its own tile, before it is picked and
+    // also while it still needs its setup.
+    assert_eq!(native.text_all(app.settings_view(), "No room").len(), 2);
     // Each widget says beside the grid what keeps it from showing.
     native_click(&mut app, &mut native, "widget-pick-music");
     native.text_bounds(app.settings_view(), "Waiting for a track");
