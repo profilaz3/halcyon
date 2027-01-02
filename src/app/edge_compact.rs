@@ -191,7 +191,7 @@ pub(crate) fn handle<'a>(config: &Config) -> Element<'a, Message> {
         a: f32::from(menu.handle_opacity.clamp(10, 100)) / 100.,
         ..match menu.handle_color {
             HandleColor::Accent => p.accent,
-            HandleColor::Neutral => mix(p.foreground, p.background, 0.45),
+            HandleColor::Neutral => crate::widget_style::blend(p.foreground, p.background, 0.45),
         }
     };
     let r = f32::from(menu.handle_size) / 2.;
@@ -438,7 +438,7 @@ impl Cards {
             cosmic::iced::widget::container::Style {
                 background: Some(Background::Color(Color {
                     a: 0.98,
-                    ..mix(p.foreground, p.background, 0.1)
+                    ..crate::widget_style::blend(p.foreground, p.background, 0.1)
                 })),
                 border: Border {
                     color: mix(p.foreground, p.background, 0.24),
