@@ -248,6 +248,26 @@ fn tab_goes_on_from_the_clicked_control_after_the_page_moved() {
     }
 }
 
+/// Hiding the widgets adds a line above them on the same page.
+#[test]
+fn tab_goes_on_from_the_switch_that_hid_the_widgets() {
+    if child("tab_goes_on_from_the_switch_that_hid_the_widgets") {
+        return;
+    }
+    let (mut app, _) = Settings::init(Core::default(), Page::Overview);
+    let size = Size::new(1020., 800.);
+    let _ = app.update(Message::Resized(size));
+    let mut native = Native::new(size);
+    let switch = tab_to(&app, &mut native, "Show widgets");
+    click(&mut native, switch.center(), || app.settings_view());
+    super::tests::send_settings(&mut app, Message::Desktop(false));
+    native.text_bounds(app.settings_view(), "Widgets are hidden");
+    step(&mut native, false, || app.settings_view());
+    let focus = native.focused(app.settings_view()).unwrap();
+    let next = native.text_bounds(app.settings_view(), "Widget style");
+    assert!(focus.contains(next.center()), "{focus:?}, {next:?}");
+}
+
 #[test]
 fn sharing_restores_the_focused_input_without_exposing_the_editor() {
     if child("sharing_restores_the_focused_input_without_exposing_the_editor") {
