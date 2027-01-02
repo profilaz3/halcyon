@@ -691,6 +691,7 @@ impl Settings {
 pub(super) fn window_action(control: WindowControl) -> Task<Message> {
     use cosmic::app::Action;
     Task::done(cosmic::Action::Cosmic(match control {
+        WindowControl::Placed => return Task::none(),
         WindowControl::Drag => Action::Drag,
         WindowControl::Menu => Action::ShowWindowMenu,
         WindowControl::Maximize => Action::Maximize,
