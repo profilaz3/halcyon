@@ -175,7 +175,7 @@ fn auditfix_w03_age_failure_and_expired_forecast_dates_are_distinct() {
     assert_eq!(weather_status(&config, Some(&fresh), false, now), None);
     assert_eq!(
         weather_status(&config, Some(&fresh), true, now).as_deref(),
-        Some("Saved · 2m ago\nRefresh failed")
+        Some("Offline · from 11:58")
     );
     assert_eq!(
         weather_status(
@@ -185,21 +185,27 @@ fn auditfix_w03_age_failure_and_expired_forecast_dates_are_distinct() {
             now
         )
         .as_deref(),
-        Some("Saved · 15m ago")
+        Some("Saved · from 11:45")
     );
-    assert_eq!(
-        weather_status(
-            &config,
-            Some(&(now - Days::days(3)).to_rfc3339()),
-            false,
-            now
-        )
-        .as_deref(),
-        Some("Saved · 3d ago")
-    );
+    // The day too, once the reading is from another one.
+    for (age, day) in [(Days::days(1), "yesterday"), (Days::days(3), "Oct 23,")] {
+        let then = now - age;
+        assert_eq!(
+            weather_status(&config, Some(&then.to_rfc3339()), true, now),
+            Some(format!("Offline · from {day} {}", then.format("%H:%M")))
+        );
+    }
     assert_eq!(
         weather_status(&config, Some("invalid"), false, now).as_deref(),
         Some("Saved · time unknown")
+    );
+    // In the person's own time format.
+    let mut twelve = config.clone();
+    twelve.clock.format_24h = false;
+    let afternoon = now + Days::hours(2);
+    assert_eq!(
+        weather_status(&twelve, Some(&afternoon.to_rfc3339()), true, afternoon).as_deref(),
+        Some("Offline · from 2:00 PM")
     );
     let daily = data::Daily {
         time: vec![
@@ -293,11 +299,12 @@ fn auditfix_w03_offline_cache_and_refresh_failure_are_visible_in_both_views() {
     config.widget_sizes.insert("weather".into(), [300., 180.]);
     let (mut cards, _) = Cards::init(Core::default(), config);
     assert!(!cards.weather_error);
-    assert_weather_status_views(&mut cards, "Saved · 3d ago");
+    let from = (now - Days::days(3)).format("from %b %-d, %H:%M");
+    assert_weather_status_views(&mut cards, &format!("Saved · {from}"));
     let mut native = Native::new(Size::new(300., 180.));
     native.text_bounds(cards.weather_card(), "Forecast unavailable");
     let _ = cards.update(weather_delivery(&cards, Err("fixture offline".into())));
-    assert_weather_status_views(&mut cards, "Saved · 3d ago\nRefresh failed");
+    assert_weather_status_views(&mut cards, &format!("Offline · {from}"));
     assert_eq!(
         serde_json::to_value(cards.weather.as_ref().unwrap()).unwrap(),
         serde_json::to_value(&cached.weather).unwrap()
@@ -327,7 +334,10 @@ fn auditfix_w03_offline_cache_and_refresh_failure_are_visible_in_both_views() {
     cards.weather_hub.due_now(Instant::now());
     let _ = cards.refresh_weather(Instant::now());
     let _ = cards.update(weather_delivery(&cards, Err("fixture retry failed".into())));
-    assert_weather_status_views(&mut cards, "Saved · just now\nRefresh failed");
+    let read = cards.weather_at.as_deref().unwrap();
+    let read = chrono::DateTime::parse_from_rfc3339(read).unwrap();
+    let from = read.with_timezone(&Local).format("Offline · from %H:%M");
+    assert_weather_status_views(&mut cards, &from.to_string());
 }
 
 fn weather_delivery(cards: &Cards, result: Result<WeatherSnapshot, String>) -> Message {

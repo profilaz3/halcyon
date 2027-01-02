@@ -24,6 +24,8 @@ mod devbox;
 mod display_tests;
 mod edge;
 mod edge_compact;
+#[cfg(test)]
+mod empty_tests;
 mod events;
 pub(crate) use edge_compact::handle as edge_menu_handle;
 mod floating_shelf;

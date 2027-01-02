@@ -77,7 +77,7 @@ fn fb06_weather_preview_cannot_emit_the_live_location_action() {
     for context in [Context::Live, Context::LocalPreview] {
         let mut native = Native::new(Size::new(size[0], size[1]));
         let point = native
-            .bounds(p.view(context, size), "weather-location-action")
+            .bounds(p.view(context, size), "weather-action")
             .center();
         let mut messages = Vec::new();
         for event in [
@@ -128,7 +128,8 @@ fn fb06_weather_freezes_date_status_and_style_without_retaining_provider_data() 
     else {
         panic!("reading")
     };
-    assert_eq!(status.as_deref(), Some("Saved · 3d ago\nRefresh failed"));
+    let from = (now() - Days::days(3)).format("Offline · from %b %-d, %H:%M");
+    assert_eq!(status.as_deref(), Some(from.to_string().as_str()));
     assert_eq!(forecast.len(), 4);
     assert_eq!(forecast[0].title, "Today");
     assert!(details.contains("Dew point"));
@@ -329,7 +330,7 @@ fn outlook_resizes_uses_actual_units_and_handles_missing_or_stale_readings() {
     let mut native = Native::new(Size::new(300., 180.));
     let text = native.all_text(p.view(Context::Live, [300., 180.]));
     assert!(!text.iter().any(|s| s == "Today"));
-    assert!(text.iter().any(|s| s.contains("Refresh failed")));
+    assert!(text.iter().any(|s| s == "Offline · time unknown"));
 }
 
 #[test]
@@ -415,7 +416,7 @@ fn classic_forecast_keeps_partial_and_subzero_readings_on_resize() {
         for expected in ["-11°", "-3°", "4°", "9°", "Thunderstorms"] {
             assert!(labels.iter().any(|s| s == expected), "{expected}");
         }
-        assert!(labels.iter().any(|s| s.contains("Refresh failed")));
+        assert!(labels.iter().any(|s| s == "Offline · time unknown"));
         assert!(!labels.iter().any(|s| s == "Rain 10%"));
         let details = native.bounds(view(), "weather-details");
         assert!(
@@ -482,11 +483,11 @@ fn weather_setup_uses_the_card_without_moving_or_duplicating_the_action() {
     for size in [[360., 96.], [300., 145.], [340., 220.], [610., 310.]] {
         let mut native = Native::new(Size::new(size[0], size[1]));
         let view = || p.view(Context::Live, size);
-        let button = native.bounds(view(), "weather-location-action");
+        let button = native.bounds(view(), "weather-action");
         assert!(button.height >= 24., "{size:?} {button:?}");
         assert!((button.center_x() - size[0] / 2.).abs() <= 1.);
         assert!(button.y + button.height < size[1], "{size:?} {button:?}");
-        let title = native.text_bounds(view(), "Weather");
+        let title = native.text_bounds(view(), "See the weather where you are");
         assert!(title.y + title.height <= button.y);
         assert!(title.y >= 0.);
         assert!(native.duplicate_ids(view()).is_empty());

@@ -404,12 +404,12 @@ fn devices_designs_keep_the_count_of_what_does_not_fit() {
         &cosmic::Theme::dark(),
         "devices-design-shelf",
     );
-    // Label adds its caption, and an empty list still says where devices come from.
+    // Label adds its caption, and an empty list still says what it would list.
     let label = Recipe::template(Kind::Devices, 2);
     let shown = native.all_text(card(&label, &[]));
     assert!(shown.iter().any(|t| t == &label.caption), "{shown:?}");
     assert!(
-        shown.iter().any(|t| t == "No devices connected"),
+        shown.iter().any(|t| t == "No wireless devices or phones connected"),
         "{shown:?}"
     );
     native.capture(
