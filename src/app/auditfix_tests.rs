@@ -170,7 +170,8 @@ fn auditfix_w02_hidden_glance_stops_wakes_and_refreshes_but_running_focus_surviv
 #[test]
 fn auditfix_w03_age_failure_and_expired_forecast_dates_are_distinct() {
     let now = Local.with_ymd_and_hms(2026, 10, 26, 12, 0, 0).unwrap();
-    let config = Config::default();
+    let mut config = Config::default();
+    config.clock.format_24h = Some(true);
     let fresh = (now - Days::minutes(2)).to_rfc3339();
     assert_eq!(weather_status(&config, Some(&fresh), false, now), None);
     assert_eq!(
@@ -201,7 +202,7 @@ fn auditfix_w03_age_failure_and_expired_forecast_dates_are_distinct() {
     );
     // In the person's own time format.
     let mut twelve = config.clone();
-    twelve.clock.format_24h = false;
+    twelve.clock.format_24h = Some(false);
     let afternoon = now + Days::hours(2);
     assert_eq!(
         weather_status(&twelve, Some(&afternoon.to_rfc3339()), true, afternoon).as_deref(),
@@ -291,6 +292,7 @@ fn auditfix_w03_offline_cache_and_refresh_failure_are_visible_in_both_views() {
     )
     .unwrap();
     let mut config = Config::default();
+    config.clock.format_24h = Some(true);
     config.enabled_widgets.clear();
     config.location = Some(location());
     config.glance.enabled = true;

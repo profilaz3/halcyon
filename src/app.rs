@@ -2885,7 +2885,7 @@ fn weather_status(
     }
     let from = match updated.map(|updated| updated.with_timezone(&Local)) {
         Some(updated) if updated <= now => {
-            let time = crate::config::time_of_day(&updated, config.clock.format_24h);
+            let time = crate::config::time_of_day(&updated, config.clock.is_24h());
             match (now.date_naive() - updated.date_naive()).num_days() {
                 0 => format!("from {time}"),
                 1 => format!("from yesterday {time}"),
