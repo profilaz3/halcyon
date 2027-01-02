@@ -120,6 +120,34 @@ fn a_tile_shows_its_widget_and_its_badge_adds_or_removes_it() {
     native.bounds(app.settings_view(), "widgets-show-all");
 }
 
+/// Widgets in the menu shows all widgets, also when one was picked before.
+#[test]
+fn widgets_in_the_menu_shows_all_widgets_again() {
+    if desktop_test_child(
+        "widgets_in_the_menu_shows_all_widgets_again",
+        DesktopEnv {
+            app_config: true,
+            fixture: true,
+            ..Default::default()
+        },
+    ) {
+        return;
+    }
+    let mut app = widgets_page();
+    let size = LOOKS_SIZES[1];
+    send_settings(&mut app, Message::Resized(size));
+    let mut native = crate::native_test::Native::new(Size::new(size.width, size.height - 48.));
+    for from in [Page::Home, Page::Overview] {
+        native_click(&mut app, &mut native, "widget-pick-notes");
+        native.bounds(app.settings_view(), "widget-shown-notes");
+        if from != Page::Overview {
+            send_settings(&mut app, Message::OpenRoot(from));
+        }
+        send_settings(&mut app, Message::OpenRoot(Page::Overview));
+        native.bounds(app.settings_view(), "widgets-show-all");
+    }
+}
+
 /// The picture, the switch and what the widget is doing stay in view on each
 /// page while its settings scroll beside them.
 #[test]

@@ -437,18 +437,14 @@ impl Settings {
     pub(super) fn clock_stage_screen(&self) -> Screen {
         Screen::of(self.placement.preview_snapshot())
     }
-    /// The clock's place in the area widgets use: position and size.
-    /// Where Daily overview sits and its size, when it shows the time in
-    /// place of the clock.
-    pub(super) fn clock_stage_overview(&self) -> Option<([f32; 2], [f32; 2])> {
+    /// The size of Daily overview, when it shows the time in place of the
+    /// clock.
+    pub(super) fn clock_stage_overview(&self) -> Option<[f32; 2]> {
         let key = Widget::Glance.key();
         (self.config.glance.show_clock && self.config.widget_visible(Widget::Glance))
-            .then_some(())?;
-        Some((
-            self.placement.widget_position(key)?,
-            self.placement.display_size(key)?,
-        ))
+            .then(|| self.placement.display_size(key))?
     }
+    /// The clock's place in the area widgets use: position and size.
     pub(super) fn clock_stage_place(&self) -> Option<([f32; 2], [f32; 2])> {
         Some((
             self.placement.widget_position(Widget::Clock.key())?,
