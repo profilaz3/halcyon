@@ -316,9 +316,16 @@ mod tests {
         let glance = wake(&cards);
         cards.clock_at += chrono::Duration::seconds(1);
         assert_eq!(glance.scope(&cards), Scope::Cards(vec![Widget::Glance]));
-        let calendar = wake(&cards);
+        let meetings = wake(&cards);
         cards.next_calendar_view += Duration::from_secs(60);
-        assert_eq!(calendar.scope(&cards), Scope::All);
+        assert_eq!(
+            meetings.scope(&cards),
+            Scope::Cards(vec![Widget::Calendar, Widget::Glance])
+        );
+        // The list changed before it was due: a new one came in.
+        let changed = wake(&cards);
+        cards.next_calendar_view += Duration::from_secs(60);
+        assert_eq!(changed.scope(&cards), Scope::All);
         let day = wake(&cards);
         cards.last_today = cards.last_today.succ_opt().unwrap();
         assert_eq!(day.scope(&cards), Scope::All);
