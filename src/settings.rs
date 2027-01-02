@@ -8850,11 +8850,6 @@ fn desktop_request(
                 }
             }
             let path = path.ok_or_else(|| "Desktop session unavailable".to_string())?;
-            let parent = path
-                .parent()
-                .ok_or_else(|| "Desktop command directory unavailable".to_string())?;
-            std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-            let temp = path.with_extension("tmp");
             let mut command = json!({"action": action, "display": display});
             if let Some(widget) = pick {
                 command["widget"] = widget.key().into();
@@ -8862,8 +8857,7 @@ fn desktop_request(
             if let Some(scope) = workspace {
                 command["workspace"] = json!(scope);
             }
-            std::fs::write(&temp, command.to_string()).map_err(|error| error.to_string())?;
-            std::fs::rename(temp, path).map_err(|error| error.to_string())
+            crate::instance::add_command(&path, &command).map_err(|error| error.to_string())
         })
         .await
         .unwrap_or_else(|error| Err(error.to_string()));

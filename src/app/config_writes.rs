@@ -21,7 +21,9 @@ fn writer() -> &'static std::sync::Mutex<mpsc::Sender<Job>> {
             .name("halcyon-config-writer".into())
             .spawn(move || {
                 for job in jobs {
-                    job();
+                    // A job that panics answers nothing. The ones behind it
+                    // still run.
+                    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job));
                 }
             })
             .expect("spawn the configuration writer");
@@ -37,6 +39,23 @@ pub(super) fn in_order(job: impl FnOnce() + Send + 'static) {
         .and_then(|sender| sender.send(Box::new(job)).map_err(|_| ()));
     if sent.is_err() {
         eprintln!("The settings writer stopped");
+    }
+}
+
+/// Queues `work` behind every earlier write and returns its answer to wait
+/// for. Its place is taken now, not when the answer is first waited for, so
+/// what was asked first runs first.
+pub(super) fn queued<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+) -> impl Future<Output = Result<T, String>> + Send + 'static {
+    let (reply, answer) = tokio::sync::oneshot::channel();
+    in_order(move || {
+        let _ = reply.send(work());
+    });
+    async move {
+        answer
+            .await
+            .map_err(|_| "The settings writer stopped".to_string())
     }
 }
 
@@ -108,8 +127,7 @@ impl Cards {
         #[cfg(test)]
         QUEUED.with(|queued| queued.set(queued.get() + 1));
         let nonblocking = crate::config::settings_lock_operation() & libc::LOCK_NB != 0;
-        let (reply, answer) = tokio::sync::oneshot::channel();
-        let job: Job = Box::new(move || {
+        let written = queued(move || {
             let run = || crate::desktop::actions::in_action(label, write);
             let result = if nonblocking {
                 crate::config::with_nonblocking_locks(run)
@@ -121,24 +139,10 @@ impl Cards {
                     .as_deref()
                     .and_then(crate::config::damaged_file)
                     .is_some();
-            let _ = reply.send((result, damaged));
+            (result, damaged)
         });
-        // Queued now, not when the task first runs, so order is kept.
-        let queued = writer()
-            .lock()
-            .map_err(|_| "The settings writer stopped".to_string())
-            .and_then(|sender| {
-                sender
-                    .send(job)
-                    .map_err(|_| "The settings writer stopped".to_string())
-            });
         cosmic::task::future(async move {
-            let (result, damaged) = match queued {
-                Ok(()) => answer
-                    .await
-                    .unwrap_or_else(|_| (Err("The settings writer stopped".into()), false)),
-                Err(error) => (Err(error), false),
-            };
+            let (result, damaged) = written.await.unwrap_or_else(|error| (Err(error), false));
             Message::ConfigSaved(Box::new(Saved {
                 sequence,
                 result: result.map(Box::new),
@@ -248,17 +252,42 @@ pub(crate) fn update_saved(cards: &mut Cards, message: Message) {
 /// focus or surface request that only a running desktop would answer).
 #[cfg(test)]
 pub(crate) fn settle(cards: &mut Cards, task: Task<Message>) {
-    use cosmic::iced::futures::{FutureExt, StreamExt};
+    use cosmic::iced::futures::StreamExt;
     use cosmic::iced::runtime::Action as RuntimeAction;
+    use std::sync::{Arc, atomic::Ordering};
+    use std::task::{Context, Poll, Waker};
     flush();
     let Some(mut stream) = cosmic::iced::runtime::task::into_stream(task) else {
         return;
     };
-    while let Some(Some(action)) = stream.next().now_or_never() {
-        if let RuntimeAction::Output(cosmic::Action::App(message)) = action {
-            let next = cards.update(message);
-            settle(cards, next);
+    let again = Arc::new(Again::default());
+    let waker = Waker::from(again.clone());
+    let mut cx = Context::from_waker(&waker);
+    loop {
+        match stream.poll_next_unpin(&mut cx) {
+            Poll::Ready(Some(action)) => {
+                if let RuntimeAction::Output(cosmic::Action::App(message)) = action {
+                    let next = cards.update(message);
+                    settle(cards, next);
+                }
+            }
+            Poll::Ready(None) => return,
+            Poll::Pending if again.0.swap(false, Ordering::AcqRel) => {}
+            Poll::Pending => return,
         }
+    }
+}
+
+/// Notes that a task asked to be looked at again. A batch does so when it
+/// pauses between its parts, with parts that are ready still behind it, so
+/// only a pause without this means that nothing more is ready.
+#[cfg(test)]
+#[derive(Default)]
+struct Again(std::sync::atomic::AtomicBool);
+#[cfg(test)]
+impl std::task::Wake for Again {
+    fn wake(self: std::sync::Arc<Self>) {
+        self.0.store(true, std::sync::atomic::Ordering::Release);
     }
 }
 
@@ -366,6 +395,108 @@ mod tests {
         }
         assert!(!Config::load().widget_visible(Widget::Calendar));
         assert!(!cards.config.widget_visible(Widget::Calendar));
+    }
+
+    /// Widgets that read and save the fixture's own settings file.
+    fn saved_cards() -> Cards {
+        let config = Config::save_changes(serde_json::json!({
+            "enabled_widgets": ["clock", "weather", "calendar"],
+            "glance": {"enabled": false, "initialized": true}
+        }))
+        .unwrap();
+        Cards::init(Core::default(), config).0
+    }
+
+    #[test]
+    fn quick_commands_all_reach_the_desktop_in_order() {
+        if isolated("app::config_writes::tests::quick_commands_all_reach_the_desktop_in_order") {
+            return;
+        }
+        use crate::instance::{Lock, Toggle, acquire, send};
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let _in = runtime.enter();
+        let mut cards = saved_cards();
+        let lock = acquire();
+        assert!(matches!(lock, Lock::Held(_)));
+        let on = |config: &Config| {
+            [Widget::Clock, Widget::Weather, Widget::Calendar].map(|w| config.widget_visible(w))
+        };
+        // Four shortcuts before the desktop has looked once. The clock's two
+        // are two changes, so it ends where it was.
+        for widget in [
+            Widget::Clock,
+            Widget::Weather,
+            Widget::Clock,
+            Widget::Calendar,
+        ] {
+            send(&Toggle::Widget(widget)).unwrap();
+        }
+        let task = cards.update(Message::FilesChanged);
+        settle(&mut cards, task);
+        assert_eq!(on(&Config::load()), [true, false, false]);
+        assert_eq!(on(&cards.config), [true, false, false]);
+        // Nothing is left over to run a second time.
+        let task = cards.update(Message::FilesChanged);
+        settle(&mut cards, task);
+        assert_eq!(on(&Config::load()), [true, false, false]);
+    }
+
+    #[test]
+    fn quick_looks_end_with_the_one_asked_for_last() {
+        if isolated("app::config_writes::tests::quick_looks_end_with_the_one_asked_for_last") {
+            return;
+        }
+        use crate::desktop::profiles::{Profile, ProfileLibrary};
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let _in = runtime.enter();
+        let mut cards = saved_cards();
+        let store = crate::desktop::DesktopStore::from_env().unwrap();
+        let look = |name: &str, opacity: u8| {
+            let mut profile = Profile::new(name).unwrap();
+            profile.widget_style = Some(serde_json::json!({"appearance": {"opacity": opacity}}));
+            profile.version = profile.written_version();
+            let id = ProfileLibrary::new(&store).create(&profile).unwrap();
+            Message::ApplyLook(
+                crate::automation::ProfileRef::Saved(id.as_str().into()),
+                name.into(),
+            )
+        };
+        let (first, last) = (look("First", 60), look("Last", 80));
+        let first = cards.update(first);
+        let last = cards.update(last);
+        // The runtime promises no order: here it starts the later one first.
+        for task in [last, first] {
+            finish(&mut cards, task);
+        }
+        assert!(cards.notice.is_none());
+        assert_eq!(Config::load().appearance.opacity, 80);
+    }
+
+    #[test]
+    fn a_toggle_before_the_last_one_is_saved_still_counts() {
+        if isolated("app::config_writes::tests::a_toggle_before_the_last_one_is_saved_still_counts")
+        {
+            return;
+        }
+        let mut cards = saved_cards();
+        for (toggles, left_on) in [(2, true), (3, false)] {
+            let held = Held::new();
+            let tasks: Vec<_> = (0..toggles)
+                .map(|_| cards.update(Message::ToggleWidget(Widget::Calendar)))
+                .collect();
+            drop(held);
+            for task in tasks {
+                finish(&mut cards, task);
+            }
+            assert_eq!(Config::load().widget_visible(Widget::Calendar), left_on);
+            assert_eq!(cards.config.widget_visible(Widget::Calendar), left_on);
+        }
     }
 
     #[test]

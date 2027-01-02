@@ -890,12 +890,14 @@ impl cosmic::Application for Cards {
         let paths = Config::path()
             .into_iter()
             .chain(Config::path().map(|p| crate::design::storage::path(&p)))
-            .chain(Self::command_path())
             .chain(crate::tools::notes::path())
             .chain(crate::calendar::account_path())
             .chain(self.automator.paths())
             .collect();
-        subscriptions.push(crate::watch::files(paths).map(|_| Message::FilesChanged));
+        subscriptions.push(
+            crate::watch::files_and_commands(paths, crate::instance::command_path())
+                .map(|_| Message::FilesChanged),
+        );
         // Calendar files are read again when they change on disk.
         let calendar_files = self.calendar_connection.calendar_files();
         if !calendar_files.is_empty() && !self.calendar_preview {
@@ -1574,7 +1576,7 @@ impl Cards {
                     Ok(config) => tasks.push(self.apply_config(config)),
                     Err(error) => eprintln!("Keeping last valid widget settings: {error}"),
                 }
-                if let Some(message) = Self::read_command() {
+                for message in Self::take_commands() {
                     tasks.push(self.update(message));
                 }
                 tasks.push(self.automation_reload());
@@ -1954,16 +1956,7 @@ impl Cards {
                 self.cancel_layout_drag();
                 Task::none()
             }
-            Message::ToggleWidget(widget) => {
-                // While every widget is hidden, flip the saved choice: what
-                // the desktop shows is off for all of them.
-                let on = if self.config.widgets_visible {
-                    self.config.data_visible(widget)
-                } else {
-                    self.config.widget_selected(widget)
-                };
-                self.set_widget_visible(widget, !on)
-            }
+            Message::ToggleWidget(widget) => self.toggle_widget(widget),
             Message::SetWidgetVisible(widget, visible) => self.set_widget_visible(widget, visible),
             Message::SaveOrder(order) => self.save_widget_order(order),
             Message::ConfigSaved(saved) => self.config_saved(*saved),

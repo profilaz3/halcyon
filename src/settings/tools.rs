@@ -894,17 +894,8 @@ fn focus_command(command: &'static str) -> Task<crate::settings::Message> {
     cosmic::task::future(async move {
         let result = tokio::task::spawn_blocking(move || {
             let path = path.ok_or_else(|| "Desktop session unavailable".to_string())?;
-            let parent = path
-                .parent()
-                .ok_or_else(|| "Desktop command directory unavailable".to_string())?;
-            std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-            let temp = path.with_extension("tmp");
-            std::fs::write(
-                &temp,
-                serde_json::json!({"action": "focus", "do": command}).to_string(),
-            )
-            .map_err(|error| error.to_string())?;
-            std::fs::rename(temp, path).map_err(|error| error.to_string())
+            let command = serde_json::json!({"action": "focus", "do": command});
+            crate::instance::add_command(&path, &command).map_err(|error| error.to_string())
         })
         .await
         .unwrap_or_else(|error| Err(error.to_string()));

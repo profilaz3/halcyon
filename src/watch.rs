@@ -8,39 +8,51 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 pub fn files(paths: Vec<PathBuf>) -> Subscription<()> {
-    Subscription::run_with(paths, |paths| changes(paths.clone()))
+    Subscription::run_with(paths, |paths| changes_with(paths.clone(), None, true))
+}
+
+/// [`files`], and the file `commands` wait in. Whoever reads it empties it,
+/// so anything in it is news, also when it says the same as last time.
+pub fn files_and_commands(
+    paths: Vec<PathBuf>,
+    commands: Option<PathBuf>,
+) -> Subscription<()> {
+    Subscription::run_with((paths, commands), |(paths, commands)| {
+        changes_with(paths.clone(), commands.clone(), true)
+    })
 }
 
 /// Observe settings owned by the desktop without creating namespaces or
 /// files; the desktop remains the sole owner of its directories.
 pub fn read_only_files(paths: Vec<PathBuf>) -> Subscription<()> {
-    Subscription::run_with(paths, |paths| changes_with(paths.clone(), false))
-}
-
-fn changes(paths: Vec<PathBuf>) -> impl cosmic::iced::futures::Stream<Item = ()> {
-    changes_with(paths, true)
+    Subscription::run_with(paths, |paths| changes_with(paths.clone(), None, false))
 }
 
 fn changes_with(
     paths: Vec<PathBuf>,
+    commands: Option<PathBuf>,
     create_parents: bool,
 ) -> impl cosmic::iced::futures::Stream<Item = ()> {
     stream::channel(1, async move |mut output| {
-        let mut watch = watch_parents(&paths, create_parents);
+        let watched: Vec<_> = paths.iter().chain(&commands).cloned().collect();
+        let mut watch = watch_parents(&watched, create_parents);
         let mut previous = None;
         let mut fallback = tokio::time::interval(Duration::from_secs(30));
         fallback.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
             tokio::select! {
-                woke = changed(&mut watch, &paths), if watch.is_some() => {
+                woke = changed(&mut watch, &watched), if watch.is_some() => {
                     if woke.is_err() { watch = None; }
                     // Coalesce the write/rename pair, and avoid reading a partial write.
-                    settle(&mut watch, &paths).await;
+                    settle(&mut watch, &watched).await;
                 }
                 _ = fallback.tick() => {}
             }
             let current: Vec<_> = paths.iter().map(|path| snapshot(path)).collect();
-            if previous.as_ref() != Some(&current) {
+            let waiting = commands
+                .as_deref()
+                .is_some_and(crate::instance::commands_waiting);
+            if waiting || previous.as_ref() != Some(&current) {
                 previous = Some(current);
                 if output.send(()).await.is_err() {
                     break;
@@ -349,7 +361,7 @@ mod tests {
             std::process::id()
         ));
         let _ = std::fs::remove_dir_all(&root);
-        let events = changes_with(vec![root.join("namespace/v2/accent")], false);
+        let events = changes_with(vec![root.join("namespace/v2/accent")], None, false);
         pin_mut!(events);
         assert_eq!(
             tokio::time::timeout(Duration::from_secs(2), events.next())
@@ -360,6 +372,33 @@ mod tests {
         assert!(!root.exists());
     }
 
+    /// The widgets empty the command file when they take what is in it. The
+    /// next command may say the same words before this watch looks again.
+    #[tokio::test]
+    async fn the_same_command_again_is_news_again() {
+        let directory =
+            std::env::temp_dir().join(format!("halcyon-watch-again-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let path = directory.join("command.json");
+        let events = changes_with(Vec::new(), Some(path.clone()), true);
+        pin_mut!(events);
+        let deadline = Duration::from_secs(2);
+        assert_eq!(
+            tokio::time::timeout(deadline, events.next()).await.unwrap(),
+            Some(())
+        );
+        for _ in 0..3 {
+            // Taken and asked for again within one look.
+            std::fs::write(&path, "").unwrap();
+            std::fs::write(&path, "toggle").unwrap();
+            assert_eq!(
+                tokio::time::timeout(deadline, events.next()).await.unwrap(),
+                Some(())
+            );
+        }
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
     #[tokio::test]
     async fn atomic_replacement_wakes_ui_but_reads_and_identical_writes_do_not() {
         let directory =
@@ -367,7 +406,7 @@ mod tests {
         std::fs::create_dir_all(&directory).unwrap();
         let path = directory.join("config.json");
         std::fs::write(&path, "old").unwrap();
-        let events = changes(vec![path.clone()]);
+        let events = changes_with(vec![path.clone()], None, true);
         pin_mut!(events);
         let deadline = Duration::from_secs(2);
         assert_eq!(
@@ -414,7 +453,7 @@ mod tests {
         assert!(matches!(snapshot(&setting), Some(Snapshot::Contents(_))));
         assert_eq!(snapshot(&directory.join("absent")), None);
 
-        let events = changes_with(vec![picture.clone(), setting.clone()], false);
+        let events = changes_with(vec![picture.clone(), setting.clone()], None, false);
         pin_mut!(events);
         let deadline = Duration::from_secs(2);
         assert_eq!(

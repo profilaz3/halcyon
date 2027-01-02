@@ -1137,8 +1137,34 @@ impl Config {
         widget: Widget,
         visible: bool,
     ) -> Result<(), String> {
+        self.write_widget(path, widget, |_| Ok(visible))
+    }
+    /// Turns `widget` to the other state of what is saved when this runs.
+    /// Flipping what this copy holds would make the same change twice for two
+    /// quick toggles.
+    pub fn toggle_widget(&mut self, widget: Widget) -> Result<(), String> {
+        let path = Self::path().ok_or("Configuration directory unavailable")?;
+        let workspace = self.workspace_scope();
+        self.write_widget(&path, widget, |value| {
+            let saved = Self::from_value_repaired(value.clone())?.for_workspace(workspace);
+            // While every widget is hidden, flip the saved choice: what the
+            // desktop shows is off for all of them.
+            Ok(!if saved.widgets_visible {
+                saved.data_visible(widget)
+            } else {
+                saved.widget_selected(widget)
+            })
+        })
+    }
+    fn write_widget(
+        &mut self,
+        path: &std::path::Path,
+        widget: Widget,
+        choose: impl FnOnce(&serde_json::Value) -> Result<bool, String>,
+    ) -> Result<(), String> {
         let workspace = self.workspace_scope();
         let value = patch_config(path, |value| {
+            let visible = choose(value)?;
             if let Some(scope) = workspace {
                 if visible && !self.workspace_can_add(widget) {
                     return Err(
