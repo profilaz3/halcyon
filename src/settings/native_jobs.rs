@@ -175,7 +175,7 @@ impl Settings {
                 Message::NativeDone(_) => return None,
                 Message::Resized(size) => self.window = *size,
                 Message::Window(control) if *control != WindowControl::Close => {
-                    return Some(window_action(*control));
+                    return Some(self.window_action(*control));
                 }
                 Message::Preview
                 | Message::DesktopEditor(desktop::Message::Islands(desktop::islands::Edit::Sync)) =>
@@ -686,18 +686,25 @@ impl Settings {
     }
 }
 
-/// These window commands do not read or write preferences. Shared with the
-/// normal handler so busy-window admission has no save/checkpoint side effects.
-pub(super) fn window_action(control: WindowControl) -> Task<Message> {
-    use cosmic::app::Action;
-    Task::done(cosmic::Action::Cosmic(match control {
-        WindowControl::Placed => return Task::none(),
-        WindowControl::Drag => Action::Drag,
-        WindowControl::Menu => Action::ShowWindowMenu,
-        WindowControl::Maximize => Action::Maximize,
-        WindowControl::Minimize => Action::Minimize,
-        WindowControl::Close => Action::Close,
-    }))
+impl Settings {
+    /// These window commands do not read or write preferences. Shared with the
+    /// normal handler so busy-window admission has no save/checkpoint side effects.
+    pub(super) fn window_action(&self, control: WindowControl) -> Task<Message> {
+        use cosmic::app::Action;
+        Task::done(cosmic::Action::Cosmic(match control {
+            WindowControl::Drag => Action::Drag,
+            WindowControl::Menu => Action::ShowWindowMenu,
+            WindowControl::Maximize => Action::Maximize,
+            WindowControl::Minimize => Action::Minimize,
+            WindowControl::Close => Action::Close,
+            WindowControl::Placed => {
+                let least = Size::new(MIN_WIDTH, MIN_HEIGHT);
+                return self.core.main_window_id().map_or_else(Task::none, |id| {
+                    window::set_min_size(id, Some(least))
+                });
+            }
+        }))
+    }
 }
 
 /// These messages only update an unfinished slider draft. Discrete choices

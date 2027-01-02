@@ -1432,19 +1432,19 @@ fn initial_size() -> Size {
         .unwrap_or(Size::new(1020., 800.))
 }
 
-/// The limits the window opens with. Native capture fixtures need an exact
-/// logical size even when the compositor remembers a previous window geometry.
+/// The limits the window opens with. COSMIC gives a new window two thirds of
+/// the free desktop at most, or as much of it as the window's minimum needs,
+/// so Settings asks for its whole size until it is placed
+/// (`WindowControl::Placed`). Native capture fixtures keep that exact size even
+/// when the compositor remembers a previous window geometry.
 fn opening_limits(size: Size, exact: bool) -> cosmic::iced::Limits {
+    let limits = cosmic::iced::Limits::NONE
+        .min_width(size.width)
+        .min_height(size.height);
     if exact {
-        cosmic::iced::Limits::NONE
-            .min_width(size.width)
-            .max_width(size.width)
-            .min_height(size.height)
-            .max_height(size.height)
+        limits.max_width(size.width).max_height(size.height)
     } else {
-        cosmic::iced::Limits::NONE
-            .min_width(MIN_WIDTH)
-            .min_height(MIN_HEIGHT)
+        limits
     }
 }
 
@@ -1903,6 +1903,14 @@ impl cosmic::Application for Settings {
                 .map(|_| Message::Sharing(crate::screen_sharing::Action::Refresh)),
             crate::watch::files(paths).map(|_| Message::Tick),
             window::resize_events().map(|(_, size)| Message::Resized(size)),
+            // COSMIC places a window before it gives it the focus.
+            cosmic::iced::event::listen_with(|event, _, _| {
+                matches!(
+                    event,
+                    cosmic::iced::Event::Window(window::Event::Focused)
+                )
+                .then_some(Message::Window(WindowControl::Placed))
+            }),
             self.config
                 .color_subscription()
                 .map(|_| Message::DesktopPaletteChanged),
@@ -3952,7 +3960,7 @@ impl Settings {
                 self.font_catalog = Some(catalog);
                 self.font_page = 0;
             }
-            Message::Window(control) => return native_jobs::window_action(control),
+            Message::Window(control) => return self.window_action(control),
             Message::WidgetFont(target, family)
                 if self.canvas.is_some()
                     && self.page == Page::Overview
