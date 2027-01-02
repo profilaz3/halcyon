@@ -367,6 +367,7 @@ impl Cards {
          -> Element<'static, Message> {
             cosmic::widget::button::icon(cosmic::widget::icon::from_name(icon).size(16))
                 .extra_small()
+                .class(crate::tools::cards::quiet_button(p, 8.))
                 .tooltip(tip.clone())
                 .name(tip)
                 .on_press(message)

@@ -361,7 +361,7 @@ pub(crate) fn tiles_at<'a, M: Clone + 'static>(
         let next = if end == tiles.len() { 0 } else { end };
         let counter = row::with_children(vec![
             line(format!("{}/{}", page + 1, pages.len()), 12., p.muted),
-            icon::from_name("go-next-symbolic").size(14).icon().into(),
+            super::ink_icon("go-next-symbolic", 14, p.foreground),
         ])
         .align_y(Alignment::Center)
         .spacing(5);

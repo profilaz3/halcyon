@@ -280,7 +280,7 @@ fn tinted<'a, M: 'a>(
 
 /// Card controls borrow the active palette instead of the shell button
 /// theme. Preserve a visible outline for keyboard navigation.
-fn quiet_button(p: Palette, radius: f32) -> cosmic::theme::Button {
+pub(crate) fn quiet_button(p: Palette, radius: f32) -> cosmic::theme::Button {
     choice_button(p, radius, false)
 }
 
@@ -679,10 +679,7 @@ pub fn music_visualized<'a, M: Clone + 'static>(
             let source = row::with_children(vec![
                 line(player.name().to_string(), 11., p.muted),
                 if players > 1 {
-                    icon::from_name("media-playlist-repeat-symbolic")
-                        .size(12)
-                        .icon()
-                        .into()
+                    ink_icon("media-playlist-repeat-symbolic", 12, p.muted)
                 } else {
                     container(cosmic::iced::widget::space()).width(0.).into()
                 },
