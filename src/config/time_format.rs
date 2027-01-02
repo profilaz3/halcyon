@@ -61,9 +61,10 @@ pub fn saved_format_subscription() -> Subscription<()> {
     )
 }
 
-/// Where the person's own choice in COSMIC is. Subscriptions are made again
-/// after every message, so it is looked up once.
-fn cosmic_file() -> Option<&'static Path> {
+/// Where the person's own choice in COSMIC is, looked up once. The widgets ask
+/// at their start: their subscriptions are made again after every message and
+/// open no desktop store.
+pub(crate) fn cosmic_file() -> Option<&'static Path> {
     static FILE: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
     FILE.get_or_init(|| {
         let store = DesktopStore::from_env().ok()?;

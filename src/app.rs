@@ -637,6 +637,8 @@ impl cosmic::Application for Cards {
     fn init(mut core: Core, config: Config) -> (Self, Task<Message>) {
         // Styles name their fonts; learn which are installed before drawing.
         crate::desktop_theme::load_installed_fonts();
+        // Find COSMIC's clock setting now, before the first subscriptions.
+        crate::config::time_format::cosmic_file();
         core.window.show_headerbar = false;
         // Desktop surfaces draw their own shapes. Automatic compositor blur
         // covers the entire surface rectangle, including transparent clock
