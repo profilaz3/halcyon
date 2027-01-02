@@ -216,6 +216,38 @@ fn tab_goes_on_from_a_click_in_a_scrolled_list() {
     assert_eq!(focus, native.focus_stops(view())[0]);
 }
 
+/// A click can move the page, as when hiding the widgets adds a line on top.
+/// Tab goes on from the control that was clicked, not from its old place.
+#[test]
+fn tab_goes_on_from_the_clicked_control_after_the_page_moved() {
+    let view = |moved: bool| -> cosmic::Element<'static, Message> {
+        let row = |name: &'static str| {
+            cosmic::widget::button::custom(cosmic::iced::widget::space().height(20.))
+                .id(cosmic::widget::Id::new(name))
+                .padding(10)
+                .width(200.)
+                .on_press(Message::Notice(0))
+                .into()
+        };
+        let mut rows = vec![row("one"), row("two"), row("three"), row("four")];
+        if moved {
+            rows.insert(0, row("added"));
+        }
+        super::view::slider_completion::route_arrows(
+            cosmic::widget::column::with_children(rows).into(),
+            false,
+        )
+    };
+    let mut native = Native::new(Size::new(300., 260.));
+    for (backwards, wanted) in [(false, 3), (true, 1)] {
+        let two = native.focus_stops(view(false))[1];
+        click(&mut native, two.center(), || view(false));
+        step(&mut native, backwards, || view(true));
+        let focus = native.focused(view(true)).unwrap();
+        assert_eq!(focus, native.focus_stops(view(true))[wanted]);
+    }
+}
+
 #[test]
 fn sharing_restores_the_focused_input_without_exposing_the_editor() {
     if child("sharing_restores_the_focused_input_without_exposing_the_editor") {
