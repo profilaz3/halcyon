@@ -30,7 +30,6 @@ impl Cards {
         });
         let weather_status = weather.as_ref().and_then(|_| {
             weather_status(c, self.weather_at.as_deref(), self.weather_error, now)
-                .map(|status| status.replace('\n', " · "))
         });
         let mut brief = Brief {
             weather_status,

@@ -145,9 +145,6 @@ impl Settings {
                 self.home_edit.tab = super::home_edit::Tab::Looks;
                 self.point_at_look(Some(id));
             }
-            SearchOpen::WidgetGlass if hit.anchor() == EFFECT_POWER.anchor() => {
-                self.open_sections.insert("customize-widget-glass");
-            }
             SearchOpen::Transparency => {
                 self.material_target = crate::materials::Target::Widgets;
             }
@@ -620,11 +617,10 @@ pub(super) const WIDGET_GLASS: SearchHit = hit(
 pub(super) const EFFECT_POWER: SearchHit = hit(
     Page::WeatherEffects,
     crate::rain::BATTERY_LABEL,
-    "pause glass on battery laptop power saving weather effects",
+    "pause weather effects on battery laptop power saving rain snow fog",
     false,
 )
 .at("effect-pause-on-battery");
-pub(super) const GLASS_POWER: SearchHit = EFFECT_POWER.open(SearchOpen::WidgetGlass);
 pub(super) const WEATHER_EFFECTS: SearchHit = hit(
     Page::WeatherEffects,
     "Weather effects",

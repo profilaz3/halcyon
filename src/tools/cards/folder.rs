@@ -1,4 +1,4 @@
-use super::{card_title, file_name, frame, ink_icon, line, quiet_button};
+use super::{card_title, empty, file_name, frame, ink_icon, line, quiet_button};
 use crate::{
     config::Config,
     folder::{Listing, layout},
@@ -52,12 +52,20 @@ pub fn folder_in<'a, M: Clone + 'static>(
     let _style = crate::widget_style::scope(config);
     let palette = config.palette();
     let (cols, rows) = layout(size);
-    let path = shown.or(config.folder.path.as_deref());
-    let current = path.is_some_and(|p| p == listing.source)
-        && listing.show_hidden == config.folder.show_hidden;
-    let can_open = path.is_some() && !(current && listing.problem.is_some());
+    let inset = 2. * f32::from(super::PADDING);
+    let inside = [size[0] - inset, size[1] - inset];
+    let nothing = |sentence: &str, button, room| {
+        empty(crate::drawer::Widget::Folder, sentence, button, room, palette)
+    };
+    let choice = |choose| Some(("Choose folder", choose));
+    let Some(path) = shown.or(config.folder.path.as_deref()) else {
+        let sentence = "Choose a folder to see its recent files";
+        return frame(nothing(sentence, choice(choose), inside), config, size[1]);
+    };
+    let current =
+        path == listing.source && listing.show_hidden == config.folder.show_hidden;
     let title = path
-        .and_then(Path::file_name)
+        .file_name()
         .map_or_else(|| "Folder".into(), |n| n.to_string_lossy().into_owned());
     let mut head = Vec::new();
     if let Some(back) = back {
@@ -94,21 +102,19 @@ pub fn folder_in<'a, M: Clone + 'static>(
             None => line(format!("{hidden} more"), 12., palette.muted),
         });
     }
-    let (glyph, name, action) = if can_open {
-        ("folder-open-symbolic", "Open folder", path.and_then(&open))
-    } else {
-        ("folder-new-symbolic", "Choose folder", choose)
-    };
-    let control = button::custom(
-        container(ink_icon(glyph, 17, palette.accent))
-            .center_x(28.)
-            .center_y(28.),
-    )
-    .padding(0)
-    .name(name)
-    .class(quiet_button(palette, 9.))
-    .on_press_maybe(action);
-    head.push(crate::tip::widget_tip(control, name));
+    // A folder that can't be read offers another one below instead.
+    if !(current && listing.problem.is_some()) {
+        let control = button::custom(
+            container(ink_icon("folder-open-symbolic", 17, palette.accent))
+                .center_x(28.)
+                .center_y(28.),
+        )
+        .padding(0)
+        .name("Open folder")
+        .class(quiet_button(palette, 9.))
+        .on_press_maybe(open(path));
+        head.push(crate::tip::widget_tip(control, "Open folder"));
+    }
     let head = row::with_children(head)
         .spacing(6)
         .height(28.)
@@ -121,19 +127,17 @@ pub fn folder_in<'a, M: Clone + 'static>(
     } else {
         available.clamp(30., 47.)
     };
-    let message = if path.is_none() {
-        Some("Choose a folder to see its recent files.")
-    } else if !current {
-        Some("Reading folder…")
-    } else if let Some(e) = &listing.problem {
-        Some(e.as_str())
+    let message = if !current {
+        Some(("Reading folder…", None))
+    } else if let Some(problem) = &listing.problem {
+        Some((problem.as_str(), choice(choose)))
     } else if listing.count == 0 {
-        Some("This folder is empty.")
+        Some(("This folder is empty", None))
     } else {
         None
     };
-    if let Some(s) = message {
-        body.push(line(s, 13., palette.muted));
+    if let Some((sentence, button)) = message {
+        body.push(nothing(sentence, button, [inside[0], inside[1] - 32.]));
     } else {
         for chunk in listing
             .entries

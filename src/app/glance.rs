@@ -180,9 +180,7 @@ impl Cards {
         )
     }
     fn glance_weather_status_height(&self) -> f32 {
-        self.glance_weather_status()
-            .map(|status| status.lines().count() as f32 * 12.5 + 4.)
-            .unwrap_or(0.)
+        self.glance_weather_status().map_or(0., |_| 16.5)
     }
     fn glance_weather_block_height(&self) -> f32 {
         (if self.glance_compact() { 48. } else { 65. }) + self.glance_weather_status_height()

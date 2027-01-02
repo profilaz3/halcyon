@@ -187,59 +187,23 @@ impl Pane<'_> {
         };
         reveal(row(summary), row(controls))
     }
-    fn message(&self, w: Widget, note: &str, action: Option<(&str, Action)>) -> Card {
-        let p = self.p;
-        // Keep the explanation and its action together at every card size.
-        // Empty plots use an illustration, never made-up data points.
-        let mut parts = Vec::new();
-        if let Some(art) = graphs::welcome(w, p) {
-            parts.extend([art, card_title(w.title(), p)]);
-        } else {
-            let glyph = if w == Widget::Storage {
-                graphs::disk(p.accent)
-            } else {
-                ink_icon(w.icon(), 18, p.accent)
-            };
-            parts.push(
-                row::with_children(vec![glyph, card_title(w.title(), p)])
-                    .spacing(7)
-                    .align_y(Alignment::Center)
-                    .into(),
-            );
-        }
-        self.explanation(parts, note, action)
+    /// The whole card when it has nothing to show.
+    fn nothing(&self, w: Widget, sentence: &str, button: Option<(&str, Action)>) -> Card {
+        self.nothing_below(0., w, sentence, button)
     }
-
-    fn explanation(
+    /// The same under a heading and what else takes `used` of the height.
+    fn nothing_below(
         &self,
-        mut parts: Vec<Card>,
-        note: &str,
-        action: Option<(&str, Action)>,
+        used: f32,
+        w: Widget,
+        sentence: &str,
+        button: Option<(&str, Action)>,
     ) -> Card {
-        let p = self.p;
-        parts.push(
-            text::body(note.to_owned())
-                .size(13.)
-                .line_height(1.25)
-                .font(font())
-                .align_x(Alignment::Center)
-                .class(cosmic::theme::Text::Color(p.muted))
-                .into(),
-        );
-        if let Some((title, action)) = action {
-            let id = format!("{}-action", action.widget().key());
-            parts.push(identified(chip(None, title, Some(action), p, true), id));
-        }
-        let content = column::with_children(parts)
-            .spacing(if self.h >= 174. { 12 } else { 7 })
-            .align_x(Alignment::Center);
-        container(content)
-            .center_x(Length::Fill)
-            .center_y(Length::Fill)
-            .into()
+        let button = button.map(|(title, action)| (title, Some(action)));
+        empty(w, sentence, button, [self.w, self.h - used], self.p)
     }
-    fn setup(&self, w: Widget, note: &str, title: &str) -> Card {
-        self.message(w, note, Some((title, Action::Settings(w))))
+    fn setup(&self, w: Widget, sentence: &str, title: &str) -> Card {
+        self.nothing(w, sentence, Some((title, Action::Settings(w))))
     }
 
     /// The position is an offset into the items. A change of size keeps the
@@ -299,14 +263,14 @@ impl Pane<'_> {
         let Some(event) = &self.config.countdown.event else {
             return self.setup(
                 Widget::Countdown,
-                "Days until your next event.",
+                "Count the days to your next event",
                 "Choose a date",
             );
         };
         let Some(reading) = event.reading(Local::now(), self.config.clock.is_24h()) else {
             return self.setup(
                 Widget::Countdown,
-                "This time is unavailable in your time zone.",
+                "This time doesn’t exist in your time zone",
                 "Edit time",
             );
         };

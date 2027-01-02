@@ -233,18 +233,16 @@ fn messages_widget_is_off_until_chosen_and_says_what_to_do() {
             &cosmic::Theme::dark(),
             &format!("messages-card-{label}-private-dark"),
         );
-        // Every state that isn't messages says what to do, inside the card.
+        // Every state that isn't messages says so once, inside the card.
         for (name, state) in &states {
-            if let Some((title, hint)) = crate::tools::cards::messages_status(state) {
-                for line in [title.as_str(), hint].into_iter().filter(|l| !l.is_empty()) {
-                    let text = native.text_bounds(card(state), line);
-                    assert!(
-                        text.x >= 0.
-                            && text.x + text.width <= dims[0]
-                            && text.y + text.height <= dims[1],
-                        "{label} {name} {line:?} {text:?}"
-                    );
-                }
+            if let Some((title, _)) = crate::tools::cards::messages_status(state) {
+                let text = native.text_bounds(card(state), &title);
+                assert!(
+                    text.x >= 0.
+                        && text.x + text.width <= dims[0]
+                        && text.y + text.height <= dims[1],
+                    "{label} {name} {title:?} {text:?}"
+                );
             }
         }
         for (theme, shade) in [

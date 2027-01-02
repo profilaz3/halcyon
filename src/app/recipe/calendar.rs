@@ -25,14 +25,6 @@ pub(in crate::app) fn reading(
                 .format("%A, %B %-d")
                 .to_string(),
         ),
-        agenda_empty: if data.is_some() {
-            "No upcoming events"
-        } else if connected {
-            "Loading your agenda…"
-        } else {
-            "Your agenda"
-        }
-        .into(),
         ..Default::default()
     };
     output.status = if !connected {
@@ -87,6 +79,13 @@ pub(in crate::app) fn reading(
 }
 impl Cards {
     pub(in crate::app) fn recipe_calendar(&self, recipe: &Recipe) -> Element<'static, Message> {
+        let size = [
+            self.widget_size(Widget::Calendar)[0],
+            self.card_height(Widget::Calendar),
+        ];
+        if let Some((sentence, button)) = self.calendar_missing() {
+            return nothing(&self.config, Widget::Calendar, sentence, button, size);
+        }
         let now = Local::now();
         let reading = reading(
             &self.config,
@@ -103,10 +102,7 @@ impl Cards {
             now.naive_local(),
             reading,
             Context::Live,
-            [
-                self.widget_size(Widget::Calendar)[0],
-                self.card_height(Widget::Calendar),
-            ],
+            size,
         )
     }
 }
@@ -117,15 +113,19 @@ pub(in crate::app) fn sample(
     size: [f32; 2],
     now: chrono::DateTime<Local>,
 ) -> Element<'static, Message> {
-    let data =
-        (!missing).then(|| super::super::settings_preview::SettingsSamples::calendar_at(now));
+    if missing {
+        let (sentence, title) = CONNECT_CALENDAR;
+        let button = Some((title, None));
+        return nothing(config, Widget::Calendar, sentence, button, size);
+    }
+    let data = super::super::settings_preview::SettingsSamples::calendar_at(now);
     let reading = reading(
         config,
-        data.as_ref(),
+        Some(&data),
         &[now.date_naive()],
         now,
         false,
-        !missing,
+        true,
         false,
     );
     view(
@@ -157,7 +157,7 @@ pub(super) fn part(
             .into()
     };
     if reading.agenda.is_empty() {
-        return line(reading.agenda_empty.clone(), 14., p.muted);
+        return line("No upcoming events".into(), 14., p.muted);
     }
     let total = reading.agenda_total;
     let capacity = (height / 42.).floor().max(1.) as usize;

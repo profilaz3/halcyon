@@ -234,10 +234,15 @@ impl Preferences {
         self.enabled || self.weather || !self.finishes.local.is_empty()
     }
     /// Reduce motion, an unknown session, lock, sleep or (when asked) battery
-    /// stop every effect at once, whoever chose it.
+    /// stop a weather effect at once, whoever chose it. A lens draws one frame
+    /// and rests, so only sleep stops it: some graphics drivers lose pictures
+    /// while the computer sleeps.
     pub fn paused(&self, motion: bool, state: lifecycle::State) -> bool {
+        if self.effect == Effect::Lens {
+            return state.sleeping;
+        }
         !state.ready
-            || (!motion && self.effect != Effect::Lens)
+            || !motion
             || state.locked
             || state.sleeping
             || (self.pause_on_battery && state.on_battery)
@@ -304,5 +309,42 @@ mod preferences_tests {
         s.locked = false;
         s.sleeping = true;
         assert!(!p.active(true, s));
+    }
+    /// A lens draws one frame and rests. Only sleep takes it away, because
+    /// some graphics drivers lose pictures while the computer sleeps.
+    #[test]
+    fn a_resting_lens_stops_only_for_sleep() {
+        let p = Preferences {
+            enabled: true,
+            effect: Effect::Lens,
+            ..Default::default()
+        };
+        assert!(p.pause_on_battery);
+        let ready = lifecycle::State {
+            ready: true,
+            ..Default::default()
+        };
+        for state in [
+            lifecycle::State::default(),
+            ready,
+            lifecycle::State {
+                on_battery: true,
+                ..ready
+            },
+            lifecycle::State {
+                locked: true,
+                ..ready
+            },
+        ] {
+            assert!(p.active(true, state), "{state:?}");
+            assert!(p.active(false, state), "{state:?}");
+        }
+        assert!(!p.active(
+            true,
+            lifecycle::State {
+                sleeping: true,
+                ..ready
+            }
+        ));
     }
 }

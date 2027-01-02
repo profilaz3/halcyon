@@ -3,9 +3,11 @@
 //! configuration, like every other widget, and an optional action mapper:
 //! without one the card is drawn without controls that respond.
 mod devices;
+mod empty;
 mod folder;
 mod markets;
 mod reveal;
+pub(crate) use empty::{empty, height as empty_height};
 pub(crate) use reveal::reveal;
 pub(crate) mod personal;
 mod tiles;
@@ -388,8 +390,21 @@ pub(crate) fn chip<'a, M: Clone + 'a>(
     p: Palette,
     strong: bool,
 ) -> Element<'a, M> {
-    let filled = strong && message.is_some();
-    let color = if message.is_none() {
+    let title = title.into();
+    let face = chip_face(name, &title, p, strong, message.is_some());
+    press(face, message, title)
+}
+
+/// How a chip looks; dimmed when it isn't `live`.
+fn chip_face<'a, M: 'a>(
+    name: Option<&'static str>,
+    title: &str,
+    p: Palette,
+    strong: bool,
+    live: bool,
+) -> Element<'a, M> {
+    let filled = strong && live;
+    let color = if !live {
         Color { a: 0.45, ..p.muted }
     } else if filled {
         Color {
@@ -403,28 +418,23 @@ pub(crate) fn chip<'a, M: Clone + 'a>(
     if let Some(name) = name {
         parts.push(icon::from_name(name).size(14).icon().into());
     }
-    let title = title.into();
-    parts.push(label(title.clone(), crate::widget_style::SECONDARY, color));
-    press(
-        tinted(
-            row::with_children(parts)
-                .spacing(6)
-                .align_y(Alignment::Center)
-                .into(),
-            if filled {
-                p.accent
-            } else {
-                Color {
-                    a: if strong { 0.16 } else { 0.07 },
-                    ..p.accent
-                }
-            },
-            color,
-            [5, 11],
-            14.,
-        ),
-        message,
-        title,
+    parts.push(label(title, crate::widget_style::SECONDARY, color));
+    tinted(
+        row::with_children(parts)
+            .spacing(6)
+            .align_y(Alignment::Center)
+            .into(),
+        if filled {
+            p.accent
+        } else {
+            Color {
+                a: if strong { 0.16 } else { 0.07 },
+                ..p.accent
+            }
+        },
+        color,
+        [5, 11],
+        14.,
     )
 }
 
@@ -457,49 +467,17 @@ fn track<'a, M: 'a>(progress: f32, color: Color, p: Palette) -> Element<'a, M> {
     row::with_children(cells).height(Length::Fixed(4.)).into()
 }
 
-/// The player's artwork row with nothing in it: a placeholder square and a
-/// muted title and reason. The card keeps its size, so nothing moves when a
-/// player appears.
-fn idle_player<'a, M: Clone + 'a>(
-    title: &'static str,
-    detail: &'static str,
-    config: &Config,
+/// The Music card without a player to control.
+fn no_player<'a, M: Clone + 'a>(
+    feed: Option<&music::Feed>,
+    room: [f32; 2],
     p: Palette,
 ) -> Element<'a, M> {
-    let mut top: Vec<Element<'a, M>> = Vec::new();
-    if config.music.show_artwork {
-        top.push(
-            container(tinted(
-                icon::from_name("audio-x-generic-symbolic")
-                    .size(20)
-                    .icon()
-                    .into(),
-                Color {
-                    a: 0.12,
-                    ..p.accent
-                },
-                p.muted,
-                [12, 12],
-                9.,
-            ))
-            .width(44.)
-            .height(44.)
-            .into(),
-        );
-    }
-    top.push(
-        column::with_children(vec![line(title, 15., p.muted), line(detail, 11., p.muted)])
-            .spacing(3)
-            .width(Length::Fill)
-            .into(),
-    );
-    // No controls or track until there is something to control: the row
-    // sits in the middle of the card, which keeps its size.
-    row::with_children(top)
-        .spacing(10)
-        .height(44.)
-        .align_y(Alignment::Center)
-        .into()
+    let sentence = match feed {
+        Some(music::Feed::Unavailable(_)) => "Halcyon can’t reach your music players",
+        _ => "Nothing playing",
+    };
+    empty(Widget::Music, sentence, None, room, p)
 }
 
 /// Everything the Music card shows.
@@ -605,19 +583,9 @@ pub fn music_visualized<'a, M: Clone + 'static>(
         && (cover.is_some() || view.player.is_some_and(|p| p.art_url.is_some()));
     let content: Element<'a, M> = match (view.feed, view.player, last) {
         (_, _, Some(last)) => last_played(last, live, view.art, config, on, p),
-        (None, _, _) => idle_player("Nothing playing", "Start a music app", config, p),
-        (Some(music::Feed::Unavailable(_)), _, _) => idle_player(
-            "Media controls unavailable",
-            "The desktop session bus isn’t reachable.",
-            config,
-            p,
-        ),
-        (Some(music::Feed::Players(_)), None, _) => idle_player(
-            "Nothing playing",
-            "Play something in any music app or browser tab.",
-            config,
-            p,
-        ),
+        (None | Some(music::Feed::Unavailable(_)), _, _) | (_, None, _) => {
+            no_player(view.feed, [width - inset, height - inset], p)
+        }
         (Some(music::Feed::Players(_)), Some(player), None) => {
             let playing = player.status == music::Playback::Playing;
             let transport = |command, allowed| {
@@ -1273,36 +1241,47 @@ pub(crate) fn designed_notes<'a, M: Clone + 'a>(
     .height(28.)
     .align_y(Alignment::Center);
     let header = reveal(resting.into(), header.into());
+    // Room the design's other parts take from the note.
+    let extra: f32 = design.map_or(0., |r| {
+        r.parts
+            .iter()
+            .map(|part| match part {
+                Part::Caption => 26.,
+                Part::Divider => 9.,
+                Part::Space => 16.,
+                _ => 0.,
+            })
+            .sum()
+    });
+    // Nothing to read: the empty state is the whole card, or the note's
+    // part of a design.
+    let nothing = |button| {
+        let sentence = view.note.err().unwrap_or("No notes yet");
+        let header = design.map_or(0., |_| 36. + extra);
+        let notice = if view.problem.is_some() || view.discarded {
+            33.
+        } else {
+            0.
+        };
+        let room = [
+            width - 2. * f32::from(PADDING),
+            height - 2. * f32::from(PADDING) - header - notice,
+        ];
+        empty(Widget::Notes, sentence, button, room, p)
+    };
+    let bare =
+        design.is_none() && view.note.map_or(true, |note| note.text.trim().is_empty());
     let mut body: Vec<Element<'a, M>> = Vec::new();
     let mut body_gap = 6.;
     let mut footer = None;
     let mut overflow = false;
     match view.note {
-        Err(reason) => body.push(label(reason.to_string(), 12., warning())),
+        Err(_) => body.push(nothing(None)),
         Ok(note) if note.text.trim().is_empty() => {
-            body.push(label("Nothing here yet.", 13., p.muted));
-            body.push(chip(
-                Some("edit-symbolic"),
-                "Write a note",
-                act(Action::NoteEdit),
-                p,
-                true,
-            ));
+            body.push(nothing(Some(("Write a note", act(Action::NoteEdit)))));
         }
         Ok(note) => {
             let lines = notes::lines(&note.text);
-            // Room the design's other parts take from the note.
-            let extra: f32 = design.map_or(0., |r| {
-                r.parts
-                    .iter()
-                    .map(|part| match part {
-                        Part::Caption => 26.,
-                        Part::Divider => 9.,
-                        Part::Space => 16.,
-                        _ => 0.,
-                    })
-                    .sum()
-            });
             let mut space = (height - 104. - extra).max(20.);
             let rows = lines
                 .iter()
@@ -1440,6 +1419,7 @@ pub(crate) fn designed_notes<'a, M: Clone + 'a>(
             .into(),
     );
     let parts = match design {
+        None if bare => vec![note.take()],
         None => vec![header.take(), note.take()],
         Some(r) => r
             .parts

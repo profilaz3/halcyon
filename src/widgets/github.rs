@@ -124,11 +124,11 @@ pub struct Snapshot {
     pub warning: Option<&'static str>,
 }
 
-const INVALID: &str = "GitHub returned an unexpected response.";
-const UNREACHABLE: &str = "Can't reach GitHub. Check your connection.";
-const UNAVAILABLE: &str = "Check the repository name or use GitHub CLI for private access.";
-const AUTH: &str = "Check GitHub CLI sign-in and repository access.";
-const LIMITED: &str = "GitHub rate limit reached. Retrying automatically.";
+const INVALID: &str = "GitHub sent an unexpected answer";
+const UNREACHABLE: &str = "GitHub can’t be reached right now";
+const UNAVAILABLE: &str = "Check the repository’s name, or sign in to GitHub CLI if it’s private";
+const AUTH: &str = "Check your GitHub CLI sign-in and access to this repository";
+const LIMITED: &str = "GitHub’s limit is reached, trying again later";
 const LIMIT: usize = 2 * 1024 * 1024;
 
 /// A successful pull request list can share a rate limit with a failed
@@ -283,7 +283,7 @@ async fn request(
     let mut bytes = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(|_| UNREACHABLE)? {
         if bytes.len() + chunk.len() > LIMIT {
-            return Err("GitHub response too large.");
+            return Err("GitHub sent too much data");
         }
         bytes.extend_from_slice(&chunk);
     }

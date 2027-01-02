@@ -357,48 +357,25 @@ impl Presentation {
             .class(cosmic::theme::Text::Color(color))
             .into()
     }
-    /// An unconfigured card can be anywhere from a short row to a full
-    /// forecast. Keep the single setup action central and easy to hit.
-    fn location_prompt(&self, context: Context, size: [f32; 2]) -> Element<'static, Message> {
-        let p = self.palette;
-        let compact = size[1] < 126. || size[0] < 220.;
-        let roomy = !compact && size[1] >= 185.;
-        let ink = crate::desktop_theme::ink(p.background, p.accent);
-        let prompt =
-            container(self.label("Choose your city →", if compact { 12. } else { 14. }, ink))
-                .padding(if compact { [5, 10] } else { [8, 16] })
-                .class(cosmic::theme::Container::custom(move |_| {
-                    cosmic::iced::widget::container::Style {
-                        background: Some(p.accent.into()),
-                        border: Border {
-                            radius: 20.into(),
-                            ..Default::default()
-                        },
-                        ..Default::default()
-                    }
-                }));
-        let control: Element<'static, Message> = if context == Context::Live {
-            mouse_area(prompt)
-                .on_press(Message::WeatherSettings)
-                .interaction(cosmic::iced::mouse::Interaction::Pointer)
-                .into()
-        } else {
-            prompt.into()
+    /// The card before its first reading, on the surface it will have then.
+    fn nothing(&self, context: Context, size: [f32; 2]) -> Element<'static, Message> {
+        let (sentence, button) = match self.content {
+            Content::ChooseLocation => ("See the weather where you are", Some("Choose a city")),
+            Content::Loading => ("Checking the skies…", None),
+            _ => ("The weather isn’t available right now", None),
         };
-        let mut rows = column::with_capacity(3)
-            .align_x(Alignment::Center)
-            .spacing(if compact { 5. } else { 10. });
-        if roomy {
-            rows = rows.push(self.label(data::weather_icon(3, true), 34., p.accent));
+        let button = button.map(|title| {
+            let live = context == Context::Live;
+            (title, live.then_some(Message::WeatherSettings))
+        });
+        if let Some(config) = &self.recipe_config {
+            return super::recipe::nothing(config, Widget::Weather, sentence, button, size);
         }
-        rows = rows
-            .push(self.label(self.title.clone(), crate::widget_style::TITLE, p.foreground))
-            .push(container(control).id("weather-location-action"));
+        let p = self.palette;
+        let size = crate::widget_presentation::viewport(size, self.metrics().natural);
+        let room = size.map(|side| side - 2. * f32::from(crate::widget_style::PADDING));
         card_frame_width(
-            container(rows)
-                .center_x(Length::Fill)
-                .center_y(Length::Fill)
-                .into(),
+            crate::tools::cards::empty(Widget::Weather, sentence, button, room, p),
             p,
             self.appearance,
             Length::Fixed(size[1]),
@@ -408,47 +385,38 @@ impl Presentation {
 
     pub fn view(&self, context: Context, size: [f32; 2]) -> Element<'static, Message> {
         let _scope = self.style.enter();
+        let Content::Reading {
+            icon,
+            code,
+            day,
+            temperature,
+            description,
+            summary,
+            details,
+            forecast,
+            status,
+        } = &self.content
+        else {
+            return self.nothing(context, size);
+        };
         if let Some(config) = &self.recipe_config {
-            let mut reading = super::recipe::Reading {
+            let reading = super::recipe::Reading {
                 city: self.title.clone(),
+                temperature: format!("{icon} {temperature}"),
+                conditions: (*description).into(),
+                forecast: if forecast.is_empty() {
+                    "Forecast unavailable".into()
+                } else {
+                    forecast
+                        .iter()
+                        .take(2)
+                        .map(|d| format!("{} {} / {}", d.title, d.high, d.low))
+                        .collect::<Vec<_>>()
+                        .join(" · ")
+                },
+                status: status.clone(),
                 ..Default::default()
             };
-            match &self.content {
-                Content::Reading {
-                    icon,
-                    temperature,
-                    description,
-                    forecast,
-                    status,
-                    ..
-                } => {
-                    reading.temperature = format!("{icon} {temperature}");
-                    reading.conditions = (*description).into();
-                    reading.forecast = if forecast.is_empty() {
-                        "Forecast unavailable".into()
-                    } else {
-                        forecast
-                            .iter()
-                            .take(2)
-                            .map(|d| format!("{} {} / {}", d.title, d.high, d.low))
-                            .collect::<Vec<_>>()
-                            .join(" · ")
-                    };
-                    reading.status = status.clone();
-                }
-                Content::ChooseLocation => {
-                    reading.temperature = "—".into();
-                    reading.status = Some("Choose a city".into());
-                }
-                Content::Loading => {
-                    reading.temperature = "—".into();
-                    reading.status = Some("Checking the skies…".into());
-                }
-                Content::Unavailable => {
-                    reading.temperature = "—".into();
-                    reading.status = Some("Weather unavailable".into());
-                }
-            }
             return super::recipe::view(
                 config,
                 config.recipes.weather.as_ref().unwrap(),
@@ -460,16 +428,7 @@ impl Presentation {
         }
         let p = self.palette;
         let size = crate::widget_presentation::viewport(size, self.metrics().natural);
-        if let (
-            Some(outlook),
-            Content::Reading {
-                temperature,
-                description,
-                status,
-                ..
-            },
-        ) = (&self.outlook, &self.content)
-        {
+        if let Some(outlook) = &self.outlook {
             return outlook.view(self, size, temperature, description, status.as_deref());
         }
         let title = super::widget_details::summary_line(
@@ -477,190 +436,154 @@ impl Presentation {
             crate::widget_style::TITLE,
             p.foreground,
         );
-        let (wide, mut warning) = match &self.content {
-            Content::Reading {
-                forecast, status, ..
-            } => (
-                size[0] >= 510. && !forecast.is_empty(),
-                status.as_ref().map(|status| {
-                    container(self.label(status.clone(), 11., p.muted))
-                        .id(cosmic::widget::Id::new("weather-status"))
-                        .into()
-                }),
-            ),
-            _ => (false, None),
-        };
+        let wide = size[0] >= 510. && !forecast.is_empty();
+        let mut warning = status.as_ref().map(|status| {
+            container(self.label(status.clone(), 11., p.muted))
+                .id(cosmic::widget::Id::new("weather-status"))
+                .into()
+        });
         let mut rows = vec![if !wide && let Some(status) = warning.take() {
             spread(title, status)
         } else {
             title
         }];
-        match &self.content {
-            Content::Reading {
-                icon,
-                code,
-                day,
-                temperature,
-                description,
-                summary,
-                details,
-                forecast,
-                ..
-            } => {
-                let padded_height = size[1] - 2. * f32::from(crate::widget_style::PADDING);
-                // A fourth day is already in the provider response. Reveal it only
-                // when there is room for another full forecast row.
-                let count = if (wide && size[1] >= 224.) || size[1] >= 320. {
-                    4
-                } else {
-                    3
-                };
-                let forecast = &forecast[..forecast.len().min(count)];
-                let conditions = column::with_children(vec![
-                    self.label(*description, 14., p.foreground),
-                    self.label(summary.clone(), crate::widget_style::SECONDARY, p.muted),
-                    container(self.label(details.clone(), crate::widget_style::SECONDARY, p.muted))
-                        .id(cosmic::widget::Id::new("weather-details"))
-                        .into(),
-                ])
-                .spacing(2);
-                let temp_size = if wide { 52. } else { 44. };
-                // Leave space for a minus sign and the longest description.
-                // A narrow slot is better spent on a readable temperature.
-                let available = size[0] - 2. * f32::from(crate::widget_style::PADDING);
-                let budget = if wide {
-                    (available - 18.) * 0.4
-                } else {
-                    let needed =
-                        super::clock::measure(summary, crate::widget_style::SECONDARY, self.font)
-                            .max(super::clock::measure(description, 14., self.font));
-                    available - needed - 12.
-                };
-                let width = budget - super::clock::measure(temperature, temp_size, self.font) - 8.;
-                let image = symbol::view(*code, *day, p, width, if wide { 64. } else { 54. })
-                    .unwrap_or_else(|| {
-                        self.label(
-                            *icon,
-                            width.clamp(12., if wide { 40. } else { 32. }),
-                            p.accent,
-                        )
-                    });
-                let reading = row::with_children(vec![
-                    image,
-                    self.label(temperature.clone(), temp_size, p.foreground),
-                ])
-                .spacing(8)
-                .align_y(Alignment::Center);
+        let padded_height = size[1] - 2. * f32::from(crate::widget_style::PADDING);
+        // A fourth day is already in the provider response. Reveal it only
+        // when there is room for another full forecast row.
+        let count = if (wide && size[1] >= 224.) || size[1] >= 320. {
+            4
+        } else {
+            3
+        };
+        let forecast = &forecast[..forecast.len().min(count)];
+        let conditions = column::with_children(vec![
+            self.label(*description, 14., p.foreground),
+            self.label(summary.clone(), crate::widget_style::SECONDARY, p.muted),
+            container(self.label(details.clone(), crate::widget_style::SECONDARY, p.muted))
+                .id(cosmic::widget::Id::new("weather-details"))
+                .into(),
+        ])
+        .spacing(2);
+        let temp_size = if wide { 52. } else { 44. };
+        // Leave space for a minus sign and the longest description.
+        // A narrow slot is better spent on a readable temperature.
+        let available = size[0] - 2. * f32::from(crate::widget_style::PADDING);
+        let budget = if wide {
+            (available - 18.) * 0.4
+        } else {
+            let needed = super::clock::measure(summary, crate::widget_style::SECONDARY, self.font)
+                .max(super::clock::measure(description, 14., self.font));
+            available - needed - 12.
+        };
+        let width = budget - super::clock::measure(temperature, temp_size, self.font) - 8.;
+        let image = symbol::view(*code, *day, p, width, if wide { 64. } else { 54. })
+            .unwrap_or_else(|| {
+                self.label(
+                    *icon,
+                    width.clamp(12., if wide { 40. } else { 32. }),
+                    p.accent,
+                )
+            });
+        let reading = row::with_children(vec![
+            image,
+            self.label(temperature.clone(), temp_size, p.foreground),
+        ])
+        .spacing(8)
+        .align_y(Alignment::Center);
 
-                if wide {
-                    rows.push(reading.into());
-                    rows.push(conditions.into());
-                    let current = column::with_children(rows)
-                        .spacing(3)
-                        .width(Length::FillPortion(2));
-                    let forecast = container(self.forecast_list(forecast, padded_height, warning))
-                        .width(Length::FillPortion(3));
-                    let body =
-                        row::with_children(vec![current.into(), forecast.into()]).spacing(18);
-                    return card_frame_width(
-                        container(body)
-                            .height(Length::Fill)
-                            .align_y(Alignment::Center)
-                            .into(),
-                        p,
-                        self.appearance,
-                        Length::Fixed(size[1]),
-                        Length::Fixed(size[0]),
-                    );
-                }
-
-                rows.push(
-                    row::with_children(vec![
-                        reading.into(),
-                        container(conditions).width(Length::Fill).into(),
-                    ])
-                    .spacing(10)
+        if wide {
+            rows.push(reading.into());
+            rows.push(conditions.into());
+            let current = column::with_children(rows)
+                .spacing(3)
+                .width(Length::FillPortion(2));
+            let forecast = container(self.forecast_list(forecast, padded_height, warning))
+                .width(Length::FillPortion(3));
+            let body = row::with_children(vec![current.into(), forecast.into()]).spacing(18);
+            return card_frame_width(
+                container(body)
+                    .height(Length::Fill)
                     .align_y(Alignment::Center)
                     .into(),
-                );
-                if forecast.is_empty() {
-                    rows.push(self.label(
-                        "Forecast unavailable",
-                        crate::widget_style::SECONDARY,
-                        p.muted,
-                    ));
-                } else if size[1] >= 260. {
-                    rows.push(self.forecast_list(forecast, padded_height - 99., None));
-                    let body = column::with_children(rows).spacing(12).width(Length::Fill);
-                    return card_frame_width(
-                        container(body)
-                            .height(Length::Fill)
-                            .align_y(Alignment::Center)
-                            .into(),
-                        p,
-                        self.appearance,
-                        Length::Fixed(size[1]),
-                        Length::Fixed(size[0]),
-                    );
-                } else {
-                    let roomy = size[1] >= 205.;
-                    if roomy {
-                        rows.push(self.label("Forecast", crate::widget_style::TITLE, p.foreground));
-                    }
-                    let days = forecast
-                        .iter()
-                        .map(|day| {
-                            let mut lines = vec![
-                                row::with_children(vec![
-                                    self.forecast_icon(day, 18.),
-                                    self.label(
-                                        day.title.clone(),
-                                        crate::widget_style::SECONDARY,
-                                        p.muted,
-                                    ),
-                                ])
-                                .spacing(6)
-                                .align_y(Alignment::Center)
-                                .into(),
-                                self.label(
-                                    format!("{} / {}", day.high, day.low),
-                                    13.,
-                                    p.foreground,
-                                ),
-                            ];
-                            if size[1] >= 226.
-                                && let Some(condition) = day.condition
-                            {
-                                lines.push(self.label(condition, 12., p.muted));
-                            }
-                            if let Some(rain) = &day.rain {
-                                lines.push(self.label(rain.clone(), 11., p.muted));
-                            }
-                            column::with_children(lines)
-                                .spacing(2)
-                                .width(Length::Fill)
-                                .into()
-                        })
-                        .collect::<Vec<_>>();
-                    rows.push(row::with_children(days).spacing(12).into());
-                    if roomy {
-                        return card_frame_width(
-                            container(column::with_children(rows).spacing(7))
-                                .height(Length::Fill)
-                                .align_y(Alignment::Center)
-                                .into(),
-                            p,
-                            self.appearance,
-                            Length::Fixed(size[1]),
-                            Length::Fixed(size[0]),
-                        );
-                    }
-                }
+                p,
+                self.appearance,
+                Length::Fixed(size[1]),
+                Length::Fixed(size[0]),
+            );
+        }
+
+        rows.push(
+            row::with_children(vec![
+                reading.into(),
+                container(conditions).width(Length::Fill).into(),
+            ])
+            .spacing(10)
+            .align_y(Alignment::Center)
+            .into(),
+        );
+        if forecast.is_empty() {
+            rows.push(self.label(
+                "Forecast unavailable",
+                crate::widget_style::SECONDARY,
+                p.muted,
+            ));
+        } else if size[1] >= 260. {
+            rows.push(self.forecast_list(forecast, padded_height - 99., None));
+            let body = column::with_children(rows).spacing(12).width(Length::Fill);
+            return card_frame_width(
+                container(body)
+                    .height(Length::Fill)
+                    .align_y(Alignment::Center)
+                    .into(),
+                p,
+                self.appearance,
+                Length::Fixed(size[1]),
+                Length::Fixed(size[0]),
+            );
+        } else {
+            let roomy = size[1] >= 205.;
+            if roomy {
+                rows.push(self.label("Forecast", crate::widget_style::TITLE, p.foreground));
             }
-            Content::ChooseLocation => return self.location_prompt(context, size),
-            Content::Loading => rows.push(self.label("Checking the skies…", 14., p.muted)),
-            Content::Unavailable => {
-                rows.push(self.label("Weather unavailable — retrying soon", 14., p.muted))
+            let days = forecast
+                .iter()
+                .map(|day| {
+                    let mut lines = vec![
+                        row::with_children(vec![
+                            self.forecast_icon(day, 18.),
+                            self.label(day.title.clone(), crate::widget_style::SECONDARY, p.muted),
+                        ])
+                        .spacing(6)
+                        .align_y(Alignment::Center)
+                        .into(),
+                        self.label(format!("{} / {}", day.high, day.low), 13., p.foreground),
+                    ];
+                    if size[1] >= 226.
+                        && let Some(condition) = day.condition
+                    {
+                        lines.push(self.label(condition, 12., p.muted));
+                    }
+                    if let Some(rain) = &day.rain {
+                        lines.push(self.label(rain.clone(), 11., p.muted));
+                    }
+                    column::with_children(lines)
+                        .spacing(2)
+                        .width(Length::Fill)
+                        .into()
+                })
+                .collect::<Vec<_>>();
+            rows.push(row::with_children(days).spacing(12).into());
+            if roomy {
+                return card_frame_width(
+                    container(column::with_children(rows).spacing(7))
+                        .height(Length::Fill)
+                        .align_y(Alignment::Center)
+                        .into(),
+                    p,
+                    self.appearance,
+                    Length::Fixed(size[1]),
+                    Length::Fixed(size[0]),
+                );
             }
         }
         card_sized(
