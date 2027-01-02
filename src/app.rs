@@ -3761,10 +3761,14 @@ impl Cards {
             self.calendar_home,
         );
         let explicit = self.explicit_size(Widget::Calendar).is_some();
-        let limit = self.card_height(Widget::Calendar);
+        let room = self.card_height(Widget::Calendar);
+        let natural = self.calendar_natural_height();
+        // The column offers its whole height. The card takes what it needs,
+        // as Arrange shows it and the desktop takes clicks for it.
+        let limit = if explicit { room } else { room.min(natural) };
         let available = (limit - self.calendar_chrome_height()).max(1.);
         let missing = self.calendar_missing();
-        let summarized = missing.is_some() || self.calendar_natural_height() > limit;
+        let summarized = missing.is_some() || natural > room;
         let mut agenda = Vec::new();
         if days.is_empty() {
             agenda.push(label("Choose a date above", 14., p.muted));

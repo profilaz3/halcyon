@@ -326,6 +326,45 @@ fn a_card_in_use_keeps_its_heading_above_the_empty_state() {
     }
 }
 
+/// In the default column the card is as tall as Arrange shows it. Its button
+/// sits where the desktop takes clicks for it.
+#[test]
+fn an_empty_calendar_stays_at_its_own_height_in_the_column() {
+    for (prepare, words) in [
+        (
+            (|_| ()) as fn(&mut Cards),
+            &["Your events show up here", "Connect your calendar"][..],
+        ),
+        (connected, &["Loading your events…"][..]),
+    ] {
+        let mut cards = cards();
+        prepare(&mut cards);
+        let (margin, both) = cards.shadow_px();
+        let [width, height] = cards.widget_size(Widget::Calendar);
+        let top = cards.default_position(Widget::Calendar)[1] - 48. + margin as f32;
+        let surface = Size::new(
+            width + both as f32,
+            cards.screen_size[1] - 96. + both as f32,
+        );
+        assert!(top + height + 100. < surface.height, "room to spare");
+        let [x, y, w, h] = cards.card_input_rects(Widget::Calendar)[0].map(|side| side as f32);
+        let clicks = Rectangle::new([x, y].into(), [w, h].into());
+        let placed = Native::new(surface).placed_text(cards.calendar_widget());
+        for word in words {
+            let (_, at) = placed
+                .iter()
+                .find(|(text, _)| text == word)
+                .unwrap_or_else(|| panic!("{word}: {placed:?}"));
+            assert!(
+                at.y >= top && at.y + at.height <= top + height,
+                "{word} {at:?} is outside {top}..{}",
+                top + height
+            );
+            assert!(clicks.contains(at.center()), "{word} {at:?} {clicks:?}");
+        }
+    }
+}
+
 #[test]
 fn a_calendar_without_an_account_says_each_thing_once() {
     for (today, tomorrow, week) in [
