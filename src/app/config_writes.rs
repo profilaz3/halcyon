@@ -21,7 +21,9 @@ fn writer() -> &'static std::sync::Mutex<mpsc::Sender<Job>> {
             .name("halcyon-config-writer".into())
             .spawn(move || {
                 for job in jobs {
-                    job();
+                    // A job that panics answers nothing. The ones behind it
+                    // still run.
+                    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job));
                 }
             })
             .expect("spawn the configuration writer");
@@ -37,6 +39,23 @@ pub(super) fn in_order(job: impl FnOnce() + Send + 'static) {
         .and_then(|sender| sender.send(Box::new(job)).map_err(|_| ()));
     if sent.is_err() {
         eprintln!("The settings writer stopped");
+    }
+}
+
+/// Queues `work` behind every earlier write and returns its answer to wait
+/// for. Its place is taken now, not when the answer is first waited for, so
+/// what was asked first runs first.
+pub(super) fn queued<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+) -> impl Future<Output = Result<T, String>> + Send + 'static {
+    let (reply, answer) = tokio::sync::oneshot::channel();
+    in_order(move || {
+        let _ = reply.send(work());
+    });
+    async move {
+        answer
+            .await
+            .map_err(|_| "The settings writer stopped".to_string())
     }
 }
 
@@ -108,8 +127,7 @@ impl Cards {
         #[cfg(test)]
         QUEUED.with(|queued| queued.set(queued.get() + 1));
         let nonblocking = crate::config::settings_lock_operation() & libc::LOCK_NB != 0;
-        let (reply, answer) = tokio::sync::oneshot::channel();
-        let job: Job = Box::new(move || {
+        let written = queued(move || {
             let run = || crate::desktop::actions::in_action(label, write);
             let result = if nonblocking {
                 crate::config::with_nonblocking_locks(run)
@@ -121,24 +139,10 @@ impl Cards {
                     .as_deref()
                     .and_then(crate::config::damaged_file)
                     .is_some();
-            let _ = reply.send((result, damaged));
+            (result, damaged)
         });
-        // Queued now, not when the task first runs, so order is kept.
-        let queued = writer()
-            .lock()
-            .map_err(|_| "The settings writer stopped".to_string())
-            .and_then(|sender| {
-                sender
-                    .send(job)
-                    .map_err(|_| "The settings writer stopped".to_string())
-            });
         cosmic::task::future(async move {
-            let (result, damaged) = match queued {
-                Ok(()) => answer
-                    .await
-                    .unwrap_or_else(|_| (Err("The settings writer stopped".into()), false)),
-                Err(error) => (Err(error), false),
-            };
+            let (result, damaged) = written.await.unwrap_or_else(|error| (Err(error), false));
             Message::ConfigSaved(Box::new(Saved {
                 sequence,
                 result: result.map(Box::new),

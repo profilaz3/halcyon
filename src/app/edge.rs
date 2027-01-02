@@ -900,31 +900,28 @@ impl Cards {
             Message::ToolDone(crate::activity_island::popups::set_dnd(on).await)
         })
     }
-    /// The Look through the profile engine, off the UI thread, with Undo.
+    /// The Look through the profile engine, off the UI thread, with Undo. It
+    /// waits for the changes asked before it, so the last one asked stays.
     pub(super) fn apply_look(
         &mut self,
         look: crate::automation::ProfileRef,
         name: String,
     ) -> Task<Message> {
         let retry = Message::ApplyLook(look.clone(), name.clone());
+        let switched = super::config_writes::queued(move || {
+            use crate::automation::run::{Invocation, Ran, run_chosen};
+            let store = crate::desktop::DesktopStore::from_env()
+                .map_err(|e| LookFailure::failed(e.to_string()))?;
+            let installed = crate::desktop::profiles::Installed::discover(&store);
+            let held = crate::automation::read_hold(&store);
+            match run_chosen(&store, &installed, &look, &name, &held, Invocation::EdgeMenu) {
+                Ran::Applied { .. } | Ran::AlreadySet | Ran::KeptManual(_) => Ok(()),
+                Ran::Waiting(parts) => Err(LookFailure::waiting(&parts)),
+                Ran::Failed(reason) => Err(LookFailure::failed(reason)),
+            }
+        });
         cosmic::task::future(async move {
-            let result = tokio::task::spawn_blocking(move || {
-                let store = crate::desktop::DesktopStore::from_env()
-                    .map_err(|e| LookFailure::failed(e.to_string()))?;
-                let installed = crate::desktop::profiles::Installed::discover(&store);
-                let held = crate::automation::read_hold(&store);
-                match crate::automation::run::run_chosen(&store, &installed, &look, &name, &held, crate::automation::run::Invocation::EdgeMenu) {
-                    crate::automation::run::Ran::Applied { .. }
-                    | crate::automation::run::Ran::AlreadySet => Ok(()),
-                    crate::automation::run::Ran::Waiting(parts) => {
-                        Err(LookFailure::waiting(&parts))
-                    }
-                    crate::automation::run::Ran::Failed(reason) => Err(LookFailure::failed(reason)),
-                    crate::automation::run::Ran::KeptManual(_) => Ok(()),
-                }
-            })
-            .await
-            .unwrap_or_else(|_| {
+            let result = switched.await.unwrap_or_else(|_| {
                 Err(LookFailure::failed(
                     "The switch stopped unexpectedly.".into(),
                 ))
