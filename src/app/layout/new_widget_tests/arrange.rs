@@ -113,26 +113,33 @@ fn a_card_comes_back_once_there_is_room() {
 }
 
 #[test]
-fn a_move_on_a_full_desktop_leaves_the_other_tools_alone() {
-    if isolated("arrange::a_move_on_a_full_desktop_leaves_the_other_tools_alone") {
+fn a_resize_on_a_full_desktop_leaves_the_other_tools_alone() {
+    if isolated("arrange::a_resize_on_a_full_desktop_leaves_the_other_tools_alone") {
         return;
     }
+    // A resize saves the places of the cards around it as well. A card
+    // without room has none to save, and must not push others off later.
     let mut cards = crowded(SMALL);
     let others = |cards: &Cards| -> Vec<_> {
         tools(&seen(cards)).into_iter().filter(|(widget, _)| *widget != Widget::Focus).collect()
     };
     let before = others(&cards);
     assert!(!before.is_empty());
-    let focus = cards.placed_position(Widget::Focus);
+    let width = cards.widget_size(Widget::Focus)[0];
     let _ = cards.arrange();
+    let without = waiting(&cards);
+    assert!(!without.is_empty());
     let _ = cards.update(Message::LayoutSelect(Widget::Focus));
-    let up = keyboard::Key::Named(keyboard::key::Named::ArrowUp);
-    let _ = cards.update(Message::LayoutKey(up, false));
+    let _ = cards.update(Message::LayoutResize([1, 0]));
     let _ = cards.finish_arrange(true);
-    assert!(cards.placed_position(Widget::Focus)[1] < focus[1], "Focus did not move");
+    assert!(cards.widget_size(Widget::Focus)[0] > width, "Focus did not grow");
     let after = others(&cards);
     assert_eq!(widgets(&after), widgets(&before));
     unmoved(&before, &after);
+    let saved = Config::load().widget_positions;
+    for widget in without {
+        assert!(!saved.contains_key(widget.key()), "{widget:?} got a place");
+    }
 }
 
 #[test]
