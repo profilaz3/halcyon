@@ -6,20 +6,12 @@ impl Pane<'_> {
         let p = self.p;
         let board = &self.state.pad;
         let clips = &board.history;
-        let title = || card_title("Scratchpad", p);
-        if clips.private || board.dropping {
-            let (symbol, status) = if clips.private {
-                (
-                    "system-lock-screen-symbolic",
-                    "Hidden while locked or in fullscreen",
-                )
-            } else {
-                ("list-add-symbolic", "Drop to keep a copy here")
-            };
-            let header = across(vec![ink_icon(symbol, 18, p.accent), title()], 8);
-            return container(down(vec![header, label(status, 12., p.muted)], 6))
-                .center_y(Length::Fill)
-                .into();
+        let w = Widget::Scratchpad;
+        if clips.private {
+            return self.nothing(w, "Scratchpad is hidden in fullscreen and while locked", None);
+        }
+        if board.dropping {
+            return self.nothing(w, "Drop to keep a copy here", None);
         }
         if let Some(draft) = &board.draft {
             let editing = board.editing.is_some();
@@ -79,32 +71,20 @@ impl Pane<'_> {
             None
         });
         if count == 0 {
-            let mut controls = vec![wide(title())];
+            let mut controls = vec![wide(card_title("Scratchpad", p))];
             if board.receiving {
                 controls.push(line("Pasting…", 12., p.muted));
             } else {
                 controls.extend([add(), paste()]);
             }
-            let mut body = vec![across(controls, 5), pad()];
-            body.push(label(
-                status.unwrap_or(if self.h > 108. {
-                    "Drop text, a link or an image here."
-                } else {
-                    "Drop here or paste a copy."
-                }),
-                13.,
-                if status.is_some() { warning() } else { p.muted },
-            ));
-            if self.h > 108. {
-                body.push(line("Clears when Halcyon exits", 12., p.muted));
-            }
-            body.push(pad());
-            return down(body, 4);
+            let sentence = status.unwrap_or("Drop text, links or images to keep them for now");
+            let body = self.nothing_below(32., w, sentence, None);
+            return down(vec![across(controls, 5), body], 4);
         }
 
         let available = self.h - 34.;
         let capacity = (available / 41.).floor().max(1.) as usize;
-        let range = self.page_range(Widget::Scratchpad, count, capacity);
+        let range = self.page_range(w, count, capacity);
         let description = if board.receiving {
             "Pasting…".to_owned()
         } else if count == 1 {
@@ -143,7 +123,7 @@ impl Pane<'_> {
                 quiet_tool(
                     "go-next-symbolic",
                     "Next items",
-                    Action::Page(Widget::Scratchpad, next),
+                    Action::Page(w, next),
                     p.accent,
                 ),
                 "scratchpad-next",
@@ -154,7 +134,7 @@ impl Pane<'_> {
         let mut list = vec![];
         for i in range {
             let (id, clip) = &clips.items[i];
-            list.push(self.clip_row(Widget::Scratchpad, *id, clip, i, h));
+            list.push(self.clip_row(w, *id, clip, i, h));
         }
         body.push(down(list, 0));
         down(body, 6)

@@ -1,7 +1,8 @@
-use super::{Action, frame, label, line};
+use super::{Action, empty, frame, line};
 use crate::{
     config::Config,
-    markets::{Point as PricePoint, Quote, State, currency_pair},
+    drawer::Widget,
+    markets::{Point as PricePoint, Problem, Quote, State, currency_pair},
 };
 use cosmic::Element;
 use cosmic::iced::{Color, Length, Point, Rectangle, mouse, widget::canvas};
@@ -105,10 +106,38 @@ pub fn markets<'a, M: Clone + 'static>(
     };
     let options = &config.markets;
     let [width, requested_height] =
-        size.unwrap_or_else(|| super::size(crate::drawer::Widget::Markets, config));
+        size.unwrap_or_else(|| super::size(Widget::Markets, config));
     let height = options
         .height_limit()
         .map_or(requested_height, |limit| requested_height.min(limit));
+    if state.quotes.is_empty() {
+        let problem = state
+            .unavailable
+            .get(&preferences.selected)
+            .or(state.problem.as_ref())
+            .or_else(|| state.unavailable.values().next());
+        let button = problem.map(|problem| {
+            let (title, next) = match problem {
+                Problem::Setup => ("Set up", Action::MarketsOpen),
+                Problem::Locked | Problem::Keyring => ("Open settings", Action::MarketsOpen),
+                Problem::Provider => ("Choose symbols", Action::MarketsOpen),
+                Problem::Network | Problem::RateLimit | Problem::InvalidData => {
+                    ("Try again", Action::MarketsRefresh)
+                }
+            };
+            (title, action.map(|on| on(next)))
+        });
+        let sentence = problem.map_or("Getting prices…", Problem::text);
+        let inset = 2. * f32::from(super::PADDING);
+        let content = empty(
+            Widget::Markets,
+            sentence,
+            button,
+            [width - inset, height - inset],
+            p,
+        );
+        return frame(content, config, height);
+    }
     let show_chart = options.show_chart && height >= 220.;
     let show_date = options.show_date && height >= 108.;
     let show_source = options.show_details && height >= if show_date { 128. } else { 108. };
@@ -144,16 +173,14 @@ pub fn markets<'a, M: Clone + 'static>(
     ])
     .height(26.)
     .align_y(cosmic::iced::Alignment::Center);
-    if !state.quotes.is_empty() {
-        let issue = state
-            .unavailable
-            .get(&preferences.selected)
-            .or(state.problem.as_ref())
-            .map(|problem| problem.short(selected.is_some()))
-            .or_else(|| (!state.unavailable.is_empty()).then_some("Partial data"));
-        if let Some(issue) = issue {
-            title = title.push(line(issue, 11., p.foreground));
-        }
+    let issue = state
+        .unavailable
+        .get(&preferences.selected)
+        .or(state.problem.as_ref())
+        .map(|problem| problem.short(selected.is_some()))
+        .or_else(|| (!state.unavailable.is_empty()).then_some("Partial data"));
+    if let Some(issue) = issue {
+        title = title.push(line(issue, 11., p.foreground));
     }
     if compact && preferences.symbols.len() > 1 {
         let position = preferences
@@ -185,7 +212,6 @@ pub fn markets<'a, M: Clone + 'static>(
             || state.loading
             || state.problem.is_some()
             || !state.unavailable.is_empty()
-            || state.quotes.is_empty()
         {
             live.into()
         } else {
@@ -225,47 +251,6 @@ pub fn markets<'a, M: Clone + 'static>(
         .spacing(gap)
         .width(Length::Fill)
         .height(Length::Fill);
-    if state.quotes.is_empty() {
-        let message = state
-            .unavailable
-            .get(&preferences.selected)
-            .or(state.problem.as_ref())
-            .or_else(|| state.unavailable.values().next())
-            .map(|p| p.text())
-            .unwrap_or(if state.loading {
-                "Fetching your watchlist…"
-            } else {
-                if pair.is_some() {
-                    "ECB reference rates will appear here."
-                } else if preferences.provider == crate::markets::Provider::Public {
-                    "Public stock data will appear here. No API key needed."
-                } else {
-                    "Connect Twelve Data to see your stocks."
-                }
-            });
-        if height < 170. {
-            let short = state
-                .unavailable
-                .get(&preferences.selected)
-                .or(state.problem.as_ref())
-                .map(|p| p.short(false))
-                .unwrap_or(if state.loading {
-                    "Updating quotes…"
-                } else {
-                    "Waiting for quotes"
-                });
-            return frame(
-                content.push(line(short, 13., p.foreground)).into(),
-                config,
-                height,
-            );
-        }
-        content = content.push(label(message, 13., p.foreground));
-        if show_source {
-            content = content.push(footer());
-        }
-        return frame(content.into(), config, height);
-    }
     if compact && show_chart {
         content = content.push(line(&preferences.selected, 22., p.foreground));
         if let Some(quote) = selected {

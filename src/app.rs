@@ -2750,6 +2750,9 @@ fn empty_surface<'a>() -> Element<'a, Message> {
 /// The calendar card around its agenda: 100px header + 20px footer + two
 /// 10px gaps + 36px frame padding.
 const CALENDAR_CHROME_HEIGHT: f32 = 176.;
+const CALENDAR_FOOTER_HEIGHT: f32 = 20.;
+/// What the calendar says without an account, and its button.
+const CONNECT_CALENDAR: (&str, &str) = ("Your events show up here", "Connect your calendar");
 /// How long a calendar problem only the person can fix waits before the
 /// desktop tries by itself again. A settings change, Try again or an unlock
 /// in Settings tries at once.
@@ -2837,8 +2840,8 @@ fn forecast_temperature_in(units: crate::config::WeatherPreferences, value: Opti
         .unwrap_or_else(|| "—".into())
 }
 
-/// Cached readings remain useful, but must disclose both age and refresh
-/// failures. The refresh interval is the maximum age of a current reading.
+/// A reading older than the refresh interval says when it is from, and
+/// whether a refresh has failed since. One line.
 fn weather_status(
     config: &Config,
     updated_at: Option<&str>,
@@ -2854,20 +2857,19 @@ fn weather_status(
     if !failed && !stale && (updated_at.is_none() || updated.is_some()) {
         return None;
     }
-    let age = match age
-        .map(|age| age.num_seconds())
-        .filter(|seconds| *seconds >= 0)
-    {
-        Some(seconds) if seconds < 60 => "just now".into(),
-        Some(seconds) if seconds < 3600 => format!("{}m ago", seconds / 60),
-        Some(seconds) if seconds < 86400 => format!("{}h ago", seconds / 3600),
-        Some(seconds) => format!("{}d ago", seconds / 86400),
-        None => "time unknown".into(),
+    let from = match updated.map(|updated| updated.with_timezone(&Local)) {
+        Some(updated) if updated <= now => {
+            let time = crate::config::time_of_day(&updated, config.clock.format_24h);
+            match (now.date_naive() - updated.date_naive()).num_days() {
+                0 => format!("from {time}"),
+                1 => format!("from yesterday {time}"),
+                _ => format!("from {}, {time}", updated.format("%b %-d")),
+            }
+        }
+        _ => "time unknown".into(),
     };
-    Some(format!(
-        "Saved · {age}{}",
-        if failed { "\nRefresh failed" } else { "" },
-    ))
+    let state = if failed { "Offline" } else { "Saved" };
+    Some(format!("{state} · {from}"))
 }
 
 fn weather_forecast_days(
@@ -2963,18 +2965,6 @@ pub(crate) fn desktop_entry(id: &str) -> Option<std::path::PathBuf> {
         .chain(std::env::split_paths(&shared))
         .map(|dir| dir.join("applications").join(&file))
         .find(|path| path.is_file())
-}
-/// A calendar problem only the person can fix: why, and the button that
-/// opens Settings › Calendar to fix it.
-fn needs_you<'a>(reason: &'static str, fix: &'static str, p: Palette) -> Element<'a, Message> {
-    column::with_children(vec![
-        container(label(reason, 14., p.muted))
-            .padding([0, 8])
-            .into(),
-        action(format!("{fix} →"), Message::CalendarSettings, p.accent),
-    ])
-    .spacing(2)
-    .into()
 }
 fn spread<'a>(left: Element<'a, Message>, right: Element<'a, Message>) -> Element<'a, Message> {
     row::with_children(vec![container(left).width(Length::Fill).into(), right])
@@ -3539,14 +3529,46 @@ impl Cards {
             .filter(|day| *day == today || !self.calendar_agenda(*day).events.is_empty())
             .collect()
     }
+    /// What the calendar says before it has anything to list, and its button.
+    fn calendar_missing(&self) -> Option<(&'static str, Option<(&'static str, Option<Message>)>)> {
+        if self.calendar.is_some() {
+            return None;
+        }
+        let settings = |title| Some((title, Some(Message::CalendarSettings)));
+        Some(if !self.calendar_connection.connected() {
+            let (sentence, title) = CONNECT_CALENDAR;
+            (sentence, settings(title))
+        } else if let Some((reason, fix)) = self.calendar_needs_you() {
+            (reason, settings(fix))
+        } else if self.calendar_error {
+            ("Your calendar can’t be reached", settings("Check connection"))
+        } else {
+            ("Loading your events…", None)
+        })
+    }
+    /// The card without its agenda. Without an account there is nothing to
+    /// refresh or open, so the footer stays away.
+    fn calendar_chrome_height(&self) -> f32 {
+        if self.calendar.is_none() && !self.calendar_connection.connected() {
+            CALENDAR_CHROME_HEIGHT - CALENDAR_FOOTER_HEIGHT - 10.
+        } else {
+            CALENDAR_CHROME_HEIGHT
+        }
+    }
     fn calendar_natural_height(&self) -> f32 {
-        let now = Local::now();
-        let headed = self.calendar_days(now.date_naive()).len() > 1;
-        let days = self.calendar_sections(now.date_naive());
         let width = self
             .explicit_size(Widget::Calendar)
             .map(|size| size[0])
             .unwrap_or_else(|| (self.widget_screen(Widget::Calendar)[0] - 48.).min(360.));
+        if let Some((sentence, button)) = self.calendar_missing() {
+            let _style = crate::widget_style::scope(&self.config);
+            let width = width - 2. * f32::from(crate::widget_style::PADDING);
+            let content = crate::tools::cards::empty_height(sentence, button.is_some(), width);
+            return (self.calendar_chrome_height() + content).ceil();
+        }
+        let now = Local::now();
+        let headed = self.calendar_days(now.date_naive()).len() > 1;
+        let days = self.calendar_sections(now.date_naive());
         let mut rows = Vec::new();
         if days.is_empty() {
             rows.push(18.);
@@ -3557,9 +3579,7 @@ impl Cards {
             }
             let agenda = self.calendar_agenda(*day);
             let events = agenda.events;
-            if self.calendar.is_none() {
-                rows.push(36.);
-            } else if events.is_empty() {
+            if events.is_empty() {
                 rows.push(38.);
             } else {
                 for event in events {
@@ -3599,7 +3619,7 @@ impl Cards {
             label(display_day.format("%a, %b %-d").to_string(), 12., p.muted),
         )];
         let week = |step, name: &'static str, icon: &'static str| {
-            let arrow = cosmic::widget::icon::from_name(icon).size(16).icon();
+            let arrow = crate::tools::cards::ink_icon(icon, 16, p.foreground);
             let button =
                 cosmic::widget::button::custom(container(arrow).center_x(26.).center_y(24.))
                     .padding(0)
@@ -3608,26 +3628,27 @@ impl Cards {
                     .class(cosmic::theme::Button::Text);
             crate::tip::widget_tip(button, name)
         };
+        let mut moves = Vec::new();
+        // The way back, only once there is somewhere to come back from.
+        if !home {
+            moves.push(action(
+                if config.calendar_show_today
+                    && !config.calendar_show_tomorrow
+                    && !config.calendar_show_week
+                {
+                    "Today"
+                } else {
+                    "Overview"
+                },
+                Message::Today,
+                p.accent,
+            ));
+        }
+        moves.push(week(-1, "Previous week", "go-previous-symbolic"));
+        moves.push(week(1, "Next week", "go-next-symbolic"));
         rows.push(spread(
             label(week_label(display_day), 12., p.muted),
-            row::with_children(vec![
-                action(
-                    if config.calendar_show_today
-                        && !config.calendar_show_tomorrow
-                        && !config.calendar_show_week
-                    {
-                        "Today"
-                    } else {
-                        "Overview"
-                    },
-                    Message::Today,
-                    p.accent,
-                ),
-                week(-1, "Previous week", "go-previous-symbolic"),
-                week(1, "Next week", "go-next-symbolic"),
-            ])
-            .spacing(6)
-            .into(),
+            row::with_children(moves).spacing(6).into(),
         ));
         let start = week_start(display_day);
         rows.push(
@@ -3719,7 +3740,9 @@ impl Cards {
         );
         let explicit = self.explicit_size(Widget::Calendar).is_some();
         let limit = self.card_height(Widget::Calendar);
-        let summarized = self.calendar_natural_height() > limit;
+        let available = (limit - self.calendar_chrome_height()).max(1.);
+        let missing = self.calendar_missing();
+        let summarized = missing.is_some() || self.calendar_natural_height() > limit;
         let mut agenda = Vec::new();
         if days.is_empty() {
             agenda.push(label("Choose a date above", 14., p.muted));
@@ -3761,25 +3784,7 @@ impl Cards {
             }
             let day_agenda = self.calendar_agenda(*day);
             let events = day_agenda.events;
-            if self.calendar.is_none() {
-                agenda.push(if !self.calendar_connection.connected() {
-                    action(
-                        "Connect your calendar →",
-                        Message::CalendarSettings,
-                        p.accent,
-                    )
-                } else if let Some((reason, fix)) = self.calendar_needs_you() {
-                    needs_you(reason, fix, p)
-                } else if self.calendar_error {
-                    action(
-                        "Check calendar connection →",
-                        Message::CalendarSettings,
-                        p.accent,
-                    )
-                } else {
-                    label("Loading your events…", 14., p.muted)
-                });
-            } else if events.is_empty() {
+            if events.is_empty() {
                 agenda.push(
                     container(label(
                         if day_agenda.finished > 0 {
@@ -3919,11 +3924,15 @@ impl Cards {
             .map(|calendar| calendar.account.as_str())
             .filter(|account| !account.is_empty());
         let calendar_url = self.calendar_connection.web_url();
+        // Without saved events the card itself says what is wrong.
+        let failed = self.calendar_error && missing.is_none();
         let footer = container(spread(
             mouse_area(
-                text::body(if let Some((_, fix)) = self.calendar_needs_you() {
+                text::body(if let Some((_, fix)) =
+                    self.calendar_needs_you().filter(|_| missing.is_none())
+                {
                     format!("{fix} →")
-                } else if self.calendar_error {
+                } else if failed {
                     "Check connection →".into()
                 } else {
                     if self.config.calendar_private || calendar_url.is_empty() {
@@ -3942,7 +3951,7 @@ impl Cards {
                 )),
             )
             .on_press(
-                if self.calendar_error || calendar_url.is_empty() || self.config.calendar_private {
+                if failed || calendar_url.is_empty() || self.config.calendar_private {
                     Message::CalendarSettings
                 } else {
                     Message::Open(calendar_url.into())
@@ -3951,14 +3960,16 @@ impl Cards {
             .interaction(cosmic::iced::mouse::Interaction::Pointer)
             .into(),
             row::with_children(vec![
-                timestamp(
-                    self.calendar
-                        .as_ref()
-                        .map(|calendar| calendar.updated_at.as_str()),
-                    self.calendar_error,
-                    self.config.clock.format_24h,
-                    p,
-                ),
+                if let Some(calendar) = &self.calendar {
+                    timestamp(
+                        Some(&calendar.updated_at),
+                        self.calendar_error,
+                        self.config.clock.format_24h,
+                        p,
+                    )
+                } else {
+                    cosmic::widget::space().into()
+                },
                 action(
                     if self.calendar_month_pending(&self.month.format("%Y-%m").to_string()) {
                         "◌"
@@ -3974,18 +3985,36 @@ impl Cards {
             .into(),
         ))
         .height(Length::Fixed(20.));
-        let agenda = column::with_children(agenda).spacing(3).width(Length::Fill);
-        let available = (limit - CALENDAR_CHROME_HEIGHT).max(1.);
-        let agenda: Element<'_, Message> = if summarized {
+        let agenda: Element<'_, Message> = if let Some((sentence, button)) = missing {
+            let width = self.widget_size(Widget::Calendar)[0]
+                - 2. * f32::from(crate::widget_style::PADDING);
+            container(crate::tools::cards::empty(
+                Widget::Calendar,
+                sentence,
+                button,
+                [width, available],
+                p,
+            ))
+            .height(available)
+            .into()
+        } else if summarized {
             self.compact_agenda(Widget::Calendar, &days, available, p)
         } else {
-            agenda.into()
+            column::with_children(agenda)
+                .spacing(3)
+                .width(Length::Fill)
+                .into()
         };
         let agenda = container(agenda)
             .width(Length::Fill)
             .height(if explicit { Length::Fill } else { Length::Shrink });
+        let mut rows = vec![header, agenda.into()];
+        // Nothing to refresh or open without an account.
+        if self.calendar.is_some() || self.calendar_connection.connected() {
+            rows.push(footer.into());
+        }
         card_frame(
-            column::with_children(vec![header, agenda.into(), footer.into()])
+            column::with_children(rows)
                 .spacing(10)
                 .height(if explicit {
                     Length::Fill

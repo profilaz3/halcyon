@@ -139,7 +139,7 @@ fn channels(kind: Kind, list: &Value, default: &str) -> Vec<Channel> {
         .collect()
 }
 
-const OFFLINE: &str = "Audio unavailable. Check PipeWire or PulseAudio and pactl.";
+const OFFLINE: &str = "Sound needs PipeWire or PulseAudio, and pactl";
 async fn query(args: &[&str]) -> Result<Value, &'static str> {
     let bytes = super::run("pactl", args, 2 * 1024 * 1024, 3)
         .await

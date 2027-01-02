@@ -207,13 +207,9 @@ impl Settings {
                 focus: Some(p.focus),
             })
             .or_else(|| suggestion.map(|s| s.lighting(0)));
-        // A sample has no accounts, personal events, or live processes.
-        c.location = Some(crate::config::Location {
-            name: "Zagreb".into(),
-            latitude: 45.8,
-            longitude: 16.,
-            timezone: None,
-        });
+        // A sample has no accounts, personal events, or live processes, but
+        // its weather is named after the saved place.
+        c.location = self.config.location.clone();
         c
     }
 

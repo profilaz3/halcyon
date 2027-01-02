@@ -484,30 +484,17 @@ pub(crate) fn designed<'a, M: Clone + 'a>(
         header.push(label(format!("{shown} connected"), 12., p.muted));
     }
     let body: Element<'a, M> = if list.is_empty() {
-        container(
-            column::with_children(vec![
-                label(
-                    "No devices connected",
-                    crate::widget_style::SECONDARY,
-                    p.muted,
-                ),
-                // Where the list comes from, so an empty card is not a puzzle.
-                cosmic::widget::text::body(SOURCES)
-                    .size(crate::widget_style::META)
-                    .line_height(LINE)
-                    .font(super::font())
-                    .align_x(cosmic::iced::alignment::Horizontal::Center)
-                    .class(cosmic::theme::Text::Color(p.muted))
-                    .into(),
-            ])
-            .spacing(4)
-            .align_x(Alignment::Center),
+        let header = design.map_or(0., |_| TITLE_HEIGHT + GAP + extra);
+        super::empty(
+            Widget::Devices,
+            "No wireless devices or phones connected",
+            None,
+            [
+                width - 2. * f32::from(super::PADDING),
+                height - 2. * f32::from(vertical) - header,
+            ],
+            p,
         )
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .align_x(Alignment::Center)
-        .align_y(Alignment::Center)
-        .into()
     } else {
         let rows = list[..shown]
             .chunks(g.columns)
@@ -537,6 +524,7 @@ pub(crate) fn designed<'a, M: Clone + 'a>(
     );
     let mut body = Some(body);
     let parts = match design {
+        None if list.is_empty() => vec![body.take()],
         None => vec![header.take(), body.take()],
         Some(r) => r
             .parts

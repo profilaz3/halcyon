@@ -15,7 +15,6 @@ pub(super) struct Reading {
     pub date: Option<String>,
     pub agenda: Vec<calendar::Entry>,
     pub agenda_total: usize,
-    pub agenda_empty: String,
 }
 #[derive(Debug, Clone)]
 pub(super) struct Plan {
@@ -368,8 +367,32 @@ pub(super) fn view(
             .into(),
         );
     }
+    framed(column::with_children(rows).spacing(4).into(), &style, size)
+}
+
+/// A designed widget with nothing to show yet, on its own surface.
+pub(super) fn nothing(
+    config: &Config,
+    widget: Widget,
+    sentence: &str,
+    button: Option<(&str, Option<Message>)>,
+    size: [f32; 2],
+) -> Element<'static, Message> {
+    let _scope = crate::widget_style::scope(config);
+    let style = crate::widget_style::presentation(config, config.palette(), false);
+    let room = size.map(|side| side - 2. * INSET);
+    let content = crate::tools::cards::empty(widget, sentence, button, room, style.palette());
+    framed(content, &style, size)
+}
+
+fn framed(
+    content: Element<'static, Message>,
+    style: &crate::widget_style::resolver::Style,
+    size: [f32; 2],
+) -> Element<'static, Message> {
     let background = style.surface.value;
-    container(column::with_children(rows).spacing(4))
+    let radius = f32::from(style.radius.value);
+    container(content)
         .width(size[0])
         .height(size[1])
         .padding(INSET as u16)
@@ -381,7 +404,7 @@ pub(super) fn view(
                     crate::widget_style::resolver::Surface::Solid(color) => Some(color.into()),
                 },
                 border: cosmic::iced::Border {
-                    radius: f32::from(style.radius.value).into(),
+                    radius: radius.into(),
                     ..Default::default()
                 },
                 ..Default::default()

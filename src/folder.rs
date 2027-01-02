@@ -93,7 +93,7 @@ pub async fn read_all(path: PathBuf, hidden: bool) -> Listing {
     .unwrap_or_else(|_| Listing {
         source: fallback,
         show_hidden: hidden,
-        problem: Some("This folder is unavailable.".into()),
+        problem: Some("This folder can’t be opened".into()),
         ..Default::default()
     })
 }
@@ -124,10 +124,10 @@ fn scan(
             listing.problem = Some(
                 match e.kind() {
                     std::io::ErrorKind::PermissionDenied => {
-                        "Permission denied. Choose another folder or allow access."
+                        "You don’t have permission to open this folder"
                     }
-                    std::io::ErrorKind::NotFound => "This folder has moved or was removed.",
-                    _ => "This folder is unavailable.",
+                    std::io::ErrorKind::NotFound => "This folder has moved or was removed",
+                    _ => "This folder can’t be opened",
                 }
                 .into(),
             );
