@@ -633,6 +633,16 @@ fn on13_settings_says_whether_halcyon_is_on() {
                 );
             }
         }
+        // Opened without its service, Halcyon says how long it will stay.
+        app.service.running = false;
+        app.service.standalone = true;
+        native.text_bounds(app.settings_view(), "Running until you sign out");
+        assert!(
+            native
+                .try_bounds(app.settings_view(), "service-running")
+                .is_none()
+        );
+        app.service.standalone = false;
         // Messages run with the preview's service, so nothing asks systemctl.
         crate::settings::DRAW_REAL_SERVICE.with(|real| real.set(false));
     }

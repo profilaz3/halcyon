@@ -391,19 +391,33 @@ fn fb08_keep_line_counts_the_saved_changes() {
     );
 }
 
+/// Two lines that both said "settings" left it open which one to pick: the
+/// menu now offers the quick changes first, then all settings.
 #[test]
-fn dt02_menu_names_the_widget() {
-    assert_eq!(
-        layout::widget_menu_labels(Widget::Devbox),
-        (
-            "System monitor settings…".into(),
-            "Hide system monitor".into()
-        )
-    );
-    assert_eq!(
-        layout::widget_menu_labels(Widget::Music),
-        ("Music settings…".into(), "Hide music".into())
-    );
+fn dt02_menu_says_what_each_line_opens() {
+    if isolated("dt02_menu_says_what_each_line_opens") {
+        return;
+    }
+    let mut cards = cards();
+    for (widget, details, hide) in [
+        (Widget::Devbox, true, "Hide system monitor"),
+        (Widget::Music, false, "Hide music"),
+    ] {
+        let _ = cards.update(Message::WidgetMenu(widget));
+        let (id, _) = cards.menu.expect("menu opened");
+        let mut native = Native::new(Size::new(layout::MENU_WIDTH as f32, 400.));
+        for text in ["Edit widget…", "All settings…", hide] {
+            native.text_bounds(cards.view_window(id), text);
+        }
+        // Only a widget that opens into more has details to show.
+        assert_eq!(
+            !native
+                .text_all(cards.view_window(id), "Show details")
+                .is_empty(),
+            details,
+            "{widget:?}"
+        );
+    }
 }
 
 #[test]
@@ -417,7 +431,7 @@ fn dt02_right_click_menu_hides_the_widget_it_was_opened_on() {
     assert_eq!(widget, Widget::Music);
     let size = Size::new(layout::MENU_WIDTH as f32, 156.);
     let mut native = Native::new(size);
-    for text in ["Music settings…", "Arrange widgets", "Hide music"] {
+    for text in ["All settings…", "Arrange widgets", "Hide music"] {
         let bounds = native.text_bounds(cards.view_window(id), text);
         assert!(bounds.y + bounds.height <= size.height, "{text} fits");
     }
