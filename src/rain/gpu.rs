@@ -87,8 +87,12 @@ impl Scene {
             behind: Mutex::new(None),
         })
     }
-    pub fn set_panes(&self, panes: Panes) {
-        *self.panes.lock().unwrap() = panes;
+    /// Returns whether that changed the glass.
+    pub fn set_panes(&self, panes: Panes) -> bool {
+        let mut held = self.panes.lock().unwrap();
+        let changed = *held != panes;
+        *held = panes;
+        changed
     }
     pub fn set_transition(&self, frame: Option<&crate::widget_style::transition::Look>) {
         let mut panes = self.panes.lock().unwrap();
