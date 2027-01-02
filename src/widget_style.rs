@@ -622,6 +622,31 @@ pub fn readable(mut p: Palette) -> Palette {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// A box inside a clear glass card used to be painted as if the card
+    /// were solid: nearly black, with the glass gone behind it.
+    #[test]
+    fn a_tint_on_a_see_through_card_keeps_the_card_see_through() {
+        let ink = Color::from_rgb(0.5, 0.8, 1.);
+        let solid = Color::from_rgb(0.02, 0.03, 0.05);
+        let mixed = tint(ink, solid, 0.1);
+        assert_eq!(mixed.a, 1.);
+        assert!((mixed.g - (0.8 * 0.1 + 0.03 * 0.9)).abs() < 1e-5);
+        for a in [0., 0.1, 0.58] {
+            assert_eq!(tint(ink, Color { a, ..solid }, 0.1), Color { a: 0.1, ..ink });
+        }
+    }
+    #[test]
+    fn text_on_the_accent_is_solid_and_readable_on_every_card() {
+        for name in Palette::CHOICES.map(|(name, _)| name) {
+            for a in [0., 0.1, 0.58, 1.] {
+                let mut p = Palette::named(name);
+                p.background.a = a;
+                let text = on_accent(p);
+                assert_eq!(text.a, 1., "{name} at {a}");
+                assert!(ratio(text, p.accent) >= 4.5, "{name} at {a}");
+            }
+        }
+    }
     #[test]
     fn explicit_borderless_background_removes_the_veil_and_preserves_style_choices() {
         use crate::desktop_theme::{Family, Shadow, Surface};

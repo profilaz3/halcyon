@@ -305,4 +305,41 @@ mod preferences_tests {
         s.sleeping = true;
         assert!(!p.active(true, s));
     }
+    /// A lens draws one frame and rests. Only sleep takes it away, because
+    /// some graphics drivers lose pictures while the computer sleeps.
+    #[test]
+    fn a_resting_lens_stops_only_for_sleep() {
+        let p = Preferences {
+            enabled: true,
+            effect: Effect::Lens,
+            ..Default::default()
+        };
+        assert!(p.pause_on_battery);
+        let ready = lifecycle::State {
+            ready: true,
+            ..Default::default()
+        };
+        for state in [
+            lifecycle::State::default(),
+            ready,
+            lifecycle::State {
+                on_battery: true,
+                ..ready
+            },
+            lifecycle::State {
+                locked: true,
+                ..ready
+            },
+        ] {
+            assert!(p.active(true, state), "{state:?}");
+            assert!(p.active(false, state), "{state:?}");
+        }
+        assert!(!p.active(
+            true,
+            lifecycle::State {
+                sleeping: true,
+                ..ready
+            }
+        ));
+    }
 }
