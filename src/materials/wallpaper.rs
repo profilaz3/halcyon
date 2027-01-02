@@ -80,7 +80,7 @@ impl Frame {
         let base = p.background;
         let tint = |amount| Color {
             a: base.a,
-            ..crate::widget_style::tint(ink, base, amount)
+            ..crate::widget_style::blend(ink, base, amount)
         };
         let valid = |c| {
             [p.foreground, p.muted, p.accent]
@@ -126,7 +126,7 @@ impl Frame {
             // Keep the outline open on all four sides. The feather goes
             // underneath the text, including the smallest labels.
             let veil = if paper { Color::WHITE } else { Color::BLACK };
-            let shade = rgb(crate::widget_style::tint(p.accent, veil, 0.22 * t));
+            let shade = rgb(crate::widget_style::blend(p.accent, veil, 0.22 * t));
             return format!(
                 r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}"><defs>
               <linearGradient id="veil"><stop stop-color="{shade}" stop-opacity="0"/><stop offset=".07" stop-color="{shade}" stop-opacity=".5"/><stop offset=".5" stop-color="{shade}" stop-opacity=".58"/><stop offset=".93" stop-color="{shade}" stop-opacity=".5"/><stop offset="1" stop-color="{shade}" stop-opacity="0"/></linearGradient>

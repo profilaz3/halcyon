@@ -66,7 +66,7 @@ fn artwork(
 ) -> String {
     let accent = rgb(p.accent);
     let ink = rgb(p.foreground);
-    let tint = |a, b, n| rgb(crate::widget_style::tint(a, b, n));
+    let tint = |a, b, n| rgb(crate::widget_style::blend(a, b, n));
     // Plain surfaces still get weather artwork. Keep the cloud tied to
     // the widget accent and give day and night distinct silhouettes.
     let (family, strength, sun) = match finish {

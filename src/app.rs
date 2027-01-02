@@ -234,6 +234,8 @@ pub enum Message {
     RainNudge(rain::Look),
     /// The note's Try again for a weather effect that stopped moving.
     RainRetry,
+    /// The lens window is drawn by software, which cannot run its shader.
+    RainNeedsGraphics,
     /// What hides the desktop changed.
     RainDesk(crate::rain::desk::Desk),
     /// cosmic-bg rewrote its state file.
@@ -1105,6 +1107,7 @@ impl cosmic::Application for Cards {
         let depth = self.depth_sync();
         let spectrum = self.sync_spectrum();
         let rain = self.rain_sync(pointer_moved);
+        self.config.lens_missing = !self.rain.ready_everywhere();
         self.rain
             .watch_sync(self.display_generation, Instant::now());
         let glass = self.glass_sync();
@@ -1494,6 +1497,10 @@ impl Cards {
             Message::RainRetired(generation) => self.rain.retired(generation),
             Message::RainNudge(look) => self.rain_watched(look),
             Message::RainRetry => self.rain.invalidate(),
+            Message::RainNeedsGraphics => {
+                self.rain.software = true;
+                self.rain.invalidate()
+            }
             Message::RainDesk(desk) => {
                 self.rain.desk = desk;
                 Task::none()

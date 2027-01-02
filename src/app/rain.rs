@@ -23,6 +23,9 @@ pub(super) struct State {
     shown: Option<(Preferences, Option<weather::Level>)>,
     retiring: Option<u64>,
     local_lenses_only: bool,
+    /// This computer draws windows by software, which cannot run a shader.
+    /// Every effect would be an empty window, so none is made.
+    pub(super) software: bool,
     /// The clock behind the glass and the output it stands on.
     behind: Option<(crate::displays::WlOutput, Arc<gpu::Behind>)>,
     /// What hides the desktop: covering windows, an idle session, an
@@ -296,6 +299,12 @@ impl State {
     pub fn showing(&self) -> bool {
         self.shown.is_some() && self.retiring.is_none()
     }
+    /// Whether every display has its scene.
+    pub fn ready_everywhere(&self) -> bool {
+        self.showing()
+            && !self.surfaces.is_empty()
+            && self.surfaces.iter().all(|s| s.image.is_some())
+    }
     /// Whether the rain surface on `output` has its scene.
     pub fn drawn_on(&self, output: &crate::displays::WlOutput) -> bool {
         self.surfaces
@@ -554,7 +563,7 @@ impl Cards {
                 && let Some(scene) = &surface.image
                 && let Some((preferences, level)) = &self.rain.shown
             {
-                crate::rain::visibility::visible(
+                crate::rain::visibility::visible_or(
                     cosmic::iced::widget::Shader::new(gpu::Program {
                         scene: scene.clone(),
                         preferences: preferences.clone(),
@@ -569,6 +578,7 @@ impl Cards {
                     .width(Length::Fill)
                     .height(Length::Fill)
                     .into(),
+                    Message::RainNeedsGraphics,
                 )
             } else {
                 empty_surface()
@@ -799,14 +809,15 @@ impl Cards {
         }
         self.rain.local_lenses_only = (!p.enabled
             || !p.has_visible_effect()
-            || (!self.config.material_motion && p.effect != crate::rain::Effect::Lens))
+            || p.paused(self.config.material_motion, self.rain.lifecycle))
             && p.finishes.local.keys().any(|w| self.tool_shown(*w));
         if self.rain.local_lenses_only {
             p.enabled = true;
             p.effect = crate::rain::Effect::Lens;
         }
-        let paused =
-            self.layout_editor.active || p.paused(self.config.material_motion, self.rain.lifecycle);
+        let paused = self.layout_editor.active
+            || self.rain.software
+            || p.paused(self.config.material_motion, self.rain.lifecycle);
         if paused || !p.enabled || !p.has_visible_effect() {
             let drawn =
                 self.rain.shown.is_some() && self.rain.surfaces.iter().any(|s| s.image.is_some());
@@ -1172,6 +1183,32 @@ mod tests {
             ..awake
         }));
         assert_eq!(fill(&cards), 80, "the lens is gone");
+    }
+
+    /// Rain pauses on battery. A card with its own glass keeps the lens.
+    #[test]
+    fn a_private_finish_keeps_its_lens_while_rain_is_paused() {
+        use crate::displays::test_support::isolated;
+        if isolated("app::rain::tests::a_private_finish_keeps_its_lens_while_rain_is_paused") {
+            return;
+        }
+        let (mut cards, _wire) = clear_glass();
+        cards.config.rain.effect = crate::rain::Effect::Rain;
+        cards.config.rain.finishes.local.insert(Widget::Messages, crate::rain::GlassMode::Frosted);
+        let awake = lifecycle::State {
+            ready: true,
+            ..Default::default()
+        };
+        let _ = cards.update(Message::RainLifecycle(awake));
+        let effect = |cards: &Cards| cards.rain.shown.as_ref().map(|(p, _)| p.effect);
+        assert_eq!(effect(&cards), Some(crate::rain::Effect::Rain));
+        let _ = cards.update(Message::RainLifecycle(lifecycle::State {
+            on_battery: true,
+            ..awake
+        }));
+        assert_eq!(effect(&cards), Some(crate::rain::Effect::Lens));
+        assert!(cards.rain.local_lenses_only);
+        assert_eq!(cards.rain.surfaces.len(), 1);
     }
 
     /// Without a graphics card the window is drawn by software, which cannot

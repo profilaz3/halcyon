@@ -234,10 +234,15 @@ impl Preferences {
         self.enabled || self.weather || !self.finishes.local.is_empty()
     }
     /// Reduce motion, an unknown session, lock, sleep or (when asked) battery
-    /// stop every effect at once, whoever chose it.
+    /// stop a weather effect at once, whoever chose it. A lens draws one frame
+    /// and rests, so only sleep stops it: some graphics drivers lose pictures
+    /// while the computer sleeps.
     pub fn paused(&self, motion: bool, state: lifecycle::State) -> bool {
+        if self.effect == Effect::Lens {
+            return state.sleeping;
+        }
         !state.ready
-            || (!motion && self.effect != Effect::Lens)
+            || !motion
             || state.locked
             || state.sleeping
             || (self.pause_on_battery && state.on_battery)

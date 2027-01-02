@@ -1,13 +1,26 @@
 //! Iced's Shader ignores the scroll viewport. Gate its update and draw so a
 //! scrolled-out Settings preview does not keep requesting animation frames.
+use cosmic::iced::advanced::renderer::Headless;
 use cosmic::iced::advanced::{Clipboard, Layout, Shell, Widget, layout, renderer, widget::Tree};
 use cosmic::iced::{Event, Length, Rectangle, Size, mouse};
 use cosmic::{Element, Renderer, Theme};
 pub fn visible<'a, M: 'a>(child: Element<'a, M>) -> Element<'a, M> {
-    Element::new(Visible { child })
+    Element::new(Visible {
+        child,
+        software: None,
+    })
+}
+/// The same, and says `software` once when the window is drawn without a
+/// graphics card: Iced then leaves a shader out without an error.
+pub fn visible_or<'a, M: 'a>(child: Element<'a, M>, software: M) -> Element<'a, M> {
+    Element::new(Visible {
+        child,
+        software: Some(software),
+    })
 }
 struct Visible<'a, M> {
     child: Element<'a, M>,
+    software: Option<M>,
 }
 fn intersects(bounds: Rectangle, viewport: &Rectangle) -> bool {
     bounds
@@ -45,6 +58,12 @@ impl<M> Widget<M, Theme, Renderer> for Visible<'_, M> {
         shell: &mut Shell<'_, M>,
         viewport: &Rectangle,
     ) {
+        if self.software.is_some()
+            && renderer.name() == "tiny-skia"
+            && let Some(message) = self.software.take()
+        {
+            shell.publish(message);
+        }
         if intersects(layout.bounds(), viewport) {
             self.child.as_widget_mut().update(
                 &mut tree.children[0],
@@ -84,7 +103,7 @@ impl<M> Widget<M, Theme, Renderer> for Visible<'_, M> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cosmic::iced::advanced::{clipboard, renderer::Headless};
+    use cosmic::iced::advanced::clipboard;
     use cosmic::iced::{widget::Shader, window};
     #[test]
     fn effect_scrolled_out_stops_requests_and_resumes_when_visible() {

@@ -505,10 +505,11 @@ pub fn error_ink(fallback: Color) -> Color {
     CONTEXT.get().map_or(fallback, |roles| roles.error)
 }
 
-/// A highlight over a transparent card is a translucent ink layer. Mixing
-/// against transparent black as if it were an opaque surface hides dark text.
+/// A highlight over a see-through card is a translucent ink layer. Mixing it
+/// with the card's color as if the card were solid paints a dark box that
+/// hides what is behind the card. `blend` gives one solid color.
 pub fn tint(ink: Color, surface: Color, amount: f32) -> Color {
-    if surface.a == 0. {
+    if surface.a < 1. {
         Color {
             a: ink.a * amount,
             ..ink
@@ -522,7 +523,10 @@ pub fn on_accent(palette: Palette) -> Color {
     if palette.background.a == 0. {
         crate::desktop_theme::ink(palette.foreground, palette.accent)
     } else {
-        palette.background
+        Color {
+            a: 1.,
+            ..palette.background
+        }
     }
 }
 
@@ -536,7 +540,8 @@ pub(crate) fn luminance(c: Color) -> f32 {
     };
     0.2126 * linear(c.r) + 0.7152 * linear(c.g) + 0.0722 * linear(c.b)
 }
-fn blend(front: Color, back: Color, alpha: f32) -> Color {
+/// `alpha` of `front` over `back`, both taken as solid colors.
+pub(crate) fn blend(front: Color, back: Color, alpha: f32) -> Color {
     Color::from_rgb(
         front.r * alpha + back.r * (1. - alpha),
         front.g * alpha + back.g * (1. - alpha),
