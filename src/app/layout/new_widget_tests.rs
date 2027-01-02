@@ -3,6 +3,8 @@
 use super::*;
 use std::process::Command;
 
+mod arrange;
+
 fn isolated(name: &str) -> bool {
     if std::env::var("HALCYON_NEW_WIDGET_TEST").as_deref() == Ok(name) {
         return false;
