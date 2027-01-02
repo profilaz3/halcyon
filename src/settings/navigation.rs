@@ -2963,7 +2963,11 @@ mod tests {
         // The editor in this window stays reachable, by its old name too.
         for query in ["arrange in this window", "arrange with keyboard"] {
             let here = search(query)[0];
-            assert_eq!((here.page, here.anchor()), (Page::Overview, "canvas-start"));
+            assert_eq!(
+                (here.page, here.anchor()),
+                (Page::DesktopMotion, "accessibility-arrange"),
+                "{query}"
+            );
             assert_eq!(here.open, SearchOpen::None);
         }
     }

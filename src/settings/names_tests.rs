@@ -258,7 +258,7 @@ fn move_or_resize_opens_the_desktop_editor_with_the_widget_picked() {
     // The title names the one way to arrange widgets.
     send_settings(&mut app, Message::OpenRoot(Page::Overview));
     native.text_bounds(app.settings_view(), "Arrange");
-    native.bounds(app.settings_view(), "canvas-start");
+    native.bounds(app.settings_view(), "arrange-widgets");
     assert!(
         native
             .text_all(app.settings_view(), "Arrange with keyboard")

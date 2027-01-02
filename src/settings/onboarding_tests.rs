@@ -274,7 +274,7 @@ fn fresh_user_home_offers_setup_once_and_says_when_widgets_are_stopped() {
             "Returning to the overview must not start an edit"
         );
         let before_layout = wizard::widgets::raw().unwrap();
-        click(&mut app, &mut native, "canvas-start");
+        let _ = app.update(Message::Canvas(canvas::Message::Start));
         assert!(
             app.placement_active() && app.canvas.is_some(),
             "Edit layout must open the draft editor"
@@ -562,7 +562,7 @@ fn upgrade_home_names_whats_new_since_the_last_version_seen() {
             );
             assert!(
                 native
-                    .try_bounds(app.settings_view(), "canvas-start")
+                    .try_bounds(app.settings_view(), "arrange-widgets")
                     .is_some()
             );
         }
@@ -747,9 +747,8 @@ fn arrange_widgets_opens_the_desktop_editor_and_falls_back_to_settings() {
         })));
         let mut native = Native::new(size);
         assert!(desktop_arrange_available(&app.config));
-        // Arrange widgets asks the desktop for its editor; Settings opens
+        // Arrange asks the desktop for its editor at once; Settings opens
         // none of its own.
-        click(&mut app, &mut native, "canvas-start");
         click(&mut app, &mut native, "arrange-widgets");
         assert!(app.busy && app.canvas.is_none(), "{}", app.status);
         // The desktop couldn't open it: Settings' editor opens instead.
@@ -766,10 +765,12 @@ fn arrange_widgets_opens_the_desktop_editor_and_falls_back_to_settings() {
         let _ = app.update(Message::SearchResult(hit));
         assert!(app.busy && app.canvas.is_none(), "{}", app.status);
         let _ = app.update(Message::CommandDone("done".into(), Ok(())));
-        // The keyboard link opens the list in Settings directly.
-        let _ = app.update(Message::Page(Page::Overview));
-        click(&mut app, &mut native, "canvas-start");
-        assert!(app.canvas.is_some() && !app.busy);
+        // Accessibility has the editor in this window, with its list.
+        let _ = app.update(Message::Page(Page::DesktopMotion));
+        crate::settings::tests::native_reveal(&app, &mut native, "accessibility-arrange");
+        click(&mut app, &mut native, "accessibility-arrange");
+        assert!(app.canvas_visible() && !app.busy);
+        native.bounds(app.settings_view(), "canvas-object-clock");
         click(&mut app, &mut native, "canvas-cancel");
         // With widgets stopped, search opens the working editor immediately.
         let _ = app.update(Message::Service(Ok(ServiceState {

@@ -29,15 +29,14 @@ fn search_results_use_the_words_on_their_screens() {
         }
         let opens_arranger = hit.open == navigation::SearchOpen::Arrange;
         if opens_arranger {
-            // This result performs the action. Its label belongs to the
-            // editor on Widgets while the service runs.
+            // This result performs the action. Its label is the button on
+            // Widgets.
             send_settings(&mut app, Message::Page(hit.page));
             send_settings(&mut app, Message::Service(Ok(ServiceState {
                 standalone: false,
                 running: true,
                 startup: false,
             })));
-            send_settings(&mut app, Message::Canvas(canvas::Message::Start));
         } else {
             send_settings(&mut app, Message::SearchResult(*hit));
         }
@@ -46,7 +45,6 @@ fn search_results_use_the_words_on_their_screens() {
             missing.push(format!("{:?} “{}”", hit.page, hit.label));
         }
         if opens_arranger {
-            send_settings(&mut app, Message::Canvas(canvas::Message::Cancel));
             send_settings(&mut app, Message::SearchResult(*hit));
             let command = std::fs::read(desktop_command_path().unwrap()).unwrap();
             let command: serde_json::Value = serde_json::from_slice(&command).unwrap();
