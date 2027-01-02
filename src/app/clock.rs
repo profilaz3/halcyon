@@ -1074,6 +1074,7 @@ pub(super) mod tests {
             .unwrap();
         let mut native = Native::new(Size::new(490., 200.));
         let mut config = Config::default();
+        config.clock.format_24h = Some(true);
         for (face, said) in [
             (ClockFace::Digital, vec!["21:31", "Wednesday, September 30"]),
             (ClockFace::Stacked, vec!["21", "31"]),
@@ -1171,6 +1172,7 @@ pub(super) mod tests {
         let mut native = Native::new(Size::new(size[0], size[1]));
         let theme = cosmic::Theme::dark();
         let mut config = Config::default();
+        config.clock.format_24h = Some(true);
         config.clock.show_date = false;
         for face in [ClockFace::Analog, ClockFace::Minimal, ClockFace::Numerals] {
             config.clock.face = Some(face);
