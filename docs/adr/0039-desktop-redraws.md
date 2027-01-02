@@ -26,8 +26,10 @@ owns its timer. Starting or ending sharing always repaints every surface.
 A running focus timer and a playing song wake the widgets every second.
 Such a wake names the cards whose time moved on: the clock when it
 ticked, Focus while its round runs, Music while it shows the position. A
-network reading names the Network card. One batch can name several
-windows. A wake on which a fetch, an automatic switch or a scene change is
+network reading names the Network card, a disk reading the Storage card.
+Once a minute the cards that list meetings are named, as long as they keep
+their size: a row more or less can move the cards around them. One batch
+can name several windows. A wake on which a fetch, an automatic switch or a scene change is
 due, or on which a round ends, still repaints every window.
 
 Glass behind the cards is a surface of its own. It is painted again when a
