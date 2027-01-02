@@ -1,5 +1,5 @@
-//! Optional settings for the widgets someone selected. The widget list,
-//! setup review and the links after Apply share the same readiness checks.
+//! Optional settings for the widgets someone selected. The widget list and
+//! the links after Apply share the same readiness checks.
 use super::super::{Page, navigation};
 use crate::{config::Config, drawer::Widget};
 

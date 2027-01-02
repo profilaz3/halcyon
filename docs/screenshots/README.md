@@ -37,7 +37,7 @@ These are the covers from Settings. Select one to see the theme running on COSMI
 ## First launch
 
 1. Open **Halcyon** and press [**Choose a look**](098/welcome.png). Pick a look to preview it.
-2. Choose **Keep my layout** for colors and wallpaper, or **Use the full look** for its widgets, dock and panel too. Adjust the bars and [choose your widgets](090/widgets.png) in the next steps.
+2. The look brings its widgets, dock and panel. Tick **Keep my layout** for colors and wallpaper only. [Choose your widgets](090/widgets.png) and adjust the bars in the next step.
 3. Review the changes before applying. Later, open [**Looks**](099/looks.png) to try another one.
 
 [![First launch on COSMIC with the current desktop and all 14 themes in the chooser](090/themes.png)](090/themes.png)

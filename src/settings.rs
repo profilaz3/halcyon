@@ -1472,38 +1472,10 @@ fn startup_enabled() -> bool {
 }
 /// The destination for help and diagnostics, for `--settings`.
 pub const HELP_PAGE: &str = "help";
-/// Set by `run` for first-run setup (`setup`), read once by `init`.
+/// First-run setup, for `--settings`.
+pub const SETUP_PAGE: &str = "setup";
+/// Set by `run` for `SETUP_PAGE`, read once by `init`.
 static OPEN_WIZARD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-/// Home is the normal destination. Only introduce setup on the first
-/// visit, or when someone closed the window with a setup in progress.
-fn open_setup_at_launch() -> bool {
-    let config = Config::load();
-    if config.onboarded {
-        return false;
-    }
-    if let Ok(store) = crate::desktop::DesktopStore::from_env() {
-        if wizard::Wizard::pending(&store) {
-            return true;
-        }
-        if store.state_dir().join("settings-destination").is_file() {
-            return false;
-        }
-    }
-    !config.setup_dismissed && config.appearance.family.is_none()
-}
-
-fn remember_settings_page(page: Page) {
-    if capture_dir().is_some() && !preview() {
-        return;
-    }
-    if let Ok(store) = crate::desktop::DesktopStore::from_env()
-        && let Ok(path) = store.state_file("settings-destination")
-        && std::fs::create_dir_all(store.state_dir()).is_ok()
-    {
-        let _ = crate::config::write_config_text(&path, Some(page.key()));
-    }
-}
-
 /// A starter theme's cover, compiled in.
 pub(crate) fn starter_cover(id: &str) -> Option<cosmic::widget::image::Handle> {
     view::profiles::starter_cover(id)
@@ -1514,7 +1486,7 @@ pub(crate) fn bundled_cover(name: &str) -> Option<cosmic::widget::image::Handle>
 }
 
 pub fn run(page: &str) -> cosmic::iced::Result {
-    let page = if page == "setup" || (page.is_empty() && open_setup_at_launch()) {
+    let page = if page == SETUP_PAGE {
         OPEN_WIZARD.store(true, std::sync::atomic::Ordering::Relaxed);
         "home"
     } else {
@@ -4668,7 +4640,6 @@ impl Settings {
                     self.rain.refresh_weather(&self.config);
                 }
                 self.search_open = false;
-                remember_settings_page(page);
                 self.light_menu_entry();
                 self.search_query.clear();
                 self.search_selected = None;
@@ -6843,10 +6814,7 @@ impl Settings {
                 self.handle(Message::Page(Page::Overview))
             }
             wizard::Outcome::Skipped => {
-                // The welcome sheet closes on the current page without a
-                // navigation event. Remember this visit, but keep Home’s
-                // reminder available until setup is finished or dismissed.
-                remember_settings_page(self.page);
+                // Home keeps its reminder until setup is finished or dismissed.
                 self.setup_kept = false;
                 self.wizard = None;
                 if let Some(store) = &store {
@@ -9426,8 +9394,7 @@ mod tests {
                     LIBCOSMIC.iter().any(|prefix| rest.starts_with(prefix))
                 });
             let navigation_dir = root.join("home/.local/share/halcyon");
-            let navigation = path == &navigation_dir.join("settings-destination")
-                || path == &navigation_dir.join("settings-app-destination")
+            let navigation = path == &navigation_dir.join("settings-app-destination")
                 || (contents.is_none() && path == &navigation_dir);
             !libcosmic && !navigation && !path.ends_with("settings-command.json")
         });
@@ -9441,10 +9408,7 @@ mod tests {
             return Default::default();
         }
         let mut tree = crate::desktop::store::tests::tree(state);
-        tree.retain(|path, _| {
-            path != &state.join("settings-destination")
-                && path != &state.join("settings-app-destination")
-        });
+        tree.retain(|path, _| path != &state.join("settings-app-destination"));
         tree
     }
 

@@ -163,7 +163,7 @@ def check_setup(binary, sway, resolution):
 
         later = get("Set up later")
         focus(later)
-        browse = get("Browse themes")
+        browse = get("Choose a look")
         click(browse)
         treeline = get("Treeline")
         try:
@@ -178,9 +178,11 @@ def check_setup(binary, sway, resolution):
         wait("Treeline selected", lambda: saved().get("look") == "treeline")
         for action, step in (("Choose widgets", "widgets"),
                              ("Dock and panel", "bars"),
-                             ("Back to widgets", "widgets")):
+                             ("Back", "widgets")):
             click(get(action))
             wait(step, lambda: saved().get("step") == step)
+        # Sets, order and the less common widgets wait behind one row.
+        click(get("More widgets"))
         initial = saved()["widgets"]
         focus(get("Use the Focus widget set"))
         click(get("Use the Focus widget set"))
@@ -249,6 +251,8 @@ def check_setup(binary, sway, resolution):
         # window future. Each cycle must exit cleanly and preserve the draft.
         for cycle in range(3):
             app = start(binary, "--settings")
+            # Only the first start opens setup by itself. Home offers it now.
+            click(get("Resume setup"))
             focus(get("Apply and finish"))
             if saved() != original:
                 raise AssertionError("Reopening lost the Review choices")

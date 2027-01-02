@@ -336,11 +336,8 @@ impl Draft {
         self.undo = None;
         self.change_cover(theme);
     }
-    pub(super) fn toggle_cover(&mut self, theme: Option<&'static str>) {
-        self.remember();
-        self.change_cover(theme);
-    }
-    fn change_cover(&mut self, theme: Option<&'static str>) {
+    /// Keeps Undo, unlike choosing a look.
+    pub(super) fn change_cover(&mut self, theme: Option<&'static str>) {
         self.cover = theme.filter(|id| signature::Arrangement::for_theme(id).is_some());
         self.signature = self.cover.is_some();
         self.cancel_drag();

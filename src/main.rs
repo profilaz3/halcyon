@@ -247,13 +247,17 @@ fn main() -> cosmic::iced::Result {
         return Ok(());
     }
     // Recover a recorded migration before any default desktop can start.
-    let design_ready = design::commands::startup();
-    if let Err(error) = &design_ready {
+    let new_here = design::commands::startup().unwrap_or_else(|error| {
         eprintln!("Widget design: {error}");
-    }
+        false
+    });
     if command.as_deref() == Some("--settings") {
         let page = args.next().unwrap_or_default();
-        return run_settings(&page);
+        return run_settings(if new_here && page.is_empty() {
+            settings::SETUP_PAGE
+        } else {
+            &page
+        });
     }
     if let Some(other) = command.as_deref() {
         eprintln!("Unknown option {other}\nSee: halcyon --help");
@@ -274,6 +278,9 @@ fn main() -> cosmic::iced::Result {
             None
         }
     };
+    if new_here {
+        open_setup();
+    }
     crash::running(crash::Part::Widgets);
     usage::start(paths::state_dir().map(|dir| dir.join("usage.json")));
     let settings = cosmic::app::Settings::default()
@@ -281,6 +288,27 @@ fn main() -> cosmic::iced::Result {
         .client_decorations(false)
         .transparent(true);
     cosmic::app::run::<app::Cards>(settings, config::Config::load())
+}
+
+/// Someone who starts the widgets first is welcomed too. Setup is a program of
+/// its own, so it stays when the widgets restart.
+fn open_setup() {
+    let Ok(program) = std::env::current_exe() else {
+        return;
+    };
+    let mut setup = settings_lifecycle::independent_command(
+        &program,
+        &["--settings".into(), settings::SETUP_PAGE.into()],
+        settings_lifecycle::in_widget_service_now(),
+    );
+    setup
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null());
+    std::thread::spawn(move || {
+        if let Err(error) = setup.status() {
+            eprintln!("Could not open setup: {error}");
+        }
+    });
 }
 
 fn run_settings(page: &str) -> cosmic::iced::Result {

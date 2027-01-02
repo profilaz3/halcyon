@@ -55,6 +55,9 @@ fn ink<'a>(s: &'static str, size: f32, color: Color) -> Element<'a, Message> {
         .into()
 }
 
+/// Quieter than the white actions on the fixed midnight artwork.
+const NOTE: Color = Color::from_rgb(195. / 255., 188. / 255., 222. / 255.);
+
 /// The welcome artwork is fixed even if the desktop uses light mode. Keep the
 /// primary action legible on midnight and leave high-contrast colors to COSMIC.
 fn welcome_action() -> cosmic::theme::Button {
@@ -101,13 +104,15 @@ impl Settings {
         let compact = self.window.width < 980. || self.window.height < 690.;
         let inset = if compact { 28 } else { 48 };
         let edge = if compact { 18 } else { 36 };
-        let width = (self.window.width - 2. * edge as f32).clamp(460., 1240.);
+        // The picture sets the mood beside the choices; it never fills a
+        // large screen.
+        let width = (self.window.width - 2. * edge as f32).clamp(460., 880.);
         // The first visit has a third action and needs the taller card.
         let first_visit = !restored && !resumed;
         let aspect = if first_visit { 16. / 9. } else { 2. };
         let height = (width / aspect)
             .min(self.window.height - 100.)
-            .clamp(315., 698.);
+            .clamp(315., 495.);
         let width = width.min(height * aspect);
         let navy = Color::from_rgb8(4, 3, 25);
         // Keep the welcome artwork free of sample widgets and panel controls.
@@ -138,8 +143,8 @@ impl Settings {
         ];
         if first_visit {
             choices.push(
-                button::custom(ink("Keep my desktop", 14., Color::WHITE))
-                    .name("Keep my desktop")
+                button::custom(ink("Only add widgets", 14., Color::WHITE))
+                    .name("Only add widgets")
                     .id("wizard-keep-desktop".into())
                     .class(cosmic::theme::Button::Text)
                     .padding([9, 8])
@@ -147,7 +152,13 @@ impl Settings {
                     .into(),
             );
         }
-        let other = button::custom(ink(other_text, 14., Color::WHITE))
+        // Leaving is not a third way to start: smaller, dimmer and apart.
+        let (other_size, other_ink, apart) = if first_visit {
+            (13., NOTE, if compact { 12 } else { 20 })
+        } else {
+            (14., Color::WHITE, 2)
+        };
+        let other = button::custom(ink(other_text, other_size, other_ink))
             .name(other_text)
             .id(cosmic::widget::Id::new(other_id))
             .class(cosmic::theme::Button::Text)
@@ -161,7 +172,7 @@ impl Settings {
                 .into(),
             other.into(),
         ])
-        .spacing(2);
+        .spacing(apart);
         let (title, size) = if restored {
             (
                 "Your desktop is back as it was",
@@ -170,24 +181,31 @@ impl Settings {
         } else {
             ("Halcyon", if compact { 52 } else { 68 })
         };
-        let details = if restored {
+        let (lead, note) = if restored {
             let name = self
                 .profiles
                 .presets()
                 .iter()
                 .find(|p| Some(p.id) == wizard.look)
                 .map_or("My current desktop", |p| p.profile.name.as_str());
-            Some((
+            (
                 "Edit your choices now or come back later.",
-                format!("Saved choice · {name}"),
-            ))
+                Some(format!("Saved choice · {name}")),
+            )
         } else if resumed {
-            Some((
+            (
                 "Pick up where you left off.",
-                "Preview before applying.".to_owned(),
-            ))
+                Some("Preview before applying.".to_owned()),
+            )
         } else {
-            None
+            ("Desktop widgets and themes for COSMIC.", None)
+        };
+        // What Halcyon is fits on one line beside the picture.
+        let lead_size = match (first_visit, compact) {
+            (true, true) => 15.,
+            (true, false) => 17.,
+            (false, true) => 16.,
+            (false, false) => 18.,
         };
         let mark: Option<Element<'_, Message>> = (!restored && height >= 406.).then(|| {
             container(super::super::surfaces::brand_mark(if compact {
@@ -219,22 +237,18 @@ impl Settings {
                     .class(cosmic::theme::Text::Color(Color::WHITE))
                     .into(),
             ])
-            .push_maybe(details.as_ref().map(|(lead, _)| {
-                container(ink(
-                    lead,
-                    if compact { 16. } else { 18. },
-                    Color::from_rgb8(237, 231, 255),
-                ))
-                .padding([16, 0, 0, 0])
-            }))
+            .push(
+                container(ink(lead, lead_size, Color::from_rgb8(237, 231, 255)))
+                .padding([if first_visit { 8 } else { 16 }, 0, 0, 0]),
+            )
             .push(cosmic::widget::space().height(if compact { 14. } else { 28. }))
             .push(actions)
-            .push_maybe(details.map(|(_, note)| {
+            .push_maybe(note.map(|note| {
                 container(
                     text::body(note)
                         .size(13.)
                         .line_height(1.35)
-                        .class(cosmic::theme::Text::Color(Color::from_rgb8(195, 188, 222))),
+                        .class(cosmic::theme::Text::Color(NOTE)),
                 )
                 .padding([if compact { 3 } else { 10 }, 0, 0, 0])
             }))
