@@ -3062,13 +3062,9 @@ pub(super) fn remember_app_destination(page: AppSettingsPage) {
 
 /// Traverse focus and then reveal it, in order; no pointer scrolling required.
 pub(super) fn keyboard_focus(backwards: bool) -> Task<Message> {
-    let focus = if backwards {
-        cosmic::iced::widget::operation::focus_previous()
-    } else {
-        cosmic::iced::widget::operation::focus_next()
-    };
-    focus.chain(cosmic::iced::runtime::task::effect(
-        cosmic::iced::runtime::Action::widget(FocusReveal::default()),
+    use cosmic::iced::runtime::{Action, task};
+    task::effect(Action::widget(super::view::tab::step(backwards))).chain(task::effect(
+        Action::widget(FocusReveal::default()),
     ))
 }
 pub(super) type FocusReveal = Reveal;

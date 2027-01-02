@@ -62,6 +62,7 @@ pub(super) mod slider_completion;
 mod support;
 mod surfaces;
 mod system_appearance;
+pub(super) mod tab;
 mod themes;
 mod tiles;
 use crate::tip;
