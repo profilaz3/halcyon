@@ -468,3 +468,41 @@ fn week_range_and_location_fit_the_calendar_card_at_small_and_default_sizes() {
         capture_over_ridge(&pixels, size, &format!("calendar-week-location-{name}"));
     }
 }
+
+/// A light card on a dark desktop, and a dark one on a light desktop.
+#[test]
+fn the_week_arrows_take_the_ink_of_the_card_not_of_the_desktop() {
+    use crate::desktop_theme::Family;
+    let today = date(2027, 1, 2);
+    let width = 360;
+    for family in [Family::Paper, Family::Midnight] {
+        let mut config = Config::default();
+        config.appearance.family = Some(family);
+        let header = || Cards::calendar_header(&config, today, &[today], today, true);
+        let mut native = Native::new(Size::new(width as f32, 120.));
+        let row = native
+            .placed_text(header())
+            .into_iter()
+            .find(|(text, _)| *text == week_label(today))
+            .expect("the week is named")
+            .1
+            .center_y() as usize;
+        let ink = config.palette().foreground.into_rgba8();
+        for theme in [cosmic::Theme::light(), cosmic::Theme::dark()] {
+            let pixels = native.render(header(), &theme);
+            // Both arrows, 26 pixels each, close the row at its right edge.
+            let drawn: Vec<_> = (row - 8..row + 8)
+                .flat_map(|y| (width - 58..width).map(move |x| (y * width + x) * 4))
+                .map(|i| &pixels[i..i + 4])
+                .filter(|pixel| pixel[3] > 250)
+                .collect();
+            assert!(drawn.len() >= 8, "{family:?}: {} pixels", drawn.len());
+            for pixel in drawn {
+                assert!(
+                    (0..3).all(|c| pixel[c].abs_diff(ink[c]) < 10),
+                    "{family:?}: {pixel:?} instead of {ink:?}"
+                );
+            }
+        }
+    }
+}
