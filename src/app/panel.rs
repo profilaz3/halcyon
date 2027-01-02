@@ -532,6 +532,7 @@ impl Cards {
             self.arrange_visibility_changed();
         }
         self.refresh_display_layouts();
+        self.follow_desktop();
         self.reconcile_weather(now);
         if display_changed {
             tasks.push(self.reconcile_output());

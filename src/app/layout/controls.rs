@@ -204,6 +204,19 @@ impl Cards {
         }];
         if let Some(error) = self.layout_editor.error.as_deref() {
             rows.push(label(error, 14., p.foreground));
+        } else if let Some(widget) = self
+            .layout_editor
+            .selected
+            .filter(|widget| self.layout_editor.waiting.contains(widget))
+        {
+            rows.push(label(
+                format!(
+                    "No room for {}. Make it smaller, or move or hide another widget.",
+                    self.stack_page(widget).title()
+                ),
+                14.,
+                p.foreground,
+            ));
         } else if hidden {
             rows.push(label("Widgets are hidden", 14., p.foreground));
         }
@@ -344,21 +357,26 @@ impl Cards {
                 .align_items(Alignment::Center)
                 .into()
         } else {
-            cosmic::widget::flex_row(
-                Widget::ALL
-                    .into_iter()
-                    .filter(|w| self.arrange_slot(*w))
-                    .map(|w| {
-                        button::text(self.stack_page(w).title())
-                            .padding([5, 8])
-                            .on_press(Message::LayoutSelect(w))
-                            .into()
-                    })
-                    .collect::<Vec<_>>(),
-            )
-            .row_spacing(4)
-            .column_spacing(4)
-            .into()
+            let name = |w: Widget| {
+                button::text(self.stack_page(w).title())
+                    .padding([5, 8])
+                    .on_press(Message::LayoutSelect(w))
+                    .into()
+            };
+            let (waiting, drawn): (Vec<_>, Vec<_>) = Widget::ALL
+                .into_iter()
+                .filter(|w| self.arranged_slot(*w))
+                .partition(|w| self.layout_editor.waiting.contains(w));
+            let mut names: Vec<Element<'_, Message>> = drawn.into_iter().map(name).collect();
+            if !waiting.is_empty() {
+                names.push(label("No room:", 13., p.muted));
+                names.extend(waiting.into_iter().map(name));
+            }
+            cosmic::widget::flex_row(names)
+                .row_spacing(4)
+                .column_spacing(4)
+                .align_items(Alignment::Center)
+                .into()
         };
         let inspector = container(inspector)
             .id(Id::new("arrange-inspector"))
