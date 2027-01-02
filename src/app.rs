@@ -1050,6 +1050,9 @@ impl cosmic::Application for Cards {
             Message::WorkspaceFrame(_) | Message::OutputChanged(..) | Message::DisplayIdentities(..)
         ) || self.layout_editor.active
             || self.paused_layout.is_some();
+        if outer {
+            self.rain.panes_moved = false;
+        }
         let refresh = outer
             .then(|| repaint::Refresh::before(self, &msg))
             .flatten();

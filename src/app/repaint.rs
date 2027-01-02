@@ -91,7 +91,7 @@ impl Refresh {
                 vec![Widget::Devbox]
             }
             Self::Network { size }
-                if size == cards.widget_size(Widget::Network) && !cards.rain.widget_glass() =>
+                if size == cards.widget_size(Widget::Network) && !cards.rain.panes_moved =>
             {
                 vec![Widget::Network]
             }
@@ -111,7 +111,7 @@ impl Refresh {
                 // None of them: the sampler just started. Its result will
                 // repaint the monitor when there is a new reading.
                 let moved = cards.moved_by_time(clock);
-                if !moved.is_empty() && cards.rain.widget_glass() {
+                if cards.rain.panes_moved {
                     return Scope::All;
                 }
                 moved
