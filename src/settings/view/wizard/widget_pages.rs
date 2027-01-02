@@ -6,6 +6,15 @@ use cosmic::widget::{dropdown, responsive};
 use crate::settings::view::library::description;
 use crate::settings::wizard::widgets::Set;
 
+/// What most people decide. Every other widget waits behind one row.
+const DAILY: [Widget; 3] = [Widget::Clock, Widget::Weather, Widget::Calendar];
+const FREQUENT: [Widget; 4] = [
+    Widget::Devbox,
+    Widget::Music,
+    Widget::Notes,
+    Widget::QuickLaunch,
+];
+
 /// The standard text button uses its visible label for accessibility, even
 /// with a name override. Keep the action's object in the spoken name.
 fn widget_action<'a>(label: &'static str, name: &'static str) -> button::Button<'a, Message> {
@@ -13,6 +22,31 @@ fn widget_action<'a>(label: &'static str, name: &'static str) -> button::Button<
         .name(name)
         .class(cosmic::theme::Button::Text)
         .padding([7, 12])
+}
+
+/// The surface of a widget tile, and of the row that opens more of them.
+fn tile_style(on: bool) -> cosmic::theme::Button {
+    tactile_button(move |theme, focused| {
+        let component = &theme.current_container().component;
+        let accent: Color = theme.cosmic().accent.base.into();
+        cosmic::widget::button::Style {
+            background: Some(if on {
+                surfaces::selected(theme)
+            } else {
+                Background::Color(component.base.into())
+            }),
+            border_color: if on { accent } else { component.divider.into() },
+            border_width: if on || theme.theme_type.is_high_contrast() {
+                1.
+            } else {
+                0.
+            },
+            border_radius: theme.cosmic().corner_radii.radius_s.into(),
+            outline_width: if focused { 2. } else { 0. },
+            outline_color: accent,
+            ..Default::default()
+        }
+    })
 }
 
 /// One hit target per widget. The same tile works for a blank desktop,
@@ -50,27 +84,7 @@ fn widget_tile<'a>(wizard: &Wizard, widget: Widget, daily: bool) -> Element<'a, 
     button::custom(body)
         .width(Length::Fill)
         .padding([10, 9])
-        .class(tactile_button(move |theme, focused| {
-            let component = &theme.current_container().component;
-            let accent: Color = theme.cosmic().accent.base.into();
-            cosmic::widget::button::Style {
-                background: Some(if on {
-                    surfaces::selected(theme)
-                } else {
-                    Background::Color(component.base.into())
-                }),
-                border_color: if on { accent } else { component.divider.into() },
-                border_width: if on || theme.theme_type.is_high_contrast() {
-                    1.
-                } else {
-                    0.
-                },
-                border_radius: theme.cosmic().corner_radii.radius_s.into(),
-                outline_width: if focused { 2. } else { 0. },
-                outline_color: accent,
-                ..Default::default()
-            }
-        }))
+        .class(tile_style(on))
         .id(format!("wizard-widget-{}", widget.key()).into())
         .name(format!(
             "{} {}",
@@ -85,10 +99,10 @@ fn widget_tile<'a>(wizard: &Wizard, widget: Widget, daily: bool) -> Element<'a, 
 
 fn widget_group<'a>(
     wizard: &Wizard,
-    label: &'static str,
+    label: Option<&'static str>,
     widgets: &[Widget],
 ) -> Element<'a, Message> {
-    let mut rows = vec![heading(label, 14.)];
+    let mut rows: Vec<_> = label.map(|label| heading(label, 14.)).into_iter().collect();
     for pair in widgets.chunks(2) {
         let mut tiles: Vec<_> = pair
             .iter()
@@ -127,13 +141,53 @@ impl Settings {
                 .on_press(go(Step::WidgetSet(set)));
             buttons.push(tip::tip(action, &description));
         }
-        container(
-            row::with_children(buttons)
-                .align_y(Alignment::Center)
-                .spacing(8)
-                .wrap(),
+        row::with_children(buttons)
+            .align_y(Alignment::Center)
+            .spacing(8)
+            .wrap()
+            .into()
+    }
+
+    /// The row that opens everything most people never need here. Closed, it
+    /// still names the chosen widgets it hides.
+    fn wizard_more_row<'a>(&self, wizard: &Wizard) -> Element<'a, Message> {
+        let open = wizard.more_widgets;
+        let hidden: Vec<_> = wizard
+            .widgets
+            .active()
+            .into_iter()
+            .filter(|w| *w != Widget::Glance && !DAILY.contains(w) && !FREQUENT.contains(w))
+            .map(Widget::title)
+            .collect();
+        let status = if open || hidden.is_empty() {
+            "Every other widget, sets and order".to_owned()
+        } else if hidden.len() <= 3 {
+            format!("Also chosen: {}", hidden.join(", "))
+        } else {
+            format!("Also chosen: {} widgets", hidden.len())
+        };
+        button::custom(
+            row::with_children(vec![
+                detail_state("More widgets", status),
+                // Opens in place, so it uses the fold-away arrows.
+                icon::from_name(if open {
+                    "go-up-symbolic"
+                } else {
+                    "go-down-symbolic"
+                })
+                .size(14)
+                .icon()
+                .into(),
+            ])
+            .spacing(12)
+            .align_y(Alignment::Center),
         )
-        .center_x(Length::Fill)
+        .id("wizard-more-widgets".into())
+        .name("More widgets")
+        .class(tile_style(false))
+        .padding([8, 12])
+        .width(Length::Fill)
+        .on_press(go(Step::MoreWidgets(!open)))
         .into()
     }
 
@@ -187,20 +241,28 @@ impl Settings {
         plan: Plan,
     ) -> Element<'a, Message> {
         let compact = self.wizard_inner_width() < 900.;
-        let mut controls = vec![
-            row::with_children(vec![
-                container(self.wizard_widget_tabs(wizard.step))
-                    .width(Length::Fill)
-                    .into(),
-                widget_action("Undo", "Undo widget change")
-                    .id("wizard-widget-undo".into())
-                    .on_press_maybe(
-                        wizard
-                            .widgets
-                            .can_undo()
-                            .then_some(go(Step::UndoWidgetChange)),
-                    )
-                    .into(),
+        // Order is one of the things behind the row, so both show its tabs.
+        let more = arrange || wizard.more_widgets;
+        let mut header = vec![
+            container(if more {
+                self.wizard_widget_tabs(wizard.step)
+            } else {
+                words("Select a widget to add or remove it.", 13., SOFT)
+            })
+            .width(Length::Fill)
+            .into(),
+            widget_action("Undo", "Undo widget change")
+                .id("wizard-widget-undo".into())
+                .on_press_maybe(
+                    wizard
+                        .widgets
+                        .can_undo()
+                        .then_some(go(Step::UndoWidgetChange)),
+                )
+                .into(),
+        ];
+        if more {
+            header.push(
                 widget_action("Clear", "Clear all widgets")
                     .id("wizard-widget-clear".into())
                     .on_press_maybe(
@@ -208,10 +270,13 @@ impl Settings {
                             .then_some(go(Step::ClearWidgets)),
                     )
                     .into(),
-            ])
-            .align_y(Alignment::Center)
-            .spacing(4)
-            .into(),
+            );
+        }
+        let mut controls = vec![
+            row::with_children(header)
+                .align_y(Alignment::Center)
+                .spacing(4)
+                .into(),
         ];
         if arrange {
             let mut list = Vec::new();
@@ -356,52 +421,48 @@ impl Settings {
         } else {
             use Widget::*;
             controls.push(
-                row::with_children(
-                    [Clock, Weather, Calendar]
-                        .into_iter()
-                        .map(|w| widget_tile(wizard, w, true)),
-                )
-                .spacing(8)
-                .into(),
-            );
-            controls.push(
-                row::with_children(vec![
-                    container(words("Show these as one card", 13., INK))
-                        .width(Length::Fill)
-                        .into(),
-                    container(
-                        toggler(wizard.widgets.grouped())
-                            .name("Combine clock, weather and calendar")
-                            .on_toggle(|on| go(Step::GroupWidgets(on))),
-                    )
-                    .id("wizard-widget-group")
+                row::with_children(DAILY.into_iter().map(|w| widget_tile(wizard, w, true)))
+                    .spacing(8)
                     .into(),
-                ])
-                .align_y(Alignment::Center)
-                .spacing(8)
-                .into(),
             );
-            if wizard.shows_city_search() {
-                controls.push(group(None, self.wizard_city_fields(wizard)));
+            controls.push(widget_group(wizard, None, &FREQUENT));
+            controls.push(self.wizard_more_row(wizard));
+            if wizard.more_widgets {
+                controls.push(
+                    row::with_children(vec![
+                        container(words("Clock, weather and calendar in one card", 13., INK))
+                            .width(Length::Fill)
+                            .into(),
+                        container(
+                            toggler(wizard.widgets.grouped())
+                                .name("Combine clock, weather and calendar")
+                                .on_toggle(|on| go(Step::GroupWidgets(on))),
+                        )
+                        .id("wizard-widget-group")
+                        .into(),
+                    ])
+                    .align_y(Alignment::Center)
+                    .spacing(8)
+                    .into(),
+                );
+                controls.extend([
+                    self.wizard_widget_sets(wizard),
+                    widget_group(
+                        wizard,
+                        Some("Productivity"),
+                        &[
+                            Focus, Countdown, Habits, Clipboard, Folder, Messages, Scratchpad,
+                            Briefing,
+                        ],
+                    ),
+                    widget_group(wizard, Some("System"), &[Devices, Storage, Mixer, Network]),
+                    widget_group(
+                        wizard,
+                        Some("Projects and data"),
+                        &[Github, Projects, Tiles, Markets],
+                    ),
+                ]);
             }
-            controls.extend([
-                widget_group(
-                    wizard,
-                    "Essentials",
-                    &[Music, Devbox, Notes, QuickLaunch, Scratchpad, Briefing],
-                ),
-                widget_group(
-                    wizard,
-                    "Productivity",
-                    &[Focus, Countdown, Habits, Clipboard, Folder, Messages],
-                ),
-                widget_group(wizard, "System", &[Devices, Storage, Mixer, Network]),
-                widget_group(
-                    wizard,
-                    "Projects and data",
-                    &[Github, Projects, Tiles, Markets],
-                ),
-            ]);
         }
 
         let count = plan.visible.len() + plan.elsewhere.len();
@@ -439,34 +500,10 @@ impl Settings {
             .center_x(Length::Fill)
             .into(),
         ];
-        if wizard.offers_signature_layout()
-            && let Some(layout) = wizard.arrangement()
+        if !plan.elsewhere.is_empty()
+            || (self.displays.outputs().len() > 1
+                && (more || wizard.widgets.display.is_some()))
         {
-            preview.push(group(
-                None,
-                vec![
-                    row::with_children(vec![
-                        container(detail_state("Widgets from this look", layout.names(" and ")))
-                            .width(Length::Fill)
-                            .into(),
-                        container(
-                            toggler(wizard.widgets.signature)
-                                .name(format!("Use the {name} widget layout"))
-                                .on_toggle(|on| go(Step::SignatureLayout(on))),
-                        )
-                        .id("wizard-signature-layout")
-                        .into(),
-                    ])
-                    .align_y(Alignment::Center)
-                    .spacing(10)
-                    .into(),
-                ],
-            ));
-        }
-        if !arrange {
-            preview.push(self.wizard_widget_sets(wizard));
-        }
-        if self.displays.outputs().len() > 1 || !plan.elsewhere.is_empty() {
             preview.push(words("Preview display", 12., INK));
             let choices = self.displays.choices(wizard.widgets.display.as_deref());
             let labels = choices.iter().map(|c| c.0.clone()).collect::<Vec<_>>();
@@ -496,6 +533,9 @@ impl Settings {
                         .into(),
                 );
             }
+        }
+        if wizard.shows_city_search() {
+            preview.push(group(None, self.wizard_city_fields(wizard)));
         }
         preview.insert(
             0,

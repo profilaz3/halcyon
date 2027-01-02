@@ -47,7 +47,8 @@ pub(super) fn backdrop(welcome: bool) -> Option<Handle> {
                 image::load_from_memory_with_format(bytes, image::ImageFormat::Jpeg).ok()?;
             // Keep the first upload within Iced's synchronous image budget.
             // A welcome screen must not wait for a pointer event to appear.
-            let rgba = image.thumbnail(912, 570).into_rgba8();
+            // This is the largest size of the card, so it is drawn as it is.
+            let rgba = image.thumbnail(880, 495).into_rgba8();
             Some(Handle::from_rgba(
                 rgba.width(),
                 rgba.height(),
@@ -212,7 +213,10 @@ fn wizard_dock_summary(bars: Bars) -> String {
     if bars.floating {
         parts.push("Floating".into());
     }
-    parts.push(bars.visibility.title().into());
+    // A dock that stays is what everyone expects; only hiding is news.
+    if bars.visibility != AutoHide::Never {
+        parts.push(bars.visibility.title().into());
+    }
     parts.join(" · ")
 }
 
@@ -245,7 +249,7 @@ impl Settings {
             Host::Checking => "Checking whether the Islands panel is ready…",
             Host::Switching => "Switching the panel…",
             Host::Failed(_) | Host::Unavailable(_) => {
-                "Check the Islands panel in Halcyon’s Updates page."
+                "Islands can’t start yet. Halcyon’s Updates page shows why."
             }
         }
     }
@@ -480,18 +484,27 @@ impl Settings {
                         {
                             "This screen fits the colors and wallpaper. Choose your own widgets next."
                         }
+                        Screen::Look if wizard.keeps_layout() => {
+                            "Your widgets, dock and panel stay as they are. Only colors and wallpaper change."
+                        }
+                        Screen::Look if wizard.widgets.signature && wizard.uses_cover_bars() => {
+                            "You get the widgets, dock and panel in the picture. You can edit them next."
+                        }
                         Screen::Look if wizard.arrangement().is_some() => {
-                            "Keep your layout or start with the pictured widgets, dock and panel. You can edit them next."
+                            "The widgets or bars you picked yourself stay. You can edit them next."
+                        }
+                        Screen::Look if wizard.look.is_some() => {
+                            "Its widgets come along. You can edit them next."
                         }
                         Screen::Look => {
-                            "Choose colors and a wallpaper. You'll pick your widgets next."
+                            "A look brings its own widgets, dock and panel. Nothing changes until you apply."
                         }
                         Screen::Bars => {
                             "Changes to the dock and panel take effect when you finish setup."
                         }
                         Screen::Arrange => "Drag widgets or use the arrows to change their order.",
                         Screen::Widgets | Screen::Weather => {
-                            "Select a widget to add or remove it. Your desktop stays as it is until you apply."
+                            "Your desktop stays as it is until you apply."
                         }
                         Screen::Ready => "You can undo this setup after applying it.",
                         Screen::Done if wizard.undone => {
@@ -545,8 +558,7 @@ impl Settings {
         let placement_note = placement_error.as_ref().map(|error| {
             let fix = match step {
                 _ if wizard.widgets.signature => "Remove a widget or choose a larger display.",
-                Screen::Widgets if wizard.widgets.grouped() => "Remove a widget to continue.",
-                Screen::Widgets => "Remove a widget or turn on Combine to continue.",
+                Screen::Widgets => "Remove a widget to continue.",
                 _ => "Choose fewer widgets or another display.",
             };
             format!("{error} {fix}")
@@ -678,26 +690,14 @@ impl Settings {
                 ),
             ),
             _ => (
-                {
-                    let mut actions = Vec::new();
-                    if !wizard.bars_from_widgets()
-                        && (!wizard.returning || placement_error.is_some())
-                    {
-                        actions.push(secondary("Back", "wizard-back", go(Step::Back)));
-                    }
-                    actions.push(quiet(
-                        "Set up later",
-                        "wizard-leave-ask",
-                        go(Step::AskLeave(true)),
-                    ));
-                    actions
-                },
+                vec![
+                    secondary("Back", "wizard-back", go(Step::Back)),
+                    quiet("Set up later", "wizard-leave-ask", go(Step::AskLeave(true))),
+                ],
                 button::suggested(match step {
                     _ if placement_error.is_some() && !crowded => "Choose widgets",
-                    _ if wizard.bars_from_widgets() => "Back to widgets",
-                    _ if wizard.returning => "Back to review",
-                    Screen::Look | Screen::Bars => "Choose widgets",
-                    _ => "Review setup",
+                    _ if wizard.next_is_review() => "Review setup",
+                    _ => "Choose widgets",
                 })
                 .id(cosmic::widget::Id::new("wizard-next"))
                 .description(placement_note.clone().unwrap_or_default())
@@ -768,25 +768,16 @@ impl Settings {
 
     fn wizard_theme_options<'a>(&'a self, wizard: &'a Wizard) -> Element<'a, Message> {
         let options = if wizard.offers_signature_layout() {
-            let matching = wizard.uses_cover_bars() && wizard.widgets.signature;
-            let keeping = !wizard.uses_cover_bars() && !wizard.widgets.signature;
-            picker(
-                vec![
-                    (
-                        "Keep my layout",
-                        keeping,
-                        Some(go(Step::MatchTheme(false))),
-                        "wizard-layout-keep".into(),
-                    ),
-                    (
-                        super::profiles::FULL_LOOK,
-                        matching,
-                        Some(go(Step::MatchTheme(true))),
-                        "wizard-layout-match".into(),
-                    ),
-                ],
-                self.settings_accent(),
-            )
+            container(focus::control(
+                Some("Keep my layout".into()),
+                Some(wizard.keeps_layout()),
+                cosmic::widget::checkbox(wizard.keeps_layout())
+                    .label("Keep my layout")
+                    .on_toggle(|keep| go(Step::MatchTheme(!keep)))
+                    .into(),
+            ))
+            .id("wizard-layout-keep")
+            .into()
         } else {
             let selection = self
                 .profiles
@@ -965,7 +956,22 @@ impl Settings {
         } else {
             "Customize"
         };
-        let mut controls = vec![self.wizard_bar_choices(wizard, preset, &config, keep, custom)];
+        // Where to start from belongs to the picture. Beside it stay only the
+        // rows, so they all fit on a small laptop.
+        let mut start = vec![
+            super::inspect::expandable(self.wizard_bars_preview(wizard, &config)),
+            words(
+                match (keep, source) {
+                    (true, _) => "Current layout".to_owned(),
+                    (false, Some(name)) => format!("{name} · {CAPTION}"),
+                    _ => CAPTION.to_owned(),
+                },
+                12.,
+                SOFT,
+            ),
+            self.wizard_bar_choices(wizard, preset, &config, keep, custom),
+        ];
+        let mut controls = Vec::new();
         if keep {
             controls.push(group(
                 None,
@@ -1010,6 +1016,11 @@ impl Settings {
                 .into()
             };
             let islands_ready = wizard.islands_available;
+            if !islands_ready {
+                start.push(self.wizard_islands_unavailable());
+            } else if bars.islands {
+                start.push(words(self.wizard_host_summary(false), 12., SOFT));
+            }
             // The same names as the Panel and Dock pages: Shape, Floating
             // and Visibility, each with that page's choices.
             controls.push(group(
@@ -1017,11 +1028,7 @@ impl Settings {
                 vec![
                     group_row(
                         "Shape",
-                        if islands_ready && self.panel_host() != Host::Running {
-                            "Islands uses its own panel"
-                        } else {
-                            ""
-                        },
+                        "",
                         picker(
                             vec![
                                 (
@@ -1043,9 +1050,6 @@ impl Settings {
                     shapes(bars.panel_shape, "panel", Step::PanelShape),
                 ],
             ));
-            if !islands_ready {
-                controls.push(self.wizard_islands_unavailable());
-            }
             controls.push(group(
                 Some("Dock"),
                 vec![
@@ -1092,26 +1096,12 @@ impl Settings {
                     ),
                 ],
             ));
-            if bars.islands {
-                controls.push(words(self.wizard_host_summary(false), 12., SOFT));
-            }
         }
         super::adaptive::columns(
-            column::with_children(vec![
-                super::inspect::expandable(self.wizard_bars_preview(wizard, &config)),
-                words(
-                    match (keep, source) {
-                        (true, _) => "Current layout".to_owned(),
-                        (false, Some(name)) => format!("{name} · {CAPTION}"),
-                        _ => CAPTION.to_owned(),
-                    },
-                    12.,
-                    SOFT,
-                ),
-            ])
-            .spacing(8)
-            .align_x(Alignment::Center)
-            .into(),
+            column::with_children(start)
+                .spacing(8)
+                .align_x(Alignment::Center)
+                .into(),
             column::with_children(controls)
                 .spacing(if self.window.height <= 660. { 6 } else { 12 })
                 .into(),
@@ -1567,7 +1557,7 @@ impl Settings {
                 .into(),
             ));
         }
-        let mut parts = vec![group(Some("Your choices"), choices)];
+        let mut parts = vec![group(None, choices)];
         if wizard.chose_islands() && self.panel_host() != Host::Running {
             parts.push(
                 container(words(self.wizard_host_summary(false), 12., SOFT))
@@ -1602,26 +1592,6 @@ impl Settings {
         // The privacy switch used to sit below the fixed Apply button
         // on a small laptop. Give it a permanent home beneath the preview.
         let privacy = group(Some("Sign-in and privacy"), running);
-        let pending = crate::settings::wizard::follow_up::Task::ALL
-            .into_iter()
-            // The editable city row already explains missing weather.
-            .filter(|task| {
-                *task != crate::settings::wizard::follow_up::Task::Weather
-                    && task.needed(&plan.config, self.calendar.connection.connected())
-            })
-            .map(|task| task.title())
-            .collect::<Vec<_>>();
-        if !pending.is_empty() {
-            parts.push(
-                container(words(
-                    format!("Optional in Widgets · {}", pending.join(" · ")),
-                    12.,
-                    SOFT,
-                ))
-                .id(cosmic::widget::Id::new("wizard-followups"))
-                .into(),
-            );
-        }
         // Keep both switches in place while the explanation replaces the
         // miniature. The header can still open the full desktop preview.
         let chrome = if compact { 90. } else { 142. };

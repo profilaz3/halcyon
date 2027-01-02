@@ -11,7 +11,7 @@
 
 <!-- Stable product overview. See .github/README-MAINTENANCE.md. -->
 
-Start with the [violet wing desktop](docs/screenshots/README.md#one-theme-two-panels) from the banner. On first launch, open the looks and select **Halcyon**. Use the full look or keep your layout, then [pick widgets](docs/ONBOARDING-WIDGETS.md) and review the desktop.
+Start with the [violet wing desktop](docs/screenshots/README.md#one-theme-two-panels) from the banner. Setup opens on the first start. Choose **Halcyon** there to get the desktop in the picture, or tick **Keep my layout** for its colors and wallpaper only. Then [pick widgets](docs/ONBOARDING-WIDGETS.md) and review the desktop.
 
 ## 1. Desktop appearance
 

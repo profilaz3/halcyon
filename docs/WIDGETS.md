@@ -1,6 +1,6 @@
 # Widgets in the V1 development build
 
-On first launch, choose **Keep my desktop** to go straight to Widgets
+On the first start, choose **Only add widgets** to go straight to Widgets
 with your wallpaper, bars and layout intact. **Looks** shows your current
 arrangement. Select a widget in the picture to open its controls. Use
 **Show windows** to see how a window would fit.

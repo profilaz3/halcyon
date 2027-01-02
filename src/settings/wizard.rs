@@ -374,7 +374,8 @@ pub enum Message {
     UndoSetup,
     /// Back to the desktop as it is: no starter look.
     KeepCurrent,
-    /// Use the theme's widget arrangement and bar shapes, or restore the draft.
+    /// The look's widgets, dock and panel as its picture shows them, or the
+    /// person's own layout with only the look's colors and wallpaper.
     MatchTheme(bool),
     /// Keep the dock and panel as they are, or shape them here.
     KeepBars(bool),
@@ -402,7 +403,8 @@ pub enum Message {
     UndoWidgetChange,
     SetupWidgetOrder,
     UseSetupWidgets,
-    SignatureLayout(bool),
+    /// Opens the less common widgets, sets and order on the widgets step.
+    MoreWidgets(bool),
     WidgetDisplay(Option<String>),
     MoveWidgetsHere,
 }
@@ -559,6 +561,8 @@ pub struct Wizard {
     /// choices stay for Change choices.
     pub undone: bool,
     pub widgets: widgets::Draft,
+    /// The row with the less common widgets is open. Never saved.
+    pub more_widgets: bool,
     /// The completion preview follows the desktop. Keep the uncommitted
     /// choices separately until Undo succeeds or setup is closed.
     widgets_before_apply: Option<Box<widgets::Draft>>,
@@ -590,6 +594,7 @@ impl Wizard {
         );
         Self {
             widgets,
+            more_widgets: false,
             widgets_before_apply: None,
             geometry,
             other_geometry: Vec::new(),
@@ -726,7 +731,7 @@ impl Wizard {
         Some(wizard)
     }
 
-    /// Whether setup was left unfinished (it resumes on the next launch).
+    /// Whether setup was left unfinished (Home offers to resume it).
     pub fn pending(store: &DesktopStore) -> bool {
         store.state_file(STATE_FILE).is_ok_and(|path| path.exists())
     }
@@ -944,6 +949,7 @@ impl Wizard {
                 | Message::SelectWidget(_)
                 | Message::DragWidget(_)
                 | Message::CancelWidgetDrag
+                | Message::MoreWidgets(_)
         );
         // Re-read the desktop before planning Apply. For a change to
         // either bar, measure the new draft instead of the previous one.
@@ -1007,6 +1013,7 @@ impl Wizard {
             }
             Message::Back => {
                 self.widgets.cancel_drag();
+                self.leaving = false;
                 // Older drafts can contain Review → Done → Review after Undo.
                 // Completion describes a transaction, never a page to revisit.
                 let previous = std::iter::from_fn(|| self.visited.pop())
@@ -1110,19 +1117,22 @@ impl Wizard {
                 self.advance();
             }
             Message::Next => {
-                if self.bars_from_widgets() {
-                    return self.handle(Message::Back, store, config);
-                }
                 // A layout that cannot fit stays here with its reason.
                 if matches!(self.step, Step::Widgets | Step::Arrange)
                     && self.widget_plan(config).error.is_some()
                 {
                     return Outcome::None;
                 }
-                if self.returning && self.visited.last() == Some(&Step::Ready) {
+                if self.returning
+                    && let Some(review) =
+                        self.visited.iter().rposition(|step| *step == Step::Ready)
+                {
+                    // Review opened this step. Going on returns there, without
+                    // leaving the detour behind for its Back button.
+                    self.visited.truncate(review + 1);
                     return self.handle(Message::Back, store, config);
                 }
-                if self.returning || matches!(self.step, Step::Widgets | Step::Arrange) {
+                if self.next_is_review() {
                     self.returning = false;
                     self.go(Step::Ready);
                     return Outcome::None;
@@ -1155,13 +1165,7 @@ impl Wizard {
                 self.bars.visibility = mode;
                 self.touched.hides = true;
             }
-            Message::SignatureLayout(on) => {
-                if matches!(self.step, Step::Widgets | Step::Arrange)
-                    && self.offers_signature_layout()
-                {
-                    self.widgets.toggle_cover(self.look.filter(|_| on));
-                }
-            }
+            Message::MoreWidgets(open) => self.more_widgets = open,
             Message::Widget(w) => self.widgets.toggle(w),
             Message::GroupWidgets(on) => self.widgets.group(on),
             Message::WidgetSet(set) => self.widgets.choose_set(set),
@@ -1247,7 +1251,13 @@ impl Wizard {
                     Ok(draft)
                 })();
                 match result {
-                    Ok(draft) => self.widgets.restore_start(draft),
+                    Ok(draft) => {
+                        self.widgets.restore_start(draft);
+                        // A whole look starts with the widgets in its picture.
+                        if self.offers_cover_bars() {
+                            self.widgets.change_cover(self.look);
+                        }
+                    }
                     Err(e) => self.fail(e),
                 }
             }
@@ -1292,6 +1302,8 @@ impl Wizard {
 
     fn go(&mut self, step: Step) {
         self.widgets.cancel_drag();
+        // The question how to leave belongs to the step that asked it.
+        self.leaving = false;
         self.undone &= step == Step::Done;
         if self.step != step {
             self.service_change = service::Change::Idle;
@@ -1374,9 +1386,17 @@ impl Wizard {
             .and_then(super::profiles::signature::Arrangement::for_theme)
     }
 
-    pub(super) fn bars_from_widgets(&self) -> bool {
-        self.step == Step::Bars
-            && matches!(self.visited.last(), Some(Step::Widgets | Step::Arrange))
+    /// Going on from here opens Review. The dock and panel opened from the
+    /// widgets step belong to that step; older setups had them before it.
+    pub(super) fn next_is_review(&self) -> bool {
+        self.returning
+            || match self.step {
+                Step::Widgets | Step::Arrange => true,
+                Step::Bars => {
+                    matches!(self.visited.last(), Some(Step::Widgets | Step::Arrange))
+                }
+                _ => false,
+            }
     }
 
     pub(super) fn clock_layout(&self) -> Option<super::profiles::signature::Arrangement> {
@@ -1434,6 +1454,11 @@ impl Wizard {
                     self.insets_for(&self.geometry, true),
                 ))
         })
+    }
+
+    /// The chosen look offers its own layout, and the person kept theirs.
+    pub(super) fn keeps_layout(&self) -> bool {
+        self.offers_signature_layout() && !self.offers_cover_bars() && !self.widgets.signature
     }
 
     pub(super) fn preview_snapshot(&self) -> &Snapshot {
@@ -1728,17 +1753,27 @@ impl Wizard {
         if profiles::preset(id).is_none() {
             return Outcome::None;
         }
-        let matching = self.uses_cover_bars() && self.widgets.signature;
+        // A look gives what its picture shows. Keeping the own layout, and
+        // widgets or bars picked here, outlive the look they were chosen with.
+        let keeps_layout = self.keeps_layout();
+        let own_widgets = self.widgets.customized && !self.widgets.signature;
+        let own_bars = self.offers_cover_bars() && self.keep_bars;
         self.look = Some(id);
-        if self.arrangement().is_none() {
-            self.restore_bar_choice();
-        }
         self.widgets.set_cover(None);
+        self.restore_bar_choice();
         self.refresh_bars();
+        // Measure this look beside the person's bars, not the last look's.
+        self.capture_insets(store);
+        let whole = !keeps_layout && self.offers_signature_layout();
+        if whole {
+            self.keep_before_cover = Some(self.keep_bars);
+            self.keep_bars = own_bars;
+            self.refresh_bars();
+        }
         if !self.widgets.customized {
             let _ = self.handle(Message::UseSetupWidgets, store, config);
         }
-        if matching {
+        if whole && !own_widgets {
             self.widgets.set_cover(self.look);
         }
         Outcome::None

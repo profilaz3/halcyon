@@ -12,19 +12,22 @@ use std::{
 /// Existing journal recovery runs before either the service or Settings starts.
 /// New, empty installations use the current design format. Existing profiles
 /// keep their explicit migration boundary.
-pub fn startup() -> Result<(), String> {
+///
+/// True for the one start that creates someone's settings. That start opens
+/// setup, and no other does (ADR 0068).
+pub fn startup() -> Result<bool, String> {
     let store = actions::history_store().map_err(|e| e.to_string())?;
     if let Some(journal) = store.pending_recovery().map_err(|e| e.to_string())? {
         if journal.version == 4 {
             store.recover().map_err(|e| e.to_string())?;
         }
     }
-    initialize_fresh()?;
+    let new_here = initialize_fresh()?;
     let path = Config::path().ok_or("No configuration directory")?;
     if storage::managed(&path) {
         storage::check(&path)?;
     }
-    Ok(())
+    Ok(new_here)
 }
 
 /// Also used before constructing Settings directly. This quick read only
@@ -272,7 +275,7 @@ mod tests {
                 std::env::set_var("XDG_STATE_HOME", &common);
                 std::env::set_var("XDG_CACHE_HOME", &common);
             }
-            startup().unwrap();
+            assert!(startup().unwrap(), "someone new");
             assert!(
                 storage::managed(&Config::path().unwrap()),
                 "fresh overlapping XDG roots"
@@ -291,13 +294,13 @@ mod tests {
         ) {
             return;
         }
-        startup().unwrap();
+        assert!(startup().unwrap(), "the first start opens setup");
         let path = Config::path().unwrap();
         assert!(storage::managed(&path));
         let original = std::fs::read(&path).unwrap();
         let design = storage::read_bytes(&path).unwrap().unwrap();
         assert!(!Config::load().onboarded);
-        startup().unwrap();
+        assert!(!startup().unwrap(), "only the first start opens setup");
         assert_eq!(std::fs::read(path).unwrap(), original);
         assert_eq!(
             storage::read_bytes(&Config::path().unwrap())
@@ -317,7 +320,7 @@ mod tests {
         let state = crate::paths::state_dir().unwrap().join("usage.json");
         std::fs::create_dir_all(state.parent().unwrap()).unwrap();
         std::fs::write(&state, b"existing state").unwrap();
-        startup().unwrap();
+        assert!(!startup().unwrap(), "Halcyon was here before");
         assert!(!Config::path().unwrap().exists());
         assert_eq!(std::fs::read(state).unwrap(), b"existing state");
         assert!(!storage::managed(&Config::path().unwrap()));
@@ -345,7 +348,7 @@ mod tests {
         assert!(!nothing_to_protect());
         // The application normally copies old folders before design startup.
         crate::paths::migrate();
-        startup().unwrap();
+        assert!(!startup().unwrap(), "not someone new");
         let path = Config::path().unwrap();
         assert_eq!(std::fs::read(&old).unwrap(), bytes);
         assert_eq!(std::fs::read(&path).unwrap(), bytes);
@@ -383,7 +386,7 @@ mod tests {
         let path = Config::path().unwrap();
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, br#"{"theme":"amber"}"#).unwrap();
-        startup().unwrap();
+        assert!(!startup().unwrap(), "not someone new");
         assert!(!storage::managed(&path));
         assert!(!nothing_to_protect());
     }
