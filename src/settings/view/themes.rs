@@ -269,7 +269,7 @@ impl Settings {
     /// How many tiles fit in a row and how wide each one is. The rows have
     /// the same width as the rows below, so the right edges line up.
     fn tile_grid(&self) -> (usize, f32) {
-        let content = (self.content_width() - 2.).max(320.);
+        let content = self.content_width().max(320.);
         let columns = (((content + 10.) / 178.).floor() as usize).clamp(2, 6);
         let tile = ((content - 10. * (columns - 1) as f32) / columns as f32).floor();
         (columns, tile)

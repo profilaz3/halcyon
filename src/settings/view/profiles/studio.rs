@@ -118,7 +118,7 @@ fn glass_specimen<'a>(mut config: Config, mut prefs: crate::rain::Preferences,
             key: Widget::Weather.key().into(),
             size: pane,
             position: [(screen[0] - pane[0]) / 2., (screen[1] - pane[1]) / 2.],
-            presence: None, natural_size: None, natural_height: None,
+            presence: None, natural_size: None, natural_height: None, placed: Default::default(),
         }],
     };
     let mut layers = vec![picture(Some(image.clone()), size)];

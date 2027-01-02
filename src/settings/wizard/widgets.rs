@@ -1131,6 +1131,7 @@ mod tests {
                     natural_size: Some([320., 180.]),
                     natural_height: None,
                     position: [50., 50.],
+                    placed: Default::default(),
                 })
                 .collect(),
             output: None,

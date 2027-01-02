@@ -1,5 +1,5 @@
 use super::*;
-use crate::layout::fit::{Card, PLACEMENT_ORDER, Rule, place};
+use crate::layout::fit::{Card, PLACEMENT_ORDER, Placed, Rule, place};
 mod controls;
 #[cfg(test)]
 #[path = "layout_foundation_tests.rs"]
@@ -126,7 +126,7 @@ const OFF_DESKTOP: [f32; 2] = [-10000., 0.];
 
 /// The card surfaces as built (`Widget::BASE` order). `None`: that card's
 /// surface is closed, because it would draw nothing.
-#[derive(PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct SurfaceGeometry {
     custom: bool,
     sizes: [Option<[u32; 2]>; 6],
@@ -134,8 +134,7 @@ pub(super) struct SurfaceGeometry {
 
 impl SurfaceGeometry {
     /// Whether going from `self` to `next` changes a surface that stays
-    /// open, or the layout mode. Opening or closing a card alone does not
-    /// rebuild the others.
+    /// open, or the layout mode. Opening or closing a card alone does not.
     fn needs_rebuild(&self, next: &Self) -> bool {
         self.custom != next.custom
             || self
@@ -143,6 +142,13 @@ impl SurfaceGeometry {
                 .iter()
                 .zip(&next.sizes)
                 .any(|(a, b)| matches!((a, b), (Some(a), Some(b)) if a != b))
+    }
+    /// Whether the card at `index` opens, closes or needs another window on
+    /// the way from `self` to `next`. The fixed columns anchor a window in
+    /// another way, so each card gets a new one when the mode changes.
+    fn replaces(&self, next: &Self, index: usize) -> bool {
+        self.sizes[index] != next.sizes[index]
+            || (self.custom != next.custom && next.sizes[index].is_some())
     }
 }
 
@@ -558,11 +564,7 @@ impl Cards {
                 if !self.same_widget_display(first, widget) {
                     return true;
                 }
-                cards.push(Card {
-                    widget,
-                    at: self.position_from(widget, self.effective_positions()),
-                    size: self.widget_size(widget),
-                });
+                cards.push(self.slot_card(widget));
                 false
             });
             if let Some(fitted) = crate::layout::fit::side_stacks(cards, screen, |w| self.stack_minimum_height(w)) {
@@ -572,10 +574,31 @@ impl Cards {
         }
     }
 
+    /// Who chose the place of `widget` on its display.
+    fn placed(&self, widget: Widget) -> Placed {
+        let key = widget.key();
+        self.config.placed(key, self.effective_positions().get(key))
+    }
+
+    /// A card at its saved or automatic place, before any overlap is resolved.
+    fn slot_card(&self, widget: Widget) -> Card {
+        let positions = self.effective_positions();
+        Card {
+            widget,
+            at: self.position_from(widget, positions),
+            size: self.widget_size(widget),
+            placed: if self.stack_for(widget).is_some() {
+                Placed::ByPerson
+            } else {
+                self.placed(widget)
+            },
+        }
+    }
+
     /// Where `widget` sits on the desktop: its saved or automatic place,
-    /// moved to the nearest free spot when it would cover a widget placed
-    /// before it (`PLACEMENT_ORDER`). Cards held by the default columns stay
-    /// where the column puts them; everything else can move.
+    /// moved clear of the cards that keep theirs (see [`place`]). Cards held
+    /// by the default columns stay where the column puts them; everything
+    /// else can move.
     pub(super) fn placed_position(&self, widget: Widget) -> [f32; 2] {
         let widget = self.slot_owner(widget);
         if !self.widget_available(widget) {
@@ -584,7 +607,6 @@ impl Cards {
         if let Some(fit) = self.fitted_cards.get(&widget) {
             return fit.at;
         }
-        let own = |w: Widget| self.position_from(w, self.effective_positions());
         let shown = |w: Widget| {
             if w.is_tool() && self.stack_for(w).is_none() {
                 self.tool_shown(w)
@@ -593,20 +615,17 @@ impl Cards {
             }
         };
         if !shown(widget) {
-            return own(widget);
+            return self.slot_card(widget).at;
         }
         let cards = PLACEMENT_ORDER
             .into_iter()
             .filter(|&w| self.slot_owner(w) == w)
             .filter(|&w| self.same_widget_display(w, widget) && self.widget_available(w))
             .filter(|&w| shown(w))
-            .map(|w| Card {
-                widget: w,
-                at: own(w),
-                size: self.widget_size(w),
-            });
+            .map(|w| self.slot_card(w));
         let rule = self.placement_rule();
         place(cards, self.widget_screen(widget), |w| rule.moves(w))
+            .into_iter()
             .find(|(w, _)| *w == widget)
             .and_then(|(_, at)| at)
             .unwrap_or(OFF_DESKTOP)
@@ -811,6 +830,7 @@ impl Cards {
         }
     }
     /// The card surfaces that are open, as last built.
+    #[cfg(test)]
     pub(super) fn card_surface_open(&self, widget: Widget) -> bool {
         let index = Widget::BASE.iter().position(|w| *w == widget);
         self.surface_geometry
@@ -818,8 +838,8 @@ impl Cards {
             .zip(index)
             .is_some_and(|(geometry, index)| geometry.sizes[index].is_some())
     }
-    /// Whether the card surfaces must all be built again: none are built
-    /// yet, or one that stays open changed size, or the layout mode changed.
+    /// Whether a card needs another window: none are built yet, or one that
+    /// stays open changed size, or the layout mode changed.
     pub(super) fn cards_need_rebuild(&self) -> bool {
         self.surface_geometry
             .as_ref()
@@ -848,21 +868,7 @@ impl Cards {
         if self.cards_need_rebuild() {
             return self.rebuild_cards();
         }
-        let mut tasks = Vec::new();
-        for (index, widget) in Widget::BASE.into_iter().enumerate() {
-            if needed[index] == open[index] {
-                continue;
-            }
-            let id = self.widget_id(widget);
-            tasks.push(if needed[index] {
-                destroy_layer_surface(id).chain(get_layer_surface(self.card_surface(widget)))
-            } else {
-                destroy_layer_surface(id)
-            });
-        }
-        self.surface_geometry = Some(self.surface_geometry());
-        self.surface_inputs = Some(Widget::BASE.map(|widget| self.card_input_rects(widget)));
-        Task::batch(tasks)
+        self.reopen_cards()
     }
     /// The geometry Settings previews: each output's area widgets use, and
     /// every widget's size and place in it.
@@ -921,6 +927,7 @@ impl Cards {
                             self.content_height(widget)
                         },
                         position,
+                        placed: self.placed(widget),
                     }
                 })
                 .collect(),
@@ -988,8 +995,9 @@ impl Cards {
         self.fit_crowded_displays();
         let publish = Task::batch([self.sync_stack_hosts(), self.publish_widget_layout()]);
         // The pinned layer-shell Size action corrupts the renderer's height.
-        // Keep stable surfaces for ordinary edits; recreate only on real size
-        // or layout-mode changes, using the correct initial protocol geometry.
+        // Keep stable surfaces for ordinary edits; a card gets another one
+        // only when its size or the layout mode changes, created with the
+        // correct initial protocol geometry.
         if self.cards_need_rebuild() {
             if self.updating {
                 // Once, at the end of this update, for its final geometry
@@ -999,13 +1007,19 @@ impl Cards {
             }
             return publish.chain(self.rebuild_cards());
         }
-        let tools = Task::batch(self.sync_tool_surfaces());
-        let mut tasks = vec![tools];
         // Inside an update, cards open and close once at its end (see
         // `update`).
-        if !self.updating {
-            tasks.push(self.sync_open_cards());
-        }
+        let cards = if self.updating {
+            Task::none()
+        } else {
+            self.sync_open_cards()
+        };
+        Task::batch([publish, cards.chain(self.place_surfaces())])
+    }
+    /// Puts every open window where its widget is now, and lets it take
+    /// clicks there.
+    fn place_surfaces(&mut self) -> Task<Message> {
+        let mut tasks = self.sync_tool_surfaces();
         // Cards that grew or moved inside their surface take clicks where
         // they are now.
         let inputs = Widget::BASE.map(|widget| self.card_input_rects(widget));
@@ -1085,7 +1099,6 @@ impl Cards {
         } else {
             Task::none()
         };
-        tasks.push(publish);
         tasks.push(self.blur_surfaces());
         Task::batch(tasks).chain(hide)
     }
@@ -1160,7 +1173,34 @@ impl Cards {
         }
         // Widgets that ended up on top of each other are shown apart, as the
         // desktop shows them.
-        self.keep_apart(&mut draft, None, None);
+        let cards: Vec<_> = PLACEMENT_ORDER
+            .into_iter()
+            .filter(|w| self.arrange_slot(*w))
+            .map(|w| {
+                let own = self.slot_card(w);
+                Card {
+                    at: self.position_from(w, &draft),
+                    placed: if self.fitted_cards.contains_key(&w) {
+                        Placed::ByPerson
+                    } else {
+                        own.placed
+                    },
+                    ..own
+                }
+            })
+            .collect();
+        let rule = self.placement_rule();
+        let spots = place(cards.iter().copied(), self.screen_size, |w| rule.moves(w));
+        for (card, (widget, at)) in cards.iter().zip(spots) {
+            if let Some(at) = at.filter(|at| *at != card.at)
+                && self.stack_for(widget).is_none()
+            {
+                draft.insert(
+                    widget.key().into(),
+                    crate::layout_state::encode_position(widget, at, card.size, self.screen_size),
+                );
+            }
+        }
         self.layout_editor = LayoutEditor {
             active: true,
             workspace: self.config.workspace_scope(),
@@ -1940,7 +1980,7 @@ impl Cards {
         }
         let task = self.commit_arrange_shown();
         // The new widget, and any that came back with it (the clock, when
-        // Daily overview goes), take a free spot rather than cover others.
+        // Daily overview goes), take a free place rather than cover others.
         let mut draft = self.layout_editor.draft.clone();
         for new in PLACEMENT_ORDER {
             if was.contains(&new) || !self.arranging_widget(new) || self.stack_for(new).is_some() {
@@ -1955,10 +1995,16 @@ impl Cards {
                     [at[0], at[1], size[0], size[1]]
                 })
                 .collect();
+            // The switch found it a place when it knew the cards' sizes.
+            if let Some(place) = self.effective_positions().get(new.key()) {
+                draft.entry(new.key().into()).or_insert(*place);
+            }
             let size = self.widget_size(new);
             let at = self.position_from(new, &draft);
-            let free = crate::layout::free_spot(at, size, &others, self.screen_size).unwrap_or(at);
-            if free != at || draft.contains_key(new.key()) {
+            let saved = draft.contains_key(new.key());
+            let free = crate::layout::new_spot(at, saved, size, &others, self.screen_size)
+                .unwrap_or(at);
+            if free != at || saved {
                 draft.insert(
                     new.key().into(),
                     crate::layout_state::encode_position(new, free, size, self.screen_size),
@@ -2181,23 +2227,27 @@ impl Cards {
             self.layout_editor.restore(drag.before);
         }
     }
-    /// Every card surface again, then every tool surface: new card surfaces
-    /// stack above older ones, and the tools belong on top, clickable.
+    /// Opens the cards that need another window again and moves the rest. A
+    /// window is the slowest thing to open, and commands wait for it.
     pub(super) fn rebuild_cards(&mut self) -> Task<Message> {
-        let rebuild = self.recreate_widget_surfaces();
-        self.forget_tool_surfaces();
-        let tools = Task::batch(self.sync_tool_surfaces());
-        rebuild.chain(tools)
-    }
-    fn recreate_widget_surfaces(&mut self) -> Task<Message> {
         if !self.output_known || self.selected_output.is_none() {
             return Task::none();
         }
-        self.surface_geometry = Some(self.surface_geometry());
-        self.surface_inputs = Some(Widget::BASE.map(|widget| self.card_input_rects(widget)));
-        // Clock last, so it stacks above the other cards.
-        let mut create = Vec::new();
-        let mut clock = Task::none();
+        // No card is known once its display changed: the tools open there
+        // again too.
+        if self.surface_geometry.is_none() {
+            self.forget_tool_surfaces();
+        }
+        let cards = self.reopen_cards();
+        cards.chain(self.place_surfaces())
+    }
+    /// Closes the card surfaces that changed and opens the ones of them that
+    /// draw something, leaving the others alone.
+    fn reopen_cards(&mut self) -> Task<Message> {
+        let next = self.surface_geometry();
+        let known = self.surface_geometry.replace(next);
+        let (mut close, mut open, mut clock) = (Vec::new(), Vec::new(), Task::none());
+        // Clock last, so it stacks above a column that opens with it.
         for widget in [
             Widget::Calendar,
             Widget::Weather,
@@ -2206,22 +2256,26 @@ impl Cards {
             Widget::Glance,
             Widget::Clock,
         ] {
-            if !self.card_surface_open(widget) {
+            let index = Widget::BASE.iter().position(|w| *w == widget).unwrap();
+            if known.is_some_and(|known| !known.replaces(&next, index)) {
+                continue;
+            }
+            let rects = self.card_input_rects(widget);
+            if let Some(inputs) = &mut self.surface_inputs {
+                inputs[index] = rects;
+            }
+            close.push(destroy_layer_surface(self.widget_id(widget)));
+            if next.sizes[index].is_none() {
                 continue;
             }
             let surface = get_layer_surface(self.card_surface(widget));
             if widget == Widget::Clock {
                 clock = surface;
             } else {
-                create.push(surface);
+                open.push(surface);
             }
         }
-        let destroy =
-            Task::batch([0, 1, 4, 6, 7, 8].map(|index| destroy_layer_surface(self.ids[index])));
-        destroy
-            .chain(Task::batch(create))
-            .chain(clock)
-            .chain(self.blur_surfaces())
+        Task::batch(close).chain(Task::batch(open)).chain(clock)
     }
     /// A card's surface as it should be created now.
     fn card_surface(&self, widget: Widget) -> SctkLayerSurfaceSettings {
@@ -3823,6 +3877,8 @@ pub(super) fn set_input_zone<M>(id: window::Id, rects: &[[u32; 4]]) -> Task<M> {
 mod arrange_match_tests;
 #[cfg(test)]
 mod input_safety_tests;
+#[cfg(test)]
+mod new_widget_tests;
 
 #[cfg(test)]
 mod review030_tests {

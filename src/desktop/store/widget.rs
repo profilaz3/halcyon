@@ -349,6 +349,7 @@ pub static FIELDS: &[WidgetField] = &fields![
 // captured or exported by the profile library.
 pub static LOCAL_FIELDS: &[WidgetField] = &fields![
     "/workspace_identities", "Widgets for each workspace", Layout, crate::config::workspaces::valid_value;
+    "/found_places", "Widget places", Layout, crate::config::valid_found_places;
     "/appearance/evening_warmth", "Evening warmth", Style, boolean;
     "/appearance/pointer_highlight", "Pointer highlight", Style, boolean;
     "/clock/click_through", "Clock click-through", Layout, boolean;

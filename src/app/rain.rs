@@ -12,6 +12,8 @@ pub(super) struct State {
     // Maps pointer coordinates from each widget window into its wallpaper.
     pane_windows: Vec<(window::Id, window::Id, [f32; 2], [f32; 2])>,
     pub(super) lens_pointer: Option<(window::Id, cosmic::iced::Point)>,
+    /// This update changed the glass behind a card, not only the card.
+    pub(super) panes_moved: bool,
     next: u64,
     native_state: Option<(std::path::PathBuf, Option<crate::watch::FileStamp>)>,
     /// What cosmic-bg's state file said, and which cosmic-bg wrote it.
@@ -639,7 +641,7 @@ impl Cards {
                 if let Some(scene) = &surface.image
                     && scene.has_panes()
                 {
-                    scene.set_panes(gpu::Panes::for_theme(&self.config));
+                    self.rain.panes_moved |= scene.set_panes(gpu::Panes::for_theme(&self.config));
                 }
             }
             return;
@@ -755,7 +757,7 @@ impl Cards {
                 ]);
                 panes.radius = crate::widget_style::corner_radius(&self.config) / full[1];
             }
-            scene.set_panes(panes);
+            self.rain.panes_moved |= scene.set_panes(panes);
         }
     }
     /// Frames change only the existing pane uniforms. Keep the wallpaper,

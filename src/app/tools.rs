@@ -1352,7 +1352,7 @@ impl Cards {
             .is_some_and(Option::is_some)
     }
 
-    /// The next sync recreates every tool surface (above newer card surfaces).
+    /// The next sync opens every tool surface again, on the display it is on.
     pub(super) fn forget_tool_surfaces(&mut self) {
         self.tools.geometry.clear();
     }

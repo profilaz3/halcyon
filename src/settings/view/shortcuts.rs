@@ -214,10 +214,6 @@ impl Settings {
         }
         items.push(
             row::with_children(vec![
-                cosmic::widget::search_input("Search all shortcuts", editor.search.clone())
-                    .on_input(|text| edit(Edit::Search(text)))
-                    .width(Length::Fill)
-                    .into(),
                 segmented(
                     [
                         ("Your shortcuts", Filter::Custom),
@@ -234,10 +230,13 @@ impl Settings {
                     .collect(),
                     accent,
                 ),
+                cosmic::widget::search_input("Search all shortcuts", editor.search.clone())
+                    .on_input(|text| edit(Edit::Search(text)))
+                    .width(Length::Fill)
+                    .into(),
             ])
             .spacing(10)
             .align_y(Alignment::Center)
-            .wrap()
             .into(),
         );
         if let Some(form) = &editor.form {

@@ -666,8 +666,11 @@ impl Settings {
             (self.window.width * 0.2).clamp(176., 196.)
         }
     }
+    /// The room a page has between the sidebar and the window's edge. COSMIC
+    /// draws its border inside a window that is not maximized.
     fn content_width(&self) -> f32 {
-        (self.window.width - self.sidebar_width() - 40.).max(240.)
+        let border = if self.core.window.is_maximized { 0. } else { 2. };
+        (self.window.width - border - self.sidebar_width() - 40.).max(240.)
     }
     fn inspector_height(&self) -> f32 {
         (self.window.height - 200.).max(260.)
@@ -971,12 +974,12 @@ impl Settings {
         };
         // A question about Undo takes the footer on any page.
         let undo_question = self.undo_review.is_some() || self.undo_elsewhere_shown().is_some();
-        let status: Element<'_, Message> = if searching || undo_question {
+        let status = if searching || undo_question {
             self.simple_status()
         } else if self.canvas_visible() {
-            self.canvas_actions()
+            Some(self.canvas_actions())
         } else if self.page == Page::Builder {
-            self.recipe_actions()
+            Some(self.recipe_actions())
         } else if self.page.edits_wallpaper() {
             self.wallpaper_actions()
         } else if matches!(
@@ -987,10 +990,17 @@ impl Settings {
         } else {
             self.simple_status()
         };
+        // Nothing to say: neither a bar nor its line at the foot of the page.
+        let key = self.status_key(status.is_some());
+        let status = column::with_children(
+            status
+                .into_iter()
+                .flat_map(|status| [separator(), status])
+                .collect::<Vec<_>>(),
+        );
         let status = container(status)
-            .id(cosmic::widget::Id::new(self.status_key()))
-            .width(Length::Fill)
-            .into();
+            .id(cosmic::widget::Id::new(key))
+            .width(Length::Fill);
         row::with_children(vec![
             sidebar,
             layered::layered(
@@ -999,7 +1009,7 @@ impl Settings {
                     layered::layered(
                         vec![
                             self.moving_page(content, searching),
-                            layered::opaque(column::with_children(vec![separator(), status])),
+                            layered::opaque(status),
                         ],
                         0,
                     ),
@@ -1041,9 +1051,9 @@ impl Settings {
             (self.page != Page::Bars).then_some(self.desktop.selected),
         )
     }
-    fn status_key(&self) -> String {
+    fn status_key(&self, shown: bool) -> String {
         format!(
-            "status-{}-{}-{}-{}-{}-{}",
+            "status-{shown}-{}-{}-{}-{}-{}-{}",
             self.page.key(),
             self.canvas_visible(),
             self.native_busy,

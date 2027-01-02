@@ -1256,11 +1256,12 @@ impl Cards {
         let alpha = menu.alpha();
         let (background, border, width) = match menu.frame {
             // A shade apart from the cards, so the open rail reads as its
-            // own layer where it covers them.
+            // own layer where it covers them. Its opacity is the menu's own,
+            // however much the cards let through.
             crate::config::edge_menu::Frame::Plain => (
                 Background::Color(Color {
                     a: 0.99 * alpha,
-                    ..mix(p.foreground, p.background, 0.05)
+                    ..crate::widget_style::blend(p.foreground, p.background, 0.05)
                 }),
                 mix(p.foreground, p.background, 0.22),
                 1.,

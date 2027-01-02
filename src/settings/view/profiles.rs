@@ -601,8 +601,7 @@ impl Settings {
     /// Fit the tiles to the actual content width, including the sidebar,
     /// padding, scrollbar allowance and gaps.
     fn tile_width(&self) -> f32 {
-        // Rows are two pixels narrower than the content area.
-        let available = self.content_width() - 2.;
+        let available = self.content_width();
         let minimum = if self.page == Page::Themes {
             168.
         } else {
@@ -3212,14 +3211,14 @@ impl Settings {
         }
     }
 
-    pub(super) fn profiles_actions(&self) -> Element<'_, Message> {
+    pub(super) fn profiles_actions(&self) -> Option<Element<'_, Message>> {
         let editor = &self.profiles;
         if editor.package.is_some() {
-            return column::with_children(vec![self.simple_status(), self.package_actions()])
-                .into();
+            let bars = self.simple_status().into_iter().chain([self.package_actions()]);
+            return Some(column::with_children(bars.collect::<Vec<_>>()).into());
         }
         if editor.studio.is_some() && self.page.look_editor() {
-            return self.studio_actions();
+            return Some(self.studio_actions());
         }
         // Repair/reset previews can be based on Current without selecting a
         // preset. Their active profile still needs an explicit confirmation.
@@ -3327,7 +3326,7 @@ impl Settings {
             "profiles-discard",
             apply,
         );
-        bar
+        Some(bar)
     }
 
     pub(super) fn preview_conflicts(&self) -> Element<'_, Message> {

@@ -113,6 +113,11 @@ pub struct Config {
         std::collections::BTreeMap<String, monitors::MonitorLayout>,
     >,
     pub widget_positions: std::collections::BTreeMap<String, [f32; 2]>,
+    /// The saved places Halcyon found by itself when a widget was switched
+    /// on, oldest first. One counts as long as the widget is still there:
+    /// whoever moves it need not know about this list.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub found_places: Vec<(String, [f32; 2])>,
     /// Explicit logical-pixel dimensions; absence preserves content-sized layout.
     pub widget_sizes: std::collections::BTreeMap<String, [f32; 2]>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -211,6 +216,7 @@ impl Default for Config {
             widget_monitors: Default::default(),
             monitor_layouts: Default::default(),
             widget_positions: std::collections::BTreeMap::new(),
+            found_places: Vec::new(),
             widget_sizes: Default::default(),
             widget_stacks: Vec::new(),
             workspace_identities: Default::default(),
@@ -573,6 +579,17 @@ impl Config {
             }
         }
         self.widget_visible(widget)
+    }
+    /// Who chose `position`, the saved place of widget `key` on a display.
+    pub fn placed(&self, key: &str, position: Option<&[f32; 2]>) -> crate::layout::fit::Placed {
+        use crate::layout::fit::Placed;
+        let Some(position) = position else {
+            return Placed::Automatic;
+        };
+        self.found_places
+            .iter()
+            .position(|(widget, at)| widget == key && at == position)
+            .map_or(Placed::ByPerson, Placed::Found)
     }
     /// Glance and the tools are placed by their own position in every mode.
     pub fn has_custom_positions(&self) -> bool {
@@ -1181,8 +1198,76 @@ impl Config {
         Ok(())
     }
     /// Shows or hides `widget` in a raw configuration, with the same Daily
-    /// overview rules as the widget switches.
+    /// overview rules as the widget switches. One that appears gets its place
+    /// in the same change, so one Undo takes back both.
     fn patch_widget_visibility(
+        value: &mut serde_json::Value,
+        widget: Widget,
+        visible: bool,
+    ) -> Result<(), String> {
+        let read = |value: &serde_json::Value| -> Result<Self, String> {
+            serde_json::from_value(value.clone()).map_err(|error| error.to_string())
+        };
+        let before = read(value)?;
+        Self::patch_widget_switch(value, widget, visible)?;
+        let after = read(value)?;
+        // Daily overview takes the place of the cards it combines.
+        if widget == Widget::Glance
+            || before.widget_visible(widget)
+            || !after.widget_visible(widget)
+        {
+            return Ok(());
+        }
+        let Some(new) = crate::layout_state::place_new(&before, &after, widget) else {
+            return Ok(());
+        };
+        // Forget those that have been moved since.
+        let mut found: Vec<_> = after
+            .found_places
+            .iter()
+            .filter(|(key, at)| {
+                after.widget_positions.get(key) == Some(at)
+                    || after.monitor_layouts.get(key).is_some_and(|displays| {
+                        displays.values().any(|layout| layout.position == Some(*at))
+                    })
+            })
+            .cloned()
+            .collect();
+        for (widget, place) in new.places {
+            let key = widget.key();
+            if let Some(at) = place {
+                let place = (key.to_owned(), at);
+                found.retain(|earlier| *earlier != place);
+                found.push(place);
+            }
+            let own = new
+                .display
+                .as_ref()
+                .filter(|display| {
+                    after
+                        .monitor_layouts
+                        .get(key)
+                        .is_some_and(|layouts| layouts.contains_key(*display))
+                });
+            if let Some(display) = own {
+                value["monitor_layouts"][key][display]["position"] = serde_json::json!(place);
+                continue;
+            }
+            if value.get("widget_positions").is_none() {
+                value["widget_positions"] = serde_json::json!({});
+            }
+            let positions = value["widget_positions"]
+                .as_object_mut()
+                .ok_or("Widget positions must be an object")?;
+            match place {
+                Some(place) => positions.insert(key.into(), serde_json::json!(place)),
+                None => positions.remove(key),
+            };
+        }
+        value["found_places"] = serde_json::json!(found);
+        Ok(())
+    }
+    fn patch_widget_switch(
         value: &mut serde_json::Value,
         widget: Widget,
         visible: bool,
@@ -2426,6 +2511,11 @@ pub fn write_config_text(path: &std::path::Path, text: Option<&str>) -> Result<(
         return Err(error.to_string());
     }
     Ok(())
+}
+
+/// Whether `value` can be [`Config::found_places`].
+pub(crate) fn valid_found_places(value: &serde_json::Value) -> bool {
+    serde_json::from_value::<Vec<(String, [f32; 2])>>(value.clone()).is_ok()
 }
 
 // Patch the latest file so toggles preserve settings changed by the controller.
