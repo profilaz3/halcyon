@@ -84,7 +84,6 @@ impl Settings {
         if self.error {
             parts.push(label(&self.status, 12., Color::from_rgb8(245, 149, 138)));
         }
-        // The widgets themselves can be moved too, until something changed here.
         let first: Element<'_, Message> = if self.native_busy || self.canvas_dirty() {
             label(
                 if self.native_busy {
@@ -95,13 +94,8 @@ impl Settings {
                 12.,
                 MUTED,
             )
-        } else if self.widgets_stopped() {
-            cosmic::iced::widget::space().into()
         } else {
-            button::text("Arrange on the desktop")
-                .id(cosmic::widget::Id::new("arrange-widgets"))
-                .on_press_maybe((!self.busy).then_some(Message::ArrangeWidgets))
-                .into()
+            cosmic::iced::widget::space().into()
         };
         parts.push(
             row::with_children(vec![

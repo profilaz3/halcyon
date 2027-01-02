@@ -991,6 +991,8 @@ pub enum Message {
     /// Home's and search's Arrange widgets: the editor on the desktop
     /// itself, or the one in Settings when the desktop can't open it.
     ArrangeWidgets,
+    /// Opens the editor in this window, on Widgets.
+    ArrangeInWindow,
     /// The desktop couldn't open its editor: arrange in Settings instead.
     ArrangeHere(String),
     /// A widget page's Move or resize: the editor on the desktop with this
@@ -5155,6 +5157,11 @@ impl Settings {
                     self.failed(error);
                 }
                 return task;
+            }
+            Message::ArrangeInWindow => {
+                let widgets = self.handle(Message::Page(Page::Overview));
+                let editor = self.update(Message::Canvas(canvas::Message::Start));
+                return Task::batch([widgets, editor]);
             }
             Message::ArrangeHere(error) => {
                 self.busy = false;

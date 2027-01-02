@@ -79,6 +79,12 @@ impl Settings {
             group(
                 None,
                 vec![
+                    self.link_row(
+                        "Arrange in this window",
+                        "Move and resize widgets from a list, without dragging",
+                        Message::ArrangeInWindow,
+                        "accessibility-arrange".into(),
+                    ),
                     button::custom(
                         row::with_children(vec![
                             detail(

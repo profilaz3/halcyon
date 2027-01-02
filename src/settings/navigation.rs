@@ -920,21 +920,21 @@ const SEARCH: &[SearchHit] = &[
     .at("appearance-shadow"),
     hit(
         Page::Overview,
-        "Arrange on the desktop",
-        "widgets layout drag drop move resize size width height placement position grid snap guides arrange",
+        "Arrange",
+        "widgets edit layout drag drop move resize size width height placement position grid snap guides desktop add to stack",
         false,
     )
     .at("arrange-widgets")
     .open(SearchOpen::Arrange),
     hit(
-        Page::Overview,
-        "Arrange",
-        // It was Edit layout, Arrange with keyboard and Arrange here; those
-        // words still find it.
-        "edit layout arrange in this window with keyboard arrow keys list accessible layout here settings window add to stack widgets",
+        Page::DesktopMotion,
+        "Arrange in this window",
+        // It was Arrange with keyboard and Arrange here; those words still
+        // find it.
+        "with keyboard arrow keys list accessible here settings widgets",
         false,
     )
-    .at("canvas-start"),
+    .at("accessibility-arrange"),
     hit(
         Page::Calendar,
         "Add a calendar",
