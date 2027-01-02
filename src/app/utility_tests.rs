@@ -771,7 +771,8 @@ fn times_follow_the_clocks_24_hour_switch() {
         ),
         "Oct 16 · 2:05 PM"
     );
-    // The island reads the same switch from the saved file.
+    // The island reads the same choice from the saved file. Until there is
+    // one, COSMIC's own format counts.
     let dir = crate::test_env::TempPath::new("clock-format");
     let path = dir.join("config.json");
     let mut read = Vec::new();
@@ -779,14 +780,26 @@ fn times_follow_the_clocks_24_hour_switch() {
         None,
         Some(r#"{"clock":{"format_24h":false}}"#),
         Some(r#"{"clock":{"format_24h":true}}"#),
+        Some(r#"{"clock":{"format_24h":null}}"#),
         Some("{ broken"),
     ] {
         if let Some(text) = text {
             std::fs::write(&path, text).unwrap();
         }
-        read.push(crate::config::format_24h_at(Some(&path)));
+        read.push([false, true].map(|cosmic| {
+            crate::config::time_format::format_24h_at(Some(&path), cosmic)
+        }));
     }
-    assert_eq!(read, [true, false, true, true]);
+    assert_eq!(
+        read,
+        [
+            [false, true],
+            [false, false],
+            [true, true],
+            [false, true],
+            [false, true]
+        ]
+    );
 }
 
 #[tokio::test]

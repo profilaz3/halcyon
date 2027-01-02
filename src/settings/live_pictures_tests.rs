@@ -56,6 +56,57 @@ fn a_change_made_elsewhere_reaches_the_looks_picture() {
     );
 }
 
+/// Times follow COSMIC's format, also when it changes, until one is chosen
+/// in Halcyon, and again once that choice is given back.
+#[test]
+fn times_follow_cosmic_until_a_format_is_chosen_here() {
+    use crate::desktop::store::ConfigKey;
+    if desktop_test_child(
+        "times_follow_cosmic_until_a_format_is_chosen_here",
+        DesktopEnv {
+            app_config: true,
+            fixture: true,
+            ..Default::default()
+        },
+    ) {
+        return;
+    }
+    let mut app = looks_desktop(&isolated_root());
+    send_settings(&mut app, Message::Page(Page::Clock));
+    let cosmic = ConfigKey::new("com.system76.CosmicAppletTime", 1, "military_time").unwrap();
+    let follows = "Follows COSMIC until you change it here";
+    let mut native = crate::native_test::Native::new(Size::new(1100., 800.));
+    for (value, on) in [("true", true), ("false", false), ("true", true)] {
+        change_outside(&cosmic, value);
+        send_settings(&mut app, Message::CosmicClockChanged);
+        assert_eq!(app.config.clock.is_24h(), on);
+        assert_eq!(Config::load().clock.is_24h(), on);
+        native_reveal(&app, &mut native, "clock-time-format");
+        assert!(native.all_text(app.settings_view()).iter().any(|t| t == follows));
+        assert!(native.try_bounds(app.settings_view(), "clock-format-follow").is_none());
+    }
+    // What COSMIC says is never saved as a choice made here.
+    send_settings(&mut app, Message::ClockDate(false));
+    let saved = || {
+        let text = std::fs::read(Config::path().unwrap()).unwrap();
+        serde_json::from_slice::<serde_json::Value>(&text).unwrap()["clock"].clone()
+    };
+    assert!(saved()["format_24h"].is_null());
+    assert!(saved().get("cosmic_24h").is_none());
+
+    send_settings(&mut app, Message::ClockFormat(Some(false)));
+    change_outside(&cosmic, "false");
+    send_settings(&mut app, Message::CosmicClockChanged);
+    change_outside(&cosmic, "true");
+    send_settings(&mut app, Message::CosmicClockChanged);
+    assert!(!app.config.clock.is_24h() && !Config::load().clock.is_24h());
+    assert!(!native.all_text(app.settings_view()).iter().any(|t| t == follows));
+
+    native_reveal(&app, &mut native, "clock-format-follow");
+    send_settings(&mut app, Message::ClockFormat(None));
+    assert!(app.config.clock.is_24h() && Config::load().clock.is_24h());
+}
+
 #[test]
 fn widget_pictures_show_the_persons_own_data() {
     if desktop_test_child(
