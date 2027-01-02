@@ -2,6 +2,10 @@
 //! to one visible card. All other messages keep the normal repaint of every
 //! window (ADR 0039).
 use super::*;
+use crate::widgets::runtime::Event;
+
+/// The cards that list meetings. What is over or close moves on by the minute.
+const AGENDA: [Widget; 3] = [Widget::Calendar, Widget::Glance, Widget::Briefing];
 
 #[derive(Debug, PartialEq)]
 enum Scope {
@@ -14,12 +18,16 @@ pub(super) enum Refresh {
     Monitor {
         height: f32,
     },
-    Network {
+    /// A reading that only this card shows.
+    Reading {
+        widget: Widget,
         size: [f32; 2],
     },
     Wake {
         clock: chrono::DateTime<Local>,
         calendar: Instant,
+        /// The sizes of the cards that list meetings, when the list is due.
+        agenda: Option<[[f32; 2]; 3]>,
         day: NaiveDate,
         evening: bool,
         focus: crate::tools::focus::Session,
@@ -35,9 +43,10 @@ impl Refresh {
             Message::Metrics(_) | Message::Service(_) => Some(Self::Monitor {
                 height: cards.devbox_natural_height(),
             }),
-            Message::Personal((_, crate::widgets::runtime::Event::Network(_))) => {
-                Some(Self::Network {
-                    size: cards.widget_size(Widget::Network),
+            Message::Personal((session, Event::Network(_) | Event::Volumes(_))) => {
+                Some(Self::Reading {
+                    widget: session.0,
+                    size: cards.widget_size(session.0),
                 })
             }
             // One timer drives all deadline-based work, so a wake can find
@@ -47,6 +56,8 @@ impl Refresh {
                 Some(Self::Wake {
                     clock: cards.clock_at,
                     calendar: cards.next_calendar_view,
+                    agenda: (cards.next_calendar_view <= Instant::now())
+                        .then(|| cards.agenda_sizes()),
                     day: cards.last_today,
                     evening: cards.config.local_evening,
                     focus: cards.tools.focus.clone(),
@@ -90,19 +101,21 @@ impl Refresh {
             Self::Monitor { height } if height == cards.devbox_natural_height() => {
                 vec![Widget::Devbox]
             }
-            Self::Network { size }
-                if size == cards.widget_size(Widget::Network) && !cards.rain.panes_moved =>
+            Self::Reading { widget, size }
+                if size == cards.widget_size(widget) && !cards.rain.panes_moved =>
             {
-                vec![Widget::Network]
+                vec![widget]
             }
             Self::Wake {
                 clock,
                 calendar,
+                agenda,
                 day,
                 evening,
                 focus,
                 shared,
-            } if calendar == cards.next_calendar_view
+            } if (calendar == cards.next_calendar_view
+                || agenda == Some(cards.agenda_sizes()))
                 && day == cards.last_today
                 && evening == cards.config.local_evening
                 && focus == cards.tools.focus
@@ -110,7 +123,14 @@ impl Refresh {
             {
                 // None of them: the sampler just started. Its result will
                 // repaint the monitor when there is a new reading.
-                let moved = cards.moved_by_time(clock);
+                let mut moved = cards.moved_by_time(clock);
+                if calendar != cards.next_calendar_view {
+                    for widget in AGENDA {
+                        if cards.provider_visible(widget) && !moved.contains(&widget) {
+                            moved.push(widget);
+                        }
+                    }
+                }
                 if cards.rain.panes_moved {
                     return Scope::All;
                 }
@@ -128,6 +148,10 @@ impl Refresh {
 }
 
 impl Cards {
+    fn agenda_sizes(&self) -> [[f32; 2]; 3] {
+        AGENDA.map(|widget| self.widget_size(widget))
+    }
+
     /// The cards on which a wake shows later times than before, when the
     /// clock last read `clock`.
     fn moved_by_time(&self, clock: chrono::DateTime<Local>) -> Vec<Widget> {
@@ -292,9 +316,16 @@ mod tests {
         let glance = wake(&cards);
         cards.clock_at += chrono::Duration::seconds(1);
         assert_eq!(glance.scope(&cards), Scope::Cards(vec![Widget::Glance]));
-        let calendar = wake(&cards);
+        let meetings = wake(&cards);
         cards.next_calendar_view += Duration::from_secs(60);
-        assert_eq!(calendar.scope(&cards), Scope::All);
+        assert_eq!(
+            meetings.scope(&cards),
+            Scope::Cards(vec![Widget::Calendar, Widget::Glance])
+        );
+        // The list changed before it was due: a new one came in.
+        let changed = wake(&cards);
+        cards.next_calendar_view += Duration::from_secs(60);
+        assert_eq!(changed.scope(&cards), Scope::All);
         let day = wake(&cards);
         cards.last_today = cards.last_today.succ_opt().unwrap();
         assert_eq!(day.scope(&cards), Scope::All);
@@ -403,6 +434,57 @@ mod tests {
             ),
             Some(vec![Widget::Network])
         );
+    }
+
+    #[test]
+    fn a_disk_reading_repaints_only_the_storage_card() {
+        if isolated("app::repaint::tests::a_disk_reading_repaints_only_the_storage_card") {
+            return;
+        }
+        use crate::widgets::runtime::Event;
+        let mut cards = with_tools();
+        cards.config.storage.enabled = true;
+        let _wire = cards.test_output_ready();
+        cards.sync_personal();
+        let session = cards.tools.personal.session(Widget::Storage).unwrap();
+        assert_eq!(
+            repainted(
+                &mut cards,
+                Message::Personal((session, Event::Volumes(vec![])))
+            ),
+            Some(vec![Widget::Storage])
+        );
+    }
+
+    /// Meetings that end or come close move on with the minute.
+    #[test]
+    fn a_new_minute_repaints_only_the_cards_with_meetings() {
+        if isolated("app::repaint::tests::a_new_minute_repaints_only_the_cards_with_meetings") {
+            return;
+        }
+        let mut cards = with_tools();
+        cards.config.enabled_widgets = vec!["clock".into(), "calendar".into()];
+        let _wire = cards.test_output_ready();
+        cards.next_calendar_view = Instant::now();
+        assert_eq!(second(&mut cards), Some(vec![Widget::Calendar]));
+        cards.next_clock = Instant::now();
+        cards.next_calendar_view = cards.next_clock;
+        assert_eq!(
+            second(&mut cards),
+            Some(vec![Widget::Clock, Widget::Calendar])
+        );
+
+        // A row more or less can move the cards below.
+        cards.next_calendar_view = Instant::now();
+        let wake = Message::Woke(cards.wake_deadline().unwrap(), Duration::ZERO);
+        let refresh = Refresh::before(&cards, &wake).unwrap();
+        let _ = cards.update(wake);
+        let size = cards.widget_size(Widget::Calendar);
+        cards
+            .config
+            .widget_sizes
+            .insert("calendar".into(), [size[0], size[1] + 40.]);
+        assert_eq!(refresh.scope(&cards), Scope::All);
     }
 
     /// `with_tools` with glass drawn behind its cards.
