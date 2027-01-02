@@ -383,7 +383,7 @@ fn compare_applies_the_selected_cards_and_preserves_tint_on_a_quick_change() {
     );
     assert_eq!(app.appearance_draft.widget_tint, 72);
     assert_eq!(raw["future"]["untouched"], true);
-    assert!(!config.clock.format_24h);
+    assert!(!config.clock.is_24h());
     let source = || automatic::source(&store, &WallpaperDraft::load(&store).unwrap());
     assert_eq!(source().picture(), Some(picture.as_path()));
     // A late mouse-up from the closed comparison cannot apply it again.

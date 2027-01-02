@@ -60,10 +60,10 @@ pub(in crate::app) fn reading(
                         format!(
                             "{} · {}",
                             day.format("%a"),
-                            event.time_label(config.clock.format_24h)
+                            event.time_label(config.clock.is_24h())
                         )
                     } else {
-                        event.time_label(config.clock.format_24h)
+                        event.time_label(config.clock.is_24h())
                     },
                     title: if config.calendar_private {
                         "Busy".into()

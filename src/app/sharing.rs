@@ -295,13 +295,8 @@ impl Cards {
 
     pub(super) fn sharing_controls(&self) -> Element<'_, Message> {
         let now = Local::now();
-        let time = if self.config.clock.format_24h {
-            "%H:%M"
-        } else {
-            "%-I:%M %p"
-        };
         let width = self.screen_size[0];
-        let mut stamp = now.format(time).to_string();
+        let mut stamp = crate::config::time_of_day(&now, self.config.clock.is_24h());
         if self.sharing.error {
             stamp = "Try again".to_owned();
         } else if width >= 500. && self.sharing_playback == Playback::Unavailable {

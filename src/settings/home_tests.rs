@@ -1070,9 +1070,9 @@ fn home_notes_settings_that_were_set_aside_and_saves_still_work() {
             .try_bounds(app.settings_view(), "settings-ignored")
             .is_some()
     );
-    send_settings(&mut app, Message::ClockFormat(false));
+    send_settings(&mut app, Message::ClockFormat(Some(false)));
     assert!(!app.error, "{}", app.status);
-    assert!(!app.config.clock.format_24h);
+    assert!(!app.config.clock.is_24h());
     let raw: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
     assert_eq!(raw["clock"]["format_24h"], false);
     assert_eq!(raw["theme"], "amber");

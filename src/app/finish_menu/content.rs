@@ -58,7 +58,7 @@ pub(super) fn fields(c: &Config, widget: Widget) -> Vec<Field> {
         ],
         Clock => vec![
             f("Date", "show_date", c.clock.show_date),
-            f("24-hour time", "format_24h", c.clock.format_24h),
+            f("24-hour time", "format_24h", c.clock.is_24h()),
         ],
         Glance => vec![
             f("Time", "show_clock", c.glance.show_clock),

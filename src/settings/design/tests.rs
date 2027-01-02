@@ -72,16 +72,16 @@ fn fb16_native_migration_review_keyboard_apply_and_recovery_fit() {
     assert!(app.design.managed);
     assert!(app.config.design_problem.is_none());
     let frozen = raw();
-    send_settings(&mut app, super::super::Message::ClockFormat(true));
-    assert!(app.config.clock.format_24h);
+    send_settings(&mut app, super::super::Message::ClockFormat(Some(true)));
+    assert!(app.config.clock.is_24h());
     assert_eq!(raw(), frozen);
     send_settings(&mut app, super::super::Message::UndoDesktop);
-    assert!(!app.config.clock.format_24h);
+    assert!(!app.config.clock.is_24h());
     let path = crate::design::storage::path(&Config::path().unwrap());
     std::fs::write(&path, b"broken original").unwrap();
     send_settings(&mut app, super::super::Message::Tick);
     assert!(app.config.design_problem.is_some());
-    send_settings(&mut app, super::super::Message::ClockFormat(true));
+    send_settings(&mut app, super::super::Message::ClockFormat(Some(true)));
     assert_eq!(std::fs::read(&path).unwrap(), b"broken original");
     assert_eq!(raw(), frozen);
     for (width, height) in [(820., 600.), (1280., 800.)] {
@@ -152,7 +152,7 @@ fn fb16_native_migration_review_keyboard_apply_and_recovery_fit() {
         "fb16-recovery-windows",
     );
     // Edits that could write the design still wait.
-    send_settings(&mut app, super::super::Message::ClockFormat(true));
+    send_settings(&mut app, super::super::Message::ClockFormat(Some(true)));
     assert_eq!(std::fs::read(&path).unwrap(), b"broken original");
     assert_eq!(raw(), frozen);
 }

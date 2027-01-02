@@ -4322,7 +4322,7 @@ fn optional_layouts_resume_by_theme_then_apply_and_undo_as_one_change() {
                 _ => ClockAlignment::Right,
             }
         );
-        assert!(!saved.clock.format_24h);
+        assert!(!saved.clock.is_24h());
         if !expected.contains(&Widget::Weather) {
             assert_eq!(saved.widget_sizes["weather"], [350., 240.]);
         }

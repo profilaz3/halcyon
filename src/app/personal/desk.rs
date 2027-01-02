@@ -65,7 +65,7 @@ impl Cards {
                 .collect();
         }
         brief.reminder = c.countdown.event.as_ref().and_then(|event| {
-            let r = event.reading(now, c.clock.format_24h)?;
+            let r = event.reading(now, c.clock.is_24h())?;
             (r.value != "Reached").then(|| {
                 (
                     event.title.clone(),

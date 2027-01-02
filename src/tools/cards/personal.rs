@@ -267,7 +267,7 @@ impl Pane<'_> {
                 "Choose a date",
             );
         };
-        let Some(reading) = event.reading(Local::now(), self.config.clock.format_24h) else {
+        let Some(reading) = event.reading(Local::now(), self.config.clock.is_24h()) else {
             return self.setup(
                 Widget::Countdown,
                 "This time doesn’t exist in your time zone",

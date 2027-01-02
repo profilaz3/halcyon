@@ -1,6 +1,6 @@
 //! The panel's clock as COSMIC's time applet writes it, for the pictures of
 //! the bars. Reads its settings only; the desktop is their sole owner.
-use crate::desktop::store::{ConfigKey, DesktopStore};
+use crate::desktop::store::{ConfigKey, DesktopError, DesktopStore};
 use chrono::{DateTime, Local, format::StrftimeItems};
 
 pub const TIME_APPLET: &str = "com.system76.CosmicAppletTime";
@@ -64,6 +64,21 @@ impl Clock {
                 .and_then(|value| value.decode().ok())
                 .unwrap_or_default(),
         }
+    }
+
+    /// Where the applet keeps its "24-hour time".
+    pub fn military_key() -> ConfigKey {
+        ConfigKey::new(TIME_APPLET, 1, "military_time").expect("a valid settings key")
+    }
+
+    /// The applet's "24-hour time" alone.
+    pub fn military(store: &DesktopStore) -> Result<bool, DesktopError> {
+        let key = Self::military_key();
+        Ok(store
+            .load(std::slice::from_ref(&key))?
+            .effective(&key)
+            .and_then(|value| value.decode().ok())
+            .unwrap_or(Self::default().military))
     }
 
     /// One line along a panel. On a side bar, one piece of the time to a

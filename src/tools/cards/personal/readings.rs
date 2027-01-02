@@ -353,7 +353,7 @@ impl Pane<'_> {
             let title = if hub.error.is_some() {
                 format!(
                     "From {} · {reason}",
-                    crate::config::time_of_day(&snapshot.checked, self.config.clock.format_24h)
+                    crate::config::time_of_day(&snapshot.checked, self.config.clock.is_24h())
                 )
             } else {
                 reason.to_owned()
@@ -448,7 +448,7 @@ impl Pane<'_> {
         }
         if details > 0 && hub.error.is_none() {
             bottom.push(line(
-                crate::config::time_of_day(&snapshot.checked, self.config.clock.format_24h),
+                crate::config::time_of_day(&snapshot.checked, self.config.clock.is_24h()),
                 12.,
                 p.muted,
             ));

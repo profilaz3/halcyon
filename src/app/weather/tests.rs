@@ -102,6 +102,7 @@ fn fb06_weather_preview_cannot_emit_the_live_location_action() {
 #[test]
 fn fb06_weather_freezes_date_status_and_style_without_retaining_provider_data() {
     let mut config = configured();
+    config.clock.format_24h = Some(true);
     config.appearance.family = Some(crate::desktop_theme::Family::Paper);
     config.weather.show_dew_point = true;
     let mut weather = super::super::settings_preview::weather_sample(now().date_naive());

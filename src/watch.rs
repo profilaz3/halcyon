@@ -12,8 +12,7 @@ pub fn files(paths: Vec<PathBuf>) -> Subscription<()> {
 }
 
 /// Observe settings owned by the desktop without creating namespaces or
-/// files. If a namespace is not present yet, the fallback notices it once
-/// created; the desktop remains the sole owner of its directories.
+/// files; the desktop remains the sole owner of its directories.
 pub fn read_only_files(paths: Vec<PathBuf>) -> Subscription<()> {
     Subscription::run_with(paths, |paths| changes_with(paths.clone(), false))
 }
@@ -60,6 +59,8 @@ fn watch_parents(paths: &[PathBuf], create: bool) -> Option<DirWatch> {
 }
 /// Watches each existing parent again: one that was removed and made
 /// again, as some writers replace a whole namespace, needs a new watch.
+/// For one that isn't there yet, the nearest folder above it is watched, so
+/// that making it is noticed.
 fn rewatch(watch: &mut DirWatch, paths: &[PathBuf], create: bool) {
     let mut parents = std::collections::BTreeSet::new();
     for parent in paths.iter().filter_map(|path| path.parent()) {
@@ -67,14 +68,18 @@ fn rewatch(watch: &mut DirWatch, paths: &[PathBuf], create: bool) {
             if create {
                 let _ = std::fs::create_dir_all(parent);
             }
-            let _ = watch.watch(parent);
+            let _ = parent.ancestors().any(|folder| watch.watch(folder).is_ok());
         }
     }
 }
-/// Waits for a change to one of `paths`.
+/// Waits for a change to one of `paths`, or to a folder one of them is in.
 async fn changed(watch: &mut Option<DirWatch>, paths: &[PathBuf]) -> std::io::Result<()> {
     match watch {
-        Some(watch) => watch.changed(|path| paths.iter().any(|p| p == path)).await,
+        Some(watch) => {
+            watch
+                .changed(|changed| paths.iter().any(|path| path.starts_with(changed)))
+                .await
+        }
         None => std::future::pending().await,
     }
 }
@@ -232,6 +237,36 @@ fn folder_listing(dirs: &[PathBuf]) -> Vec<Vec<(std::ffi::OsString, Option<FileS
 mod tests {
     use super::*;
     use cosmic::iced::futures::{StreamExt, pin_mut};
+
+    /// A COSMIC applet's folder is first made when one of its settings is
+    /// changed; that change is noticed like every later one.
+    #[tokio::test]
+    async fn a_setting_in_a_folder_made_later_is_noticed() {
+        let root = std::env::temp_dir().join(format!("halcyon-watch-later-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let paths = [root.join("applet/v1/setting")];
+        let mut watch = watch_parents(&paths, false);
+        let soon = Duration::from_secs(2);
+        let wait = async |watch: &mut Option<DirWatch>| {
+            tokio::time::timeout(soon, changed(watch, &paths))
+                .await
+                .unwrap()
+                .unwrap();
+            settle(watch, &paths).await;
+        };
+        // Something else beside it is none of its business.
+        std::fs::create_dir(root.join("other")).unwrap();
+        let other = tokio::time::timeout(Duration::from_millis(200), changed(&mut watch, &paths));
+        assert!(other.await.is_err());
+        std::fs::create_dir_all(paths[0].parent().unwrap()).unwrap();
+        wait(&mut watch).await;
+        for value in ["true", "false"] {
+            std::fs::write(&paths[0], value).unwrap();
+            wait(&mut watch).await;
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[tokio::test]
     async fn rain_image_watch_ignores_initial_decode_and_catches_replace_and_decode_race() {
