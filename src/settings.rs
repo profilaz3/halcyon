@@ -10275,7 +10275,7 @@ mod tests {
                 (
                     "home-editor",
                     None,
-                    Message::Canvas(canvas::Message::Start),
+                    Message::ArrangeWidgets,
                 ),
             ] {
                 let (mut app, _) = Settings::init(Core::default(), Page::Overview);
@@ -10324,10 +10324,7 @@ mod tests {
                     if messages.len() == 1
                         && match (&messages[0], &expected) {
                             (Message::Page(actual), Message::Page(expected)) => actual == expected,
-                            (
-                                Message::Canvas(canvas::Message::Start),
-                                Message::Canvas(canvas::Message::Start),
-                            ) => true,
+                            (Message::ArrangeWidgets, Message::ArrangeWidgets) => true,
                             (
                                 Message::Placement(placement::Message::Select(actual)),
                                 Message::Placement(placement::Message::Select(expected)),
@@ -10454,9 +10451,10 @@ mod tests {
                             Some(key.as_str())
                         );
                     }
-                    Message::Canvas(canvas::Message::Start) => {
+                    Message::ArrangeWidgets => {
                         assert_eq!(app.page, Page::Overview);
-                        assert!(app.canvas.is_some());
+                        // The desktop opens its editor, or Settings does.
+                        assert!(app.busy || app.canvas.is_some());
                     }
                     Message::Page(page) => assert_eq!(app.page, page),
                     Message::OpenBar(kind) => {
