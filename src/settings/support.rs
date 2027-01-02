@@ -143,7 +143,7 @@ pub enum CrashStage {
 /// project's README on GitHub.
 pub const GUIDES: [(&str, &str, bool); 3] = [
     (
-        "README on GitHub ↗",
+        "Guide ↗",
         "https://github.com/profilaz3/halcyon#readme",
         false,
     ),
