@@ -252,17 +252,42 @@ pub(crate) fn update_saved(cards: &mut Cards, message: Message) {
 /// focus or surface request that only a running desktop would answer).
 #[cfg(test)]
 pub(crate) fn settle(cards: &mut Cards, task: Task<Message>) {
-    use cosmic::iced::futures::{FutureExt, StreamExt};
+    use cosmic::iced::futures::StreamExt;
     use cosmic::iced::runtime::Action as RuntimeAction;
+    use std::sync::{Arc, atomic::Ordering};
+    use std::task::{Context, Poll, Waker};
     flush();
     let Some(mut stream) = cosmic::iced::runtime::task::into_stream(task) else {
         return;
     };
-    while let Some(Some(action)) = stream.next().now_or_never() {
-        if let RuntimeAction::Output(cosmic::Action::App(message)) = action {
-            let next = cards.update(message);
-            settle(cards, next);
+    let again = Arc::new(Again::default());
+    let waker = Waker::from(again.clone());
+    let mut cx = Context::from_waker(&waker);
+    loop {
+        match stream.poll_next_unpin(&mut cx) {
+            Poll::Ready(Some(action)) => {
+                if let RuntimeAction::Output(cosmic::Action::App(message)) = action {
+                    let next = cards.update(message);
+                    settle(cards, next);
+                }
+            }
+            Poll::Ready(None) => return,
+            Poll::Pending if again.0.swap(false, Ordering::AcqRel) => {}
+            Poll::Pending => return,
         }
+    }
+}
+
+/// Notes that a task asked to be looked at again. A batch does so when it
+/// pauses between its parts, with parts that are ready still behind it, so
+/// only a pause without this means that nothing more is ready.
+#[cfg(test)]
+#[derive(Default)]
+struct Again(std::sync::atomic::AtomicBool);
+#[cfg(test)]
+impl std::task::Wake for Again {
+    fn wake(self: std::sync::Arc<Self>) {
+        self.0.store(true, std::sync::atomic::Ordering::Release);
     }
 }
 
