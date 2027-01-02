@@ -200,6 +200,7 @@ pub fn markets<'a, M: Clone + 'static>(
         // Asks every source now; waits while a request is out.
         let sync = button::icon(cosmic::widget::icon::from_name("view-refresh-symbolic").size(14))
             .extra_small()
+            .class(super::quiet_button(p, 8.))
             .tooltip("Refresh now")
             .id(cosmic::widget::Id::new("markets-refresh"))
             .on_press_maybe((!state.loading).then(|| action(Action::MarketsRefresh)));
