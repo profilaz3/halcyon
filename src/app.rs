@@ -223,6 +223,7 @@ pub enum Message {
     /// Whether the system asks apps to animate.
     SystemMotion(bool),
     DesktopPaletteChanged,
+    CosmicClockChanged,
     WallpaperColorsChanged,
     /// The wallpaper files to watch, read off the UI thread for this
     /// generation of [`Cards::wallpaper_watch`].
@@ -918,6 +919,11 @@ impl cosmic::Application for Cards {
                 .color_subscription()
                 .map(|_| Message::DesktopPaletteChanged),
         );
+        subscriptions.push(
+            self.config
+                .cosmic_clock_subscription()
+                .map(|_| Message::CosmicClockChanged),
+        );
         if self.wallpaper_watch_wanted() && !self.wallpaper_watch.1.is_empty() {
             subscriptions.push(
                 crate::watch::read_only_files(self.wallpaper_watch.1.clone())
@@ -1595,6 +1601,17 @@ impl Cards {
                     self.motion.to_look(before, &self.config, Instant::now());
                 }
                 self.capture_if_changed()
+            }
+            Message::CosmicClockChanged => {
+                let mut config = self.config.clone();
+                match config.refresh_cosmic_clock() {
+                    Ok(true) => self.apply_config(config),
+                    Ok(false) => Task::none(),
+                    Err(error) => {
+                        eprintln!("Keeping the last time format: {error}");
+                        Task::none()
+                    }
+                }
             }
             Message::WallpaperColorsChanged => {
                 self.depth.wallpaper_changed();
@@ -3805,7 +3822,7 @@ impl Cards {
                         MeetingState::Live => "Live now".into(),
                         _ => String::new(),
                     };
-                    let h24 = self.config.clock.format_24h;
+                    let h24 = self.config.clock.is_24h();
                     let end = event.end_label(h24);
                     let timing = container(
                         column::with_children(vec![
@@ -3954,7 +3971,7 @@ impl Cards {
                         .as_ref()
                         .map(|calendar| calendar.updated_at.as_str()),
                     self.calendar_error,
-                    self.config.clock.format_24h,
+                    self.config.clock.is_24h(),
                     p,
                 ),
                 action(
@@ -4080,7 +4097,7 @@ mod tests {
             let mut config = cards.config.clone();
             config.appearance.corner_radius = radius;
             config.appearance.border_opacity = border;
-            config.clock.format_24h = format_24h;
+            config.clock.format_24h = Some(format_24h);
             config.clock.show_date = show_date;
             let _ = cards.apply_config(config);
             clock.diff(cards.clock().as_widget_mut());

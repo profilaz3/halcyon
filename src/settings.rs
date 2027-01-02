@@ -1011,6 +1011,7 @@ pub enum Message {
     Theme(String),
     WidgetColorSource(crate::config::ColorSource),
     DesktopPaletteChanged,
+    CosmicClockChanged,
     /// The wallpaper, the bars or the panel's clock changed on disk.
     DesktopChanged,
     /// Time for the System monitor page's next reading, and that reading.
@@ -1049,7 +1050,8 @@ pub enum Message {
     // Legacy preference route retained for compatibility regression coverage.
     #[cfg_attr(not(test), allow(dead_code))]
     MatchCosmicColors(bool),
-    ClockFormat(bool),
+    /// The time format chosen here, or COSMIC's.
+    ClockFormat(Option<bool>),
     ClockDate(bool),
     ClockClickThrough(bool),
     ClockAlignment(ClockAlignment),
@@ -1926,6 +1928,9 @@ impl cosmic::Application for Settings {
             self.config
                 .color_subscription()
                 .map(|_| Message::DesktopPaletteChanged),
+            self.config
+                .cosmic_clock_subscription()
+                .map(|_| Message::CosmicClockChanged),
             self.restart_subscription(),
         ];
         if self.page.edits_wallpaper()
@@ -5650,6 +5655,13 @@ impl Settings {
                     self.failed(error);
                 }
             }
+            Message::CosmicClockChanged => match self.config.refresh_cosmic_clock() {
+                Ok(true) => {
+                    self.sync_home_picture(self.page, true);
+                }
+                Ok(false) => {}
+                Err(error) => self.failed(error),
+            },
             Message::DesktopChanged => {
                 if self.desktop.opened() {
                     self.desktop.refresh();
@@ -6506,6 +6518,7 @@ fn checkpoint_message(message: &Message) -> bool {
             | Message::RefreshService
             | Message::Service(..)
             | Message::DesktopPaletteChanged
+            | Message::CosmicClockChanged
             | Message::DesktopChanged
             | Message::MonitorDue
             | Message::MonitorRead(..)
@@ -7470,7 +7483,7 @@ impl Settings {
             Edit::New(automation::Kind::Schedule) | Edit::Schedule(_) | Edit::Edit(_)
         );
         self.automation
-            .update(message, self.config.clock.format_24h);
+            .update(message, self.config.clock.is_24h());
         if focus
             && self
                 .automation
@@ -15531,7 +15544,7 @@ mod tests {
         }
         let (mut app, initial) = Settings::init(Core::default(), Page::Clock);
         settle_settings(&mut app, initial);
-        send_settings(&mut app, Message::ClockFormat(false));
+        send_settings(&mut app, Message::ClockFormat(Some(false)));
         let shown = app.last_desktop_change.clone().unwrap();
         crate::desktop::actions::in_action("Outside choice", || {
             Config::save_appearance(json!({"opacity":73}))
@@ -15545,7 +15558,7 @@ mod tests {
         send_settings(&mut app, Message::UndoDesktop);
         assert!(!app.error, "{}", app.status);
         assert_ne!(raw_preferences()["appearance"]["opacity"], 73);
-        assert_eq!(Config::load().clock.format_24h, false);
+        assert_eq!(Config::load().clock.is_24h(), false);
     }
     #[test]
     fn independent_r1_submit_color_after_scope_change() {

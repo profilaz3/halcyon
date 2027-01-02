@@ -163,7 +163,7 @@ fn wid10_daily_overview_says_what_each_part_needs() {
     for (id, status) in [
         (
             "glance-open-clock",
-            if app.config.clock.format_24h {
+            if app.config.clock.is_24h() {
                 "24-hour"
             } else {
                 "12-hour"

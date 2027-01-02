@@ -2664,14 +2664,14 @@ fn ux_native_undo_target_is_one_thing_for_button_and_keyboard() {
     }
     use crate::settings::navigation::UndoTarget;
     let (mut app, _) = Settings::init(Core::default(), Page::Clock);
-    let before = app.config.clock.format_24h;
-    let _ = app.update(Message::ClockFormat(!before));
+    let before = app.config.clock.is_24h();
+    let _ = app.update(Message::ClockFormat(Some(!before)));
     assert!(matches!(app.undo_target(), UndoTarget::Desktop(..)));
     // The note owns Undo on its screen, even with nothing to undo.
     let _ = app.update(Message::Page(Page::Notes));
     assert_eq!(app.undo_target(), UndoTarget::Note);
     let _ = app.update(Message::KeyboardUndo(false));
-    assert_eq!(Config::load().clock.format_24h, !before);
+    assert_eq!(Config::load().clock.is_24h(), !before);
     // A preview owns Undo on its screen; an empty history stops there.
     let _ = app.update(Message::Page(Page::WeatherEffects));
     let mut effect = app.config.rain.clone();
@@ -2683,20 +2683,20 @@ fn ux_native_undo_target_is_one_thing_for_button_and_keyboard() {
     );
     let _ = app.update(Message::KeyboardUndo(false));
     assert_eq!(app.wallpaper.effect(), None);
-    assert_eq!(Config::load().clock.format_24h, !before);
+    assert_eq!(Config::load().clock.is_24h(), !before);
     // Exhausting local history cannot undo an unrelated desktop action.
     assert_eq!(app.undo_target(), UndoTarget::Preview(None));
     let _ = app.update(Message::KeyboardUndo(false));
-    assert_eq!(Config::load().clock.format_24h, !before);
+    assert_eq!(Config::load().clock.is_24h(), !before);
     // Closing the preview makes the desktop change the target again, but
     // like the footer's Undo, Ctrl+Z only undoes it on the page that made it.
     let _ = app.update(Message::Wallpaper(wallpaper::Message::Discard));
     assert!(matches!(app.undo_target(), UndoTarget::Desktop(..)));
     let _ = app.update(Message::KeyboardUndo(false));
-    assert_eq!(Config::load().clock.format_24h, !before);
+    assert_eq!(Config::load().clock.is_24h(), !before);
     let _ = app.update(Message::Page(Page::Clock));
     let _ = app.update(Message::KeyboardUndo(false));
-    assert_eq!(Config::load().clock.format_24h, before);
+    assert_eq!(Config::load().clock.is_24h(), before);
 }
 
 #[test]

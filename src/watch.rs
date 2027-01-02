@@ -12,8 +12,7 @@ pub fn files(paths: Vec<PathBuf>) -> Subscription<()> {
 }
 
 /// Observe settings owned by the desktop without creating namespaces or
-/// files. If a namespace is not present yet, the fallback notices it once
-/// created; the desktop remains the sole owner of its directories.
+/// files; the desktop remains the sole owner of its directories.
 pub fn read_only_files(paths: Vec<PathBuf>) -> Subscription<()> {
     Subscription::run_with(paths, |paths| changes_with(paths.clone(), false))
 }
@@ -60,6 +59,8 @@ fn watch_parents(paths: &[PathBuf], create: bool) -> Option<DirWatch> {
 }
 /// Watches each existing parent again: one that was removed and made
 /// again, as some writers replace a whole namespace, needs a new watch.
+/// For one that isn't there yet, the nearest folder above it is watched, so
+/// that making it is noticed.
 fn rewatch(watch: &mut DirWatch, paths: &[PathBuf], create: bool) {
     let mut parents = std::collections::BTreeSet::new();
     for parent in paths.iter().filter_map(|path| path.parent()) {
@@ -67,14 +68,18 @@ fn rewatch(watch: &mut DirWatch, paths: &[PathBuf], create: bool) {
             if create {
                 let _ = std::fs::create_dir_all(parent);
             }
-            let _ = watch.watch(parent);
+            let _ = parent.ancestors().any(|folder| watch.watch(folder).is_ok());
         }
     }
 }
-/// Waits for a change to one of `paths`.
+/// Waits for a change to one of `paths`, or to a folder one of them is in.
 async fn changed(watch: &mut Option<DirWatch>, paths: &[PathBuf]) -> std::io::Result<()> {
     match watch {
-        Some(watch) => watch.changed(|path| paths.iter().any(|p| p == path)).await,
+        Some(watch) => {
+            watch
+                .changed(|changed| paths.iter().any(|path| path.starts_with(changed)))
+                .await
+        }
         None => std::future::pending().await,
     }
 }

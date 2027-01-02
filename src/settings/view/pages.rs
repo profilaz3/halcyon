@@ -1330,7 +1330,7 @@ impl Settings {
             return readiness.into();
         }
         match widget {
-            Widget::Clock if self.config.clock.format_24h => "24-hour".into(),
+            Widget::Clock if self.config.clock.is_24h() => "24-hour".into(),
             Widget::Clock => "12-hour".into(),
             Widget::Weather => self
                 .config
@@ -1341,6 +1341,43 @@ impl Settings {
             Widget::Calendar => self.calendar.connection.account.clone(),
             _ => String::new(),
         }
+    }
+
+    /// The switch shows what times use now, and its line says who decides:
+    /// COSMIC, until a format is chosen here.
+    fn time_format_row(&self, clock: crate::config::ClockPreferences) -> Element<'_, Message> {
+        let chosen = clock.format_24h.is_some();
+        let on = clock.is_24h();
+        let mut controls: Vec<Element<'_, Message>> = Vec::new();
+        if chosen {
+            controls.push(
+                button::text("Follow COSMIC")
+                    .id(cosmic::widget::Id::new("clock-format-follow"))
+                    .on_press(Message::ClockFormat(None))
+                    .into(),
+            );
+        }
+        controls.push(focus::control(
+            Some("24-hour time".into()),
+            Some(on),
+            toggler(on)
+                .on_toggle(|on| Message::ClockFormat(Some(on)))
+                .into(),
+        ));
+        adaptive::field(
+            detail_state(
+                "24-hour time",
+                if chosen {
+                    "Set here. COSMIC’s own setting isn’t used"
+                } else {
+                    "Follows COSMIC until you change it here"
+                },
+            ),
+            row::with_children(controls)
+                .spacing(8)
+                .align_y(Alignment::Center)
+                .into(),
+        )
     }
 
     pub(super) fn clock_page(&self) -> Element<'_, Message> {
@@ -1540,15 +1577,7 @@ impl Settings {
             ));
         }
         let content = vec![
-            self.search_target(
-                "clock-time-format",
-                switch(
-                    "24-hour time",
-                    "Show 14:00 instead of 2:00 PM",
-                    clock.format_24h,
-                    Message::ClockFormat,
-                ),
-            ),
+            self.search_target("clock-time-format", self.time_format_row(clock)),
             switch("Show the date", "", clock.show_date, Message::ClockDate),
             self.search_target(
                 "clock-click-through",

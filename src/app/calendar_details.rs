@@ -28,7 +28,7 @@ impl Cards {
                 _ => "All day".into(),
             }
         } else {
-            let h24 = self.config.clock.format_24h;
+            let h24 = self.config.clock.is_24h();
             let local = |s: &str| {
                 chrono::DateTime::parse_from_rfc3339(s)
                     .map(|t| {

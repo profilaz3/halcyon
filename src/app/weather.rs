@@ -107,7 +107,7 @@ fn hour_views(config: &Config, weather: &Weather, now: chrono::NaiveDateTime) ->
         .map(|(i, hour)| HourView {
             time: if i == 0 && hour.at <= now {
                 "Now".into()
-            } else if config.clock.format_24h {
+            } else if config.clock.is_24h() {
                 hour.at.format("%H:%M").to_string()
             } else {
                 hour.at.format("%-I %p").to_string()

@@ -409,7 +409,7 @@ fn ridge_setup(time: &str, format_24h: bool, lighting: Lighting) -> (Config, Req
     config.clock.weight = Some(ClockWeight::Bold);
     config.clock.italic = Some(false);
     config.clock.alignment = crate::config::ClockAlignment::Center;
-    config.clock.format_24h = format_24h;
+    config.clock.format_24h = Some(format_24h);
     config.clock.scale = 200;
     let time = chrono::NaiveDateTime::parse_from_str(
         &format!("2026-10-19T{time}:00"),

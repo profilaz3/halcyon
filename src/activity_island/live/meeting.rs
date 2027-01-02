@@ -216,7 +216,9 @@ impl Applet {
                 session.saving = true;
                 session.status = Some("Saving…");
                 let line = session.text.clone();
-                let when = chrono::Local::now().format("%b %-d, %H:%M").to_string();
+                let at = chrono::Local::now();
+                let time = crate::config::time_of_day(&at, self.format_24h);
+                let when = format!("{}, {time}", at.format("%b %-d"));
                 return cosmic::task::future(async move {
                     let result = tokio::task::spawn_blocking(move || {
                         append(

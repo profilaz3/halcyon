@@ -428,12 +428,12 @@ fn fit_with(
     let width = (width - 2.).max(1.);
     let time_width = measure("00:00", requested, display);
     let mut needed = time_width;
-    let gap = if preferences.format_24h { 0. } else { 6. };
-    if !preferences.format_24h {
+    let gap = if preferences.is_24h() { 0. } else { 6. };
+    if !preferences.is_24h() {
         needed += measure("PM", period_size(requested), body);
     }
     let mut ratio = ((width - gap).max(1.) / needed.max(1.)).min(1.);
-    if !preferences.format_24h {
+    if !preferences.is_24h() {
         // The small label stops shrinking at META, even when the clock does not.
         let minimum_period = measure("PM", crate::widget_style::META, body);
         ratio = ratio.min((width - gap - minimum_period).max(1.) / time_width.max(1.));
@@ -458,7 +458,7 @@ impl Presentation {
         let height = self.face_height(size);
         let face = self.style.clock_face.value;
         let font = self.style.display.value;
-        let period = if self.preferences.format_24h {
+        let period = if self.preferences.is_24h() {
             0.
         } else {
             6. + measure("PM", period_size(size), self.style.body.value)
@@ -630,7 +630,7 @@ impl Presentation {
         };
         Frame {
             presentation: self,
-            reading: ClockReading::at(now.time(), self.preferences.format_24h)
+            reading: ClockReading::at(now.time(), self.preferences.is_24h())
                 .with_date(now.date()),
             date,
             geometry: Geometry {
@@ -798,7 +798,7 @@ pub(super) fn tile(
     }
     let diameter = (size[1] * TILE_DIAL).min(size[0]).max(1.);
     container(analog::dial(
-        ClockReading::at(now.time(), config.clock.format_24h),
+        ClockReading::at(now.time(), config.clock.is_24h()),
         face,
         diameter,
         presentation.style.palette(),
@@ -840,7 +840,7 @@ pub(super) mod tests {
             * f32::from(config.clock.scale)
             / 100.;
         let font_size = fit(&config.clock, size[0] - 8., 104. * scale).min((size[1] - 8.) / 1.05);
-        let (time, period) = clock_labels(now.time(), config.clock.format_24h);
+        let (time, period) = clock_labels(now.time(), config.clock.is_24h());
         let mut report = format!(
             "size={size:?} clock_size={font_size} requested_clock={:?} requested_body={:?} renderer_default={:?}\n",
             font(),
@@ -901,7 +901,7 @@ pub(super) mod tests {
                 let mut native = Native::new(Size::new(size[0], size[1]));
                 for format in [true, false] {
                     for scale in [50, 100, 200] {
-                        config.clock.format_24h = format;
+                        config.clock.format_24h = Some(format);
                         config.clock.scale = scale;
                         for alignment in [
                             ClockAlignment::Left,
@@ -1003,7 +1003,7 @@ pub(super) mod tests {
                                 (ClockAlignment::Center, 100),
                                 (ClockAlignment::Right, 50),
                             ] {
-                                config.clock.format_24h = format;
+                                config.clock.format_24h = Some(format);
                                 config.clock.show_date = show_date;
                                 config.clock.alignment = alignment;
                                 config.clock.scale = scale;
@@ -1043,7 +1043,7 @@ pub(super) mod tests {
                         }
                     }
                 }
-                config.clock.format_24h = false;
+                config.clock.format_24h = Some(false);
                 config.clock.show_date = true;
                 config.clock.alignment = ClockAlignment::Center;
                 config.clock.scale = 100;
@@ -1101,7 +1101,7 @@ pub(super) mod tests {
                 .text_all(view(&config, now, [490., 200.]), "Wednesday")
                 .is_empty()
         );
-        config.clock.format_24h = false;
+        config.clock.format_24h = Some(false);
         config.clock.face = Some(ClockFace::Stacked);
         native.text_bounds(view(&config, now, [490., 200.]), "9");
         native.text_bounds(view(&config, now, [490., 200.]), "PM");

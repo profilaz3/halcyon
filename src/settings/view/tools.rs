@@ -571,7 +571,7 @@ impl Settings {
                         format!(
                             "Saved {}, {}",
                             at.format("%b %-d"),
-                            crate::config::time_of_day(&at, self.config.clock.format_24h)
+                            crate::config::time_of_day(&at, self.config.clock.is_24h())
                         )
                     })
                     .unwrap_or_else(|_| "Saved".into()),

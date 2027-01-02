@@ -1545,7 +1545,7 @@ fn sharing_controls_fit_narrow_outputs_and_discard_stale_player_results() {
     let (mut cards, mut desk, _wire) = start(clock_and_focus());
     desk.send(&mut cards, Message::Sharing(Action::Set(true)));
     let bar = cards.sharing_bar.unwrap().0;
-    cards.config.clock.format_24h = false;
+    cards.config.clock.format_24h = Some(false);
     cards.activity.timer = Some(Timer::start(MAX_MS, Local::now().timestamp_millis()));
     desk.send(
         &mut cards,

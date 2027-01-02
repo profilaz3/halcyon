@@ -1247,7 +1247,7 @@ impl Presentation<'_> {
                             Some(&data.updated_at),
                             false,
                             Local::now(),
-                            self.config.clock.format_24h,
+                            self.config.clock.is_24h(),
                         );
                         hint.push_str(&format!(" · Last update {time}"));
                     }

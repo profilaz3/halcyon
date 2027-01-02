@@ -324,7 +324,7 @@ pub fn messages<'a, M: Clone + 'a>(
         }
         None => {
             let now = chrono::Local::now();
-            let format_24h = config.clock.format_24h;
+            let format_24h = config.clock.is_24h();
             let away = matches!(state, State::Away { .. } | State::Stale { .. });
             let p = if away {
                 // Read earlier: quieter, so it doesn't pass for live.

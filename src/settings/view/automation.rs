@@ -80,7 +80,7 @@ fn small_icon<'a>(name: &'static str, message: Option<Message>) -> Element<'a, M
 
 impl Settings {
     fn h24(&self) -> bool {
-        self.config.clock.format_24h
+        self.config.clock.is_24h()
     }
 
     /// The active form owns the page title. Repeating a title inside the card
@@ -334,11 +334,7 @@ impl Settings {
                     format!(
                         "From {}, {}",
                         moment(event),
-                        if self.h24() {
-                            at.format("%H:%M").to_string()
-                        } else {
-                            at.format("%-I:%M %p").to_string()
-                        }
+                        crate::config::time_of_day(&at, self.h24())
                     )
                 }
                 None => format!("From {}", moment(event)),

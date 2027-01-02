@@ -475,12 +475,13 @@ pub fn markets<'a, M: Clone + 'static>(
     if show_date
         && let Some(at) = selected.and_then(|q| chrono::DateTime::from_timestamp(q.timestamp, 0))
     {
-        let format = if pair.is_some() {
-            "Published %b %-d, %Y"
+        let when = if pair.is_some() {
+            at.format("Published %b %-d, %Y").to_string()
         } else {
-            "%b %-d, %H:%M UTC"
+            let time = crate::config::time_of_day(&at, config.clock.is_24h());
+            format!("{}, {time} UTC", at.format("%b %-d"))
         };
-        content = content.push(line(at.format(format).to_string(), 11., p.foreground));
+        content = content.push(line(when, 11., p.foreground));
     }
     if show_source {
         content = content.push(footer());

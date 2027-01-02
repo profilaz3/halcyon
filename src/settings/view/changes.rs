@@ -36,12 +36,6 @@ fn local(time: i64) -> Option<chrono::DateTime<chrono::Local>> {
         .map(|d| d.with_timezone(&chrono::Local))
 }
 
-/// The time of day in the clock's own format.
-fn clock(date: chrono::DateTime<chrono::Local>, format_24h: bool) -> String {
-    date.format(if format_24h { "%H:%M" } else { "%-I:%M %p" })
-        .to_string()
-}
-
 /// "Today", "Yesterday" or the weekday and date.
 fn day_title(date: Option<chrono::DateTime<chrono::Local>>) -> String {
     let Some(date) = date else {
@@ -259,12 +253,12 @@ impl Settings {
         item: Row<'_>,
     ) -> Element<'_, Message> {
         let time = date
-            .map(|d| clock(d, self.config.clock.format_24h))
+            .map(|d| crate::config::time_of_day(&d, self.config.clock.is_24h()))
             .unwrap_or_else(|| "Time not recorded".into());
         let entry = match item {
             Row::Automation(outcome) => {
                 let line =
-                    crate::automation::status::outcome_line(outcome, self.config.clock.format_24h);
+                    crate::automation::status::outcome_line(outcome, self.config.clock.is_24h());
                 let mut rows = vec![group_row_state(
                     line.what,
                     format!("{time} · {}", line.cause),

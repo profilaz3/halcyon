@@ -1385,7 +1385,7 @@ pub(crate) fn designed_notes<'a, M: Clone + 'a>(
                     if at.date_naive() == chrono::Local::now().date_naive() {
                         format!(
                             "Saved {}",
-                            crate::config::time_of_day(&at, config.clock.format_24h)
+                            crate::config::time_of_day(&at, config.clock.is_24h())
                         )
                     } else {
                         format!("Saved {}", at.format("%b %-d"))
