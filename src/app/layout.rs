@@ -2716,7 +2716,11 @@ impl Cards {
             .into()
     }
     fn widget_menu_items(&self, widget: Widget) -> Vec<(String, &'static str, MenuPick)> {
-        let (settings, hide) = widget_menu_labels(widget);
+        let settings = (
+            "All settings…".to_owned(),
+            "widget-menu-settings",
+            MenuPick::Settings,
+        );
         let mut choices = Vec::new();
         if let Some(checkout) = &self.menu_checkout {
             if checkout.resume {
@@ -2739,13 +2743,13 @@ impl Cards {
                 MenuPick::ProjectPath,
             ));
             if checkout.reader {
-                choices.push((settings, "widget-menu-settings", MenuPick::Settings));
+                choices.push(settings);
                 return choices;
             }
         }
         if self.can_interact_with_tool(widget) {
             let label = if self.has_reading(widget) {
-                "Open full reading"
+                "Show details"
             } else {
                 "Use widget controls"
             };
@@ -2779,13 +2783,13 @@ impl Cards {
             choices.push(("Unstack widgets".into(), "widget-menu-unstack", MenuPick::Unstack));
         }
         choices.extend([
-            (settings, "widget-menu-settings", MenuPick::Settings),
+            settings,
             (
                 "Arrange widgets".into(),
                 "widget-menu-arrange",
                 MenuPick::Arrange,
             ),
-            (hide, "widget-menu-hide", MenuPick::Hide),
+            (hide_label(widget), "widget-menu-hide", MenuPick::Hide),
         ]);
         choices
     }
@@ -4015,12 +4019,11 @@ pub(super) fn arrange_keys_hint(selected: bool) -> &'static str {
     }
 }
 
-/// The first and last lines of a widget's right-click menu.
-pub(super) fn widget_menu_labels(widget: Widget) -> (String, String) {
-    let title = widget.title();
-    let mut lower = title.to_string();
+/// The last line of a widget's right-click menu.
+fn hide_label(widget: Widget) -> String {
+    let mut lower = widget.title().to_string();
     if let Some(first) = lower.get_mut(..1) {
         first.make_ascii_lowercase();
     }
-    (format!("{title} settings…"), format!("Hide {lower}"))
+    format!("Hide {lower}")
 }
