@@ -773,6 +773,8 @@ pub enum WindowControl {
     Maximize,
     Minimize,
     Close,
+    /// The desktop has given the window its size and place.
+    Placed,
 }
 /// Which widget font a list chooses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1406,6 +1408,8 @@ pub struct Settings {
 /// The narrowest Settings window. Every page fits it without running past
 /// the right edge (`every_page_fits_the_narrowest_window`).
 const MIN_WIDTH: f32 = 640.;
+/// The lowest Settings window.
+const MIN_HEIGHT: f32 = 480.;
 
 fn initial_size() -> Size {
     capture_dir()
@@ -1428,6 +1432,22 @@ fn initial_size() -> Size {
             })
         })
         .unwrap_or(Size::new(1020., 800.))
+}
+
+/// The limits the window opens with. COSMIC gives a new window two thirds of
+/// the free desktop at most, or as much of it as the window's minimum needs,
+/// so Settings asks for its whole size until it is placed
+/// (`WindowControl::Placed`). Native capture fixtures keep that exact size even
+/// when the compositor remembers a previous window geometry.
+fn opening_limits(size: Size, exact: bool) -> cosmic::iced::Limits {
+    let limits = cosmic::iced::Limits::NONE
+        .min_width(size.width)
+        .min_height(size.height);
+    if exact {
+        limits.max_width(size.width).max_height(size.height)
+    } else {
+        limits
+    }
 }
 
 /// Set by `run` for the `styles` destination, read once by `init`.
@@ -1509,23 +1529,11 @@ pub fn run(page: &str) -> cosmic::iced::Result {
         page
     };
     let size = initial_size();
-    let limits = if capture_commands() && std::env::var_os("DESKTOP_CARDS_SETTINGS_SIZE").is_some()
-    {
-        // Native capture fixtures need an exact logical size even when the
-        // compositor remembers a previous window geometry.
-        cosmic::iced::Limits::NONE
-            .min_width(size.width)
-            .max_width(size.width)
-            .min_height(size.height)
-            .max_height(size.height)
-    } else {
-        cosmic::iced::Limits::NONE
-            .min_width(MIN_WIDTH)
-            .min_height(480.)
-    };
+    let exact =
+        capture_commands() && std::env::var_os("DESKTOP_CARDS_SETTINGS_SIZE").is_some();
     let settings = cosmic::app::Settings::default()
         .size(size)
-        .size_limits(limits)
+        .size_limits(opening_limits(size, exact))
         .theme(window_style::current(&Config::load()))
         .transparent(false)
         .exit_on_close(true);
@@ -1897,6 +1905,14 @@ impl cosmic::Application for Settings {
                 .map(|_| Message::Sharing(crate::screen_sharing::Action::Refresh)),
             crate::watch::files(paths).map(|_| Message::Tick),
             window::resize_events().map(|(_, size)| Message::Resized(size)),
+            // COSMIC places a window before it gives it the focus.
+            cosmic::iced::event::listen_with(|event, _, _| {
+                matches!(
+                    event,
+                    cosmic::iced::Event::Window(window::Event::Focused)
+                )
+                .then_some(Message::Window(WindowControl::Placed))
+            }),
             self.config
                 .color_subscription()
                 .map(|_| Message::DesktopPaletteChanged),
@@ -3949,7 +3965,7 @@ impl Settings {
                 self.font_catalog = Some(catalog);
                 self.font_page = 0;
             }
-            Message::Window(control) => return native_jobs::window_action(control),
+            Message::Window(control) => return self.window_action(control),
             Message::WidgetFont(target, family)
                 if self.canvas.is_some()
                     && self.page == Page::Overview

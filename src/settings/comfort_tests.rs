@@ -861,6 +861,45 @@ fn every_page_fits_the_narrowest_window() {
     );
 }
 
+/// COSMIC opens a window at two thirds of the free desktop at most, unless
+/// the window cannot be that small. Settings opened 480 pixels low on a small
+/// laptop and every page had to be scrolled.
+#[test]
+fn settings_opens_at_its_own_size_and_can_be_made_smaller_afterwards() {
+    use cosmic::iced::futures::{StreamExt, executor::block_on};
+    use cosmic::iced::runtime::{Action, task, window::Action as WindowAction};
+    let name = "settings_opens_at_its_own_size_and_can_be_made_smaller_afterwards";
+    if desktop_test_child(
+        name,
+        DesktopEnv {
+            app_config: true,
+            ..Default::default()
+        },
+    ) {
+        return;
+    }
+    let size = Size::new(1020., 800.);
+    assert_eq!(opening_limits(size, false).min(), size);
+    assert!(opening_limits(size, false).max().width > size.width);
+
+    let (mut app, task) = Settings::init(Core::default(), Page::Overview);
+    settle_settings(&mut app, task);
+    let id = window::Id::unique();
+    app.core.set_main_window_id(Some(id));
+    let task = app.update(Message::Window(WindowControl::Placed));
+    let actions = task::into_stream(task)
+        .map(|stream| block_on(stream.collect::<Vec<_>>()))
+        .unwrap_or_default();
+    assert!(
+        actions.iter().any(|action| matches!(
+            action,
+            Action::Window(WindowAction::SetMinSize(window, Some(least)))
+                if *window == id && *least == Size::new(MIN_WIDTH, MIN_HEIGHT)
+        )),
+        "the window can be made smaller once it is placed"
+    );
+}
+
 // S11: the Wallpaper preview takes the selected display's shape, and the
 // clock sits where the desktop puts it, drawn by the shared card renderer.
 #[test]
