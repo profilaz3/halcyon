@@ -180,3 +180,77 @@ fn the_bar_names_the_cards_without_room() {
     let shown = texts(&cards);
     assert!(shown.contains(&note), "{shown:?}");
 }
+
+/// Nobody has placed these cards. The desktop lays them out anew when one
+/// goes, so Arrange shows that before Done, not after it.
+fn closes_the_gap(mut cards: Cards) {
+    let _ = cards.arrange();
+    let before = drawn(&cards);
+    let _ = cards.update(Message::LayoutShow(Widget::Devbox, false));
+    let shown = drawn(&cards);
+    apart(&shown);
+    let weather = |cards: &[(Widget, [f32; 4])]| {
+        cards.iter().find(|(widget, _)| *widget == Widget::Weather).unwrap().1
+    };
+    assert!(weather(&shown)[1] > weather(&before)[1] + 1., "Weather stays where it was");
+    let _ = cards.finish_arrange(true);
+    let after = seen(&cards);
+    assert_eq!(widgets(&after), widgets(&shown));
+    unmoved(&shown, &after);
+    assert!(Config::load().widget_positions.is_empty(), "hiding a card saved places");
+}
+
+#[test]
+fn hiding_a_card_closes_the_gap_as_the_desktop_does() {
+    if isolated("arrange::hiding_a_card_closes_the_gap_as_the_desktop_does") {
+        return;
+    }
+    closes_the_gap(desktop([1600., 1000.], serde_json::json!({})));
+}
+
+#[test]
+fn hiding_a_card_on_a_crowded_desktop_shows_where_the_others_go() {
+    if isolated("arrange::hiding_a_card_on_a_crowded_desktop_shows_where_the_others_go") {
+        return;
+    }
+    closes_the_gap(crowded([1600., 1000.]));
+}
+
+#[test]
+fn undo_puts_a_hidden_card_and_its_neighbors_back() {
+    if isolated("arrange::undo_puts_a_hidden_card_and_its_neighbors_back") {
+        return;
+    }
+    let mut cards = desktop([1600., 1000.], serde_json::json!({}));
+    let _ = cards.arrange();
+    let before = drawn(&cards);
+    let _ = cards.update(Message::LayoutShow(Widget::Devbox, false));
+    let _ = cards.update(Message::LayoutUndo);
+    let back = drawn(&cards);
+    assert_eq!(widgets(&back), widgets(&before));
+    unmoved(&before, &back);
+    let _ = cards.finish_arrange(true);
+    unmoved(&before, &seen(&cards));
+    assert!(Config::load().widget_positions.is_empty(), "Undo saved places");
+}
+
+#[test]
+fn a_card_someone_placed_stays_when_another_goes() {
+    if isolated("arrange::a_card_someone_placed_stays_when_another_goes") {
+        return;
+    }
+    let mut cards = desktop([1600., 1000.], serde_json::json!({}));
+    let _ = cards.arrange();
+    let _ = cards.update(Message::LayoutSelect(Widget::Weather));
+    let _ = cards.update(Message::LayoutKey(
+        cosmic::iced::keyboard::Key::Named(cosmic::iced::keyboard::key::Named::ArrowLeft),
+        true,
+    ));
+    let placed = drawn(&cards);
+    let weather: Vec<_> =
+        placed.into_iter().filter(|(widget, _)| *widget == Widget::Weather).collect();
+    let _ = cards.update(Message::LayoutShow(Widget::Devbox, false));
+    unmoved(&weather, &drawn(&cards));
+    let _ = cards.finish_arrange(true);
+    unmoved(&weather, &seen(&cards));
+}
