@@ -41,6 +41,10 @@ pub struct WidgetGeometry {
     #[serde(default)]
     pub natural_size: Option<[f32; 2]>,
     pub position: [f32; 2],
+    /// Who chose `position`. Follows from the configuration the snapshot is
+    /// projected with, so it never travels.
+    #[serde(skip)]
+    pub placed: crate::layout::fit::Placed,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DisplayState {
@@ -237,6 +241,7 @@ fn fallback(config: &Config) -> Snapshot {
                     _ => None,
                 },
                 position: [0., 0.],
+                placed: Default::default(),
             })
             .collect(),
     }
@@ -574,6 +579,7 @@ pub fn project(mut state: Snapshot, config: &Config) -> Snapshot {
     }
     state = default_positions(state, config);
     for g in &mut state.widgets {
+        g.placed = config.placed(&g.key, config.widget_positions.get(&g.key));
         if let Some(position) = config.widget_positions.get(&g.key) {
             g.position = decode_position(
                 Widget::parse(&g.key).unwrap(),
@@ -593,6 +599,78 @@ pub fn project(mut state: Snapshot, config: &Config) -> Snapshot {
         }
     }
     state
+}
+
+/// The places a switch saves with the widget it turns on.
+pub(crate) struct NewPlaces {
+    /// The display they are on, for widgets with a layout of its own there.
+    pub display: Option<String>,
+    /// The new widget comes last. `None` forgets a place that is taken when
+    /// nothing is free.
+    pub places: Vec<(Widget, Option<[f32; 2]>)>,
+}
+
+/// Finds `widget` a place among the cards already on its display, from the
+/// sizes the desktop last measured. `before` is the configuration without the
+/// widget, `after` the one with it. Cards already there stay where they are,
+/// also those without a saved place. `None` leaves the widget to the
+/// automatic layout.
+pub(crate) fn place_new(before: &Config, after: &Config, widget: Widget) -> Option<NewPlaces> {
+    use layout::fit::{Card, Placed};
+    // A stack has one place for all its widgets.
+    if after.widget_stacks.iter().any(|stack| stack.members.contains(&widget)) {
+        return None;
+    }
+    let measured = cached()?;
+    let display = measured
+        .widget_displays
+        .get(widget.key())
+        .cloned()
+        .or_else(|| measured.display.as_ref()?.output.clone());
+    let shown = |config: &Config| {
+        let mut snapshot = for_display(
+            config,
+            display.as_deref(),
+            false,
+            &crate::displays::Registry::default(),
+        );
+        let cards = layout::fit::on_display(&mut snapshot, config);
+        (snapshot, cards)
+    };
+    let (_, standing) = shown(before);
+    let (snapshot, now) = shown(after);
+    let in_columns = |card: &Card| !before.has_custom_positions() && !card.widget.floating();
+    // The default columns make room for a card of their own, unless that
+    // takes the place of another card. Then every card keeps its place.
+    let joins_columns = !widget.is_tool() && !before.has_custom_positions();
+    let stays = |card: &Card| now.iter().any(|n| n.widget == card.widget && n.at == card.at);
+    if joins_columns && standing.iter().all(|card| in_columns(card) || stays(card)) {
+        return None;
+    }
+    let screen = snapshot.screen;
+    let mut places: Vec<_> = standing
+        .iter()
+        .filter(|card| card.placed == Placed::Automatic && (joins_columns || !in_columns(card)))
+        .map(|card| {
+            let at = encode_position(card.widget, card.at, card.size, screen);
+            (card.widget, Some(at))
+        })
+        .collect();
+    let new = snapshot.widgets.iter().find(|g| g.key == widget.key())?;
+    let taken: Vec<_> = standing.iter().map(Card::rect).collect();
+    let saved = new.placed != Placed::Automatic;
+    match layout::new_spot(new.position, saved, new.size, &taken, screen) {
+        // Where the person wants it, or the first card on the display.
+        Some(at)
+            if at == new.position && (new.placed == Placed::ByPerson || taken.is_empty()) => {}
+        Some(at) => places.push((
+            widget,
+            Some(encode_position(widget, at, new.size, screen)),
+        )),
+        None if saved => places.push((widget, None)),
+        None => {}
+    }
+    (!places.is_empty()).then_some(NewPlaces { display, places })
 }
 
 pub fn publish(state: &Snapshot, generation: u64) {

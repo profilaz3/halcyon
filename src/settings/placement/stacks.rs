@@ -12,32 +12,6 @@ pub enum Action {
     Join(Widget),
 }
 
-pub(in crate::settings) fn project(
-    layout: &mut Snapshot,
-    stacks: &[WidgetStack],
-    enabled: impl Fn(Widget) -> bool,
-) -> BTreeMap<Widget, f32> {
-    let mut heights = BTreeMap::new();
-    for stack in stacks {
-        let pages = stack.pages_in(layout, &enabled);
-        let Some(front) = stack.front(&pages) else {
-            continue;
-        };
-        heights.insert(front, groups::minimum_size(pages.iter().copied())[1]);
-        let size = groups::fitted_size(pages.iter().copied(), stack.size, layout.screen);
-        layout.widgets.retain_mut(|g| {
-            if g.key == front.key() {
-                g.size = size;
-                g.position = crate::layout::decode(stack.position, size, layout.screen);
-                true
-            } else {
-                !pages.iter().any(|p| p.key() == g.key)
-            }
-        });
-    }
-    heights
-}
-
 impl PlacementEditor {
     fn stack_pages(&self, stack: &WidgetStack) -> Vec<Widget> {
         stack.pages_in(&self.snapshot, |w| self.enabled.contains(&w))

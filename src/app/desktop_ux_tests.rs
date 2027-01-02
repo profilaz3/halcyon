@@ -1435,6 +1435,68 @@ fn close_after_use_follows_the_setting_for_each_kind_of_item() {
     assert!(!run(&mut cards, 0), "a switch closes it too");
 }
 
+/// The color that covers most of `columns` of a picture, leaving out what
+/// shows nothing at all.
+fn main_color(pixels: &[u8], width: usize, columns: std::ops::Range<usize>) -> cosmic::iced::Color {
+    let mut seen = std::collections::HashMap::<[u8; 4], usize>::new();
+    for (index, pixel) in pixels.chunks_exact(4).enumerate() {
+        if pixel[3] > 0 && columns.contains(&(index % width)) {
+            *seen.entry(pixel.try_into().unwrap()).or_default() += 1;
+        }
+    }
+    let ([r, g, b, a], _) = seen
+        .into_iter()
+        .max_by_key(|(_, count)| *count)
+        .expect("something is drawn");
+    cosmic::iced::Color::from_rgba8(r, g, b, f32::from(a) / 255.)
+}
+
+/// Widgets that let the wallpaper through leave the edge menu solid: its
+/// text, the name beside an icon and the neutral handle look as they do
+/// with solid widgets.
+#[test]
+fn the_edge_menu_stays_readable_beside_see_through_widgets() {
+    if isolated("the_edge_menu_stays_readable_beside_see_through_widgets") {
+        return;
+    }
+    let theme = cosmic::Theme::dark();
+    let mut cards = cards();
+    let strip = cards.ids[3];
+    let _ = cards.update(Message::DrawerToggle);
+    let mut look = |opacity: u8| {
+        let set = |cards: &mut Cards, changes| {
+            let mut config = Config::save_edge_menu(changes).unwrap();
+            config.appearance.opacity = opacity;
+            let _ = cards.apply_config(config);
+        };
+        set(&mut cards, serde_json::json!({ "style": "list" }));
+        let p = cards.config.surface_palette();
+        let width = cards.controls_width() as usize;
+        let list = surface_for(&cards).render(cards.control_rail(), &theme);
+        let list = main_color(&list, width, 0..width);
+        let changes = serde_json::json!({
+            "style": "icons", "handle": true, "handle_size": 6,
+            "handle_opacity": 100, "handle_color": "neutral",
+        });
+        set(&mut cards, changes);
+        let width = cards.controls_width() as usize;
+        let icons = surface_for(&cards).render(cards.control_rail(), &theme);
+        let name = main_color(&icons, width, 0..super::edge::TIP_ROOM as usize);
+        let handle = Native::new(Size::new(6., 200.)).render(cards.edge_handle(strip), &theme);
+        (p, list, name, main_color(&handle, 6, 0..6))
+    };
+    let (solid, _, _, solid_handle) = look(100);
+    let (p, list, name, handle) = look(60);
+    assert_eq!(solid.background.a, 1.);
+    assert!(p.background.a < 1., "the widgets let the wallpaper through");
+    for (place, color) in [("menu", list), ("name beside an icon", name)] {
+        assert!(color.a > 0.95, "{place}: solid, {color:?}");
+        let contrast = crate::desktop_theme::contrast(p.foreground, color);
+        assert!(contrast >= 4.5, "{place}: {contrast:.1} on {color:?}");
+    }
+    assert_eq!(handle, solid_handle, "the handle keeps its shade");
+}
+
 /// The visible handle draws on the strip in the accent or a neutral shade;
 /// hidden, the strip draws nothing at all.
 #[test]

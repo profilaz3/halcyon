@@ -286,7 +286,7 @@ pub fn widget_group(pointer: &str) -> Option<&'static str> {
         "appearance" | "widget_font" | "theme" | "materials" | "material_motion" => "Widget style",
         "rain" => "Wallpaper effects",
         "enabled_widgets" | "widgets_visible" | "widget_order" | "widget_display"
-        | "widget_positions" | "widget_sizes" | "widget_monitors" | "monitor_layouts"
+        | "widget_positions" | "found_places" | "widget_sizes" | "widget_monitors" | "monitor_layouts"
         | "placement" => "Widget arrangement",
         "edge_menu" => "Widget arrangement",
         "sidebar_slide" | "show_explanations" | "settings_animations" | "window_style" | "onboarded"

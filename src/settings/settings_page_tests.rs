@@ -51,6 +51,8 @@ fn settings_shows_every_section_without_scrolling() {
             seen.is_none()
         );
         let room = native.bounds(view(), "settings-viewport");
+        // Nothing to say at the foot of the page, so no line is drawn there.
+        assert_eq!(room.y + room.height, size.height - 48., "{size:?}");
         let ids = AppSettingsPage::ALL
             .map(|section| row(section.key()))
             .into_iter()

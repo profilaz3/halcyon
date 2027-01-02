@@ -11,6 +11,9 @@ const TILE_GAP: f32 = 6.;
 /// The name under a tile's picture, with the tile's own border.
 const NAME: f32 = 20.;
 const BADGE: f32 = 20.;
+/// Dark glass, readable on any picture.
+const BADGE_GROUND: Color = Color::from_rgba(0.08, 0.08, 0.10, 0.72);
+const BADGE_EDGE: Color = Color::from_rgba(1., 1., 1., 0.28);
 /// A lower picture says nothing: the page scrolls instead.
 const SMALLEST: f32 = 40.;
 pub(super) const ROW: f32 = 32.;
@@ -273,6 +276,7 @@ impl Settings {
         let picked = self.picked_widget == Some(widget);
         let (key, title) = (widget.key(), widget.title());
         let help = on && self.widget_status(widget).needs_help();
+        let no_room = self.needs_room(widget);
         let tile = button::custom(column::with_children(vec![
             self.widget_picture(widget, [width - 2., height]),
             container(line(title, 12., if on { FG } else { MUTED }))
@@ -281,7 +285,11 @@ impl Settings {
                 .into(),
         ]))
         .name(title)
-        .description(description(widget))
+        .description(if no_room {
+            format!("{}. No room on this display", description(widget))
+        } else {
+            description(widget).to_owned()
+        })
         .selected(picked)
         .id(cosmic::widget::Id::new(format!("widget-pick-{key}")))
         .padding(1)
@@ -324,15 +332,23 @@ impl Settings {
         .height(BADGE)
         .class(badge_style(on, help))
         .on_press(Message::Widget(widget, !on));
-        cosmic::iced::widget::stack(vec![
+        let mut layers = vec![
             tile.into(),
             cosmic::iced::widget::pin(badge)
                 .position(cosmic::iced::Point::new(width - BADGE - 5., 5.))
                 .into(),
-        ])
-        .width(width)
-        .height(height + NAME)
-        .into()
+        ];
+        if no_room {
+            layers.push(
+                cosmic::iced::widget::pin(no_room_mark())
+                    .position(cosmic::iced::Point::new(5., 5.))
+                    .into(),
+            );
+        }
+        cosmic::iced::widget::stack(layers)
+            .width(width)
+            .height(height + NAME)
+            .into()
     }
 
     /// A widget's switch and, while it is on, how it is doing.
@@ -450,6 +466,26 @@ impl Settings {
     }
 }
 
+/// The widget is on, but its display is full. Words, since the badge's
+/// triangle asks for something else: to set the widget up.
+fn no_room_mark<'a>() -> Element<'a, Message> {
+    container(line("No room", 11., Color::WHITE))
+        .center_y(BADGE)
+        .padding([0, 6])
+        .class(cosmic::theme::Container::custom(|_| {
+            cosmic::widget::container::Style {
+                background: Some(Background::Color(BADGE_GROUND)),
+                border: cosmic::iced::Border {
+                    color: BADGE_EDGE,
+                    width: 1.,
+                    radius: (BADGE / 2.).into(),
+                },
+                ..Default::default()
+            }
+        }))
+        .into()
+}
+
 /// On a widget's picture, so it brings its own ground.
 fn badge_style(on: bool, help: bool) -> cosmic::theme::Button {
     tactile_button(move |theme, focused| {
@@ -460,9 +496,9 @@ fn badge_style(on: bool, help: bool) -> cosmic::theme::Button {
             } else if on {
                 accent.base.into()
             } else {
-                Color::from_rgba(0.08, 0.08, 0.10, 0.72)
+                BADGE_GROUND
             })),
-            border_color: Color::from_rgba(1., 1., 1., 0.28),
+            border_color: BADGE_EDGE,
             border_width: if on { 0. } else { 1. },
             border_radius: (BADGE / 2.).into(),
             outline_width: if focused { 2. } else { 0. },

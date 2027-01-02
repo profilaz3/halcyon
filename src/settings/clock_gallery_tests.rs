@@ -241,8 +241,8 @@ fn clock_page_face_gallery_and_typefaces_choose_and_draw() {
 }
 
 /// With the clock part of Daily overview, the Clock page's stage shows
-/// Daily overview's clock and date where the overview sits, for every face,
-/// rather than an empty picture.
+/// Daily overview's clock and date for every face, rather than an empty
+/// picture. It is moved on another page, so here it is as large as fits.
 #[test]
 fn clock_page_previews_the_daily_overview_clock() {
     if desktop_test_child(
@@ -257,7 +257,7 @@ fn clock_page_previews_the_daily_overview_clock() {
         return;
     }
     use crate::native_test::Native;
-    use crate::settings::clock_stage::OVERVIEW_ID;
+    use crate::settings::clock_stage::{OVERVIEW_ID, SCREEN_ID};
     use crate::widget_style::resolver::ClockFace;
     let root = isolated_root();
     clock_page_wallpaper(&root);
@@ -276,7 +276,13 @@ fn clock_page_previews_the_daily_overview_clock() {
     for face in ClockFace::ALL {
         send_settings(&mut app, Message::ClockFace(Some(face)));
         let card = native_reveal(&app, &mut native, OVERVIEW_ID);
-        assert!(card.width > 60. && card.height > 16., "{face:?}: {card:?}");
+        let screen = native.bounds(app.settings_view(), SCREEN_ID);
+        assert!(
+            card.width > screen.width * 0.75 || card.height > screen.height * 0.55,
+            "{face:?}: {card:?} in {screen:?}"
+        );
+        let off = card.center() - screen.center();
+        assert!(off.x.abs() < 1. && off.y.abs() < 1., "{face:?}: {off:?}");
         let with = native.render(app.settings_view(), &cosmic::Theme::dark());
         // The same stage with the overview's clock turned off, in memory only.
         app.config.glance.show_clock = false;
