@@ -20,6 +20,7 @@ pub(in crate::settings) fn completed_slider<'a>(
 
 /// Route arrows once at the page boundary. In Settings, pointing at
 /// a slider also permits arrow edits until something takes focus.
+/// The boundary also keeps which control was pressed last, for Tab.
 pub(in crate::settings) fn route_arrows(
     content: Element<'_, Message>,
     shielded: bool,
@@ -59,6 +60,7 @@ struct State {
     key: Option<keyboard::key::Physical>,
     shielded: bool,
     field: Option<cosmic::widget::Id>,
+    pressed: super::tab::Pressed,
 }
 
 // Remember only an input identifier. The field itself, overlays, gestures
@@ -129,6 +131,10 @@ impl Widget<Message, Theme, Renderer> for SliderKeys<'_> {
         renderer: &Renderer,
         operation: &mut dyn Operation,
     ) {
+        if self.complete.is_none() {
+            let state = tree.state.downcast_mut::<State>();
+            operation.custom(None, layout.bounds(), &mut state.pressed);
+        }
         self.content
             .as_widget_mut()
             .operate(&mut tree.children[0], layout, renderer, operation);
@@ -164,6 +170,13 @@ impl Widget<Message, Theme, Renderer> for SliderKeys<'_> {
             _ => None,
         };
         let Some(complete) = &self.complete else {
+            let pressed = match event {
+                Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => cursor.position(),
+                Event::Touch(cosmic::iced::touch::Event::FingerPressed { position, .. }) => {
+                    Some(*position)
+                }
+                _ => None,
+            };
             let mut cursor = cursor;
             let child = self.content.as_widget_mut();
             if arrow.is_some() && cursor.position().is_some() {
@@ -184,6 +197,17 @@ impl Widget<Message, Theme, Renderer> for SliderKeys<'_> {
                 shell,
                 viewport,
             );
+            if let Some(at) = pressed {
+                let page = &mut tree.children[0];
+                let mut under = super::tab::Under::new(at);
+                child.operate(page, layout, renderer, &mut under);
+                let pressed = under.controls.last().cloned();
+                if pressed.is_some() {
+                    let mut others = super::tab::Leave(under.controls);
+                    child.operate(page, layout, renderer, &mut others);
+                }
+                tree.state.downcast_mut::<State>().pressed.0 = pressed;
+            }
             if !self.shielded
                 && matches!(
                     event,

@@ -89,6 +89,31 @@ fn tab<'a, M>(native: &mut Native, view: impl Fn() -> cosmic::Element<'a, M>) {
     native.operate(view(), Box::new(navigation::FocusReveal::default()));
 }
 
+/// The task Settings itself runs on Tab, or on Shift+Tab.
+fn step<'a>(
+    native: &mut Native,
+    backwards: bool,
+    view: impl Fn() -> cosmic::Element<'a, Message>,
+) {
+    use cosmic::iced::futures::{FutureExt, StreamExt};
+    use cosmic::iced::runtime::{Action, task};
+    let mut stream = task::into_stream(navigation::keyboard_focus(backwards)).unwrap();
+    while let Some(Some(action)) = stream.next().now_or_never() {
+        if let Action::Widget(operation) = action {
+            native.operate(view(), operation);
+        }
+    }
+}
+fn click<'a>(native: &mut Native, at: Point, view: impl Fn() -> cosmic::Element<'a, Message>) {
+    use cosmic::iced::mouse::{Button, Event as Mouse};
+    for event in [
+        Mouse::ButtonPressed(Button::Left),
+        Mouse::ButtonReleased(Button::Left),
+    ] {
+        let _ = native.event(view(), Event::Mouse(event), at);
+    }
+}
+
 /// Tabs until focus sits on the control in the same row as `title`, to its
 /// right; panics if Tab never gets there.
 fn tab_to(app: &Settings, native: &mut Native, title: &str) -> Rectangle {
@@ -110,6 +135,149 @@ fn tab_to(app: &Settings, native: &mut Native, title: &str) -> Rectangle {
 /// Sends a key with the pointer parked in a corner: keys must work without it.
 fn key_on(app: &Settings, native: &mut Native, event: Event) -> (Vec<Message>, Status) {
     native.event(app.settings_view(), event, Point::new(1., 1.))
+}
+
+/// A click on a button leaves no control focused. Tab goes on from there,
+/// forwards and back, instead of starting over at the top.
+#[test]
+fn tab_goes_on_from_the_button_that_was_clicked() {
+    if child("tab_goes_on_from_the_button_that_was_clicked") {
+        return;
+    }
+    let (mut app, _) = Settings::init(Core::default(), Page::Clock);
+    let _ = app.update(Message::Resized(SIZE));
+    let id = format!("nav-{}", Page::Overview.key());
+    for backwards in [false, true] {
+        let mut native = Native::new(SIZE);
+        let button = native.bounds(app.settings_view(), &id);
+        let stops = native.focus_stops(app.settings_view());
+        let clicked = stops.iter().position(|stop| *stop == button).unwrap();
+        click(&mut native, button.center(), || app.settings_view());
+        assert_eq!(native.focused(app.settings_view()), None);
+        step(&mut native, backwards, || app.settings_view());
+        let wanted = if backwards { clicked - 1 } else { clicked + 1 };
+        assert_eq!(
+            native.focused(app.settings_view()),
+            Some(stops[wanted]),
+            "backwards: {backwards}"
+        );
+    }
+}
+
+/// The place of a click is the one on screen, also in a scrolled list. Rows
+/// scrolled away under the pointer do not count, and a click beside every
+/// control starts at the top as before.
+#[test]
+fn tab_goes_on_from_a_click_in_a_scrolled_list() {
+    use cosmic::iced::Length;
+    let view = || -> cosmic::Element<'static, Message> {
+        let row = |_| {
+            cosmic::widget::button::custom(cosmic::iced::widget::space().height(20.))
+                .padding(10)
+                .width(200.)
+                .on_press(Message::Notice(0))
+                .into()
+        };
+        let list = cosmic::widget::scrollable(
+            cosmic::widget::column::with_children((0..12).map(row).collect::<Vec<_>>())
+                .width(Length::Fill),
+        )
+        .id(cosmic::widget::Id::new("list"))
+        .height(120.);
+        super::view::slider_completion::route_arrows(
+            cosmic::widget::column::with_children(vec![row(0), list.into()]).into(),
+            false,
+        )
+    };
+    let mut native = Native::new(Size::new(300., 160.));
+    native.scroll(view(), "list", 80.);
+    let stops = native.focus_stops(view());
+    // Two rows of the list are above it; the second lies over the button.
+    assert_eq!(stops[2].center(), stops[0].center());
+    for (clicked, wanted) in [(4, 5), (0, 1)] {
+        click(&mut native, stops[clicked].center(), view);
+        step(&mut native, false, view);
+        let focus = native.focused(view()).unwrap();
+        let stops = native.focus_stops(view());
+        assert_eq!(focus, stops[wanted], "clicked {clicked}: {stops:?}");
+        native.scroll(view(), "list", 80.);
+    }
+    click(&mut native, Point::new(290., 80.), view);
+    step(&mut native, false, view);
+    let focus = native.focused(view()).unwrap();
+    assert_eq!(focus, native.focus_stops(view())[0]);
+}
+
+/// A page of plain buttons, one below the other.
+fn buttons(names: &[&'static str]) -> cosmic::Element<'static, Message> {
+    let button = |name: &&'static str| {
+        cosmic::widget::button::custom(cosmic::iced::widget::space().height(20.))
+            .id(cosmic::widget::Id::new(*name))
+            .padding(10)
+            .width(200.)
+            .on_press(Message::Notice(0))
+            .into()
+    };
+    super::view::slider_completion::route_arrows(
+        cosmic::widget::column::with_children(names.iter().map(button).collect::<Vec<_>>()).into(),
+        false,
+    )
+}
+
+/// A click can move the page, as when hiding the widgets adds a line on top.
+/// Tab goes on from the control that was clicked, not from its old place.
+#[test]
+fn tab_goes_on_from_the_clicked_control_after_the_page_moved() {
+    let view = |moved: bool| match moved {
+        true => buttons(&["added", "one", "two", "three", "four"]),
+        false => buttons(&["one", "two", "three", "four"]),
+    };
+    let mut native = Native::new(Size::new(300., 260.));
+    for (backwards, wanted) in [(false, 3), (true, 1)] {
+        let two = native.focus_stops(view(false))[1];
+        click(&mut native, two.center(), || view(false));
+        step(&mut native, backwards, || view(true));
+        let focus = native.focused(view(true)).unwrap();
+        assert_eq!(focus, native.focus_stops(view(true))[wanted]);
+    }
+}
+
+/// The clicked button keeps the press to itself: the buttons below it do not
+/// see it. The one that had the focus must still give it up, or Tab goes on
+/// from there and Enter presses it.
+#[test]
+fn a_click_takes_the_focus_from_the_controls_below() {
+    let view = || buttons(&["one", "two", "three", "four"]);
+    let mut native = Native::new(Size::new(300., 220.));
+    let stops = native.focus_stops(view());
+    for _ in 0..3 {
+        step(&mut native, false, view);
+    }
+    assert_eq!(native.focused(view()), Some(stops[2]));
+    click(&mut native, stops[0].center(), view);
+    assert_eq!(native.focused(view()), None);
+    step(&mut native, false, view);
+    assert_eq!(native.focused(view()), Some(stops[1]));
+}
+
+/// Hiding the widgets adds a line above them on the same page.
+#[test]
+fn tab_goes_on_from_the_switch_that_hid_the_widgets() {
+    if child("tab_goes_on_from_the_switch_that_hid_the_widgets") {
+        return;
+    }
+    let (mut app, _) = Settings::init(Core::default(), Page::Overview);
+    let size = Size::new(1020., 800.);
+    let _ = app.update(Message::Resized(size));
+    let mut native = Native::new(size);
+    let switch = native.bounds(app.settings_view(), "widgets-show-all");
+    click(&mut native, switch.center(), || app.settings_view());
+    super::tests::send_settings(&mut app, Message::Desktop(false));
+    native.text_bounds(app.settings_view(), "Widgets are hidden");
+    step(&mut native, false, || app.settings_view());
+    let focus = native.focused(app.settings_view()).unwrap();
+    let next = native.text_bounds(app.settings_view(), "Widget style");
+    assert!(focus.contains(next.center()), "{focus:?}, {next:?}");
 }
 
 #[test]

@@ -167,12 +167,9 @@ impl Settings {
         if self.canvas_visible() {
             return self.canvas_page();
         }
-        let mut parts = Vec::new();
-        let mut room = self.window.height - AROUND - TITLE;
-        for note in self.widgets_notes() {
-            parts.push(note);
-            room -= NOTE + GAP;
-        }
+        let notes: Vec<_> = self.widgets_notes().into_iter().map(slot).collect();
+        let above = notes.len() as f32 * (NOTE + GAP);
+        let room = self.window.height - AROUND - TITLE - above;
         let width = self.content_width();
         let side = (width * 0.28).clamp(192., 260.).floor();
         let grid = width - side - GAP;
@@ -189,27 +186,28 @@ impl Settings {
             ))),
         )
         .width(side);
-        parts.push(
-            row::with_children(vec![
-                container(
-                    cosmic::iced::widget::Grid::with_children(
-                        library().map(|widget| self.library_tile(widget, size)),
-                    )
-                    .columns(columns)
-                    .height(Length::Shrink)
-                    .spacing(TILE_GAP),
+        let body = row::with_children(vec![
+            container(
+                cosmic::iced::widget::Grid::with_children(
+                    library().map(|widget| self.library_tile(widget, size)),
                 )
-                .id("widget-library")
-                .width(grid)
-                .into(),
-                pane.into(),
-            ])
-            .spacing(GAP)
+                .columns(columns)
+                .height(Length::Shrink)
+                .spacing(TILE_GAP),
+            )
+            .id("widget-library")
+            .width(grid)
             .into(),
-        );
-        column::with_children(parts.into_iter().map(slot))
+            pane.into(),
+        ])
+        .spacing(GAP);
+        // The notes share one place, so that the page below stays the same
+        // one when a note comes or goes.
+        let below = if notes.is_empty() { 0. } else { GAP };
+        let notes = column::with_children(notes)
             .spacing(GAP)
-            .into()
+            .padding(cosmic::iced::Padding::ZERO.bottom(below));
+        column::with_children(vec![notes.into(), body.into()]).into()
     }
 
     pub(super) fn widgets_title(&self) -> Element<'_, Message> {
