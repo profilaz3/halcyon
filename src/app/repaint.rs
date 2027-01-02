@@ -405,6 +405,57 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_disk_reading_repaints_only_the_storage_card() {
+        if isolated("app::repaint::tests::a_disk_reading_repaints_only_the_storage_card") {
+            return;
+        }
+        use crate::widgets::runtime::Event;
+        let mut cards = with_tools();
+        cards.config.storage.enabled = true;
+        let _wire = cards.test_output_ready();
+        cards.sync_personal();
+        let session = cards.tools.personal.session(Widget::Storage).unwrap();
+        assert_eq!(
+            repainted(
+                &mut cards,
+                Message::Personal((session, Event::Volumes(vec![])))
+            ),
+            Some(vec![Widget::Storage])
+        );
+    }
+
+    /// Meetings that end or come close move on with the minute.
+    #[test]
+    fn a_new_minute_repaints_only_the_cards_with_meetings() {
+        if isolated("app::repaint::tests::a_new_minute_repaints_only_the_cards_with_meetings") {
+            return;
+        }
+        let mut cards = with_tools();
+        cards.config.enabled_widgets = vec!["clock".into(), "calendar".into()];
+        let _wire = cards.test_output_ready();
+        cards.next_calendar_view = Instant::now();
+        assert_eq!(second(&mut cards), Some(vec![Widget::Calendar]));
+        cards.next_clock = Instant::now();
+        cards.next_calendar_view = cards.next_clock;
+        assert_eq!(
+            second(&mut cards),
+            Some(vec![Widget::Clock, Widget::Calendar])
+        );
+
+        // A row more or less can move the cards below.
+        cards.next_calendar_view = Instant::now();
+        let wake = Message::Woke(cards.wake_deadline().unwrap(), Duration::ZERO);
+        let refresh = Refresh::before(&cards, &wake).unwrap();
+        let _ = cards.update(wake);
+        let size = cards.widget_size(Widget::Calendar);
+        cards
+            .config
+            .widget_sizes
+            .insert("calendar".into(), [size[0], size[1] + 40.]);
+        assert_eq!(refresh.scope(&cards), Scope::All);
+    }
+
     /// `with_tools` with glass drawn behind its cards.
     fn under_glass() -> (Cards, crate::displays::test_support::Wire) {
         use crate::rain::{Effect, Glass, Preferences, lifecycle};
