@@ -216,27 +216,29 @@ fn tab_goes_on_from_a_click_in_a_scrolled_list() {
     assert_eq!(focus, native.focus_stops(view())[0]);
 }
 
+/// A page of plain buttons, one below the other.
+fn buttons(names: &[&'static str]) -> cosmic::Element<'static, Message> {
+    let button = |name: &&'static str| {
+        cosmic::widget::button::custom(cosmic::iced::widget::space().height(20.))
+            .id(cosmic::widget::Id::new(*name))
+            .padding(10)
+            .width(200.)
+            .on_press(Message::Notice(0))
+            .into()
+    };
+    super::view::slider_completion::route_arrows(
+        cosmic::widget::column::with_children(names.iter().map(button).collect::<Vec<_>>()).into(),
+        false,
+    )
+}
+
 /// A click can move the page, as when hiding the widgets adds a line on top.
 /// Tab goes on from the control that was clicked, not from its old place.
 #[test]
 fn tab_goes_on_from_the_clicked_control_after_the_page_moved() {
-    let view = |moved: bool| -> cosmic::Element<'static, Message> {
-        let row = |name: &'static str| {
-            cosmic::widget::button::custom(cosmic::iced::widget::space().height(20.))
-                .id(cosmic::widget::Id::new(name))
-                .padding(10)
-                .width(200.)
-                .on_press(Message::Notice(0))
-                .into()
-        };
-        let mut rows = vec![row("one"), row("two"), row("three"), row("four")];
-        if moved {
-            rows.insert(0, row("added"));
-        }
-        super::view::slider_completion::route_arrows(
-            cosmic::widget::column::with_children(rows).into(),
-            false,
-        )
+    let view = |moved: bool| match moved {
+        true => buttons(&["added", "one", "two", "three", "four"]),
+        false => buttons(&["one", "two", "three", "four"]),
     };
     let mut native = Native::new(Size::new(300., 260.));
     for (backwards, wanted) in [(false, 3), (true, 1)] {
@@ -246,6 +248,24 @@ fn tab_goes_on_from_the_clicked_control_after_the_page_moved() {
         let focus = native.focused(view(true)).unwrap();
         assert_eq!(focus, native.focus_stops(view(true))[wanted]);
     }
+}
+
+/// The clicked button keeps the press to itself: the buttons below it do not
+/// see it. The one that had the focus must still give it up, or Tab goes on
+/// from there and Enter presses it.
+#[test]
+fn a_click_takes_the_focus_from_the_controls_below() {
+    let view = || buttons(&["one", "two", "three", "four"]);
+    let mut native = Native::new(Size::new(300., 220.));
+    let stops = native.focus_stops(view());
+    for _ in 0..3 {
+        step(&mut native, false, view);
+    }
+    assert_eq!(native.focused(view()), Some(stops[2]));
+    click(&mut native, stops[0].center(), view);
+    assert_eq!(native.focused(view()), None);
+    step(&mut native, false, view);
+    assert_eq!(native.focused(view()), Some(stops[1]));
 }
 
 /// Hiding the widgets adds a line above them on the same page.
