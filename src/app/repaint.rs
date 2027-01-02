@@ -404,4 +404,55 @@ mod tests {
             Some(vec![Widget::Network])
         );
     }
+
+    /// `with_tools` with glass drawn behind its cards.
+    fn under_glass() -> (Cards, crate::displays::test_support::Wire) {
+        use crate::rain::{Effect, Glass, Preferences, lifecycle};
+        let mut cards = with_tools();
+        let wire = cards.test_output_ready();
+        cards.config.rain = Preferences {
+            enabled: true,
+            effect: Effect::Lens,
+            glass: Some(Glass::default()),
+            ..Default::default()
+        };
+        let _ = cards.update(Message::RainLifecycle(lifecycle::State {
+            ready: true,
+            ..Default::default()
+        }));
+        cards.rain.ready_for_test();
+        let _ = cards.update(Message::Tick);
+        assert!(cards.rain.ready_everywhere());
+        (cards, wire)
+    }
+
+    #[test]
+    fn cards_with_glass_behind_them_repaint_alone_until_one_moves() {
+        if isolated(
+            "app::repaint::tests::cards_with_glass_behind_them_repaint_alone_until_one_moves",
+        ) {
+            return;
+        }
+        use crate::widgets::runtime::Event;
+        let (mut cards, _wire) = under_glass();
+        cards.next_clock = Instant::now();
+        assert_eq!(second(&mut cards), Some(vec![Widget::Clock]));
+        cards.sync_personal();
+        let session = cards.tools.personal.session(Widget::Network).unwrap();
+        let reading = || Message::Personal((session, Event::Network(None)));
+        assert_eq!(
+            repainted(&mut cards, reading()),
+            Some(vec![Widget::Network])
+        );
+        // The glass has to follow a card that changes its place.
+        cards
+            .config
+            .widget_positions
+            .insert("network".into(), [0.1, 0.4]);
+        assert_eq!(repainted(&mut cards, reading()), None);
+        assert_eq!(
+            repainted(&mut cards, reading()),
+            Some(vec![Widget::Network])
+        );
+    }
 }
