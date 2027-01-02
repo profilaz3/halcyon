@@ -416,6 +416,40 @@ mod tests {
     }
 
     #[test]
+    fn quick_looks_end_with_the_one_asked_for_last() {
+        if isolated("app::config_writes::tests::quick_looks_end_with_the_one_asked_for_last") {
+            return;
+        }
+        use crate::desktop::profiles::{Profile, ProfileLibrary};
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let _in = runtime.enter();
+        let mut cards = saved_cards();
+        let store = crate::desktop::DesktopStore::from_env().unwrap();
+        let look = |name: &str, opacity: u8| {
+            let mut profile = Profile::new(name).unwrap();
+            profile.widget_style = Some(serde_json::json!({"appearance": {"opacity": opacity}}));
+            profile.version = profile.written_version();
+            let id = ProfileLibrary::new(&store).create(&profile).unwrap();
+            Message::ApplyLook(
+                crate::automation::ProfileRef::Saved(id.as_str().into()),
+                name.into(),
+            )
+        };
+        let (first, last) = (look("First", 60), look("Last", 80));
+        let first = cards.update(first);
+        let last = cards.update(last);
+        // The runtime promises no order: here it starts the later one first.
+        for task in [last, first] {
+            finish(&mut cards, task);
+        }
+        assert!(cards.notice.is_none());
+        assert_eq!(Config::load().appearance.opacity, 80);
+    }
+
+    #[test]
     fn a_toggle_before_the_last_one_is_saved_still_counts() {
         if isolated("app::config_writes::tests::a_toggle_before_the_last_one_is_saved_still_counts")
         {
