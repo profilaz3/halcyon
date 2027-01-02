@@ -284,8 +284,8 @@ fn polish050_prior_page_undo_does_not_label_calendar_but_remains_available() {
     let root = isolated_root();
     let mut app = open_isolated_editor(&root);
     send_settings(&mut app, Message::Page(Page::Clock));
-    let before = app.config.clock.format_24h;
-    send_settings(&mut app, Message::ClockFormat(!before));
+    let before = app.config.clock.is_24h();
+    send_settings(&mut app, Message::ClockFormat(Some(!before)));
     assert!(app.page_undo().is_some());
     send_settings(&mut app, Message::Page(Page::Calendar));
     // Calendar didn't make it, so neither its title nor Ctrl+Z undoes it
@@ -296,11 +296,11 @@ fn polish050_prior_page_undo_does_not_label_calendar_but_remains_available() {
         crate::settings::navigation::UndoTarget::Desktop(..)
     ));
     send_settings(&mut app, Message::KeyboardUndo(false));
-    assert_eq!(app.config.clock.format_24h, !before);
+    assert_eq!(app.config.clock.is_24h(), !before);
     send_settings(&mut app, Message::Page(Page::Clock));
     assert!(app.page_undo().is_some());
     send_settings(&mut app, Message::KeyboardUndo(false));
-    assert_eq!(app.config.clock.format_24h, before);
+    assert_eq!(app.config.clock.is_24h(), before);
 }
 
 #[test]

@@ -29,8 +29,8 @@ mod packages;
 mod studio;
 
 const SHORT: usize = 3;
-/// Taking a look with its widgets and bars, here and in setup.
-pub(super) const FULL_LOOK: &str = "Use the full look";
+/// Taking a look with its widgets and bars.
+const FULL_LOOK: &str = "Use the full look";
 
 /// Built-in looks that can also rearrange widgets, the dock and the panel.
 pub(super) fn layout_ids() -> Vec<&'static str> {
@@ -205,6 +205,7 @@ pub(in crate::settings) fn preset_config(config: &Config, preset: &Preset) -> Co
     let mut result: Config =
         serde_json::from_value(value).expect("built-in preset config is valid");
     result.desktop_palette = config.desktop_palette;
+    result.clock.cosmic_24h = config.clock.cosmic_24h;
     result
 }
 
@@ -264,6 +265,7 @@ fn comparison_from_patches(
         }
         let mut restored: Config = serde_json::from_value(value).ok()?;
         restored.desktop_palette = config.desktop_palette;
+        restored.clock.cosmic_24h = config.clock.cosmic_24h;
         Some(restored)
     });
     current
@@ -3558,14 +3560,14 @@ mod image_tests {
         native.set(opacity.clone(), None, Some(proposed));
         let defaults = Config::default();
         let mut config = defaults.clone();
-        config.clock.format_24h = !defaults.clock.format_24h;
+        config.clock.format_24h = Some(!defaults.clock.is_24h());
         config.clock.show_date = !defaults.clock.show_date;
         let mut widgets = WidgetPatch::new();
         widgets
             .set(
                 "/clock/format_24h",
                 None,
-                Some(json!(config.clock.format_24h)),
+                Some(json!(config.clock.is_24h())),
             )
             .unwrap();
         let candidate = crate::settings::profiles::Preview {
@@ -3584,7 +3586,7 @@ mod image_tests {
         assert_eq!(restored.effective(&opacity), Some(&inherited));
         assert_eq!(restored.effective(&output), Some(&binding));
         let current_config = current.config.unwrap();
-        assert_eq!(current_config.clock.format_24h, defaults.clock.format_24h);
+        assert_eq!(current_config.clock.is_24h(), defaults.clock.is_24h());
         assert_eq!(current_config.clock.show_date, config.clock.show_date);
         assert_eq!(candidate.bars[0].clone().into_snapshot(), snapshot);
         assert_eq!(

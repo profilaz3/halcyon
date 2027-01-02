@@ -1,7 +1,10 @@
 //! The Data tiles card: each tile's label, its value as text, a bar, a dial
 //! or a line, and a word when the value may be old or couldn't be read.
-use super::{Action, card_title, chip, fill, frame_inset, label, line, mix, press, track, warning};
+use super::{
+    Action, card_title, empty, fill, frame_inset, label, line, mix, press, track, warning,
+};
 use crate::config::{Config, Palette};
+use crate::drawer::Widget;
 use crate::tiles::{Reading, Show, State, Tile};
 use cosmic::Element;
 use cosmic::iced::{Alignment, Color, Length, Point, Radians, Rectangle, mouse, widget::canvas};
@@ -307,6 +310,15 @@ pub(crate) fn tiles_at<'a, M: Clone + 'static>(
     } else {
         [super::PADDING; 2]
     };
+    if tiles.is_empty() {
+        let room = [
+            width - 2. * f32::from(inset[1]),
+            height - 2. * f32::from(inset[0]),
+        ];
+        let sentence = "Show a number from a file or website";
+        let content = empty(Widget::Tiles, sentence, Some(("Add a tile", add)), room, p);
+        return frame_inset(content, config, height, None, inset);
+    }
     let gap = if compact { 4. } else { TITLE_GAP };
     let header_h = if compact { 22. } else { TITLE };
     let columns = if width >= 528. && tiles.len() > 1 {
@@ -349,7 +361,7 @@ pub(crate) fn tiles_at<'a, M: Clone + 'static>(
         let next = if end == tiles.len() { 0 } else { end };
         let counter = row::with_children(vec![
             line(format!("{}/{}", page + 1, pages.len()), 12., p.muted),
-            icon::from_name("go-next-symbolic").size(14).icon().into(),
+            super::ink_icon("go-next-symbolic", 14, p.foreground),
         ])
         .align_y(Alignment::Center)
         .spacing(5);
@@ -366,63 +378,51 @@ pub(crate) fn tiles_at<'a, M: Clone + 'static>(
     } else if tiles.len() > 1 {
         head.push(line(format!("{} readings", tiles.len()), 12., p.muted));
     }
-    let mut body = vec![
-        row::with_children(head)
-            .height(header_h)
-            .align_y(Alignment::Center)
-            .into(),
-    ];
-    if tiles.is_empty() {
-        body.push(line("Track a reading from JSON or a URL.", 13., p.muted));
-        body.push(match add {
-            Some(message) => chip(None, "Add a tile", Some(message), p, true),
-            None => line("Add tiles in Settings › Data tiles.", 13., p.muted),
-        });
-    } else {
-        let current = state.tiles.as_slice() == tiles;
-        let now = SystemTime::now();
-        let rows = (end - start).div_ceil(columns);
-        let extra = ((available - needed) / rows as f32).clamp(0., 28.);
-        let list = tiles[start..end]
-            .chunks(columns)
-            .enumerate()
-            .map(|(r, chunk)| {
-                let mut cells = Vec::new();
-                let h = row_h(chunk) + extra;
-                for (c, tile) in chunk.iter().enumerate() {
-                    let index = start + r * columns + c;
-                    let reading = current.then(|| state.reading(index)).flatten();
-                    cells.push(
-                        container(tile_view(
-                            tile,
-                            reading,
-                            p,
-                            now,
-                            config.tiles.show_updated,
-                            h,
-                        ))
-                        .width(Length::Fill)
-                        .center_y(h)
-                        .into(),
-                    );
-                }
-                if chunk.len() < columns {
-                    cells.push(fill());
-                }
-                row::with_children(cells)
-                    .spacing(18)
+    let head = row::with_children(head)
+        .height(header_h)
+        .align_y(Alignment::Center);
+    let current = state.tiles.as_slice() == tiles;
+    let now = SystemTime::now();
+    let rows = (end - start).div_ceil(columns);
+    let extra = ((available - needed) / rows as f32).clamp(0., 28.);
+    let list = tiles[start..end]
+        .chunks(columns)
+        .enumerate()
+        .map(|(r, chunk)| {
+            let mut cells = Vec::new();
+            let h = row_h(chunk) + extra;
+            for (c, tile) in chunk.iter().enumerate() {
+                let index = start + r * columns + c;
+                let reading = current.then(|| state.reading(index)).flatten();
+                cells.push(
+                    container(tile_view(
+                        tile,
+                        reading,
+                        p,
+                        now,
+                        config.tiles.show_updated,
+                        h,
+                    ))
                     .width(Length::Fill)
-                    .into()
-            });
-        body.push(
-            column::with_children(list)
-                .spacing(TILE_GAP)
+                    .center_y(h)
+                    .into(),
+                );
+            }
+            if chunk.len() < columns {
+                cells.push(fill());
+            }
+            row::with_children(cells)
+                .spacing(18)
                 .width(Length::Fill)
-                .into(),
-        );
-    }
+                .into()
+        });
+    let list = column::with_children(list)
+        .spacing(TILE_GAP)
+        .width(Length::Fill);
     frame_inset(
-        column::with_children(body).spacing(gap).into(),
+        column::with_children(vec![head.into(), list.into()])
+            .spacing(gap)
+            .into(),
         config,
         height,
         None,

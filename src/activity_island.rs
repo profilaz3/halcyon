@@ -283,10 +283,8 @@ fn calendar_cue(starts_at_ms: i64, now: i64) -> String {
         format!("In {} h", (minutes + 30) / 60)
     }
 }
-/// The clock's 24-hour switch in Settings › Clock, the one every Halcyon
-/// time follows (`config::time_of_day`); the island showed COSMIC's panel
-/// clock format before, so an event read 14:00 on the desktop and 2:00 PM
-/// here.
+/// The format every Halcyon time uses (`config::time_of_day`), so an event
+/// never reads 14:00 on the desktop and 2:00 PM here.
 fn read_24h() -> bool {
     // Tests choose the format themselves and never read this account's
     // settings.
@@ -617,6 +615,8 @@ pub enum Message {
     Devices(devices::Msg),
     /// The file shelf.
     Shelf(shelf::Msg),
+    /// The time format chosen in Halcyon or in COSMIC may have changed.
+    TimeFormatChanged,
     /// A working update replaced the program.
     Updated(crate::upgrade::Program),
     /// The quiet moment before restarting into the update came.
@@ -647,6 +647,7 @@ impl Application for Applet {
             crate::screen_sharing::subscription().map(|_| Message::SharingChanged),
             host::subscription(&self.core.applet).map(Message::PanelObserved),
             crate::upgrade::watch().map(Message::Updated),
+            crate::config::saved_format_subscription().map(|_| Message::TimeFormatChanged),
             // Initial output events can precede panel activation.
             cosmic::iced::event::listen_with(|event, _, _| match event {
                 cosmic::iced::Event::PlatformSpecific(
@@ -929,6 +930,7 @@ impl Applet {
                     | Message::PanelMode(_)
                     | Message::PanelObserved(_)
                     | Message::Output(..)
+                    | Message::TimeFormatChanged
                     | Message::Updated(_)
                     | Message::RestartDue(_)
                     | Message::Notes(_)
@@ -1090,6 +1092,7 @@ impl Applet {
                     }
                 }
             }
+            Message::TimeFormatChanged => self.format_24h = read_24h(),
             Message::SharingChanged => {
                 let sharing = crate::screen_sharing::active();
                 if self.sharing != sharing {
@@ -2227,7 +2230,6 @@ impl Applet {
         });
         self.popup_focused = false;
         self.popup_entered = false;
-        self.format_24h = read_24h();
         self.motion.retarget(1., self.animates(), Instant::now());
         self.map_card(id, None)
     }

@@ -7,17 +7,17 @@ impl Pane<'_> {
         let items = &self.config.habits.items;
         let days = &self.state.habits;
         if items.is_empty() {
-            return self.setup(w, "Track a small daily goal.", "Add a habit");
+            return self.setup(w, "Track a small daily goal", "Add a habit");
         }
         if days.error {
-            return self.message(
+            return self.nothing(
                 w,
-                "Couldn’t read or save today's checkmarks.",
+                "Today’s checkmarks can’t be read or saved",
                 Some(("Try again", Action::RetryHistory)),
             );
         }
         if !days.loaded {
-            return self.message(w, "Reading today's list…", None);
+            return self.nothing(w, "Reading today’s list…", None);
         }
         let today = Local::now().date_naive();
         let count = items
@@ -96,19 +96,19 @@ impl Pane<'_> {
         let w = Widget::Clipboard;
         let clips = &self.state.clips;
         if !self.config.clipboard.capture {
-            return self.setup(
-                w,
-                "History is off. Choose what to keep on this desktop.",
-                "Set up history",
-            );
+            return self.setup(w, "Clipboard history is off", "Set up history");
         }
         if clips.private {
-            return self.message(w, "History is hidden during fullscreen or while this session is locked or unavailable.", None);
+            return self.nothing(
+                w,
+                "Clipboard history is hidden in fullscreen and while locked",
+                None,
+            );
         }
         if clips.supported == Some(false) {
-            return self.message(
+            return self.nothing(
                 w,
-                "This session doesn’t offer clipboard history.",
+                "This session doesn’t offer clipboard history",
                 Some(("Try again", Action::RetryClips)),
             );
         }
@@ -139,16 +139,14 @@ impl Pane<'_> {
         let mut rows =
             vec![self.quiet_heading("Clipboard", vec![line(state, 12., p.muted)], actions)];
         if clips.items.is_empty() {
-            let note = if clips.paused {
-                "Paused. New copies won’t be saved."
+            let sentence = if clips.paused {
+                "New copies aren’t saved while paused"
             } else if clips.supported.is_none() {
                 "Connecting to the clipboard…"
             } else {
-                "Copy text, a link or a PNG image to see it here."
+                "What you copy shows up here"
             };
-            rows.push(pad());
-            rows.push(label(note, 13., p.muted));
-            rows.push(pad());
+            rows.push(self.nothing_below(34., w, sentence, None));
             return down(rows, 6);
         }
         let capacity = ((self.h - 61.) / 34.).floor().max(1.) as usize;
@@ -195,7 +193,7 @@ impl Pane<'_> {
         let w = Widget::Mixer;
         let p = self.p;
         let Some(mix) = &audio.mix else {
-            return self.message(
+            return self.nothing(
                 w,
                 audio.error.unwrap_or("Connecting to audio…"),
                 audio.error.map(|_| ("Try again", Action::AudioRefresh)),
@@ -208,10 +206,10 @@ impl Pane<'_> {
         }
         channels.extend(mix.channels.iter().filter(|c| c.target.kind == Kind::App));
         if channels.is_empty() && mix.next_output().is_none() {
-            return self.message(
+            return self.nothing(
                 w,
-                "No output or active audio applications.",
-                Some(("Refresh", Action::AudioRefresh)),
+                "No speakers and no apps playing sound",
+                Some(("Try again", Action::AudioRefresh)),
             );
         }
         let footer = audio.error.is_some() || mix.next_output().is_some();

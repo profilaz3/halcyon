@@ -230,7 +230,7 @@ impl Settings {
         };
         let text = match screen {
             // With one display its name says nothing.
-            Some(_) if in_library && self.displays.outputs().len() < 2 => title,
+            Some(_) if self.displays.outputs().len() < 2 => title,
             Some(name)
                 if in_library
                     && group.is_none()

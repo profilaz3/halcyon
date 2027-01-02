@@ -433,9 +433,9 @@ mod tests {
             &cosmic::Theme::dark(),
             "pin-messages-placement",
         );
-        let title = native.text_bounds(desktop.layout_view(), "Messages");
+        let card = native.text_bounds(desktop.layout_view(), "Looking for your phone");
         assert!(
-            title.width > 0. && title.height > 0.,
+            card.width > 0. && card.height > 0.,
             "the placement preview shows the real card"
         );
 

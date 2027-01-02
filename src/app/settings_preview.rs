@@ -164,7 +164,7 @@ pub(crate) fn settings_calendar_preview_at(
         .map(|event| {
             row::with_children(vec![
                 container(label(
-                    event.time_label(config.clock.format_24h),
+                    event.time_label(config.clock.is_24h()),
                     12.,
                     p.accent,
                 ))

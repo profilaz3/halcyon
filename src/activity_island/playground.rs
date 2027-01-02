@@ -154,7 +154,7 @@ impl Demo {
     pub fn new(config: &crate::config::Config, attached: bool) -> Box<Self> {
         let mut app = Applet::initial(
             Core::default(),
-            config.clock.format_24h,
+            config.clock.is_24h(),
             shelf::Shelf::default(),
         );
         app.supported = true;
@@ -192,12 +192,12 @@ impl Demo {
         self.app.panel_frame.opacity = opacity;
         let p = &config.activity_island;
         if &self.app.snapshot.preferences != p
-            || self.app.format_24h != config.clock.format_24h
+            || self.app.format_24h != config.clock.is_24h()
             || self.app.panel_frame.attached != attached
         {
             self.app.snapshot.preferences = p.clone();
             self.app.popups = Some(p.takes_popups());
-            self.app.format_24h = config.clock.format_24h;
+            self.app.format_24h = config.clock.is_24h();
             self.app.panel_frame.attached = attached;
             self.hint = None;
             self.load();

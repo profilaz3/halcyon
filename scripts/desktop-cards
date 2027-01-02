@@ -298,8 +298,12 @@ def desktop_command(payload):
     # A command nobody reads would look like it worked.
     if not widgets_running(folder):
         raise RuntimeError(NOT_RUNNING)
-    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
-    atomic(folder / 'command.json', json.dumps(payload))
+    # Added after the ones still waiting, one per line, under the lock the
+    # widgets take them with (`add_command` in src/instance.rs).
+    queue = os.open(folder / 'command.json', os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_CLOEXEC, 0o600)
+    with open(queue, 'w', encoding='utf-8') as waiting:
+        fcntl.flock(waiting, fcntl.LOCK_EX)
+        waiting.write(json.dumps(payload) + '\n')
 
 def open_panel(widget='open', *, toggle=False):
     desktop_command({'action': 'toggle' if toggle else widget if widget in ('close', 'rail') else 'open', 'widget': widget})

@@ -1,6 +1,6 @@
 //! The Messages card: the phone's newest conversations through KDE Connect,
 //! one row each, and a plain next step while the phone isn't ready.
-use super::{Action, card_title, frame, label, line, mix};
+use super::{Action, card_title, empty, frame, label, line, mix};
 use crate::config::{Config, Palette};
 use crate::drawer::Widget;
 use crate::messages::{State, Thread};
@@ -78,7 +78,7 @@ pub(crate) fn status(state: &State) -> Option<(String, &'static str)> {
             "Install KDE Connect on this computer and your phone, then pair them",
         ),
         State::Stopped => (
-            "KDE Connect isn't running".into(),
+            "KDE Connect isn’t running".into(),
             "Open KDE Connect to start it, then pair your phone",
         ),
         State::NoPhone => (
@@ -91,7 +91,7 @@ pub(crate) fn status(state: &State) -> Option<(String, &'static str)> {
         ),
         State::Asking { phone } => (format!("Asking {phone} for messages"), ""),
         State::Away { phone, threads } if threads.is_empty() => (
-            format!("{phone} isn't connected"),
+            format!("{phone} isn’t connected"),
             "Messages show when your phone and this computer are on the same network",
         ),
         State::Stale { threads, .. } if threads.is_empty() => (
@@ -238,7 +238,8 @@ fn thread_row<'a, M: 'a>(
 }
 
 /// The newest conversations, with a count of those that did not fit.
-/// A click opens the conversations, or KDE Connect during setup.
+/// A click opens the conversations. With none to list, the card is the
+/// empty state and only its button responds.
 pub fn messages<'a, M: Clone + 'a>(
     state: &State,
     config: &Config,
@@ -248,6 +249,22 @@ pub fn messages<'a, M: Clone + 'a>(
     let _style = crate::widget_style::scope(config);
     let p = config.palette();
     let [width, height] = dimensions.unwrap_or_else(|| super::size(Widget::Messages, config));
+    if let Some((sentence, _)) = status(state) {
+        let button = match state {
+            State::NoService => Some("Set up"),
+            State::Starting | State::Asking { .. } | State::Away { .. } => None,
+            State::Stopped
+            | State::NoPhone
+            | State::NoSms { .. }
+            | State::Stale { .. }
+            | State::Ready { .. } => Some("Open KDE Connect"),
+        };
+        let button = button.map(|title| (title, on_action.map(|on| on(Action::MessagesOpen))));
+        let inset = 2. * f32::from(super::PADDING);
+        let room = [width - inset, height - inset];
+        let content = empty(Widget::Messages, &sentence, button, room, p);
+        return frame(content, config, height);
+    }
     let show_text = config.messages.show_text;
     let mut header: Vec<Element<'a, M>> = vec![
         container(card_title("Messages", p))
@@ -280,106 +297,61 @@ pub fn messages<'a, M: Clone + 'a>(
             }
         }
     }
-    let body: Element<'a, M> = match status(state) {
-        Some((title, hint)) => {
-            let glyph = if matches!(state, State::Ready { .. }) {
-                "chat-symbolic"
-            } else {
-                "smartphone-symbolic"
-            };
-            let mut lines = vec![
-                medallion(
-                    icon::from_name(glyph).size(18).icon().into(),
-                    p.accent,
-                    AVATAR,
-                ),
-                cosmic::widget::text::body(title)
-                    .size(NAME)
-                    .font(super::font())
-                    .align_x(cosmic::iced::alignment::Horizontal::Center)
-                    .class(cosmic::theme::Text::Color(p.foreground))
-                    .into(),
-            ];
-            if !hint.is_empty() {
-                lines.push(
-                    cosmic::widget::text::body(hint)
-                        .size(crate::widget_style::SECONDARY)
-                        .line_height(LINE)
-                        .font(super::font())
-                        .align_x(cosmic::iced::alignment::Horizontal::Center)
-                        .class(cosmic::theme::Text::Color(p.muted))
-                        .into(),
-                );
-            }
-            container(
-                column::with_children(lines)
-                    .spacing(4)
-                    .align_x(Alignment::Center),
-            )
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .align_x(Alignment::Center)
-            .align_y(Alignment::Center)
-            .into()
+    let now = chrono::Local::now();
+    let format_24h = config.clock.is_24h();
+    let away = matches!(state, State::Away { .. } | State::Stale { .. });
+    let tones = if away {
+        // Read earlier: quieter, so it doesn't pass for live.
+        Palette {
+            foreground: mix(p.foreground, p.background, 0.35),
+            accent: mix(p.accent, p.background, 0.35),
+            muted: mix(p.muted, p.background, 0.35),
+            ..p
         }
-        None => {
-            let now = chrono::Local::now();
-            let format_24h = config.clock.format_24h;
-            let away = matches!(state, State::Away { .. } | State::Stale { .. });
-            let p = if away {
-                // Read earlier: quieter, so it doesn't pass for live.
-                Palette {
-                    foreground: mix(p.foreground, p.background, 0.35),
-                    accent: mix(p.accent, p.background, 0.35),
-                    muted: mix(p.muted, p.background, 0.35),
-                    ..p
-                }
-            } else {
-                p
-            };
-            let total = state.threads().len();
-            let overflow = total > rows_fitting(height, show_text);
-            let visible = rows_fitting(
-                height
-                    - if overflow {
-                        ROW_GAP + crate::widget_style::META * LINE
-                    } else {
-                        0.
-                    },
-                show_text,
-            );
-            let rows = state
-                .threads()
-                .iter()
-                .take(visible)
-                .map(|thread| thread_row(thread, p, show_text, now, format_24h))
-                .collect::<Vec<_>>();
-            let n = rows.len();
-            let inner = height - 2. * f32::from(super::PADDING) - GAP - TITLE_HEIGHT;
-            let line_h = if show_text {
-                ROW.max(AVATAR)
-            } else {
-                PRIVATE_ROW
-            };
-            let gap = if n > 1 && !overflow {
-                ((inner - n as f32 * line_h) / (n - 1) as f32).clamp(ROW_GAP, 23.)
-            } else {
-                ROW_GAP
-            };
-            let mut list = column::with_children(rows).spacing(gap);
-            if total > visible {
-                list = list.push(label(
-                    format!("{} more in KDE Connect", total - visible),
-                    crate::widget_style::META,
-                    p.muted,
-                ));
-            }
-            container(list)
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .into()
-        }
+    } else {
+        p
     };
+    let total = state.threads().len();
+    let overflow = total > rows_fitting(height, show_text);
+    let visible = rows_fitting(
+        height
+            - if overflow {
+                ROW_GAP + crate::widget_style::META * LINE
+            } else {
+                0.
+            },
+        show_text,
+    );
+    let rows = state
+        .threads()
+        .iter()
+        .take(visible)
+        .map(|thread| thread_row(thread, tones, show_text, now, format_24h))
+        .collect::<Vec<_>>();
+    let n = rows.len();
+    let inner = height - 2. * f32::from(super::PADDING) - GAP - TITLE_HEIGHT;
+    let line_h = if show_text {
+        ROW.max(AVATAR)
+    } else {
+        PRIVATE_ROW
+    };
+    let gap = if n > 1 && !overflow {
+        ((inner - n as f32 * line_h) / (n - 1) as f32).clamp(ROW_GAP, 23.)
+    } else {
+        ROW_GAP
+    };
+    let mut list = column::with_children(rows).spacing(gap);
+    if total > visible {
+        list = list.push(label(
+            format!("{} more in KDE Connect", total - visible),
+            crate::widget_style::META,
+            tones.muted,
+        ));
+    }
+    let body = container(list)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .into();
     let content: Element<'a, M> = column::with_children(vec![
         row::with_children(header)
             .spacing(8)

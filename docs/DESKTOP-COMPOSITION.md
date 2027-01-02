@@ -32,7 +32,7 @@ These examples suggest useful patterns. They do not measure how common a layout 
 
 ## How the choice works
 
-**Keep my layout** is the default. **Use the full look** selects **Widgets** and **Bar shapes** together in Looks. Choose either part independently. A widget arrangement can replace positions on all saved displays, so check the preview before applying it. Hidden widgets stay hidden.
+On **Looks**, **Keep my layout** is the default. **Use the full look** selects **Widgets** and **Bar shapes** together. Choose either part independently. A widget arrangement can replace positions on all saved displays, so check the preview before applying it. Hidden widgets stay hidden.
 
 With **Bar shapes** selected, the included horizontal bars float. On a system with Islands available, the panel groups sit together in the center. Display-specific overrides, spacing and applet order stay intact. Unchecking **Panel** keeps the current panel. [Turning on Islands](DISTRIBUTION.md#the-islands-panel) is a separate choice. Side bars stay on their existing edges. With the Islands panel running, maximizing a window keeps the corners, margins and gaps of both bars. Fullscreen apps can still hide the bars.
 
@@ -40,7 +40,7 @@ Scheduled changes use the original theme and keep the existing arrangement. An e
 
 ### First-run layout choice
 
-First-run setup previously offered widget arrangements separately from bar styling. A saved widget choice alone cannot establish consent to change a panel. The optional `keep_before_cover` field in the setup draft remembers the prior bar choice when **Use full theme** is selected. **Theme widgets** changes the widget arrangement independently. Editing that arrangement [keeps its remaining widget positions](adr/0040-editable-setup-layouts.md). **Keep my layout** restores the previous bar choice. Existing drafts without the field keep their original behavior.
+In setup, a look gives what its picture shows: widgets, dock and panel. **Keep my layout** is the exception, offered once below the gallery. It takes only the colors and wallpaper, and it stays ticked while someone tries other looks. Widgets or bar shapes chosen by hand are kept when the look changes. The optional `keep_before_cover` field in the setup draft remembers the prior bar choice, which **Keep my layout** restores. A saved widget choice alone cannot establish consent to change a panel, so drafts without the field keep the bars they had. Editing a pictured arrangement [keeps its remaining widget positions](adr/0040-editable-setup-layouts.md).
 
 ## Fitting the work area
 

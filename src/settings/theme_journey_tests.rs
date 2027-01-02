@@ -275,6 +275,27 @@ fn compare_wallpaper_styles_without_changing_the_desktop() {
 }
 
 #[test]
+fn comparing_styles_names_the_saved_place_or_no_city() {
+    if child("comparing_styles_names_the_saved_place_or_no_city", REPORTED) {
+        return;
+    }
+    wallpaper(&amber());
+    reported_cosmic_state(true);
+    let (mut app, _) = Settings::init(Core::default(), Page::Themes);
+    goto(&mut app, Page::Themes);
+    let size = Size::new(1180., 965.);
+    let _ = app.update(Message::Resized(size));
+    let mut native = Native::new(size);
+    click(&mut app, &mut native, "compare-styles");
+    let shown = native.pictured_text(app.settings_view());
+    assert!(shown.iter().any(|t| t == "Sample city"), "{shown:?}");
+    app.config.location = None;
+    let shown = native.pictured_text(app.settings_view());
+    assert!(!shown.iter().any(|t| t == "Sample city"), "{shown:?}");
+    assert!(shown.iter().any(|t| t == "Weather"), "{shown:?}");
+}
+
+#[test]
 fn compare_applies_the_selected_cards_and_preserves_tint_on_a_quick_change() {
     use super::tests::{native_click, send_settings};
     use crate::desktop::wallpaper::{WallpaperDraft, automatic, bundled_dir, bundled_path};
@@ -362,7 +383,7 @@ fn compare_applies_the_selected_cards_and_preserves_tint_on_a_quick_change() {
     );
     assert_eq!(app.appearance_draft.widget_tint, 72);
     assert_eq!(raw["future"]["untouched"], true);
-    assert!(!config.clock.format_24h);
+    assert!(!config.clock.is_24h());
     let source = || automatic::source(&store, &WallpaperDraft::load(&store).unwrap());
     assert_eq!(source().picture(), Some(picture.as_path()));
     // A late mouse-up from the closed comparison cannot apply it again.

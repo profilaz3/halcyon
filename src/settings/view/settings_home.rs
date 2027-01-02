@@ -207,7 +207,7 @@ impl Settings {
         if self.service_known && self.service.standalone {
             return control(
                 TITLE,
-                "Started by hand",
+                "Running until you sign out",
                 cosmic::widget::space().width(0.).height(0.).into(),
             );
         }

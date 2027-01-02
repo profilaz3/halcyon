@@ -6,7 +6,7 @@ impl Pane<'_> {
         let disk = &self.state.disk;
         let w = Widget::Storage;
         if disk.scanning {
-            return self.message(
+            return self.nothing(
                 w,
                 "Measuring folders in Home…",
                 Some(("Cancel", Action::CloseScan)),
@@ -14,14 +14,14 @@ impl Pane<'_> {
         }
         if let Some(result) = &disk.scan {
             let scan = match result {
-                Err(reason) => return self.message(w, reason, Some(("Back", Action::CloseScan))),
+                Err(reason) => return self.nothing(w, reason, Some(("Back", Action::CloseScan))),
                 Ok(scan) if scan.top.is_empty() => {
-                    return self.message(
+                    return self.nothing(
                         w,
                         if scan.partial {
-                            "No readable folders found in the time available."
+                            "No readable folders found in the time available"
                         } else {
-                            "No files found in Home folders."
+                            "No files found in Home folders"
                         },
                         Some(("Back", Action::CloseScan)),
                     );
@@ -83,10 +83,10 @@ impl Pane<'_> {
             return down(rows, 5);
         }
         let Some(volumes) = &disk.volumes else {
-            return self.message(w, "Reading disks…", None);
+            return self.nothing(w, "Reading disks…", None);
         };
         let Some(volume) = volumes.get(disk.selected) else {
-            return self.message(w, "No local disks available.", None);
+            return self.nothing(w, "No disks found", None);
         };
         let title = press(
             card_title(&volume.name, p),
@@ -158,12 +158,12 @@ impl Pane<'_> {
         let p = self.p;
         let traffic = &self.state.traffic;
         let Some(sample) = traffic.latest.as_ref() else {
-            return self.message(
+            return self.nothing(
                 Widget::Network,
                 if traffic.points.is_empty() {
-                    "Finding the active connection…"
+                    "Looking for a network connection…"
                 } else {
-                    "Offline · waiting to reconnect."
+                    "No network connection"
                 },
                 None,
             );
@@ -244,7 +244,7 @@ impl Pane<'_> {
         let Some(repo) = self.config.github.repository.as_ref() else {
             return self.setup(
                 w,
-                "Follow pull requests, checks and activity.",
+                "See a repository’s pull requests and checks",
                 "Choose repository",
             );
         };
@@ -288,12 +288,9 @@ impl Pane<'_> {
             .as_ref()
             .filter(|_| hub.repository.as_ref() == Some(repo))
         else {
-            let mut body = Vec::new();
-            if self.h >= 188. {
-                body.extend(graphs::welcome(w, p));
-            }
-            let status = self.explanation(
-                body,
+            let status = self.nothing_below(
+                34.,
+                w,
                 hub.error.unwrap_or("Checking GitHub…"),
                 hub.error.map(|_| ("Edit repository", Action::Settings(w))),
             );
@@ -356,7 +353,7 @@ impl Pane<'_> {
             let title = if hub.error.is_some() {
                 format!(
                     "From {} · {reason}",
-                    crate::config::time_of_day(&snapshot.checked, self.config.clock.format_24h)
+                    crate::config::time_of_day(&snapshot.checked, self.config.clock.is_24h())
                 )
             } else {
                 reason.to_owned()
@@ -451,7 +448,7 @@ impl Pane<'_> {
         }
         if details > 0 && hub.error.is_none() {
             bottom.push(line(
-                crate::config::time_of_day(&snapshot.checked, self.config.clock.format_24h),
+                crate::config::time_of_day(&snapshot.checked, self.config.clock.is_24h()),
                 12.,
                 p.muted,
             ));

@@ -192,6 +192,7 @@ fn fb07_clock_views_share_one_observation_and_hidden_ticks_do_not_advance_it() {
     let mut cfg = config();
     cfg.enabled_widgets = vec!["clock".into()];
     cfg.location = None;
+    cfg.clock.format_24h = Some(true);
     let (mut cards, _) = Cards::init(Core::default(), cfg);
     cards.clock_at = Local.with_ymd_and_hms(2026, 10, 26, 1, 2, 0).unwrap();
     let mut native = crate::native_test::Native::new(cosmic::iced::Size::new(490., 200.));

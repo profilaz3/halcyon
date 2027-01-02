@@ -122,6 +122,7 @@ impl Draft {
         }
         let mut projected: Config = serde_json::from_value(raw).map_err(|e| e.to_string())?;
         projected.desktop_palette = config.desktop_palette.clone();
+        projected.clock.cosmic_24h = config.clock.cosmic_24h;
         // A scheduled switch cannot retarget an existing composition.
         projected.moments.active = self.moment;
         self.projected = projected;

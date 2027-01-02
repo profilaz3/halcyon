@@ -127,13 +127,7 @@ impl Request {
         if !eligible(config) {
             return None;
         }
-        let value = serde_json::to_value(config).ok()?;
-        let mut style = serde_json::json!({});
-        for field in widget::fields(widget::WidgetGroup::Style) {
-            if let Some(value) = widget::get(&value, field.pointer) {
-                widget::put(&mut style, field.pointer, Some(value)).ok()?;
-            }
-        }
+        let style = Self::style(config)?;
         Some(Self {
             frame,
             background,
@@ -152,13 +146,7 @@ impl Request {
         if !behind_glass(config) {
             return None;
         }
-        let value = serde_json::to_value(config).ok()?;
-        let mut style = serde_json::json!({});
-        for field in widget::fields(widget::WidgetGroup::Style) {
-            if let Some(value) = widget::get(&value, field.pointer) {
-                widget::put(&mut style, field.pointer, Some(value)).ok()?;
-            }
-        }
+        let style = Self::style(config)?;
         Some(Self {
             frame,
             background: BgEntry::new("all", BgSource::Color(wallpaper::BgColor::Single([0.; 3]))),
@@ -186,6 +174,19 @@ impl Request {
     }
     fn config(&self) -> Option<Config> {
         self.style_config().filter(eligible)
+    }
+    /// The saved style and the time format in force: the picture is made
+    /// again when COSMIC's changes.
+    fn style(config: &Config) -> Option<serde_json::Value> {
+        let value = serde_json::to_value(config).ok()?;
+        let mut style = serde_json::json!({});
+        for field in widget::fields(widget::WidgetGroup::Style) {
+            if let Some(value) = widget::get(&value, field.pointer) {
+                widget::put(&mut style, field.pointer, Some(value)).ok()?;
+            }
+        }
+        style["clock"]["format_24h"] = config.clock.is_24h().into();
+        Some(style)
     }
     /// The clock's style as a whole configuration, eligible for depth or not.
     pub(crate) fn style_config(&self) -> Option<Config> {

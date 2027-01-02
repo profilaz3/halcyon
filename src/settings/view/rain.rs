@@ -6,13 +6,12 @@ use crate::settings::rain::Edit;
 fn edit(e: Edit) -> Message {
     Message::Rain(e)
 }
-/// The shared glass inspector and Weather effects edit the same preference.
 pub(super) fn power_switch(prefs: &Preferences) -> Element<'static, Message> {
     let next = prefs.clone();
     field(
-        Some("Pause glass and weather effects on battery".into()),
+        Some("Pause weather effects on battery".into()),
         Some(prefs.pause_on_battery),
-        detail_state(crate::rain::BATTERY_LABEL, "Glass and weather effects"),
+        detail_state(crate::rain::BATTERY_LABEL, "Weather effects"),
         container(toggler(prefs.pause_on_battery).on_toggle(move |pause| {
             let mut next = next.clone();
             next.pause_on_battery = pause;
@@ -518,11 +517,11 @@ impl Settings {
     pub(super) fn effect_paused(&self) -> Option<&'static str> {
         let shown = self.previewed();
         let state = self.rain.lifecycle;
-        if !shown.enabled && !self.rain.preview {
+        if (!shown.enabled && !self.rain.preview) || shown.effect == Effect::Lens {
             None
-        } else if self.system_reduce_motion && shown.effect != Effect::Lens {
+        } else if self.system_reduce_motion {
             Some("Paused while Reduce motion is on")
-        } else if !self.config.material_motion && shown.effect != Effect::Lens {
+        } else if !self.config.material_motion {
             Some("Paused because Liquid motion is off")
         } else if !state.ready {
             Some("Waiting for the desktop session")

@@ -16,9 +16,10 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    # A normal run takes about 15 minutes; stop a hung one well before
-    # GitHub's 6-hour default.
-    timeout-minutes: 45
+    # A run takes about 30 minutes, and over 45 when a changed dependency has
+    # most of it compiled again. Stop a hung one well before GitHub's 6-hour
+    # default.
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
       - name: Month for the apt cache key

@@ -58,6 +58,7 @@ impl Scene {
         let mut config =
             Config::from_bytes(&serde_json::to_vec(&value).map_err(|e| e.to_string())?)?;
         config.location = None;
+        let _ = config.refresh_cosmic_clock();
         config.appearance.wallpaper_light = super::view::profiles::bundled_name(&self.profile)
             .is_some_and(crate::desktop::wallpaper::bundled_light);
         Ok(config)

@@ -180,9 +180,7 @@ impl Cards {
         )
     }
     fn glance_weather_status_height(&self) -> f32 {
-        self.glance_weather_status()
-            .map(|status| status.lines().count() as f32 * 12.5 + 4.)
-            .unwrap_or(0.)
+        self.glance_weather_status().map_or(0., |_| 16.5)
     }
     fn glance_weather_block_height(&self) -> f32 {
         (if self.glance_compact() { 48. } else { 65. }) + self.glance_weather_status_height()
@@ -597,7 +595,7 @@ impl Cards {
         super::clock::Presentation::grouped(&self.config, self.glance_palette()).face(
             crate::widget_style::resolver::ClockReading::at(
                 self.clock_at.time(),
-                self.config.clock.format_24h,
+                self.config.clock.is_24h(),
             )
             .with_date(self.clock_at.date_naive()),
             self.glance_clock_width(self.glance_width()),
@@ -868,7 +866,7 @@ impl Cards {
         } else {
             p.accent
         };
-        let h24 = self.config.clock.format_24h;
+        let h24 = self.config.clock.is_24h();
         let mut timing = vec![label(
             event.time_label(h24),
             12.,
@@ -1081,7 +1079,7 @@ impl Cards {
                 timestamp(
                     self.glance_calendar().map(|c| c.updated_at.as_str()),
                     self.calendar_today_error,
-                    self.config.clock.format_24h,
+                    self.config.clock.is_24h(),
                     p,
                 ),
             )
@@ -1144,7 +1142,7 @@ impl Cards {
                 let mut items = Vec::new();
                 if self.config.glance.show_clock {
                     items.push(label(
-                        crate::config::time_of_day(&self.clock_at, self.config.clock.format_24h),
+                        crate::config::time_of_day(&self.clock_at, self.config.clock.is_24h()),
                         22.,
                         p.foreground,
                     ));
@@ -1277,7 +1275,7 @@ pub(super) fn overview_clock(
     let mut height = clock.face_height(size);
     let mut rows = vec![
         clock.face(
-            crate::widget_style::resolver::ClockReading::at(now.time(), config.clock.format_24h)
+            crate::widget_style::resolver::ClockReading::at(now.time(), config.clock.is_24h())
                 .with_date(now.date()),
             inner,
             size,
@@ -1922,7 +1920,7 @@ mod tests {
                     })
                 };
                 let time =
-                    crate::config::time_of_day(&cards.clock_at, cards.config.clock.format_24h);
+                    crate::config::time_of_day(&cards.clock_at, cards.config.clock.is_24h());
                 assert!(!receives_input(
                     native.text_bounds(cards.glance(), &time).center()
                 ));

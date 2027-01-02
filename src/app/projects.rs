@@ -636,8 +636,6 @@ fn text_action<'a>(
         .into()
 }
 
-const UNSET_MESSAGE: &str = "Your Git projects show up here.";
-
 fn without_generated_suffix(value: &str) -> &str {
     value
         .rsplit_once(['-', '_'])
@@ -1086,23 +1084,13 @@ impl Presentation<'_> {
     }
 
     fn content_height(&self, width: f32, groups: &[ProjectGroup<'_>]) -> f32 {
-        if self.projects.is_some() && groups.is_empty() {
-            // Title, message, gaps, the Choose folders chip and the frame,
-            // as drawn by `unset_view`.
-            let content =
-                estimated_text_lines(UNSET_MESSAGE, 13., width - 2. * f32::from(INSET) - 6.)
-                    * 16.25;
-            return (2. * f32::from(INSET) + 23. + 6. + content + 6. + 25.).ceil();
-        }
+        let inset = 2. * f32::from(INSET);
         if groups.is_empty() {
-            let message = if self.projects_error {
-                "Status unavailable · retrying"
-            } else {
-                "Reading your projects…"
-            };
+            let _style = crate::widget_style::scope(self.config);
+            let (sentence, button) = self.nothing();
             let content =
-                estimated_text_lines(message, 13., width - 2. * f32::from(INSET) - 6.) * 16.25;
-            return (CHROME + content).ceil();
+                crate::tools::cards::empty_height(sentence, button.is_some(), width - inset);
+            return (inset + content).ceil();
         }
         let count = groups.len().min(3);
         let heights: f32 = groups
@@ -1171,38 +1159,53 @@ impl Presentation<'_> {
             - replaced_height
     }
 
-    /// No folders chosen yet: a title, one line of guidance and the way to
-    /// choose them. Nothing to refresh, and no room kept for a summary.
-    fn unset_view(&self, limit: f32, explicit: bool) -> Element<'static, Message> {
+    /// What a card without projects says, and its button.
+    fn nothing(&self) -> (&'static str, Option<(&'static str, Option<Message>)>) {
+        if self.projects.is_some() {
+            let choose = ("Choose folders", Some(Message::ProjectSettings));
+            ("Your Git projects show up here", Some(choose))
+        } else if self.projects_error {
+            let again = ("Try again", Some(Message::RefreshProjects));
+            ("Your projects can’t be read right now", Some(again))
+        } else {
+            ("Reading your projects…", None)
+        }
+    }
+
+    /// The card without projects, no taller than it needs to be unless
+    /// its size was chosen.
+    fn empty_view(&self, limit: f32, explicit: bool, full: bool) -> Element<'static, Message> {
         let p = self.config.palette();
+        let width = self.card_width();
+        let natural = self.content_height(width, &[]);
+        let height = match (explicit, full) {
+            (true, _) => limit,
+            (false, true) => natural,
+            (false, false) => natural.min(limit),
+        };
+        let (sentence, button) = self.nothing();
+        let inset = 2. * f32::from(INSET);
         padded_card_frame(
-            column::with_children(vec![
-                container(label("Projects", crate::widget_style::TITLE, p.foreground))
-                    .height(Length::Fixed(23.))
-                    .align_y(Alignment::Center)
-                    .into(),
-                label(UNSET_MESSAGE, 13., p.muted),
-                crate::tools::cards::chip(
-                    None,
-                    "Choose folders",
-                    Some(Message::ProjectSettings),
-                    p,
-                    true,
-                ),
-            ])
-            .spacing(6)
-            .width(Length::Fill)
-            .into(),
+            crate::tools::cards::empty(
+                Widget::Projects,
+                sentence,
+                button,
+                [width - inset, height - inset],
+                p,
+            ),
             p,
             self.config.appearance,
-            if explicit {
-                Length::Fixed(limit)
-            } else {
-                Length::Shrink
-            },
+            Length::Fixed(height),
             Length::Fill,
             INSET,
         )
+    }
+
+    fn card_width(&self) -> f32 {
+        self.config
+            .widget_sizes
+            .get(Widget::Projects.key())
+            .map_or(360., |size| size[0])
     }
 
     pub(super) fn view(&self, limit: f32, explicit: bool) -> Element<'static, Message> {
@@ -1215,8 +1218,8 @@ impl Presentation<'_> {
             .projects
             .map(|data| project_groups(&data.projects))
             .unwrap_or_default();
-        if self.projects.is_some() && groups.is_empty() {
-            return self.unset_view(limit, explicit);
+        if groups.is_empty() {
+            return self.empty_view(limit, explicit, full);
         }
         let p = self.config.palette();
         let header = |show_all: bool| {
@@ -1234,7 +1237,7 @@ impl Presentation<'_> {
                     p.accent,
                 ));
             }
-            if self.projects_error && self.projects.is_some() {
+            if self.projects_error {
                 actions = actions.push(label("Saved", 11., p.muted));
             }
             actions = actions.push(if self.projects_fetching {
@@ -1247,7 +1250,7 @@ impl Presentation<'_> {
                             Some(&data.updated_at),
                             false,
                             Local::now(),
-                            self.config.clock.format_24h,
+                            self.config.clock.is_24h(),
                         );
                         hint.push_str(&format!(" · Last update {time}"));
                     }
@@ -1271,7 +1274,7 @@ impl Presentation<'_> {
             });
             let title = || label("Projects", crate::widget_style::TITLE, p.foreground);
             let active = spread(title(), actions.into());
-            if show_all || self.projects_fetching || self.projects_error || groups.is_empty() {
+            if show_all || self.projects_fetching || self.projects_error {
                 return active;
             }
             let count = groups.len();
@@ -1287,246 +1290,229 @@ impl Presentation<'_> {
             crate::tools::cards::reveal(idle, active)
         };
         let mut entries = Vec::new();
-        let mut show_all = false;
-        if self.projects.is_some() {
-            let width = self
-                .config
-                .widget_sizes
-                .get(Widget::Projects.key())
-                .map_or(360., |size| size[0]);
-            let mut used = self.content_height(width, &groups);
-            if !full && used > limit {
-                if self.project_disclosures.values().any(|expanded| *expanded) {
-                    // The reading window can show more checkouts than this desktop card.
-                    let closed = self
-                        .project_disclosures
-                        .iter()
-                        .filter(|(_, open)| !**open)
-                        .map(|(id, _)| (id.clone(), false))
-                        .collect();
-                    return Presentation {
-                        project_disclosures: &closed,
-                        ..*self
-                    }
-                    .project_list(limit, explicit, false);
-                }
-                let capacity = ((limit - CHROME + f32::from(SECTION_GAP))
-                    / f32::from(COMPACT_ROW_HEIGHT + SECTION_GAP))
-                .floor()
-                .max(1.) as usize;
-                for group in groups.iter().take(capacity) {
-                    let (status, ink) = if group.conflicts() > 0 || group.unavailable() > 0 {
-                        let status = if group.conflicts() > 0 {
-                            "Conflict"
-                        } else {
-                            "Unavailable"
-                        };
-                        (
-                            status.to_owned(),
-                            crate::widget_style::readable_ink(
-                                Color::from_rgb8(245, 145, 130),
-                                p.background,
-                            ),
-                        )
-                    } else if !group.web_ports().is_empty() {
-                        ("Live".into(), p.accent)
-                    } else if group.changes() > 0 {
-                        (
-                            group.status(),
-                            crate::widget_style::readable_ink(
-                                Color::from_rgb8(233, 192, 124),
-                                p.background,
-                            ),
-                        )
-                    } else {
-                        (short(&branch_label(&group.selected.branch), 16), p.muted)
-                    };
-                    let folder = cosmic::widget::icon::from_name("folder-symbolic")
-                        .size(16)
-                        .icon()
-                        .class(icon_ink(p.muted));
-                    let row = row::with_children([
-                        folder.into(),
-                        widget_details::summary_line(group.title.clone(), 15., p.foreground),
-                        label(status, 12., ink),
-                    ])
-                    .height(Length::Fixed(f32::from(COMPACT_ROW_HEIGHT)))
-                    .spacing(8)
-                    .align_y(Alignment::Center);
-                    entries.push(open_checkout(
-                        row.into(),
-                        group.selected,
-                        self.config,
-                        self.config.project_resume_enabled,
-                        p.accent,
-                    ));
-                }
-                return self.frame(header(true), entries, limit, explicit);
-            }
-            let mut count = if full {
-                groups.len()
-            } else {
-                groups.len().min(3)
-            };
-            for group in &groups[count..] {
-                let next = used + f32::from(SECTION_GAP) + self.group_height(width, group);
-                if next > limit {
-                    break;
-                }
-                used = next;
-                count += 1;
-            }
-            for group in groups.iter().take(count) {
-                let project = group.selected;
-                let web = group.web_ports();
-                let warning = group.unavailable() > 0 || group.conflicts() > 0;
-                let color = if warning {
-                    crate::widget_style::readable_ink(Color::from_rgb8(245, 145, 130), p.background)
-                } else if group.changes() > 0 {
-                    crate::widget_style::readable_ink(Color::from_rgb8(233, 192, 124), p.background)
-                } else {
-                    p.muted
-                };
-                // Give repositories priority. Use any spare height for their checkouts
-                // until the user explicitly opens or closes this group.
-                let expanded = self
+        let width = self.card_width();
+        let mut used = self.content_height(width, &groups);
+        if !full && used > limit {
+            if self.project_disclosures.values().any(|expanded| *expanded) {
+                // The reading window can show more checkouts than this desktop card.
+                let closed = self
                     .project_disclosures
-                    .get(&group.id)
-                    .copied()
-                    .unwrap_or_else(|| {
-                        if full || !explicit || group.checkouts.len() < 2 {
-                            return false;
-                        }
-                        let extra = self.checkout_height(width, group);
-                        if used + extra > limit {
-                            return false;
-                        }
-                        used += extra;
-                        true
-                    });
-                let name = text::body(group.title.clone())
-                    .size(16)
-                    .font(Font {
-                        weight: cosmic::iced::font::Weight::Semibold,
-                        ..crate::widget_style::font()
-                    })
-                    .class(cosmic::theme::Text::Color(p.foreground));
-                let mut identity = column::with_children([name.into()]).width(Length::Fill);
-                if expanded {
-                    identity = identity.push(label(group.status(), 12., color));
-                } else {
-                    identity = identity.push(spread(
-                        label(short(&branch_label(&project.branch), 30), 12., p.muted),
-                        label(sync_summary(project), 11., p.muted),
-                    ));
+                    .iter()
+                    .filter(|(_, open)| !**open)
+                    .map(|(id, _)| (id.clone(), false))
+                    .collect();
+                return Presentation {
+                    project_disclosures: &closed,
+                    ..*self
                 }
-                let checkout = open_checkout(
-                    identity.spacing(2).into(),
-                    project,
-                    self.config,
-                    self.config.project_resume_enabled && !expanded,
-                    p.accent,
-                );
-                let heading = if group.checkouts.len() > 1 {
-                    let count = group.checkouts.len();
-                    let noun = if group.branch_count() == count {
-                        "branches"
+                .project_list(limit, explicit, false);
+            }
+            let capacity = ((limit - CHROME + f32::from(SECTION_GAP))
+                / f32::from(COMPACT_ROW_HEIGHT + SECTION_GAP))
+            .floor()
+            .max(1.) as usize;
+            for group in groups.iter().take(capacity) {
+                let (status, ink) = if group.conflicts() > 0 || group.unavailable() > 0 {
+                    let status = if group.conflicts() > 0 {
+                        "Conflict"
                     } else {
-                        "checkouts"
+                        "Unavailable"
                     };
-                    let needs_window =
-                        !full && !expanded && used + self.checkout_height(width, group) > limit;
-                    let (suffix, action) = if needs_window {
-                        ("↗", Message::ReadProjectGroup(group.id.clone()))
-                    } else {
-                        (
-                            if expanded { "↑" } else { "↓" },
-                            Message::ProjectExpanded(group.id.clone(), !expanded),
-                        )
-                    };
-                    let title = format!("{count} {noun} {suffix}");
-                    let branches = cosmic::widget::button::custom(label(&title, 11., p.accent))
-                        .name(format!("{}: {title}", group.title))
-                        .id(cosmic::widget::Id::new(format!(
-                            "project-branches:{}",
-                            group.id
-                        )))
-                        .class(cosmic::theme::Button::Text)
-                        .padding([2, 4])
-                        .on_press(action);
-                    spread(checkout, branches.into())
+                    (
+                        status.to_owned(),
+                        crate::widget_style::readable_ink(
+                            Color::from_rgb8(245, 145, 130),
+                            p.background,
+                        ),
+                    )
+                } else if !group.web_ports().is_empty() {
+                    ("Live".into(), p.accent)
+                } else if group.changes() > 0 {
+                    (
+                        group.status(),
+                        crate::widget_style::readable_ink(
+                            Color::from_rgb8(233, 192, 124),
+                            p.background,
+                        ),
+                    )
                 } else {
-                    checkout
+                    (short(&branch_label(&group.selected.branch), 16), p.muted)
                 };
-                let mut lines = vec![heading];
-                if !expanded {
-                    lines.push(label(group.status(), 12., color));
-                }
-                if expanded {
-                    lines.push(cosmic::iced::widget::rule::horizontal(1).into());
-                    lines.extend(group.checkouts.iter().map(|project| {
-                        checkout_row(project, p, self.config, width)
-                    }));
-                }
-                for ports in web.chunks(3) {
-                    lines.push(
-                        row::with_children(ports.iter().map(|port| {
-                            cosmic::widget::button::custom(badge(format!(":{port} ↗"), p.accent, p))
-                                .name(format!("Open local server on port {port}"))
-                                .class(cosmic::theme::Button::Text)
-                                .padding(0)
-                                .on_press(Message::Open(format!("http://127.0.0.1:{port}")))
-                                .into()
-                        }))
-                        .spacing(6)
-                        .into(),
-                    );
-                }
-                let other = group.other_ports();
-                if other > 0 {
-                    lines.push(label(
-                        format!(
-                            "{other} other listening {}",
-                            if other == 1 { "port" } else { "ports" }
-                        ),
-                        11.,
-                        p.muted,
-                    ));
-                }
-                if group.unavailable() > 0 && group.unavailable() < group.checkouts.len() {
-                    lines.push(label(
-                        format!(
-                            "{} {} unavailable",
-                            group.unavailable(),
-                            if group.unavailable() == 1 {
-                                "branch"
-                            } else {
-                                "branches"
-                            }
-                        ),
-                        11.,
-                        color,
-                    ));
-                }
-                entries.push(
-                    column::with_children(lines)
-                        .spacing(SECTION_GAP)
-                        .width(Length::Fill)
-                        .into(),
+                let folder = cosmic::widget::icon::from_name("folder-symbolic")
+                    .size(16)
+                    .icon()
+                    .class(icon_ink(p.muted));
+                let row = row::with_children([
+                    folder.into(),
+                    widget_details::summary_line(group.title.clone(), 15., p.foreground),
+                    label(status, 12., ink),
+                ])
+                .height(Length::Fixed(f32::from(COMPACT_ROW_HEIGHT)))
+                .spacing(8)
+                .align_y(Alignment::Center);
+                entries.push(open_checkout(
+                    row.into(),
+                    group.selected,
+                    self.config,
+                    self.config.project_resume_enabled,
+                    p.accent,
+                ));
+            }
+            return self.frame(header(true), entries, limit, explicit);
+        }
+        let mut count = if full {
+            groups.len()
+        } else {
+            groups.len().min(3)
+        };
+        for group in &groups[count..] {
+            let next = used + f32::from(SECTION_GAP) + self.group_height(width, group);
+            if next > limit {
+                break;
+            }
+            used = next;
+            count += 1;
+        }
+        for group in groups.iter().take(count) {
+            let project = group.selected;
+            let web = group.web_ports();
+            let warning = group.unavailable() > 0 || group.conflicts() > 0;
+            let color = if warning {
+                crate::widget_style::readable_ink(Color::from_rgb8(245, 145, 130), p.background)
+            } else if group.changes() > 0 {
+                crate::widget_style::readable_ink(Color::from_rgb8(233, 192, 124), p.background)
+            } else {
+                p.muted
+            };
+            // Give repositories priority. Use any spare height for their checkouts
+            // until the user explicitly opens or closes this group.
+            let expanded = self
+                .project_disclosures
+                .get(&group.id)
+                .copied()
+                .unwrap_or_else(|| {
+                    if full || !explicit || group.checkouts.len() < 2 {
+                        return false;
+                    }
+                    let extra = self.checkout_height(width, group);
+                    if used + extra > limit {
+                        return false;
+                    }
+                    used += extra;
+                    true
+                });
+            let name = text::body(group.title.clone())
+                .size(16)
+                .font(Font {
+                    weight: cosmic::iced::font::Weight::Semibold,
+                    ..crate::widget_style::font()
+                })
+                .class(cosmic::theme::Text::Color(p.foreground));
+            let mut identity = column::with_children([name.into()]).width(Length::Fill);
+            if expanded {
+                identity = identity.push(label(group.status(), 12., color));
+            } else {
+                identity = identity.push(spread(
+                    label(short(&branch_label(&project.branch), 30), 12., p.muted),
+                    label(sync_summary(project), 11., p.muted),
+                ));
+            }
+            let checkout = open_checkout(
+                identity.spacing(2).into(),
+                project,
+                self.config,
+                self.config.project_resume_enabled && !expanded,
+                p.accent,
+            );
+            let heading = if group.checkouts.len() > 1 {
+                let count = group.checkouts.len();
+                let noun = if group.branch_count() == count {
+                    "branches"
+                } else {
+                    "checkouts"
+                };
+                let needs_window =
+                    !full && !expanded && used + self.checkout_height(width, group) > limit;
+                let (suffix, action) = if needs_window {
+                    ("↗", Message::ReadProjectGroup(group.id.clone()))
+                } else {
+                    (
+                        if expanded { "↑" } else { "↓" },
+                        Message::ProjectExpanded(group.id.clone(), !expanded),
+                    )
+                };
+                let title = format!("{count} {noun} {suffix}");
+                let branches = cosmic::widget::button::custom(label(&title, 11., p.accent))
+                    .name(format!("{}: {title}", group.title))
+                    .id(cosmic::widget::Id::new(format!(
+                        "project-branches:{}",
+                        group.id
+                    )))
+                    .class(cosmic::theme::Button::Text)
+                    .padding([2, 4])
+                    .on_press(action);
+                spread(checkout, branches.into())
+            } else {
+                checkout
+            };
+            let mut lines = vec![heading];
+            if !expanded {
+                lines.push(label(group.status(), 12., color));
+            }
+            if expanded {
+                lines.push(cosmic::iced::widget::rule::horizontal(1).into());
+                lines.extend(group.checkouts.iter().map(|project| {
+                    checkout_row(project, p, self.config, width)
+                }));
+            }
+            for ports in web.chunks(3) {
+                lines.push(
+                    row::with_children(ports.iter().map(|port| {
+                        cosmic::widget::button::custom(badge(format!(":{port} ↗"), p.accent, p))
+                            .name(format!("Open local server on port {port}"))
+                            .class(cosmic::theme::Button::Text)
+                            .padding(0)
+                            .on_press(Message::Open(format!("http://127.0.0.1:{port}")))
+                            .into()
+                    }))
+                    .spacing(6)
+                    .into(),
                 );
             }
-            show_all = count < groups.len();
-        } else {
-            entries.push(label(
-                if self.projects_error {
-                    "Status unavailable · retrying"
-                } else {
-                    "Reading your projects…"
-                },
-                13.,
-                p.muted,
-            ));
+            let other = group.other_ports();
+            if other > 0 {
+                lines.push(label(
+                    format!(
+                        "{other} other listening {}",
+                        if other == 1 { "port" } else { "ports" }
+                    ),
+                    11.,
+                    p.muted,
+                ));
+            }
+            if group.unavailable() > 0 && group.unavailable() < group.checkouts.len() {
+                lines.push(label(
+                    format!(
+                        "{} {} unavailable",
+                        group.unavailable(),
+                        if group.unavailable() == 1 {
+                            "branch"
+                        } else {
+                            "branches"
+                        }
+                    ),
+                    11.,
+                    color,
+                ));
+            }
+            entries.push(
+                column::with_children(lines)
+                    .spacing(SECTION_GAP)
+                    .width(Length::Fill)
+                    .into(),
+            );
         }
+        let show_all = count < groups.len();
         self.frame(header(show_all), entries, limit, explicit)
     }
 

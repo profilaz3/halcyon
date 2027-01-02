@@ -3144,7 +3144,9 @@ fn preview(store: &DesktopStore, plan: Option<&ProfilePlan>, fit_layout: bool) -
                 widget::put(&mut value, pointer, entry.desired.clone()).ok()?;
             }
         }
-        config::check_config_value(&value).ok()
+        let mut config = config::check_config_value(&value).ok()?;
+        let _ = config.follow_cosmic_clock(store);
+        Some(config)
     });
     let desktop_icons = store
         .load(&crate::desktop::desktop_icons::DesktopIconsDraft::keys())

@@ -1011,6 +1011,7 @@ pub enum Message {
     Theme(String),
     WidgetColorSource(crate::config::ColorSource),
     DesktopPaletteChanged,
+    CosmicClockChanged,
     /// The wallpaper, the bars or the panel's clock changed on disk.
     DesktopChanged,
     /// Time for the System monitor page's next reading, and that reading.
@@ -1049,7 +1050,8 @@ pub enum Message {
     // Legacy preference route retained for compatibility regression coverage.
     #[cfg_attr(not(test), allow(dead_code))]
     MatchCosmicColors(bool),
-    ClockFormat(bool),
+    /// The time format chosen here, or COSMIC's.
+    ClockFormat(Option<bool>),
     ClockDate(bool),
     ClockClickThrough(bool),
     ClockAlignment(ClockAlignment),
@@ -1343,7 +1345,7 @@ pub struct Settings {
     schedule_city_editing: bool,
     schedule_cities: Vec<City>,
     city_editing: bool,
-    // A cold “Choose your city” launch must wait for a mapped viewport.
+    // A cold “Choose a city” launch must wait for a mapped viewport.
     focus_first_city: bool,
     cities: Vec<City>,
     reorder: Reorder<Widget>,
@@ -1472,38 +1474,10 @@ fn startup_enabled() -> bool {
 }
 /// The destination for help and diagnostics, for `--settings`.
 pub const HELP_PAGE: &str = "help";
-/// Set by `run` for first-run setup (`setup`), read once by `init`.
+/// First-run setup, for `--settings`.
+pub const SETUP_PAGE: &str = "setup";
+/// Set by `run` for `SETUP_PAGE`, read once by `init`.
 static OPEN_WIZARD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-/// Home is the normal destination. Only introduce setup on the first
-/// visit, or when someone closed the window with a setup in progress.
-fn open_setup_at_launch() -> bool {
-    let config = Config::load();
-    if config.onboarded {
-        return false;
-    }
-    if let Ok(store) = crate::desktop::DesktopStore::from_env() {
-        if wizard::Wizard::pending(&store) {
-            return true;
-        }
-        if store.state_dir().join("settings-destination").is_file() {
-            return false;
-        }
-    }
-    !config.setup_dismissed && config.appearance.family.is_none()
-}
-
-fn remember_settings_page(page: Page) {
-    if capture_dir().is_some() && !preview() {
-        return;
-    }
-    if let Ok(store) = crate::desktop::DesktopStore::from_env()
-        && let Ok(path) = store.state_file("settings-destination")
-        && std::fs::create_dir_all(store.state_dir()).is_ok()
-    {
-        let _ = crate::config::write_config_text(&path, Some(page.key()));
-    }
-}
-
 /// A starter theme's cover, compiled in.
 pub(crate) fn starter_cover(id: &str) -> Option<cosmic::widget::image::Handle> {
     view::profiles::starter_cover(id)
@@ -1514,7 +1488,7 @@ pub(crate) fn bundled_cover(name: &str) -> Option<cosmic::widget::image::Handle>
 }
 
 pub fn run(page: &str) -> cosmic::iced::Result {
-    let page = if page == "setup" || (page.is_empty() && open_setup_at_launch()) {
+    let page = if page == SETUP_PAGE {
         OPEN_WIZARD.store(true, std::sync::atomic::Ordering::Relaxed);
         "home"
     } else {
@@ -1926,6 +1900,9 @@ impl cosmic::Application for Settings {
             self.config
                 .color_subscription()
                 .map(|_| Message::DesktopPaletteChanged),
+            self.config
+                .cosmic_clock_subscription()
+                .map(|_| Message::CosmicClockChanged),
             self.restart_subscription(),
         ];
         if self.page.edits_wallpaper()
@@ -4668,7 +4645,6 @@ impl Settings {
                     self.rain.refresh_weather(&self.config);
                 }
                 self.search_open = false;
-                remember_settings_page(page);
                 self.light_menu_entry();
                 self.search_query.clear();
                 self.search_selected = None;
@@ -5650,6 +5626,13 @@ impl Settings {
                     self.failed(error);
                 }
             }
+            Message::CosmicClockChanged => match self.config.refresh_cosmic_clock() {
+                Ok(true) => {
+                    self.sync_home_picture(self.page, true);
+                }
+                Ok(false) => {}
+                Err(error) => self.failed(error),
+            },
             Message::DesktopChanged => {
                 if self.desktop.opened() {
                     self.desktop.refresh();
@@ -6506,6 +6489,7 @@ fn checkpoint_message(message: &Message) -> bool {
             | Message::RefreshService
             | Message::Service(..)
             | Message::DesktopPaletteChanged
+            | Message::CosmicClockChanged
             | Message::DesktopChanged
             | Message::MonitorDue
             | Message::MonitorRead(..)
@@ -6843,10 +6827,7 @@ impl Settings {
                 self.handle(Message::Page(Page::Overview))
             }
             wizard::Outcome::Skipped => {
-                // The welcome sheet closes on the current page without a
-                // navigation event. Remember this visit, but keep Home’s
-                // reminder available until setup is finished or dismissed.
-                remember_settings_page(self.page);
+                // Home keeps its reminder until setup is finished or dismissed.
                 self.setup_kept = false;
                 self.wizard = None;
                 if let Some(store) = &store {
@@ -7470,7 +7451,7 @@ impl Settings {
             Edit::New(automation::Kind::Schedule) | Edit::Schedule(_) | Edit::Edit(_)
         );
         self.automation
-            .update(message, self.config.clock.format_24h);
+            .update(message, self.config.clock.is_24h());
         if focus
             && self
                 .automation
@@ -8869,11 +8850,6 @@ fn desktop_request(
                 }
             }
             let path = path.ok_or_else(|| "Desktop session unavailable".to_string())?;
-            let parent = path
-                .parent()
-                .ok_or_else(|| "Desktop command directory unavailable".to_string())?;
-            std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-            let temp = path.with_extension("tmp");
             let mut command = json!({"action": action, "display": display});
             if let Some(widget) = pick {
                 command["widget"] = widget.key().into();
@@ -8881,8 +8857,7 @@ fn desktop_request(
             if let Some(scope) = workspace {
                 command["workspace"] = json!(scope);
             }
-            std::fs::write(&temp, command.to_string()).map_err(|error| error.to_string())?;
-            std::fs::rename(temp, path).map_err(|error| error.to_string())
+            crate::instance::add_command(&path, &command).map_err(|error| error.to_string())
         })
         .await
         .unwrap_or_else(|error| Err(error.to_string()));
@@ -9426,8 +9401,7 @@ mod tests {
                     LIBCOSMIC.iter().any(|prefix| rest.starts_with(prefix))
                 });
             let navigation_dir = root.join("home/.local/share/halcyon");
-            let navigation = path == &navigation_dir.join("settings-destination")
-                || path == &navigation_dir.join("settings-app-destination")
+            let navigation = path == &navigation_dir.join("settings-app-destination")
                 || (contents.is_none() && path == &navigation_dir);
             !libcosmic && !navigation && !path.ends_with("settings-command.json")
         });
@@ -9441,10 +9415,7 @@ mod tests {
             return Default::default();
         }
         let mut tree = crate::desktop::store::tests::tree(state);
-        tree.retain(|path, _| {
-            path != &state.join("settings-destination")
-                && path != &state.join("settings-app-destination")
-        });
+        tree.retain(|path, _| path != &state.join("settings-app-destination"));
         tree
     }
 
@@ -15531,7 +15502,7 @@ mod tests {
         }
         let (mut app, initial) = Settings::init(Core::default(), Page::Clock);
         settle_settings(&mut app, initial);
-        send_settings(&mut app, Message::ClockFormat(false));
+        send_settings(&mut app, Message::ClockFormat(Some(false)));
         let shown = app.last_desktop_change.clone().unwrap();
         crate::desktop::actions::in_action("Outside choice", || {
             Config::save_appearance(json!({"opacity":73}))
@@ -15545,7 +15516,7 @@ mod tests {
         send_settings(&mut app, Message::UndoDesktop);
         assert!(!app.error, "{}", app.status);
         assert_ne!(raw_preferences()["appearance"]["opacity"], 73);
-        assert_eq!(Config::load().clock.format_24h, false);
+        assert_eq!(Config::load().clock.is_24h(), false);
     }
     #[test]
     fn independent_r1_submit_color_after_scope_change() {

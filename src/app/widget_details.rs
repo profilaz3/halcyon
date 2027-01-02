@@ -159,7 +159,7 @@ impl Cards {
                         }
                         let row = row::with_children(vec![
                             container(label(
-                                event.time_label(self.config.clock.format_24h),
+                                event.time_label(self.config.clock.is_24h()),
                                 12.,
                                 p.accent,
                             ))
@@ -367,6 +367,7 @@ impl Cards {
          -> Element<'static, Message> {
             cosmic::widget::button::icon(cosmic::widget::icon::from_name(icon).size(16))
                 .extra_small()
+                .class(crate::tools::cards::quiet_button(p, 8.))
                 .tooltip(tip.clone())
                 .name(tip)
                 .on_press(message)
@@ -453,9 +454,12 @@ impl Cards {
                 .unwrap_or_default()
                 .to_string_lossy()
                 .into_owned();
-            let when = chrono::DateTime::<Local>::from(crate::folder::modified(entry))
-                .format("%b %-d, %H:%M")
-                .to_string();
+            let modified = chrono::DateTime::<Local>::from(crate::folder::modified(entry));
+            let when = format!(
+                "{}, {}",
+                modified.format("%b %-d"),
+                crate::config::time_of_day(&modified, self.config.clock.is_24h())
+            );
             let detail = if entry.directory {
                 format!("Folder · {when}")
             } else {
@@ -554,7 +558,7 @@ impl Cards {
         let capacity = ((height - 24.) / 23.).floor().max(1.) as usize;
         let mut rows = Vec::new();
         for (day, event) in entries.iter().take(capacity) {
-            let time = event.time_label(self.config.clock.format_24h);
+            let time = event.time_label(self.config.clock.is_24h());
             let when = if *day == today {
                 time
             } else {

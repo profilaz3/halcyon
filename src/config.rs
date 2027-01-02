@@ -7,12 +7,14 @@ pub(crate) mod living;
 pub mod monitors;
 mod repair;
 pub(crate) mod stacks;
+pub(crate) mod time_format;
 mod widget_colors;
 pub(crate) mod workspaces;
 
 pub use repair::{
     Repair, check_config_change, config_from_value, repair_config_value, repair_note,
 };
+pub use time_format::{saved_format_24h, saved_format_subscription};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Location {
@@ -44,6 +46,10 @@ pub struct Config {
     /// A compact, in-memory observation of the active wallpaper.
     #[serde(skip)]
     pub wallpaper_lighting: Option<crate::desktop_theme::Lighting>,
+    /// The desktop chose glass but draws no lens behind its cards now: the
+    /// wallpaper is still loading, or the computer has no graphics card.
+    #[serde(skip)]
+    pub lens_missing: bool,
     /// Snapshot shared by the desktop renderers, never stored in a look.
     #[serde(skip)]
     pub local_evening: bool,
@@ -167,6 +173,7 @@ impl Default for Config {
             repaired: Vec::new(),
             theme_cache: Default::default(),
             wallpaper_lighting: None,
+            lens_missing: false,
             local_evening: false,
             location: None,
             widgets_visible: true,
@@ -289,7 +296,7 @@ impl Config {
                     .then(|| Self::path().as_deref().and_then(damaged_file))
                     .flatten();
                 let error = pending.or_else(|| result.err());
-                if damaged.is_some()
+                let mut config = if damaged.is_some()
                     || crate::design::commands::pending_problem().is_some()
                     || Self::path()
                         .as_deref()
@@ -305,7 +312,9 @@ impl Config {
                     }
                 } else {
                     Self::default()
-                }
+                };
+                let _ = config.refresh_cosmic_clock();
+                config
             }
         }
     }
@@ -319,6 +328,7 @@ impl Config {
         config.validate()?;
         config.normalize_policy();
         let _ = config.refresh_desktop_palette();
+        let _ = config.refresh_cosmic_clock();
         Ok(config)
     }
     /// A saved file's contents, remembering which widget choices it holds.
@@ -343,6 +353,7 @@ impl Config {
         let mut config = Self::from_value_repaired(value)?;
         config.normalize_policy();
         let _ = config.refresh_desktop_palette();
+        let _ = config.refresh_cosmic_clock();
         Ok(config)
     }
     /// Old files infer the source; explicit policy is authoritative thereafter.
@@ -427,8 +438,11 @@ impl Config {
         }
         Ok(())
     }
+    /// Glass keeps a thin fill of its own, because the lens behind the card
+    /// carries its text. Without the lens the card keeps its full fill.
     fn glass_palette(&self, mut palette: Palette) -> Palette {
-        if let Some(glass) = crate::widget_style::selected_glass(self)
+        if !self.lens_missing
+            && let Some(glass) = crate::widget_style::selected_glass(self)
             && palette.background.a > 0.
             && !self.appearance.contrast_assist
         {
@@ -1140,8 +1154,34 @@ impl Config {
         widget: Widget,
         visible: bool,
     ) -> Result<(), String> {
+        self.write_widget(path, widget, |_| Ok(visible))
+    }
+    /// Turns `widget` to the other state of what is saved when this runs.
+    /// Flipping what this copy holds would make the same change twice for two
+    /// quick toggles.
+    pub fn toggle_widget(&mut self, widget: Widget) -> Result<(), String> {
+        let path = Self::path().ok_or("Configuration directory unavailable")?;
+        let workspace = self.workspace_scope();
+        self.write_widget(&path, widget, |value| {
+            let saved = Self::from_value_repaired(value.clone())?.for_workspace(workspace);
+            // While every widget is hidden, flip the saved choice: what the
+            // desktop shows is off for all of them.
+            Ok(!if saved.widgets_visible {
+                saved.data_visible(widget)
+            } else {
+                saved.widget_selected(widget)
+            })
+        })
+    }
+    fn write_widget(
+        &mut self,
+        path: &std::path::Path,
+        widget: Widget,
+        choose: impl FnOnce(&serde_json::Value) -> Result<bool, String>,
+    ) -> Result<(), String> {
         let workspace = self.workspace_scope();
         let value = patch_config(path, |value| {
+            let visible = choose(value)?;
             if let Some(scope) = workspace {
                 if visible && !self.workspace_can_add(widget) {
                     return Err(
@@ -1545,7 +1585,12 @@ impl WeatherPreferences {
 pub struct ClockPreferences {
     /// Let the desktop receive clicks even over the time. Explicit buttons still work.
     pub click_through: bool,
-    pub format_24h: bool,
+    /// The time format chosen in Halcyon. `None` follows COSMIC, so read
+    /// [`is_24h`](Self::is_24h).
+    pub format_24h: Option<bool>,
+    /// COSMIC's own "24-hour time", never saved with Halcyon's settings.
+    #[serde(skip)]
+    pub cosmic_24h: bool,
     pub show_date: bool,
     pub alignment: ClockAlignment,
     pub scale: u16,
@@ -1563,7 +1608,8 @@ impl Default for ClockPreferences {
     fn default() -> Self {
         Self {
             click_through: false,
-            format_24h: true,
+            format_24h: None,
+            cosmic_24h: false,
             show_date: true,
             alignment: ClockAlignment::Left,
             scale: 100,
@@ -1578,8 +1624,8 @@ impl Default for ClockPreferences {
     }
 }
 
-/// A time of day as the clock's 24-hour switch (Settings › Clock) shows
-/// it: "14:05", or "2:05 PM". Every time Halcyon shows (Calendar, At a
+/// A time of day as [`ClockPreferences::is_24h`] says: "14:05", or
+/// "2:05 PM". Every time Halcyon shows (Calendar, At a
 /// glance, the Activity island, saved and refreshed times) uses it, so one
 /// event never reads 14:00 on the desktop and 2:00 PM in the panel.
 pub fn time_of_day<Tz: chrono::TimeZone>(at: &chrono::DateTime<Tz>, format_24h: bool) -> String
@@ -1588,19 +1634,6 @@ where
 {
     at.format(if format_24h { "%H:%M" } else { "%-I:%M %p" })
         .to_string()
-}
-
-/// The clock's 24-hour switch as saved, for a process that doesn't keep
-/// the whole configuration (the Activity island in the panel). Reads only
-/// that switch; anything unreadable is the clock's default.
-pub fn saved_format_24h() -> bool {
-    format_24h_at(Config::path().as_deref())
-}
-pub(crate) fn format_24h_at(path: Option<&std::path::Path>) -> bool {
-    path.and_then(|path| read_config_text(path).ok().flatten())
-        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
-        .and_then(|value| value.pointer("/clock/format_24h")?.as_bool())
-        .unwrap_or(ClockPreferences::default().format_24h)
 }
 
 #[derive(Debug, Default, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -3433,7 +3466,7 @@ mod tests {
         let config =
             Config::save_section_at(&file.0, "clock", serde_json::json!({"show_date":false}))
                 .unwrap();
-        assert!(!config.clock.format_24h && !config.clock.show_date);
+        assert!(!config.clock.is_24h() && !config.clock.show_date);
         assert_eq!(config.project_roots, ["/projects/Voice-Agent"]);
         let saved = std::fs::read(&file.0).unwrap();
         let raw: serde_json::Value = serde_json::from_slice(&saved).unwrap();
@@ -3472,7 +3505,7 @@ mod tests {
         let config = Config::read_at(&file.0).unwrap();
         assert_eq!(config.theme, "amber");
         assert!(!config.widgets_visible);
-        assert!(!config.clock.format_24h);
+        assert!(!config.clock.is_24h());
         assert_eq!(config.clock.scale, 200);
         assert_eq!(config.edge_menu.side, edge_menu::Side::Left);
         assert_eq!(config.edge_menu.style, edge_menu::Style::List);

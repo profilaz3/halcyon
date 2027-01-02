@@ -30,6 +30,10 @@ network reading names the Network card. One batch can name several
 windows. A wake on which a fetch, an automatic switch or a scene change is
 due, or on which a round ends, still repaints every window.
 
+Glass behind the cards is a surface of its own. It is painted again when a
+card it lies behind changed its place, size or look, not because a card
+shows a new time or reading.
+
 When a stack covers System Monitor or a sharing mask hides it, suspend
 unused sampling until its next visible frame. Keep collecting readings
 for enabled history graphs, and keep both readings and service status

@@ -67,7 +67,7 @@ fn briefing_keeps_saved_weather_labeled_at_every_size() {
     let state = samples::readings(w, &mut config);
     let _card = crate::widget_style::for_card(w);
     let mut brief = crate::widgets::desk::Brief::example(&config);
-    let status = "Saved · 4h ago · Refresh failed";
+    let status = "Offline · from 14:05";
     brief.weather_status = Some(status.into());
     for size in [
         crate::layout::minimum_size(w),
@@ -170,11 +170,11 @@ fn personal_cards_empty_error_and_recovery_fit() {
             &format!("{}-welcome", w.key()),
         );
         assert_fits(&mut ui, || view(w, &config, size, &state), w.key());
-        state.audio.error = Some("Audio unavailable. Check PipeWire or PulseAudio and pactl.");
+        state.audio.error = Some("Sound needs PipeWire or PulseAudio, and pactl");
         state.disk.scan = Some(Err("Could not read Home"));
         config.github.repository = github::Repository::new("example/desktop", false).ok();
         state.github.error =
-            Some("Check the repository name or use GitHub CLI for private access.");
+            Some("Check the repository’s name, or sign in to GitHub CLI if it’s private");
         config.clipboard.capture = true;
         state.traffic.record(None);
         config.habits.items.push(habits::Habit {

@@ -403,6 +403,74 @@ fn hidden_widgets_have_no_window_and_showing_one_restores_it_with_its_state() {
     assert!(cards.tools.focus.running());
 }
 
+/// A window cannot change its size, so a card that does gets another one.
+/// Opening a window is the slowest thing the desktop does, and a card that
+/// opens again flickers: the others keep theirs and only move.
+#[test]
+fn a_card_that_changes_its_size_is_the_only_one_to_open_again() {
+    if isolated(
+        "app::surface_lifecycle_tests::a_card_that_changes_its_size_is_the_only_one_to_open_again",
+    ) {
+        return;
+    }
+    let mut config = clock_and_focus();
+    config.enabled_widgets.push("weather".into());
+    let (mut cards, mut desk, _wire) = start(config);
+    assert!(cards.custom_layout());
+    let open = ["arrange", "clock", "edge", "focus", "weather"];
+    assert_eq!(desk.names(), open);
+    let size = desk.window(&cards, Widget::Weather).unwrap().size;
+    let focus = desk.window(&cards, Widget::Focus).unwrap().margin;
+
+    desk.destroyed.clear();
+    let mut larger = cards.config.clone();
+    larger.widget_sizes.insert("weather".into(), [480., 320.]);
+    larger.widget_positions.insert("focus".into(), [0.93, 0.25]);
+    let task = cards.apply_config(larger);
+    desk.run(&mut cards, task);
+
+    assert_eq!(desk.destroyed, [cards.widget_id(Widget::Weather)]);
+    assert_eq!(desk.names(), open);
+    assert_ne!(desk.window(&cards, Widget::Weather).unwrap().size, size);
+    // A card beside it that moved in the same change is moved all the same.
+    let moved = desk.window(&cards, Widget::Focus).unwrap().margin;
+    assert_ne!(moved.top, focus.top);
+    let place = cards.placed_position(Widget::Focus);
+    let (inset, _) = cards.shadow_px();
+    assert_eq!(moved.top, place[1].round() as i32 - inset);
+    assert_eq!(moved.left, place[0].round() as i32 - inset);
+}
+
+/// The first place someone saves takes the cards out of the default columns.
+/// Each then needs a window of its own, but a tool had one all along.
+#[test]
+fn leaving_the_default_columns_keeps_the_windows_of_the_tools() {
+    if isolated(
+        "app::surface_lifecycle_tests::leaving_the_default_columns_keeps_the_windows_of_the_tools",
+    ) {
+        return;
+    }
+    let mut config = clock_and_focus();
+    config.enabled_widgets.push("weather".into());
+    config.widget_positions.clear();
+    let (mut cards, mut desk, _wire) = start(config);
+    assert!(!cards.custom_layout());
+    let open = ["arrange", "clock", "edge", "focus", "weather"];
+    assert_eq!(desk.names(), open);
+
+    desk.destroyed.clear();
+    let mut placed = cards.config.clone();
+    placed.widget_positions.insert("clock".into(), [0.06, 0.12]);
+    let task = cards.apply_config(placed);
+    desk.run(&mut cards, task);
+
+    assert!(cards.custom_layout());
+    assert_eq!(desk.names(), open);
+    let ids = [Widget::Clock, Widget::Weather].map(|widget| cards.widget_id(widget));
+    assert_eq!(desk.destroyed.len(), ids.len(), "each opens again once");
+    assert!(ids.iter().all(|id| desk.destroyed.contains(id)));
+}
+
 #[test]
 fn fixed_columns_open_only_the_columns_that_hold_cards() {
     if isolated("app::surface_lifecycle_tests::fixed_columns_open_only_the_columns_that_hold_cards")
@@ -489,7 +557,13 @@ fn fractional_strip_thickness_never_becomes_the_desktop_height() {
     desk.resize(&mut cards, 3, thin, height + 24.);
     desk.resize(&mut cards, 5, width, thin);
     assert_eq!(cards.screen_size, [width, height + 24.]);
-    assert!(cards.layout_snapshot().widgets.iter().any(|g| g.size[1] > 48.));
+    assert!(
+        cards
+            .layout_snapshot()
+            .widgets
+            .iter()
+            .any(|g| g.size[1] > 48.)
+    );
     desk.resize(&mut cards, 3, thin, 1.);
     assert_eq!(cards.screen_size, [width, height + 24.]);
 }
@@ -1545,7 +1619,7 @@ fn sharing_controls_fit_narrow_outputs_and_discard_stale_player_results() {
     let (mut cards, mut desk, _wire) = start(clock_and_focus());
     desk.send(&mut cards, Message::Sharing(Action::Set(true)));
     let bar = cards.sharing_bar.unwrap().0;
-    cards.config.clock.format_24h = false;
+    cards.config.clock.format_24h = Some(false);
     cards.activity.timer = Some(Timer::start(MAX_MS, Local::now().timestamp_millis()));
     desk.send(
         &mut cards,

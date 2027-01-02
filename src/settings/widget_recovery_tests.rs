@@ -274,3 +274,55 @@ fn weather_setup_opens_the_city_field_in_new_and_running_settings() {
     );
     assert!(!configured.city_editing);
 }
+
+/// With a single display its name says nothing, so a widget's page only says
+/// that the widget is running.
+#[test]
+fn a_widgets_page_names_the_display_only_when_there_are_two() {
+    use crate::displays::{
+        OutputEvent,
+        test_support::{Wire, info},
+    };
+    use crate::layout_state::{self, Presence};
+    if desktop_test_child(
+        "a_widgets_page_names_the_display_only_when_there_are_two",
+        DesktopEnv {
+            app_config: true,
+            fixture: true,
+            ..Default::default()
+        },
+    ) {
+        return;
+    }
+    let cfg = Config::save_changes(serde_json::json!({
+        "setup_dismissed":true,"onboarded":true,
+        "widgets_visible":true,"enabled_widgets":["clock"],
+        "glance":{"enabled":false}
+    }))
+    .unwrap();
+    let mut snapshot = layout_state::public_preview(&cfg);
+    for geometry in &mut snapshot.widgets {
+        geometry.presence = Some(Presence::Shown);
+    }
+    layout_state::publish(&snapshot, layout_state::next_generation());
+    let (mut app, initial) = Settings::init(Core::default(), Page::Overview);
+    settle_settings(&mut app, initial);
+    let wire = Wire::new();
+    let _ = app.update(Message::DisplayOutput(
+        OutputEvent::Created(Some(info(Some("eDP-1"), (1440, 900)))),
+        wire.output(1),
+    ));
+    send_settings(&mut app, Message::Resized(Size::new(1280., 800.)));
+    send_settings(&mut app, Message::Page(Page::Clock));
+    send_settings(
+        &mut app,
+        Message::Service(Ok(ServiceState {
+            standalone: false,
+            running: true,
+            startup: false,
+        })),
+    );
+    let mut native = crate::native_test::Native::new(Size::new(1280., 752.));
+    native.text_bounds(app.settings_view(), "Running");
+    assert!(native.text_all(app.settings_view(), "Running on Built-in display").is_empty());
+}

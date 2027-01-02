@@ -106,7 +106,7 @@ pub(super) fn fit(p: &Presentation, face: ClockFace, width: f32, requested: f32)
     let body = p.style.body.value;
     let width = (width - 2.).max(1.);
     let period = |size: f32| {
-        if p.preferences.format_24h {
+        if p.preferences.is_24h() {
             0.
         } else {
             6. + measure("PM", period_size(size), body)
@@ -122,7 +122,7 @@ pub(super) fn fit(p: &Presentation, face: ClockFace, width: f32, requested: f32)
             let meta = crate::widget_style::META;
             let time = measure("00:00", 100., display) / 100.;
             let date = widest_date(100., body) / 100.;
-            let pm = (!p.preferences.format_24h).then(|| measure("PM", 100., body) / 100.);
+            let pm = (!p.preferences.is_24h()).then(|| measure("PM", 100., body) / 100.);
             let needed = |size: f32| {
                 size * (time + SPLIT_GAP * 2.)
                     + 1.

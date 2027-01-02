@@ -617,6 +617,131 @@ fn the_folder_reading_lists_everything_and_acts_on_each_entry() {
     );
 }
 
+/// What is drawn inside `area`, a part of a picture `width` pixels wide.
+fn cut(pixels: &[u8], width: f32, area: cosmic::iced::Rectangle) -> Vec<&[u8]> {
+    let (left, right) = (area.x.ceil() as usize, (area.x + area.width) as usize);
+    (area.y.ceil() as usize..(area.y + area.height) as usize)
+        .map(|y| y * width as usize)
+        .map(|row| &pixels[(row + left) * 4..(row + right) * 4])
+        .collect()
+}
+
+/// A card can be light on a dark desktop. Its icons take the card's color
+/// then, not the desktop's, which would be white on white.
+#[test]
+fn icons_on_a_card_do_not_follow_the_desktops_theme() {
+    if isolated("icons_on_a_card_do_not_follow_the_desktops_theme") {
+        return;
+    }
+    fn same<'a, M>(
+        native: &mut Native,
+        size: Size,
+        view: impl Fn() -> Element<'a, M>,
+        areas: &[cosmic::iced::Rectangle],
+        what: &str,
+    ) {
+        // The desktop hands its theme's color down to every icon.
+        let desktop = |theme: cosmic::Theme| {
+            let on = theme.cosmic().on_bg_color().into();
+            let style = move |_: &cosmic::Theme| cosmic::widget::container::Style {
+                icon_color: Some(on),
+                ..Default::default()
+            };
+            (
+                container(view()).class(cosmic::theme::Container::custom(style)),
+                theme,
+            )
+        };
+        let (view, theme) = desktop(cosmic::Theme::dark());
+        let dark = native.render(view.into(), &theme);
+        let (view, theme) = desktop(cosmic::Theme::light());
+        let light = native.render(view.into(), &theme);
+        for area in areas {
+            assert!(
+                cut(&dark, size.width, *area) == cut(&light, size.width, *area),
+                "{what} at {area:?}"
+            );
+        }
+    }
+    use crate::tools::cards::Action;
+    let mut config = Config::load();
+    config.markets.show_chart = true;
+    let state = crate::tools::cards::sample_markets_for(&config.markets);
+    let size = Size::new(360., 420.);
+    let markets =
+        || crate::tools::cards::markets::<Action>(&state, &config, Some(|a| a), Some(size.into()));
+    let mut native = Native::new(size);
+    let refresh = native.bounds(markets(), "markets-refresh");
+    same(&mut native, size, markets, &[refresh], "Markets, refresh");
+
+    let (tiles, state) = crate::tiles::sample();
+    let size = Size::new(240., 110.);
+    let data = || {
+        crate::tools::cards::tiles_at::<Action>(
+            &state,
+            &tiles,
+            &config,
+            Some(size.into()),
+            None,
+            0,
+            Some(|a| a),
+        )
+    };
+    let mut native = Native::new(size);
+    let next = native.bounds(data(), "tiles-next");
+    same(&mut native, size, data, &[next], "Data tiles, next");
+
+    use crate::tools::{cards::MusicView, music};
+    let now = Instant::now();
+    let mut player = crate::tools::cards::recipe::sample_player(now);
+    player.identity = "Tunes".into();
+    let feed = music::Feed::Players(vec![player.clone(), player.clone()]);
+    let size = Size::new(520., 164.);
+    let songs = || {
+        let view = MusicView {
+            feed: Some(&feed),
+            player: Some(&player),
+            art: None,
+            now,
+            manually_selected: false,
+            problem: false,
+            last: None,
+        };
+        crate::tools::cards::music::<Action>(view, &config, Some(|a| a), Some(size.into()))
+    };
+    let mut native = Native::new(size);
+    let name = native.text_bounds(songs(), "Tunes");
+    let switch = cosmic::iced::Rectangle {
+        x: name.x + name.width + 5.,
+        width: 12.,
+        ..name
+    };
+    same(&mut native, size, songs, &[switch], "Music, switch player");
+
+    let root = crate::test_env::TempPath::new("folder-icons");
+    std::fs::create_dir_all(root.join("Sketches")).unwrap();
+    std::fs::write(root.join("notes.txt"), "x").unwrap();
+    let mut cards = cards();
+    cards.config.folder.path = Some(root.to_path_buf());
+    let listing = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(crate::folder::read_all(root.to_path_buf(), false));
+    let _ = cards.update(Message::FolderReading(listing));
+    let size = Size::new(520., 480.);
+    let folder = || cards.reading_view(Widget::Folder);
+    let mut native = Native::new(size);
+    // Only the small square ones hold an icon; the others are words.
+    let icons: Vec<_> = native
+        .focus_stops(folder())
+        .into_iter()
+        .filter(|stop| stop.y > 60. && stop.width < 40.)
+        .collect();
+    assert_eq!(icons.len(), 5, "three for the folder, two for the file");
+    same(&mut native, size, folder, &icons, "Folder, an action");
+}
+
 #[test]
 fn file_sizes_read_like_a_file_manager() {
     use super::widget_details::size_text;

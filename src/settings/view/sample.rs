@@ -335,6 +335,10 @@ impl Widget<Message, cosmic::Theme, cosmic::Renderer> for Sample<'_> {
         ) * Transformation::scale(scale)
             * Transformation::translate(-original.x, -original.y);
         if let Some(clip) = bounds.intersection(viewport) {
+            // The child draws layers of its own, and a layer does not inherit
+            // the edge of the one around it. What is visible has to reach the
+            // child as its viewport, or a half scrolled picture leaks out.
+            let visible = clip * transform.inverse();
             // A faint outline of the card's own box, so a widget without a
             // background still reads as placed on purpose, not off-centre.
             if self.source.is_none() {
@@ -365,7 +369,7 @@ impl Widget<Message, cosmic::Theme, cosmic::Renderer> for Sample<'_> {
                         style,
                         child,
                         mouse::Cursor::Unavailable,
-                        &original,
+                        &visible,
                     );
                 })
             });

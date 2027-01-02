@@ -333,7 +333,7 @@ fn location_shows_under_the_title_only_when_details_are_shown_and_there_is_room(
     // The title is rich text; the place sits in its column, right of the
     // time, below the day's heading.
     let starts =
-        cards.calendar.as_ref().unwrap().events[0].time_label(cards.config.clock.format_24h);
+        cards.calendar.as_ref().unwrap().events[0].time_label(cards.config.clock.is_24h());
     let time = native.text_bounds(cards.calendar_card(), &starts);
     let heading = native.text_bounds(cards.calendar_card(), "Tomorrow");
     let place = native.text_bounds(cards.calendar_card(), "Studio 2, second floor");
@@ -434,8 +434,8 @@ fn week_range_and_location_fit_the_calendar_card_at_small_and_default_sizes() {
                 .1
         };
         assert!(
-            placed.iter().any(|(t, _)| t == "Overview"),
-            "{name}: back to the week"
+            !placed.iter().any(|(t, _)| t == "Overview"),
+            "{name}: the week is shown already"
         );
         let title = find("Next 7 days");
         assert!(title.x + title.width <= size[0], "{name}: {title:?}");
