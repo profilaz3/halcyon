@@ -291,7 +291,7 @@ impl Settings {
         }
     }
 
-    pub(super) fn simple_status(&self) -> Element<'_, Message> {
+    pub(super) fn simple_status(&self) -> Option<Element<'_, Message>> {
         if let Some(review) = &self.undo_review {
             // Names keep their case: "Undo look “Paper”", not "paper".
             let summary = self.latest_summary().filter(|s| s.id == review.id());
@@ -336,14 +336,14 @@ impl Settings {
                 CAPTION,
                 Color::from_rgb8(170, 175, 184),
             ));
-            return container(column::with_children(lines).spacing(6))
+            let bar = container(column::with_children(lines).spacing(6))
                 .padding([8, 22])
-                .width(Length::Fill)
-                .into();
+                .width(Length::Fill);
+            return Some(bar.into());
         }
         if let Some((id, page)) = self.undo_elsewhere_shown() {
             // Ctrl+Z on a page that didn't make the latest change.
-            return container(
+            let bar = container(
                 row::with_children(vec![
                     container(label(
                         &format!("The latest change was on {}", page.title()),
@@ -367,12 +367,11 @@ impl Settings {
                 .align_y(Alignment::Center),
             )
             .padding([8, 22])
-            .width(Length::Fill)
-            .into();
+            .width(Length::Fill);
+            return Some(bar.into());
         }
         let error = self.page_error();
         let mut items: Vec<Element<'_, Message>> = Vec::new();
-        let mut empty = true;
         let progress = self
             .page_notice()
             .filter(|notice| {
@@ -380,10 +379,8 @@ impl Settings {
                 matches!(notice, Notice::Busy(_) | Notice::Warning(_))
             });
         if let Some(error) = error {
-            empty = false;
             items.push(self.error_line(error));
         } else if let Some(notice) = progress {
-            empty = false;
             items.push(
                 container(label(notice.text(), 12., MUTED))
                     .id("settings-progress")
@@ -403,7 +400,6 @@ impl Settings {
         } else if let Some((note, target)) = &self.kept_note
             && !self.page_has_resume(target)
         {
-            empty = false;
             items.push(
                 container(label(note, 12., MUTED))
                     .width(Length::Fill)
@@ -424,7 +420,6 @@ impl Settings {
                     == self.layout_kept.as_ref())
             .then_some(crate::settings::placement::KEPT_LAYOUT);
             if let Some(status) = fresh {
-                empty = false;
                 // The latest save opens the full list of changes.
                 items.push(
                     container(
@@ -438,22 +433,20 @@ impl Settings {
                     .width(Length::Fill)
                     .into(),
                 );
-            } else {
-                items.push(container(label("", 12., MUTED)).width(Length::Fill).into());
             }
         }
-        // Nothing to say: no empty bar at the bottom of the page.
-        if empty {
-            return cosmic::iced::widget::space().height(0).into();
+        // Nothing to say: no bar at the bottom of the page.
+        if items.is_empty() {
+            return None;
         }
-        container(
+        let bar = container(
             row::with_children(items)
                 .spacing(8)
                 .align_y(Alignment::Center),
         )
         .padding([8, 22])
-        .width(Length::Fill)
-        .into()
+        .width(Length::Fill);
+        Some(bar.into())
     }
 
     /// A failure in plain words, with its technical text one click away.

@@ -90,7 +90,7 @@ impl Settings {
         let family = projected.moment_appearance().family.unwrap_or(Family::Soft);
         let (a, b) = family.wallpaper();
         let mut snapshot = crate::layout_state::public_preview(&projected);
-        crate::settings::placement::stacks::project(&mut snapshot, &projected.widget_stacks, |w| {
+        crate::config::stacks::project(&mut snapshot, &projected.widget_stacks, |w| {
             projected.widget_visible(w)
         });
         let [width, height] = snapshot.screen;

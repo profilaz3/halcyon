@@ -5,8 +5,8 @@ use super::{EDGE_GAPS, Point, Size, WIDGET_GAP, minimum_size};
 use crate::drawer::{self, Widget};
 use std::collections::BTreeMap;
 
-/// Who keeps their spot when two widgets would overlap: earlier ones stay,
-/// later ones move clear.
+/// Who keeps their spot when two widgets that were [`Placed`] the same way
+/// overlap: earlier ones stay, later ones move clear (see [`place`]).
 pub(crate) const PLACEMENT_ORDER: [Widget; 24] = [
     Widget::Glance,
     Widget::Clock,
@@ -39,6 +39,33 @@ pub(crate) struct Card {
     pub widget: Widget,
     pub at: Point,
     pub size: Size,
+    pub placed: Placed,
+}
+
+/// Who chose a card's place. Where two cards would overlap, the one further
+/// down this list gives way.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Placed {
+    /// The person, by dragging it or with a look.
+    ByPerson,
+    /// Halcyon, when it was switched on. Later ones give way: a new widget
+    /// may grow once it has something to show.
+    Found(usize),
+    /// Nobody: it has no saved place.
+    #[default]
+    Automatic,
+}
+
+impl Card {
+    pub(crate) fn rect(&self) -> [f32; 4] {
+        [self.at[0], self.at[1], self.size[0], self.size[1]]
+    }
+
+    /// A tool nobody placed takes the room the other cards leave. Without
+    /// any it waits, and never makes them move.
+    fn takes_what_is_left(&self) -> bool {
+        self.placed == Placed::Automatic && self.widget.is_tool()
+    }
 }
 
 /// Which cards give way when two would overlap. The desktop and every
@@ -68,27 +95,36 @@ impl Rule {
     }
 }
 
-/// Gives each card, in placement order, its spot on one display: its own, or
-/// the nearest free one when an earlier card is there. `None` keeps a card
-/// off the desktop until there is room again, rather than on top of another.
-/// A card that may not move stays where it is and only takes up space.
+/// Gives each card its spot on one display, in the order the cards come in.
+/// Cards that may not move stay where they are. The others follow as they
+/// were [`Placed`], then in placement order: each at its own spot, or the
+/// nearest free one. A tool nobody placed lines up in the first gap instead.
+/// `None` keeps a card off the desktop until there is room again, rather
+/// than on top of another.
 pub(crate) fn place(
     cards: impl IntoIterator<Item = Card>,
     screen: Size,
     moves: impl Fn(Widget) -> bool,
-) -> impl Iterator<Item = (Widget, Option<Point>)> {
+) -> Vec<(Widget, Option<Point>)> {
+    let cards: Vec<Card> = cards.into_iter().collect();
+    let mut order: Vec<usize> = (0..cards.len()).collect();
+    order.sort_by_key(|&i| (moves(cards[i].widget), cards[i].placed));
     let mut placed = Vec::new();
-    cards.into_iter().map(move |card| {
-        let at = if moves(card.widget) {
-            super::free_spot(card.at, card.size, &placed, screen)
-        } else {
+    let mut spots: Vec<_> = cards.iter().map(|card| (card.widget, None)).collect();
+    for i in order {
+        let card = cards[i];
+        let own = super::clamp(card.at, card.size, screen);
+        let at = if !moves(card.widget) {
             Some(card.at)
+        } else if card.takes_what_is_left() && !super::is_clear(own, card.size, &placed) {
+            super::first_gap(card.size, &placed, screen)
+        } else {
+            super::free_spot(card.at, card.size, &placed, screen)
         };
-        if let Some([x, y]) = at {
-            placed.push([x, y, card.size[0], card.size[1]]);
-        }
-        (card.widget, at)
-    })
+        spots[i].1 = at;
+        placed.extend(at.map(|at| Card { at, ..card }.rect()));
+    }
+    spots
 }
 
 /// The visible geometry when editing began and the underlying preferences.
@@ -156,7 +192,10 @@ impl Edit {
 }
 
 fn ordinary_placement_fits(cards: &[Card], screen: Size) -> bool {
-    place(cards.iter().copied(), screen, |_| true).all(|(_, at)| at.is_some())
+    place(cards.iter().copied(), screen, |_| true)
+        .into_iter()
+        .zip(cards)
+        .all(|((_, at), card)| at.is_some() || card.takes_what_is_left())
 }
 
 /// Use the existing height budgeter without ever crossing a card's minimum.
@@ -287,6 +326,33 @@ pub(crate) fn scene(
         .collect()
 }
 
+/// The cards `config` shows on the display of `snapshot`, where the desktop
+/// draws them. Leaves only that display's widgets in `snapshot`, with each
+/// stack as one card.
+pub(crate) fn on_display(
+    snapshot: &mut crate::layout_state::Snapshot,
+    config: &crate::config::Config,
+) -> Vec<Card> {
+    let visible = |widget| config.widget_visible(widget);
+    let heights = crate::config::stacks::project(snapshot, &config.widget_stacks, visible);
+    if let Some(output) = snapshot.display.as_ref().and_then(|d| d.output.as_ref()) {
+        snapshot.widgets.retain(|widget| {
+            snapshot.widget_displays.get(&widget.key).map_or_else(
+                || {
+                    snapshot.widget_displays.is_empty()
+                        || !config
+                            .widget_monitors
+                            .get(&widget.key)
+                            .is_some_and(|p| p.hide_disconnected)
+                },
+                |assigned| assigned == output,
+            )
+        });
+    }
+    let rule = Rule::of(config, snapshot.screen);
+    scene(snapshot, visible, &heights, rule)
+}
+
 fn preview_cards(snapshot: &crate::layout_state::Snapshot, visible: impl Fn(Widget) -> bool) -> Vec<Card> {
     PLACEMENT_ORDER
         .into_iter()
@@ -297,6 +363,7 @@ fn preview_cards(snapshot: &crate::layout_state::Snapshot, visible: impl Fn(Widg
                 widget,
                 at: g.position,
                 size: g.size,
+                placed: g.placed,
             })
         })
         .collect()
@@ -319,6 +386,7 @@ mod tests {
             widget,
             at: crate::layout::decode(anchor, size, screen),
             size,
+            placed: Placed::ByPerson,
         })
         .collect()
     }
@@ -352,6 +420,43 @@ mod tests {
     }
 
     #[test]
+    fn a_saved_place_is_kept_and_an_unplaced_tool_takes_the_first_gap() {
+        let screen = [1000., 800.];
+        let card = |widget, at, placed| Card {
+            widget,
+            at,
+            size: [300., 200.],
+            placed,
+        };
+        // Focus comes first in placement order, but somebody put Notes there.
+        let focus = card(Focus, [30., 60.], Placed::Automatic);
+        let notes = card(Notes, [24., 48.], Placed::ByPerson);
+        let gap = [324. + WIDGET_GAP, 48.];
+        assert_eq!(
+            place([focus, notes], screen, |_| true),
+            [(Focus, Some(gap)), (Notes, Some([24., 48.]))]
+        );
+        // Without any room the tool waits, and the placed card still stays.
+        let full = Card {
+            size: [900., 700.],
+            ..notes
+        };
+        assert_eq!(
+            place([focus, full], screen, |_| true),
+            [(Focus, None), (Notes, Some([24., 48.]))]
+        );
+        assert!(ordinary_placement_fits(&[focus, full], screen));
+        // Focus is earlier in placement order, but Halcyon put it there
+        // later than Notes, or a person placed Notes.
+        let found = card(Focus, [30., 60.], Placed::Found(1));
+        for placed in [Placed::Found(0), Placed::ByPerson] {
+            let spots = place([found, Card { placed, ..notes }], screen, |_| true);
+            assert_eq!(spots[1], (Notes, Some(notes.at)));
+            assert_ne!(spots[0].1, Some(found.at));
+        }
+    }
+
+    #[test]
     fn side_stacks_leave_ordinary_or_impossible_layouts_alone() {
         for screen in [[1920., 1080.], [1280., 720.], [960., 420.], [800., 540.]] {
             assert!(side_stacks(example(screen), screen, |_| None).is_none(), "{screen:?}");
@@ -361,6 +466,7 @@ mod tests {
             widget: Focus,
             at: [23., 89.],
             size: [280., 160.],
+            placed: Placed::ByPerson,
         });
         assert!(side_stacks(grid, [960., 540.], |_| None).is_none());
     }

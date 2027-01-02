@@ -51,6 +51,35 @@ pub(crate) fn fitted_size(
     })
 }
 
+/// Draws each stack in `layout` as the one card in front of its group, and
+/// returns how low each of those cards may become.
+pub(crate) fn project(
+    layout: &mut crate::layout_state::Snapshot,
+    stacks: &[WidgetStack],
+    enabled: impl Fn(Widget) -> bool,
+) -> std::collections::BTreeMap<Widget, f32> {
+    let mut heights = std::collections::BTreeMap::new();
+    for stack in stacks {
+        let pages = stack.pages_in(layout, &enabled);
+        let Some(front) = stack.front(&pages) else {
+            continue;
+        };
+        heights.insert(front, minimum_size(pages.iter().copied())[1]);
+        let size = fitted_size(pages.iter().copied(), stack.size, layout.screen);
+        layout.widgets.retain_mut(|g| {
+            if g.key == front.key() {
+                g.size = size;
+                g.position = crate::layout::decode(stack.position, size, layout.screen);
+                g.placed = crate::layout::fit::Placed::ByPerson;
+                true
+            } else {
+                !pages.iter().any(|p| p.key() == g.key)
+            }
+        });
+    }
+    heights
+}
+
 /// Keep edges free for ordinary placement and near misses.
 pub(crate) fn inside_target(pointer: [f32; 2], at: [f32; 2], size: [f32; 2]) -> bool {
     [0, 1].into_iter().all(|axis| {

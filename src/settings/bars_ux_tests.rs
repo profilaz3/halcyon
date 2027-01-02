@@ -196,6 +196,15 @@ fn bar04_shortcuts_say_whats_yours_open_apps_and_move_builtin_keys() {
     );
     let (mut app, mut native) = bars_open(&root, Page::DesktopShortcuts);
     assert_eq!(app.shortcuts.filter, Filter::Custom);
+    // Whose shortcuts and the search for them share one line.
+    let tab = native.text_bounds(app.settings_view(), "Built-in");
+    let stops = native.focus_stops(app.settings_view());
+    assert!(
+        stops.iter().any(|field| field.x > tab.x + tab.width
+            && field.width > 300.
+            && (field.center_y() - tab.center_y()).abs() < 4.),
+        "{tab:?} {stops:?}"
+    );
     // The note first, with Add; the built-in ones under their heading.
     let note = native.bounds(app.settings_view(), "shortcuts-empty");
     native.text_bounds(app.settings_view(), "No shortcuts of your own yet");

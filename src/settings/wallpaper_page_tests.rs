@@ -69,6 +69,57 @@ fn the_wallpaper_pages_keep_their_picture_in_view() {
     }
 }
 
+/// The pictures to choose from fill the room beside the picture: no column
+/// wraps for want of a pixel. COSMIC draws its border inside the window, so a
+/// page is two pixels narrower than the window says.
+#[test]
+fn wallpapers_fill_the_room_beside_the_picture() {
+    if desktop_test_child(
+        "wallpapers_fill_the_room_beside_the_picture",
+        DesktopEnv {
+            app_config: true,
+            fixture: true,
+            ..Default::default()
+        },
+    ) {
+        return;
+    }
+    let mut app = looks_page();
+    send_settings(&mut app, Message::Page(Page::DesktopWallpaper));
+    drive_wallpaper(&mut app);
+    for width in [820., 900., 964., 1020., 1100., 1280.] {
+        send_settings(&mut app, Message::Resized(Size::new(width, 774.)));
+        let mut native = crate::native_test::Native::new(Size::new(width - 2., 724.));
+        let side = native.bounds(app.settings_view(), "wallpaper-side");
+        let names = native.placed_text(app.settings_view());
+        // One of them has the app's name, which the sidebar shows too.
+        let tiles: Vec<cosmic::iced::Rectangle> = names
+            .into_iter()
+            .filter(|(text, at)| {
+                (app.sidebar_width()..side.x).contains(&at.x)
+                    && crate::desktop::wallpaper::BUNDLED
+                        .iter()
+                        .any(|(_, title)| title == text)
+            })
+            .map(|(_, at)| at)
+            .collect();
+        let top = tiles.iter().map(|at| at.y).fold(f32::MAX, f32::min);
+        let mut row: Vec<f32> = tiles
+            .iter()
+            .filter(|at| (at.y - top).abs() < 1.)
+            .map(|at| at.x)
+            .collect();
+        row.sort_by(f32::total_cmp);
+        let pitch = row[1] - row[0];
+        let left = side.x - row[row.len() - 1] - pitch;
+        assert!(
+            left < pitch,
+            "{width}: {} in a row, {left} px left for tiles of {pitch}",
+            row.len()
+        );
+    }
+}
+
 /// A choice reaches the desktop as it is made, and Undo beside the title
 /// takes it back.
 #[test]

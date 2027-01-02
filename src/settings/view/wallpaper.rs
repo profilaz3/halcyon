@@ -1235,7 +1235,7 @@ impl Settings {
         section(rows)
     }
 
-    pub(super) fn wallpaper_actions(&self) -> Element<'_, Message> {
+    pub(super) fn wallpaper_actions(&self) -> Option<Element<'_, Message>> {
         let editor = &self.wallpaper;
         let failed = matches!(editor.notice(), Some(Notice::Error(_)));
         let waiting = matches!(editor.notice(), Some(Notice::Busy(_)));
@@ -1252,7 +1252,7 @@ impl Settings {
             _ if self.native_busy => label("Saving…", 12., MUTED).into(),
             _ => label("Not applied yet", 12., MUTED).into(),
         };
-        self.preview_bar(
+        Some(self.preview_bar(
             status,
             editor.can_undo_step(),
             Vec::new(),
@@ -1267,6 +1267,6 @@ impl Settings {
             .id(cosmic::widget::Id::new("wallpaper-apply"))
             .on_press_maybe((editor.can_apply() && !self.native_busy).then_some(edit(Edit::Apply)))
             .into(),
-        )
+        ))
     }
 }

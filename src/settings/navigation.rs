@@ -3441,6 +3441,9 @@ impl Settings {
             self.app_settings_page = AppSettingsPage::Home;
             self.support.report = None;
         }
+        if root == Page::Overview {
+            self.picked_widget = None;
+        }
         if root == Page::DesktopProfiles {
             let _ = self.leave_review_to_browse();
             self.profiles.saved_collection = false;

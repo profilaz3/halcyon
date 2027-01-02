@@ -341,17 +341,18 @@ impl Settings {
                         layers.push(fit_chip(fit, size));
                     }
                 }
-            } else if let Some((position, card)) = self.clock_stage_overview() {
-                // Daily overview carries the time: its clock and date, where
-                // the overview sits. It is moved on the Daily overview page.
+            } else if let Some(card) = self.clock_stage_overview() {
+                // Daily overview carries the time: its clock and date, as
+                // large as fits. It is moved on the Daily overview page.
                 let (clock, tall) = crate::app::settings_overview_clock_at(
                     &self.config,
                     card[0],
                     chrono::Local::now().naive_local(),
                 );
                 let source = [card[0], tall.min(card[1]).max(1.)];
+                let scale = (width * 0.84 / source[0]).min(height * 0.6 / source[1]);
                 let shown = source.map(|v| v * scale);
-                let at = stage::to_stage(screen.on_output(position), scale);
+                let at = [(width - shown[0]) / 2., (height - shown[1]) / 2.];
                 let glass = profiles::clock_layer(
                     picture.map(|(image, _)| image),
                     &self.config, size, scale, at, shown,
