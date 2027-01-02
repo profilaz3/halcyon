@@ -126,7 +126,7 @@ const OFF_DESKTOP: [f32; 2] = [-10000., 0.];
 
 /// The card surfaces as built (`Widget::BASE` order). `None`: that card's
 /// surface is closed, because it would draw nothing.
-#[derive(PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct SurfaceGeometry {
     custom: bool,
     sizes: [Option<[u32; 2]>; 6],
@@ -134,8 +134,7 @@ pub(super) struct SurfaceGeometry {
 
 impl SurfaceGeometry {
     /// Whether going from `self` to `next` changes a surface that stays
-    /// open, or the layout mode. Opening or closing a card alone does not
-    /// rebuild the others.
+    /// open, or the layout mode. Opening or closing a card alone does not.
     fn needs_rebuild(&self, next: &Self) -> bool {
         self.custom != next.custom
             || self
@@ -143,6 +142,13 @@ impl SurfaceGeometry {
                 .iter()
                 .zip(&next.sizes)
                 .any(|(a, b)| matches!((a, b), (Some(a), Some(b)) if a != b))
+    }
+    /// Whether the card at `index` opens, closes or needs another window on
+    /// the way from `self` to `next`. The fixed columns anchor a window in
+    /// another way, so each card gets a new one when the mode changes.
+    fn replaces(&self, next: &Self, index: usize) -> bool {
+        self.sizes[index] != next.sizes[index]
+            || (self.custom != next.custom && next.sizes[index].is_some())
     }
 }
 
@@ -811,6 +817,7 @@ impl Cards {
         }
     }
     /// The card surfaces that are open, as last built.
+    #[cfg(test)]
     pub(super) fn card_surface_open(&self, widget: Widget) -> bool {
         let index = Widget::BASE.iter().position(|w| *w == widget);
         self.surface_geometry
@@ -818,8 +825,8 @@ impl Cards {
             .zip(index)
             .is_some_and(|(geometry, index)| geometry.sizes[index].is_some())
     }
-    /// Whether the card surfaces must all be built again: none are built
-    /// yet, or one that stays open changed size, or the layout mode changed.
+    /// Whether a card needs another window: none are built yet, or one that
+    /// stays open changed size, or the layout mode changed.
     pub(super) fn cards_need_rebuild(&self) -> bool {
         self.surface_geometry
             .as_ref()
@@ -848,21 +855,7 @@ impl Cards {
         if self.cards_need_rebuild() {
             return self.rebuild_cards();
         }
-        let mut tasks = Vec::new();
-        for (index, widget) in Widget::BASE.into_iter().enumerate() {
-            if needed[index] == open[index] {
-                continue;
-            }
-            let id = self.widget_id(widget);
-            tasks.push(if needed[index] {
-                destroy_layer_surface(id).chain(get_layer_surface(self.card_surface(widget)))
-            } else {
-                destroy_layer_surface(id)
-            });
-        }
-        self.surface_geometry = Some(self.surface_geometry());
-        self.surface_inputs = Some(Widget::BASE.map(|widget| self.card_input_rects(widget)));
-        Task::batch(tasks)
+        self.reopen_cards()
     }
     /// The geometry Settings previews: each output's area widgets use, and
     /// every widget's size and place in it.
@@ -988,8 +981,9 @@ impl Cards {
         self.fit_crowded_displays();
         let publish = Task::batch([self.sync_stack_hosts(), self.publish_widget_layout()]);
         // The pinned layer-shell Size action corrupts the renderer's height.
-        // Keep stable surfaces for ordinary edits; recreate only on real size
-        // or layout-mode changes, using the correct initial protocol geometry.
+        // Keep stable surfaces for ordinary edits; a card gets another one
+        // only when its size or the layout mode changes, created with the
+        // correct initial protocol geometry.
         if self.cards_need_rebuild() {
             if self.updating {
                 // Once, at the end of this update, for its final geometry
@@ -999,13 +993,19 @@ impl Cards {
             }
             return publish.chain(self.rebuild_cards());
         }
-        let tools = Task::batch(self.sync_tool_surfaces());
-        let mut tasks = vec![tools];
         // Inside an update, cards open and close once at its end (see
         // `update`).
-        if !self.updating {
-            tasks.push(self.sync_open_cards());
-        }
+        let cards = if self.updating {
+            Task::none()
+        } else {
+            self.sync_open_cards()
+        };
+        Task::batch([publish, cards.chain(self.place_surfaces())])
+    }
+    /// Puts every open window where its widget is now, and lets it take
+    /// clicks there.
+    fn place_surfaces(&mut self) -> Task<Message> {
+        let mut tasks = self.sync_tool_surfaces();
         // Cards that grew or moved inside their surface take clicks where
         // they are now.
         let inputs = Widget::BASE.map(|widget| self.card_input_rects(widget));
@@ -1085,7 +1085,6 @@ impl Cards {
         } else {
             Task::none()
         };
-        tasks.push(publish);
         tasks.push(self.blur_surfaces());
         Task::batch(tasks).chain(hide)
     }
@@ -2181,23 +2180,27 @@ impl Cards {
             self.layout_editor.restore(drag.before);
         }
     }
-    /// Every card surface again, then every tool surface: new card surfaces
-    /// stack above older ones, and the tools belong on top, clickable.
+    /// Opens the cards that need another window again and moves the rest. A
+    /// window is the slowest thing to open, and commands wait for it.
     pub(super) fn rebuild_cards(&mut self) -> Task<Message> {
-        let rebuild = self.recreate_widget_surfaces();
-        self.forget_tool_surfaces();
-        let tools = Task::batch(self.sync_tool_surfaces());
-        rebuild.chain(tools)
-    }
-    fn recreate_widget_surfaces(&mut self) -> Task<Message> {
         if !self.output_known || self.selected_output.is_none() {
             return Task::none();
         }
-        self.surface_geometry = Some(self.surface_geometry());
-        self.surface_inputs = Some(Widget::BASE.map(|widget| self.card_input_rects(widget)));
-        // Clock last, so it stacks above the other cards.
-        let mut create = Vec::new();
-        let mut clock = Task::none();
+        // No card is known once its display changed: the tools open there
+        // again too.
+        if self.surface_geometry.is_none() {
+            self.forget_tool_surfaces();
+        }
+        let cards = self.reopen_cards();
+        cards.chain(self.place_surfaces())
+    }
+    /// Closes the card surfaces that changed and opens the ones of them that
+    /// draw something, leaving the others alone.
+    fn reopen_cards(&mut self) -> Task<Message> {
+        let next = self.surface_geometry();
+        let known = self.surface_geometry.replace(next);
+        let (mut close, mut open, mut clock) = (Vec::new(), Vec::new(), Task::none());
+        // Clock last, so it stacks above a column that opens with it.
         for widget in [
             Widget::Calendar,
             Widget::Weather,
@@ -2206,22 +2209,26 @@ impl Cards {
             Widget::Glance,
             Widget::Clock,
         ] {
-            if !self.card_surface_open(widget) {
+            let index = Widget::BASE.iter().position(|w| *w == widget).unwrap();
+            if known.is_some_and(|known| !known.replaces(&next, index)) {
+                continue;
+            }
+            let rects = self.card_input_rects(widget);
+            if let Some(inputs) = &mut self.surface_inputs {
+                inputs[index] = rects;
+            }
+            close.push(destroy_layer_surface(self.widget_id(widget)));
+            if next.sizes[index].is_none() {
                 continue;
             }
             let surface = get_layer_surface(self.card_surface(widget));
             if widget == Widget::Clock {
                 clock = surface;
             } else {
-                create.push(surface);
+                open.push(surface);
             }
         }
-        let destroy =
-            Task::batch([0, 1, 4, 6, 7, 8].map(|index| destroy_layer_surface(self.ids[index])));
-        destroy
-            .chain(Task::batch(create))
-            .chain(clock)
-            .chain(self.blur_surfaces())
+        Task::batch(close).chain(Task::batch(open)).chain(clock)
     }
     /// A card's surface as it should be created now.
     fn card_surface(&self, widget: Widget) -> SctkLayerSurfaceSettings {
