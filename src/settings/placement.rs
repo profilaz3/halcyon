@@ -119,7 +119,7 @@ impl Geometry {
         let heights = if groups.is_empty() {
             BTreeMap::new()
         } else {
-            stacks::project(snapshot.to_mut(), groups, |w| enabled.contains(&w))
+            crate::config::stacks::project(snapshot.to_mut(), groups, |w| enabled.contains(&w))
         };
         crate::layout::fit::preview(
             &snapshot,
@@ -528,6 +528,7 @@ impl PlacementEditor {
                         widget,
                         at: self.position(widget.key())?,
                         size: self.size(widget.key())?,
+                        placed: crate::layout::fit::Placed::ByPerson,
                     })
                 })
                 .collect();
@@ -536,7 +537,7 @@ impl PlacementEditor {
         let heights = if self.stacks.is_empty() {
             BTreeMap::new()
         } else {
-            stacks::project(snapshot.to_mut(), &self.stacks, |w| {
+            crate::config::stacks::project(snapshot.to_mut(), &self.stacks, |w| {
                 self.enabled.contains(&w)
             })
         };
@@ -2553,6 +2554,7 @@ mod tests {
                 key: "weather".into(),
                 size: [360., 180.],
                 position: [100., 100.],
+                placed: Default::default(),
             }],
             output: None,
         };
@@ -2596,6 +2598,7 @@ mod tests {
                 natural_size: Some(size),
                 size,
                 position: crate::layout::decode(anchor, size, screen),
+                placed: Default::default(),
             });
         }
         config.enabled_widgets = geometry.visible.iter().cloned().collect();
@@ -2673,6 +2676,7 @@ mod tests {
             size: [360., 252.],
             natural_height: Some(700.),
             position: [100., 780.],
+            placed: Default::default(),
         };
         geometry.defaults = geometry.snapshot.clone();
         let mut editor = PlacementEditor::from_geometry(&config, geometry);
@@ -2703,6 +2707,7 @@ mod tests {
             key: "glance".into(),
             size: [360., 700.],
             position: [100., 100.],
+            placed: Default::default(),
         };
         geometry.defaults = geometry.snapshot.clone();
         let mut editor = PlacementEditor::from_geometry(&config, geometry);

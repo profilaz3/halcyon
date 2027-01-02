@@ -57,29 +57,7 @@ pub(super) fn expandable(picture: Element<'_, Message>) -> Element<'_, Message> 
 /// and its glass on the same output. A signature arrangement may already
 /// have translated its positions and consumed the output frame.
 pub(super) fn on_display(layout: &mut crate::layout_state::Snapshot, config: &Config) {
-    let heights = crate::settings::placement::stacks::project(layout, &config.widget_stacks, |w| {
-        config.widget_visible(w)
-    });
-    if let Some(output) = layout.display.as_ref().and_then(|d| d.output.as_ref()) {
-        layout.widgets.retain(|widget| {
-            layout.widget_displays.get(&widget.key).map_or_else(
-                || {
-                    layout.widget_displays.is_empty()
-                        || !config
-                            .widget_monitors
-                            .get(&widget.key)
-                            .is_some_and(|p| p.hide_disconnected)
-                },
-                |assigned| assigned == output,
-            )
-        });
-    }
-    let scene = crate::layout::fit::scene(
-        layout,
-        |w| config.widget_visible(w),
-        &heights,
-        crate::layout::fit::Rule::of(config, layout.screen),
-    );
+    let scene = crate::layout::fit::on_display(layout, config);
     layout.widgets.retain_mut(|g| {
         if let Some(card) = scene.iter().find(|card| card.widget.key() == g.key) {
             g.position = card.at;
@@ -467,6 +445,7 @@ mod tests {
             natural_size: None,
             natural_height: None,
             presence: None,
+            placed: Default::default(),
         };
         let mut layout = Snapshot {
             estimated: false,
@@ -477,8 +456,7 @@ mod tests {
             widgets: vec![widget("focus"), widget("storage")],
             output: None,
         };
-        let expected = crate::layout::free_spot(
-            [490., 88.],
+        let expected = crate::layout::first_gap(
             [300., 200.],
             &[[490., 88., 300., 200.]],
             layout.screen,
@@ -498,7 +476,7 @@ mod tests {
             key: key.into(),
             position: [400., 240.],
             size: [300., 120.],
-            natural_size: None, natural_height: None, presence: None,
+            natural_size: None, natural_height: None, presence: None, placed: Default::default(),
         };
         let mut layout = Snapshot {
             estimated: false,
@@ -527,6 +505,7 @@ mod tests {
             natural_size: None,
             natural_height: None,
             presence: None,
+            placed: Default::default(),
         };
         let mut layout = Snapshot {
             estimated: false,

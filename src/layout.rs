@@ -315,6 +315,71 @@ fn crowds(a: [f32; 4], b: [f32; 4], gap: f32) -> bool {
         && b[1] < a[1] + a[3] + gap
 }
 
+/// A saved place comes back a fraction of a pixel off. Less than this is the
+/// same place, so two cards one gap apart stay one gap apart.
+const SAME_PLACE: f32 = 0.5;
+
+/// Whether a widget of `size` at `at` keeps its distance from every
+/// rectangle in `placed`.
+fn is_clear(at: Point, size: Size, placed: &[[f32; 4]]) -> bool {
+    placed.iter().all(|rect| {
+        !crowds(
+            [at[0], at[1], size[0], size[1]],
+            *rect,
+            WIDGET_GAP - SAME_PLACE,
+        )
+    })
+}
+
+/// The first gap, from the top left, where a widget of `size` lines up with
+/// a card in `placed`: one gap from it, with an edge in line. Beside or below
+/// a card comes before above it. When no such place is free, any place that
+/// fits; `None` only when the screen has no room for it at all.
+pub fn first_gap(size: Size, placed: &[[f32; 4]], screen: Size) -> Option<Point> {
+    let [width, height] = size;
+    placed
+        .iter()
+        .flat_map(|&[x, y, w, h]| {
+            let (before, after) = (x - width - WIDGET_GAP, x + w + WIDGET_GAP);
+            let (above, below) = (y - height - WIDGET_GAP, y + h + WIDGET_GAP);
+            let (right, bottom) = (x + w - width, y + h - height);
+            [
+                (0, [after, y]),
+                (0, [before, y]),
+                (0, [x, below]),
+                (0, [right, below]),
+                (1, [after, bottom]),
+                (1, [before, bottom]),
+                (1, [x, above]),
+                (1, [right, above]),
+            ]
+        })
+        .filter_map(|(turn, at)| {
+            let inside = clamp(at, size, screen);
+            let fits = (0..2).all(|axis| (inside[axis] - at[axis]).abs() < SAME_PLACE);
+            (fits && is_clear(inside, size, placed)).then_some((turn, inside))
+        })
+        .min_by_key(|(turn, [x, y])| (*turn, y.round() as i32, x.round() as i32))
+        .map(|(_, at)| at)
+        .or_else(|| free_spot([0., 0.], size, placed, screen))
+}
+
+/// Where a widget goes when it is switched on, next to the cards in `placed`.
+/// One with a saved place returns to it, or as near to it as is free.
+pub fn new_spot(
+    at: Point,
+    saved: bool,
+    size: Size,
+    placed: &[[f32; 4]],
+    screen: Size,
+) -> Option<Point> {
+    if saved || placed.is_empty() {
+        free_spot(at, size, placed, screen)
+    } else {
+        first_gap(size, placed, screen)
+    }
+}
+
 /// The spot nearest `point` where a widget of `size` stays on screen and
 /// clear of every rectangle in `placed`. Widgets never stack: one on top of
 /// another would take the clicks meant for the one below. Keeps `point`
@@ -352,12 +417,7 @@ fn free_spot_clamped(
     constrain: impl Fn(Point) -> Point,
 ) -> Option<Point> {
     let point = constrain(point);
-    let clear = |at: Point| {
-        placed
-            .iter()
-            .all(|rect| !crowds([at[0], at[1], size[0], size[1]], *rect, WIDGET_GAP))
-    };
-    if clear(point) {
+    if is_clear(point, size, placed) {
         return Some(point);
     }
     let distance = |at: Point| (at[0] - point[0]).powi(2) + (at[1] - point[1]).powi(2);
@@ -376,7 +436,7 @@ fn free_spot_clamped(
     axis(1)
         .flat_map(|y| axis(0).map(move |x| [x, y]))
         .map(constrain)
-        .filter(|at| clear(*at))
+        .filter(|at| is_clear(*at, size, placed))
         .min_by(|a, b| distance(*a).total_cmp(&distance(*b)))
 }
 
@@ -745,6 +805,44 @@ mod tests {
             drag([500., 400.], [50., 30.], [360., 300.], [1920., 1080.]),
             [450., 370.]
         );
+    }
+    #[test]
+    fn first_gap_lines_up_beside_or_below_before_above() {
+        let screen = [1000., 800.];
+        let gap = WIDGET_GAP;
+        let first = [24., 330., 300., 200.];
+        // Beside it, level with its top, although there is room above.
+        let beside = [324. + gap, 330.];
+        assert_eq!(first_gap([300., 200.], &[first], screen), Some(beside));
+        let second = [beside[0], beside[1], 300., 200.];
+        // Too wide for what is left of the row: below, edges in line.
+        assert_eq!(
+            first_gap([400., 200.], &[first, second], screen),
+            Some([24., 530. + gap])
+        );
+        // Too tall for below as well: above.
+        assert_eq!(
+            first_gap([400., 260.], &[first, second], screen),
+            Some([24., 70. - gap])
+        );
+    }
+    #[test]
+    fn first_gap_takes_any_place_that_fits_and_only_then_gives_up() {
+        let screen = [1000., 800.];
+        // Too tall to start or end where this card does.
+        let low = [24., 300., 300., 100.];
+        assert_eq!(
+            first_gap([300., 650.], &[low], screen),
+            Some([324. + WIDGET_GAP, 48.])
+        );
+        assert_eq!(first_gap([700., 650.], &[low], screen), None);
+    }
+    #[test]
+    fn a_place_read_back_a_fraction_off_still_keeps_its_neighbour() {
+        let screen = [1000., 800.];
+        let placed = [24., 48., 300., 200.];
+        let at = [324. + WIDGET_GAP - 0.2, 48.];
+        assert_eq!(free_spot(at, [300., 200.], &[placed], screen), Some(at));
     }
     #[test]
     fn tiny_displays_and_invalid_coordinates_never_produce_negative_or_nan_positions() {
