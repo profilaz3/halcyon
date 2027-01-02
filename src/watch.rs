@@ -325,6 +325,33 @@ mod tests {
         assert!(!root.exists());
     }
 
+    /// The widgets empty the command file when they take what is in it. The
+    /// next command may say the same words before this watch looks again.
+    #[tokio::test]
+    async fn the_same_command_again_is_news_again() {
+        let directory =
+            std::env::temp_dir().join(format!("halcyon-watch-again-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let path = directory.join("command.json");
+        let events = changes(vec![path.clone()]);
+        pin_mut!(events);
+        let deadline = Duration::from_secs(2);
+        assert_eq!(
+            tokio::time::timeout(deadline, events.next()).await.unwrap(),
+            Some(())
+        );
+        for _ in 0..3 {
+            // Taken and asked for again within one look.
+            std::fs::write(&path, "").unwrap();
+            std::fs::write(&path, "toggle").unwrap();
+            assert_eq!(
+                tokio::time::timeout(deadline, events.next()).await.unwrap(),
+                Some(())
+            );
+        }
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
     #[tokio::test]
     async fn atomic_replacement_wakes_ui_but_reads_and_identical_writes_do_not() {
         let directory =

@@ -368,6 +368,74 @@ mod tests {
         assert!(!cards.config.widget_visible(Widget::Calendar));
     }
 
+    /// Widgets that read and save the fixture's own settings file.
+    fn saved_cards() -> Cards {
+        let config = Config::save_changes(serde_json::json!({
+            "enabled_widgets": ["clock", "weather", "calendar"],
+            "glance": {"enabled": false, "initialized": true}
+        }))
+        .unwrap();
+        Cards::init(Core::default(), config).0
+    }
+
+    #[test]
+    fn quick_commands_all_reach_the_desktop_in_order() {
+        if isolated("app::config_writes::tests::quick_commands_all_reach_the_desktop_in_order") {
+            return;
+        }
+        use crate::instance::{Lock, Toggle, acquire, send};
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let _in = runtime.enter();
+        let mut cards = saved_cards();
+        let lock = acquire();
+        assert!(matches!(lock, Lock::Held(_)));
+        let on = |config: &Config| {
+            [Widget::Clock, Widget::Weather, Widget::Calendar].map(|w| config.widget_visible(w))
+        };
+        // Four shortcuts before the desktop has looked once. The clock's two
+        // are two changes, so it ends where it was.
+        for widget in [
+            Widget::Clock,
+            Widget::Weather,
+            Widget::Clock,
+            Widget::Calendar,
+        ] {
+            send(&Toggle::Widget(widget)).unwrap();
+        }
+        let task = cards.update(Message::FilesChanged);
+        settle(&mut cards, task);
+        assert_eq!(on(&Config::load()), [true, false, false]);
+        assert_eq!(on(&cards.config), [true, false, false]);
+        // Nothing is left over to run a second time.
+        let task = cards.update(Message::FilesChanged);
+        settle(&mut cards, task);
+        assert_eq!(on(&Config::load()), [true, false, false]);
+    }
+
+    #[test]
+    fn a_toggle_before_the_last_one_is_saved_still_counts() {
+        if isolated("app::config_writes::tests::a_toggle_before_the_last_one_is_saved_still_counts")
+        {
+            return;
+        }
+        let mut cards = saved_cards();
+        for (toggles, left_on) in [(2, true), (3, false)] {
+            let held = Held::new();
+            let tasks: Vec<_> = (0..toggles)
+                .map(|_| cards.update(Message::ToggleWidget(Widget::Calendar)))
+                .collect();
+            drop(held);
+            for task in tasks {
+                finish(&mut cards, task);
+            }
+            assert_eq!(Config::load().widget_visible(Widget::Calendar), left_on);
+            assert_eq!(cards.config.widget_visible(Widget::Calendar), left_on);
+        }
+    }
+
     #[test]
     fn d1_a_failed_reorder_puts_the_saved_order_back() {
         if isolated("app::config_writes::tests::d1_a_failed_reorder_puts_the_saved_order_back") {

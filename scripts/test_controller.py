@@ -31,6 +31,12 @@ class running_widgets:
     def __exit__(self, *_):
         self.file.close()
 
+def take_commands(path):
+    """What waits for the widgets, oldest first; taking it empties the file, as the widgets do."""
+    waiting = [json.loads(line) for line in path.read_text().splitlines()]
+    path.write_text('')
+    return waiting
+
 class ControllerTests(unittest.TestCase):
     def test_geocoding_reads_and_results_are_bounded(self):
         with self.assertRaisesRegex(RuntimeError, 'too large'):
@@ -156,10 +162,10 @@ class ControllerTests(unittest.TestCase):
             for widget in tools:
                 with self.subTest(widget=widget), patch.object(controller.sys, 'argv', ['desktop-cards', 'toggle', widget]):
                     controller.main()
-                    self.assertEqual(json.loads(command.read_text()), {'action': 'toggle', 'widget': widget})
+                    self.assertEqual(take_commands(command), [{'action': 'toggle', 'widget': widget}])
             with patch.object(controller.sys, 'argv', ['desktop-cards', 'focus', 'toggle']):
                 controller.main()
-            self.assertEqual(json.loads(command.read_text()), {'action': 'focus', 'do': 'toggle'})
+            self.assertEqual(take_commands(command), [{'action': 'focus', 'do': 'toggle'}])
             with patch.object(controller.sys, 'argv', ['desktop-cards', 'focus', 'explode']):
                 with self.assertRaises(SystemExit), redirect_stdout(io.StringIO()), \
                         patch.object(controller.sys, 'stderr', io.StringIO()):
@@ -171,7 +177,7 @@ class ControllerTests(unittest.TestCase):
                                (['timer', 'focus'], {'action': 'timer', 'do': 'focus'})]:
                 with patch.object(controller.sys, 'argv', ['desktop-cards', *args]):
                     controller.main()
-                self.assertEqual(json.loads(command.read_text()), sent)
+                self.assertEqual(take_commands(command), [sent])
             for bad in ('0', '-3', '1441', 'soon'):
                 with patch.object(controller.sys, 'argv', ['desktop-cards', 'timer', bad]):
                     with self.assertRaises(SystemExit), redirect_stdout(io.StringIO()), \
@@ -386,7 +392,19 @@ class ControllerTests(unittest.TestCase):
             with running_widgets(self.directory.name), \
                     patch.object(controller.sys, 'argv', ['halcyon-ctl', 'drawer']):
                 controller.main()
-            self.assertEqual(json.loads(command.read_text()), {'action': 'drawer'})
+            self.assertEqual(take_commands(command), [{'action': 'drawer'}])
+
+    def test_quick_commands_wait_in_the_order_asked(self):
+        command = Path(self.directory.name) / 'halcyon/command.json'
+        with patch.dict(controller.os.environ, {'XDG_RUNTIME_DIR': self.directory.name}), \
+                running_widgets(self.directory.name):
+            for args in (['toggle', 'clock'], ['toggle', 'notes'], ['toggle', 'clock'], ['drawer']):
+                with patch.object(controller.sys, 'argv', ['halcyon-ctl', *args]):
+                    controller.main()
+            self.assertEqual(take_commands(command), [
+                {'action': 'toggle', 'widget': 'clock'}, {'action': 'toggle', 'widget': 'notes'},
+                {'action': 'toggle', 'widget': 'clock'}, {'action': 'drawer'}])
+            self.assertEqual(command.stat().st_mode & 0o777, 0o600)
 
     def test_toggle_takes_every_halcyon_toggle_target(self):
         command = Path(self.directory.name) / 'halcyon/command.json'
@@ -400,7 +418,7 @@ class ControllerTests(unittest.TestCase):
                 with self.subTest(target=target), patch.object(controller.sys, 'argv',
                                                                ['halcyon-ctl', 'toggle', target]):
                     controller.main()
-                    self.assertEqual(json.loads(command.read_text()), sent)
+                    self.assertEqual(take_commands(command), [sent])
 
     def test_looks_are_listed_and_switched_through_the_halcyon_program(self):
         self.run.return_value = subprocess.CompletedProcess([], 0, 'Night\nMorning\n', '')
