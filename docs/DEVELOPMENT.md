@@ -57,7 +57,7 @@ Open **Looks → Appearance → Edit theme** (`halcyon --settings themes`). Styl
 
 **Looks → Appearance → Materials** controls the shared base and per-surface overrides. **Widget glass** controls refraction on widget surfaces. **Prism** is an optional static lens using a cached wallpaper. The dock, panel and Islands use native color, opacity and supported material highlights. **Match bars to widgets** pairs the bars’ light or dark tone and opacity with the widget finish. COSMIC supplies the colors. Your applets stay in place.
 
-The sample in **Widget glass** stays available while the desktop effect is paused. On battery, the shared editor shows **Pause on battery** next to the sample. On external power, open **Customize finish…** to change the same switch. This setting covers both glass and weather effects. Locking the desktop, sleeping, or losing the session service suspends rendering regardless of that choice.
+Widget glass draws one frame and rests, so only sleep stops it. **Pause on battery** under **Weather effects** covers the moving effects. Locking the desktop, sleeping, or losing the session service stops those regardless of that choice. While no lens is drawn, a card keeps the full fill of its look ([ADR 0066](adr/0066-glass-stays-readable.md)).
 
 When Clock, Weather or Calendar shares Daily overview, **Glass finish** names Daily overview in its description and edits the shared card. Ungrouping restores your separate widget choices. **Easier to read** temporarily adds a background to transparent Daily overview cards. Search for **Text on busy wallpapers** to go straight to this switch.
 

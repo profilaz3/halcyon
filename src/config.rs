@@ -44,6 +44,10 @@ pub struct Config {
     /// A compact, in-memory observation of the active wallpaper.
     #[serde(skip)]
     pub wallpaper_lighting: Option<crate::desktop_theme::Lighting>,
+    /// The desktop chose glass but draws no lens behind its cards now: the
+    /// wallpaper is still loading, or the computer has no graphics card.
+    #[serde(skip)]
+    pub lens_missing: bool,
     /// Snapshot shared by the desktop renderers, never stored in a look.
     #[serde(skip)]
     pub local_evening: bool,
@@ -162,6 +166,7 @@ impl Default for Config {
             repaired: Vec::new(),
             theme_cache: Default::default(),
             wallpaper_lighting: None,
+            lens_missing: false,
             local_evening: false,
             location: None,
             widgets_visible: true,
@@ -421,8 +426,11 @@ impl Config {
         }
         Ok(())
     }
+    /// Glass keeps a thin fill of its own, because the lens behind the card
+    /// carries its text. Without the lens the card keeps its full fill.
     fn glass_palette(&self, mut palette: Palette) -> Palette {
-        if let Some(glass) = crate::widget_style::selected_glass(self)
+        if !self.lens_missing
+            && let Some(glass) = crate::widget_style::selected_glass(self)
             && palette.background.a > 0.
             && !self.appearance.contrast_assist
         {

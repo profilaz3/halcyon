@@ -356,13 +356,7 @@ impl Settings {
         if entry.effect_setting() == Some(crate::rain::BATTERY_LABEL)
             && page == Page::WeatherEffects
         {
-            let prefs = self.wallpaper.effect().unwrap_or(&self.config.rain);
-            let hit = if prefs.enabled && prefs.effect == crate::rain::Effect::Lens {
-                super::navigation::GLASS_POWER
-            } else {
-                super::navigation::EFFECT_POWER
-            };
-            return self.handle(AppMessage::SearchResult(hit));
+            return self.handle(AppMessage::SearchResult(super::navigation::EFFECT_POWER));
         }
         if entry.is_widget_glass() && page == Page::WeatherEffects {
             let edit = if crate::desktop::Owner::parse(&entry.owner) == Some(crate::desktop::Owner::Preferences) {

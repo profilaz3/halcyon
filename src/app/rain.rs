@@ -23,6 +23,9 @@ pub(super) struct State {
     shown: Option<(Preferences, Option<weather::Level>)>,
     retiring: Option<u64>,
     local_lenses_only: bool,
+    /// This computer draws windows by software, which cannot run a shader.
+    /// Every effect would be an empty window, so none is made.
+    pub(super) software: bool,
     /// The clock behind the glass and the output it stands on.
     behind: Option<(crate::displays::WlOutput, Arc<gpu::Behind>)>,
     /// What hides the desktop: covering windows, an idle session, an
@@ -296,6 +299,12 @@ impl State {
     pub fn showing(&self) -> bool {
         self.shown.is_some() && self.retiring.is_none()
     }
+    /// Whether every display has its scene.
+    pub fn ready_everywhere(&self) -> bool {
+        self.showing()
+            && !self.surfaces.is_empty()
+            && self.surfaces.iter().all(|s| s.image.is_some())
+    }
     /// Whether the rain surface on `output` has its scene.
     pub fn drawn_on(&self, output: &crate::displays::WlOutput) -> bool {
         self.surfaces
@@ -554,7 +563,7 @@ impl Cards {
                 && let Some(scene) = &surface.image
                 && let Some((preferences, level)) = &self.rain.shown
             {
-                crate::rain::visibility::visible(
+                crate::rain::visibility::visible_or(
                     cosmic::iced::widget::Shader::new(gpu::Program {
                         scene: scene.clone(),
                         preferences: preferences.clone(),
@@ -569,6 +578,7 @@ impl Cards {
                     .width(Length::Fill)
                     .height(Length::Fill)
                     .into(),
+                    Message::RainNeedsGraphics,
                 )
             } else {
                 empty_surface()
@@ -799,14 +809,15 @@ impl Cards {
         }
         self.rain.local_lenses_only = (!p.enabled
             || !p.has_visible_effect()
-            || (!self.config.material_motion && p.effect != crate::rain::Effect::Lens))
+            || p.paused(self.config.material_motion, self.rain.lifecycle))
             && p.finishes.local.keys().any(|w| self.tool_shown(*w));
         if self.rain.local_lenses_only {
             p.enabled = true;
             p.effect = crate::rain::Effect::Lens;
         }
-        let paused =
-            self.layout_editor.active || p.paused(self.config.material_motion, self.rain.lifecycle);
+        let paused = self.layout_editor.active
+            || self.rain.software
+            || p.paused(self.config.material_motion, self.rain.lifecycle);
         if paused || !p.enabled || !p.has_visible_effect() {
             let drawn =
                 self.rain.shown.is_some() && self.rain.surfaces.iter().any(|s| s.image.is_some());
@@ -1108,6 +1119,133 @@ mod tests {
             .rain
             .watch_sync(cards.display_generation, Instant::now());
         assert!(cards.rain.watch().is_none());
+    }
+
+    /// A desktop whose cards are clear glass, on one display.
+    fn clear_glass() -> (Cards, crate::displays::test_support::Wire) {
+        use crate::displays::{
+            OutputEvent,
+            test_support::{Wire, info},
+        };
+        let mut config = Config::default();
+        config.appearance.family = Some(crate::desktop_theme::Family::DarkGlass);
+        config.appearance.opacity = 80;
+        config.rain.enabled = true;
+        config.rain.effect = crate::rain::Effect::Lens;
+        config.rain.glass = Some(crate::rain::Glass {
+            opacity: 10,
+            ..Default::default()
+        });
+        config.messages.enabled = true;
+        let (mut cards, _) = Cards::init(Core::default(), config);
+        let wire = Wire::new();
+        cards.displays.update(
+            OutputEvent::Created(Some(info(Some("DP-1"), (1920, 1080)))),
+            wire.output(1),
+        );
+        let _ = cards.reconcile_output();
+        cards.output_known = true;
+        let _ = cards.update(Message::RainLifecycle(lifecycle::State {
+            ready: true,
+            ..Default::default()
+        }));
+        (cards, wire)
+    }
+    /// How much of a card is its own fill, in percent.
+    fn fill(cards: &Cards) -> u8 {
+        (cards.config.palette().background.a * 100.).round() as u8
+    }
+
+    /// Glass keeps only a thin fill of its own. Without the lens behind it,
+    /// text would lie on the bare wallpaper.
+    #[test]
+    fn a_card_keeps_its_own_fill_while_no_lens_is_drawn() {
+        use crate::displays::test_support::isolated;
+        if isolated("app::rain::tests::a_card_keeps_its_own_fill_while_no_lens_is_drawn") {
+            return;
+        }
+        let (mut cards, _wire) = clear_glass();
+        assert_eq!(fill(&cards), 80, "the wallpaper is still loading");
+        cards.rain.ready_for_test();
+        let awake = lifecycle::State {
+            ready: true,
+            ..Default::default()
+        };
+        let _ = cards.update(Message::RainLifecycle(awake));
+        assert_eq!(fill(&cards), 10, "the lens is behind the card");
+        let _ = cards.update(Message::RainLifecycle(lifecycle::State {
+            on_battery: true,
+            ..awake
+        }));
+        assert_eq!(fill(&cards), 10, "a resting lens stays on battery");
+        let _ = cards.update(Message::RainLifecycle(lifecycle::State {
+            sleeping: true,
+            ..awake
+        }));
+        assert_eq!(fill(&cards), 80, "the lens is gone");
+    }
+
+    /// Rain pauses on battery. A card with its own glass keeps the lens.
+    #[test]
+    fn a_private_finish_keeps_its_lens_while_rain_is_paused() {
+        use crate::displays::test_support::isolated;
+        if isolated("app::rain::tests::a_private_finish_keeps_its_lens_while_rain_is_paused") {
+            return;
+        }
+        let (mut cards, _wire) = clear_glass();
+        cards.config.rain.effect = crate::rain::Effect::Rain;
+        cards.config.rain.finishes.local.insert(Widget::Messages, crate::rain::GlassMode::Frosted);
+        let awake = lifecycle::State {
+            ready: true,
+            ..Default::default()
+        };
+        let _ = cards.update(Message::RainLifecycle(awake));
+        let effect = |cards: &Cards| cards.rain.shown.as_ref().map(|(p, _)| p.effect);
+        assert_eq!(effect(&cards), Some(crate::rain::Effect::Rain));
+        let _ = cards.update(Message::RainLifecycle(lifecycle::State {
+            on_battery: true,
+            ..awake
+        }));
+        assert_eq!(effect(&cards), Some(crate::rain::Effect::Lens));
+        assert!(cards.rain.local_lenses_only);
+        assert_eq!(cards.rain.surfaces.len(), 1);
+    }
+
+    /// Without a graphics card the window is drawn by software, which cannot
+    /// run a shader. The desktop learns it from the lens window itself.
+    #[test]
+    fn software_drawing_gives_up_the_lens_and_its_windows() {
+        use crate::displays::test_support::isolated;
+        if isolated("app::rain::tests::software_drawing_gives_up_the_lens_and_its_windows") {
+            return;
+        }
+        let (mut cards, _wire) = clear_glass();
+        cards.rain.ready_for_test();
+        let _ = cards.update(Message::RainLifecycle(lifecycle::State {
+            ready: true,
+            ..Default::default()
+        }));
+        let id = cards.rain.surfaces[0].id;
+        let mut native = crate::native_test::Native::new(cosmic::iced::Size::new(320., 200.));
+        let (said, _) = native.event(
+            cards.rain_view(id).unwrap(),
+            cosmic::iced::Event::Window(cosmic::iced::window::Event::RedrawRequested(
+                Instant::now(),
+            )),
+            cosmic::iced::Point::ORIGIN,
+        );
+        assert_eq!(said.len(), 1, "the window says it cannot draw");
+        for message in said {
+            let _ = cards.update(message);
+        }
+        assert!(cards.rain.surfaces.is_empty());
+        assert_eq!(fill(&cards), 80);
+        let _ = cards.update(Message::RainLifecycle(lifecycle::State {
+            ready: true,
+            on_battery: true,
+            ..Default::default()
+        }));
+        assert!(cards.rain.surfaces.is_empty(), "it does not try again");
     }
 
     /// Frames at 30 a second from `from` for `secs`.
