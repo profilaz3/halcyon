@@ -1,5 +1,5 @@
 use super::*;
-use crate::layout::fit::{Card, PLACEMENT_ORDER, Rule, place};
+use crate::layout::fit::{Card, PLACEMENT_ORDER, Placed, Rule, place};
 mod controls;
 #[cfg(test)]
 #[path = "layout_foundation_tests.rs"]
@@ -558,11 +558,7 @@ impl Cards {
                 if !self.same_widget_display(first, widget) {
                     return true;
                 }
-                cards.push(Card {
-                    widget,
-                    at: self.position_from(widget, self.effective_positions()),
-                    size: self.widget_size(widget),
-                });
+                cards.push(self.slot_card(widget));
                 false
             });
             if let Some(fitted) = crate::layout::fit::side_stacks(cards, screen, |w| self.stack_minimum_height(w)) {
@@ -572,10 +568,31 @@ impl Cards {
         }
     }
 
+    /// Who chose the place of `widget` on its display.
+    fn placed(&self, widget: Widget) -> Placed {
+        let key = widget.key();
+        self.config.placed(key, self.effective_positions().get(key))
+    }
+
+    /// A card at its saved or automatic place, before any overlap is resolved.
+    fn slot_card(&self, widget: Widget) -> Card {
+        let positions = self.effective_positions();
+        Card {
+            widget,
+            at: self.position_from(widget, positions),
+            size: self.widget_size(widget),
+            placed: if self.stack_for(widget).is_some() {
+                Placed::ByPerson
+            } else {
+                self.placed(widget)
+            },
+        }
+    }
+
     /// Where `widget` sits on the desktop: its saved or automatic place,
-    /// moved to the nearest free spot when it would cover a widget placed
-    /// before it (`PLACEMENT_ORDER`). Cards held by the default columns stay
-    /// where the column puts them; everything else can move.
+    /// moved clear of the cards that keep theirs (see [`place`]). Cards held
+    /// by the default columns stay where the column puts them; everything
+    /// else can move.
     pub(super) fn placed_position(&self, widget: Widget) -> [f32; 2] {
         let widget = self.slot_owner(widget);
         if !self.widget_available(widget) {
@@ -584,7 +601,6 @@ impl Cards {
         if let Some(fit) = self.fitted_cards.get(&widget) {
             return fit.at;
         }
-        let own = |w: Widget| self.position_from(w, self.effective_positions());
         let shown = |w: Widget| {
             if w.is_tool() && self.stack_for(w).is_none() {
                 self.tool_shown(w)
@@ -593,20 +609,17 @@ impl Cards {
             }
         };
         if !shown(widget) {
-            return own(widget);
+            return self.slot_card(widget).at;
         }
         let cards = PLACEMENT_ORDER
             .into_iter()
             .filter(|&w| self.slot_owner(w) == w)
             .filter(|&w| self.same_widget_display(w, widget) && self.widget_available(w))
             .filter(|&w| shown(w))
-            .map(|w| Card {
-                widget: w,
-                at: own(w),
-                size: self.widget_size(w),
-            });
+            .map(|w| self.slot_card(w));
         let rule = self.placement_rule();
         place(cards, self.widget_screen(widget), |w| rule.moves(w))
+            .into_iter()
             .find(|(w, _)| *w == widget)
             .and_then(|(_, at)| at)
             .unwrap_or(OFF_DESKTOP)
@@ -921,6 +934,7 @@ impl Cards {
                             self.content_height(widget)
                         },
                         position,
+                        placed: self.placed(widget),
                     }
                 })
                 .collect(),
@@ -1160,7 +1174,34 @@ impl Cards {
         }
         // Widgets that ended up on top of each other are shown apart, as the
         // desktop shows them.
-        self.keep_apart(&mut draft, None, None);
+        let cards: Vec<_> = PLACEMENT_ORDER
+            .into_iter()
+            .filter(|w| self.arrange_slot(*w))
+            .map(|w| {
+                let own = self.slot_card(w);
+                Card {
+                    at: self.position_from(w, &draft),
+                    placed: if self.fitted_cards.contains_key(&w) {
+                        Placed::ByPerson
+                    } else {
+                        own.placed
+                    },
+                    ..own
+                }
+            })
+            .collect();
+        let rule = self.placement_rule();
+        let spots = place(cards.iter().copied(), self.screen_size, |w| rule.moves(w));
+        for (card, (widget, at)) in cards.iter().zip(spots) {
+            if let Some(at) = at.filter(|at| *at != card.at)
+                && self.stack_for(widget).is_none()
+            {
+                draft.insert(
+                    widget.key().into(),
+                    crate::layout_state::encode_position(widget, at, card.size, self.screen_size),
+                );
+            }
+        }
         self.layout_editor = LayoutEditor {
             active: true,
             workspace: self.config.workspace_scope(),
@@ -1938,7 +1979,7 @@ impl Cards {
         }
         let task = self.commit_arrange_shown();
         // The new widget, and any that came back with it (the clock, when
-        // Daily overview goes), take a free spot rather than cover others.
+        // Daily overview goes), take a free place rather than cover others.
         let mut draft = self.layout_editor.draft.clone();
         for new in PLACEMENT_ORDER {
             if was.contains(&new) || !self.arranging_widget(new) || self.stack_for(new).is_some() {
@@ -1953,10 +1994,16 @@ impl Cards {
                     [at[0], at[1], size[0], size[1]]
                 })
                 .collect();
+            // The switch found it a place when it knew the cards' sizes.
+            if let Some(place) = self.effective_positions().get(new.key()) {
+                draft.entry(new.key().into()).or_insert(*place);
+            }
             let size = self.widget_size(new);
             let at = self.position_from(new, &draft);
-            let free = crate::layout::free_spot(at, size, &others, self.screen_size).unwrap_or(at);
-            if free != at || draft.contains_key(new.key()) {
+            let saved = draft.contains_key(new.key());
+            let free = crate::layout::new_spot(at, saved, size, &others, self.screen_size)
+                .unwrap_or(at);
+            if free != at || saved {
                 draft.insert(
                     new.key().into(),
                     crate::layout_state::encode_position(new, free, size, self.screen_size),

@@ -84,6 +84,7 @@ fn composition(id: &str) -> Element<'static, Message> {
                 size: size.map(|n| n / scale),
                 natural_height: None,
                 natural_size: None,
+                placed: Default::default(),
             })
             .collect(),
     };

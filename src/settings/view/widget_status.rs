@@ -21,9 +21,9 @@ impl Status {
     }
     /// Whether something about this one widget keeps it from showing.
     pub(super) fn needs_help(&self) -> bool {
-        self.action
-            .as_ref()
-            .is_some_and(|(id, _, _)| !matches!(*id, "show-all-for" | "locate" | "arrange-here"))
+        self.action.as_ref().is_some_and(|(id, _, _)| {
+            !matches!(*id, "show-all-for" | "locate" | "arrange-here" | "make-room")
+        })
     }
     pub fn button(&self, widget: Widget, busy: bool) -> Element<'static, Message> {
         let Some((id, verb, message)) = &self.action else {
@@ -48,6 +48,23 @@ impl Settings {
         }
         Task::missing(widget, &self.config, self.calendar.connection.connected())
             .map_or("", Task::title)
+    }
+
+    /// What the widgets last said about `host` on the desktop.
+    fn presence(&self, host: Widget) -> Option<Presence> {
+        self.placement
+            .preview_snapshot()
+            .widgets
+            .iter()
+            .find(|g| g.key == host.key())
+            .and_then(|g| g.presence)
+    }
+    /// Whether `widget` is on but has no free place on its display. That may
+    /// be so before it is set up, which its status asks for first.
+    pub(super) fn needs_room(&self, widget: Widget) -> bool {
+        self.config.widget_visible(widget)
+            && !self.widgets_stopped()
+            && self.presence(self.config.widget_host(widget)) == Some(Presence::NoRoom)
     }
 
     pub(super) fn widget_status(&self, widget: Widget) -> Status {
@@ -98,11 +115,7 @@ impl Settings {
             );
         }
         let snapshot = self.placement.preview_snapshot();
-        let presence = snapshot
-            .widgets
-            .iter()
-            .find(|g| g.key == host.key())
-            .and_then(|g| g.presence);
+        let presence = self.presence(host);
         let output = self.displays.widget(c, host);
         let live = !self.displays.outputs().is_empty();
         let hidden = c
