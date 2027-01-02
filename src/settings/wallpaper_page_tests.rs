@@ -92,10 +92,11 @@ fn wallpapers_fill_the_room_beside_the_picture() {
         let mut native = crate::native_test::Native::new(Size::new(width - 2., 724.));
         let side = native.bounds(app.settings_view(), "wallpaper-side");
         let names = native.placed_text(app.settings_view());
+        // One of them has the app's name, which the sidebar shows too.
         let tiles: Vec<cosmic::iced::Rectangle> = names
             .into_iter()
             .filter(|(text, at)| {
-                at.x < side.x
+                (app.sidebar_width()..side.x).contains(&at.x)
                     && crate::desktop::wallpaper::BUNDLED
                         .iter()
                         .any(|(_, title)| title == text)
