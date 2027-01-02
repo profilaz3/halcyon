@@ -74,12 +74,6 @@ fn inside(bounds: Rectangle, size: [f32; 2]) -> bool {
 
 const EMPTY: &[Empty] = &[
     Empty {
-        widget: Widget::Calendar,
-        sentence: "Your events show up here",
-        button: Some("Connect your calendar"),
-        prepare: |_| (),
-    },
-    Empty {
         widget: Widget::Weather,
         sentence: "See the weather where you are",
         button: Some("Choose a city"),
@@ -297,6 +291,13 @@ fn a_card_in_use_keeps_its_heading_above_the_empty_state() {
             "Scratchpad",
             "Drop text, links or images to keep them for now",
             |cards| cards.tools.personal.pad.history.private = false,
+        ),
+        // Its dates are of use without an account, so they stay.
+        (
+            Widget::Calendar,
+            "Today",
+            "Your events show up here",
+            |_| (),
         ),
         (
             Widget::Calendar,

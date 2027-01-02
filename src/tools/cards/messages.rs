@@ -78,7 +78,7 @@ pub(crate) fn status(state: &State) -> Option<(String, &'static str)> {
             "Install KDE Connect on this computer and your phone, then pair them",
         ),
         State::Stopped => (
-            "KDE Connect isn't running".into(),
+            "KDE Connect isn’t running".into(),
             "Open KDE Connect to start it, then pair your phone",
         ),
         State::NoPhone => (
@@ -91,7 +91,7 @@ pub(crate) fn status(state: &State) -> Option<(String, &'static str)> {
         ),
         State::Asking { phone } => (format!("Asking {phone} for messages"), ""),
         State::Away { phone, threads } if threads.is_empty() => (
-            format!("{phone} isn't connected"),
+            format!("{phone} isn’t connected"),
             "Messages show when your phone and this computer are on the same network",
         ),
         State::Stale { threads, .. } if threads.is_empty() => (

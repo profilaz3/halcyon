@@ -287,10 +287,10 @@ fn comparing_styles_names_the_saved_place_or_no_city() {
     let _ = app.update(Message::Resized(size));
     let mut native = Native::new(size);
     click(&mut app, &mut native, "compare-styles");
-    let shown = native.all_text(app.settings_view());
+    let shown = native.pictured_text(app.settings_view());
     assert!(shown.iter().any(|t| t == "Sample city"), "{shown:?}");
     app.config.location = None;
-    let shown = native.all_text(app.settings_view());
+    let shown = native.pictured_text(app.settings_view());
     assert!(!shown.iter().any(|t| t == "Sample city"), "{shown:?}");
     assert!(shown.iter().any(|t| t == "Weather"), "{shown:?}");
 }
