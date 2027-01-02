@@ -1680,6 +1680,64 @@ mod tests {
             })),
         }));
     }
+    /// The wallpaper layers that `task` opens at once, without waiting for a
+    /// picture that is still being read.
+    fn opened(task: Task<Message>) -> usize {
+        use cosmic::iced::futures::{FutureExt, StreamExt};
+        use cosmic::iced::platform_specific::runtime::wayland::layer_surface::Action as Layer;
+        use cosmic::iced::runtime::{Action, platform_specific, task};
+        let Some(mut actions) = task::into_stream(task) else {
+            return 0;
+        };
+        let mut layers = 0;
+        while let Some(Some(action)) = actions.next().now_or_never() {
+            if let Action::PlatformSpecific(platform_specific::Action::Wayland(
+                platform_specific::wayland::Action::LayerSurface(Layer::LayerSurface { builder }),
+            )) = action
+                && builder.namespace == "halcyon-rain"
+            {
+                layers += 1;
+            }
+        }
+        layers
+    }
+    /// A new window holds every widget up for a moment. A look that changes
+    /// the wallpaper replaces the picture several times while it is being
+    /// read, and only the last one is shown.
+    #[test]
+    fn a_wallpaper_layer_opens_with_its_picture_and_not_before() {
+        if crate::displays::test_support::isolated(
+            "app::rain::tests::a_wallpaper_layer_opens_with_its_picture_and_not_before",
+        ) {
+            return;
+        }
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let _in = runtime.enter();
+        let (mut cards, _wire) = weather_desktop(Some(Effect::Rain));
+        let _ = cards.rain.invalidate();
+        assert_eq!(opened(cards.rain_sync(false)), 0, "the picture is being read");
+        for _ in 0..2 {
+            let replaced = cards.update(Message::WallpaperColorsChanged);
+            assert_eq!(opened(replaced), 0, "the new picture is being read");
+        }
+        let picture = |cards: &Cards, pixels| {
+            let layer = &cards.rain.surfaces[0];
+            Message::RainReady(layer.id, layer.generation, None, pixels, None)
+        };
+        let missing = picture(&cards, None);
+        assert_eq!(opened(cards.update(missing)), 0, "nothing to show");
+        let pixels = media::Pixels {
+            width: 1,
+            height: 1,
+            rgba: vec![1, 2, 3, 255],
+        };
+        let read = picture(&cards, Some(pixels));
+        assert_eq!(opened(cards.update(read)), 1);
+        assert!(cards.rain.ready_everywhere());
+    }
     /// Gives each surface its wallpaper, as the background worker would.
     fn draw(cards: &mut Cards) {
         for (id, generation) in cards
