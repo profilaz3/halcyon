@@ -495,12 +495,9 @@ fn home_and_setup_use_the_pages_words() {
         "setup-bars-words-820",
     );
     send_settings(&mut app, Message::Resized(size));
-    send_settings(&mut app, Message::Wizard(wizard::Message::Next));
+    send_settings(&mut app, Message::Wizard(wizard::Message::Back));
     assert_eq!(app.wizard.as_ref().unwrap().step, wizard::Step::Widgets);
     let text = native.all_text(app.settings_view());
-    assert!(
-        text.iter().any(|t| t == "Show these as one card"),
-        "{text:?}"
-    );
+    assert!(text.iter().any(|t| t == "More widgets"), "{text:?}");
     assert!(!text.iter().any(|t| t == "Everyday"), "{text:?}");
 }
