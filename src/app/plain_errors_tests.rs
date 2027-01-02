@@ -58,12 +58,12 @@ fn a_calendar_only_the_person_can_fix_says_why_and_stops_retrying() {
     );
     assert!(
         !native
-            .text_all(cards.calendar_card(), "Unlock your keyring →")
+            .text_all(cards.calendar_card(), "Unlock your keyring")
             .is_empty()
     );
     assert!(
         native
-            .text_all(cards.calendar_card(), "Check calendar connection →")
+            .text_all(cards.calendar_card(), "Check connection")
             .is_empty()
     );
     // So does the island, with its reason.
@@ -111,7 +111,7 @@ fn a_calendar_that_cant_be_reached_keeps_trying() {
     let mut native = Native::new(Size::new(360., 600.));
     assert!(
         !native
-            .text_all(cards.calendar_card(), "Check calendar connection →")
+            .text_all(cards.calendar_card(), "Check connection")
             .is_empty()
     );
 }

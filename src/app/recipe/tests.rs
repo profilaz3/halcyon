@@ -211,10 +211,9 @@ fn fb17_stale_recipe_weather_keeps_age_and_failure_visible_at_compact_sizes() {
         let mut native = Native::new(cosmic::iced::Size::new(size[0], size[1]));
         let bounds = native.bounds(p.view(Context::Live, size), "recipe-weather-status");
         assert!(bounds.y + bounds.height <= size[1]);
-        native.text_bounds(
-            p.view(Context::Live, size),
-            "Saved · 2h ago\nRefresh failed",
-        );
+        let status = crate::app::weather_status(&config, Some(&old), true, now).unwrap();
+        assert!(status.starts_with("Offline · from "), "{status}");
+        native.text_bounds(p.view(Context::Live, size), &status);
         native.capture(
             p.view(Context::Live, size),
             &cosmic::Theme::dark(),

@@ -1343,7 +1343,7 @@ pub struct Settings {
     schedule_city_editing: bool,
     schedule_cities: Vec<City>,
     city_editing: bool,
-    // A cold “Choose your city” launch must wait for a mapped viewport.
+    // A cold “Choose a city” launch must wait for a mapped viewport.
     focus_first_city: bool,
     cities: Vec<City>,
     reorder: Reorder<Widget>,

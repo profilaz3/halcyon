@@ -11,22 +11,9 @@ impl Pane<'_> {
         let count = launch.items.len();
         let strip = self.h < 92.;
         if count == 0 {
-            if self.h < 112. {
-                let choose = chip(
-                    Some("list-add-symbolic"),
-                    "Choose shortcuts",
-                    Some(Action::Settings(w)),
-                    p,
-                    true,
-                );
-                return container(identified(choose, "quick_launch-action"))
-                    .center_x(Length::Fill)
-                    .center_y(Length::Fill)
-                    .into();
-            }
             return self.setup(
                 w,
-                "Pin the apps, folders and links you reach for.",
+                "Pin apps, folders and links here",
                 "Choose shortcuts",
             );
         }

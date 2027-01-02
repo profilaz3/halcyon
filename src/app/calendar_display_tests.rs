@@ -434,8 +434,8 @@ fn week_range_and_location_fit_the_calendar_card_at_small_and_default_sizes() {
                 .1
         };
         assert!(
-            placed.iter().any(|(t, _)| t == "Overview"),
-            "{name}: back to the week"
+            !placed.iter().any(|(t, _)| t == "Overview"),
+            "{name}: the week is shown already"
         );
         let title = find("Next 7 days");
         assert!(title.x + title.width <= size[0], "{name}: {title:?}");

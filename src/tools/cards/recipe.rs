@@ -347,25 +347,8 @@ fn music_with_ids<'a, M: Clone + 'static>(
         .player
         .filter(|_| matches!(view.feed, Some(music::Feed::Players(_))))
     else {
-        let (title, detail) = match view.feed {
-            None => ("Music", "Looking for players…"),
-            Some(music::Feed::Unavailable(_)) => {
-                ("Music unavailable", "Reconnect to your desktop session.")
-            }
-            _ => ("Nothing playing", "Start music in your player or browser."),
-        };
-        let mut lines = Vec::new();
-        if title != "Music" {
-            lines.push(label("Music", 11., p.accent));
-        }
-        lines.push(label(title, 24., p.foreground));
-        lines.push(label(detail, 13., p.muted));
-        let content = column::with_children(lines).spacing(10);
         return surface(
-            container(content)
-                .height(Length::Fill)
-                .align_y(Alignment::Center)
-                .into(),
+            no_player(view.feed, [width, height], p),
             config,
             recipe,
             p,
@@ -1149,16 +1132,8 @@ pub(super) fn circular<'a, M: Clone + 'static>(
                 .into(),
         ));
     } else {
-        content.push(centered(line("Music", 20., p.foreground)));
-        content.push(centered(line(
-            if matches!(view.feed, Some(music::Feed::Unavailable(_))) {
-                "Player unavailable"
-            } else {
-                "Nothing playing"
-            },
-            12.,
-            p.muted,
-        )));
+        // Inside the circle, like the player's own text.
+        content.push(no_player(view.feed, [diameter * 0.64, diameter * 0.64], p));
     }
     let inner = container(column::with_children(content).spacing(6))
         .width(diameter * 0.64)

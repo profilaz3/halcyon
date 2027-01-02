@@ -130,20 +130,14 @@ fn devices_widget_is_off_until_chosen_and_renders_full_and_empty() {
             let card = |list: &[crate::devices::Device]| {
                 crate::tools::cards::devices::<Message>(list, &config, None, Some(dims))
             };
-            let none = native.text_bounds(card(&empty), "No devices connected");
-            assert!(none.width > 0. && none.x + none.width <= dims[0]);
-            // The empty card says where devices come from, inside the card.
-            let sources = native.text_bounds(
-                card(&empty),
-                "Shows Bluetooth and wireless devices, and phones paired with KDE Connect or \
-                 GSConnect",
-            );
+            // The empty card says what it would list, inside the card.
+            let none = native.text_bounds(card(&empty), "No wireless devices or phones connected");
             assert!(
-                sources.x >= 0.
-                    && sources.x + sources.width <= dims[0]
-                    && sources.y > none.y
-                    && sources.y + sources.height <= dims[1],
-                "{label} {sources:?}"
+                none.x >= 0.
+                    && none.x + none.width <= dims[0]
+                    && none.y >= 0.
+                    && none.y + none.height <= dims[1],
+                "{label} {none:?}"
             );
             for list in [&full, &four] {
                 // Each name whole, on one line or two, never cut short:

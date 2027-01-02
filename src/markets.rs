@@ -662,15 +662,13 @@ impl Problem {
 
     pub fn text(&self) -> &'static str {
         match self {
-            Self::Setup => "Connect Twelve Data in Markets settings.",
-            Self::Locked => "Unlock your desktop keyring in Markets settings.",
-            Self::Keyring => "The desktop keyring is unavailable. Try connecting again.",
-            Self::Network => "Couldn’t reach the data provider. Prices will retry automatically.",
-            Self::RateLimit => {
-                "The data limit was reached. Updates are paused until the next refresh."
-            }
-            Self::Provider => "This symbol or data is unavailable from this data source.",
-            Self::InvalidData => "The provider returned incomplete price data.",
+            Self::Setup => "Connect Twelve Data to see your stocks",
+            Self::Locked => "Unlock your keyring to see prices",
+            Self::Keyring => "The desktop keyring isn’t available",
+            Self::Network => "Prices can’t be reached right now",
+            Self::RateLimit => "The data limit is reached, more prices come later",
+            Self::Provider => "This symbol isn’t available from this data source",
+            Self::InvalidData => "The prices came back incomplete",
         }
     }
 }
