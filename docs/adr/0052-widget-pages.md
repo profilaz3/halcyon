@@ -24,7 +24,7 @@ where the clock is dragged and resized.
 
 Weather's layout tiles are small and the picture shows the picked one, so
 "Larger previews" is gone. Arranging in this window replaces the page with the
-arranging view, as it does from Widgets.
+arranging view.
 
 ## Alternatives
 

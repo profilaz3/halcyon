@@ -1706,7 +1706,7 @@ fn fb11_native_canvas_selection_style_and_apply_at_both_sizes() {
         let (mut app, _) = Settings::init(Core::default(), Page::Overview);
         let _ = app.update(Message::Resized(size));
         let mut native = Native::new(size);
-        reveal_click(&mut app, &mut native, "canvas-start");
+        let _ = app.update(Message::Canvas(crate::settings::canvas::Message::Start));
         assert!(app.canvas.is_some());
         reveal_click(&mut app, &mut native, "canvas-object-clock");
         assert_eq!(app.placement.selected(), Some(Widget::Clock));
@@ -1773,7 +1773,7 @@ fn fb11_native_canvas_drag_resize_cancel_and_inheritance() {
     let size = Size::new(820., 600.);
     let _ = app.update(Message::Resized(size));
     let mut native = Native::new(size);
-    reveal_click(&mut app, &mut native, "canvas-start");
+    let _ = app.update(Message::Canvas(crate::settings::canvas::Message::Start));
     reveal_click(&mut app, &mut native, "canvas-object-clock");
     reveal(&app, &mut native, "placement-card-clock");
     let card = native.bounds(app.settings_view(), "placement-card-clock");
@@ -2808,7 +2808,7 @@ fn ux_three_screens_keep_primary_actions_reachable_and_state_local() {
         // Placement, the shared settings, the first and the last widget are
         // immediately reachable.
         for id in [
-            "canvas-start",
+            "arrange-widgets",
             "desktop-widgets",
             "widget-pick-clock",
             "widget-pick-scratchpad",
@@ -2911,8 +2911,7 @@ fn ux_three_screens_keep_primary_actions_reachable_and_state_local() {
     assert_eq!(saved["future_preference"], 37);
 }
 
-/// One way in to arranging from the title. Once open, the widgets themselves
-/// can be moved too while the service runs.
+/// One way in to arranging from the title, above the widgets.
 #[test]
 fn ux_native_overview_leads_with_arrange_widgets() {
     if child("ux_native_overview_leads_with_arrange_widgets") {
@@ -2925,7 +2924,7 @@ fn ux_native_overview_leads_with_arrange_widgets() {
         app.service_known = true;
         app.service.running = true;
         let mut native = Native::new(size);
-        let arrange = native.bounds(app.settings_view(), "canvas-start");
+        let arrange = native.bounds(app.settings_view(), "arrange-widgets");
         assert!(arrange.width > 0. && arrange.x + arrange.width <= size.width);
         let first = native.bounds(app.settings_view(), "widget-pick-clock");
         assert!(arrange.y + arrange.height <= first.y && first.y + first.height <= size.height);
@@ -2945,7 +2944,7 @@ fn ux_native_overview_leads_with_arrange_widgets() {
                     .is_some(),
                 !visible
             );
-            for id in ["canvas-start", "widget-pick-clock", "widget-pick-scratchpad"] {
+            for id in ["arrange-widgets", "widget-pick-clock", "widget-pick-scratchpad"] {
                 let b = native.bounds(app.settings_view(), id);
                 assert!(
                     b.y + b.height <= size.height,

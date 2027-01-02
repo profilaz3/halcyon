@@ -217,6 +217,7 @@ impl Settings {
             | Message::FlushEdits
             | Message::Page(_)
             | Message::EditWidgetLayout(_)
+            | Message::ArrangeInWindow
             | Message::Back
             | Message::TryPreset(_)
             | Message::OpenBar(_)

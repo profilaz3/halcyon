@@ -229,24 +229,7 @@ fn polish050_layout_landing_is_read_only_and_canvas_cancel_preserves_desktop() {
             .try_bounds(app.settings_view(), "placement-card-clock")
             .is_none()
     );
-    native_reveal(&app, &mut native, "canvas-start");
-    let point = native.bounds(app.settings_view(), "canvas-start").center();
-    for event in [
-        cosmic::iced::mouse::Event::CursorMoved { position: point },
-        cosmic::iced::mouse::Event::ButtonPressed(cosmic::iced::mouse::Button::Left),
-        cosmic::iced::mouse::Event::ButtonReleased(cosmic::iced::mouse::Button::Left),
-    ] {
-        for message in native
-            .event(
-                app.settings_view(),
-                cosmic::iced::Event::Mouse(event),
-                point,
-            )
-            .0
-        {
-            native_send(&mut app, &mut native, message);
-        }
-    }
+    send_settings(&mut app, Message::Canvas(canvas::Message::Start));
     assert!(app.canvas.is_some());
     send_settings(
         &mut app,

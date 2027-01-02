@@ -31,9 +31,11 @@ explanations" on Accessibility puts every explanation under its title, as before
 What the state is, what went wrong and what to do next are never hidden.
 
 **A title has at most one action of its own.** All looks has "Add a look…", which
-opens the five ways to make one. Widgets has "Arrange"; arranging on the desktop is
-offered from there. Themes has the visual editor, or the unfinished look if there
-is one.
+opens the five ways to make one. Widgets has "Arrange", which opens the desktop
+itself: the widgets are dragged, resized and stacked where they are, with the mouse
+or the keyboard. The editor in the Settings window has the same widgets as a list
+and a small picture. It opens by itself when the desktop cannot take over, and from
+Accessibility. Themes has the visual editor, or the unfinished look if there is one.
 
 **A link is on the page above, not on every neighbour.** Rows that only led
 sideways are gone. Search still finds every setting and opens it where it is now.

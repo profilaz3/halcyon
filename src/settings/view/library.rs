@@ -213,9 +213,9 @@ impl Settings {
     }
 
     pub(super) fn widgets_title(&self) -> Element<'_, Message> {
-        let arrange = title_action("Arrange", "canvas-start")
+        let arrange = title_action("Arrange", "arrange-widgets")
             .name("Arrange widgets")
-            .on_press(Message::Canvas(crate::settings::canvas::Message::Start));
+            .on_press_maybe((!self.busy).then_some(Message::ArrangeWidgets));
         self.title_row("Widgets", vec![arrange.into()])
     }
 
