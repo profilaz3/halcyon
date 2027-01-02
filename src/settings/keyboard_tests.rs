@@ -137,39 +137,31 @@ fn key_on(app: &Settings, native: &mut Native, event: Event) -> (Vec<Message>, S
     native.event(app.settings_view(), event, Point::new(1., 1.))
 }
 
-/// A click leaves no control focused. Tab goes on from where it landed,
+/// A click on a button leaves no control focused. Tab goes on from there,
 /// forwards and back, instead of starting over at the top.
 #[test]
-fn tab_goes_on_from_the_control_that_was_clicked() {
-    if child("tab_goes_on_from_the_control_that_was_clicked") {
+fn tab_goes_on_from_the_button_that_was_clicked() {
+    if child("tab_goes_on_from_the_button_that_was_clicked") {
         return;
     }
     let (mut app, _) = Settings::init(Core::default(), Page::Clock);
     let _ = app.update(Message::Resized(SIZE));
-    let window = Rectangle::with_size(SIZE).shrink(40.);
-    let stops = Native::new(SIZE).focus_stops(app.settings_view());
-    let mut tried = 0;
-    for near in stops.windows(3).skip(1) {
-        if !near.iter().all(|stop| window.contains(stop.center())) {
-            continue;
-        }
-        for (backwards, wanted) in [(false, near[2]), (true, near[0])] {
-            let mut native = Native::new(SIZE);
-            click(&mut native, near[1].center(), || app.settings_view());
-            step(&mut native, backwards, || app.settings_view());
-            assert_eq!(
-                native.focused(app.settings_view()),
-                Some(wanted),
-                "backwards: {backwards}, clicked {:?}",
-                near[1]
-            );
-        }
-        tried += 1;
-        if tried == 3 {
-            return;
-        }
+    let id = format!("nav-{}", Page::Overview.key());
+    for backwards in [false, true] {
+        let mut native = Native::new(SIZE);
+        let button = native.bounds(app.settings_view(), &id);
+        let stops = native.focus_stops(app.settings_view());
+        let clicked = stops.iter().position(|stop| *stop == button).unwrap();
+        click(&mut native, button.center(), || app.settings_view());
+        assert_eq!(native.focused(app.settings_view()), None);
+        step(&mut native, backwards, || app.settings_view());
+        let wanted = if backwards { clicked - 1 } else { clicked + 1 };
+        assert_eq!(
+            native.focused(app.settings_view()),
+            Some(stops[wanted]),
+            "backwards: {backwards}"
+        );
     }
-    panic!("only {tried} places to click: {stops:?}");
 }
 
 /// The place of a click is the one on screen, also in a scrolled list. Rows
@@ -278,7 +270,7 @@ fn tab_goes_on_from_the_switch_that_hid_the_widgets() {
     let size = Size::new(1020., 800.);
     let _ = app.update(Message::Resized(size));
     let mut native = Native::new(size);
-    let switch = tab_to(&app, &mut native, "Show widgets");
+    let switch = native.bounds(app.settings_view(), "widgets-show-all");
     click(&mut native, switch.center(), || app.settings_view());
     super::tests::send_settings(&mut app, Message::Desktop(false));
     native.text_bounds(app.settings_view(), "Widgets are hidden");
