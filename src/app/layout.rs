@@ -188,6 +188,11 @@ pub(super) struct LayoutEditor {
     baseline: BTreeMap<String, [f32; 2]>,
     implicit_positions: BTreeMap<String, [f32; 2]>,
     draft: BTreeMap<String, [f32; 2]>,
+    // Where the desktop puts the cards that have no place in the draft.
+    automatic: BTreeMap<String, [f32; 2]>,
+    // The cards the desktop has no room for. Arrange draws them once it has;
+    // until then they would only cover the others.
+    waiting: Vec<Widget>,
     sizes: BTreeMap<String, [f32; 2]>,
     baseline_sizes: BTreeMap<String, [f32; 2]>,
     // Changes are compared in screen coordinates and saved in the original layout.
@@ -659,6 +664,7 @@ impl Cards {
             .map(|p| {
                 crate::layout::decode(*p, self.widget_size(widget), self.widget_screen(widget))
             })
+            .or_else(|| self.layout_editor.automatic.get(widget.key()).copied())
             .unwrap_or_else(|| self.default_position(widget))
     }
     /// Decorative materials never activate native backdrop blur. Clear any
@@ -1158,46 +1164,18 @@ impl Cards {
                 fitted.push(edit);
             }
         }
-        for widget in Widget::ALL
-            .into_iter()
-            .filter(|w| self.arranging_widget(*w) && self.stack_for(*w).is_none())
-        {
-            draft.entry(widget.key().into()).or_insert_with(|| {
-                crate::layout_state::encode_position(
-                    widget,
-                    self.default_position(widget),
-                    self.widget_size(widget),
-                    self.screen_size,
-                )
-            });
-        }
-        // Widgets that ended up on top of each other are shown apart, as the
-        // desktop shows them.
-        let cards: Vec<_> = PLACEMENT_ORDER
-            .into_iter()
-            .filter(|w| self.arrange_slot(*w))
-            .map(|w| {
-                let own = self.slot_card(w);
-                Card {
-                    at: self.position_from(w, &draft),
-                    placed: if self.fitted_cards.contains_key(&w) {
-                        Placed::ByPerson
-                    } else {
-                        own.placed
-                    },
-                    ..own
-                }
-            })
-            .collect();
-        let rule = self.placement_rule();
-        let spots = place(cards.iter().copied(), self.screen_size, |w| rule.moves(w));
-        for (card, (widget, at)) in cards.iter().zip(spots) {
-            if let Some(at) = at.filter(|at| *at != card.at)
-                && self.stack_for(widget).is_none()
-            {
+        // The cards start where the desktop shows them.
+        let mut waiting = Vec::new();
+        for (card, at) in self.arranged_spots(&draft) {
+            let key = card.widget.key();
+            let Some(at) = at else {
+                waiting.push(card.widget);
+                continue;
+            };
+            if self.stack_for(card.widget).is_none() && (at != card.at || !draft.contains_key(key)) {
                 draft.insert(
-                    widget.key().into(),
-                    crate::layout_state::encode_position(widget, at, card.size, self.screen_size),
+                    key.into(),
+                    crate::layout_state::encode_position(card.widget, at, card.size, self.screen_size),
                 );
             }
         }
@@ -1230,6 +1208,7 @@ impl Cards {
                 .collect(),
             baseline: draft.clone(),
             draft,
+            waiting,
             shown: self.shown_now(),
             baseline_shown: self.shown_now(),
             grid: crate::config::PlacementPreferences {
@@ -1249,6 +1228,71 @@ impl Cards {
             self.replace_arrange_surface(),
         ])
     }
+    /// The cards being arranged from `positions`, in the spots the desktop
+    /// gives them. `None`: the desktop has no room for that card.
+    fn arranged_spots(
+        &self,
+        positions: &BTreeMap<String, [f32; 2]>,
+    ) -> Vec<(Card, Option<[f32; 2]>)> {
+        let placed = |widget: Widget| {
+            if self.stack_for(widget).is_some() || self.fitted_cards.contains_key(&widget) {
+                return Placed::ByPerson;
+            }
+            let at = positions.get(widget.key());
+            if at.is_some() && at == self.layout_editor.implicit_positions.get(widget.key()) {
+                return Placed::Automatic;
+            }
+            self.config.placed(widget.key(), at)
+        };
+        let cards: Vec<_> = PLACEMENT_ORDER
+            .into_iter()
+            .filter(|w| self.arranged_slot(*w))
+            .map(|widget| Card {
+                widget,
+                at: self.position_from(widget, positions),
+                size: self.widget_size(widget),
+                placed: placed(widget),
+            })
+            .collect();
+        let rule = self.placement_rule();
+        let spots = place(cards.iter().copied(), self.screen_size, |w| rule.moves(w));
+        cards.into_iter().zip(spots.into_iter().map(|(_, at)| at)).collect()
+    }
+    /// Follows the desktop after a change: a card that lost its room leaves,
+    /// and one that waited comes back once there is a spot for it.
+    pub(super) fn follow_desktop(&mut self) {
+        if !self.layout_editor.active || self.layout_editor.drag.is_some() {
+            return;
+        }
+        self.layout_editor.automatic.clear();
+        let waited = std::mem::take(&mut self.layout_editor.waiting);
+        for (card, at) in self.arranged_spots(&self.layout_editor.draft) {
+            let key = card.widget.key();
+            let Some(at) = at else {
+                self.layout_editor.waiting.push(card.widget);
+                continue;
+            };
+            // Another card still has its place. What it gets instead is no
+            // edit, so it is not saved as one.
+            let moved = at != card.at && waited.contains(&card.widget);
+            if self.stack_for(card.widget).is_some() {
+                if moved {
+                    self.set_stack_box(card.widget, at, card.size);
+                }
+            } else if !self.layout_editor.draft.contains_key(key) {
+                self.layout_editor.automatic.insert(key.into(), at);
+            } else if moved {
+                let at = crate::layout_state::encode_position(
+                    card.widget,
+                    at,
+                    card.size,
+                    self.screen_size,
+                );
+                self.layout_editor.draft.insert(key.into(), at);
+                self.layout_editor.baseline.insert(key.into(), at);
+            }
+        }
+    }
     fn activate_paused_arrange(&mut self, mut draft: LayoutEditor) -> Task<Message> {
         draft.active = true;
         draft.exit_failed = false;
@@ -1265,6 +1309,7 @@ impl Cards {
             .as_ref()
             .and_then(|output| self.displays.key(output));
         self.layout_editor = draft;
+        self.follow_desktop();
         self.apply_arrange_pick();
         self.pause_note();
         self.replace_arrange_surface()
@@ -1391,7 +1436,9 @@ impl Cards {
         }
     }
     pub(super) fn commit_arrange(&mut self) -> bool {
-        crate::config::with_nonblocking_locks(|| self.commit_arrange_now())
+        let saved = crate::config::with_nonblocking_locks(|| self.commit_arrange_now());
+        self.follow_desktop();
+        saved
     }
     fn commit_arrange_now(&mut self) -> bool {
         if !self.layout_editor.active {
@@ -1805,6 +1852,7 @@ impl Cards {
             self.layout_editor.sizes.clear();
             self.layout_editor.stacks.clear();
             self.layout_editor.drag = None;
+            self.follow_desktop();
         }
         self.sync_widget_surfaces()
     }
@@ -1845,6 +1893,9 @@ impl Cards {
             return;
         }
         self.layout_editor.sizes.insert(widget.key().into(), size);
+        if self.layout_editor.waiting.contains(&widget) {
+            return;
+        }
         self.layout_editor.draft.insert(
             widget.key().into(),
             crate::layout_state::encode_position(widget, point, size, self.screen_size),
@@ -1884,15 +1935,17 @@ impl Cards {
             return;
         }
         self.layout_editor.sizes.remove(widget.key());
-        self.layout_editor.draft.insert(
-            widget.key().into(),
-            crate::layout_state::encode_position(
-                widget,
-                point,
-                self.widget_size(widget),
-                self.screen_size,
-            ),
-        );
+        if !self.layout_editor.waiting.contains(&widget) {
+            self.layout_editor.draft.insert(
+                widget.key().into(),
+                crate::layout_state::encode_position(
+                    widget,
+                    point,
+                    self.widget_size(widget),
+                    self.screen_size,
+                ),
+            );
+        }
         self.layout_editor.remember(before);
     }
     pub(super) fn layout_undo(&mut self) {
@@ -1983,8 +2036,15 @@ impl Cards {
         // Daily overview goes), take a free place rather than cover others.
         let mut draft = self.layout_editor.draft.clone();
         for new in PLACEMENT_ORDER {
-            if was.contains(&new) || !self.arranging_widget(new) || self.stack_for(new).is_some() {
+            if was.contains(&new) || !self.arrange_slot(new) || self.stack_for(new).is_some() {
                 continue;
+            }
+            // Switching it on has found it a place, which is saved already.
+            if let Some(&found) = self.effective_positions().get(new.key())
+                && !draft.contains_key(new.key())
+            {
+                draft.insert(new.key().into(), found);
+                self.layout_editor.baseline.insert(new.key().into(), found);
             }
             let others: Vec<[f32; 4]> = PLACEMENT_ORDER
                 .into_iter()
@@ -2429,7 +2489,7 @@ impl Cards {
             keyboard::Key::Named(Named::Tab) => {
                 let widgets: Vec<_> = Widget::ALL
                     .into_iter()
-                    .filter(|w| self.arrange_slot(*w))
+                    .filter(|w| self.arranged_slot(*w))
                     .collect();
                 if !widgets.is_empty() {
                     let index = self
@@ -2453,6 +2513,9 @@ impl Cards {
                         };
                         self.layout_resize(direction, shift);
                         self.commit_arrange();
+                        return Task::none();
+                    }
+                    if self.layout_editor.waiting.contains(&widget) {
                         return Task::none();
                     }
                     let before = self.layout_editor.state();

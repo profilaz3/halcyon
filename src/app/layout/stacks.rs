@@ -229,8 +229,15 @@ impl Cards {
         self.stack_page(widget) == widget
     }
 
-    pub(in crate::app) fn arrange_slot(&self, widget: Widget) -> bool {
+    /// Whether `widget` has a card of its own on the display being arranged,
+    /// drawn or waiting for room.
+    pub(super) fn arranged_slot(&self, widget: Widget) -> bool {
         self.arranging_widget(widget) && self.slot_owner(widget) == widget
+    }
+
+    /// Whether Arrange draws a card for `widget`.
+    pub(in crate::app) fn arrange_slot(&self, widget: Widget) -> bool {
+        self.arranged_slot(widget) && !self.layout_editor.waiting.contains(&widget)
     }
 
     pub(super) fn stack_minimum_height(&self, widget: Widget) -> Option<f32> {
