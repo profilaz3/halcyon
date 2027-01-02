@@ -8,7 +8,7 @@
 
 use crate::drawer::Widget;
 use std::fs::File;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
@@ -181,31 +181,51 @@ fn send_payload(payload: &serde_json::Value) -> Result<(), String> {
         return Err(NOT_RUNNING.into());
     }
     let path = command_path().ok_or_else(|| "No runtime folder".to_string())?;
-    write_atomic(&path, payload.to_string().as_bytes()).map_err(|e| e.to_string())
+    add_command(&path, payload).map_err(|e| e.to_string())
 }
 
-fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let parent = path.parent().unwrap_or(Path::new("."));
-    std::fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(parent)?;
-    let temporary = parent.join(format!(".command-{}.tmp", std::process::id()));
-    let result = (|| {
-        let mut file = std::fs::OpenOptions::new()
-            .create(true)
-            .truncate(true)
-            .write(true)
-            .mode(0o600)
-            .open(&temporary)?;
-        file.write_all(bytes)?;
-        file.sync_all()?;
-        std::fs::rename(&temporary, path)
-    })();
-    if result.is_err() {
-        let _ = std::fs::remove_file(&temporary);
+/// Adds `command` after the ones still waiting in the file at `path`, one
+/// per line. Every sender (this program, Settings and `halcyon-ctl`) adds
+/// under the lock [`take_commands`] holds, so none is replaced or dropped.
+pub fn add_command(path: &Path, command: &serde_json::Value) -> std::io::Result<()> {
+    if let Some(parent) = path.parent() {
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(parent)?;
     }
-    result
+    let mut file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .mode(0o600)
+        .open(path)?;
+    file.lock()?;
+    file.write_all(format!("{command}\n").as_bytes())
+}
+
+/// Whether a command waits in the file at `path`.
+pub fn commands_waiting(path: &Path) -> bool {
+    std::fs::metadata(path).is_ok_and(|file| file.len() > 0)
+}
+
+/// Takes every waiting command, oldest first. The file is emptied, never
+/// removed: a sender that has it open would add to a file nobody reads.
+pub fn take_commands(path: &Path) -> std::io::Result<Vec<serde_json::Value>> {
+    if !commands_waiting(path) {
+        return Ok(Vec::new());
+    }
+    let mut file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(path)?;
+    file.lock()?;
+    let mut waiting = String::new();
+    file.read_to_string(&mut waiting)?;
+    file.set_len(0)?;
+    Ok(waiting
+        .lines()
+        .filter_map(|line| serde_json::from_str(line).ok())
+        .collect())
 }
 
 /// Handles the commands that must never open a window. `Some(code)` means
@@ -356,18 +376,55 @@ mod tests {
     }
 
     #[test]
-    fn ax04_atomic_command_replaces_the_mailbox() {
-        let dir = folder("mailbox");
+    fn ax04_commands_wait_in_order_and_are_taken_once() {
+        let dir = folder("commands");
         let path = dir.join("halcyon/command.json");
-        write_atomic(&path, b"{\"action\":\"drawer\"}").unwrap();
-        write_atomic(&path, b"{\"action\":\"toggle\",\"widget\":\"notes\"}").unwrap();
-        let value: serde_json::Value =
-            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-        assert_eq!(value["widget"], "notes");
+        assert!(take_commands(&path).unwrap().is_empty());
+        let notes = Toggle::Widget(Widget::Notes).payload();
+        for command in [&Toggle::Drawer.payload(), &notes, &notes] {
+            add_command(&path, command).unwrap();
+        }
+        assert!(commands_waiting(&path));
         assert_eq!(
-            std::fs::read_dir(path.parent().unwrap()).unwrap().count(),
-            1
+            take_commands(&path).unwrap(),
+            [Toggle::Drawer.payload(), notes.clone(), notes]
         );
+        assert!(!commands_waiting(&path));
+        assert!(take_commands(&path).unwrap().is_empty());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn ax04_no_command_is_lost_while_others_are_taken() {
+        let dir = folder("crowd");
+        let path = dir.join("halcyon/command.json");
+        let senders: Vec<_> = (0..4)
+            .map(|sender| {
+                let path = path.clone();
+                std::thread::spawn(move || {
+                    for number in 0..50 {
+                        add_command(&path, &serde_json::json!([sender, number])).unwrap();
+                    }
+                })
+            })
+            .collect();
+        let mut taken = Vec::new();
+        while senders.iter().any(|sender| !sender.is_finished()) {
+            taken.extend(take_commands(&path).unwrap());
+        }
+        for sender in senders {
+            sender.join().unwrap();
+        }
+        taken.extend(take_commands(&path).unwrap());
+        assert_eq!(taken.len(), 200);
+        for sender in 0..4 {
+            let numbers: Vec<_> = taken
+                .iter()
+                .filter(|command| command[0] == sender)
+                .map(|command| command[1].as_i64().unwrap())
+                .collect();
+            assert_eq!(numbers, (0..50).collect::<Vec<_>>());
+        }
         std::fs::remove_dir_all(dir).unwrap();
     }
 

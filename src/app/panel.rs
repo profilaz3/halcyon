@@ -44,6 +44,24 @@ impl Cards {
             move || config.save_widget(widget, visible).map(|()| config),
         )
     }
+    /// Turns `widget` to its other state. The write itself decides which one
+    /// that is: what this process shows may still wait for an earlier write.
+    pub(super) fn toggle_widget(&mut self, widget: Widget) -> Task<Message> {
+        if !self.config.workspace_can_add(widget) {
+            return Task::none();
+        }
+        let mut config = self.config.clone();
+        self.save_config_later(
+            "Widget visibility",
+            Failure::notice(
+                "Couldn’t save the widget list",
+                "Your change wasn’t kept.",
+                Some(Message::ToggleWidget(widget)),
+            ),
+            None,
+            move || config.toggle_widget(widget).map(|()| config),
+        )
+    }
     /// Shows a failed desktop change in the edge menu, opening it.
     pub(super) fn raise_notice(
         &mut self,
@@ -646,15 +664,18 @@ impl Cards {
             Message::Projects(roots, result)
         })
     }
-    pub(super) fn command_path() -> Option<std::path::PathBuf> {
-        crate::instance::command_path()
-    }
-    pub(super) fn read_command() -> Option<Message> {
-        let path = Self::command_path()?;
-        let bytes = std::fs::read(&path).ok()?;
-        let _ = std::fs::remove_file(path);
-        let value: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
-        Self::command(&value)
+    /// Every command waiting for the widgets, in the order asked.
+    pub(super) fn take_commands() -> Vec<Message> {
+        let Some(path) = crate::instance::command_path() else {
+            return Vec::new();
+        };
+        match crate::instance::take_commands(&path) {
+            Ok(commands) => commands.iter().filter_map(Self::command).collect(),
+            Err(error) => {
+                eprintln!("Could not read the commands for the widgets: {error}");
+                Vec::new()
+            }
+        }
     }
     /// What a command written by Settings or the command line asks for.
     pub(super) fn command(value: &serde_json::Value) -> Option<Message> {

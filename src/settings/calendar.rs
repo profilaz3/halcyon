@@ -376,13 +376,11 @@ fn refresh_desktop() -> Task<super::Message> {
     };
     cosmic::iced::Task::future(async move {
         let written = tokio::task::spawn_blocking(move || {
-            let parent = path.parent().ok_or(std::io::ErrorKind::NotFound)?;
-            if !parent.is_dir() {
+            if !crate::instance::widgets_running() {
                 return Ok(());
             }
-            let temp = path.with_extension("tmp");
-            std::fs::write(&temp, r#"{"action":"refresh-calendar"}"#)?;
-            std::fs::rename(temp, path)
+            let command = serde_json::json!({"action": "refresh-calendar"});
+            crate::instance::add_command(&path, &command)
         })
         .await;
         if let Ok(Err(error)) = written {
